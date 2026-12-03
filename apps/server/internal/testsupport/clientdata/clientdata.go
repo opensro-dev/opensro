@@ -5,7 +5,7 @@ clientdata.go - gate tests that need data derived from a game client
 
 Many tests check the port against the real game data: the verified server
 projection (apps/server/.generated/game-data), the raw client extraction
-(extracted/ in the game root: SRO_GAME_ROOT or beside the main checkout)
+(the archives in the game root: SRO_GAME_ROOT or beside the main checkout)
 or the published browser assets. That data is built locally from a client
 the developer is permitted to use; it is never in the repository, so a
 fresh clone and CI do not have it.
@@ -52,6 +52,7 @@ import (
 	"testing"
 
 	"opensro.online/server/internal/config"
+	"opensro.online/server/internal/testsupport/pk2"
 )
 
 // RequireEnv makes missing game data a test failure instead of a skip.
@@ -61,6 +62,21 @@ const RequireEnv = "SRO_REQUIRE_GAME_DATA"
 // (check_go_server.mjs sets it). Reading it makes it part of every game-data
 // test's cache key.
 const IdentityEnv = "SRO_GAME_DATA_IDENTITY"
+
+// The archive the textdata ships in, and the folder inside it.
+const (
+	textdataArchive = "Media.pk2"
+	textdataFolder  = "server_dep/silkroad/textdata/"
+)
+
+// The main checkout's cache of the textdata laid out of the archive, one
+// folder per archive identity (scripts/lib/state-layout.json:
+// retail-textdata), and the staging prefix a laying writes under.
+const (
+	textdataCacheEntry = "retail-textdata"
+	textdataStaging    = ".lay-"
+	cacheFileMode      = 0o644
+)
 
 // StaleEnv names why the server projection is older than its producers
 // (check_go_server.mjs sets it; empty means current or not judged).
@@ -362,7 +378,7 @@ func missingGameData() ([]string, error) {
 	}
 	required := []string{
 		projection,
-		filepath.Join(gameRoot, "extracted", "Media_extracted"),
+		filepath.Join(gameRoot, textdataArchive),
 		filepath.Join(publicRoot, "assets", "packs", "manifest.json"),
 	}
 	return missingPaths(required, os.Stat)
@@ -392,13 +408,15 @@ func missingPaths(required []string, stat func(string) (os.FileInfo, error)) ([]
 ==================
 RetailTextdataDir
 
-The raw client textdata of the extraction
-(<game root>/extracted/Media_extracted/server_dep/silkroad/textdata), for
-tests that check the port against the shipped tables rather than the
-verified server projection. Retail means native: the test skips (or fails
-under SRO_REQUIRE_GAME_DATA=1) unless the tree holds no content import
+The client's own textdata, read from Media.pk2 in the game root and laid
+out once per archive in the main checkout's .state/cache/retail-textdata,
+for tests that check the port against the shipped tables rather than the
+verified server projection. The server's loaders read a folder, so the
+tables are files there, named as the archive folds them (lower case).
+Retail means native: the test skips (or fails under
+SRO_REQUIRE_GAME_DATA=1) unless the tree holds no content import
 (RequireNativeGameData), since the importers rewrite these very tables.
-The folder follows the one rule every tool uses to find the game root.
+The archive follows the one rule every tool uses to find the game root.
 ==================
 */
 func RetailTextdataDir(t testing.TB) string {
@@ -412,7 +430,86 @@ func RetailTextdataDir(t testing.TB) string {
 	if err != nil {
 		t.Fatalf("locate the game root: %v", err)
 	}
-	return filepath.Join(gameRoot, "extracted", "Media_extracted", "server_dep", "silkroad", "textdata")
+	main, err := config.MainCheckoutRoot(repository)
+	if err != nil {
+		t.Fatalf("locate the main checkout: %v", err)
+	}
+	dir, err := layRetailTextdata(filepath.Join(gameRoot, textdataArchive), filepath.Join(main, ".state", "cache", textdataCacheEntry))
+	if err != nil {
+		t.Fatalf("lay the retail textdata: %v", err)
+	}
+	return dir
+}
+
+/*
+==================
+layRetailTextdata
+
+The folder under cacheRoot that holds archivePath's textdata, laid the
+first time this archive (its size and modification time) is asked for.
+A laying writes into a staging folder and renames it into place, so a
+reader never sees half a folder; a concurrent laying that loses the rename
+leaves the winner's folder, whose bytes are the same.
+==================
+*/
+func layRetailTextdata(archivePath, cacheRoot string) (string, error) {
+	info, err := os.Stat(archivePath)
+	if err != nil {
+		return "", err
+	}
+	dir := filepath.Join(cacheRoot, fmt.Sprintf("%d-%d", info.Size(), info.ModTime().UnixNano()))
+	if _, statErr := os.Stat(dir); statErr == nil {
+		return dir, nil
+	}
+	if err := os.MkdirAll(cacheRoot, 0o755); err != nil {
+		return "", err
+	}
+	staging, err := os.MkdirTemp(cacheRoot, textdataStaging)
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(staging)
+	if err := writeTextdata(archivePath, staging); err != nil {
+		return "", err
+	}
+	if err := os.Rename(staging, dir); err != nil {
+		if _, statErr := os.Stat(dir); statErr == nil {
+			return dir, nil
+		}
+		return "", err
+	}
+	return dir, nil
+}
+
+/*
+==================
+writeTextdata
+
+Writes every file directly in the archive's textdata folder into dir,
+under its folded name.
+==================
+*/
+func writeTextdata(archivePath, dir string) error {
+	archive, err := pk2.Open(archivePath)
+	if err != nil {
+		return err
+	}
+	defer archive.Close()
+	for _, entry := range archive.Entries() {
+		name := pk2.FoldASCII(entry.Path)
+		rest, inFolder := strings.CutPrefix(name, textdataFolder)
+		if !inFolder || strings.Contains(rest, "/") {
+			continue
+		}
+		bytes, err := archive.Read(entry.Path)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(dir, rest), bytes, cacheFileMode); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 /*

@@ -13,6 +13,7 @@ gets its own back on the off path (#4690).
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import pk2_fixture
 import later_fixtures
 import json
 import tempfile
@@ -97,10 +98,10 @@ class LaterMallItemsTest(unittest.TestCase):
 	# ================
 	def fixture(self, base, drop_item=None, drop_skill=None, scroll_in_output=False):
 		later, native, output = base / "later", base / "native", base / "output"
-		text_root = output / mall_items.TEXT_ROOT
+		text_root = pk2_fixture.variant_text(output)
 		text_root.mkdir(parents=True)
 		later.mkdir()
-		(native / mall_items.TEXT_ROOT).mkdir(parents=True)
+		native_files = {}
 		item_rows = [later_item_row("ITEM_MALL_DECOY", mall_items.EXP_SCROLL_TYPE, 40000)]
 		for position, (code, kind) in enumerate(mall_items.ITEMS):
 			if code != drop_item:
@@ -132,11 +133,12 @@ class LaterMallItemsTest(unittest.TestCase):
 		scroll[mall_items.SKILL_OVERLAP] = NATIVE_OVERLAP
 		other = ["0"] * mall_items.SKILL_COLUMNS
 		other[0], other[1], other[3] = "1", "3110", "SKILL_NATIVE_NEIGHBOUR"
-		(native / mall_items.TEXT_ROOT / SCROLL_SHARD).write_bytes(utf16([scroll, other]))
+		native_files[SCROLL_SHARD] = (utf16([scroll, other]))
 		if scroll_in_output:
 			(text_root / SCROLL_SHARD).write_bytes(utf16([scroll, other]))
 		(text_root / mall_items.NAME_TABLE).write_bytes(
 			utf16([["1", "SN_NATIVE_A", "", "", "", "", "", "", "Native A"]]))
+		pk2_fixture.native_client(native, pk2_fixture.text_files(native_files))
 		return later, native, output, text_root
 
 	# ================
@@ -154,23 +156,19 @@ class LaterMallItemsTest(unittest.TestCase):
 			self.assertIs(source, avatars.V1696_SOURCE)
 			return {"Media": (data, index)}, {"Media": "fixture"}
 
-		def copy_asset_closure(rows, native_root, output_root, archives, worn=True):
+		def copy_asset_closure(rows, variant, archives, worn=True):
 			self.assertFalse(worn)
 			records = []
 			for row in rows:
 				path = "icon/" + row[items.ICON].replace("\\", "/")
-				target = output_root / shared.FOLDERS["Media"] / path
-				target.parent.mkdir(parents=True, exist_ok=True)
-				target.write_bytes(b"icon")
+				variant.write(f"Media/{path}", b"icon")
 				records.append({"archive": "Media", "path": path, "source": "later", "sha256": "x"})
 			return records
 
-		def copy_resource_closure(icons, native_root, output_root, archives):
+		def copy_resource_closure(icons, variant, archives):
 			records = []
 			for archive, path in sorted(icons):
-				target = output_root / shared.FOLDERS[archive] / path
-				target.parent.mkdir(parents=True, exist_ok=True)
-				target.write_bytes(b"icon")
+				variant.write(f"{archive}/{path}", b"icon")
 				records.append({"archive": archive, "path": path, "source": "later", "sha256": "x"})
 			return records
 

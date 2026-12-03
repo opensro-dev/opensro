@@ -10,7 +10,8 @@ Inventory and quickslots resolve the same receipt-owned cooldown rows.
 import { itemCooldown, type ItemCooldown } from "@/engine/foundation/gameplay/item-cooldowns";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import type { SkillCooldown } from "@/engine/foundation/gameplay/skill-cooldowns";
-const ROOT = "/assets/images/Media_extracted/";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
+const ROOT = "Media/";
 /*
 ================
 quickslotTimerPaths
@@ -18,9 +19,9 @@ quickslotTimerPaths
 */
 export function quickslotTimerPaths() {
 	return [
-		ROOT + "interface/skill/skill_delay.png",
-		ROOT + "interface/skill/skill_charge.png",
-		...Array.from( { length: 10 }, ( _, i ) => ROOT + "effect/icon/cool_time_" + i + ".png" )
+		nativeImage( ROOT + "interface/skill/skill_delay.ddj" ),
+		nativeImage( ROOT + "interface/skill/skill_charge.ddj" ),
+		...Array.from( { length: 10 }, ( _, i ) => nativeImage( ROOT + "effect/icon/cool_time_" + i + ".ddj" ) )
 	];
 }
 // 554800 binds the atlases; 565850 uses trunc(float(239 - float(ratio*239)))

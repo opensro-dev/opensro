@@ -9,7 +9,9 @@ import type { DamageText } from "@/engine/contracts/damage-text";
 import type { CastImpact } from "@/engine/contracts/gameplay";
 import type { EntityState } from "@/engine/contracts/world";
 import type { UiQuad } from "@/engine/contracts/ui";
-const ROOT = "/assets/images/Media_extracted/interface/hitcount/";
+import { nativeImage, nativeImageState } from "@/engine/foundation/assets/native-image-path";
+
+const ROOT = "Media/interface/hitcount/";
 /*
 ================
 damageTextAssets
@@ -17,7 +19,7 @@ damageTextAssets
 */
 export function damageTextAssets() {
 	return [ ...Array.from( { length: 10 }, ( _, i ) => `hitcount_${i}` ), "critical", "blocking", "resist" ].flatMap(
-		name => [ ROOT + name + "_shadow.png", ROOT + name + ".png" ]
+		name => [ nativeImageState( ROOT + name + ".ddj", "_shadow" ), nativeImage( ROOT + name + ".ddj" ) ]
 	);
 }
 // CIDamageText 8D3920: copy the impact position, not the target identity.
@@ -120,7 +122,7 @@ export function damageTextQuads( rows: readonly DamageText[], now: number, width
 					rect,
 					clip,
 					uv: [ 0, 0, 1, 1 ],
-					texture: ROOT + name + (shadow ? "_shadow" : "") + ".png",
+					texture: nativeImageState( ROOT + name + ".ddj", shadow ? "_shadow" : "" ),
 					color: shadow ? [ 1, 1, 1, alpha ] : [ ...row.color, alpha ]
 				} );
 			}

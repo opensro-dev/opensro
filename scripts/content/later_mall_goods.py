@@ -85,7 +85,9 @@ from pathlib import Path
 from vsro import import_vsro_alexandria as tables
 from avatars import mall_avatar_import as avatars
 from content import mall_tables as mall
-from core.prepare_client_resources import safe_target, write_atomically
+from content import variant_tables
+from core import game_tree
+from core.atomic_write import write_atomically
 from core.sro_paths import trees_overlap
 from content import alexandria_npcs as text_tables
 from cap110 import cap110_items as items
@@ -95,7 +97,6 @@ from core import build_env
 
 MARKER = ".opensro-later-mall.json"
 FORMAT = "opensro-later-mall-v1"
-TEXT_ROOT = mall.TEXT_ROOT
 SHOP_TAB_TABLE = "refshoptab.txt"
 SHOP_TAB_CODE = 3
 TAB_LABEL = 5
@@ -133,20 +134,10 @@ MALL_CURRENCIES = ("2", "4", "16")
 
 
 # ================
-# tree_reader
-#
-# The built tree's textdata as a later_tables.Archive (its overlay of
-# the output on the native extraction).
-# ================
-def tree_reader(native, output):
-	return later_tables.Archive.overlay(native / TEXT_ROOT, output / TEXT_ROOT)
-
-
-# ================
 # sharded_rows
 #
 # The rows of one sharded table of the tree (itemdata, characterdata),
-# read through the tree's later_tables.Archive (tree_reader). A tree without the
+# read through the tree's later_tables.Archive (Archive.game). A tree without the
 # table yields none; a listed shard the tree lacks is an error, never a
 # silent loss of its rows.
 # ================
@@ -423,17 +414,17 @@ def goods_rows(later, tree, rent_rows=None, item_by_id=None):
 # mall price rows (by currency) added to packages the tree already held.
 # The package and its other rows, such as a gold shop's, stay.
 # ================
-def strip_joined(output, joined):
+def strip_joined(variant, joined):
 	if not joined:
 		return
 	for name in ("refshopgoods.txt", "refpricepolicyofitem.txt"):
-		path = safe_target(output / TEXT_ROOT, name)
-		if not path.exists():
+		game_path = variant_tables.text_path(name)
+		if variant.laid_file(game_path) is None:
 			continue
-		lines = tables.records(tables.decode_table(path.read_bytes()))
+		lines = tables.records(tables.decode_table(variant.read(game_path)))
 		kept = [line for line in lines if not joined_row(name, line.split("\t"), joined)]
 		if len(kept) != len(lines):
-			write_atomically(path, b"\xff\xfe" + ("\r\n".join(kept) + "\r\n").encode("utf-16-le"))
+			variant.write(game_path, variant_tables.UTF16_MARK + ("\r\n".join(kept) + "\r\n").encode("utf-16-le"))
 
 
 # ================
@@ -567,20 +558,18 @@ def read_tree(read, goods_off=False):
 # strip_mall posture for the step's own table: the native tree has no
 # refrentitem.txt, so a file the terms leave empty is removed again.
 # ================
-def strip_rent(output, terms):
-	if not terms:
+def strip_rent(variant, terms):
+	game_path = variant_tables.text_path(RENT_TABLE)
+	if not terms or variant.laid_file(game_path) is None:
 		return
-	path = safe_target(output / TEXT_ROOT, RENT_TABLE)
-	if not path.exists():
-		return
-	lines = tables.records(tables.decode_table(path.read_bytes()))
+	lines = tables.records(tables.decode_table(variant.read(game_path)))
 	kept = [line for line in lines if not (len(line.split("\t")) > RENT_CODE and line.split("\t")[RENT_CODE] in terms)]
 	if len(kept) == len(lines):
 		return
 	if not any(line.strip() and not line.startswith("//") for line in kept):
-		path.unlink()
+		variant.remove(game_path)
 		return
-	write_atomically(path, b"\xff\xfe" + ("\r\n".join(kept) + "\r\n").encode("utf-16-le"))
+	variant.write(game_path, variant_tables.UTF16_MARK + ("\r\n".join(kept) + "\r\n").encode("utf-16-le"))
 
 
 # ================
@@ -594,18 +583,39 @@ def add_goods(later_root, native, output):
 	if trees_overlap(native, output):
 		raise ValueError("later mall output must be separate from the native extraction")
 	marker = output / MARKER
-	if marker.exists():
-		previous = json.loads(marker.read_text(encoding="utf-8"))
-		mall.strip_mall(output, set(previous.get("packages", [])))
-		strip_joined(output, previous.get("joined", {}))
-		strip_rent(output, set(previous.get("rentTerms", [])))
-		avatars.strip_tabs(output, set(previous.get("tabs", [])))
-		avatars.strip_text_rows(output, set(previous.get("tabLabels", [])))
-		marker.unlink()
-	if not avatars.source_present(later_root, avatars.V1696_SOURCE):
-		return {"enabled": False, "skipped": "no v1.696 client"}
+	with game_tree.variant_tree(native, output) as variant:
+		if marker.exists():
+			strip_previous(variant, json.loads(marker.read_text(encoding="utf-8")))
+			marker.unlink()
+		if not avatars.source_present(later_root, avatars.V1696_SOURCE):
+			return {"enabled": False, "skipped": "no v1.696 client"}
+		return list_goods(variant, later_root, marker)
+
+
+# ================
+# strip_previous
+#
+# Every row a previous run listed: its packages, the goods and prices it
+# joined to the tree's packages, its rent terms, its tabs and their
+# labels.
+# ================
+def strip_previous(variant, previous):
+	mall.strip_mall(variant, set(previous.get("packages", [])))
+	strip_joined(variant, previous.get("joined", {}))
+	strip_rent(variant, set(previous.get("rentTerms", [])))
+	avatars.strip_tabs(variant, set(previous.get("tabs", [])))
+	variant_tables.strip_records(variant, TEXT_TABLE, set(previous.get("tabLabels", [])))
+
+
+# ================
+# list_goods
+#
+# The on path: the later goods the tree's items admit, in the variant's
+# mall tables, rent table and shop tabs.
+# ================
+def list_goods(variant, later_root, marker):
 	tables.require_vsro_pin(later_root, tuple(avatars.FOLDERS), avatars.source_pins(avatars.V1696_SOURCE))
-	read = tree_reader(native, output)
+	read = later_tables.Archive.game(variant)
 	with ExitStack() as stack:
 		archives, identities = avatars.open_archives(stack, later_root, avatars.V1696_SOURCE)
 		source = later_tables.Archive.media(*archives["Media"])
@@ -624,31 +634,41 @@ def add_goods(later_root, native, output):
 		and any(len(row) > SHOP_TAB_CODE and row[0] == later_tables.SERVICE_ON and row[SHOP_TAB_CODE] == code for row in later_tabs)}
 	rows, summary = goods_rows(later, tree, rent_rows, item_by_id)
 	if summary.get("unstage"):
-		mall.strip_mall(output, set(summary["unstage"]))
+		mall.strip_mall(variant, set(summary["unstage"]))
 	for name, _ in mall.MALL_TABLES:
 		if not read.has(name):
 			raise ValueError(f"the tree has no {name} to list the later goods in")
-		raw = read.file(name)
-		write_atomically(safe_target(output / TEXT_ROOT, name), text_tables.append_rows(raw, rows[name]))
+		variant.write(variant_tables.text_path(name), text_tables.append_rows(read.file(name), rows[name]))
 	if rows[RENT_TABLE]:
-		write_atomically(safe_target(output / TEXT_ROOT, RENT_TABLE),
+		variant.write(variant_tables.text_path(RENT_TABLE),
 			text_tables.append_rows(read.file(RENT_TABLE, missing=b""), rows[RENT_TABLE]))
-	summary["tabLabels"] = []
-	if summary.get("tabs"):
-		current = tables.table_rows(read.file(SHOP_TAB_TABLE, missing=b""))
-		carried = []
-		for code in summary["tabs"]:
-			row = carried_tab_row(current, later_tabs, code)
-			carried.append(row)
-			current.append(row)
-		write_atomically(safe_target(output / TEXT_ROOT, SHOP_TAB_TABLE),
-			text_tables.append_rows(read.file(SHOP_TAB_TABLE, missing=b""), carried))
-		labels = [tab_label_row(row[TAB_LABEL], label_texts[row[TAB_LABEL]]) for row in carried
-			if len(row) > TAB_LABEL and row[TAB_LABEL] in label_texts]
-		if labels:
-			write_atomically(safe_target(output / TEXT_ROOT, TEXT_TABLE),
-				text_tables.append_rows(read.file(TEXT_TABLE), labels))
-			summary["tabLabels"] = [row[1] for row in labels]
+	summary["tabLabels"] = carry_tabs(variant, read, summary.get("tabs", []), later_tabs, label_texts)
 	summary.update({"enabled": True, "format": FORMAT, "laterArchiveHashes": identities})
 	write_atomically(marker, (json.dumps(summary, indent=2) + "\n").encode("utf-8"))
 	return summary
+
+
+# ================
+# carry_tabs
+#
+# The later client's tabs a good landed in, appended to the variant's
+# shop tabs, and their labels to its interface texts. Returns the label
+# symbols written.
+# ================
+def carry_tabs(variant, read, codes, later_tabs, label_texts):
+	if not codes:
+		return []
+	current = tables.table_rows(read.file(SHOP_TAB_TABLE, missing=b""))
+	carried = []
+	for code in codes:
+		row = carried_tab_row(current, later_tabs, code)
+		carried.append(row)
+		current.append(row)
+	variant.write(variant_tables.text_path(SHOP_TAB_TABLE),
+		text_tables.append_rows(read.file(SHOP_TAB_TABLE, missing=b""), carried))
+	labels = [tab_label_row(row[TAB_LABEL], label_texts[row[TAB_LABEL]]) for row in carried
+		if len(row) > TAB_LABEL and row[TAB_LABEL] in label_texts]
+	if not labels:
+		return []
+	variant.write(variant_tables.text_path(TEXT_TABLE), text_tables.append_rows(read.file(TEXT_TABLE), labels))
+	return [row[1] for row in labels]

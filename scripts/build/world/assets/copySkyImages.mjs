@@ -6,14 +6,14 @@ Every world producer shares the lens prerequisite, including standalone
 region builds that do not pass through the full resource build entry point.
 ===========================================================================
 */
-import { copyIntoPublicTree } from "../../shared/publicWrite.mjs";
+import { publishConvertedImage } from "../../shared/convertedImages.mjs";
+import { writeIntoPublicTree } from "../../shared/publicWrite.mjs";
 import { buildNativeSkyStarPrimitive } from "../../../../apps/client-next/src/engine/foundation/rendering/star-construction.ts";
 export { buildNativeSkyStarPrimitive };
 import { copyFile, mkdir } from "node:fs/promises";
 import path from "node:path";
-import { toPublicImagePath } from "../../shared/assetPaths.mjs";
-import { exists } from "../io.mjs";
-import { imagePublicRoot, imageSourceRoot, normalizeAssetPath } from "../paths.mjs";
+import { NATIVE_IMAGE_SUFFIX, toPublicImagePath } from "../../shared/assetPaths.mjs";
+import { imagePublicRoot, normalizeAssetPath } from "../paths.mjs";
 import { resolveLoginSkyEnvironment } from "./environment/index.mjs";
 import { buildNativeLensResources } from "../../shared/nativeLensResources.mjs";
 
@@ -59,13 +59,10 @@ resolveSkyTextures
 export function resolveSkyTextures() {
 	return {
 		nativeSkyDistance: 3500,
-		// Each row names the file that ships: a flare publishes only its native
-		// container, so its row points there rather than at a PNG it no longer has.
+		// Each row names the file that ships (.texture for every sky image).
 		textures: SKYBOX_TEXTURES.map( ( texture ) => ({
 			...texture,
-			publicPath: texture.role === "flare" ?
-				skyImagePublicPath( texture.sourcePath ).replace( /\.png$/, ".texture" ) :
-				skyImagePublicPath( texture.sourcePath )
+			publicPath: skyImagePublicPath( texture.sourcePath )
 		}) ),
 		glowTexturePublicPath: skyImagePublicPath( "skybox/glow.ddj" ),
 		cloudTexturePublicPath: skyImagePublicPath( "skybox/cloud1.ddj" ),
@@ -73,9 +70,7 @@ export function resolveSkyTextures() {
 		cloudTextureFactorAlphaByte: null,
 		shadowSphereTexturePublicPath: skyImagePublicPath( "skybox/shadowsphere.ddj" ),
 		sunTexturePublicPath: skyImagePublicPath( NATIVE_SUN_TEXTURE_SOURCE ),
-		flareTexturePublicPaths: FLARE_TEXTURE_SOURCES.map( source =>
-			skyImagePublicPath( source ).replace( /\.png$/, ".texture" )
-		),
+		flareTexturePublicPaths: FLARE_TEXTURE_SOURCES.map( skyImagePublicPath ),
 		moonTexturePublicPaths: MOON_TEXTURE_SOURCES.map( ( sourcePath ) => skyImagePublicPath( sourcePath ) ),
 		starPrimitive: buildNativeSkyStarPrimitive(),
 		environment: resolveLoginSkyEnvironment()
@@ -90,29 +85,21 @@ The lens prerequisite is injectable so isolated tests drive the copy alone.
 ================
 */
 export async function copyReferencedSkyImages( skyTextures, lensBuild = buildNativeLensResources ) {
-	await lensBuild();
+	const lenses = await lensBuild();
 	for ( const texture of skyTextures.textures ) {
 		const relativeImagePath = skyImageRelativePath( texture.sourcePath );
-		const source = path.join( imageSourceRoot, "Map_extracted", ...relativeImagePath.split( "/" ) );
 		const target = path.join( imagePublicRoot, "Map_extracted", ...relativeImagePath.split( "/" ) );
 
-		if ( !(await exists( source )) ) {
-			throw new Error( `Missing converted sky texture ${source}; run the DDJ image conversion first.` );
+		// A lens texture (the flares and the sun disc, lens2) publishes the
+		// container the native lens generation made, which carries its own
+		// mips; every other sky image its archive image's surface.
+		if ( !FLARE_TEXTURE_SOURCES.includes( texture.sourcePath ) ) {
+			await publishConvertedImage( `/assets/images/Map_extracted/${relativeImagePath}` );
+			continue;
 		}
-
-		// The flares bind their native containers (flareTexturePublicPaths
-		// below); their PNG conversions have no consumer, so only the sun
-		// disc (lens2, role "sun") publishes a PNG beside its container.
-		// Publishing the other seven packed them into the game-images
-		// startup group for nothing (issue #273, delivery duplicates).
-		if ( texture.role !== "flare" ) {
-			await copyIntoPublicTree( source, target );
-		}
-		if ( FLARE_TEXTURE_SOURCES.includes( texture.sourcePath ) ) {
-			const resource = source.replace( /\.png$/, ".texture" );
-			if ( !(await exists( resource )) ) throw Error( `Native lens generation did not publish ${resource}` );
-			await copyIntoPublicTree( resource, target.replace( /\.png$/, ".texture" ) );
-		}
+		const lens = lenses.get( path.basename( relativeImagePath, NATIVE_IMAGE_SUFFIX ) );
+		if ( !lens ) throw Error( `Native lens generation made no container for ${relativeImagePath}` );
+		await writeIntoPublicTree( target, lens );
 	}
 }
 
@@ -131,5 +118,5 @@ skyImageRelativePath
 ================
 */
 function skyImageRelativePath( sourcePath ) {
-	return normalizeAssetPath( sourcePath ).replace( /\.[^.]+$/, ".png" );
+	return normalizeAssetPath( sourcePath ).replace( /\.[^.]+$/, NATIVE_IMAGE_SUFFIX );
 }

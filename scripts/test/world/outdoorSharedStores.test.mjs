@@ -7,8 +7,9 @@ Two consecutive builds over fixture roots with an injected resource
 builder (the seam copyReferencedSkyImages takes for its lens build):
 the first commits a record, the second reuses it without rebuilding;
 a same-path geometry change and a corrupted content-addressed mesh
-both rebuild and repair. Everything lives under one temp root -
-records, public tree and hash cache - so custom-root isolation is the
+both rebuild and repair. The game files live in a fixture game tree
+(gameFiles.mjs) installed for each test; records and the public tree
+live under the same temp root, so custom-root isolation is the
 fixture's shape, not an assertion bolted on. Each build is timed
 against the five-second incremental smoke budget.
 
@@ -37,6 +38,7 @@ import {
 	OUTDOOR_WORLD_OBJECT_MESH_ROOT_PUBLIC_PATH
 } from "../../build/world/outdoorSharedStores.mjs";
 import { OUTDOOR_WORLD_OBJECT_INDEX_PUBLIC_PATH } from "../../build/world/constants.mjs";
+import { installGameTree, layGameFile } from "./gameFiles.mjs";
 
 const BUILDER = "fixture-builder";
 const SMOKE_BUDGET_MS = 5000;
@@ -66,28 +68,25 @@ makeFixture
 
 One sector using object 7 twice, a text object.ifo naming a fixture
 geometry file, and the usage row a previous build would have cached.
+The game tree over the fixture root is the build's until cleanup.
 ================
 */
 async function makeFixture() {
 	const root = await mkdtemp( path.join( os.tmpdir(), "sro-outdoor-stores-" ) );
-	const extractedRoot = path.join( root, "extracted" );
-	const mapRoot = path.join( extractedRoot, "Map_extracted" );
 	const publicRoot = path.join( root, "public" );
 	const recordsRoot = path.join( root, "records" );
-	await mkdir( path.join( mapRoot, "1" ), { recursive: true } );
-	await mkdir( path.join( mapRoot, "res" ), { recursive: true } );
-	await writeFile( path.join( mapRoot, "object.ifo" ), 'JMXVOBJI1000\n1\n7 0x1 "res/fixture.bsr"\n' );
+	layGameFile( root, "Map/object.ifo", 'JMXVOBJI1000\n1\n7 0x1 "res/fixture.bsr"\n' );
 	const o2Bytes = Buffer.from( "fixture o2 bytes, never parsed (usage is cached)" );
-	await writeFile( path.join( mapRoot, "1", "2.o2" ), o2Bytes );
-	const geometryPath = path.join( mapRoot, "res", "fixture.bsr" );
-	await writeFile( geometryPath, "geometry generation A" );
+	layGameFile( root, "Map/1/2.o2", o2Bytes );
+	const geometryPath = layGameFile( root, "Map/res/fixture.bsr", "geometry generation A" );
+	const restoreTree = installGameTree( root );
 	const sector = {
 		id: "0x0102",
 		regionId: 0x0102,
 		sectorX: 2,
 		sectorY: 1,
-		mapBasePath: path.join( mapRoot, "1", "2" ),
-		navmeshPath: path.join( mapRoot, "1", "2.nvm" )
+		mapBasePath: "Map/1/2",
+		navmeshPath: "Data/navmesh/nv_0102.nvm"
 	};
 	commitSectorUsage( recordsRoot, sector.id, {
 		signature: `${BUILDER}:${sha256( o2Bytes )}`,
@@ -98,8 +97,8 @@ async function makeFixture() {
 		calls.count += 1;
 		// A directory listing among the tracked reads: its recorded
 		// identity must relocate with the tree like any file read.
-		await readdir( path.join( options.extractedRoot, "Map_extracted", "res" ) );
-		const geometry = await readFile( path.join( options.extractedRoot, "Map_extracted", "res", "fixture.bsr" ) );
+		await readdir( path.join( options.extractedRoot, "Map", "res" ) );
+		const geometry = await readFile( path.join( options.extractedRoot, "Map", "res", "fixture.bsr" ) );
 		return {
 			bsr: options.objectDefinitions.map( ( definition ) => ({
 				objectId: definition.objectId,
@@ -119,15 +118,24 @@ async function makeFixture() {
 	};
 	const options = {
 		sectors: [ sector ],
-		extractedRoot,
 		publicRoot,
 		recordsRoot,
 		builderHash: BUILDER,
 		jobs: 1,
-		hashCachePath: path.join( root, "hash-cache.json" ),
 		buildObjectResources
 	};
-	return { root, extractedRoot, publicRoot, recordsRoot, geometryPath, sector, calls, options };
+	return { root, publicRoot, recordsRoot, geometryPath, sector, calls, options, restoreTree };
+}
+
+/*
+================
+sectorFile
+
+The file under a fixture root a sector's game path names.
+================
+*/
+function sectorFile( fixture, sector, extension ) {
+	return path.join( fixture.root, ...`${sector.mapBasePath}.${extension}`.split( "/" ) );
 }
 
 /*
@@ -136,6 +144,7 @@ cleanup
 ================
 */
 async function cleanup( fixture ) {
+	fixture.restoreTree();
 	closeOutdoorActionStore( fixture.recordsRoot );
 	await rm( fixture.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 } );
 }
@@ -260,17 +269,18 @@ test("the usage aggregate moves by transactional delta: one sector changes, one 
 	const fixture = await makeFixture();
 	try {
 		// A second sector with a real .o2, its usage row primed as a
-		// previous build would have cached it (one placement).
+		// previous build would have cached it (one placement). Laid
+		// before the first build reads the tree.
 		const sector2 = {
 			id: "0x0103",
 			regionId: 0x0103,
 			sectorX: 3,
 			sectorY: 1,
-			mapBasePath: path.join( fixture.extractedRoot, "Map_extracted", "1", "3" ),
-			navmeshPath: path.join( fixture.extractedRoot, "Map_extracted", "1", "3.nvm" )
+			mapBasePath: "Map/1/3",
+			navmeshPath: "Data/navmesh/nv_0103.nvm"
 		};
 		const o2v1 = encodeO2( 1 );
-		await writeFile( `${sector2.mapBasePath}.o2`, o2v1 );
+		layGameFile( fixture.root, "Map/1/3.o2", o2v1 );
 		commitSectorUsage( fixture.recordsRoot, sector2.id, {
 			signature: `${BUILDER}:${sha256( o2v1 )}`,
 			ids: [ [ 7, 1 ] ]
@@ -283,7 +293,7 @@ test("the usage aggregate moves by transactional delta: one sector changes, one 
 
 		// Only sector2's content moves (1 -> 3 placements): the
 		// aggregate adjusts by that sector's delta alone.
-		await writeFile( `${sector2.mapBasePath}.o2`, encodeO2( 3 ) );
+		await writeFile( sectorFile( fixture, sector2, "o2" ), encodeO2( 3 ) );
 		await buildOutdoorSharedObjectResources( both );
 		aggregate = readObjectUsageAggregate( fixture.recordsRoot );
 		assert.deepEqual( aggregate.counts, [ [ 7, 5 ] ], "delta +2 from the changed sector only" );
@@ -314,10 +324,10 @@ test("an unchanged aggregate whose sector keys were written in another order com
 			regionId: 0x0103,
 			sectorX: 3,
 			sectorY: 1,
-			mapBasePath: path.join( fixture.extractedRoot, "Map_extracted", "1", "3" ),
-			navmeshPath: path.join( fixture.extractedRoot, "Map_extracted", "1", "3.nvm" )
+			mapBasePath: "Map/1/3",
+			navmeshPath: "Data/navmesh/nv_0103.nvm"
 		};
-		await writeFile( `${sector2.mapBasePath}.o2`, encodeO2( 1 ) );
+		layGameFile( fixture.root, "Map/1/3.o2", encodeO2( 1 ) );
 		const both = { ...fixture.options, sectors: [ fixture.sector, sector2 ] };
 		await buildOutdoorSharedObjectResources( both );
 
@@ -376,7 +386,7 @@ test("an inconsistent aggregate is reconstructed from verified rows, and commitS
 		// not parseable, so give the sector a real one first whose
 		// row the collector trusts, then corrupt only the aggregate).
 		const realO2 = encodeO2( 4 );
-		await writeFile( `${fixture.sector.mapBasePath}.o2`, realO2 );
+		await writeFile( sectorFile( fixture, fixture.sector, "o2" ), realO2 );
 		commitSectorUsage( fixture.recordsRoot, fixture.sector.id, {
 			signature: `${BUILDER}:${sha256( realO2 )}`,
 			ids: [ [ 7, 4 ] ]
@@ -481,18 +491,18 @@ test("relocating the whole tree keeps reuse: file and directory reads resolve un
 		const first = await buildOutdoorSharedObjectResources( fixture.options );
 		assert.equal( fixture.calls.count, 1 );
 
-		// The whole checkout moves - records, public tree, extraction -
-		// and the old location ceases to exist. Recorded dependency
-		// identities are root-relative, so the moved store still
-		// describes the moved sources, listings included.
+		// The whole checkout moves - records, public tree, game
+		// files - and the old location ceases to exist. Recorded
+		// dependency identities are root-relative, so the moved
+		// store still describes the moved sources, listings included.
 		closeOutdoorActionStore( fixture.recordsRoot );
 		await cp( fixture.root, movedRoot, { recursive: true } );
 		await rm( fixture.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 } );
+		const restoreMovedTree = installGameTree( movedRoot );
 		const movedRecordsRoot = path.join( movedRoot, "records" );
 		try {
 			const movedOptions = {
 				sectors: [ fixture.sector ],
-				extractedRoot: path.join( movedRoot, "extracted" ),
 				publicRoot: path.join( movedRoot, "public" ),
 				recordsRoot: movedRecordsRoot,
 				builderHash: BUILDER,
@@ -513,7 +523,7 @@ test("relocating the whole tree keeps reuse: file and directory reads resolve un
 			// and the new content-addressed mesh lands under the
 			// moved public root with a new name.
 			await writeFile(
-				path.join( movedRoot, "extracted", "Map_extracted", "res", "fixture.bsr" ),
+				path.join( movedRoot, "Map", "res", "fixture.bsr" ),
 				"geometry generation B, changed after the move"
 			);
 			const rebuilt = await buildOutdoorSharedObjectResources( movedOptions );
@@ -521,10 +531,33 @@ test("relocating the whole tree keeps reuse: file and directory reads resolve un
 			assert.notEqual( rebuilt.index.meshFiles[0].sha256, first.index.meshFiles[0].sha256 );
 			await stat( publishedFile( rebuilt.index.meshFiles[0].publicPath, movedOptions.publicRoot ) );
 		} finally {
+			restoreMovedTree();
 			closeOutdoorActionStore( movedRecordsRoot );
 		}
 	} finally {
 		await rm( movedRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 } );
+		await cleanup( fixture );
+	}
+});
+
+test("a rebuild that rewrites a published file the last build read does not count as a foreign change", async () => {
+	const fixture = await makeFixture();
+	try {
+		// The builder reads one of its own published files and rewrites
+		// it, as the resource builder reads the textures it publishes.
+		const ownOutput = path.join( fixture.publicRoot, "assets", "world", "outdoor", "own-output.txt" );
+		const build = fixture.options.buildObjectResources;
+		fixture.options.buildObjectResources = async ( options ) => {
+			await mkdir( path.dirname( ownOutput ), { recursive: true } );
+			await readFile( ownOutput ).catch( () => null );
+			await writeFile( ownOutput, `generation ${fixture.calls.count}` );
+			return build( options );
+		};
+		await buildOutdoorSharedObjectResources( fixture.options );
+		await writeFile( fixture.geometryPath, "geometry generation B" );
+		await buildOutdoorSharedObjectResources( fixture.options );
+		assert.equal( fixture.calls.count, 2 );
+	} finally {
 		await cleanup( fixture );
 	}
 });

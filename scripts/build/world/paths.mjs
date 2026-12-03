@@ -14,18 +14,22 @@ linked git worktree names in its .git file.
 
 ===========================================================================
 */
-import {
-	GENERATED_ROOT,
-	MAIN_CHECKOUT_ROOT,
-	intermediateImagePath,
-	sharedCachePath
-} from "../../lib/generatedRoot.mjs";
+import { GENERATED_ROOT, MAIN_CHECKOUT_ROOT, buildStatePath, sharedCachePath } from "../../lib/generatedRoot.mjs";
+import { stateRootOf } from "../../lib/stateLayout.mjs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export { normalizeAssetPath } from "../shared/assetPaths.mjs";
 
 const scriptDir = path.dirname( fileURLToPath( import.meta.url ) );
+// An archive every client root holds (game_tree.GAME_ARCHIVES).
+const PROBE_ARCHIVE = "Media.pk2";
+// The variant runner's record of what it was built from
+// (variant_stamp.py; its arguments.native is the native extracted tree).
+const VARIANT_STAMP = "variant-stamp.json";
+// A stamp path inside the variant's staging (variant_stamp.STAGING_PREFIX).
+const STAGING_PREFIX = "@staging/";
 
 export const rebuildRoot = path.resolve( scriptDir, "..", "..", ".." );
 
@@ -65,20 +69,13 @@ export const gameRoot = resolveGameRoot();
 // Where gameRoot came from, for reports: the variable or the checkout layout.
 export const gameRootSource = process.env.SRO_GAME_ROOT?.trim() ? "SRO_GAME_ROOT" : "beside the main checkout";
 export const extractedRoot = path.join( gameRoot, "extracted" );
-export const dataExtractedRoot = path.join( extractedRoot, "Data_extracted" );
-export const mapExtractedRoot = path.join( extractedRoot, "Map_extracted" );
-export const mediaExtractedRoot = path.join( extractedRoot, "Media_extracted" );
-
-// Native client-owned table root loaded through `%stextdata\\...` format
-// strings. Keep this distinct from `Media_extracted/resinfo`: resinfo may
-// contain older UI-facing mirrors and is not a substitute for retail table
-// ownership.
-export const retailTextdataRoot = path.join( mediaExtractedRoot, "server_dep", "silkroad", "textdata" );
-
-// The supplied v1.150 client archive's matching skilleffect mirror. It is
-// corroborating evidence for newer server rows, not a replacement for the
-// complete server textdata corpus.
-export const clientV150ResinfoRoot = path.join( mediaExtractedRoot, "resinfo" );
+export const gameArchiveRoot = resolveGameArchiveRoot( gameRoot );
+// The client's music as MP3 (prepare_client_music.py), the one client
+// input the build does not read from an archive: the native client's
+// tracks, and a variant's own laid over them (area_music.py).
+export const MUSIC_FOLDER = "Music_mp3";
+export const nativeMusicRoot = path.join( gameArchiveRoot, "extracted", MUSIC_FOLDER );
+export const musicSourceRoots = [ ...new Set( [ path.join( extractedRoot, MUSIC_FOLDER ), nativeMusicRoot ] ) ];
 
 // The generated tree has one owner (scripts/lib/generatedRoot.mjs), which
 // honours SRO_GENERATED_ROOT.
@@ -115,29 +112,27 @@ export function resolveServerGameDataRoot( env = process.env, mainCheckout = MAI
 export const serverGameDataRoot = resolveServerGameDataRoot();
 export const publicRoot = path.join( generatedRoot, "client-public" );
 export const publicAssetsRoot = path.join( publicRoot, "assets" );
-export const imageSourceRoot = intermediateImagePath();
 // The native character textures (nativeCharacterTextures.mjs): named by
 // the generator's hash and the source bytes, so trees may share them
-// under SRO_SHARED_CACHE_ROOT; else beside the image sources.
+// under SRO_SHARED_CACHE_ROOT; else in the build's .state cache.
 export const characterTextureRoot = sharedCachePath(
 	"native-character",
-	path.join( imageSourceRoot, "native-character" )
+	buildStatePath( "native-character-textures" )
 );
 
 /*
 ================
 modelReadRoots
 
-The discover roots of an action that reads model data and textures:
-its data root, the image sources, and the character texture cache. The
-cache comes last: unshared it lies inside images, which matches first,
-so a record names its reads as it always did; shared (opensro #3755) it
-lies outside, and without this root every read of it refused ("lies
-outside its discoverRoots", r203, 11-20).
+The discover roots of an action that reads model data and textures: its
+data root and the character texture cache (textures themselves are game
+reads). Shared (opensro #3755) the cache lies outside every other root,
+and without this one every read of it refused ("lies outside its
+discoverRoots", r203, 11-20).
 ================
 */
-export function modelReadRoots( data ) {
-	return { data, images: imageSourceRoot, characterTextures: characterTextureRoot };
+export function modelReadRoots( extra = {} ) {
+	return { ...extra, characterTextures: characterTextureRoot };
 }
 export const imagePublicRoot = path.join( publicAssetsRoot, "images" );
 
@@ -166,20 +161,6 @@ toGameRelative
 */
 export function toGameRelative( value, sourceGameRoot = gameRoot ) {
 	return gameRelativePath( value, { checkout: rebuildRoot, mainCheckout: mainCheckoutRoot, game: sourceGameRoot } );
-}
-
-/*
-================
-toImageSourceRelative
-
-A converted image's path relative to the tree that holds it, with forward
-slashes. Published assets carry this, never a location: the build root's
-own name must not reach a published file, or two builds of the same
-sources into differently named roots differ byte for byte.
-================
-*/
-export function toImageSourceRelative( value, root = imageSourceRoot ) {
-	return path.relative( root, value ).replaceAll( "\\", "/" );
 }
 
 /*
@@ -218,4 +199,28 @@ The retail region id from its unsigned sector bytes.
 */
 export function regionIdFromSectorCoordinates( sectorX, sectorY ) {
 	return toHex16( ((sectorY & 0xff) << 8) | (sectorX & 0xff) );
+}
+
+/*
+================
+resolveGameArchiveRoot
+
+The folder holding the client's resource archives (<name>.pk2) under the
+game tree (lib/gameTree.mjs): the game root itself for a client, the
+native client a variant was built from for a variant root, which holds
+only its extracted tree (variant_stamp.py records the native extracted
+tree; its parent is the client). A root with neither keeps gameRoot, and
+the first archive read names it.
+================
+*/
+export function resolveGameArchiveRoot( root ) {
+	const stamp = path.join( stateRootOf( root ), VARIANT_STAMP );
+	if ( existsSync( path.join( root, PROBE_ARCHIVE ) ) || !existsSync( stamp ) ) {
+		return root;
+	}
+	const native = JSON.parse( readFileSync( stamp, "utf8" ) ).inputs.arguments.native;
+	const resolved = native.startsWith( STAGING_PREFIX ) ?
+		path.join( path.dirname( root ), native.slice( STAGING_PREFIX.length ) ) :
+		native;
+	return path.dirname( path.resolve( resolved ) );
 }

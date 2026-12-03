@@ -10,7 +10,8 @@ pack format, the asset worker or the release tools.
 
 ## The short version
 
-1. `pnpm assets build` turns `extracted/` into the public tree
+1. `pnpm assets build` turns the game tree — the client's archives read in
+   place, plus the `extracted/` overlay — into the public tree
    `.generated/client-public/assets/` and packs it into about 190 binary
    packs (`assets/packs/*.bin`) listed in `assets/packs/manifest.json`.
 2. The browser's asset worker reads every file through that manifest:
@@ -36,7 +37,7 @@ pack format, the asset worker or the release tools.
 | Stage | Location | Owner |
 | --- | --- | --- |
 | Client | `<game root>/*.pk2`, `SRO_Client.exe` | the player's own install, never committed |
-| Extraction | `<game root>/extracted/` | `pnpm assets prepare` (`scripts/core/prepare_client_resources.py`) |
+| Overlay | `<game root>/extracted/` | imports and the variant write here; `pnpm assets prepare` adds only `Music_mp3` |
 | Converted sources | `.generated/intermediate/` | image conversion, native texture mips |
 | Public tree | `.generated/client-public/assets/` | the build steps (`scripts/build/`) |
 | Packs | `.generated/client-public/assets/packs/` | the pack tail (`scripts/build/packPublicTree.mjs`) |
@@ -302,11 +303,9 @@ capped at the jobs that fit in half the memory free when the build starts
 | libuv thread pool (runs the gzip compression the packer awaits) | 4 | `SRO_BUILD_JOBS` (at least 4) |
 | Outdoor region builders (`--jobs=N` still overrides) | 2 | `SRO_BUILD_JOBS` |
 | Resource-build lanes running side by side | 2 | `SRO_BUILD_JOBS` |
-| Image conversion (`convert_images.py`) | 1 process | a pool of `SRO_BUILD_JOBS` processes |
 
 Outputs never depend on the setting: every stage writes the same bytes
-whatever its concurrency (`test_image_conversion_jobs.py` checks the image
-pool), so it is not part of the build fingerprint. Lower it when the machine
+whatever its concurrency, so it is not part of the build fingerprint. Lower it when the machine
 must stay responsive, for example `SRO_BUILD_JOBS=4 pnpm assets build`.
 Entry points import `buildParallelism.mjs` first, because libuv reads
 `UV_THREADPOOL_SIZE` once, when the pool first starts.
@@ -338,9 +337,9 @@ cache is keyed by code, never by a file merely existing:
 
 | Cache | Key |
 | --- | --- |
-| The whole build | the resource-build fingerprint: inputs, outputs, `scripts/build/`, every file the entries can run outside it (the converter, `sro_paths.py`, `scripts/lib/`), and the `SRO_ASSET_PACK_BASELINE` file |
+| The whole build | the resource-build fingerprint: inputs, outputs, `scripts/build/`, every file the entries can run outside it (`sro_paths.py`, `scripts/lib/`), and the `SRO_ASSET_PACK_BASELINE` file |
 | Outdoor region bundles and shared indexes | the outdoor builder hash (`outdoorRegionLedger.mjs outdoorBuilderHash`): what the builder's byte code reaches (`OUTDOOR_BYTE_CODE`, the functions the bundles and stores are made by) plus the seasonal layer table, then each region's own input digest. The pass around those functions (records, claims, locks, archives) is not in it |
-| Converted PNGs (`convert_images.py`) | the `image-conversion` code stamp, then the PNG's mtime against its source |
+| Archive images published as PNG (`textures/gameImages.mjs`) | none: each publisher decodes the archive entry and leaves a target holding the same bytes |
 | Block textures (`.texture`) | the encoder's sha256 plus the source's |
 | Crowd VAT bakes | `CROWD_VAT_COMPILER_VERSION` |
 | The expanded game root (`build_alexandria_variant.py`) | the variant stamp (`variant_stamp.py`): the builder's code closure, every `SRO_*` value, the roots and the source files; `--force` rebuilds |

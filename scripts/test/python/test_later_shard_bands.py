@@ -13,6 +13,7 @@ character, skill and item tables.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import pk2_fixture
 import importlib
 import os
 import re
@@ -25,7 +26,7 @@ from content import arabia_import as arabia
 from content import battle_arena_import as battle_arena
 from cap110 import cap110_monsters as cap110
 from content import colosseum_import as colosseum
-from variant.content_imports import require_native_tree
+from content_imports import require_native_tree
 from content import constantinople_import as constantinople
 from content import export_world_import as export_world
 from content import gears_stone_import as gears
@@ -124,8 +125,8 @@ class TestShardBands(unittest.TestCase):
 		# touch what Arabia just staged.
 		with tempfile.TemporaryDirectory() as temp:
 			native, out = Path(temp) / "native", Path(temp) / "out"
-			native.mkdir()
-			text_root = out / muhan.TEXT_ROOT
+			pk2_fixture.native_client(native, {})
+			text_root = pk2_fixture.variant_text(out)
 			text_root.mkdir(parents=True)
 			(text_root / arabia.CHARACTER_SHARD).write_bytes(b"arabia kinds")
 			(text_root / arabia.SKILL_SHARD).write_bytes(b"arabia skills")
@@ -146,8 +147,8 @@ class TestShardBands(unittest.TestCase):
 		# client's root is cleared too (#5006).
 		with tempfile.TemporaryDirectory() as temp:
 			native, out = Path(temp) / "native", Path(temp) / "out"
-			native.mkdir()
-			text_root = out / winter.later_world_import.TEXT_ROOT
+			pk2_fixture.native_client(native, {})
+			text_root = pk2_fixture.variant_text(out)
 			text_root.mkdir(parents=True)
 			(text_root / muhan.CHARACTER_SHARD).write_bytes(b"muhan kinds")
 			(text_root / muhan.SKILL_SHARD).write_bytes(b"muhan skills")

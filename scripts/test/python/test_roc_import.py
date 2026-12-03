@@ -27,6 +27,8 @@ two lists, and their trophies' drops join the rewards file's fixed rules.
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 from core import pin_file
 import later_fixtures
+import pk2_fixture
+from core import game_tree
 import hashlib
 import json
 import os
@@ -156,11 +158,10 @@ class RocImportTest(unittest.TestCase):
 	# ================
 	def fixture(self, base, overrides=None, quests=None, contents=None, ui=None):
 		vsro, native, output = base / "vsro", base / "native", base / "output"
-		text_root = output / roc.TEXT_ROOT
+		text_root = pk2_fixture.variant_text(output)
 		text_root.mkdir(parents=True)
 		vsro.mkdir()
-		(native / roc.TEXT_ROOT).mkdir(parents=True)
-		(native / roc.TEXT_ROOT / roc.UI_TABLE).write_bytes(utf16(NATIVE_UI))
+		pk2_fixture.native_client(native, pk2_fixture.text_files({roc.UI_TABLE: utf16(NATIVE_UI)}))
 		native_char = ["0"] * 104
 		native_char[1], native_char[2], native_char[5] = "100", "MOB_RM_TAHOMET", NATIVE_TAHOMET_SYMBOL
 		guardians = []
@@ -219,7 +220,7 @@ class RocImportTest(unittest.TestCase):
 		self.merged = []
 		self.pinned = []
 
-		def merge_world(spec, native_root, out, root, regions, build_monsters):
+		def merge_world(spec, variant, root, regions, build_monsters):
 			self.merged.append((spec.label, list(regions)))
 			return {"enabled": True, "regions": len(regions), "monsters": build_monsters()}
 
@@ -591,13 +592,14 @@ class RocImportTest(unittest.TestCase):
 	# ================
 	def test_a_dropped_record_ends_where_the_build_ends_it(self):
 		with tempfile.TemporaryDirectory() as root:
-			text_root = Path(root)
+			native = pk2_fixture.native_client(Path(root) / "native", {})
 			table = ("\ufeff1\tUIIT_KEEP\tkept\r\n"
 					 "2\tUIIT_DROP\tfirst\r9\tstill the message\r\n"
 					 "// a comment the build skips\r\n"
 					 "3\tUIIT_TAIL\ttail\r\n")
-			(text_root / roc.UI_TABLE).write_bytes(table.encode("utf-16-le"))
-			kept = roc.without_ui_texts(text_root, {"UIIT_DROP"}).decode("utf-16")
+			with game_tree.variant_tree(native, Path(root) / "out") as variant:
+				variant.write(pk2_fixture.text_path(roc.UI_TABLE), table.encode("utf-16-le"))
+				kept = roc.without_ui_texts(variant, {"UIIT_DROP"}).decode("utf-16")
 			self.assertEqual(kept, "1\tUIIT_KEEP\tkept\r\n// a comment the build skips\r\n3\tUIIT_TAIL\ttail\r\n")
 
 	# ================

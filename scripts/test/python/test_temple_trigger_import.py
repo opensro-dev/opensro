@@ -6,11 +6,10 @@ test_temple_trigger_import.py - the committed projection and the off path
 ===========================================================================
 """
 import json
-import tempfile
 import unittest
-from pathlib import Path
 
 import script_paths  # noqa: F401
+import pk2_fixture
 from content import alexandria_npcs as characters
 from cap110 import cap110_monsters as cap110
 from vsro import import_vsro_alexandria as tables
@@ -63,21 +62,20 @@ def vsro_text_row(symbol):
 # client it reads: a native character and skill shard, the gate and
 # attendant rows, and their name rows.
 # ================
-def staging_fixture(base):
-	native, output = base / "native", base / "out"
-	text = output / triggers.TEXT_ROOT
-	text.mkdir(parents=True)
-	later_fixtures.write_sharded(text, "characterdata.txt", {"characterdata_native.txt": []})
-	later_fixtures.write_sharded(text, "skilldata.txt", {"skilldata_native.txt": []})
-	(text / "textdataname.txt").write_bytes(later_fixtures.utf16([
-		["1", "SN_NATIVE", "native", "", "", "", "", "", "Native", ""],
-	]))
-	(text / "textuisystem.txt").write_bytes(later_fixtures.utf16([
-		["1", "UIIT_NATIVE", "native", "", "", "", "", "", "Native", ""],
-	]))
-	(text / "skilleffect.txt").write_bytes(later_fixtures.utf16([
-		["#section", "characterinfo"], ["#section", "skillaniset"],
-	]))
+def staging_fixture(test):
+	variant = pk2_fixture.scratch_variant(test, pk2_fixture.text_files({
+		**later_fixtures.sharded("characterdata.txt", {"characterdata_native.txt": []}),
+		**later_fixtures.sharded("skilldata.txt", {"skilldata_native.txt": []}),
+		"textdataname.txt": later_fixtures.utf16([
+			["1", "SN_NATIVE", "native", "", "", "", "", "", "Native", ""],
+		]),
+		"textuisystem.txt": later_fixtures.utf16([
+			["1", "UIIT_NATIVE", "native", "", "", "", "", "", "Native", ""],
+		]),
+		"skilleffect.txt": later_fixtures.utf16([
+			["#section", "characterinfo"], ["#section", "skillaniset"],
+		]),
+	}))
 	data = {
 		"characterdata.txt": later_fixtures.utf16([
 			vsro_character_row(36099, "STRUCTURE_GOD_TEST"),
@@ -96,7 +94,23 @@ def staging_fixture(base):
 		]),
 	}
 	read = later_tables.Archive(lambda name: data[name], lambda name: name in data, "fixture")
-	return native, output, text, read
+	return variant, read
+
+
+# ================
+# text
+# ================
+def text(name):
+	return pk2_fixture.text_path(name)
+
+
+# ================
+# table
+#
+# A textdata table's rows as the variant reads it.
+# ================
+def table(name, variant):
+	return tables.table_rows(variant.read(text(name)))
 
 
 # ================
@@ -184,44 +198,38 @@ class TempleTriggerImportTest(unittest.TestCase):
 	# marker with both switches off.
 	# ================
 	def test_attendant_staging_and_off_removes_it(self):
-		with tempfile.TemporaryDirectory() as temp:
-			base = Path(temp)
-			native, output, text, read = staging_fixture(base)
-			gate = "STRUCTURE_GOD_TEST"
-			refs = triggers.attendant_refs(later_tables.characters(read))
-			refs[gate] = characters.convert_character(vsro_character_row(36099, gate))
-			staged = later.stage_kinds("attendants", read, refs, text, {},
-				triggers.CHARACTER_SHARD, triggers.SKILL_SHARD, lambda code: code == gate,
-				allocation_order=[gate])
-			gate_id = int(refs[gate][1])
-			self.assertEqual(gate_id, cap110.allocate_characters(set(), [gate], {}, {})[gate])
-			for code in triggers.ATTENDANT_KINDS:
-				self.assertGreater(int(refs[code][1]), gate_id)
-			self.assertTrue((text / triggers.CHARACTER_SHARD).exists())
-			self.assertIn(triggers.CHARACTER_SHARD.lower(),
-				[row[0].lower() for row in tables.table_rows((text / "characterdata.txt").read_bytes()) if row])
-			names = [row[1] for row in tables.table_rows((text / "textdataname.txt").read_bytes()) if len(row) > 1]
-			self.assertIn("SN_NPC_FWORLD_RECALL_PARTY", names)
-			self.assertIn("SN_NPC_INS_EXIT_TELEPORT", names)
+		variant, read = staging_fixture(self)
+		gate = "STRUCTURE_GOD_TEST"
+		refs = triggers.attendant_refs(later_tables.characters(read))
+		refs[gate] = characters.convert_character(vsro_character_row(36099, gate))
+		staged = later.stage_kinds("attendants", read, refs, variant, {},
+			triggers.CHARACTER_SHARD, triggers.SKILL_SHARD, lambda code: code == gate,
+			allocation_order=[gate])
+		gate_id = int(refs[gate][1])
+		self.assertEqual(gate_id, cap110.allocate_characters(set(), [gate], {}, {})[gate])
+		for code in triggers.ATTENDANT_KINDS:
+			self.assertGreater(int(refs[code][1]), gate_id)
+		self.assertTrue(variant.exists(text(triggers.CHARACTER_SHARD)))
+		self.assertIn(triggers.CHARACTER_SHARD.lower(), [row[0].lower() for row in table("characterdata.txt", variant) if row])
+		names = [row[1] for row in table("textdataname.txt", variant) if len(row) > 1]
+		self.assertIn("SN_NPC_FWORLD_RECALL_PARTY", names)
+		self.assertIn("SN_NPC_INS_EXIT_TELEPORT", names)
 
-			(text / triggers.ATTENDANT_FILE).write_bytes(triggers.ATTENDANT_SOURCE.read_bytes())
-			asset = output / "Data_extracted" / "res" / "attendant.bsr"
-			asset.parent.mkdir(parents=True, exist_ok=True)
-			asset.write_bytes(b"later")
-			marker = {**staged, "assets": [{"source": "later", "archive": "Data", "path": "res/attendant.bsr"}]}
-			(output / triggers.MARKER).write_text(json.dumps(marker), encoding="utf-8")
+		variant.write(text(triggers.ATTENDANT_FILE), triggers.ATTENDANT_SOURCE.read_bytes())
+		variant.write("Data/res/attendant.bsr", b"later")
+		marker = {**staged, "assets": [{"source": "later", "archive": "Data", "path": "res/attendant.bsr"}]}
+		(variant.root / triggers.MARKER).write_text(json.dumps(marker), encoding="utf-8")
 
-			env = {"SRO_FORGOTTEN_WORLD_ENTRY": "off", "SRO_CAP110_TEMPLE": "off"}
-			self.assertEqual(triggers.add_temple_triggers(None, native, output, env), {"enabled": False})
-			self.assertFalse((text / triggers.CHARACTER_SHARD).exists())
-			self.assertNotIn(triggers.CHARACTER_SHARD.lower(),
-				[row[0].lower() for row in tables.table_rows((text / "characterdata.txt").read_bytes()) if row])
-			names = [row[1] for row in tables.table_rows((text / "textdataname.txt").read_bytes()) if len(row) > 1]
-			self.assertNotIn("SN_NPC_FWORLD_RECALL_PARTY", names)
-			self.assertNotIn("SN_NPC_INS_EXIT_TELEPORT", names)
-			self.assertFalse((text / triggers.ATTENDANT_FILE).exists())
-			self.assertFalse(asset.exists())
-			self.assertFalse((output / triggers.MARKER).exists())
+		env = {"SRO_FORGOTTEN_WORLD_ENTRY": "off", "SRO_CAP110_TEMPLE": "off"}
+		self.assertEqual(triggers.stage_temple_triggers(None, variant, env), {"enabled": False})
+		self.assertFalse(variant.exists(text(triggers.CHARACTER_SHARD)))
+		self.assertNotIn(triggers.CHARACTER_SHARD.lower(), [row[0].lower() for row in table("characterdata.txt", variant) if row])
+		names = [row[1] for row in table("textdataname.txt", variant) if len(row) > 1]
+		self.assertNotIn("SN_NPC_FWORLD_RECALL_PARTY", names)
+		self.assertNotIn("SN_NPC_INS_EXIT_TELEPORT", names)
+		self.assertFalse(variant.exists(text(triggers.ATTENDANT_FILE)))
+		self.assertFalse(variant.exists("Data/res/attendant.bsr"))
+		self.assertFalse((variant.root / triggers.MARKER).exists())
 
 	# ================
 	# test_attendants_allocate_after_the_gates
@@ -272,59 +280,47 @@ class TempleTriggerImportTest(unittest.TestCase):
 	# test_off_path_removes_its_rows
 	# ================
 	def test_off_path_removes_its_rows(self):
-		with tempfile.TemporaryDirectory() as temp:
-			base = Path(temp)
-			native, output = base / "native", base / "out"
-			text = output / triggers.TEXT_ROOT
-			text.mkdir(parents=True)
-			(text / "eventzonedata.txt").write_bytes(later_fixtures.utf16([
+		variant = pk2_fixture.scratch_variant(self)
+		pk2_fixture.lay_tables(variant, {
+			"eventzonedata.txt": later_fixtures.utf16([
 				["1", "1", "GATE_NATIVE", "TELEPORT", "0", "0", "0", "0", "0", "GATE_NATIVE", "xxx"],
 				["1", "236", "POS_STRUCTURE_GOD_BIG_GATE_TOGUI_1", "OBJECT", "4", "2", "0", "0", "0",
 					"STRUCTURE_GOD_BIG_GATE_TOGUI_1", "xxx"],
-			]))
-			later_fixtures.write_sharded(text, "characterdata.txt", {triggers.CHARACTER_SHARD: []})
-			later_fixtures.write_sharded(text, "skilldata.txt", {triggers.SKILL_SHARD: []})
-			(text / "textdataname.txt").write_bytes(later_fixtures.utf16([
+			]),
+			**later_fixtures.sharded("characterdata.txt", {triggers.CHARACTER_SHARD: []}),
+			**later_fixtures.sharded("skilldata.txt", {triggers.SKILL_SHARD: []}),
+			"textdataname.txt": later_fixtures.utf16([
 				["1", "SN_NATIVE", "native", "", "", "", "", "", "", "native"],
 				["1", "SN_STRUCTURE_BIG_GATE_01", "gate", "", "", "", "", "", "", "gate"],
-			]))
-			(text / "textuisystem.txt").write_bytes(later_fixtures.utf16([
+			]),
+			"textuisystem.txt": later_fixtures.utf16([
 				["1", "UIIT_NATIVE", "native", "", "", "", "", "", "Native", ""],
 				["1", "UIIT_MGS_GOD_TRIGGER_NOTICE_COMMON_OPEN_DOOR", "door", "", "", "", "", "",
 					"The blocked door has been opened.", ""],
-			]))
-			(text / "skilleffect.txt").write_bytes(later_fixtures.utf16([
-				["#section", "characterinfo"], ["#section", "skillaniset"]]))
-			(text / triggers.TRIGGER_FILE).write_text("{}\n", encoding="utf-8")
-			(text / triggers.ATTENDANT_FILE).write_text("{}\n", encoding="utf-8")
-			ifo = output / triggers.ZONE_IFO
-			ifo.parent.mkdir(parents=True, exist_ok=True)
-			ifo.write_text("JMXVOBJI1000\n0\n", encoding="latin1")
-			self.assertEqual(triggers.ZONE_IFO, "Data_extracted/navmesh/objectstring.god.portonly.ifo")
-			asset = output / "Data_extracted" / "res" / "gate.bsr"
-			asset.parent.mkdir(parents=True, exist_ok=True)
-			asset.write_bytes(b"later")
-			marker = {
-				"zoneIds": [236],
-				"nameSymbols": ["SN_STRUCTURE_BIG_GATE_01"],
-				"uiTexts": ["UIIT_MGS_GOD_TRIGGER_NOTICE_COMMON_OPEN_DOOR"],
-				"assets": [{"source": "later", "archive": "Data", "path": "res/gate.bsr"}],
-			}
-			(output / triggers.MARKER).write_text(json.dumps(marker), encoding="utf-8")
-			self.assertEqual(triggers.add_temple_triggers(None, native, output, {}), {"enabled": False})
-			rows = [row for row in tables.table_rows((text / "eventzonedata.txt").read_bytes()) if len(row) > 1]
-			self.assertEqual([row[1] for row in rows], ["1"])
-			self.assertFalse((text / triggers.TRIGGER_FILE).exists())
-			self.assertFalse((text / triggers.ATTENDANT_FILE).exists())
-			self.assertFalse((text / triggers.CHARACTER_SHARD).exists())
-			self.assertFalse((text / triggers.SKILL_SHARD).exists())
-			self.assertFalse(ifo.exists())
-			self.assertFalse(asset.exists())
-			self.assertFalse((output / triggers.MARKER).exists())
-			self.assertEqual([row[1] for row in tables.table_rows((text / "textdataname.txt").read_bytes()) if len(row) > 1],
-				["SN_NATIVE"])
-			self.assertEqual([row[1] for row in tables.table_rows((text / "textuisystem.txt").read_bytes()) if len(row) > 1],
-				["UIIT_NATIVE"])
+			]),
+			"skilleffect.txt": later_fixtures.utf16([["#section", "characterinfo"], ["#section", "skillaniset"]]),
+			triggers.TRIGGER_FILE: b"{}\n",
+			triggers.ATTENDANT_FILE: b"{}\n",
+		})
+		variant.write(triggers.ZONE_IFO, "JMXVOBJI1000\n0\n".encode("latin1"))
+		variant.write("Data/res/gate.bsr", b"later")
+		marker = {
+			"zoneIds": [236],
+			"nameSymbols": ["SN_STRUCTURE_BIG_GATE_01"],
+			"uiTexts": ["UIIT_MGS_GOD_TRIGGER_NOTICE_COMMON_OPEN_DOOR"],
+			"assets": [{"source": "later", "archive": "Data", "path": "res/gate.bsr"}],
+		}
+		(variant.root / triggers.MARKER).write_text(json.dumps(marker), encoding="utf-8")
+		self.assertEqual(triggers.stage_temple_triggers(None, variant, {}), {"enabled": False})
+		rows = [row for row in table("eventzonedata.txt", variant) if len(row) > 1]
+		self.assertEqual([row[1] for row in rows], ["1"])
+		for name in (triggers.TRIGGER_FILE, triggers.ATTENDANT_FILE, triggers.CHARACTER_SHARD, triggers.SKILL_SHARD):
+			self.assertFalse(variant.exists(text(name)), name)
+		self.assertFalse(variant.exists(triggers.ZONE_IFO))
+		self.assertFalse(variant.exists("Data/res/gate.bsr"))
+		self.assertFalse((variant.root / triggers.MARKER).exists())
+		self.assertEqual([row[1] for row in table("textdataname.txt", variant) if len(row) > 1], ["SN_NATIVE"])
+		self.assertEqual([row[1] for row in table("textuisystem.txt", variant) if len(row) > 1], ["UIIT_NATIVE"])
 
 
 if __name__ == "__main__":

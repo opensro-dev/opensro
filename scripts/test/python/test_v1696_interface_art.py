@@ -16,6 +16,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from core import game_tree
 from vsro import v1696_interface_art as art
 
 # Synthetic archive entries: a twin texture, a changed one, and a frame
@@ -89,17 +90,18 @@ class TwinTest(unittest.TestCase):
 	# ================
 	def test_is_twin_needs_bytes_and_publication(self):
 		with tempfile.TemporaryDirectory() as folder:
-			extracted, public = Path(folder) / "extracted", Path(folder) / "public"
-			source = extracted / art.V1150_MEDIA / SAME
+			root, public = Path(folder) / "tree", Path(folder) / "public"
+			source = root / art.V1150_MEDIA / SAME
 			source.parent.mkdir(parents=True)
 			source.write_bytes(b"same")
-			self.assertFalse(art.is_twin(SAME, b"same", extracted, public))
+			tree = game_tree.files_tree(root)
+			self.assertFalse(art.is_twin(SAME, b"same", tree, public))
 			png = public / art.v1150_image(SAME).lstrip("/")
 			png.parent.mkdir(parents=True)
 			png.write_bytes(b"png")
-			self.assertTrue(art.is_twin(SAME, b"same", extracted, public))
-			self.assertFalse(art.is_twin(SAME, b"other", extracted, public))
-			self.assertFalse(art.is_twin(CHANGED, b"same", extracted, public))
+			self.assertTrue(art.is_twin(SAME, b"same", tree, public))
+			self.assertFalse(art.is_twin(SAME, b"other", tree, public))
+			self.assertFalse(art.is_twin(CHANGED, b"same", tree, public))
 
 
 class CacheTest(unittest.TestCase):
@@ -113,7 +115,7 @@ class CacheTest(unittest.TestCase):
 			root, decoded, cache = Path(folder), [], {}
 			decode = decode_stub(decoded)
 			paths, count = art.publish_art(lambda _: b"a", ["a.ddj"], cache, decode, root)
-			self.assertEqual((paths, count, decoded), (["/assets/images/v1696/a.png"], 1, [b"a"]))
+			self.assertEqual((paths, count, decoded), (["/assets/images/v1696/a.texture"], 1, [b"a"]))
 			self.assertEqual(art.publish_art(lambda _: b"a", ["a.ddj"], cache, decode, root)[1], 0)
 			self.assertEqual(art.publish_art(lambda _: b"b", ["a.ddj"], cache, decode, root)[1], 1)
 			old = {paths[0]: "old-version:" + cache[paths[0]].split(":", 1)[1]}
@@ -129,8 +131,8 @@ class CacheTest(unittest.TestCase):
 		with tempfile.TemporaryDirectory() as folder:
 			path = Path(folder) / art.DECODE_CACHE
 			self.assertEqual(art.load_cache(path), {})
-			art.save_cache({"/assets/images/v1696/a.png": "1:aa"}, path)
-			self.assertEqual(art.load_cache(path), {"/assets/images/v1696/a.png": "1:aa"})
+			art.save_cache({"/assets/images/v1696/a.texture": "1:aa"}, path)
+			self.assertEqual(art.load_cache(path), {"/assets/images/v1696/a.texture": "1:aa"})
 			path.write_text(json.dumps({"format": "other", "sources": {"x": "y"}}), encoding="utf-8")
 			self.assertEqual(art.load_cache(path), {})
 

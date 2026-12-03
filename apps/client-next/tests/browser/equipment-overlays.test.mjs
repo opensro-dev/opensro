@@ -20,7 +20,7 @@ return {...owner,step(next,now){if(next.gameplay&&globalThis.__overlayMode){if(m
   if(await page.locator('[data-ui-id="rebirth-point"]').count()){await page.locator('[data-ui-id="rebirth-point"]').click();await page.locator('[data-ui-id="rebirth-point"]').waitFor({state:'detached',timeout:30000});}
   await page.keyboard.press('KeyI');
   await page.locator('[data-ui-id="slot:6"]').waitFor({timeout:45000});
-  for(const [mode,texture] of [['denied','icon_disable.png'],['broken','icon_item_broken.png'],['warning','icon_item_warning.png']]){
+  for(const [mode,texture] of [['denied','icon_disable.texture'],['broken','icon_item_broken.texture'],['warning','icon_item_warning.texture']]){
    await page.evaluate(mode=>globalThis.__overlayMode=mode,mode);
    await page.waitForFunction(texture=>__overlayScene?.quads.some(q=>q.texture.endsWith(texture)),texture,{timeout:30000});
    const control=await page.evaluate(()=>__overlaySemantics.controls.find(c=>c.id==='slot:6'));
@@ -28,10 +28,10 @@ return {...owner,step(next,now){if(next.gameplay&&globalThis.__overlayMode){if(m
    await page.locator('[data-ui-id="slot:6"]').hover();
    await page.screenshot({path:'temp/artifacts/equipment-overlays/'+mode+'.png'});
   }
-  const uv=await page.evaluate(()=>JSON.stringify(__overlayScene.quads.find(q=>q.texture.endsWith('icon_item_warning.png')).uv));
-  await page.waitForFunction(uv=>JSON.stringify(__overlayScene.quads.find(q=>q.texture.endsWith('icon_item_warning.png'))?.uv)!==uv,uv);
+  const uv=await page.evaluate(()=>JSON.stringify(__overlayScene.quads.find(q=>q.texture.endsWith('icon_item_warning.texture')).uv));
+  await page.waitForFunction(uv=>JSON.stringify(__overlayScene.quads.find(q=>q.texture.endsWith('icon_item_warning.texture'))?.uv)!==uv,uv);
   await page.evaluate(()=>globalThis.__overlayMode='repaired');
-  await page.waitForFunction(()=>!__overlayScene.quads.some(q=>q.texture.endsWith('icon_item_warning.png')));
+  await page.waitForFunction(()=>!__overlayScene.quads.some(q=>q.texture.endsWith('icon_item_warning.texture')));
   assert.deepEqual(await page.evaluate(()=>__overlayOwner.stats().failed),[]);assert.deepEqual(errors,[]);
  }finally{await browser.close();}
 });

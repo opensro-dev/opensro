@@ -58,21 +58,21 @@ function view( overrides ) {
 
 test("the player's sign sits at the centre of the view", () => {
 	const sign = view().quads.at( -1 );
-	assert.equal( sign?.texture.endsWith( "mm_sign_character.png" ), true );
+	assert.equal( sign?.texture.endsWith( "mm_sign_character.texture" ), true );
 	assert.deepEqual( sign?.rect.slice( 0, 2 ), [ CLIP[0] + 150 - 8, CLIP[1] + 150 - 8 ] );
 });
 
 test("roster signs stand on the page at their points, under the player's sign", () => {
 	const shown = view( {
-		roster: [ { x: 0, z: 0, path: "/assets/images/x/wmap_sign_party.png" } ]
+		roster: [ { x: 0, z: 0, path: "/assets/images/x/wmap_sign_party.texture" } ]
 	} );
-	const sign = shown.quads.find( quad => quad.texture.endsWith( "wmap_sign_party.png" ) );
+	const sign = shown.quads.find( quad => quad.texture.endsWith( "wmap_sign_party.texture" ) );
 	assert.ok( sign, "the party sign is drawn" );
 	// World zero is the view centre: a 16x16 sign centred on it.
 	assert.deepEqual( sign?.rect, [ CLIP[0] + 150 - 8, CLIP[1] + 150 - 8, 16, 16 ] );
 	// The player's sign still paints last, as 57CE80's pass order ends.
-	assert.equal( shown.quads.at( -1 )?.texture.endsWith( "mm_sign_character.png" ), true );
-	assert.equal( view().quads.some( quad => quad.texture.endsWith( "wmap_sign_party.png" ) ), false );
+	assert.equal( shown.quads.at( -1 )?.texture.endsWith( "mm_sign_character.texture" ), true );
+	assert.equal( view().quads.some( quad => quad.texture.endsWith( "wmap_sign_party.texture" ) ), false );
 });
 
 test("the beta roster's other players stand on the page of their own region", () => {
@@ -86,9 +86,9 @@ test("the beta roster's other players stand on the page of their own region", ()
 	// Only the peer on this floor's region; the local player has their own sign.
 	assert.equal( signs.length, 1 );
 	const shown = view( { roster: signs } );
-	const sign = shown.quads.find( quad => quad.texture.endsWith( "mm_sign_otherplayer.png" ) );
+	const sign = shown.quads.find( quad => quad.texture.endsWith( "mm_sign_otherplayer.texture" ) );
 	assert.deepEqual( sign?.rect, [ CLIP[0] + 150 - 8, CLIP[1] + 150 - 8, 16, 16 ] );
-	assert.equal( shown.quads.at( -1 )?.texture.endsWith( "mm_sign_character.png" ), true );
+	assert.equal( shown.quads.at( -1 )?.texture.endsWith( "mm_sign_character.texture" ), true );
 	assert.deepEqual( cavePlayerSigns( PAGE, [], 1, new Set() ), [] );
 });
 
@@ -103,9 +103,9 @@ test("a player the party pass draws wears one sign, and an AI wears the world pa
 	// stands for them (#4846); off their floor the beta sign is their only one.
 	const signs = cavePlayerSigns( PAGE, players, 1, new Set( [ "partner" ] ) );
 	assert.deepEqual( signs.map( sign => sign.path.split( "/" ).at( -1 ) ), [
-		"mm_sign_otherplayer.png",
-		"mm_sign_npc.png",
-		"mm_sign_monster.png"
+		"mm_sign_otherplayer.texture",
+		"mm_sign_npc.texture",
+		"mm_sign_monster.texture"
 	] );
 	assert.equal( cavePlayerSigns( PAGE, players, 1, new Set() ).length, 4 );
 });
@@ -123,7 +123,7 @@ test("room names and gate signs sit at their authored page positions", () => {
 	assert.equal( shown.signs[0]?.rect[0] - shown.labels[0]?.x, 10 );
 	assert.equal( shown.signs[0]?.rect[1] - shown.labels[0]?.y, 10 );
 	assert.deepEqual( shown.labels[0]?.color, [ 1, 0, 0, 1 ] );
-	assert.ok( shown.quads.some( quad => quad.texture.endsWith( "map_world_iconwf.png" ) ) );
+	assert.ok( shown.quads.some( quad => quad.texture.endsWith( "map_world_iconwf.texture" ) ) );
 });
 
 test("the view stops at the page's edge and reports the clamped pan", () => {
@@ -198,7 +198,7 @@ test("a dungeon viewed from above ground is not the player's floor (issue #3239)
 	assert.equal( cavePageLocal( FLOORS, TOMB_ONE, JANGAN, undefined ), false );
 	// And its page draws no "you are here" sign.
 	const shown = view( { page: DONWHANG_ONE, pose: JANGAN, center: JANGAN, local: false } );
-	assert.equal( shown.quads.some( quad => quad.texture.endsWith( "mm_sign_character.png" ) ), false );
+	assert.equal( shown.quads.some( quad => quad.texture.endsWith( "mm_sign_character.texture" ) ), false );
 });
 
 test("the player's own floor is local, the dungeon's other floors are not", () => {
@@ -212,17 +212,17 @@ test("the player's own floor is local, the dungeon's other floors are not", () =
 	assert.equal( cavePageLocal( FLOORS, TOMB_TWO, inTomb, 0 ), true );
 	assert.equal( cavePageLocal( FLOORS, TOMB_ONE, inTomb, 0 ), false );
 	const shown = view( { local: true } );
-	assert.equal( shown.quads.some( quad => quad.texture.endsWith( "mm_sign_character.png" ) ), true );
+	assert.equal( shown.quads.some( quad => quad.texture.endsWith( "mm_sign_character.texture" ) ), true );
 });
 
 test("a picked species' sign draws at its anchor on the page", () => {
 	const shown = view( { mark: { x: 0, z: 0 } } );
-	const sign = shown.quads.find( quad => quad.texture.endsWith( "mm_sign_monster.png" ) );
+	const sign = shown.quads.find( quad => quad.texture.endsWith( "mm_sign_monster.texture" ) );
 	assert.ok( sign );
 	// World zero projects where the player's sign centres in the
 	// first test: 150 - 8 into the clip.
 	assert.deepEqual( sign?.rect.slice( 0, 2 ), [ CLIP[0] + 150 - 8, CLIP[1] + 150 - 8 ] );
-	assert.equal( view().quads.some( quad => quad.texture.endsWith( "mm_sign_monster.png" ) ), false );
+	assert.equal( view().quads.some( quad => quad.texture.endsWith( "mm_sign_monster.texture" ) ), false );
 });
 
 // The picked guide monster's ground arrives in region-local units
@@ -266,7 +266,7 @@ test("a Donwhang ground tints on the cave page at the guide page's pixels (issue
 				{ x: 0, z: 0, w: 1920, h: 1920, texture: "mask/a.png", color: TINT },
 				{ x: 0, z: -1920, w: 1920, h: 1920, texture: "mask/b.png", color: TINT }
 			],
-			icon: { x: 1320, z: -1882.5, size: 32, texture: "icon.png" }
+			icon: { x: 1320, z: -1882.5, size: 32, texture: "icon.texture" }
 		}
 	} );
 	// 256 pixels a sector: the tiles stack at the page's west edge and
@@ -290,7 +290,7 @@ test("a tomb ground tints on the 64-pixel floor (issue #3395)", () => {
 				{ x: -9600, z: 9600, w: 1920, h: 1920, texture: "mask/a.png", color: TINT },
 				{ x: -7680, z: 9600, w: 1920, h: 1920, texture: "mask/b.png", color: TINT }
 			],
-			icon: { x: -300, z: 5940, size: 32, texture: "icon.png" }
+			icon: { x: -300, z: 5940, size: 32, texture: "icon.texture" }
 		}
 	} );
 	assert.deepEqual( shown.ground.map( quad => quad.rect ), [

@@ -331,6 +331,63 @@ func TestFortressWarBeginsByClearingTheFortress(t *testing.T) {
 
 /*
 ================
+TestWarBeginSendsTheRegistryToTheKeptHolder
+
+At the war's beginning (five seconds in) the kept occupying guild hears
+the fortress list and the war-guild registry together: the registry
+changed hands' worth of meaning at the war's start, and a client still
+holding the login set would rate the attackers as defenders. Everyone
+else is sent to the town gate and hears only the list its re-entry
+carries, never the registry.
+================
+*/
+func TestWarBeginSendsTheRegistryToTheKeptHolder(t *testing.T) {
+	rt, c, clock := fortressFixtureWithClock(t, testFieldFortGate)
+	jangan := uint32(0)
+	for _, record := range rt.Fortresses.Records(testDivision) {
+		if record.CodeName == "FORTRESS_JANGAN" {
+			jangan = record.ID
+		}
+	}
+	rt.Fortresses.Occupy(testDivision, jangan, 7)
+	holder := int64(7)
+	c.GuildID = &holder
+	enterFortress(t, rt, c)
+	attacker := seatAtTheStone(t, rt, c, 90, "Attacker", 9)
+	heard := map[string][]byte{}
+	rt.PushCharacterFrames = func(_, name string, frames []wire.Frame) {
+		for _, frame := range frames {
+			if frame.Opcode == opFortressWarState && len(frame.Payload) > 0 {
+				heard[name] = append(heard[name], frame.Payload[0])
+			}
+		}
+	}
+	rt.PushDivisionPeerFrames = func(_, _ string, _ []wire.Frame) {}
+	rt.FortressList = func(int64) []byte { return []byte{0} }
+	rt.WarGuilds = func(fortress.Record) []byte { return []byte{0x10} }
+	now := clock.NowMs()
+	rt.FortressWarChanged(testDivision, now, true)
+	rt.advanceFortressPhases(now + fortressBeginDelayMs - 1)
+	if len(heard[c.Name]) != 0 {
+		t.Fatalf("the holder heard %x before the five-second wait", heard[c.Name])
+	}
+	rt.advanceFortressPhases(now + fortressBeginDelayMs)
+	if got := heard[c.Name]; len(got) != 2 || got[0] != 0 || got[1] != 0x10 {
+		t.Fatalf("the kept holder heard %x, want the list then the registry", got)
+	}
+	if c.World.PackedInstance == nil {
+		t.Fatal("the kept holder was sent away")
+	}
+	// The expelled attacker's re-entry carries the list, as every world
+	// entry does, but never the defenders' registry.
+	if got := heard[attacker.Name]; !bytes.Equal(got, []byte{0}) {
+		t.Fatalf("the attacker heard %x, want only its re-entry's list", got)
+	}
+	inField(t, rt, attacker, "the war's beginning")
+}
+
+/*
+================
 TestFortressWarEntryCapsAndCaptureWait
 
 The war-entry check, in the original's order: a guild that neither
@@ -398,5 +455,62 @@ func TestFortressWarEntryCapsAndCaptureWait(t *testing.T) {
 	stand("attackerThree", 34, 42)
 	if got := enterAs(42); got != portalFortressFull {
 		t.Fatalf("an attacker past half of MaxEntrance answered %#x", got)
+	}
+}
+
+/*
+================
+TestLoginCarriesOnlyTheEnteredFortressRegistry
+
+The login's fortress state follows the per-entry rule a re-entry follows
+(server per-entry handler, #5399): the war-guild registry of the fortress
+whose world the player enters, only while the war runs. The client keeps
+one registry and each 0x10 frame replaces it, so a login that sent every
+fortress's set left a defender of Jangan, the catalogue's first fortress,
+holding the last fortress's set (#5405).
+================
+*/
+func TestLoginCarriesOnlyTheEnteredFortressRegistry(t *testing.T) {
+	rt, c, _ := fortressFixtureWithClock(t, testFieldFortGate)
+	// A second fortress after Jangan in catalogue order: the client keeps
+	// the last 0x10 frame, so an every-fortress login ends on its set.
+	catalog, err := loadFortressCatalog(gamedatatest.TextdataDir(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt.Fortresses = fortress.New(append(catalog, fortress.Catalog{ID: 99, CodeName: "FORTRESS_SECOND"}))
+	var jangan uint32
+	for _, record := range rt.Fortresses.Records(testDivision) {
+		if record.CodeName == "FORTRESS_JANGAN" {
+			jangan = record.ID
+		}
+	}
+	rt.Fortresses.Occupy(testDivision, jangan, 7)
+	holder := int64(7)
+	c.GuildID = &holder
+	rt.FortressList = func(int64) []byte { return []byte{0} }
+	rt.WarGuilds = func(record fortress.Record) []byte { return []byte{0x10, byte(record.ID)} }
+	registries := func() [][]byte {
+		var out [][]byte
+		for _, frame := range rt.FortressEntryFrames(testDivision, c) {
+			if frame.Opcode == opFortressWarState && frame.Payload[0] == 0x10 {
+				out = append(out, frame.Payload)
+			}
+		}
+		return out
+	}
+	enterFortress(t, rt, c)
+	if got := registries(); len(got) != 0 {
+		t.Fatalf("a login outside the war carried registries % X", got)
+	}
+	rt.Fortresses.SetPeriod(testDivision, fortress.PeriodWar, true)
+	if got := registries(); len(got) != 1 || !bytes.Equal(got[0], []byte{0x10, byte(jangan)}) {
+		t.Fatalf("a defender's login in Jangan during the war carried % X, want only Jangan's set", got)
+	}
+	if out := usePortal(rt, c, testInnerFortGate, 40); len(out.Frames) == 0 || out.Frames[0].Opcode != enterworld.OpcodeResetClient {
+		t.Fatalf("return gate did not enter: %+v", out)
+	}
+	if got := registries(); len(got) != 0 {
+		t.Fatalf("a field login during the war carried registries % X", got)
 	}
 }

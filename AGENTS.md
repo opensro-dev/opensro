@@ -184,6 +184,17 @@ is mechanical (reverse it and reproduce the old hash) before re-freezing.
   the compact release profile for its unused zstd copies and silently took
   its other job, dropping the loose duplicates of the packs, with it; the
   build then grew to 11 GB beside a 2 GB download (#5005).
+- A byte is written once. A file a build lays goes through its one writer
+  (`write_atomically`), which names the bytes it holds; a store keeps them
+  as a hard link to that file, never a second copy; bytes a source already
+  holds are linked, not written again. Before tuning a pass that reads
+  back, copies or re-times what a build wrote, ask why the pass exists.
+  The variant runner was tuned for sixteen days around a recorder that
+  found each written file by snapshot, read it back and copied it: it came
+  to cost what the importers cost (441 s against 494 s, with 2.12 GB of
+  second copies in one staging, #5087). `check:variant-writes` holds the
+  importers to the writer, and a step's log line counts every file that
+  still had to be read back.
 - Fix contracts end to end. No heuristics, dev-only flags, response rewriting
   or header forging to make something appear to work. localhost, LAN/HTTPS
   and cloud run one code path.

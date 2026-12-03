@@ -36,10 +36,11 @@ import { buildStatePath } from "../../lib/generatedRoot.mjs";
 import { fileHashCacheDisabled, openFileHashCache } from "./fileHashCache.mjs";
 import { readJsonOrUndefined } from "./jsonOut.mjs";
 import { writeStateJson } from "./stateFile.mjs";
-import { convertedTexturePath, dataAssetPathOnDisk, dataRoot } from "./jmxAssetIO.mjs";
+import { dataGamePath, readDataAssetSync } from "./jmxAssetIO.mjs";
+import { gameImagePngSync } from "../textures/gameImages.mjs";
 import { noteRead } from "../graph/reads.mjs";
 import { characterTextureRoot } from "../world/paths.mjs";
-import { listFiles } from "../../lib/fsUtils.mjs";
+import { buildGameTree } from "../../lib/gameTree.mjs";
 import { publishFileFromTemp } from "./atomicPublish.mjs";
 import { removeIdleEntries } from "./cacheRetention.mjs";
 import {
@@ -50,14 +51,16 @@ import {
 	runMipGenerator,
 	selectMipGenerator
 } from "./nativeMipGenerator.mjs";
+import { publishBytesAtomically } from "./atomicPublish.mjs";
+import {
+	D3DFMT_DXT1,
+	D3DFMT_DXT3,
+	D3DFMT_DXT5,
+	DDJ_HEADER_BYTES,
+	DDS_HEADER_BYTES
+} from "../textures/nativeTextureSource.mjs";
+import { NTX_HEADER_BYTES, NTX_MAGIC } from "../textures/textureContainers.mjs";
 
-const DDJ_HEADER = 20;
-const DDS_HEADER = 128;
-const NTX_HEADER = 20;
-const DXT1 = 0x31545844;
-const DXT3 = 0x33545844;
-const DXT5 = 0x35545844;
-const NTX_MAGIC = 0x3158544e;
 const MAX_DIMENSION = 8192;
 // Texels along one edge of a DXT block; D3DX pads a smaller surface.
 const BLOCK_EDGE = 4;
@@ -79,7 +82,10 @@ const LEDGER_PATH = buildStatePath( "native-character-texture-ledger.json" );
 const HASH_CACHE_PATH = buildStatePath( "native-character-texture-hash-cache.json" );
 // The validation rules live in this file, so its bytes void the ledger.
 // The sweep's outcomes for one source, counted for its report line.
-const SWEEP_OUTCOMES = [ "byStat", "byDigest", "validated", "missing", "plain", "duplicate" ];
+const SWEEP_OUTCOMES = [ "byDigest", "validated", "missing", "plain", "duplicate" ];
+// The character textures' archive, and the source suffix the sweep reads.
+const DATA_ARCHIVE = "Data";
+const DDJ_SUFFIX = ".ddj";
 const MODULE_DIGEST = createHash( "sha256" ).update( fs.readFileSync( fileURLToPath( import.meta.url ) ) ).digest(
 	"hex"
 );
@@ -94,30 +100,30 @@ alpha and belong to the existing world publisher, not the character contract.
 */
 export function compressedSource( bytes ) {
 	if (
-		bytes.length < DDJ_HEADER + DDS_HEADER ||
+		bytes.length < DDJ_HEADER_BYTES + DDS_HEADER_BYTES ||
 		bytes.toString( "ascii", 0, 12 ) !== "JMXVDDJ 1000" ||
-		bytes.toString( "ascii", DDJ_HEADER, DDJ_HEADER + 4 ) !== "DDS "
+		bytes.toString( "ascii", DDJ_HEADER_BYTES, DDJ_HEADER_BYTES + 4 ) !== "DDS "
 	) return null;
-	const format = bytes.readUInt32LE( DDJ_HEADER + 84 );
-	if ( ![ DXT1, DXT3, DXT5 ].includes( format ) ) return null;
-	const width = bytes.readUInt32LE( DDJ_HEADER + 16 );
-	const height = bytes.readUInt32LE( DDJ_HEADER + 12 );
-	const levels = Math.max( 1, bytes.readUInt32LE( DDJ_HEADER + 28 ) );
+	const format = bytes.readUInt32LE( DDJ_HEADER_BYTES + 84 );
+	if ( ![ D3DFMT_DXT1, D3DFMT_DXT3, D3DFMT_DXT5 ].includes( format ) ) return null;
+	const width = bytes.readUInt32LE( DDJ_HEADER_BYTES + 16 );
+	const height = bytes.readUInt32LE( DDJ_HEADER_BYTES + 12 );
+	const levels = Math.max( 1, bytes.readUInt32LE( DDJ_HEADER_BYTES + 28 ) );
 	const fullLevels = 1 + Math.floor( Math.log2( Math.max( width, height ) ) );
 	if (
 		!width || !height || width > MAX_DIMENSION || height > MAX_DIMENSION ||
 		levels > fullLevels ||
-		bytes.readUInt32LE( DDJ_HEADER + 112 ) !== 0
+		bytes.readUInt32LE( DDJ_HEADER_BYTES + 112 ) !== 0
 	) {
 		throw Error( "Unsupported compressed character dimensions, mip count or surface kind" );
 	}
 	// The existing world PNG path owns non-power-of-two building textures.
 	// D3DX would resize these; they cannot claim byte-preserving block upload.
 	if ( (width & (width - 1)) || (height & (height - 1)) ) return null;
-	// D3DX pads a surface smaller than one block (three 2x2 DXT5 item
+	// D3DX pads a surface smaller than one block (three 2x2 D3DFMT_DXT5 item
 	// textures in the avatar archive) to 4x4, so its chain cannot be byte-preserved either.
 	if ( width < BLOCK_EDGE || height < BLOCK_EDGE ) return null;
-	return { width, height, format, levels, fullLevels, blockBytes: format === DXT1 ? 8 : 16 };
+	return { width, height, format, levels, fullLevels, blockBytes: format === D3DFMT_DXT1 ? 8 : 16 };
 }
 
 /*
@@ -131,13 +137,13 @@ the source levels. Validate the complete output before publishing its cache.
 export function validateCharacterTexture( source, output ) {
 	const info = compressedSource( source );
 	if (
-		!info || output.length < NTX_HEADER || output.readUInt32LE( 0 ) !== NTX_MAGIC ||
+		!info || output.length < NTX_HEADER_BYTES || output.readUInt32LE( 0 ) !== NTX_MAGIC ||
 		output.readUInt32LE( 4 ) !== info.width || output.readUInt32LE( 8 ) !== info.height ||
 		output.readUInt32LE( 12 ) !== info.format || output.readUInt32LE( 16 ) !== info.fullLevels
 	) {
 		throw Error( "Native character texture changed its source contract" );
 	}
-	let targetOffset = NTX_HEADER, sourceOffset = DDJ_HEADER + DDS_HEADER;
+	let targetOffset = NTX_HEADER_BYTES, sourceOffset = DDJ_HEADER_BYTES + DDS_HEADER_BYTES;
 	for ( let level = 0; level < info.fullLevels; level++ ) {
 		const width = Math.max( 1, info.width >> level ), height = Math.max( 1, info.height >> level );
 		const size = Math.ceil( width / 4 ) * Math.ceil( height / 4 ) * info.blockBytes;
@@ -174,7 +180,7 @@ resource before the caller publishes it.
 export function preserveAuthoredMips( source, generated ) {
 	const info = compressedSource( source );
 	if (
-		!info || generated.length < NTX_HEADER ||
+		!info || generated.length < NTX_HEADER_BYTES ||
 		generated.readUInt32LE( 0 ) !== NTX_MAGIC ||
 		generated.readUInt32LE( 4 ) !== info.width ||
 		generated.readUInt32LE( 8 ) !== info.height ||
@@ -184,7 +190,7 @@ export function preserveAuthoredMips( source, generated ) {
 		throw Error( "Native generator changed source dimensions or format" );
 	}
 	const output = Buffer.from( generated );
-	let sourceOffset = DDJ_HEADER + DDS_HEADER, targetOffset = NTX_HEADER;
+	let sourceOffset = DDJ_HEADER_BYTES + DDS_HEADER_BYTES, targetOffset = NTX_HEADER_BYTES;
 	for ( let level = 0; level < info.levels; level++ ) {
 		const width = Math.max( 1, info.width >> level ), height = Math.max( 1, info.height >> level );
 		const size = Math.ceil( width / 4 ) * Math.ceil( height / 4 ) * info.blockBytes;
@@ -252,11 +258,9 @@ All base, reflection and equipment-glow publishers use the same selection.
 A missing native cache fails the build instead of silently publishing PNGs.
 ================
 */
-export function readCharacterTexture( gamePath, pngPath ) {
+export function readCharacterTexture( gamePath ) {
 	if ( gamePath ) {
-		const sourcePath = dataAssetPathOnDisk( gamePath );
-		noteRead( sourcePath );
-		const source = fs.readFileSync( sourcePath );
+		const source = readDataAssetSync( gamePath );
 		if ( compressedSource( source ) ) {
 			const target = cachedPath( source );
 			if ( !target ) {
@@ -269,9 +273,7 @@ export function readCharacterTexture( gamePath, pngPath ) {
 			return { bytes, mime: NATIVE_MIME };
 		}
 	}
-	const png = pngPath ?? convertedTexturePath( gamePath );
-	noteRead( png );
-	return { bytes: fs.readFileSync( png ), mime: "image/png" };
+	return { bytes: gameImagePngSync( dataGamePath( gamePath ) ), mime: "image/png" };
 }
 
 /*
@@ -439,23 +441,16 @@ digests seen and the cache folder.
 ================
 */
 export async function sweepSource( source, sweep ) {
-	const { hashCache, known, verdicts, seen } = sweep;
-	const sourceStat = await fs.promises.stat( source );
-	const knownDigest = hashCache.peekFileHash( source, sourceStat );
-	const byStat = knownDigest ? await heldVerdict( known[knownDigest], sweep ) : null;
-	if ( byStat ) {
-		verdicts[knownDigest] = byStat;
-		seen.add( knownDigest );
-		return "byStat";
-	}
-	const bytes = await fs.promises.readFile( source );
-	const digest = hashCache.noteFileBytes( source, sourceStat, bytes );
+	const { known, verdicts, seen, tree } = sweep;
+	// An archive entry's digest is cached by its pinned extent (gameTree.mjs).
+	const digest = await tree.digest( source );
 	const byDigest = await heldVerdict( known[digest], sweep );
 	if ( byDigest ) {
 		verdicts[digest] = byDigest;
 		seen.add( digest );
 		return "byDigest";
 	}
+	const bytes = Buffer.from( tree.read( source ) );
 	if ( !compressedSource( bytes ) ) {
 		verdicts[digest] = { plain: true };
 		return "plain";
@@ -524,11 +519,10 @@ export async function buildNativeCharacterTextures( options = {} ) {
 	await fs.promises.mkdir( cacheRoot, { recursive: true } );
 	const staging = await fs.promises.mkdtemp( path.join( cacheRoot, ".build-" ) );
 	try {
-		const sweep = { hashCache, known, verdicts, entries: [], seen: new Set(), root: cacheRoot };
+		const tree = buildGameTree();
+		const sweep = { hashCache, known, verdicts, entries: [], seen: new Set(), root: cacheRoot, tree };
 		const counts = Object.fromEntries( SWEEP_OUTCOMES.map( outcome => [ outcome, 0 ] ) );
-		const sources = (await listFiles( dataRoot, { extensions: [ ".ddj" ] } )).filter( source =>
-			source.toLowerCase().endsWith( ".ddj" )
-		);
+		const sources = tree.files( DATA_ARCHIVE ).filter( gamePath => gamePath.toLowerCase().endsWith( DDJ_SUFFIX ) );
 		for ( const source of sources ) counts[await sweepSource( source, sweep )]++;
 		console.log( sweepReport( sources.length, counts, ledgerReason ) );
 		const entries = sweep.entries;
@@ -540,17 +534,22 @@ export async function buildNativeCharacterTextures( options = {} ) {
 		}
 		if ( !pending ) return;
 		const kind = pending.kind;
-		const jobs = pending.items.map( ( { source, bytes } ) => {
+		// The mip generators open each DDJ on disk: its bytes are laid in
+		// the job's own staging, named by the target they generate.
+		const jobs = [];
+		for ( const { bytes } of pending.items ) {
 			const target = cachePath( bytes, kind );
-			return { source, target: path.join( staging, path.basename( target ) ), published: target };
-		} );
+			const source = path.join( staging, path.basename( target ) + DDJ_SUFFIX );
+			await fs.promises.writeFile( source, bytes );
+			jobs.push( { source, target: path.join( staging, path.basename( target ) ), published: target } );
+		}
 		const manifest = path.join( staging, "jobs.json" );
 		await fs.promises.writeFile( manifest, JSON.stringify( jobs ) );
 		await runMipGenerator( kind, { manifest }, "native character texture mip generation" );
 		for ( const job of jobs ) {
 			const source = await fs.promises.readFile( job.source );
 			const output = preserveAuthoredMips( source, await fs.promises.readFile( job.target ) );
-			await fs.promises.writeFile( job.target, output );
+			await publishBytesAtomically( job.target, output, { skipIfUnchanged: false, claim: false } );
 		}
 		for ( const job of jobs ) await publishFileFromTemp( job.target, job.published );
 		console.log( "Native character textures: published " + jobs.length + " verified mip resources" );

@@ -26,8 +26,6 @@ retail art or table is committed to Git.
 """
 import argparse
 import json
-import shutil
-import tempfile
 from pathlib import Path
 
 from PIL import Image
@@ -35,9 +33,10 @@ from PIL import Image
 from content import later_tables
 from content import alexandria_npcs as characters
 from core import sro_pk2
-from core.convert_images import save_image_payload
+from core.atomic_write import write_atomically
+from core.native_texture import TEXTURE_SUFFIX, decoded_image, write_texture
 from vsro.import_vsro_alexandria import records, verify_vsro_archive
-from vsro.import_vsro_tomb_minimap import ddj_payload, entry_name
+from vsro.import_vsro_tomb_minimap import entry_name
 from core.sro_paths import PUBLIC_ROOT
 from core import build_env
 
@@ -241,28 +240,16 @@ def main():
 	images.mkdir(parents=True, exist_ok=True)
 	for stale in images.glob("map_world_*.png"):
 		stale.unlink()
-	with tempfile.TemporaryDirectory(prefix="sro-dungeon-map-") as scratch:
+	sign = ARCHIVE_ROOT + SIGN_ICON + ".ddj"
+	write_texture(images / f"{SIGN_ICON}{TEXTURE_SUFFIX}", read(sign), sign)
 
-		def converted(name):
-			entry = ARCHIVE_ROOT + name + ".ddj"
-			if entry not in entries:
-				return None
-			target = Path(scratch) / f"{name}.png"
-			save_image_payload(ddj_payload(read(entry)), target, target)
-			return target
+	def read_tile(name):
+		entry = ARCHIVE_ROOT + name + ".ddj"
+		return decoded_image(read(entry), entry) if entry in entries else None
 
-		shutil.move(str(converted(SIGN_ICON)), images / f"{SIGN_ICON}.png")
-
-		def read_tile(name):
-			path = converted(name)
-			if path is None:
-				return None
-			with Image.open(path) as tile:
-				return tile.copy()
-
-		for row in rows:
-			row["image"] = row["prefix"].rstrip("_")
-			stitch_page(row, read_tile, images / f"{row['image']}.png")
+	for row in rows:
+		row["image"] = row["prefix"].rstrip("_")
+		stitch_page(row, read_tile, images / f"{row['image']}.png")
 	catalog = {
 		"format": CATALOG_FORMAT,
 		"version": CATALOG_VERSION,
@@ -273,5 +260,5 @@ def main():
 	}
 	path = PUBLIC_ROOT / "assets" / "data" / CATALOG_NAME
 	path.parent.mkdir(parents=True, exist_ok=True)
-	path.write_text(json.dumps(catalog, ensure_ascii=False, separators=(",", ":")), encoding="utf-8", newline="\n")
+	write_atomically(path, (json.dumps(catalog, ensure_ascii=False, separators=(",", ":"))).encode("utf-8"))
 	print(f"{len(rows)} floor page(s) imported")

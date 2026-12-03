@@ -49,35 +49,32 @@ import { laterTransformAuras, loadLaterAnimationSources } from "../char/laterAni
 
 import { writeJsonIfChangedSync } from "../shared/jsonOut.mjs";
 import { compareText } from "../shared/textOrder.mjs";
-import { dataAssetPathOnDisk } from "../shared/jmxAssetIO.mjs";
+import { dataAssetExists, readDataAssetSync } from "../shared/jmxAssetIO.mjs";
 import { parseCharacterBsr } from "../char/formats.mjs";
 import { parseCompound } from "../world/objects/compound.mjs";
 import { qinshiTombBranchFallback } from "../shared/qinshiTomb.mjs";
 import { parseJmxBmsStaticMesh, parseJmxResourceBsr } from "../world/objects/formats.mjs";
-import {
-	extractedRoot,
-	gameRoot,
-	imageSourceRoot,
-	normalizeAssetPath,
-	publicRoot,
-	rebuildRoot,
-	retailTextdataRoot
-} from "../world/paths.mjs";
+import { buildGameTree, TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
+import { extractedRoot, gameRoot, normalizeAssetPath, publicRoot, rebuildRoot } from "../world/paths.mjs";
 import { collectJmxEffectTexturePaths, parseJmxVisualEffect } from "./parseJmxVisualEffect.mjs";
 import { buildEffectRecordTable } from "../char/parseSkillEffect.mjs";
 import { loadCharacterDataRows } from "../char/resolveCharRoster.mjs";
 import { parseStructureEffects } from "../char/structureEffects.mjs";
 import { isOwnedModel } from "../char/ownedModels.mjs";
+import { writeIntoPublicTreeSync } from "../shared/publicWrite.mjs";
+import { gameImageTexture } from "../textures/gameImages.mjs";
+import { NATIVE_IMAGE_SUFFIX } from "../shared/assetPaths.mjs";
 
-const particlesRoot = path.join( extractedRoot, "Particles_extracted" );
-const skillEffectPath = path.join(
-	retailTextdataRoot,
-	"skilleffect.txt"
-);
+// The archive the effect programs, their meshes and textures come from.
+const PARTICLES_ARCHIVE = "Particles";
+// Game paths of the native text sources, read in place (#5294).
+const SKILL_EFFECT_GAME_PATH = `${TEXTDATA_FOLDER}/skilleffect.txt`;
+const ATSTRUCT_EFFECT_GAME_PATH = `${TEXTDATA_FOLDER}/atstructeffect.txt`;
 const clientBinaryPath = path.join( gameRoot, "SRO_Client.exe" );
 // The effect meshes and textures no client archive ships (splitEffectClosureGaps).
 export const EFFECT_CLOSURE_GAP_EVIDENCE = "scripts/build/reference/effect-closure-gaps.json";
-const particleImageRoot = path.join( imageSourceRoot, "Particles_extracted" );
+// The particle images an effect may name, as the archive files they publish from.
+const PARTICLE_IMAGE_SOURCES = /\.(ddj|dds|tga|dat|bmp)$/i;
 const publicParticleImageRoot = path.join(
 	publicRoot,
 	"assets",
@@ -87,24 +84,39 @@ const publicParticleImageRoot = path.join(
 
 /*
 ================
-fileIndex
+particleImageIndex
 
-Every file under root with the extension, keyed by normalized relative path.
+Every Particles.pk2 image, keyed by the normalized relative name it is
+published under (.texture), valued by its game path.
 ================
 */
-function fileIndex( root, extension ) {
+function particleImageIndex() {
 	const out = new Map();
-	if ( !fs.existsSync( root ) ) return out;
-	const pending = [ root ];
-	while ( pending.length ) {
-		const dir = pending.pop();
-		for ( const entry of fs.readdirSync( dir, { withFileTypes: true } ) ) {
-			const absolute = path.join( dir, entry.name );
-			if ( entry.isDirectory() ) pending.push( absolute );
-			else if ( entry.isFile() && entry.name.toLowerCase().endsWith( extension ) ) {
-				out.set( normalizeAssetPath( path.relative( root, absolute ) ), absolute );
-			}
-		}
+	for ( const gamePath of buildGameTree().files( PARTICLES_ARCHIVE ) ) {
+		if ( !PARTICLE_IMAGE_SOURCES.test( gamePath ) ) continue;
+		const name = normalizeAssetPath(
+			gamePath.slice( PARTICLES_ARCHIVE.length + 1 ).replace( PARTICLE_IMAGE_SOURCES, NATIVE_IMAGE_SUFFIX )
+		);
+		// A TGA/BMP keeps the plain name over a DDJ of the same stem.
+		if ( out.has( name ) && /\.(ddj|dds)$/i.test( gamePath ) ) continue;
+		out.set( name, gamePath );
+	}
+	return out;
+}
+
+/*
+================
+particleIndex
+
+Every Particles game file with the extension, keyed by its normalized
+path inside the archive; the value is its game path.
+================
+*/
+function particleIndex( extension ) {
+	const out = new Map();
+	for ( const gamePath of buildGameTree().files( PARTICLES_ARCHIVE ) ) {
+		if ( !gamePath.toLowerCase().endsWith( extension ) ) continue;
+		out.set( normalizeAssetPath( gamePath.slice( PARTICLES_ARCHIVE.length + 1 ) ), gamePath );
 	}
 	return out;
 }
@@ -161,9 +173,9 @@ native-unavailable. v1.696 ships one (dun/petra_flame_yellow_glow.efp,
 its parse. The BSR parity audit asks the same question of the published list.
 ================
 */
-export function isEmptyArchiveEffect( resourceName, index = fileIndex( particlesRoot, ".efp" ) ) {
+export function isEmptyArchiveEffect( resourceName, index = particleIndex( ".efp" ) ) {
 	const resolved = resolveEffectFiles( index, resourceName );
-	return resolved.length > 0 && resolved.every( ( [, source] ) => fs.statSync( source ).size === 0 );
+	return resolved.length > 0 && resolved.every( ( [, source] ) => buildGameTree().read( source ).length === 0 );
 }
 
 /*
@@ -202,7 +214,7 @@ Every reachable EFP, grouped by the native owner that references it.
 ================
 */
 export function collectEffectReferences() {
-	const { table, namedTable } = buildEffectRecordTable( retailTextdataRoot, skillEffectPath );
+	const { table, namedTable } = buildEffectRecordTable( TEXTDATA_FOLDER, SKILL_EFFECT_GAME_PATH );
 	const recordReferences = new Set();
 	const add = ( value ) => {
 		const normalized = normalizeAssetPath( value ?? "" );
@@ -339,8 +351,8 @@ and an absent branch with no stand-in refuses as the bake does.
 */
 export function readEntityModel(
 	resourcePath,
-	readFile = gamePath => fs.readFileSync( dataAssetPathOnDisk( gamePath ) ),
-	exists = gamePath => fs.existsSync( dataAssetPathOnDisk( gamePath ) )
+	readFile = gamePath => readDataAssetSync( gamePath ),
+	exists = gamePath => dataAssetExists( gamePath )
 ) {
 	if ( !/\.cpd$/i.test( resourcePath ) ) {
 		return parseCharacterBsr( readFile( resourcePath ), resourcePath );
@@ -370,10 +382,9 @@ modifiers of its stage models (CICATStruct_SetVisualStage loads them).
 ================
 */
 export function collectStructureEffectReferences(
-	text = fs.readFileSync( path.join( retailTextdataRoot, "atstructeffect.txt" ), "utf16le" ),
+	text = buildGameTree().read( ATSTRUCT_EFFECT_GAME_PATH ).toString( "utf16le" ),
 	known = knownCharacter(),
-	readModel = resourcePath =>
-		parseCharacterBsr( fs.readFileSync( dataAssetPathOnDisk( resourcePath ) ), resourcePath )
+	readModel = resourcePath => parseCharacterBsr( readDataAssetSync( resourcePath ), resourcePath )
 ) {
 	const references = new Map();
 	for ( const [codename, target] of parseStructureEffects( text, known ) ) {
@@ -408,7 +419,7 @@ lookup per structure row that reloaded them cost ~1.2 s of every build.
 ================
 */
 function knownCharacter() {
-	const codenames = new Set( loadCharacterDataRows( retailTextdataRoot, { codenamePattern: /./ } ).keys() );
+	const codenames = new Set( loadCharacterDataRows( TEXTDATA_FOLDER, { codenamePattern: /./ } ).keys() );
 	return codename => codenames.has( codename );
 }
 
@@ -428,7 +439,7 @@ export function collectSceneryParticleReferences(
 	for ( const root of index.bsr ) {
 		for ( const branch of root.branches ?? [ root ] ) {
 			const modifiers = branch.modifiers ??
-				parseCharacterBsr( fs.readFileSync( dataAssetPathOnDisk( branch.sourcePath ) ), branch.sourcePath );
+				parseCharacterBsr( readDataAssetSync( branch.sourcePath ), branch.sourcePath );
 			for ( const modifier of modifiers.particleModifiers ?? [] ) {
 				for ( const entry of modifier.entries ) {
 					const effectPath = normalizeAssetPath( entry.effectPath );
@@ -475,7 +486,7 @@ export function collectDungeonParticleReferences(
 	}
 	for ( const branch of branches ) {
 		const modifiers = branch.modifiers ??
-			parseJmxResourceBsr( fs.readFileSync( dataAssetPathOnDisk( branch.sourcePath ) ), branch.sourcePath )
+			parseJmxResourceBsr( readDataAssetSync( branch.sourcePath ), branch.sourcePath )
 				.modifiers;
 		for ( const modifier of modifiers?.particleModifiers ?? [] ) {
 			for ( const entry of modifier.entries ?? [] ) {
@@ -505,8 +516,7 @@ from enabled records, not from every BSR in the extracted tree.
 */
 export function collectModelParticleReferences(
 	table,
-	readModel = resourcePath =>
-		parseCharacterBsr( fs.readFileSync( dataAssetPathOnDisk( resourcePath ) ), resourcePath )
+	readModel = resourcePath => parseCharacterBsr( readDataAssetSync( resourcePath ), resourcePath )
 ) {
 	const models = new Set();
 	for ( const record of Object.values( table ) ) {
@@ -557,13 +567,13 @@ export function collectMeshPaths( effect ) {
 
 /*
 ================
-effectTexturePngPath
+effectTextureName
 
-The converted PNG path of a DDJ texture reference.
+The published name of a DDJ texture reference.
 ================
 */
-function effectTexturePngPath( texturePath ) {
-	return normalizeAssetPath( texturePath ).replace( /\.ddj$/i, ".png" );
+function effectTextureName( texturePath ) {
+	return normalizeAssetPath( texturePath ).replace( /\.ddj$/i, NATIVE_IMAGE_SUFFIX );
 }
 
 /*
@@ -585,7 +595,7 @@ absent. An effect whose every missing file is on that list is returned in
 gapEffects; the client draws nothing for it, as it does for an
 archive-absent EFP. Any other missing file means the extraction is
 incomplete, since an archive ships it, and is fatal in either build. So
-is a DDJ present without its converted PNG, and an ambiguous mesh name.
+is a DDJ present without its published image, and an ambiguous mesh name.
 ================
 */
 export function splitEffectClosureGaps(
@@ -608,10 +618,10 @@ export function splitEffectClosureGaps(
 		for ( const texture of [ ...(effectTextures.get( key ) ?? []) ].sort( compareText ) ) {
 			if ( hasTexture( texture ) ) continue;
 			if ( hasTextureSource( texture ) ) {
-				fatal.push( `${key}: ${texture} has its DDJ source but no converted PNG` );
+				fatal.push( `${key}: ${texture} has its DDJ source but no published image` );
 				continue;
 			}
-			absent.push( texture.replace( /\.png$/, ".ddj" ) );
+			absent.push( texture.replace( /\.texture$/, ".ddj" ) );
 		}
 		if ( absent.length === 0 ) continue;
 		const shipped = absent.filter( ( name ) => !neverShipped.has( name ) );
@@ -634,36 +644,18 @@ export function splitEffectClosureGaps(
 ================
 effectClosureRerunHint
 
-What a contributor reruns when the extracted tree lacks a file an archive
-ships: the native extraction, or the variant root (whose later effects
-come from the VSRO and v1.696 clients).
+What a contributor fixes when the game tree lacks a file an archive
+ships: the game root (it must hold the retail v1.150 archives), or the
+variant root (whose later effects come from the VSRO and v1.696 clients).
 ================
 */
 export function effectClosureRerunHint( expanded, root ) {
 	if ( !expanded ) {
-		return "Rerun `pnpm assets prepare` against the retail v1.150 client, then this build.";
+		return "Point SRO_GAME_ROOT at the retail v1.150 client (its .pk2 archives), then rerun this build.";
 	}
 	return "Rebuild the variant root with both later clients set, then this build:\n" +
 		`  SRO_ALEXANDRIA=1 SRO_VSRO_ROOT=<VSRO 1.188 client> SRO_V1696_ROOT=<v1.696 client> ` +
 		`py -3 scripts/variant/build_alexandria_variant.py --variant-root ${root}`;
-}
-
-/*
-================
-copyIfDifferent
-
-Copy unless the target is already the same size and not older.
-================
-*/
-function copyIfDifferent( source, target ) {
-	fs.mkdirSync( path.dirname( target ), { recursive: true } );
-	if ( fs.existsSync( target ) ) {
-		const a = fs.statSync( source );
-		const b = fs.statSync( target );
-		if ( a.size === b.size && a.mtimeMs <= b.mtimeMs ) return false;
-	}
-	fs.copyFileSync( source, target );
-	return true;
 }
 
 /*
@@ -703,14 +695,14 @@ Build and publish the catalog; see the file banner.
 ================
 */
 export async function buildEffectProgramsAsset() {
-	if ( !fs.existsSync( particlesRoot ) || !fs.existsSync( skillEffectPath ) ) {
+	if ( !buildGameTree().files( PARTICLES_ARCHIVE ).length || !buildGameTree().exists( SKILL_EFFECT_GAME_PATH ) ) {
 		console.warn( "[effect-programs] source missing - skipping" );
 		return { written: false, effects: 0, meshes: 0, textures: 0 };
 	}
 
-	const efpIndex = fileIndex( particlesRoot, ".efp" );
-	const bmsIndex = fileIndex( particlesRoot, ".bms" );
-	const pngIndex = fileIndex( particleImageRoot, ".png" );
+	const efpIndex = particleIndex( ".efp" );
+	const bmsIndex = particleIndex( ".bms" );
+	const imageIndex = particleImageIndex();
 	const effects = {};
 	const ambiguousEffectAliases = {};
 	const missingEffects = [];
@@ -760,7 +752,7 @@ export async function buildEffectProgramsAsset() {
 				nativeUnavailableEffects.push( resolved.length === 1 ? effectName : resolvedName );
 				continue;
 			}
-			const bytes = fs.readFileSync( source );
+			const bytes = buildGameTree().read( source );
 			const parsed = parseJmxVisualEffect( bytes, source );
 			// A unique basename keeps its authored lookup key. Ambiguous basenames
 			// remain explicit full-path entries and are published in the alias
@@ -768,7 +760,7 @@ export async function buildEffectProgramsAsset() {
 			const key = resolved.length === 1 ? effectName : resolvedName;
 			effects[key] = parsed;
 			const ownMeshes = collectMeshPaths( parsed );
-			const ownTextures = new Set( [ ...collectJmxEffectTexturePaths( parsed ) ].map( effectTexturePngPath ) );
+			const ownTextures = new Set( [ ...collectJmxEffectTexturePaths( parsed ) ].map( effectTextureName ) );
 			effectMeshes.set( key, ownMeshes );
 			effectTextures.set( key, ownTextures );
 			for ( const mesh of ownMeshes ) meshNames.add( mesh );
@@ -783,7 +775,7 @@ export async function buildEffectProgramsAsset() {
 		);
 	}
 
-	const ddjIndex = fileIndex( particlesRoot, ".ddj" );
+	const ddjIndex = particleIndex( ".ddj" );
 	// Committed with the checkout, like the archive evidence above.
 	const gapEvidence = JSON.parse(
 		fs.readFileSync( path.join( rebuildRoot, EFFECT_CLOSURE_GAP_EVIDENCE ), "utf8" )
@@ -795,14 +787,14 @@ export async function buildEffectProgramsAsset() {
 		effectMeshes,
 		effectTextures,
 		hasMesh: ( name ) => resolveIndexedFile( bmsIndex, name, "BMS" ) !== null,
-		hasTexture: ( name ) => pngIndex.has( name ),
-		hasTextureSource: ( name ) => ddjIndex.has( name.replace( /\.png$/, ".ddj" ) ),
+		hasTexture: ( name ) => imageIndex.has( name ),
+		hasTextureSource: ( name ) => ddjIndex.has( name.replace( /\.texture$/, ".ddj" ) ),
 		neverShipped: new Set( Object.keys( gapEvidence.files ) ),
 		expanded: EXPANDED_BUILD
 	} );
 	if ( fatal.length > 0 ) {
 		throw new Error(
-			`[effect-programs] runtime-reachable EFP mesh/texture closure is incomplete in ${particlesRoot}:\n` +
+			`[effect-programs] runtime-reachable EFP mesh/texture closure is incomplete in ${PARTICLES_ARCHIVE}:\n` +
 				fatal.map( ( line ) => `  - ${line}` ).join( "\n" ) + "\n" +
 				`Files no archive ships are listed in ${EFFECT_CLOSURE_GAP_EVIDENCE}; the rest come from the ` +
 				"game root's Particles.pk2 (VSRO 1.188 and v1.696 for a variant's added effects).\n" +
@@ -831,7 +823,7 @@ export async function buildEffectProgramsAsset() {
 		const source = resolveIndexedFile( bmsIndex, meshName, "BMS" );
 		if ( !source ) throw new Error( `[effect-programs] missing BMS ${meshName}` );
 		meshes[meshName] = compactMesh(
-			parseJmxBmsStaticMesh( fs.readFileSync( source ), source ),
+			parseJmxBmsStaticMesh( buildGameTree().read( source ), source ),
 			meshName
 		);
 	}
@@ -839,10 +831,14 @@ export async function buildEffectProgramsAsset() {
 	let copiedTextures = 0;
 	const textures = {};
 	for ( const textureName of [ ...textureNames ].sort() ) {
-		const source = pngIndex.get( textureName );
-		if ( !source ) throw new Error( `[effect-programs] missing converted texture ${textureName}` );
+		const source = imageIndex.get( textureName );
+		if ( !source ) throw new Error( `[effect-programs] no archive image for texture ${textureName}` );
 		const target = path.join( publicParticleImageRoot, ...textureName.split( "/" ) );
-		if ( copyIfDifferent( source, target ) ) copiedTextures += 1;
+		const texture = gameImageTexture( source );
+		if ( !fs.existsSync( target ) || !fs.readFileSync( target ).equals( texture ) ) {
+			writeIntoPublicTreeSync( target, texture );
+			copiedTextures += 1;
+		}
 		textures[textureName] = `/assets/images/Particles_extracted/${textureName}`;
 	}
 

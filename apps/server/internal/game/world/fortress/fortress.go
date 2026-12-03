@@ -469,6 +469,94 @@ func (a *Authority) GuildInWar(divisionID string, guildID int64) bool {
 
 /*
 ================
+GuildInFortressWar
+
+The disband test's wider set, at any time (the reference server's
+out-of-war scan): the guild has a request standing on a fortress or
+owns one. A temporary holder rides its request row, as natively.
+================
+*/
+func (a *Authority) GuildInFortressWar(divisionID string, guildID int64) bool {
+	if a == nil || guildID == 0 {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, record := range a.divisionLocked(divisionID).records {
+		if _, applied := record.Applicants[guildID]; applied || record.GuildID == guildID {
+			return true
+		}
+	}
+	return false
+}
+
+/*
+================
+GuildHoldsOrRequestsInWar
+
+The position grant's war lock (the reference server's holder-or-request
+test): a war runs and the guild holds a fortress (Record.Holder) or has
+a request standing on one. Unlike GuildInWar, an owner displaced by a
+temporary holder does not count unless it applied (#5396).
+================
+*/
+func (a *Authority) GuildHoldsOrRequestsInWar(divisionID string, guildID int64) bool {
+	if a == nil || guildID == 0 {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	state := a.divisionLocked(divisionID)
+	if !state.warActive {
+		return false
+	}
+	for _, record := range state.records {
+		if _, applied := record.Applicants[guildID]; applied || record.Holder() == guildID {
+			return true
+		}
+	}
+	return false
+}
+
+/*
+================
+GuildHoldsFortress
+
+The guild holds a fortress at any time (the reference server's holder
+test, used by disband and the position grant): the temporary holder
+while one exists, else the owner, so a displaced owner does not hold
+until the war's end settles the fortress (#5396).
+================
+*/
+func (a *Authority) GuildHoldsFortress(divisionID string, guildID int64) bool {
+	_, ok := a.HeldFortress(divisionID, guildID)
+	return ok
+}
+
+/*
+================
+HeldFortress
+
+The fortress a guild holds (Record.Holder), if any: the one GuildHoldsFortress
+tests, by id, for the return to fortress (#5400).
+================
+*/
+func (a *Authority) HeldFortress(divisionID string, guildID int64) (uint32, bool) {
+	if a == nil || guildID == 0 {
+		return 0, false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for id, record := range a.divisionLocked(divisionID).records {
+		if record.Holder() == guildID {
+			return id, true
+		}
+	}
+	return 0, false
+}
+
+/*
+================
 WarActive
 ================
 */

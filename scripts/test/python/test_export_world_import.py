@@ -13,6 +13,7 @@ archive that fails its pin, or lacks a whole sector, refuses.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import pk2_fixture
 import json
 from pathlib import Path
 import tempfile
@@ -23,6 +24,8 @@ from content import alexandria_npcs as text_tables
 from variant import content_archive
 from content import export_world_import as exporter
 from variant import pack_content
+from vsro import import_vsro_alexandria as tables
+from core import game_tree
 from core import pin_file
 
 MAPINFO_SIZE = 8192
@@ -40,7 +43,7 @@ def export_tree(root):
 			path = root / "96" / f"{sector_x}{extension}"
 			path.parent.mkdir(parents=True, exist_ok=True)
 			path.write_bytes(f"sector {sector_x} {extension}".encode())
-		navmesh = root / "navmesh" / f"nv_{pack_content.region_id(sector_x, 96):04x}.nvm"
+		navmesh = root / "navmesh" / f"nv_{tables.region_id(sector_x, 96):04x}.nvm"
 		navmesh.parent.mkdir(parents=True, exist_ok=True)
 		navmesh.write_bytes(b"nvm")
 	tile = root / "map" / "map_world_182x96.ddj"
@@ -64,18 +67,19 @@ def export_tree(root):
 	return root
 
 
-def variant_tree(root):
-	"""The native/variant pair: a regioninfo without alpha's sectors, clear bits."""
-	for tree in ("native", "out"):
-		base = root / tree
-		regioninfo = "\r\n".join(["#TOWN\tnative\t", "90\t90\tALL", ""])
-		path = base / "Media_extracted" / "textdata" / "regioninfo.txt"
-		path.parent.mkdir(parents=True, exist_ok=True)
-		path.write_bytes(regioninfo.encode("cp949"))
-		mapinfo = base / "Data_extracted" / "navmesh" / "mapinfo.mfo"
-		mapinfo.parent.mkdir(parents=True, exist_ok=True)
-		mapinfo.write_bytes(b"JMXVMFO 1000" + bytes(MAPINFO_SIZE - 12))
-	return root / "native", root / "out"
+# ================
+# native_client
+#
+# The native client the variant lays over: a regioninfo without alpha's
+# sectors, and clear availability bits. Returns (native, out).
+# ================
+def native_client(root):
+	regioninfo = "\r\n".join(["#TOWN\tnative\t", "90\t90\tALL", ""])
+	native = pk2_fixture.native_client(root / "client" / "native", {
+		exporter.REGIONINFO: regioninfo.encode("cp949"),
+		exporter.MAPINFO: b"JMXVMFO 1000" + bytes(MAPINFO_SIZE - 12),
+	})
+	return native, root / "out"
 
 
 class ExportWorldImportTest(unittest.TestCase):
@@ -95,11 +99,18 @@ class ExportWorldImportTest(unittest.TestCase):
 		self.pin.write_text(json.dumps({
 			"format": content_archive.PIN_FORMAT, "sha256": report["sha256"],
 		}), encoding="utf-8")
-		self.native, self.out = variant_tree(self.base)
-		self.pristine_regioninfo = (self.out / exporter.REGIONINFO).read_bytes()
-		self.pristine_mapinfo = (self.out / "Data_extracted" / "navmesh" / "mapinfo.mfo").read_bytes()
+		self.native, self.out = native_client(self.base)
+		self.pristine_regioninfo = self.read(exporter.REGIONINFO)
+		self.pristine_mapinfo = self.read(exporter.MAPINFO)
 		self.addCleanup(setattr, exporter, "PIN_FILE", exporter.PIN_FILE)
 		exporter.PIN_FILE = self.pin
+
+	def read(self, game_path):
+		return pk2_fixture.read_variant(self.native, self.out, game_path)
+
+	def exists(self, game_path):
+		with game_tree.variant_tree(self.native, self.out) as variant:
+			return variant.exists(game_path)
 
 	def on(self, **extra):
 		env = {"SRO_EXPORT_WORLD": "on", "SRO_CONTENT_ZIP": str(self.archive)}
@@ -109,7 +120,7 @@ class ExportWorldImportTest(unittest.TestCase):
 	def test_off_writes_nothing(self):
 		self.assertEqual(exporter.add_export_world(self.native, self.out, {}), {"enabled": False})
 		self.assertFalse((self.out / exporter.MARKER).exists())
-		self.assertEqual((self.out / exporter.REGIONINFO).read_bytes(), self.pristine_regioninfo)
+		self.assertEqual(self.read(exporter.REGIONINFO), self.pristine_regioninfo)
 
 	def test_on_without_a_pinned_archive_writes_nothing(self):
 		summary = exporter.add_export_world(self.native, self.out, {"SRO_EXPORT_WORLD": "on"})
@@ -124,42 +135,41 @@ class ExportWorldImportTest(unittest.TestCase):
 		self.assertEqual(summary, {"enabled": True, "areas": {"alpha": {
 			"regions": 2, "files": 11, "navmesh": 2, "tiles": 1, "regionRows": 3,
 		}}})
-		self.assertEqual((self.out / "Map_extracted" / "96" / "182.m").read_bytes(), b"sector 182 .m")
-		region = pack_content.region_id(182, 96)
-		self.assertEqual(
-			(self.out / "Data_extracted" / "navmesh" / f"nv_{region:04x}.nvm").read_bytes(), b"nvm")
-		self.assertEqual((self.out / "Media_extracted" / "map" / "map_world_182x96.ddj").read_bytes(), b"tile")
-		mapinfo = (self.out / "Data_extracted" / "navmesh" / "mapinfo.mfo").read_bytes()
+		self.assertEqual(self.read("Map/96/182.m"), b"sector 182 .m")
+		region = tables.region_id(182, 96)
+		self.assertEqual(self.read(f"Data/navmesh/nv_{region:04x}.nvm"), b"nvm")
+		self.assertEqual(self.read("Media/map/map_world_182x96.ddj"), b"tile")
+		mapinfo = self.read(exporter.MAPINFO)
 		at = 24 + (region >> 3)
 		self.assertTrue(mapinfo[at] & (0x80 >> (region & 7)))
-		text = (self.out / exporter.REGIONINFO).read_bytes().decode("cp949")
+		text = self.read(exporter.REGIONINFO).decode("cp949")
 		self.assertIn("#FIELD\talpha\talpha", text)
 		self.assertIn("182\t96\tALL", text)
 		self.assertNotIn("55\t55\tALL", text)
 		marker = json.loads((self.out / exporter.MARKER).read_text(encoding="utf-8"))
 		self.assertEqual(marker["sectors"], [[182, 96], [183, 96]])
-		manifest = json.loads(
-			(self.out / "Media_extracted" / "textdata" / "export-world.json").read_text(encoding="utf-8"))
+		manifest = json.loads(self.read(exporter.ADMISSION_INDEX).decode("utf-8"))
 		self.assertEqual(manifest, {"areas": {"alpha": {
-			"regions": [pack_content.region_id(182, 96), pack_content.region_id(183, 96)],
+			"regions": [tables.region_id(182, 96), tables.region_id(183, 96)],
 			"kinds": [],
 		}}})
 
 	def test_a_rebuild_keeps_the_same_tree(self):
 		self.on()
-		regioninfo = (self.out / exporter.REGIONINFO).read_bytes()
+		regioninfo = self.read(exporter.REGIONINFO)
 		self.on()
-		self.assertEqual((self.out / exporter.REGIONINFO).read_bytes(), regioninfo)
+		self.assertEqual(self.read(exporter.REGIONINFO), regioninfo)
 		self.assertEqual(regioninfo.decode("cp949").count("182\t96\tALL"), 1)
 
 	def test_switching_off_reaps_every_byte(self):
 		self.on()
 		self.assertEqual(exporter.add_export_world(self.native, self.out, {}), {"enabled": False})
 		self.assertFalse((self.out / exporter.MARKER).exists())
-		self.assertEqual([p for p in (self.out / "Map_extracted").rglob("*") if p.is_file()], [])
-		self.assertEqual((self.out / exporter.REGIONINFO).read_bytes(), self.pristine_regioninfo)
-		self.assertEqual(
-			(self.out / "Data_extracted" / "navmesh" / "mapinfo.mfo").read_bytes(), self.pristine_mapinfo)
+		with game_tree.variant_tree(self.native, self.out) as variant:
+			self.assertEqual(variant.files("Map"), [])
+			self.assertFalse(variant.exists(exporter.ADMISSION_INDEX))
+		self.assertEqual(self.read(exporter.REGIONINFO), self.pristine_regioninfo)
+		self.assertEqual(self.read(exporter.MAPINFO), self.pristine_mapinfo)
 
 	def test_a_named_archive_that_fails_its_pin_refuses(self):
 		self.pin.write_text(json.dumps({

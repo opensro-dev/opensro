@@ -18,17 +18,21 @@ const {
 	attendantExitRequest,
 	attendantTalkRows,
 	godRecallRefusalKey,
+	godRecallStatusColor,
+	godRecallStatusHelp,
 	godRecallStatusLabel,
+	godRecallWaitLabel,
 	recallAnswerRequest,
 	recallPickRequest,
 	recallRosterRequest,
 	RECALL_PROMPT_MS
 } = await import( "../../src/engine/foundation/gameplay/party-recall.ts" );
-const { partyRecallWindowLayout } = await import( "../../src/engine/foundation/ui/party-recall.ts" );
 const { createPartyRecallHud } = await import( "../../src/engine/runtime/ui/hud/party-recall-hud.ts" );
 
 const LEADER_ID = 22;
 const SELF_ID = 11;
+// The ShardManager request serial a 0x751A prompt carries and 0x751C echoes.
+const SERIAL = 0x10203;
 
 const u16 = n => [ n & 255, n >>> 8 & 255 ];
 const u32 = n => {
@@ -54,7 +58,8 @@ const LINES = {
 	UIIT_STT_FORT_SMITH_COMPLETE: "Completed",
 	UIIT_STT_MINUTE: "Minutes",
 	UIIT_PAG_PARTY_SUMMON: "Summon Party member",
-	UIIT_STT_DUNGEON_EXIT: "Exit Dungeon"
+	UIIT_STT_DUNGEON_EXIT: "Exit Dungeon",
+	UIIT_STT_PARTY_SUMMON_IMPOSSILBE: "Not summonable"
 };
 const copy = symbol => LINES[symbol] ?? "";
 
@@ -129,12 +134,19 @@ test("a corrupt roster refuses without publishing", () => {
 	assert.throws( () => socialPacket( emptySocial(), frame( 0xb519, [ 5 ] ) ), /roster result/ );
 });
 
-test("the status cell carries the native label and the keeper minutes", () => {
-	assert.equal( godRecallStatusLabel( 1, 0, copy ), "Completed" );
-	assert.equal( godRecallStatusLabel( 2, 0, copy ), "Possible" );
-	assert.equal( godRecallStatusLabel( 3, 0, copy ), "Impossible" );
-	assert.equal( godRecallStatusLabel( 2, 3, copy ), "Possible 3 Minutes" );
-	assert.equal( godRecallStatusLabel( 3, 5, copy ), "Impossible 5 Minutes" );
+test("the status cell carries the native label, colour and tooltip; the time cell the minutes", () => {
+	assert.equal( godRecallStatusLabel( 1, copy ), "Completed" );
+	assert.equal( godRecallStatusLabel( 2, copy ), "Possible" );
+	assert.equal( godRecallStatusLabel( 3, copy ), "Impossible" );
+	// 6087A0: 0xFF80DA11, 0xFF02DA11 and 0xFFD40000.
+	assert.deepEqual( godRecallStatusColor( 1 ), [ 0x80 / 255, 0xda / 255, 0x11 / 255, 1 ] );
+	assert.deepEqual( godRecallStatusColor( 2 ), [ 0x02 / 255, 0xda / 255, 0x11 / 255, 1 ] );
+	assert.deepEqual( godRecallStatusColor( 3 ), [ 0xd4 / 255, 0, 0, 1 ] );
+	assert.equal( godRecallStatusHelp( 2, copy ), "" );
+	assert.equal( godRecallStatusHelp( 3, copy ), "Not summonable" );
+	// Every row's time cell, possible ones included.
+	assert.equal( godRecallWaitLabel( 0, copy ), "0 Minutes" );
+	assert.equal( godRecallWaitLabel( 5, copy ), "5 Minutes" );
 });
 
 test("the GOD refusal router maps every code the later client prints", () => {
@@ -161,25 +173,25 @@ test("the GOD refusal router maps every code the later client prints", () => {
 test("the member's prompt and its 0x751C answer", () => {
 	const after = socialPacket(
 		emptySocial( "Me" ),
-		frame( 0x751a, [ ...u32( LEADER_ID ), ...u32( 63 ), ...u32( 0 ), ...str( "Leader" ) ] ),
+		frame( 0x751a, [ ...u32( SERIAL ), ...u32( LEADER_ID ), ...u32( 5 ), ...str( "Leader" ) ] ),
 		{ now: 1000 }
 	);
 	assert.deepEqual( after?.partyRecallPrompt, {
-		gid: LEADER_ID,
+		serial: SERIAL,
 		name: "Leader",
 		expiresAt: 1000 + RECALL_PROMPT_MS
 	} );
-	const yes = recallAnswerRequest( LEADER_ID, SELF_ID, true );
+	const yes = recallAnswerRequest( SERIAL, SELF_ID, true );
 	assert.equal( yes.opcode, 0x751c );
-	assert.deepEqual( [ ...yes.payload ], [ ...u32( LEADER_ID ), ...u32( SELF_ID ), 1 ] );
-	const no = recallAnswerRequest( LEADER_ID, SELF_ID, false );
-	assert.deepEqual( [ ...no.payload ], [ ...u32( LEADER_ID ), ...u32( SELF_ID ), 0 ] );
+	assert.deepEqual( [ ...yes.payload ], [ ...u32( SERIAL ), ...u32( SELF_ID ), 1 ] );
+	const no = recallAnswerRequest( SERIAL, SELF_ID, false );
+	assert.deepEqual( [ ...no.payload ], [ ...u32( SERIAL ), ...u32( SELF_ID ), 0 ] );
 });
 
 test("the answer result closes the prompt and prints its refusal", () => {
 	const open = {
 		...emptySocial( "Me" ),
-		partyRecallPrompt: { gid: LEADER_ID, name: "Leader", expiresAt: 99_999 }
+		partyRecallPrompt: { serial: SERIAL, name: "Leader", expiresAt: 99_999 }
 	};
 	const closed = socialPacket( open, frame( 0xb51c, [ 1 ] ) );
 	assert.ok( closed );
@@ -225,14 +237,6 @@ test("the attendant rows appear for the two codenames only", () => {
 	] );
 });
 
-test("the roster window frames its rows and close button", () => {
-	const layout = partyRecallWindowLayout( 1024, 768, 3, null );
-	assert.equal( layout.rows.length, 3 );
-	assert.equal( layout.frame[0], Math.round( (1024 - layout.frame[2]) / 2 ) );
-	assert.ok( layout.close[1] + layout.close[3] <= layout.frame[1] + layout.frame[3] );
-	assert.ok( layout.close[0] + layout.close[2] <= layout.frame[0] + layout.frame[2] );
-});
-
 test("the roster window waits for a fresh roster and closes without a party", () => {
 	const hud = createPartyRecallHud(),
 		party = ( roster, leader = SELF_ID, self = SELF_ID ) => ({
@@ -271,4 +275,30 @@ test("a roster that is not the local leader's is dropped by the state", () => {
 	);
 	assert.ok( dropped );
 	assert.equal( "partyRecall" in dropped, false );
+});
+
+test("the roster's selection follows the members and a close clears the wait", () => {
+	const hud = createPartyRecallHud(),
+		party = rows => ({ ...emptySocial( "Me" ), leader: SELF_ID, self: SELF_ID, partyRecall: { rows } }),
+		row = ( gid, status ) => ({ gid, status, level: 110, cooldownMinutes: 0 });
+	hud.request();
+	hud.sync( party( [ row( 33, 2 ), row( 44, 2 ) ] ) );
+	hud.select( 33 );
+	assert.equal( hud.summon( 0 ), 33 );
+	assert.equal( hud.canSummon( 19_999 ), false );
+	assert.equal( hud.tick( 20_000 ), true );
+	assert.equal( hud.canSummon( 20_000 ), true );
+	// A selected member who leaves the roster is unselected.
+	hud.select( 44 );
+	hud.sync( party( [ row( 33, 2 ) ] ) );
+	assert.equal( hud.selected(), 0 );
+	assert.equal( hud.summon( 20_000 ), 0 );
+	// A close forgets the selection and every wait.
+	hud.select( 33 );
+	assert.equal( hud.summon( 20_000 ), 33 );
+	hud.close();
+	hud.request();
+	hud.sync( party( [ row( 33, 2 ) ] ) );
+	hud.select( 33 );
+	assert.equal( hud.canSummon( 20_001 ), true );
 });

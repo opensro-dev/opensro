@@ -17,9 +17,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 const { experimentalOptions } = await import( "../../src/engine/foundation/ui/experimental-options.ts" );
 const { createWorldMapHud } = await import( "../../src/engine/runtime/ui/hud/world-map.ts" );
-const { decodeUniqueNests, UNIQUE_NEST_SIGN, UNIQUE_NESTS_PATH } = await import(
+const { decodeUniqueNests, UNIQUE_NESTS_PATH } = await import(
 	"../../src/engine/foundation/ui/unique-nests.ts"
 );
+
+// The unique nest sign URL the #5302 owner spells from its game path.
+const UNIQUE_NEST_SIGN_URL = "/assets/images/Media_extracted/interface/minimap/mm_sign_unique.texture";
 
 // Jangan town (page 1): sector 168 x 97 sits inside its authored bounds.
 const JANGAN_REGION = 97 * 256 + 168;
@@ -135,7 +138,8 @@ function present( setup ) {
 	};
 }
 
-const signs = ( /** @type {string[]} */ textures ) => textures.filter( texture => texture === UNIQUE_NEST_SIGN ).length;
+const signs = ( /** @type {string[]} */ textures ) =>
+	textures.filter( texture => texture === UNIQUE_NEST_SIGN_URL ).length;
 
 test("row and box on: the open map draws every world nest of the table with the unique sign", () => {
 	const { requests, textures } = present( { enabled: true, frames: 3, clicks: [ 1 ] } );
@@ -149,7 +153,7 @@ test("row on, box off (its default): the box shows, unticked, with no request an
 	assert.ok( controls.includes( "map-unique-spawns" ) );
 	assert.deepEqual( requests, [] );
 	assert.equal( signs( textures ), 0 );
-	assert.ok( !paths.includes( UNIQUE_NEST_SIGN ) );
+	assert.ok( !paths.includes( UNIQUE_NEST_SIGN_URL ) );
 });
 
 test("the native map (row off) shows no box, requests no table and draws no nest sign", () => {
@@ -158,14 +162,14 @@ test("the native map (row off) shows no box, requests no table and draws no nest
 	assert.deepEqual( requests, [] );
 	assert.ok( textures.length > 0 );
 	assert.equal( signs( textures ), 0 );
-	assert.ok( !paths.includes( UNIQUE_NEST_SIGN ) );
+	assert.ok( !paths.includes( UNIQUE_NEST_SIGN_URL ) );
 });
 
 test("unticking the box mid-session drops the signs at once, without a reload", () => {
 	const { requests, textures, paths } = present( { enabled: true, frames: 4, clicks: [ 1, 3 ] } );
 	assert.equal( requests.length, 1 );
 	assert.equal( signs( textures ), 0 );
-	assert.ok( !paths.includes( UNIQUE_NEST_SIGN ) );
+	assert.ok( !paths.includes( UNIQUE_NEST_SIGN_URL ) );
 });
 
 test("the ticked box survives closing and reopening M, as the level filter does", () => {
@@ -188,7 +192,7 @@ test("a closed map with the box ticked requests nothing new and demands the sign
 	} );
 	assert.equal( requests.length, 1 );
 	assert.deepEqual( textures, [] );
-	assert.equal( paths.filter( path => path === UNIQUE_NEST_SIGN ).length, 1 );
+	assert.equal( paths.filter( path => path === UNIQUE_NEST_SIGN_URL ).length, 1 );
 });
 
 test("the nest table decodes to markers and rejects a malformed table whole", () => {
@@ -197,7 +201,7 @@ test("the nest table decodes to markers and rejects a malformed table whole", ()
 		x: 900,
 		z: 900,
 		rotation: 0,
-		path: UNIQUE_NEST_SIGN
+		path: UNIQUE_NEST_SIGN_URL
 	} );
 	for (
 		const raw of [

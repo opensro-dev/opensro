@@ -1,59 +1,54 @@
-// Split verbatim from resourcePipeline.mjs (2026-07-28): launcher cluster -
-// refresources/reflinkurl manifest, skin definitions and the PNG copy pass.
-import { copyIntoPublicTree } from "./publicWrite.mjs";
+/*
+===========================================================================
+
+launcherResources.mjs - the launcher cluster: the refresources/reflinkurl
+manifest (game files), skin definitions and the converted PNG copy pass
+
+===========================================================================
+*/
+import { convertedImageNames, publishConvertedImage } from "./convertedImages.mjs";
 import path from "node:path";
 
-import {
-	exists,
-	extractedRoot,
-	gameRoot,
-	imagePublicRoot,
-	imageSourceRoot,
-	listFiles,
-	publicRoot,
-	readText,
-	stripQuotes,
-	toGameRelative,
-	writeJson
-} from "./resourceIo.mjs";
+import { gameRoot, publicRoot, readGameText, stripQuotes, MEDIA_FOLDER, writeJson } from "./resourceIo.mjs";
 
-const launcherRefResourcesPath = path.join( extractedRoot, "Media_extracted", "launcher", "refresources.txt" );
-const launcherRefLinkUrlPath = path.join( extractedRoot, "Media_extracted", "launcher", "reflinkurl.txt" );
+// The launcher's tables, as game paths.
+const launcherRefResourcesPath = `${MEDIA_FOLDER}/launcher/refresources.txt`;
+const launcherRefLinkUrlPath = `${MEDIA_FOLDER}/launcher/reflinkurl.txt`;
 const launcherSkinDefinitions = [
 	{
 		id: "global-1",
 		kind: "global",
-		backgroundPublicPath: "/assets/images/Media_extracted/launcher/bg_1.png",
-		homepagePublicPath: "/assets/images/Media_extracted/launcher/homepage_1.png",
-		divisionPanelPublicPath: "/assets/images/Media_extracted/launcher/bg_division_1.png"
+		backgroundPublicPath: "/assets/images/Media_extracted/launcher/bg_1.texture",
+		homepagePublicPath: "/assets/images/Media_extracted/launcher/homepage_1.texture",
+		divisionPanelPublicPath: "/assets/images/Media_extracted/launcher/bg_division_1.texture"
 	},
 	{
 		id: "global-2",
 		kind: "global",
-		backgroundPublicPath: "/assets/images/Media_extracted/launcher/bg_2.png",
-		homepagePublicPath: "/assets/images/Media_extracted/launcher/homepage_2.png",
-		divisionPanelPublicPath: "/assets/images/Media_extracted/launcher/bg_division_2.png"
+		backgroundPublicPath: "/assets/images/Media_extracted/launcher/bg_2.texture",
+		homepagePublicPath: "/assets/images/Media_extracted/launcher/homepage_2.texture",
+		divisionPanelPublicPath: "/assets/images/Media_extracted/launcher/bg_division_2.texture"
 	},
 	{
 		id: "global-3",
 		kind: "global",
-		backgroundPublicPath: "/assets/images/Media_extracted/launcher/bg_3.png",
-		homepagePublicPath: "/assets/images/Media_extracted/launcher/homepage_3.png",
-		divisionPanelPublicPath: "/assets/images/Media_extracted/launcher/bg_division_3.png"
+		backgroundPublicPath: "/assets/images/Media_extracted/launcher/bg_3.texture",
+		homepagePublicPath: "/assets/images/Media_extracted/launcher/homepage_3.texture",
+		divisionPanelPublicPath: "/assets/images/Media_extracted/launcher/bg_division_3.texture"
 	},
 	{
 		id: "europe-4",
 		kind: "europe",
-		backgroundPublicPath: "/assets/images/Media_extracted/launcher_europe/bg_4.png",
-		homepagePublicPath: "/assets/images/Media_extracted/launcher_europe/homepage_4.png",
-		divisionPanelPublicPath: "/assets/images/Media_extracted/launcher_europe/bg_division_4.png"
+		backgroundPublicPath: "/assets/images/Media_extracted/launcher_europe/bg_4.texture",
+		homepagePublicPath: "/assets/images/Media_extracted/launcher_europe/homepage_4.texture",
+		divisionPanelPublicPath: "/assets/images/Media_extracted/launcher_europe/bg_division_4.texture"
 	},
 	{
 		id: "europe-5",
 		kind: "europe",
-		backgroundPublicPath: "/assets/images/Media_extracted/launcher_europe/bg_5.png",
-		homepagePublicPath: "/assets/images/Media_extracted/launcher_europe/homepage_5.png",
-		divisionPanelPublicPath: "/assets/images/Media_extracted/launcher_europe/bg_division_5.png"
+		backgroundPublicPath: "/assets/images/Media_extracted/launcher_europe/bg_5.texture",
+		homepagePublicPath: "/assets/images/Media_extracted/launcher_europe/homepage_5.texture",
+		divisionPanelPublicPath: "/assets/images/Media_extracted/launcher_europe/bg_division_5.texture"
 	}
 ];
 export async function buildLauncherResources( textCatalog ) {
@@ -64,8 +59,8 @@ export async function buildLauncherResources( textCatalog ) {
 async function buildLauncherManifest( textCatalog ) {
 	const rectsById = {};
 	const linksById = {};
-	const resourcesRaw = await readText( launcherRefResourcesPath );
-	const linksRaw = await readText( launcherRefLinkUrlPath );
+	const resourcesRaw = await readGameText( launcherRefResourcesPath );
+	const linksRaw = await readGameText( launcherRefLinkUrlPath );
 
 	for ( const line of resourcesRaw.split( /\r?\n/ ) ) {
 		const parsed = parseLauncherRecord( line, 5 );
@@ -99,8 +94,8 @@ async function buildLauncherManifest( textCatalog ) {
 	}
 
 	return {
-		sourcePath: toGameRelative( launcherRefResourcesPath ),
-		linksSourcePath: toGameRelative( launcherRefLinkUrlPath ),
+		sourcePath: launcherRefResourcesPath,
+		linksSourcePath: launcherRefLinkUrlPath,
 		skinRoot: "/assets/images/Media_extracted/launcher",
 		europeSkinRoot: "/assets/images/Media_extracted/launcher_europe",
 		skins: launcherSkinDefinitions,
@@ -122,7 +117,7 @@ function buildLauncherVersionInfo() {
 		value: workspaceVersion,
 		source: workspaceVersion ? "workspace-folder" : "unknown",
 		formatStringSource: "Silkroad.exe:ver %.3f",
-		encodedVersionSourcePath: "Media_extracted/SV.T"
+		encodedVersionSourcePath: `${MEDIA_FOLDER}/SV.T`
 	};
 }
 
@@ -159,25 +154,12 @@ function parseLauncherValue( value ) {
 }
 export async function copyLauncherAssets() {
 	let copied = 0;
-
 	for ( const folderName of [ "launcher", "launcher_europe" ] ) {
-		const sourceRoot = path.join( imageSourceRoot, "Media_extracted", folderName );
-		if ( !(await exists( sourceRoot )) ) {
-			continue;
-		}
-
-		const files = await listFiles( sourceRoot );
-		for ( const source of files ) {
-			if ( path.extname( source ).toLowerCase() !== ".png" ) {
-				continue;
-			}
-
-			const relative = path.relative( sourceRoot, source );
-			const target = path.join( imagePublicRoot, "Media_extracted", folderName, relative );
-			await copyIntoPublicTree( source, target );
+		const folder = `/assets/images/Media_extracted/${folderName}/`;
+		for ( const name of await convertedImageNames( folder, { recursive: true } ) ) {
+			await publishConvertedImage( folder + name );
 			copied += 1;
 		}
 	}
-
 	return copied;
 }

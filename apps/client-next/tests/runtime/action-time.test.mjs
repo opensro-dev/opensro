@@ -204,9 +204,9 @@ test("live presenter holds the authored WAIT clip and consumes the authoritative
 			return { kind: "bytes", buffer: encode( value ) };
 		}
 	};
-	const p = createCharacterPresentation(
+	const p = createCharacterPresentation( {
 		assets,
-		{
+		renderer: {
 			setCharacterModel() {},
 			setCharacterAssembly() {},
 			retainCharacterModels() {},
@@ -214,10 +214,10 @@ test("live presenter holds the authored WAIT clip and consumes the authoritative
 				actors = value;
 			}
 		},
-		"http://localhost",
-		() => {},
-		createPresentationRandom( 1 )
-	);
+		origin: "http://localhost",
+		play: () => {},
+		random: createPresentationRandom( 1 )
+	} );
 	const entity = { gid: 1, refObjId: 1, regionId: 257, x: 0, y: 0, z: 0, heading: 0 },
 		gameplay = { localGid: 1, inventory: [], casts: [], vitals: [] };
 	const step = t => p.step( [ entity ], gameplay, t, t * 1000 );
@@ -326,9 +326,9 @@ test("live presenter uses admitted BAN callbacks for multi-hit effects and reset
 			return { kind: "bytes", buffer: encode( value ) };
 		}
 	};
-	const presenter = createCharacterPresentation(
+	const presenter = createCharacterPresentation( {
 		assets,
-		{
+		renderer: {
 			setCharacterModel() {},
 			setCharacterAssembly() {},
 			retainCharacterModels() {},
@@ -336,10 +336,10 @@ test("live presenter uses admitted BAN callbacks for multi-hit effects and reset
 				actors = value;
 			}
 		},
-		"http://localhost",
-		() => {},
-		createPresentationRandom( 1 )
-	);
+		origin: "http://localhost",
+		play: () => {},
+		random: createPresentationRandom( 1 )
+	} );
 	const entities = [ 1, 2 ].map( gid => ({
 		gid,
 		refObjId: gid,

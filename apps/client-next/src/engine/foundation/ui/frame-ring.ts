@@ -2,8 +2,8 @@ import type {UiQuad,UiRect} from '@/engine/contracts/ui';
 export function frameParts(){return ['left_up','right_up','right_down','left_down','left_side','mid_up','right_side','mid_down'] as const;}
 // 6F6740: natural-size corners, then top/bottom/left/right tiled strips.
 // Partial tiles clip UVs; the frame itself never fills the interior.
-export function frameRing(rect:UiRect,prefix:string,sizes:readonly(readonly[number,number]|undefined)[],clip:UiRect):UiQuad[]{
- const [x,y,w,h]=rect,paths=frameParts().map(part=>prefix+part+'.png'),out:UiQuad[]=[];
+export function frameRing(rect:UiRect,paths:readonly string[],sizes:readonly(readonly[number,number]|undefined)[],clip:UiRect):UiQuad[]{
+ const [x,y,w,h]=rect,out:UiQuad[]=[];
  if(sizes.length!==8||sizes.some(s=>!s))return out;
  const s=sizes.map(v=>v!);
  if(s.some(v=>!v.every(n=>Number.isFinite(n)&&n>0)))throw Error('Invalid frame sprite extent');

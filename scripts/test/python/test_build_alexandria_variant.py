@@ -14,6 +14,7 @@ through to the native file.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import pk2_fixture
 import contextlib
 import json
 import os
@@ -182,15 +183,15 @@ class GateTests(unittest.TestCase):
 
 	def test_a_later_gate_import_steps_over_every_other_object(self):
 		# r203r: the Sky Temple gate took max(teleportbuilding) + 1, a fox pet's id.
-		with tempfile.TemporaryDirectory() as scratch:
-			root = Path(scratch)
-			(root / "characterdata_5000.txt").write_bytes(table([["1", "51301", "COS_P_FOX_001"]]))
-			(root / "characterdata_160000.txt").write_bytes(table([["1", "60000", "MOB_OWN_OLD"]]))
-			(root / "itemdata_5000.txt").write_bytes(table([["1", "700", "ITEM_X"]]))
-			(root / "teleportbuilding.txt").write_bytes(table([["1", "900", "STORE_OWN_OLD"]]))
-			taken = variant_gates.gate_building_taken(
-				table([["1", "950", "STORE_KEPT"]]), root, "characterdata_160000.txt", {"MOB_NEW": 51400}
-			)
+		variant = pk2_fixture.scratch_variant(self, pk2_fixture.text_files({
+			"characterdata_5000.txt": table([["1", "51301", "COS_P_FOX_001"]]),
+			"itemdata_5000.txt": table([["1", "700", "ITEM_X"]]),
+			"teleportbuilding.txt": table([["1", "900", "STORE_OWN_OLD"]]),
+		}))
+		variant.write(pk2_fixture.text_path("characterdata_160000.txt"), table([["1", "60000", "MOB_OWN_OLD"]]))
+		taken = variant_gates.gate_building_taken(
+			table([["1", "950", "STORE_KEPT"]]), variant, "characterdata_160000.txt", {"MOB_NEW": 51400}
+		)
 		self.assertEqual(taken, {"51301", "700", "950", "51400"})
 
 	def test_gates_links_buildings_and_texts_are_added_to_the_native_tables(self):
@@ -587,20 +588,20 @@ class MapTests(unittest.TestCase):
 		self.assertNotIn("interface/worldmap/map/map_world_70x85.ddj", paths)
 
 
-class LinkTests(unittest.TestCase):
-	def test_replacing_a_linked_file_leaves_the_native_one_alone(self):
+class ReplaceFileTests(unittest.TestCase):
+	# The variant's files are its own (no link farm): replacing one can
+	# never write through to a native file of the same relative path.
+	def test_replacing_a_variant_file_leaves_the_native_one_alone(self):
 		with tempfile.TemporaryDirectory() as scratch:
 			root = Path(scratch)
 			(root / "native" / "sub").mkdir(parents=True)
 			(root / "native" / "sub" / "a.txt").write_bytes(b"native")
-			variant_files.link_tree(root / "native", root / "variant")
-			variant_files.replace_file(root / "variant" / "sub" / "a.txt", b"changed")
+			target = root / "variant" / "sub" / "a.txt"
+			target.parent.mkdir(parents=True)
+			target.write_bytes(b"laid")
+			variant_files.replace_file(target, b"changed")
 			self.assertEqual((root / "native" / "sub" / "a.txt").read_bytes(), b"native")
-			self.assertEqual((root / "variant" / "sub" / "a.txt").read_bytes(), b"changed")
-
-
-if __name__ == "__main__":
-	unittest.main()
+			self.assertEqual(target.read_bytes(), b"changed")
 
 
 class GateLevelCapTests(unittest.TestCase):
@@ -654,11 +655,8 @@ class AddGatesTests(unittest.TestCase):
 		original_cap = variant.os.environ.get(variant_gates.LEVEL_CAP_FLAG)
 		with tempfile.TemporaryDirectory() as scratch:
 			native, out = Path(scratch) / "native", Path(scratch) / "out"
-			textdata = native / "Media_extracted" / variant_files.TEXTDATA
-			textdata.mkdir(parents=True)
-			for name in ("teleportdata.txt", "teleportbuilding.txt", "teleportlink.txt"):
-				(textdata / name).write_bytes(native_tables[name])
-			(textdata / "textdataname.txt").write_bytes(native_tables["text"])
+			native_files = {name: native_tables[name] for name in ("teleportdata.txt", "teleportbuilding.txt", "teleportlink.txt")}
+			pk2_fixture.native_client(native, pk2_fixture.text_files({**native_files, "textdataname.txt": native_tables["text"]}))
 			opener = mock.patch.object(later_tables.Archive, "open", lambda root, archive="Media": contextlib.nullcontext(
 				later_tables.Archive.of({name[len(variant_files.TEXTDATA):]: raw for name, raw in vsro_files.items()})))
 			opener.start()
@@ -667,7 +665,7 @@ class AddGatesTests(unittest.TestCase):
 			variant.os.environ[variant_gates.LEVEL_CAP_FLAG] = cap
 			try:
 				summary, merged = variant_gates.add_gates(Path(scratch) / "vsro", native, out)
-				written = (out / "Media_extracted" / variant_files.TEXTDATA / "teleportlink.txt").read_bytes()
+				written = pk2_fixture.read_variant(native, out, pk2_fixture.text_path("teleportlink.txt"))
 			finally:
 				opener.stop()
 				variant_gates.merge_gate_tables = original_merge
@@ -700,10 +698,9 @@ class AddGatesTests(unittest.TestCase):
 # ClearContentTests
 #
 # A rebuild over last release's variant starts from an empty extracted/
-# tree (ops #368 review): link_tree skips a target that exists, so a kept
-# tree would keep a re-extracted native file's old bytes and a dropped
-# file forever. The build state and the generated tree beside it stay,
-# and a native file a link named is untouched.
+# tree (ops #368 review): the overlay holds the variant's own files only,
+# so a kept tree would carry a dropped file forever. The build state and
+# the generated tree beside it stay, and the native tree is untouched.
 # ================
 class ClearContentTests(unittest.TestCase):
 	def setUp(self):
@@ -716,7 +713,7 @@ class ClearContentTests(unittest.TestCase):
 		self.native_file.write_bytes(b"new native bytes")
 		self.variant = base / "variant"
 
-	def test_a_rebuild_takes_the_new_native_bytes_and_drops_what_left(self):
+	def test_a_rebuild_starts_from_an_empty_overlay(self):
 		kept = self.variant / "extracted" / "Media_extracted"
 		kept.mkdir(parents=True)
 		(kept / "a.txt").write_bytes(b"last release")
@@ -726,18 +723,14 @@ class ClearContentTests(unittest.TestCase):
 		(self.variant / ".generated").mkdir()
 		(self.variant / variant.VARIANT_MANIFEST).write_text("{}", encoding="utf-8")
 		out = variant.clear_content(self.variant, self.native)
-		out.mkdir(parents=True)
-		variant_files.link_tree(self.native / "Media_extracted", out / "Media_extracted")
-		self.assertEqual((out / "Media_extracted" / "a.txt").read_bytes(), b"new native bytes")
+		self.assertFalse((out / "Media_extracted" / "a.txt").exists())
 		self.assertFalse((out / "Media_extracted" / "dropped.txt").exists())
 		self.assertFalse((self.variant / variant.VARIANT_MANIFEST).exists())
 		self.assertTrue((self.variant / ".state" / "variant-content.json").is_file())
 		self.assertTrue((self.variant / ".generated").is_dir())
 
-	def test_clearing_a_linked_tree_leaves_the_native_file(self):
-		out = variant.clear_content(self.variant, self.native)
-		out.mkdir(parents=True)
-		variant_files.link_tree(self.native / "Media_extracted", out / "Media_extracted")
+	def test_clearing_the_variant_leaves_the_native_file(self):
+		variant.clear_content(self.variant, self.native)
 		variant.clear_content(self.variant, self.native)
 		self.assertEqual(self.native_file.read_bytes(), b"new native bytes")
 
@@ -813,13 +806,13 @@ class MovedJournalTests(unittest.TestCase):
 			self.assertEqual(variant_steps.journal_path(variant_root).read_bytes(), journal)
 
 	# ================
-	# test_stamped_build_refuses_a_missing_native_extraction
+	# test_stamped_build_refuses_a_game_root_without_its_archives
 	#
 	# With SRO_GAME_ROOT lost, the game root resolves beside the
-	# checkout and its extracted/ is not there; the build refuses
+	# checkout and its archives are not there; the build refuses
 	# before the stamp is cleared and names the root it resolved.
 	# ================
-	def test_stamped_build_refuses_a_missing_native_extraction(self):
+	def test_stamped_build_refuses_a_game_root_without_its_archives(self):
 		with tempfile.TemporaryDirectory() as temp:
 			root = Path(temp)
 			missing = root / "beside-the-checkout" / "extracted"
@@ -836,7 +829,11 @@ class MovedJournalTests(unittest.TestCase):
 				with self.assertRaises(SystemExit) as raised:
 					variant.stamped_build(args, root / "vsro", root / "stage1", root / "variant")
 			message = str(raised.exception)
-			self.assertIn(str(missing), message)
 			self.assertIn(str(missing.parent), message)
+			self.assertIn("Media.pk2", message)
 			self.assertIn("SRO_GAME_ROOT", message)
 			self.assertEqual(cleared, [])
+
+
+if __name__ == "__main__":
+	unittest.main()

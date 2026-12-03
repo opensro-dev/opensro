@@ -14,11 +14,9 @@ import { createShownGameplay } from "../helpers/shown-gameplay.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, existsSync } from "node:fs";
 import { characterMaterialVariants } from "../../../../scripts/build/char/materialVariants.mjs";
-import { convertedTexturePath } from "../../../../scripts/build/shared/jmxAssetIO.mjs";
-import { dataExtractedRoot } from "../../../../scripts/build/world/paths.mjs";
-import path from "node:path";
+import { dataAssetExists } from "../../../../scripts/build/shared/jmxAssetIO.mjs";
+import { buildGameTree } from "../../../../scripts/lib/gameTree.mjs";
 import { joinedNpcManifest } from "../../../../scripts/build/shared/npcManifest.mjs";
 import {
 	publishedAssetExistsSync,
@@ -83,11 +81,10 @@ test("native grade chooses material slots independently of motion and enlargemen
 	}
 	assert.equal( monsterMaterialSlot( 1, 0x10c6, 4 ), 0 );
 	const p = "res/mob/china/chakji.bsr",
-		sets = characterMaterialVariants( readFileSync( path.join( dataExtractedRoot, p ) ), p );
+		sets = characterMaterialVariants( buildGameTree().read( `Data/${p}` ), p );
 	assert.deepEqual( [ ...sets.keys() ], [ 0, 1, 2 ] );
 	assert.match( sets.get( 2 ), /chakji_champ\.bmt$/ );
-	assert.match( convertedTexturePath( "prim/mtrl/mob/oasis/redeyeghost_champ.ddj" ), /redeyeghost_champ\.ddj\.png$/ );
-	assert.ok( existsSync( convertedTexturePath( "prim/mtrl/mob/oasis/redeyeghost_champ.ddj" ) ) );
+	assert.ok( dataAssetExists( "prim/mtrl/mob/oasis/redeyeghost_champ.ddj" ) );
 });
 test("published champion GLB changes material images while retaining identical animations and geometry", () => {
 	const m = joinedNpcManifest(

@@ -32,7 +32,7 @@ export function control( name, id, rect, texture = "", text = "", cls = "CIFStat
 		rect,
 		inset: [ 0, 0, 0, 0 ],
 		texture,
-		frame: texture !== "" && !texture.endsWith( ".png" ),
+		frame: texture !== "" && !texture.endsWith( ".texture" ),
 		text,
 		fontIndex: 0,
 		fontColor: [ 1, 1, 1, 1 ],
@@ -61,7 +61,7 @@ export function catalogueFile() {
 					"GDR_RENEWAL_ITEM_MALL_MAIN_BTN",
 					104,
 					[ 18, 45, 120, 28 ],
-					art + "mall_mainpage.png",
+					art + "mall_mainpage.texture",
 					"",
 					"CIFButton"
 				),
@@ -77,16 +77,16 @@ export function catalogueFile() {
 					"GDR_RENEWAL_ITEM_MALL_SEARCH_BTN",
 					107,
 					[ 475, 43, 88, 24 ],
-					art + "mall_button.png",
+					art + "mall_button.texture",
 					"UIIT_CTL_PARTYMATCH_PSEARCH_FIND",
 					"CIFButton"
 				),
-				control( "GDR_RENEWAL_ITEM_MALL_SEARCH_BG", 108, [ 141, 43, 332, 24 ], art + "mall_find_wnd.png" ),
+				control( "GDR_RENEWAL_ITEM_MALL_SEARCH_BG", 108, [ 141, 43, 332, 24 ], art + "mall_find_wnd.texture" ),
 				control(
 					"GDR_RENEWAL_ITEM_MALL_RIGHT_SILKRECIEVELIST_BTN04",
 					132,
 					[ 676, 416, 104, 32 ],
-					art + "mall_avata_button.png",
+					art + "mall_avata_button.texture",
 					"UIIT_STT_SILKMALL_RECEIVE_LIST",
 					"CIFButton"
 				),
@@ -94,7 +94,7 @@ export function catalogueFile() {
 					"GDR_RENEWAL_ITEM_MALL_RIGHT_SILKBUYLIST_BTN03",
 					131,
 					[ 571, 416, 104, 32 ],
-					art + "mall_avata_button.png",
+					art + "mall_avata_button.texture",
 					"UIIT_STT_SILKMALL_BUY_LIST",
 					"CIFButton"
 				),
@@ -102,7 +102,7 @@ export function catalogueFile() {
 					"GDR_RENEWAL_ITEM_MALL_RIGHT_BTN02",
 					109,
 					[ 676, 377, 104, 32 ],
-					art + "mall_avata_button.png",
+					art + "mall_avata_button.texture",
 					"UIIT_CTL_SILKMALL_INIT_ITEM",
 					"CIFButton"
 				),
@@ -110,17 +110,22 @@ export function catalogueFile() {
 					"GDR_RENEWAL_ITEM_MALL_RIGHT_BTN01",
 					110,
 					[ 571, 377, 104, 32 ],
-					art + "mall_avata_button.png",
+					art + "mall_avata_button.texture",
 					"UIIT_STT_BUY",
 					"CIFButton"
 				),
 				control( "GDR_RENEWAL_ITEM_MALL_RIGHT", 111, [ 567, 46, 215, 332 ] ),
-				control( "GDR_RENEWAL_ITEM_MALL_RIGHT_BG", 112, [ 564, 42, 224, 372 ], art + "mall_charac_frame.png" ),
+				control(
+					"GDR_RENEWAL_ITEM_MALL_RIGHT_BG",
+					112,
+					[ 564, 42, 224, 372 ],
+					art + "mall_charac_frame.texture"
+				),
 				control(
 					"GDR_RENEWAL_ITEM_MALL_RIGHT_BG_WND",
 					130,
 					[ 564, 414, 224, 124 ],
-					art + "mall_charac_wnd.png"
+					art + "mall_charac_wnd.texture"
 				),
 				control(
 					"GDR_RENEWAL_ITEM_MALL_LEFT_FRAME",
@@ -134,9 +139,9 @@ export function catalogueFile() {
 					"GDR_RENEWAL_ITEM_MALL_LEFT_BG",
 					115,
 					[ 25, 52, 83, 510 ],
-					LATER + "ifcommon/bg_tile/com_bg_tile_s.png"
+					LATER + "ifcommon/bg_tile/com_bg_tile_s.texture"
 				),
-				control( "GDR_RENEWAL_ITEM_MALL_MID_BG", 116, [ 137, 72, 424, 519 ], art + "mall_back_wnd.png" ),
+				control( "GDR_RENEWAL_ITEM_MALL_MID_BG", 116, [ 137, 72, 424, 519 ], art + "mall_back_wnd.texture" ),
 				control(
 					"GDR_RENEWAL_ITEM_MALL_SUB_FRAME",
 					117,
@@ -149,13 +154,13 @@ export function catalogueFile() {
 					"GDR_RENEWAL_ITEM_MALL_SUB_BG",
 					118,
 					[ 31, 59, 739, 510 ],
-					LATER + "ifcommon/bg_tile/com_bg_tile_n.png"
+					LATER + "ifcommon/bg_tile/com_bg_tile_n.texture"
 				),
 				control(
 					"GDR_RENEWAL_ITEM_MALL_BG",
 					119,
 					[ 40, 68, 720, 484 ],
-					LATER + "ifcommon/bg_tile/com_bg_tile_m.png"
+					LATER + "ifcommon/bg_tile/com_bg_tile_m.texture"
 				)
 			],
 			windowInfo: [
@@ -190,8 +195,13 @@ export function catalogueFile() {
 					"",
 					"UIIT_STT_SILKMALL_P_POINT"
 				),
-				control( "GDR_ITEM_MALL_MYINFO_STA_GIFT_SILK", 204, [ 201, 68, 14, 14 ], art + "mall_silk_icon.png" ),
-				control( "GDR_ITEM_MALL_MYINFO_STA_SILK", 205, [ 201, 27, 14, 14 ], art + "mall_silk_icon.png" ),
+				control(
+					"GDR_ITEM_MALL_MYINFO_STA_GIFT_SILK",
+					204,
+					[ 201, 68, 14, 14 ],
+					art + "mall_silk_icon.texture"
+				),
+				control( "GDR_ITEM_MALL_MYINFO_STA_SILK", 205, [ 201, 27, 14, 14 ], art + "mall_silk_icon.texture" ),
 				control( "GDR_ITEM_MALL_MYINFO_POINT", 206, [ 115, 50, 82, 15 ] ),
 				control( "GDR_ITEM_MALL_MYINFO_GIFT_SILK", 207, [ 115, 69, 82, 15 ] ),
 				control( "GDR_ITEM_MALL_MYINFO_SILK", 208, [ 115, 29, 82, 15 ] ),
@@ -201,7 +211,7 @@ export function catalogueFile() {
 					"GDR_ITEM_MALL_MYINFO_COUPON_EXCHANGE_BTN",
 					211,
 					[ 114, 92, 108, 44 ],
-					art + "mall_big_button.png",
+					art + "mall_big_button.texture",
 					"UIIT_STT_SILKMALL_COUPON_EXCHANGE",
 					"CIFButton"
 				),
@@ -209,16 +219,21 @@ export function catalogueFile() {
 					"GDR_ITEM_MALL_MYINFO_BUY_SILK_BTN",
 					212,
 					[ 3, 92, 108, 44 ],
-					art + "mall_big_button.png",
+					art + "mall_big_button.texture",
 					"UIIT_STT_SILKMALL_BUY_SILK",
 					"CIFButton"
 				),
-				control( "GDR_ITEM_MALL_MYINFO_BG", 214, [ 3, 0, 220, 88 ], art + "mall_charac_textbox.png" )
+				control( "GDR_ITEM_MALL_MYINFO_BG", 214, [ 3, 0, 220, 88 ], art + "mall_charac_textbox.texture" )
 			],
 			itemSlot: [
 				control( "GDR_RENEWAL_ITEM_MALL_ITEM_NAME", 801, [ 60, 9, 130, 26 ], "", "", "CIFTextBox" ),
 				control( "GDR_RENEWAL_ITEM_MALL_ITEM_SILK", 805, [ 124, 42, 51, 12 ] ),
-				control( "GDR_RENEWAL_ITEM_MALL_ITEM_SILK_STR", 806, [ 179, 40, 14, 14 ], art + "mall_silk_icon.png" ),
+				control(
+					"GDR_RENEWAL_ITEM_MALL_ITEM_SILK_STR",
+					806,
+					[ 179, 40, 14, 14 ],
+					art + "mall_silk_icon.texture"
+				),
 				control( "GDR_RENEWAL_ITEM_MALL_ITEM_COUT", 807, [ 107, 63, 83, 12 ] ),
 				control( "GDR_RENEWAL_SHOP_SLOT_ICON", 900, [ 8, 8, 45, 45 ], "", "", "CIFSlotWithHelpForPackage" )
 			],
@@ -230,7 +245,7 @@ export function catalogueFile() {
 			UIIT_CTL_SILKMALL_INIT_ITEM: "Original",
 			UIIT_STT_BUY: "Buy (later)"
 		},
-		images: [ { path: art + "mall_item_wnd.png", size: [ 200, 84 ] } ]
+		images: [ { path: art + "mall_item_wnd.texture", size: [ 200, 84 ] } ]
 	};
 }
 

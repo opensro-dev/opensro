@@ -3,56 +3,38 @@
 
 clientInputs.mjs - the client inputs the asset build reads
 
-One definition of what a prepared game root holds, shared by the build's
-preflight (build_sro_resources.mjs) and `pnpm assets doctor`. The folders
-are produced by scripts/core/prepare_client_resources.py, whose archive list is
-the Python side of this table.
+One definition of what a game root holds for the build, shared by the
+build's preflight (build_sro_resources.mjs) and `pnpm assets doctor`. The
+build reads the client's archives in place (gameTree.mjs); its only
+prepared input is the music, converted to MP3 by
+scripts/core/prepare_client_music.py (`pnpm assets prepare`).
 
 ===========================================================================
 */
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { extractedRoot, gameRoot } from "../world/paths.mjs";
+import { ARCHIVE_SUFFIX, GAME_ARCHIVES } from "../../lib/gameTree.mjs";
+import { gameArchiveRoot, gameRoot, nativeMusicRoot } from "../world/paths.mjs";
 
 // Client files the build itself opens: the executable (cursors, effect
 // literals) and the particle archive (effect evidence).
 export const BUILD_CLIENT_FILES = [ "SRO_Client.exe", "Particles.pk2" ];
-// Archives `pnpm assets prepare` extracts.
-export const CLIENT_ARCHIVES = [ "Media.pk2", "Data.pk2", "Map.pk2", "Particles.pk2", "Music.pk2" ];
-// Folders under extracted/ the build reads.
-export const EXTRACTED_FOLDERS = [
-	"Media_extracted",
-	"Data_extracted",
-	"Map_extracted",
-	"Particles_extracted",
-	"Music_mp3"
-];
+// The client's archives: the ones the build reads in place, and the music
+// archive `pnpm assets prepare` converts.
+export const CLIENT_ARCHIVES = [ ...GAME_ARCHIVES.map( name => `${name}${ARCHIVE_SUFFIX}` ), "Music.pk2" ];
+// The converted music's file type (prepare_client_music.py MUSIC_SUFFIX).
+const MUSIC_SUFFIX = ".mp3";
 // The v1.150 client's known identities: each file's retail sha256 (the
 // GlobalOfficial installer) and the local variants with what they change.
 const CLIENT_PINS = new URL( "../../data/v1150_client_pins.json", import.meta.url );
 const CLIENT_PIN_FORMAT = "opensro-v1150-client-pins-v1";
-// prepare_client_resources.py MANIFEST_NAME: the extraction's own record.
-const PREPARATION_RECORD = ".opensro-preparation.json";
-
-/*
-================
-preparationRecordPath
-
-The record prepare_client_resources.py writes into an extracted tree: the
-default game root's, or a variant's.
-================
-*/
-export function preparationRecordPath( root = extractedRoot ) {
-	return path.join( root, PREPARATION_RECORD );
-}
-export const PREPARATION_MANIFEST = preparationRecordPath();
 // The Python modules of scripts/config/requirements-build.txt: import name, pip name, and
-// whether the resource build itself imports it (Crypto serves only prepare).
+// whether the resource build itself imports it (Crypto decodes the archives' directories).
 export const PYTHON_BUILD_MODULES = [
 	{ module: "PIL", pip: "Pillow", build: true },
 	{ module: "fontTools", pip: "fontTools", build: true },
 	{ module: "pefile", pip: "pefile", build: true },
-	{ module: "Crypto", pip: "pycryptodome", build: false }
+	{ module: "Crypto", pip: "pycryptodome", build: true }
 ];
 // Windows uses the py launcher; elsewhere a venv selected through SRO_PYTHON.
 export const PYTHON_INSTALL_HINT = process.platform === "win32" ?
@@ -62,23 +44,23 @@ const PREPARE_HINT = "run `pnpm assets prepare` (see docs/guides/GETTING_STARTED
 
 /*
 ================
-folderHasFiles
+holdsMusic
 
-True when the folder exists and holds at least one entry. An empty folder
-passes a directory read but produces an empty catalog, so it is missing.
+True when the folder holds at least one converted track. An empty folder
+publishes an empty music catalog, so it counts as missing.
 ================
 */
-function folderHasFiles( folder ) {
-	return existsSync( folder ) && statSync( folder ).isDirectory() && readdirSync( folder ).length > 0;
+function holdsMusic( folder ) {
+	return existsSync( folder ) && readdirSync( folder ).some( name => name.toLowerCase().endsWith( MUSIC_SUFFIX ) );
 }
 
 /*
 ================
 missingClientInputs
 
-Problems that stop the asset build before it starts: absent client files
-and absent or empty extracted folders. Returns an empty list when the game
-root is usable.
+Problems that stop the asset build before it starts: absent client files,
+absent archives, and music not yet converted. Returns an empty list when
+the game root is usable.
 ================
 */
 export function missingClientInputs() {
@@ -88,10 +70,13 @@ export function missingClientInputs() {
 			problems.push( `${name} is not in the game root ${gameRoot}` );
 		}
 	}
-	for ( const folder of EXTRACTED_FOLDERS ) {
-		if ( !folderHasFiles( path.join( extractedRoot, folder ) ) ) {
-			problems.push( `extracted/${folder} is missing or empty; ${PREPARE_HINT}` );
+	for ( const name of GAME_ARCHIVES ) {
+		if ( !existsSync( path.join( gameArchiveRoot, `${name}${ARCHIVE_SUFFIX}` ) ) ) {
+			problems.push( `${name}${ARCHIVE_SUFFIX} is not in the client folder ${gameArchiveRoot}` );
 		}
+	}
+	if ( !holdsMusic( nativeMusicRoot ) ) {
+		problems.push( `${nativeMusicRoot} holds no converted music; ${PREPARE_HINT}` );
 	}
 	return problems;
 }
@@ -116,19 +101,6 @@ export function assertClientInputs( build ) {
 
 /*
 ================
-readPreparationManifest
-
-The record scripts/core/prepare_client_resources.py writes, or null for an
-extraction made some other way.
-================
-*/
-export function readPreparationManifest() {
-	if ( !existsSync( PREPARATION_MANIFEST ) ) return null;
-	return JSON.parse( readFileSync( PREPARATION_MANIFEST, "utf8" ) );
-}
-
-/*
-================
 readClientPins
 
 The files table of scripts/data/v1150_client_pins.json.
@@ -148,8 +120,8 @@ clientIdentity
 
 Which known v1.150 build a client file is: "retail", a recorded variant
 (with what it changes), or "unknown". Unknown is not an error: a
-contributor's client may carry other local patches; the build reads the
-archives the extraction records, whatever their identity.
+contributor's client may carry other local patches; the build reads its
+archives whatever their identity.
 ================
 */
 export function clientIdentity( files, name, sha256 ) {

@@ -94,13 +94,14 @@ func (rt *Runtime) acceptSkillCast(
 	character *enterworld.Character,
 	snapshot *enterworld.Character,
 	cast wire.SkillAction,
+	nowMs int64,
 ) OpResult {
 	result, _ := rt.acceptSkillCastAt(
 		divisionID,
 		character,
 		snapshot,
 		cast,
-		rt.Now().UnixMilli(),
+		nowMs,
 		rt.handlerDoors(),
 	)
 	return result
@@ -318,6 +319,10 @@ func (rt *Runtime) acceptSkillStagePhaseAt(divisionID string, character, snapsho
 		if code := rt.structureAttackRefusal(divisionID, snapshot, target, skill.ID, nowMs); code != 0 {
 			return offensiveRefusal(code), skillCastRefused
 		}
+	}
+	// A flag takes only the weapon's basic attack (siege_object_attack.go).
+	if code := rt.siegeFlagSkillRefusal(divisionID, snapshot, target, skill.ID); code != 0 {
+		return offensiveRefusal(code), skillCastRefused
 	}
 	if code := rt.skillAdmission(divisionID, snapshot, skill, nowMs, struck, release, mask); code != 0 {
 		return offensiveRefusal(code), skillCastRefused

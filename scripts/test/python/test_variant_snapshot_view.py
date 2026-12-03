@@ -25,7 +25,7 @@ from pathlib import Path
 
 from core import child_outputs
 from variant import variant_snapshot
-from variant import variant_steps
+from variant import variant_recorder
 
 
 # ================
@@ -71,11 +71,11 @@ class SnapshotViewTest(unittest.TestCase):
 	# ================
 	def check(self, body):
 		view = variant_snapshot.SnapshotView(self.variant)
-		variant_steps.record_run(body, self.variant)
-		view.advance(variant_steps._last_run["writes"])
+		variant_recorder.record_run(body, self.variant)
+		view.advance(variant_recorder.last_run()["writes"])
 		full = variant_snapshot.snapshot(self.variant)
 		self.assertEqual({k: v[:2] for k, v in view.files.items()}, {k: v[:2] for k, v in full.items()})
-		return variant_steps._last_run["writes"]
+		return variant_recorder.last_run()["writes"]
 
 	def test_write(self):
 		self.check(lambda: (self.content / "a" / "new.txt").write_bytes(b"n"))
@@ -169,13 +169,13 @@ class SnapshotViewTest(unittest.TestCase):
 	def test_full_verification_refuses_an_undeclared_child_write(self):
 		target = self.content / "a" / "child.txt"
 		view = variant_snapshot.SnapshotView(self.variant)
-		variant_steps.record_run(lambda: read_only_run(
+		variant_recorder.record_run(lambda: read_only_run(
 			[sys.executable, "-c", f"open({str(target)!r}, 'wb').write(b'c')"]), self.variant)
 		saved = os.environ.get("SRO_VERIFY_VARIANT_TREE")
 		os.environ["SRO_VERIFY_VARIANT_TREE"] = "1"
 		try:
 			with self.assertRaisesRegex(RuntimeError, "undeclared"):
-				view.advance(variant_steps._last_run["writes"])
+				view.advance(variant_recorder.last_run()["writes"])
 		finally:
 			if saved is None:
 				os.environ.pop("SRO_VERIFY_VARIANT_TREE", None)
@@ -193,10 +193,10 @@ class SnapshotViewTest(unittest.TestCase):
 		def step():
 			(self.content / "a" / "new.txt").write_bytes(b"n")
 
-		_, _, code, modules, functions, _ = variant_steps.record_run(step, self.variant)
+		_, _, code, modules, functions, _ = variant_recorder.record_run(step, self.variant)
 		for path in (code + modules + list(functions)):
-			self.assertNotIn(Path(path).resolve().as_posix(), {Path(p).as_posix() for p in variant_steps.RUNNER_CODE})
-		self.assertIn(Path(variant_snapshot.__file__).resolve().as_posix(), {Path(p).as_posix() for p in variant_steps.RUNNER_CODE})
+			self.assertNotIn(Path(path).resolve().as_posix(), {Path(p).as_posix() for p in variant_recorder.RUNNER_CODE})
+		self.assertIn(Path(variant_snapshot.__file__).resolve().as_posix(), {Path(p).as_posix() for p in variant_recorder.RUNNER_CODE})
 
 
 if __name__ == "__main__":

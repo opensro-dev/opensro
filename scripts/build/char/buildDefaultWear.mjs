@@ -10,7 +10,6 @@ sex (itemAttachments.mjs).
 
 ===========================================================================
 */
-import { retailTextdataRoot } from "../world/paths.mjs";
 import { resolveRoster } from "./resolveCharRoster.mjs";
 import { buildItemSetGlb, createDonorPool } from "./itemAttachments.mjs";
 
@@ -44,7 +43,7 @@ ownerless character previews can.
 ================
 */
 export async function buildDefaultWear( dress ) {
-	const donorFor = createDonorPool( resolveRoster( retailTextdataRoot ).resolved );
+	const donorFor = createDonorPool( resolveRoster().resolved );
 	dress.defaultWear = {};
 	dress.fortressWear = {};
 	for ( const race of RACES ) {

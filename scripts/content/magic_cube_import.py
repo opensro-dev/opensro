@@ -27,8 +27,8 @@ marker itself.
 ===========================================================================
 """
 import json
+from pathlib import PurePosixPath
 from contextlib import ExitStack
-from pathlib import Path
 
 from cap110 import cap110_item_import as shared
 from cap110 import cap110_items as items
@@ -38,13 +38,11 @@ from content import later_world_import
 from avatars import mall_avatar_import as avatars
 from content import nasrun_import as nasrun
 from core import published_ids
-from core import sro_pk2
 from content import later_tables
-from core.prepare_client_resources import safe_target, write_atomically
-from core.sro_paths import trees_overlap
+from content import variant_tables
+from core.atomic_write import write_atomically
 from core import build_env
 from core import pin_file
-from content import later_items_import
 
 FLAG = "SRO_MAGIC_CUBE"
 MARKER = ".opensro-magic-cubes.json"
@@ -53,7 +51,8 @@ MARKER = ".opensro-magic-cubes.json"
 # path unlinks its shard).
 ITEM_SHARD = "itemdata_190003.txt"
 NAME_TABLE = "textdataname.txt"
-TEXT_ROOT = Path("Media_extracted") / tables.TEXTDATA
+# The item index the shard is listed in.
+ITEM_INDEX = "itemdata.txt"
 CUBE_TYPE = ["3", "2", "3", "1"]
 # Param9 (capacity) and Param10 (category filter) in the itemdata layout.
 PARAM_CAPACITY = 134
@@ -110,7 +109,7 @@ def resolve_cube_icon(icon, media_index):
 	lookup = shared.normalized_path("icon/" + authored.replace("\\", "/"))
 	if lookup in media_index:
 		return authored
-	fallback = "item\\etc\\" + Path(authored.replace("\\", "/")).name
+	fallback = "item\\etc\\" + PurePosixPath(authored.replace("\\", "/")).name
 	fallback_lookup = shared.normalized_path("icon/" + fallback.replace("\\", "/"))
 	if fallback_lookup not in media_index:
 		raise ValueError(f"Magic Cube icon missing: {authored} (also tried {fallback})")
@@ -152,20 +151,29 @@ def select_cubes(later_rows):
 
 
 # ================
+# staged_cube
+#
+# One cube row under its kept identity. The 50-slot rows author
+# Premium\etc\..._50.ddj, but the pinned Media only ships that glyph
+# under icon/item/etc/ (premium/etc has 10/20/30 and the bare name, not
+# _50).
+# ================
+def staged_cube(cube, allocated, media_index):
+	row = list(cube)
+	row[items.IDENTITY] = str(allocated[cube[items.CODENAME]])
+	row[items.ICON] = resolve_cube_icon(row[items.ICON], media_index)
+	return row
+
+
+# ================
 # remove_import
 #
 # The off path: the shard, its manifest line, the later icon files the
 # marker records and the marker.
 # ================
-def remove_import(output, prior, marker, shard, manifest):
-	if shard.exists():
-		shard.unlink()
-	if manifest.exists():
-		names = [row[0] for row in tables.table_rows(manifest.read_bytes()) if row]
-		kept = [name for name in names if sro_pk2.fold_ascii(name) != ITEM_SHARD]
-		if len(kept) != len(names):
-			write_atomically(manifest, cap110.encode_rows([[name] for name in kept]))
-	later_items_import.remove_assets(output, prior.get("assets", []))
+def remove_import(variant, prior, marker):
+	variant_tables.remove_shard(variant, ITEM_INDEX, ITEM_SHARD)
+	variant_tables.remove_later_assets(variant, prior.get("assets", []))
 	marker.unlink(missing_ok=True)
 
 
@@ -178,65 +186,48 @@ def remove_import(output, prior, marker, shard, manifest):
 # through variant_later_layers.
 # ================
 def add_magic_cubes(native, output, v1696_root=None):
-	native, output = Path(native).resolve(), Path(output).resolve()
-	if trees_overlap(native, output):
-		raise ValueError("Magic Cube overlay must be separate from native extraction")
-	marker = output / MARKER
+	with later_world_import.open_variant("Magic Cube", native, output) as variant:
+		return stage_magic_cubes(variant, v1696_root)
+
+
+# ================
+# stage_magic_cubes
+# ================
+def stage_magic_cubes(variant, v1696_root):
+	marker = variant.root / MARKER
 	prior = cap110.read_json(marker) if marker.exists() else {}
-	text_root = output / TEXT_ROOT
-	shard = safe_target(text_root, ITEM_SHARD)
-	manifest = safe_target(text_root, "itemdata.txt")
-	name_path = safe_target(text_root, NAME_TABLE)
 	# A rebuild, and the off path, start from the table without this
 	# import's own name rows.
-	nasrun.strip_texts(name_path, set(prior.get("texts", [])))
+	variant_tables.strip_texts(variant, NAME_TABLE, set(prior.get("texts", [])))
 	if not flag_enabled():
-		remove_import(output, prior, marker, shard, manifest)
+		remove_import(variant, prior, marker)
 		return {"enabled": False}
 	root = later_world_import.client_root(v1696_root, build_env.V1696_ROOT_ENV)
 	pin_file.require_pinned_archives(pin_file.V1696, root, tuple(shared.FOLDERS))
 	codes = cube_codenames()
-	shared.refuse_standing_items(text_root, ITEM_SHARD, codes, "Magic Cube")
+	shared.refuse_standing_items(variant, ITEM_SHARD, codes, "Magic Cube")
+	name_path = variant_tables.text_path(NAME_TABLE)
+	base_names = variant.read(name_path)
 	with ExitStack() as stack:
 		archives, identities = avatars.open_archives(stack, root, avatars.V1696_SOURCE)
 		media, index = archives["Media"]
-
-		# ================
-		# read_later
-		# ================
 		read_later = later_tables.Archive.media(media, index)
-
 		later_rows = [row for row in shared.read_item_tables(read_later)
 			if len(row) == items.ITEM_COLUMNS and row[items.SERVICE] == "1"]
-		cubes = select_cubes(later_rows)
-		occupied = published_ids.occupied_objects(text_root, (ITEM_SHARD,))
+		occupied = published_ids.occupied_objects(variant, (ITEM_SHARD,))
 		allocated = published_ids.allocate(published_ids.OBJECTS, occupied, codes, prior.get("items", {}))
-		rows = []
-		for cube in cubes:
-			row = list(cube)
-			row[items.IDENTITY] = str(allocated[cube[items.CODENAME]])
-			# The 50-slot rows author Premium\etc\..._50.ddj, but the pinned
-			# Media only ships that glyph under icon/item/etc/ (premium/etc
-			# has 10/20/30 and the bare name, not _50).
-			row[items.ICON] = resolve_cube_icon(row[items.ICON], index)
-			rows.append(row)
+		rows = [staged_cube(cube, allocated, index) for cube in select_cubes(later_rows)]
 		later_texts = [row for name in nasrun.LATER_TEXT_TABLES for row in avatars.later_text_rows(read_later, name)]
-		base_names = name_path.read_bytes() if name_path.exists() else (native / TEXT_ROOT / NAME_TABLE).read_bytes()
 		merged_names, absent_descriptions = items.merge_texts(base_names, later_texts, rows)
-		known = {row[1] for row in tables.table_rows(base_names) if len(row) > 1}
-		added_texts = sorted({row[1] for row in tables.table_rows(merged_names) if len(row) > 1} - known)
-		assets = shared.copy_asset_closure(rows, native, output, archives, worn=False)
+		assets = shared.copy_asset_closure(rows, variant, archives, worn=False)
+	known = {row[1] for row in tables.table_rows(base_names) if len(row) > 1}
+	added_texts = sorted({row[1] for row in tables.table_rows(merged_names) if len(row) > 1} - known)
 	# A switch turned off since the last build leaves its later icons.
-	kept_paths = {(record["archive"], record["path"]) for record in assets}
-	later_items_import.remove_assets(output, [record for record in prior.get("assets", [])
-		if (record["archive"], record["path"]) not in kept_paths])
+	variant_tables.remove_dropped_assets(variant, prior.get("assets", []), assets)
 	rows.sort(key=lambda row: int(row[items.IDENTITY]))
-	write_atomically(shard, cap110.encode_rows(rows))
-	write_atomically(name_path, merged_names)
-	current = manifest.read_bytes() if manifest.exists() else (native / TEXT_ROOT / "itemdata.txt").read_bytes()
-	names = [row[0] for row in tables.table_rows(current) if row]
-	names = [name for name in names if sro_pk2.fold_ascii(name) != ITEM_SHARD] + [ITEM_SHARD]
-	write_atomically(manifest, cap110.encode_rows([[name] for name in names]))
+	variant.write(variant_tables.text_path(ITEM_SHARD), cap110.encode_rows(rows))
+	variant.write(name_path, merged_names)
+	variant_tables.list_shard_last(variant, ITEM_INDEX, ITEM_SHARD)
 	summary = {
 		"enabled": True, "format": "opensro-magic-cubes-v1", "portOnly": True, "source": "v1696",
 		"laterArchiveHashes": identities,

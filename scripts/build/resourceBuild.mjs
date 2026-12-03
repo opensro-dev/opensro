@@ -41,7 +41,6 @@ import { buildSiegeFortressDataAsset } from "./data/buildSiegeFortressDataAsset.
 import { buildMissionPresentationAsset } from "./data/buildMissionPresentationAsset.mjs";
 import { buildNameFilterAsset } from "./data/buildNameFilterAsset.mjs";
 import { buildStallNetworkAssets } from "./data/buildStallNetworkAssets.mjs";
-import { identifyImageDataRoots, runConvertImages } from "./shared/convertImagesRunner.mjs";
 import { buildNativeLensResources } from "./shared/nativeLensResources.mjs";
 import { buildNativeCharacterTextures } from "./shared/nativeCharacterTextures.mjs";
 import { mapWithConcurrency } from "./shared/asyncUtils.mjs";
@@ -188,7 +187,6 @@ export const RESOURCE_BUILD_STEPS = Object.freeze( {
 	buildMissionPresentationAsset,
 	buildNameFilterAsset,
 	buildStallNetworkAssets,
-	runConvertImages,
 	buildNativeLensResources,
 	buildNativeCharacterTextures,
 	produceAllFamilies,
@@ -268,25 +266,12 @@ export async function buildSroResources( steps = RESOURCE_BUILD_STEPS, options =
 	const runResourceTasks = ( tasks ) => mapWithConcurrency( tasks, resourceLaneCount, ( task ) => task() );
 	log( `[resource-build] worker lanes: ${resourceLaneCount}` );
 
-	// The converted DDJ/TGA staging images may be absent (a fresh checkout, a
-	// cleared cache), so a full resource build recreates them from the
-	// extracted PK2 inputs before any lane publishes terrain, UI, model or
-	// effect textures. The converter is incremental, so a warm rebuild only
-	// scans and skips fresh outputs; convertImagesRunner suppresses the
-	// narrower duplicate passes below.
 	// The start-up steps always run; what they publish is part of every lane's
 	// upstream, so their claims are recorded for the lane memo.
-	// The full image pass is skipped while nothing it reads or writes has
-	// moved (imagePassStamp.mjs); this build's fingerprint says what moved.
-	identifyImageDataRoots( dataRootsHash );
 	const startupClaims = new Set();
 	const startup = ( task ) => options.laneMemo ? recordClaims( startupClaims, task ) : task();
 	await startup( () => timed( "nativeLensResources", () => steps.buildNativeLensResources() ) );
 	await startup( () => timed( "nativeCharacterTextures", () => steps.buildNativeCharacterTextures() ) );
-	const sourceImages = await startup( () => timed( "sourceImages", () => steps.runConvertImages( [] ) ) );
-	if ( sourceImages.status !== 0 ) {
-		throw new Error( `Source image conversion failed with exit status ${sourceImages.status}.` );
-	}
 	const memo = options.laneMemo ?
 		createLaneMemo( {
 			upstream: {
@@ -360,7 +345,7 @@ export async function buildSroResources( steps = RESOURCE_BUILD_STEPS, options =
 	// WIP skill-effect data plane (f0902c effect-record table -> effectRecords.json,
 	// read by the bridge's loadWipSkillEffectRecords at mission init): must run
 	// BEFORE JSON optimization + asset packs so the JSON gets compression sidecars
-	// and sweeps into the game-data pack. Skips itself when Media_extracted is absent.
+	// and sweeps into the game-data pack. Skips itself when the game tree has no Media archive.
 	const skillEffectRecords = await timed( "skillEffectRecords", () => steps.buildSkillEffectRecordsAsset() );
 	// Every BSR referenced by the folded skilleffectset data plane. This is one
 	// generic compiler pass (player and monster projectiles), not a weapon list.

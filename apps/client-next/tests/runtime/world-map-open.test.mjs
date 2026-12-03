@@ -20,6 +20,7 @@ be art the shut window already asks for.
 
 ===========================================================================
 */
+import { nativeTextureBytes } from "../helpers/native-texture-bytes.mjs";
 import "../helpers/native-source-loader.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -163,9 +164,11 @@ be read on its own.
 ================
 */
 function fixture() {
-	const served = pngHeader( ART_SIZE );
+	// Archive art is a native container; build-drawn art (guide masks) a PNG.
+	const served = path =>
+		path.endsWith( ".texture" ) ? Buffer.from( nativeTextureBytes( ART_SIZE, ART_SIZE ) ) : pngHeader( ART_SIZE );
 	const published = {
-		...Object.fromEntries( WINDOW_ART.map( path => [ path, served ] ) ),
+		...Object.fromEntries( WINDOW_ART.map( path => [ path, served( path ) ] ) ),
 		[CAVE_CATALOG]: Buffer.from( JSON.stringify( caveCatalog() ) ),
 		[GUIDE_CATALOG]: Buffer.from( JSON.stringify( guideCatalog() ) )
 	};
@@ -619,11 +622,11 @@ test("the shut map demands every image the open window gates its admission on", 
 	const hovered = presentFrame( { ...drawer, panel: "Map", hover: GUIDE_SCROLL_THUMB } );
 	const demanded = new Set( presentFrame( { ...drawer, panel: "" } ).paths );
 	const faces = ( paths, face ) => paths.filter( path => path.endsWith( face ) );
-	assert.ok( faces( hovered.gated, "_focus.png" ).length > 0, "the hovered scrollbar button draws its face" );
+	assert.ok( faces( hovered.gated, "_focus.texture" ).length > 0, "the hovered scrollbar button draws its face" );
 	const pressed = treeArt( GUIDE_SCROLL_THUMB );
-	assert.ok( faces( pressed, "_press.png" ).length > 0, "the pressed scrollbar button draws its face" );
+	assert.ok( faces( pressed, "_press.texture" ).length > 0, "the pressed scrollbar button draws its face" );
 	assert.deepEqual(
-		[ ...faces( hovered.gated, "_focus.png" ), ...faces( pressed, "_press.png" ) ].filter( path =>
+		[ ...faces( hovered.gated, "_focus.texture" ), ...faces( pressed, "_press.texture" ) ].filter( path =>
 			!demanded.has( path )
 		),
 		[],

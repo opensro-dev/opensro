@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { loadEquipmentRecords, visualSocket } from "../../../../scripts/build/char/equipmentVisualRecords.mjs";
-import { publicRoot, retailTextdataRoot } from "../../../../scripts/build/world/paths.mjs";
-const rows = loadEquipmentRecords( retailTextdataRoot );
+import { publicRoot } from "../../../../scripts/build/world/paths.mjs";
+const rows = loadEquipmentRecords();
 const roster = JSON.parse( fs.readFileSync( path.join( publicRoot, "assets/char/roster.json" ), "utf8" ) );
 
 test("every enabled reference has an exact native equipment visual classification and resource provenance", () => {

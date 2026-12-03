@@ -14,7 +14,9 @@ or stylesheet that references any other asset URL.
 */
 import type { WorldCursor } from "../ui/world-cursor";
 
-const BOOT_IMAGES = "/assets/images/Media_extracted/interface/";
+import { pngImage } from "./native-image-path.ts";
+
+const BOOT_IMAGES = "Media/interface/";
 
 /*
 ================
@@ -45,10 +47,10 @@ The images index.html and loading.css draw before any script runs.
 */
 export function bootAssetUrls(): string[] {
 	return [
-		BOOT_IMAGES + "outer/logo-big.png",
-		BOOT_IMAGES + "loading/nowloading.png",
-		BOOT_IMAGES + "loading/loading_form.png",
-		BOOT_IMAGES + "loading/gauge_loading.png"
+		pngImage( BOOT_IMAGES + "outer/logo-big.ddj" ),
+		pngImage( BOOT_IMAGES + "loading/nowloading.ddj" ),
+		pngImage( BOOT_IMAGES + "loading/loading_form.ddj" ),
+		pngImage( BOOT_IMAGES + "loading/gauge_loading.ddj" )
 	];
 }
 

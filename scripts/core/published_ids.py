@@ -53,6 +53,7 @@ a step reruns exactly when an answer it used would differ.
 """
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import os
@@ -60,6 +61,7 @@ from collections.abc import Mapping, Set
 from pathlib import Path
 
 from vsro import import_vsro_alexandria as tables
+from core import game_tree
 from core.sro_paths import SCRIPTS_DATA
 
 # The pin a release refreshes (pin_published_identities.py).
@@ -116,7 +118,7 @@ def note(space: str, kind: str, argument=None):
 # ================
 # start_recording / stop_recording
 #
-# Around one variant step (variant_steps.record_run). stop_recording
+# Around one variant step (variant_recorder.record_run). stop_recording
 # gives the questions it asked, sorted, as JSON-ready lists.
 # ================
 def start_recording():
@@ -136,17 +138,41 @@ def stop_recording() -> list[list]:
 # The answers the pin gives now to the questions a step asked (the rows
 # stop_recording gave): equal keys mean every answer the step used is
 # the same. None when it read the whole pin: its step keys by the file.
+# One view a space for the whole call: a view a row read the pin file
+# again and inverted it for every holder asked, 48 of explain's 66 s on
+# the release staging (#5204 item 12). One call reads one pin, so
+# nothing it keeps can go stale.
 # ================
 def observation_key(rows) -> str | None:
 	if any(kind in WHOLE_KINDS for _, kind, _ in rows):
 		return None
 	digest = hashlib.sha256()
+	views: dict[str, PinView] = {}
 	for space, kind, argument in rows:
-		view = PinView(merged_pin(tuple(space.split(","))), None)
-		answer = {"code": lambda: view.get(argument), "holder": lambda: view.holder(argument),
-			"top": view.top, "any": lambda: bool(view), "below": lambda: view.below(argument)}[kind]()
+		if space not in views:
+			views[space] = PinView(merged_pin(tuple(space.split(","))), None)
+		answer = pin_answer(views[space], kind, argument)
 		digest.update(json.dumps([space, kind, argument, answer]).encode("utf-8") + b"\n")
 	return digest.hexdigest()
+
+
+# ================
+# pin_answer
+#
+# What one recorded question (kind, argument) answers of a view now.
+# ================
+def pin_answer(view: PinView, kind: str, argument):
+	if kind == "code":
+		return view.get(argument)
+	if kind == "holder":
+		return view.holder(argument)
+	if kind == "top":
+		return view.top()
+	if kind == "any":
+		return bool(view)
+	if kind == "below":
+		return view.below(argument)
+	raise KeyError(kind)
 
 
 # ================
@@ -474,7 +500,7 @@ def settle_shared(document):
 # ================
 # occupied_objects
 #
-# Every object id the tree at text_root already holds: the rows of each
+# Every object id the game tree's textdata already holds: the rows of each
 # itemdata, characterdata and teleportbuilding table (_RefObjCommon is one
 # id space and the client keeps one object per id). own names the shards
 # the asking importer rewrites whole, which it leaves out because its
@@ -482,9 +508,9 @@ def settle_shared(document):
 # importer that read its own table alone handed the gears stones the fox
 # pets' ids, and a pet spawn read as a stone disconnected players (#3994).
 # ================
-def occupied_objects(text_root, own=()):
+def occupied_objects(tree, own=()):
 	occupied = set()
-	for _, row in object_rows(text_root, own):
+	for _, row in object_rows(tree_tables(tree), own):
 		occupied.add(int(row[1]))
 	return occupied
 
@@ -502,21 +528,21 @@ def occupied_objects(text_root, own=()):
 # tests ids in that band (the gate buildings), so its step keys by the
 # band, not by every id a release adds above it (#4337).
 # ================
-def taken_objects(text_root, own=(), below=None):
+def taken_objects(tree, own=(), below=None):
 	pinned = published(OBJECTS)
 	released = pinned.values() if below is None else pinned.below(below)
-	return occupied_objects(text_root, own) | set(released)
+	return occupied_objects(tree, own) | set(released)
 
 
 # ================
 # shared_objects
 #
-# id -> codes for every object id two rows of the tree at text_root hold.
+# id -> codes for every object id two rows of the game tree's textdata hold.
 # The variant build refuses a tree that has any (#3994).
 # ================
-def shared_objects(text_root):
+def shared_objects(tree):
 	holders = {}
-	for _, row in object_rows(text_root):
+	for _, row in object_rows(tree_tables(tree)):
 		if len(row) > 2:
 			holders.setdefault(int(row[1]), set()).add(row[2])
 	return {identity: sorted(codes) for identity, codes in holders.items() if len(codes) > 1}
@@ -525,17 +551,17 @@ def shared_objects(text_root):
 # ================
 # moved_objects
 #
-# code -> (pinned id, built id) for every row of the tree at text_root
+# code -> (pinned id, built id) for every row of the game tree's textdata
 # whose code the pin holds at another id. A released id is what a
 # player's records name (a stored pet, an appointed gate), and an
 # allocator that stepped over its own code's pinned id as taken moved it
 # silently: the fox pets moved in r203r and a summoned fox locked its
 # owner out (#4019). The variant build refuses a tree that has any.
 # ================
-def moved_objects(text_root):
+def moved_objects(tree):
 	pinned = published(OBJECTS)
 	moved = {}
-	for _, row in object_rows(text_root):
+	for _, row in object_rows(tree_tables(tree)):
 		if len(row) > 2 and row[2] in pinned and pinned[row[2]] != int(row[1]):
 			moved[row[2]] = (pinned[row[2]], int(row[1]))
 	return moved
@@ -544,21 +570,45 @@ def moved_objects(text_root):
 # ================
 # object_rows
 #
-# (file name, row) for every id row of the object tables under text_root,
-# less the shards own names.
+# (file name, row) for every id row of the object tables among tables
+# ((name, read) pairs: tree_tables or folder_tables), less the shards own
+# names.
 # ================
-def object_rows(text_root, own=()):
-	text_root = Path(text_root)
-	if not text_root.is_dir():
-		return
+def object_rows(tables_of, own=()):
 	skipped = {name.lower() for name in own}
-	for path in sorted(text_root.iterdir()):
-		name = path.name.lower()
+	for name, read in tables_of:
+		name = name.lower()
 		if name in skipped or not name.startswith(OBJECT_TABLES) or not name.endswith(".txt"):
 			continue
-		for row in tables.table_rows(path.read_bytes()):
+		for row in tables.table_rows(read()):
 			if len(row) > 1 and row[1].isdigit():
 				yield name, row
+
+
+# ================
+# tree_tables
+#
+# (name, read) for each file of a game tree's textdata folder
+# (game_tree.TEXTDATA_FOLDER), in folded order.
+# ================
+def tree_tables(tree):
+	for game_path in game_tree.child_files(tree, game_tree.TEXTDATA_FOLDER):
+		yield game_path.rpartition("/")[2], functools.partial(tree.read, game_path)
+
+
+# ================
+# folder_tables
+#
+# (name, read) for each file of a plain textdata folder (a release's
+# served server textdata), in name order; nothing when it is absent.
+# ================
+def folder_tables(folder):
+	folder = Path(folder)
+	if not folder.is_dir():
+		return
+	for path in sorted(folder.iterdir()):
+		if path.is_file():
+			yield path.name, path.read_bytes
 
 
 # ================

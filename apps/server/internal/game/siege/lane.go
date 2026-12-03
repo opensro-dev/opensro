@@ -24,12 +24,12 @@ package siege
 
 import (
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
 	"opensro.online/server/internal/game/world/fortress"
 	"opensro.online/server/internal/game/world/simulation"
-	"opensro.online/server/internal/transport"
 )
 
 /*
@@ -43,6 +43,12 @@ type scheduleEdge struct {
 	name       string
 	period     fortress.Period
 	start, end uint8
+	// bootSkip marks an occurrence a boot inside its window skips
+	// whole (the war and its notice): it never turns on here.
+	bootSkip bool
+	// warAlert marks a finish alert of the war: silent while a
+	// boot-skipped war runs out its window (Tick).
+	warAlert bool
 }
 
 // edgeOrder is the order edges are applied when several land in one tick:
@@ -50,12 +56,12 @@ type scheduleEdge struct {
 var edgeOrder = []scheduleEdge{
 	{name: "AllowSiegeRequest", period: fortress.PeriodRequest, start: SubtypeRequestPeriodOpen, end: SubtypeRequestPeriodEnd},
 	{name: "AllowSiegeTaxJob", period: fortress.PeriodTax, start: SubtypeTaxPeriodBegin, end: SubtypeTaxPeriodEnd},
-	{name: "SiegeProgressing", period: fortress.PeriodWar, start: SubtypeWarBegin, end: SubtypeWarEnd},
-	{name: "AlertSiegeStartAfter30Min", start: SubtypeWarSoon},
-	{name: "AlertSiegeFinishAfter30Min", start: SubtypeWarEnds30},
-	{name: "AlertSiegeFinishAfter20Min", start: SubtypeWarEnds20},
-	{name: "AlertSiegeFinishAfter10Min", start: SubtypeWarEnds10},
-	{name: "AlertSiegeFinishAfter1Min", start: SubtypeWarEnds1},
+	{name: "SiegeProgressing", period: fortress.PeriodWar, start: SubtypeWarBegin, end: SubtypeWarEnd, bootSkip: true},
+	{name: "AlertSiegeStartAfter30Min", start: SubtypeWarSoon, bootSkip: true},
+	{name: "AlertSiegeFinishAfter30Min", start: SubtypeWarEnds30, warAlert: true},
+	{name: "AlertSiegeFinishAfter20Min", start: SubtypeWarEnds20, warAlert: true},
+	{name: "AlertSiegeFinishAfter10Min", start: SubtypeWarEnds10, warAlert: true},
+	{name: "AlertSiegeFinishAfter1Min", start: SubtypeWarEnds1, warAlert: true},
 }
 
 /*
@@ -70,12 +76,16 @@ type LaneConfig struct {
 	Location   *time.Location
 	// GuildName names an occupying guild for the list; empty when unknown.
 	GuildName func(guildID int64) string
+	// Allied reports whether a guild stands in the holder's union, the
+	// defending side of a fortress (WarGuilds). Nil counts nobody allied,
+	// so an unwired lane names the holder alone rather than an attacker.
+	Allied func(holder, guildID int64) bool
 	// WarChanged runs after the war period turns on or off, for the
 	// fortress worlds' own war phases.
 	WarChanged func(nowMs int64, active bool) []simulation.DivisionFrames
-	// BootSettle runs once, on the first tick outside a war, when a
-	// fortress is still temporarily held: it finishes that fortress
-	// alone (Tick). Nil leaves such a fortress held.
+	// BootSettle runs once, on the first tick, unless a war this lane
+	// began is running: it finishes a fortress still temporarily held
+	// (Tick). Nil leaves such a fortress held.
 	BootSettle func(nowMs int64) []simulation.DivisionFrames
 }
 
@@ -91,6 +101,10 @@ type Lane struct {
 	// booted records the first tick, which settles a war a crash cut
 	// short (Tick).
 	booted bool
+	// warSkipped marks the war occurrence the boot found already
+	// running: skipped, it never begins here, and its alerts and its
+	// end stay silent until its window has closed (Tick).
+	warSkipped bool
 	// lastTickMs is the siege tick's clock, which the list's countdowns
 	// are read against (the server's fortress tick refreshes the seconds each tick).
 	lastTickMs int64
@@ -130,11 +144,14 @@ func NewLane(config LaneConfig) (*Lane, error) {
 ================
 Tick
 
-Applies every schedule edge between the last tick and now. The first tick
-starts whatever is already running, as a shard booting mid-period does;
-booting outside a war with a fortress still temporarily held (a war a
-crash cut short) finishes that fortress at once through BootSettle, as
-the reference server's post-boot restore settles only the held ones.
+Applies every schedule edge between the last tick and now. The first
+tick opens the request and tax periods late when their windows are
+already running, but a war (or its 30-minute notice) found already
+running is skipped, never resumed: that occurrence sends nothing and
+begins nothing, and the next one runs normally. Booting with a
+fortress still temporarily held (a war a crash cut short) finishes
+that fortress at once through BootSettle, as the reference server's
+post-boot restore settles only the held ones.
 ================
 */
 func (l *Lane) Tick(nowMs int64) []simulation.DivisionFrames {
@@ -152,6 +169,9 @@ func (l *Lane) Tick(nowMs int64) []simulation.DivisionFrames {
 			continue
 		}
 		l.active[edge.name] = running
+		if l.skipped(edge, running) {
+			continue
+		}
 		if edge.period != 0 && l.config.Fortresses.SetPeriod(l.config.Division, edge.period, running) &&
 			edge.period == fortress.PeriodWar {
 			warChanged, warActive = true, running
@@ -166,7 +186,7 @@ func (l *Lane) Tick(nowMs int64) []simulation.DivisionFrames {
 	}
 	if !l.booted {
 		l.booted = true
-		if !l.active["SiegeProgressing"] {
+		if !l.warBegun() {
 			for _, record := range l.config.Fortresses.Records(l.config.Division) {
 				if record.TempGuildID != 0 {
 					bootSettle = true
@@ -186,6 +206,55 @@ func (l *Lane) Tick(nowMs int64) []simulation.DivisionFrames {
 		out = append(out, l.config.BootSettle(nowMs)...)
 	}
 	return out
+}
+
+/*
+================
+skipped
+
+Whether one edge's change stays silent on this tick. The boot tick
+silences a war or notice occurrence it finds already running: at
+service start the reference schedule manager asks each job whether
+it starts late, and the war jobs answer no, so that occurrence never
+begins. A war skipped that way keeps its finish alerts and its end
+silent until its window has closed; the next occurrence runs
+normally. The request and tax periods are never silenced: they open
+late.
+================
+*/
+func (l *Lane) skipped(edge scheduleEdge, running bool) bool {
+	if edge.period == fortress.PeriodWar {
+		if running && !l.booted {
+			l.warSkipped = true
+		}
+		if !l.warSkipped {
+			return false
+		}
+		if !running {
+			l.warSkipped = false
+		}
+		return true
+	}
+	if !running {
+		return false
+	}
+	if edge.bootSkip && !l.booted {
+		return true
+	}
+	return edge.warAlert && l.warSkipped
+}
+
+/*
+================
+warBegun
+
+Whether the war is running because this lane began it: a boot-skipped
+war reads running on its schedule but never began, so a boot inside
+its window still settles a temporarily held fortress.
+================
+*/
+func (l *Lane) warBegun() bool {
+	return l.active["SiegeProgressing"] && !l.warSkipped
 }
 
 /*
@@ -232,38 +301,40 @@ func (l *Lane) FortressList(guildID int64) []byte {
 ================
 WarGuilds
 
-The subtype-0x10 registry for a fortress: its occupying guild and its
-applicants.
+The subtype-0x10 registry for a fortress: the defending side only, the
+holder and the applicants standing in its union. The client rates two
+guilds inside the set as not attackable, so an attacking applicant
+listed here would read as a defender to every client (the reference
+server builds the same holder-side set). The holder leads; its allied
+applicants follow in id order, so the frame's bytes are steady.
 ================
 */
 func (l *Lane) WarGuilds(record fortress.Record) []byte {
+	holder := record.Holder()
 	var ids []uint32
-	if record.GuildID != 0 {
-		ids = append(ids, uint32(record.GuildID))
+	if holder != 0 {
+		ids = append(ids, uint32(holder))
 	}
+	var allies []uint32
 	for guild := range record.Applicants {
-		if guild != record.GuildID {
-			ids = append(ids, uint32(guild))
+		if guild != holder && l.defenderAlly(holder, guild) {
+			allies = append(allies, uint32(guild))
 		}
 	}
-	return EncodeWarGuildRegistry3887(record.ID, ids)
+	slices.Sort(allies)
+	return EncodeWarGuildRegistry3887(record.ID, append(ids, allies...))
 }
 
 /*
 ================
-WorldBound
+defenderAlly
 
-The fortress state an entering player starts from.
+Whether an applicant stands on the holder's side: in its union, by the
+lane config's word. No holder or no word counts nobody.
 ================
 */
-func (l *Lane) WorldBound(s *transport.Session, guildID int64) {
-	if l == nil || s == nil {
-		return
-	}
-	_ = s.Send(OpFortressWarState, l.FortressList(guildID))
-	for _, record := range l.config.Fortresses.Records(l.config.Division) {
-		_ = s.Send(OpFortressWarState, l.WarGuilds(record))
-	}
+func (l *Lane) defenderAlly(holder, guildID int64) bool {
+	return holder != 0 && l.config.Allied != nil && l.config.Allied(holder, guildID)
 }
 
 /*

@@ -37,9 +37,8 @@ because their filesystem inputs and outputs are provably disjoint:
     other producers may fan out after it.
   - npc: mission NPC models and their VAT payloads, one dependency chain.
   - world: assets/title/**, assets/world/**, assets/character-select/**,
-    assets/images/Map_extracted/** and the converted-texture source tree
-    (convert_images.py; disjoint from the Media_extracted subtree the
-    interface-images lane reads). Kept strictly sequential internally:
+    and assets/images/Map_extracted/** (disjoint from the Media_extracted
+    subtree the interface-images lane reads). Kept strictly sequential internally:
     the region bundles share Map_extracted image targets, and the
     animated world objects step scans every region bundle written
     above it.
@@ -63,6 +62,7 @@ import { buildCifResources } from "./shared/cifResources.mjs";
 import { buildConfigResources } from "./shared/configResources.mjs";
 import { buildFontResources } from "./shared/fontResources.mjs";
 import { buildLauncherResources, copyLauncherAssets } from "./shared/launcherResources.mjs";
+import { publishBootImages } from "./shared/bootImages.mjs";
 import { buildTextResources } from "./shared/textResources.mjs";
 import { buildTitleResources } from "./shared/titleResources.mjs";
 import {
@@ -86,7 +86,12 @@ const DEV_OUTDOOR_ROUTING_ENV = "SRO_ALLOW_DEV_OUTDOOR_ROUTING";
 const ENV_ON = "1";
 
 // Each lane's steps: what its function calls, and so what its key reaches.
-const INTERFACE_IMAGES_STEPS = { buildCifResources, copyLauncherAssets, copyMissionMinimapTileImages };
+const INTERFACE_IMAGES_STEPS = {
+	buildCifResources,
+	copyLauncherAssets,
+	copyMissionMinimapTileImages,
+	publishBootImages
+};
 const TEXT_STEPS = { buildTextResources, buildLauncherResources, buildConfigResources };
 const FONTS_STEPS = { buildFontResources };
 const AUDIO_STEPS = { buildAudioResources };
@@ -166,7 +171,8 @@ export async function interfaceImagesLane( run, steps = INTERFACE_IMAGES_STEPS )
 	const cifResult = await run.timed( "cif", () => steps.buildCifResources() );
 	const copiedLauncherImages = await run.timed( "launcherAssets", () => steps.copyLauncherAssets() );
 	const missionMinimapTiles = await run.timed( "minimapTiles", () => steps.copyMissionMinimapTileImages() );
-	return { cifResult, copiedLauncherImages, missionMinimapTiles };
+	const bootImages = await run.timed( "bootImages", () => steps.publishBootImages() );
+	return { cifResult, copiedLauncherImages, missionMinimapTiles, bootImages };
 }
 
 /*
@@ -215,10 +221,8 @@ export function cursorsLane( run, steps = CURSORS_STEPS ) {
 ================
 titleCharactersLane
 
-The roster is the one broad prim/mtrl image conversion. The NPC and
-item-drop model builders run with texture conversion disabled after it,
-so they neither rewrite image-manifest.csv nor repeat the same Python
-scan.
+The roster, then the NPC and item-drop model builders; each reads its
+textures from the archives as it writes its GLBs.
 ================
 */
 export async function titleCharactersLane( run, steps = TITLE_CHARACTERS_STEPS ) {
@@ -226,7 +230,7 @@ export async function titleCharactersLane( run, steps = TITLE_CHARACTERS_STEPS )
 	const [vat, locomotion, itemDrop] = await run.fanOut( [
 		() => run.timed( "crowdVat", () => steps.buildCrowdVatAssets() ),
 		() => run.timed( "locomotionBan", () => steps.buildLocomotionBanAssets() ),
-		() => run.timed( "itemDropModels", () => steps.buildDropModelAssets( { skipTextures: true } ) )
+		() => run.timed( "itemDropModels", () => steps.buildDropModelAssets() )
 	] );
 	return { roster, vat, locomotion, itemDrop };
 }
@@ -243,7 +247,7 @@ only GLBs in a nominally successful full resource build.
 ================
 */
 export async function npcLane( run, steps = NPC_STEPS ) {
-	const models = await run.timed( "npcModels", () => steps.buildNpcModelAssets( { skipTextures: true } ) );
+	const models = await run.timed( "npcModels", () => steps.buildNpcModelAssets() );
 	const vat = await run.timed( "npcVat", () => steps.buildNpcVatAssets() );
 	return { models, vat };
 }

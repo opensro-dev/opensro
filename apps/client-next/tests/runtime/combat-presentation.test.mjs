@@ -273,13 +273,13 @@ test("authored impact events produce damage text and sparse head reactions while
 			actors = value;
 		}
 	};
-	const presenter = createCharacterPresentation(
+	const presenter = createCharacterPresentation( {
 		assets,
 		renderer,
-		"http://localhost",
-		() => {},
-		createPresentationRandom( 1 )
-	);
+		origin: "http://localhost",
+		play: () => {},
+		random: createPresentationRandom( 1 )
+	} );
 	const entities = [ 1, 2 ].map( gid => ({
 		gid,
 		refObjId: gid,

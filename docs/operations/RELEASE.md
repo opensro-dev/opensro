@@ -8,7 +8,7 @@ Before tagging a release:
 
 1. `pnpm install --frozen-lockfile`
 2. `pnpm check source` (includes the Go server gates).
-3. On a client extraction: `pnpm assets build`,
+3. Against a game root: `pnpm assets build`,
    `pnpm task build server-game-data`, then the full `pnpm check`. For a
    data release, build the packs against the live layout so unchanged packs
    keep the bytes and URLs players have cached (assetPackLayout.mjs):
@@ -41,5 +41,5 @@ Before tagging a release:
 8. No file selected by `git ls-files` may be 50 MiB or larger.
 9. Review licensing and trademark language for the release.
 
-Never force-add extracted PK2 data, generated media, asset packs,
+Never force-add PK2 data, generated media, asset packs,
 precompressed sidecars, logs, caches or probe output.

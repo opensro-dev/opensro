@@ -73,20 +73,17 @@ from cap110 import cap110_item_import as shared
 from cap110 import cap110_items as items
 from cap110 import cap110_monsters as cap110
 from vsro import import_vsro_alexandria as tables
-from content import later_world_import
 from avatars import mall_avatar_import as avatars
-from content import nasrun_import as nasrun
 from core import published_ids
-from core import sro_pk2
 from content import later_tables
-from core.prepare_client_resources import safe_target, write_atomically
+from content import variant_tables
+from core import game_tree
+from core.atomic_write import write_atomically
 from core.sro_paths import trees_overlap
 from core import build_env
 from core import pin_file
-from content import later_items_import
 
 MARKER = ".opensro-later-mall-items.json"
-TEXT_ROOT = shared.TEXT_ROOT
 NAME_TABLE = "textdataname.txt"
 # The shard bands are this import's own: no other importer writes
 # these files (one importer owns one shard).
@@ -217,57 +214,72 @@ def select_skill_rows(later_rows):
 # restore_overlaps
 #
 # Put back the native overlap words a marker records. A shard this
-# import copied into the output only to patch goes again once it reads
-# as the native rows; a shard another layer wrote keeps that layer's
-# rows with the native word restored.
+# import laid in the variant only to patch goes again once it reads as
+# the native rows; a shard another layer wrote keeps that layer's rows
+# with the native word restored.
 # ================
-def restore_overlaps(native, output, records):
+def restore_overlaps(variant, records):
 	for record in records:
-		path = safe_target(output / TEXT_ROOT, record["shard"])
-		if not path.exists():
+		game_path = variant_tables.text_path(record["shard"])
+		if variant.laid_file(game_path) is None:
 			continue
-		rows = tables.table_rows(path.read_bytes())
-		for row in rows:
-			if len(row) > SKILL_OVERLAP and row[SKILL_CODENAME] == record["code"]:
-				row[SKILL_OVERLAP] = record["native"]
-		source = native / TEXT_ROOT / record["shard"]
-		if record["created"] and source.exists() and rows == tables.table_rows(source.read_bytes()):
-			path.unlink()
+		rows = [restored_overlap(row, record) for row in tables.table_rows(variant.read(game_path))]
+		native_rows = tables.table_rows(variant.native.read(game_path)) if variant.native.exists(game_path) else None
+		if record["created"] and rows == native_rows:
+			variant.remove(game_path)
 		else:
-			write_atomically(path, cap110.encode_rows(rows))
+			variant.write(game_path, variant_tables.encode_rows(rows))
+
+
+# ================
+# restored_overlap
+#
+# One shard row with the native overlap word its record names put back.
+# ================
+def restored_overlap(row, record):
+	if len(row) > SKILL_OVERLAP and row[SKILL_CODENAME] == record["code"]:
+		row[SKILL_OVERLAP] = record["native"]
+	return row
 
 
 # ================
 # patch_overlaps
 #
 # Give each OVERLAP_CODES row the later table's overlap word, in the
-# output copy of the shard that holds it (copied from the native tree
+# variant's copy of the shard that holds it (laid from the native one
 # when no layer wrote one). Returns the marker records restore_overlaps
 # reads; a row the tree lacks refuses, as a missing later row does.
 # ================
-def patch_overlaps(native, output, later_rows):
+def patch_overlaps(variant, later_rows):
 	later = {row[SKILL_CODENAME]: row[SKILL_OVERLAP] for row in later_rows
 		if len(row) > SKILL_OVERLAP and row[SKILL_SERVICE] == "1" and row[SKILL_CODENAME] in OVERLAP_CODES}
 	records = []
-	tree = later_tables.Archive.overlay(native / TEXT_ROOT, output / TEXT_ROOT)
+	tree = later_tables.Archive.game(variant)
 	for code in OVERLAP_CODES:
 		if code not in later:
 			raise ValueError(f"the later client has no skill {code}")
-		# The first shard the tree's index lists that holds the row: the
-		# output's copy of it when a layer wrote one, else the native's.
-		found = next((shard for shard in tree.files(SKILL_MANIFEST, excluding=(SKILL_SHARD,))
-			if any(len(row) > SKILL_OVERLAP and row[SKILL_CODENAME] == code for row in tables.table_rows(tree.file(shard)))), None)
-		if found is None:
-			raise ValueError(f"no skill table holds {code}")
-		target = safe_target(output / TEXT_ROOT, found)
-		created = not target.exists()
+		found = overlap_shard(tree, code)
+		created = variant.laid_file(variant_tables.text_path(found)) is None
 		rows = tables.table_rows(tree.file(found))
 		for row in rows:
 			if len(row) > SKILL_OVERLAP and row[SKILL_CODENAME] == code:
 				records.append({"shard": found, "code": code, "native": row[SKILL_OVERLAP], "word": later[code], "created": created})
 				row[SKILL_OVERLAP] = later[code]
-		write_atomically(target, cap110.encode_rows(rows))
+		variant.write(variant_tables.text_path(found), variant_tables.encode_rows(rows))
 	return records
+
+
+# ================
+# overlap_shard
+#
+# The first shard the tree's index lists that holds code's row: the
+# variant's copy of it when a layer wrote one, else the native one.
+# ================
+def overlap_shard(tree, code):
+	for shard in tree.files(SKILL_MANIFEST, excluding=(SKILL_SHARD,)):
+		if any(len(row) > SKILL_OVERLAP and row[SKILL_CODENAME] == code for row in tables.table_rows(tree.file(shard))):
+			return shard
+	raise ValueError(f"no skill table holds {code}")
 
 
 # ================
@@ -276,21 +288,12 @@ def patch_overlaps(native, output, later_rows):
 # The off path: the texts, the two shards and their manifest lines,
 # the later asset files and the marker.
 # ================
-def remove_import(native, output, prior, marker):
-	text_root = output / TEXT_ROOT
-	nasrun.strip_texts(safe_target(text_root, NAME_TABLE), set(prior.get("texts", [])))
-	restore_overlaps(native, output, prior.get("overlaps", []))
+def remove_import(variant, prior, marker):
+	variant_tables.strip_texts(variant, NAME_TABLE, set(prior.get("texts", [])))
+	restore_overlaps(variant, prior.get("overlaps", []))
 	for shard_name, manifest_name in ((ITEM_SHARD, ITEM_MANIFEST), (SKILL_SHARD, SKILL_MANIFEST)):
-		shard = safe_target(text_root, shard_name)
-		if shard.exists():
-			shard.unlink()
-		manifest = safe_target(text_root, manifest_name)
-		if manifest.exists():
-			names = [row[0] for row in tables.table_rows(manifest.read_bytes()) if row]
-			kept = [name for name in names if sro_pk2.fold_ascii(name) != shard_name]
-			if len(kept) != len(names):
-				write_atomically(manifest, cap110.encode_rows([[name] for name in kept]))
-	later_items_import.remove_assets(output, prior.get("assets", []))
+		variant_tables.remove_shard(variant, manifest_name, shard_name)
+	variant_tables.remove_later_assets(variant, prior.get("assets", []))
 	marker.unlink(missing_ok=True)
 
 
@@ -309,84 +312,105 @@ def add_later_mall_items(native, output, v1696_root=None, env=None):
 		raise ValueError("later mall items output must be separate from the native extraction")
 	marker = output / MARKER
 	prior = cap110.read_json(marker) if marker.exists() else {}
-	text_root = output / TEXT_ROOT
 	root_named = str(v1696_root or "").strip() or build_env.setting(build_env.V1696_ROOT_ENV, env)
-	if not root_named:
-		remove_import(native, output, prior, marker)
-		return {"enabled": False, "reason": f"{build_env.V1696_ROOT_ENV} is not set"}
-	root = Path(root_named)
+	with game_tree.variant_tree(native, output) as variant:
+		if not root_named:
+			remove_import(variant, prior, marker)
+			return {"enabled": False, "reason": f"{build_env.V1696_ROOT_ENV} is not set"}
+		return stage_mall_items(variant, Path(root_named), marker, prior)
+
+
+# ================
+# staged_item_rows
+# ================
+def staged_item_rows(item_rows, allocated):
+	staged = []
+	for row in item_rows:
+		converted = list(row)
+		converted[items.IDENTITY] = str(allocated[row[items.CODENAME]])
+		converted[items.PLACEHOLDER_NAME] = items.UNUSED
+		staged.append(converted)
+	return staged
+
+
+# ================
+# standing_skills
+#
+# The variant's skill ids (less this import's shard), and the mall
+# skills already standing before this import: another build step owns
+# such a skill (the expert package references it by name); only its
+# absence from the later rows is a defect. Skill ids stand above every
+# skill of the native tables and of each shard an earlier pass wrote.
+# ================
+def standing_skills(variant):
+	occupied, standing = set(), set()
+	for row in later_tables.Archive.game(variant).rows(SKILL_MANIFEST, excluding=(SKILL_SHARD,)):
+		if len(row) > SKILL_CODENAME and row[SKILL_ID].strip().isdigit():
+			occupied.add(int(row[SKILL_ID]))
+		if row[SKILL_CODENAME] in SKILL_CODES:
+			standing.add(row[SKILL_CODENAME])
+	return occupied, standing
+
+
+# ================
+# staged_skill_rows
+# ================
+def staged_skill_rows(skill_rows, standing, allocated):
+	staged = []
+	for row in skill_rows:
+		if row[SKILL_CODENAME] in standing:
+			continue
+		converted = list(row)
+		converted[SKILL_ID] = str(allocated[row[SKILL_CODENAME]])
+		staged.append(converted)
+	return staged
+
+
+# ================
+# stage_mall_items
+#
+# The on path; see add_later_mall_items.
+# ================
+def stage_mall_items(variant, root, marker, prior):
 	pin_file.require_pinned_archives(pin_file.V1696, root, tuple(shared.FOLDERS))
 	item_codes = [code for code, _ in ITEMS]
 	# A rebuild starts from the tables without this import's own rows.
-	nasrun.strip_texts(safe_target(text_root, NAME_TABLE), set(prior.get("texts", [])))
-	restore_overlaps(native, output, prior.get("overlaps", []))
-	shared.refuse_standing_items(text_root, ITEM_SHARD, item_codes, "mall item")
+	variant_tables.strip_texts(variant, NAME_TABLE, set(prior.get("texts", [])))
+	restore_overlaps(variant, prior.get("overlaps", []))
+	shared.refuse_standing_items(variant, ITEM_SHARD, item_codes, "mall item")
 	with ExitStack() as stack:
 		archives, identities = avatars.open_archives(stack, root, avatars.V1696_SOURCE)
 		source = later_tables.Archive.media(*archives["Media"])
 		item_rows = select_item_rows(source.rows("itemdata.txt", optional=True))
 		later_skills = source.rows("skilldata.txt", optional=True)
 		skill_rows = select_skill_rows(later_skills)
-
-		occupied = published_ids.occupied_objects(text_root, (ITEM_SHARD,))
+		occupied = published_ids.occupied_objects(variant, (ITEM_SHARD,))
 		allocated = published_ids.allocate(published_ids.OBJECTS, occupied, item_codes, prior.get("items", {}))
-		staged_items = []
-		for row in item_rows:
-			converted = list(row)
-			converted[items.IDENTITY] = str(allocated[row[items.CODENAME]])
-			converted[items.PLACEHOLDER_NAME] = items.UNUSED
-			staged_items.append(converted)
-
-		# Skill ids stand above every skill of the native tables and
-		# of each shard an earlier pass wrote into the output.
-		occupied_skills = set()
-		standing_skills = set()
-		tree = later_tables.Archive.overlay(native / TEXT_ROOT, text_root)
-		for row in tree.rows("skilldata.txt", excluding=(SKILL_SHARD,)):
-			if len(row) > SKILL_CODENAME and row[SKILL_ID].strip().isdigit():
-				occupied_skills.add(int(row[SKILL_ID]))
-			if row[SKILL_CODENAME] in SKILL_CODES:
-				# Already standing before this import: another
-				# build step owns that skill (the expert
-				# package references it by name); only its
-				# absence from the later rows is a defect.
-				standing_skills.add(row[SKILL_CODENAME])
-		staged_codes = [code for code in SKILL_CODES if code not in standing_skills]
+		staged_items = staged_item_rows(item_rows, allocated)
+		occupied_skills, standing = standing_skills(variant)
+		staged_codes = [code for code in SKILL_CODES if code not in standing]
 		allocated_skills = published_ids.allocate(published_ids.SKILLS, occupied_skills, staged_codes, prior.get("skills", {}))
-		staged_skills = []
-		for row in skill_rows:
-			if row[SKILL_CODENAME] in standing_skills:
-				continue
-			converted = list(row)
-			converted[SKILL_ID] = str(allocated_skills[row[SKILL_CODENAME]])
-			staged_skills.append(converted)
-
+		staged_skills = staged_skill_rows(skill_rows, standing, allocated_skills)
 		symbols = {row[column] for row in staged_skills for column in (SKILL_NAME_KEY, SKILL_DESCRIPTION_KEY)} - set(SKILL_UNUSED)
 		later_texts = [row for name in LATER_TEXT_TABLES for row in avatars.later_text_rows(source, name)]
-		name_path = safe_target(text_root, NAME_TABLE)
-		base_names = name_path.read_bytes() if name_path.exists() else (native / TEXT_ROOT / NAME_TABLE).read_bytes()
+		base_names = variant.read(variant_tables.text_path(NAME_TABLE))
 		merged_names, absent_descriptions = items.merge_texts(base_names, later_texts, staged_items, extra=sorted(symbols))
 		known = {row[1] for row in tables.table_rows(base_names) if len(row) > 1}
 		after = {row[1] for row in tables.table_rows(merged_names) if len(row) > 1}
 		missing_names = {row[SKILL_NAME_KEY] for row in staged_skills} - after
 		if missing_names:
 			raise ValueError(f"missing mall skill names: {sorted(missing_names)}")
-
-		item_assets = shared.copy_asset_closure(staged_items, native, output, archives, worn=False)
+		item_assets = shared.copy_asset_closure(staged_items, variant, archives, worn=False)
 		icons = {("Media", "icon/" + shared.normalized_path(row[SKILL_ICON])) for row in staged_skills}
-		skill_assets = shared.copy_resource_closure(icons, native, output, archives)
+		skill_assets = shared.copy_resource_closure(icons, variant, archives)
 	staged_items.sort(key=lambda row: int(row[items.IDENTITY]))
 	staged_skills.sort(key=lambda row: int(row[SKILL_ID]))
-	write_atomically(safe_target(text_root, ITEM_SHARD), cap110.encode_rows(staged_items))
-	write_atomically(safe_target(text_root, SKILL_SHARD), cap110.encode_rows(staged_skills))
-	write_atomically(name_path, merged_names)
-	overlaps = patch_overlaps(native, output, later_skills)
+	variant.write(variant_tables.text_path(ITEM_SHARD), variant_tables.encode_rows(staged_items))
+	variant.write(variant_tables.text_path(SKILL_SHARD), variant_tables.encode_rows(staged_skills))
+	variant.write(variant_tables.text_path(NAME_TABLE), merged_names)
+	overlaps = patch_overlaps(variant, later_skills)
 	for shard_name, manifest_name in ((ITEM_SHARD, ITEM_MANIFEST), (SKILL_SHARD, SKILL_MANIFEST)):
-		manifest = safe_target(text_root, manifest_name)
-		current = manifest.read_bytes() if manifest.exists() else (native / TEXT_ROOT / manifest_name).read_bytes()
-		names = [row[0] for row in tables.table_rows(current) if row]
-		names = [name for name in names if sro_pk2.fold_ascii(name) != shard_name] + [shard_name]
-		write_atomically(manifest, cap110.encode_rows([[name] for name in names]))
+		variant_tables.list_shard_last(variant, manifest_name, shard_name)
 	summary = {
 		"enabled": True, "format": "opensro-later-mall-items-v1", "source": "v1696",
 		"laterArchiveHashes": identities,

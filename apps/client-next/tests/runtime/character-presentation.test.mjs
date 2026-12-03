@@ -1747,18 +1747,18 @@ test("rejected manifest publishes no rows and repaired retry commits completely"
 		}
 	};
 	const c = createCharacters(),
-		p = createCharacterPresentation(
+		p = createCharacterPresentation( {
 			assets,
-			{
+			renderer: {
 				setCharacterModel: c.model,
 				setCharacterAssembly: c.assembly,
 				setCharacterActors: c.actors,
 				retainCharacterModels: c.retain
 			},
-			"http://localhost",
-			event => played.push( event ),
-			createPresentationRandom( 1 )
-		);
+			origin: "http://localhost",
+			play: event => played.push( event ),
+			random: createPresentationRandom( 1 )
+		} );
 	p.step( [ entity( 1 ), entity( 2 ) ], null, 0 );
 	p.step( [ entity( 1 ), entity( 2 ) ], null, 0.1 );
 	assert.match( p.error(), /animation duration/ );
@@ -2125,13 +2125,13 @@ test("customization prepares both genders and swaps every figure without a new r
 			actors = value;
 		}
 	};
-	const owner = createCharacterPresentation(
+	const owner = createCharacterPresentation( {
 			assets,
 			renderer,
-			"http://localhost",
-			event => played.push( event ),
-			createPresentationRandom( 1 )
-		),
+			origin: "http://localhost",
+			play: event => played.push( event ),
+			random: createPresentationRandom( 1 )
+		} ),
 		selection = initialCreation( 0, 0 );
 	const step = () => owner.step( [], null, 1, undefined, 0, undefined, { selection, yaw: 0, protectorFloor: 0 } );
 	step();

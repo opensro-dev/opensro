@@ -54,7 +54,6 @@ Muhan's. 210000 is this fortress's.
 """
 import argparse
 import json
-from pathlib import Path
 
 from content import later_fortress_import as fortress
 from content import skytemple_import as sky
@@ -64,7 +63,6 @@ FLAG = "SRO_FORT_CONSTANTINOPLE"
 MARKER = ".opensro-constantinople.json"
 CHARACTER_SHARD = "characterdata_210000.txt"
 PORTONLY_IFO = "objectstring.portonly.ifo"
-TEXT_ROOT = fortress.TEXT_ROOT
 
 REGION_CODE = "RN_FORT_CONSTANTINOPLE"
 FORTRESS_CODE = "FORTRESS_CONSTANTINOPLE"

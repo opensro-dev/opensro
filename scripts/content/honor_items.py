@@ -57,19 +57,19 @@ from content import later_tables
 from cap110 import cap110_monsters as cap110
 from core import published_ids
 from vsro import import_vsro_alexandria as tables
-from content import nasrun_import as nasrun
-from core import sro_pk2
-from core.prepare_client_resources import safe_target, write_atomically
+from content import variant_tables
+from core import game_tree
+from core.atomic_write import write_atomically
 from core import build_env
 
 FLAG = "SRO_HONOR_GOODS"
 MARKER = ".opensro-honor-goods.json"
 ITEM_SHARD = "itemdata_190002.txt"
-TEXT_ROOT = shared.TEXT_ROOT
-GLOW_ROOT = shared.GLOW_ROOT
 NAME_TABLE = "textdataname.txt"
 MANIFEST = "itemdata.txt"
-PARTICLES = "Particles_extracted"
+# The archive the effect programs live in, and their extension.
+PARTICLES = "Particles"
+EFFECT_SUFFIX = ".efp"
 
 HONOR_SUFFIX = "_HONOR"
 HONOR_CODE = re.compile(r"^ITEM_(CH|EU)_([A-Z]+)_(\d\d)_([ABC])_RARE_HONOR$")
@@ -291,53 +291,54 @@ def strip_lines(text, codes):
 # Every effect program the client can load, as itemrare names them
 # (folder\name.efp, lower case).
 # ================
-def effect_names(*roots):
-	names = set()
-	for root in roots:
-		for path in Path(root).rglob("*.efp"):
-			names.add(str(path.relative_to(root)).replace("/", "\\").lower())
-	return names
+def effect_names(variant):
+	return {
+		path.partition("/")[2].replace("/", "\\").lower() for path in variant.files(PARTICLES)
+		if path.lower().endswith(EFFECT_SUFFIX)
+	}
 
 
 # ================
-# resinfo_paths
+# resinfo_path
+#
+# The game path of one resinfo table.
 # ================
-def resinfo_paths(native, output):
-	paths = {}
-	for name in (shared.GLOW_TABLE, shared.RARE_TABLE):
-		target = safe_target(output / GLOW_ROOT, name)
-		paths[name] = (target, target if target.exists() else native / GLOW_ROOT / name)
-	return paths
+def resinfo_path(name):
+	return f"{shared.GLOW_FOLDER}/{name}"
 
 
 # ================
 # remove_import
 #
 # The off path: the shard and its manifest line, the texts and resinfo
-# rows the marker records (a resinfo table it created leaves whole), and
-# the marker.
+# rows the marker records (a resinfo table it created goes once it holds
+# only native rows again), and the marker.
 # ================
-def remove_import(native, output, prior, marker, shard, manifest):
-	nasrun.strip_texts(safe_target(output / TEXT_ROOT, NAME_TABLE), set(prior.get("texts", [])))
+def remove_import(variant, prior, marker):
+	variant_tables.strip_texts(variant, NAME_TABLE, set(prior.get("texts", [])))
 	added, created = prior.get("resinfo", {}), set(prior.get("createdResinfo", []))
-	for name, (target, source) in resinfo_paths(native, output).items():
-		text = source.read_bytes().decode("latin1")
-		stripped = strip_lines(text, set(added.get(name, [])))
-		# A table this import created goes when it holds only native rows.
-		if name in created and target.exists() and stripped.encode("latin1") == (native / GLOW_ROOT / name).read_bytes():
-			target.unlink()
-			if not any(target.parent.iterdir()):
-				target.parent.rmdir()
-		elif stripped != text:
-			write_atomically(target, stripped.encode("latin1"))
-	if shard.exists():
-		shard.unlink()
-	if manifest.exists():
-		names = [row[0] for row in tables.table_rows(manifest.read_bytes()) if row]
-		kept = [name for name in names if sro_pk2.fold_ascii(name) != ITEM_SHARD]
-		if len(kept) != len(names):
-			write_atomically(manifest, cap110.encode_rows([[name] for name in kept]))
+	for name in (shared.GLOW_TABLE, shared.RARE_TABLE):
+		strip_resinfo(variant, name, set(added.get(name, [])), name in created)
+	variant_tables.remove_shard(variant, MANIFEST, ITEM_SHARD)
 	marker.unlink(missing_ok=True)
+
+
+# ================
+# strip_resinfo
+#
+# One resinfo table without the lines a previous run added; a table the
+# import created goes when what is left is the native table's bytes.
+# ================
+def strip_resinfo(variant, name, added, created):
+	game_path = resinfo_path(name)
+	if variant.laid_file(game_path) is None:
+		return
+	text = variant.read(game_path).decode("latin1")
+	stripped = strip_lines(text, added)
+	if created and stripped.encode("latin1") == variant.native.read(game_path):
+		variant.remove(game_path)
+	elif stripped != text:
+		variant.write(game_path, stripped.encode("latin1"))
 
 
 # ================
@@ -354,45 +355,50 @@ def add_honor_items(native, output):
 		raise ValueError("honor goods output must be separate from the native extraction")
 	marker = output / MARKER
 	prior = cap110.read_json(marker) if marker.exists() else {}
-	text_root = output / TEXT_ROOT
-	shard = safe_target(text_root, ITEM_SHARD)
-	manifest = safe_target(text_root, MANIFEST)
-	# Tables this import created stay recorded as created across reruns.
-	created = sorted(set(prior.get("createdResinfo", [])) | {name for name, (target, _) in resinfo_paths(native, output).items() if not target.exists()})
-	remove_import(native, output, prior, marker, shard, manifest)
-	if not enabled():
-		return {"enabled": False}
+	with game_tree.variant_tree(native, output) as variant:
+		# Tables this import created stay recorded as created across reruns.
+		created = sorted(set(prior.get("createdResinfo", [])) | {
+			name for name in (shared.GLOW_TABLE, shared.RARE_TABLE) if variant.laid_file(resinfo_path(name)) is None
+		})
+		remove_import(variant, prior, marker)
+		if not enabled():
+			return {"enabled": False}
+		return stage_honor_items(variant, marker, prior, created)
+
+
+# ================
+# stage_honor_items
+#
+# The on path; see add_honor_items. created names the resinfo tables
+# this import laid in the variant first.
+# ================
+def stage_honor_items(variant, marker, prior, created):
 	rows = {}
-	for row in later_tables.Archive.tree(text_root).rows(MANIFEST):
+	for row in later_tables.Archive.game(variant).rows(MANIFEST):
 		if len(row) > items.CODENAME and row[items.SERVICE] == "1":
 			rows[row[items.CODENAME]] = row
-	occupied = published_ids.occupied_objects(text_root, (ITEM_SHARD,))
-	paths = resinfo_paths(native, output)
-	glow_text = paths[shared.GLOW_TABLE][1].read_bytes().decode("latin1")
-	rare_text = paths[shared.RARE_TABLE][1].read_bytes().decode("latin1")
+	occupied = published_ids.occupied_objects(variant, (ITEM_SHARD,))
+	glow_text = variant.read(resinfo_path(shared.GLOW_TABLE)).decode("latin1")
+	rare_text = variant.read(resinfo_path(shared.RARE_TABLE)).decode("latin1")
 	resinfo_codes = {code for code, _ in resinfo_lines(rare_text) + resinfo_lines(glow_text) if code}
 	plan = plan_rows(rows, authored_kinds(set(rows) | resinfo_codes))
 	allocated = published_ids.allocate(published_ids.OBJECTS, occupied, [code for code, _ in plan], prior.get("items", {}))
 	staged = sorted((build(allocated[code]) for code, build in plan), key=lambda row: int(row[items.IDENTITY]))
 	# Names: honor rows reuse their rare's symbols; the new stones get
 	# their degree 9 stone's row with its number changed.
-	name_path = safe_target(text_root, NAME_TABLE)
-	base_names = name_path.read_bytes() if name_path.exists() else (native / TEXT_ROOT / NAME_TABLE).read_bytes()
+	base_names = variant.read(variant_tables.text_path(NAME_TABLE))
 	name_rows = {row[1]: row for row in tables.table_rows(base_names) if len(row) > 1}
 	source_text = name_rows.get("SN_" + stone_code(STONE_SOURCE_DEGREE))
 	texts = [stone_text(source_text, int(row[items.CLASS])) for row in staged
 		if row[items.CODENAME].startswith(STONE_PREFIX) and source_text and row[items.NAME_KEY] not in name_rows]
 	honor_codes = {code for code in rows if HONOR_CODE.match(code)} | {row[items.CODENAME] for row in staged if HONOR_CODE.match(row[items.CODENAME])}
-	effects = effect_names(native / PARTICLES, output / PARTICLES)
-	glow_added, seal_added = resinfo_rows(glow_text, rare_text, honor_codes, effects)
-	write_atomically(shard, cap110.encode_rows(staged))
+	glow_added, seal_added = resinfo_rows(glow_text, rare_text, honor_codes, effect_names(variant))
+	variant.write(variant_tables.text_path(ITEM_SHARD), variant_tables.encode_rows(staged))
 	if texts:
-		write_atomically(name_path, text_tables.append_rows(base_names, texts))
-	write_atomically(paths[shared.GLOW_TABLE][0], append_lines(glow_text, glow_added).encode("latin1"))
-	write_atomically(paths[shared.RARE_TABLE][0], append_lines(rare_text, seal_added).encode("latin1"))
-	current = manifest.read_bytes() if manifest.exists() else (native / TEXT_ROOT / MANIFEST).read_bytes()
-	names = [row[0] for row in tables.table_rows(current) if row] + [ITEM_SHARD]
-	write_atomically(manifest, cap110.encode_rows([[name] for name in names]))
+		variant.write(variant_tables.text_path(NAME_TABLE), text_tables.append_rows(base_names, texts))
+	variant.write(resinfo_path(shared.GLOW_TABLE), append_lines(glow_text, glow_added).encode("latin1"))
+	variant.write(resinfo_path(shared.RARE_TABLE), append_lines(rare_text, seal_added).encode("latin1"))
+	variant_tables.list_shard_last(variant, MANIFEST, ITEM_SHARD)
 	summary = {
 		"enabled": True, "format": "opensro-honor-goods-v1", "portOnly": True,
 		"items": {row[items.CODENAME]: int(row[items.IDENTITY]) for row in staged},

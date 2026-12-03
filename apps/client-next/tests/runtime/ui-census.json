@@ -401,6 +401,10 @@
 					"reads": 0,
 					"writes": 1
 				},
+				"step": {
+					"reads": 4,
+					"writes": 0
+				},
 				"updateAudioDraft": {
 					"reads": 1,
 					"writes": 1
@@ -466,6 +470,10 @@
 				"setPanel": {
 					"reads": 0,
 					"writes": 1
+				},
+				"step": {
+					"reads": 1,
+					"writes": 0
 				}
 			},
 			"name": "beginnerDraft",
@@ -538,6 +546,10 @@
 				"setPanel": {
 					"reads": 0,
 					"writes": 1
+				},
+				"step": {
+					"reads": 2,
+					"writes": 0
 				}
 			},
 			"name": "bindingDraft",
@@ -556,6 +568,10 @@
 				"setPanel": {
 					"reads": 0,
 					"writes": 1
+				},
+				"step": {
+					"reads": 1,
+					"writes": 0
 				}
 			},
 			"name": "bindingScroll",
@@ -578,6 +594,10 @@
 				"setPanel": {
 					"reads": 0,
 					"writes": 1
+				},
+				"step": {
+					"reads": 1,
+					"writes": 0
 				}
 			},
 			"name": "bindingSelected",
@@ -659,6 +679,10 @@
 					"reads": 2,
 					"writes": 4
 				},
+				"drawV1696GuildPanel": {
+					"reads": 1,
+					"writes": 1
+				},
 				"panel:Blocking": {
 					"reads": 4,
 					"writes": 2
@@ -681,6 +705,10 @@
 					"reads": 2,
 					"writes": 2
 				},
+				"drawV1696GuildPanel": {
+					"reads": 1,
+					"writes": 1
+				},
 				"panel:Blocking": {
 					"reads": 6,
 					"writes": 1
@@ -702,6 +730,10 @@
 				"blocking": {
 					"reads": 4,
 					"writes": 1
+				},
+				"drawV1696GuildPanel": {
+					"reads": 1,
+					"writes": 0
 				},
 				"panel:Blocking": {
 					"reads": 10,
@@ -746,6 +778,10 @@
 					"writes": 0
 				},
 				"drawCosHud#anon5": {
+					"reads": 1,
+					"writes": 0
+				},
+				"drawPartyRecall": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -830,6 +866,10 @@
 					"writes": 0
 				},
 				"panel:System": {
+					"reads": 1,
+					"writes": 0
+				},
+				"stallNetworkV1696Window": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -1593,6 +1633,10 @@
 					"reads": 1,
 					"writes": 0
 				},
+				"drawPartyRecall": {
+					"reads": 1,
+					"writes": 0
+				},
 				"event": {
 					"reads": 20,
 					"writes": 0
@@ -1617,7 +1661,7 @@
 					"reads": 3,
 					"writes": 0
 				},
-				"grantPanel#anon2": {
+				"grantPanel#anon3": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -1813,6 +1857,10 @@
 					"reads": 1,
 					"writes": 0
 				},
+				"stallNetworkV1696Window#anon3": {
+					"reads": 1,
+					"writes": 0
+				},
 				"stallNetworkWindow": {
 					"reads": 2,
 					"writes": 0
@@ -1822,42 +1870,42 @@
 					"writes": 0
 				},
 				"step": {
-					"reads": 77,
+					"reads": 75,
 					"writes": 65
 				},
-				"step#anon113": {
+				"step#anon120": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon275": {
+				"step#anon289": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon314": {
+				"step#anon330": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon319": {
+				"step#anon335": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon331": {
+				"step#anon347": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon379": {
+				"step#anon393": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon382": {
+				"step#anon396": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon383": {
+				"step#anon397": {
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon424": {
+				"step#anon439": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -1865,7 +1913,7 @@
 					"reads": 1,
 					"writes": 0
 				},
-				"unionPage#anon2": {
+				"unionPage#anon3": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -2078,7 +2126,7 @@
 					"writes": 1
 				},
 				"panel:COS inventory": {
-					"reads": 13,
+					"reads": 14,
 					"writes": 3
 				},
 				"panel:Shop": {
@@ -2309,7 +2357,7 @@
 				},
 				"event": {
 					"reads": 0,
-					"writes": 87
+					"writes": 88
 				},
 				"executeAction": {
 					"reads": 0,
@@ -2437,7 +2485,7 @@
 				},
 				"panel:Auto Potion": {
 					"reads": 0,
-					"writes": 2
+					"writes": 1
 				},
 				"panel:Battle Arena": {
 					"reads": 0,
@@ -2589,7 +2637,7 @@
 				},
 				"step": {
 					"reads": 3,
-					"writes": 98
+					"writes": 101
 				},
 				"structure": {
 					"reads": 0,
@@ -3123,6 +3171,10 @@
 					"reads": 1,
 					"writes": 0
 				},
+				"drawV1696GuildPanel": {
+					"reads": 1,
+					"writes": 0
+				},
 				"event": {
 					"reads": 1,
 					"writes": 0
@@ -3171,6 +3223,10 @@
 		},
 		{
 			"buckets": {
+				"drawV1696GuildPanel": {
+					"reads": 1,
+					"writes": 1
+				},
 				"friend": {
 					"reads": 2,
 					"writes": 4
@@ -3193,6 +3249,10 @@
 		},
 		{
 			"buckets": {
+				"drawV1696GuildPanel": {
+					"reads": 1,
+					"writes": 1
+				},
 				"friend": {
 					"reads": 4,
 					"writes": 1
@@ -3623,6 +3683,10 @@
 		},
 		{
 			"buckets": {
+				"drawV1696GuildPanel": {
+					"reads": 1,
+					"writes": 0
+				},
 				"guild": {
 					"reads": 1,
 					"writes": 1
@@ -3663,6 +3727,10 @@
 		},
 		{
 			"buckets": {
+				"drawV1696GuildPanel": {
+					"reads": 1,
+					"writes": 1
+				},
 				"guild": {
 					"reads": 2,
 					"writes": 5
@@ -3685,6 +3753,10 @@
 		},
 		{
 			"buckets": {
+				"drawV1696GuildPanel": {
+					"reads": 1,
+					"writes": 0
+				},
 				"guild": {
 					"reads": 1,
 					"writes": 1
@@ -3699,6 +3771,10 @@
 		},
 		{
 			"buckets": {
+				"drawV1696GuildPanel": {
+					"reads": 1,
+					"writes": 0
+				},
 				"guild": {
 					"reads": 1,
 					"writes": 1
@@ -3713,8 +3789,12 @@
 		},
 		{
 			"buckets": {
+				"drawV1696GuildPanel": {
+					"reads": 1,
+					"writes": 0
+				},
 				"event": {
-					"reads": 2,
+					"reads": 3,
 					"writes": 0
 				},
 				"guild": {
@@ -3722,7 +3802,7 @@
 					"writes": 1
 				},
 				"panel:Guild": {
-					"reads": 17,
+					"reads": 18,
 					"writes": 0
 				},
 				"step": {
@@ -3734,7 +3814,7 @@
 					"writes": 0
 				},
 				"war": {
-					"reads": 1,
+					"reads": 2,
 					"writes": 0
 				}
 			},
@@ -3835,7 +3915,7 @@
 					"reads": 15,
 					"writes": 2
 				},
-				"step#anon409": {
+				"step#anon424": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -4231,6 +4311,10 @@
 					"reads": 5,
 					"writes": 0
 				},
+				"drawV1696GuildPanel": {
+					"reads": 1,
+					"writes": 0
+				},
 				"event": {
 					"reads": 0,
 					"writes": 1
@@ -4381,6 +4465,10 @@
 					"reads": 0,
 					"writes": 1
 				},
+				"step": {
+					"reads": 1,
+					"writes": 0
+				},
 				"submit": {
 					"reads": 1,
 					"writes": 1
@@ -4420,6 +4508,10 @@
 				"setPanel": {
 					"reads": 0,
 					"writes": 1
+				},
+				"step": {
+					"reads": 2,
+					"writes": 1
 				}
 			},
 			"name": "optionTab",
@@ -4443,7 +4535,7 @@
 					"reads": 1,
 					"writes": 0
 				},
-				"step#anon216": {
+				"step#anon228": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -4570,7 +4662,7 @@
 					"writes": 0
 				},
 				"panel:Auto Potion": {
-					"reads": 4,
+					"reads": 2,
 					"writes": 0
 				},
 				"panel:Battle Arena": {
@@ -4578,7 +4670,7 @@
 					"writes": 0
 				},
 				"panel:Blocking": {
-					"reads": 4,
+					"reads": 6,
 					"writes": 0
 				},
 				"panel:COS inventory": {
@@ -4630,7 +4722,7 @@
 					"writes": 0
 				},
 				"panel:Option": {
-					"reads": 7,
+					"reads": 8,
 					"writes": 0
 				},
 				"panel:Party": {
@@ -4706,7 +4798,7 @@
 					"writes": 0
 				},
 				"step": {
-					"reads": 41,
+					"reads": 45,
 					"writes": 0
 				},
 				"submit": {
@@ -4727,7 +4819,7 @@
 					"reads": 5,
 					"writes": 0
 				},
-				"step#anon275": {
+				"step#anon289": {
 					"reads": 1,
 					"writes": 0
 				}
@@ -5202,10 +5294,10 @@
 					"writes": 0
 				},
 				"step": {
-					"reads": 100,
+					"reads": 99,
 					"writes": 2
 				},
-				"step#anon113": {
+				"step#anon120": {
 					"reads": 1,
 					"writes": 0
 				},
@@ -5671,7 +5763,7 @@
 					"reads": 4,
 					"writes": 2
 				},
-				"step#anon113": {
+				"step#anon120": {
 					"reads": 1,
 					"writes": 0
 				}
@@ -5859,7 +5951,7 @@
 					"reads": 7,
 					"writes": 4
 				},
-				"step#anon113": {
+				"step#anon120": {
 					"reads": 1,
 					"writes": 0
 				}
@@ -5973,7 +6065,7 @@
 					"reads": 2,
 					"writes": 1
 				},
-				"step#anon111": {
+				"step#anon118": {
 					"reads": 1,
 					"writes": 0
 				}
@@ -6479,7 +6571,7 @@
 				},
 				"option": {
 					"reads": 1,
-					"writes": 2
+					"writes": 3
 				},
 				"setPanel": {
 					"reads": 1,
@@ -6497,7 +6589,7 @@
 				},
 				"option": {
 					"reads": 1,
-					"writes": 2
+					"writes": 3
 				},
 				"panel:Option": {
 					"reads": 2,
@@ -6506,6 +6598,10 @@
 				"setPanel": {
 					"reads": 0,
 					"writes": 1
+				},
+				"step": {
+					"reads": 1,
+					"writes": 0
 				}
 			},
 			"name": "sightDraft",
@@ -6613,6 +6709,10 @@
 		},
 		{
 			"buckets": {
+				"drawV1696GuildPanel": {
+					"reads": 1,
+					"writes": 0
+				},
 				"guild": {
 					"reads": 5,
 					"writes": 1
@@ -6633,15 +6733,15 @@
 					"reads": 3,
 					"writes": 1
 				},
-				"unionPage": {
-					"reads": 1,
-					"writes": 0
-				},
 				"unionPage#anon1": {
 					"reads": 1,
 					"writes": 0
 				},
 				"unionPage#anon2": {
+					"reads": 1,
+					"writes": 0
+				},
+				"unionPage#anon3": {
 					"reads": 1,
 					"writes": 0
 				}
@@ -6803,6 +6903,10 @@
 					"reads": 1,
 					"writes": 0
 				},
+				"stallNetworkV1696Window": {
+					"reads": 0,
+					"writes": 1
+				},
 				"stallNetworkWindow": {
 					"reads": 0,
 					"writes": 1
@@ -6951,6 +7055,10 @@
 					"reads": 1,
 					"writes": 0
 				},
+				"drawPartyRecall": {
+					"reads": 1,
+					"writes": 0
+				},
 				"event": {
 					"reads": 1,
 					"writes": 0
@@ -6967,8 +7075,16 @@
 					"reads": 1,
 					"writes": 0
 				},
+				"party": {
+					"reads": 1,
+					"writes": 0
+				},
 				"stall": {
 					"reads": 2,
+					"writes": 0
+				},
+				"stallNetworkV1696Window": {
+					"reads": 1,
 					"writes": 0
 				},
 				"stallNetworkWindow": {
@@ -6976,7 +7092,7 @@
 					"writes": 0
 				},
 				"step": {
-					"reads": 1,
+					"reads": 2,
 					"writes": 1
 				}
 			},
@@ -7018,6 +7134,10 @@
 				"setPanel": {
 					"reads": 0,
 					"writes": 1
+				},
+				"step": {
+					"reads": 1,
+					"writes": 0
 				}
 			},
 			"name": "videoCombo",
@@ -7040,6 +7160,10 @@
 				"setPanel": {
 					"reads": 0,
 					"writes": 1
+				},
+				"step": {
+					"reads": 3,
+					"writes": 0
 				}
 			},
 			"name": "videoDraft",
@@ -7058,6 +7182,10 @@
 				"setPanel": {
 					"reads": 0,
 					"writes": 1
+				},
+				"step": {
+					"reads": 1,
+					"writes": 0
 				}
 			},
 			"name": "videoScroll",
@@ -7338,7 +7466,7 @@
 					"writes": 0
 				},
 				"npc": {
-					"reads": 29,
+					"reads": 30,
 					"writes": 0
 				},
 				"openShopSale": {
@@ -7462,7 +7590,7 @@
 					"writes": 0
 				},
 				"sendGameplay": {
-					"reads": 13,
+					"reads": 12,
 					"writes": 0
 				},
 				"sendGlobalChat": {
@@ -11009,6 +11137,12 @@
 			"fn": "activate",
 			"kind": "prefix",
 			"ordinal": 1,
+			"pattern": "npc-gate-pulley:"
+		},
+		{
+			"fn": "activate",
+			"kind": "prefix",
+			"ordinal": 1,
 			"pattern": "npc-gate-row:"
 		},
 		{
@@ -11214,12 +11348,6 @@
 			"kind": "prefix",
 			"ordinal": 1,
 			"pattern": "party-purpose:"
-		},
-		{
-			"fn": "activate",
-			"kind": "prefix",
-			"ordinal": 1,
-			"pattern": "party-recall-pick:"
 		},
 		{
 			"fn": "activate",

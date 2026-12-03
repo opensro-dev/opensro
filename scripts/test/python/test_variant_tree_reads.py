@@ -24,7 +24,7 @@ from pathlib import Path
 
 from core import child_outputs
 from core import state_document
-from variant import variant_steps
+from variant import variant_journal
 from variant import variant_tree_reads
 from test_variant_steps import run_build
 
@@ -232,18 +232,18 @@ class TreeReads(unittest.TestCase):
 
 		steps = (("apart", apart, ()),)
 		self.build(*steps)
-		journal = variant_steps.journal_path(self.variant)
+		journal = variant_journal.journal_path(self.variant)
 		body = state_document.read_document(
-			journal, variant_steps.JOURNAL_FORMAT, "journal", variant_steps.JOURNAL_VERSION
+			journal, variant_journal.JOURNAL_FORMAT, "journal", variant_journal.JOURNAL_VERSION
 		)
-		state = variant_steps.EMPTY_STATE
+		state = variant_journal.EMPTY_STATE
 		for entry in body["steps"]:
 			entry["reads"].pop("tree")
 			entry["parts"]["state"] = state
-			entry["key"] = variant_steps.parts_key(entry["name"], entry["parts"])
-			state = variant_steps.chain(state, entry["effect"])
+			entry["key"] = variant_journal.parts_key(entry["name"], entry["parts"])
+			state = variant_journal.chain(state, entry["effect"])
 		state_document.write_document(
-			journal, variant_steps.JOURNAL_FORMAT, "journal", body, variant_steps.JOURNAL_VERSION
+			journal, variant_journal.JOURNAL_FORMAT, "journal", body, variant_journal.JOURNAL_VERSION
 		)
 		self.build(*steps)
 		self.assertEqual(self.counters, {"writer": 1, "apart": 1})

@@ -120,10 +120,10 @@ test("native item atlas animates with countdown, no skill flash at expiry", () =
 		clip = [ 0, 0, 100, 100 ];
 	const start = quickslotItemCooldownQuads( rows, 0x10ec, 100, r, clip );
 	assert.deepEqual( start[0].uv, [ 0, 0, 1 / 16, 1 / 16 ] );
-	assert.ok( start[1].texture.endsWith( "cool_time_1.png" ) );
+	assert.ok( start[1].texture.endsWith( "cool_time_1.texture" ) );
 	const half = quickslotItemCooldownQuads( rows, 0x10ec, 600, r, clip );
 	assert.deepEqual( half[0].uv, [ 7 / 16, 7 / 16, 1 / 16, 1 / 16 ] );
-	assert.ok( half[1].texture.endsWith( "cool_time_0.png" ) );
+	assert.ok( half[1].texture.endsWith( "cool_time_0.texture" ) );
 	assert.deepEqual( quickslotItemCooldownQuads( rows, 0x8ec, 600, r, clip ), [] );
 	assert.deepEqual( quickslotItemCooldownQuads( rows, 0x10ec, 1100, r, clip ), [] );
 	assert.deepEqual( quickslotItemCooldownQuads( rows, 0x10ec, 1200, r, clip ), [] );

@@ -331,10 +331,7 @@ test("dungeon resource manifest preserves dungeoninfo rows and exact JMXVDOF pay
 	t.after( () => rm( tempDir, { recursive: true, force: true } ) );
 	const targetPath = path.join( tempDir, "dungeon-resources.json" );
 
-	const summary = await buildDungeonResourceManifest( {
-		extractedRoot,
-		targetPath
-	} );
+	const summary = await buildDungeonResourceManifest( { targetPath } );
 	const manifest = JSON.parse( await readFile( targetPath, "utf8" ) );
 
 	assert.equal( summary.dungeonCount, 8 );

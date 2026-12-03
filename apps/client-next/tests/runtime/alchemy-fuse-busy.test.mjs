@@ -18,7 +18,7 @@ import { defined } from "../helpers/defined.mjs";
 // A sword (TypeID 3/1/6/2) and an elixir (3/3/10/1) to fuse onto it.
 const SWORD = { slot: 13, refObjId: 3633, typeFlags: 0x132c, quantity: 1, name: "Sword" };
 const ELIXIR = { slot: 14, refObjId: 3680, typeFlags: 0xd6c, quantity: 5, name: "Elixir" };
-const PREPARE = "/interface/alchemy/alcm_effect_prepare.png";
+const PREPARE = "/interface/alchemy/alcm_effect_prepare.texture";
 const STEP_MS = 50;
 const SIMULATION_MS = 40;
 

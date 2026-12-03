@@ -31,6 +31,7 @@ export async function loadCrowdModels( renderer, actors ) {
 	const { decodeNativeTexture, NATIVE_TEXTURE_MIME } = await import(
 		"/src/engine/foundation/assets/native-texture.ts"
 	);
+	const { isNativeImageUrl } = await import( "/src/engine/foundation/assets/native-image-path.ts" );
 	const assets = [], bitmaps = [], bytesByPath = new Map();
 	const requests = new Map(), clipsByModel = new Map(), catalogs = new Map();
 	for ( const actor of actors ) {
@@ -143,7 +144,8 @@ export async function loadCrowdModels( renderer, actors ) {
 						const bytes = await readAsset( path );
 						imageBytes += bytes.length;
 						if ( imageBytes > MAX_EFFECT_IMAGES_BYTES ) throw Error( "Effect images exceed byte limit" );
-						raw.push( { bytes, mime: "image/png" } );
+						// The worker loader's rule: an archive image is a native container.
+						raw.push( { bytes, mime: isNativeImageUrl( path ) ? NATIVE_TEXTURE_MIME : "image/png" } );
 					}
 					source = { ...decoded.model, images: raw };
 				} else {

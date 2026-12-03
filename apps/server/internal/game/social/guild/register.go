@@ -149,7 +149,7 @@ func Register(hub *transport.Hub, deps Dependencies, presence Presence, managers
 			return
 		}
 		guildID := characterGuild(actor)
-		outcome := HandleKick(deps, divisionID, actor, payload, storageHolderName(managers, divisionID, guildID))
+		outcome := HandleKick(deps, divisionID, actor, payload, storageHolderName(managers, divisionID, guildID), unions)
 		if outcome.ErrorPayload != nil {
 			_ = s.Send(OpGuildKickAck, outcome.ErrorPayload)
 		}
@@ -192,7 +192,7 @@ func Register(hub *transport.Hub, deps Dependencies, presence Presence, managers
 			return
 		}
 		guildID := characterGuild(actor)
-		outcome := HandleBreak(deps, divisionID, actor, payload, storageHolderName(managers, divisionID, guildID))
+		outcome := HandleBreak(deps, divisionID, actor, payload, storageHolderName(managers, divisionID, guildID), unions)
 		if outcome.Refusal != "" && outcome.AckPayload != nil {
 			_ = s.Send(OpGuildBreakAck, outcome.AckPayload)
 		}
@@ -232,8 +232,11 @@ func Register(hub *transport.Hub, deps Dependencies, presence Presence, managers
 			return
 		}
 		guildID := characterGuild(actor)
-		outcome := HandlePositionGrant(deps, divisionID, actor, payload)
+		outcome := HandlePositionGrant(deps, divisionID, actor, payload, unions)
 		if outcome.Refusal != "" {
+			if outcome.ErrorPayload != nil {
+				_ = s.Send(OpGuildPositionGrantAck, outcome.ErrorPayload)
+			}
 			log.Debugf("guild: 0x765F (position-grant) refused for %s: %s", actor.Name, outcome.Refusal)
 			return
 		}

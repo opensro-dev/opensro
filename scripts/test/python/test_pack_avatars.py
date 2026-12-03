@@ -11,11 +11,11 @@ seams; the real ones run against the real export in the pack report.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import pk2_fixture
 import later_fixtures
 import json
 from pathlib import Path
 import sys
-import shutil
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -36,12 +36,23 @@ from test_cap110_items import utf16
 from test_mall_avatar_import import avatar, native_row
 from test_pet_import import char_row, native_wolf, scroll
 from core import build_env
+from core import game_tree
 
 FIRST_ID = 24371
 GOOD = "ITEM_CREDDY_AVATAR_M_SUIT"
 SCREENED = "ITEM_CREDDY_AVATAR_M_GHOST"
 NO_TEXT = "ITEM_EVENT_AVATAR_W_BALL"
 NATIVE_CODE = "ITEM_MALL_AVATAR_M_TURKEY"
+
+
+# ================
+# native_items
+#
+# The native client's item rows: one plain row and the avatar the
+# export also carries (packed never, as native).
+# ================
+def native_items():
+	return [native_row(10), avatar(NATIVE_CODE, 99)]
 
 
 # ================
@@ -80,12 +91,11 @@ def fake_completeness(dropped=()):
 # Stands in for the importer's closure copy: writes the two resource
 # files every row shares, one of them native-owned.
 # ================
-def fake_copy(rows, native, staging, archives):
+def fake_copy(rows, variant, archives):
 	records = []
 	for archive, path, origin in (("Data", "res/item/avatar.bsr", "later"), ("Media", "icon/item/native.ddj", "native")):
-		target = staging / packer.shared.FOLDERS[archive] / path
-		target.parent.mkdir(parents=True, exist_ok=True)
-		target.write_bytes(b"bytes of " + path.encode())
+		if origin == "later":
+			variant.write(f"{archive}/{path}", b"bytes of " + path.encode())
 		records.append({"archive": archive, "path": path, "source": origin, "sha256": "x"})
 	return records
 
@@ -119,12 +129,10 @@ class PackTests(unittest.TestCase):
 			for key in ("SN_" + code, "SN_" + code + "_TT_DESC")]
 		(text_root / "textdata_object.txt").write_bytes(utf16(texts))
 		(text_root / "textdata_equip&skill.txt").write_bytes(utf16([]))
-		base = native / importer.TEXT_ROOT
-		base.mkdir(parents=True)
-		for folder in packer.shared.FOLDERS.values():
-			(native / folder).mkdir(parents=True, exist_ok=True)
-		later_fixtures.write_sharded(base, "itemdata.txt", {"itemdata_5000.txt": [native_row(10), avatar(NATIVE_CODE, 99)]})
-		return export, native
+		base = later_fixtures.sharded("itemdata.txt", {"itemdata_5000.txt": native_items()})
+		# The packer reads the native archives where they lie: the folder
+		# that holds the client's .pk2 files.
+		return export, pk2_fixture.native_client(native, pk2_fixture.text_files(base)).parent
 
 	# ================
 	# packed_rows
@@ -209,7 +217,7 @@ class PackTests(unittest.TestCase):
 		blob = packer.FileBlob()
 		index = {}
 		archives = {name: (blob, index) for name in packer.shared.FOLDERS}
-		natives = {name: {} for name in packer.shared.FOLDERS}
+		natives = NoNativeFiles()
 		with tempfile.TemporaryDirectory() as folder:
 			for name, raw in files.items():
 				path = Path(folder) / name.replace("/", "_")
@@ -259,7 +267,7 @@ def pet_skill(identity, code, original=0):
 # a later file, except a family whose model is "cos\\cat.bsr", whose
 # closure fails as a missing texture would.
 # ================
-def fake_pet_closure(pending, native, staging, archives, posture=None):
+def fake_pet_closure(pending, variant, archives, posture=None):
 	# The real audit refuses a later model's sound tracks and ambient
 	# particles unless the importer declares the posture the pets need.
 	if posture != packer.PET_POSTURE:
@@ -270,11 +278,23 @@ def fake_pet_closure(pending, native, staging, archives, posture=None):
 	for archive, path in sorted(pending):
 		if (archive, path.rsplit(".", 1)[-1]) not in (("Data", "bsr"), ("Media", "ddj")):
 			continue
-		target = staging / packer.shared.FOLDERS[archive] / path
-		target.parent.mkdir(parents=True, exist_ok=True)
-		target.write_bytes(b"model" if archive == "Data" else b"portrait")
+		variant.write(f"{archive}/{path}", b"model" if archive == "Data" else b"portrait")
 		records.append({"archive": archive, "path": path, "source": "later", "sha256": "x"})
 	return records
+
+
+# ================
+# NoNativeFiles
+#
+# A native client that holds none of the walked files (pack_avatars
+# NativeFiles' read and names).
+# ================
+class NoNativeFiles:
+	def read(self, archive, name):
+		return None
+
+	def names(self, archive):
+		return set()
 
 
 class ExportArchiveTests(unittest.TestCase):
@@ -309,7 +329,7 @@ class PetPackTests(unittest.TestCase):
 	# and the Black Pig model only this archive ships (an archive kind).
 	# ================
 	def stage(self, root, goldpig=False):
-		export, native = PackTests.stage(self, root)
+		export, archive_root = PackTests.stage(self, root)
 		text_root = export / "server_dep" / "silkroad" / "textdata"
 		(export / "res" / "cos").mkdir(parents=True)
 		(export / "res" / "cos" / "newpet.bsr").write_bytes(b"dog")
@@ -347,24 +367,24 @@ class PetPackTests(unittest.TestCase):
 		texts += [export_text(key, english) for key, english in names.items()]
 		(text_root / "textdata_object.txt").write_bytes(utf16(texts))
 		wolf_chars, wolf_items = native_wolf()
-		base = native / importer.TEXT_ROOT
+		base = later_fixtures.sharded("itemdata.txt", {"itemdata_5000.txt": native_items() + wolf_items})
 		# A native tree always lists its skills; the dog's skills merge onto it.
-		(base / "skilldata.txt").write_bytes(utf16([]))
-		later_fixtures.write_sharded(base, "characterdata.txt", {"characterdata_5000.txt": wolf_chars})
-		rows = importer.tables.table_rows((base / "itemdata_5000.txt").read_bytes())
-		(base / "itemdata_5000.txt").write_bytes(utf16(rows + wolf_items))
-		return export, native
+		base["skilldata.txt"] = utf16([])
+		base["textdataname.txt"] = utf16([])
+		base.update(later_fixtures.sharded("characterdata.txt", {"characterdata_5000.txt": wolf_chars}))
+		pk2_fixture.native_client(archive_root / "native", pk2_fixture.text_files(base))
+		return export, archive_root
 
 	# ================
 	# pack
 	# ================
 	def pack(self, folder, goldpig=False):
-		export, native = self.stage(Path(folder), goldpig)
+		export, archive_root = self.stage(Path(folder), goldpig)
 		output = Path(folder) / "opensro_avatars.zip"
 		with patch.object(packer.shared, "copy_asset_closure", fake_copy), \
 				patch.object(packer.shared, "copy_resource_closure", fake_pet_closure):
-			report = packer.pack(export, native, output, screen=fake_screen(set()), completeness=fake_completeness())
-		return native, output, report
+			report = packer.pack(export, archive_root, output, screen=fake_screen(set()), completeness=fake_completeness())
+		return archive_root / "native", output, report
 
 	# ================
 	# test_pets_ride_the_archive_as_the_importer_selects_them
@@ -439,17 +459,15 @@ class PetPackTests(unittest.TestCase):
 			pin = Path(folder) / "pins.json"
 			pin.write_text(json.dumps({"format": importer.AVATARS_PIN_FORMAT,
 				"sha256": hashlib.sha256(output.read_bytes()).hexdigest()}), encoding="utf-8")
-			# The build imports into the tree that already holds the native
-			# tables (the variant root), so the staged tree starts from them.
-			staged = Path(folder) / "staged"
-			shutil.copytree(native / importer.TEXT_ROOT, staged / importer.TEXT_ROOT)
+			# The build imports into a variant over the native client.
 			with patch.object(pet_import, "AVATARS_PIN_FILE", pin), \
-					patch.dict(os.environ, {build_env.AVATARS_ZIP_ENV: str(output)}, clear=True):
-				imported = pet_import.add_archive_pets(native, staged)
-			self.assertEqual([kind["family"] for kind in imported["added"]], ["COS_P_DOG"])
-			self.assertTrue((staged / "Data_extracted" / "res" / "cos" / "newpet.bsr").exists())
-			# The dog's default skill merged with its chain.
-			merged = cap110_monsters.tree_skills(staged / importer.TEXT_ROOT, "")
+					patch.dict(os.environ, {build_env.AVATARS_ZIP_ENV: str(output)}, clear=True), \
+					game_tree.variant_tree(native, Path(folder) / "staged") as variant:
+				imported = pet_import.add_archive_pets(variant)
+				self.assertEqual([kind["family"] for kind in imported["added"]], ["COS_P_DOG"])
+				self.assertTrue(variant.exists("Data/res/cos/newpet.bsr"))
+				# The dog's default skill merged with its chain.
+				merged = cap110_monsters.tree_skills(variant, "")
 			self.assertTrue({"MSKILL_PET_DOG_BITE", "MSKILL_PET_BASE"} <= {row[3] for row in merged})
 
 

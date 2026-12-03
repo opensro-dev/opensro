@@ -16,15 +16,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { collectGuideImageReferences } from "../../../../scripts/build/shared/guideImageReferences.mjs";
-import {
-	readText,
-	textDataDir,
-	imageSourceRoot,
-	imagePublicRoot
-} from "../../../../scripts/build/shared/resourceIo.mjs";
+import { readGameText, TEXTDATA_FOLDER, imagePublicRoot } from "../../../../scripts/build/shared/resourceIo.mjs";
+import { gameImageTexture } from "../../../../scripts/build/textures/gameImages.mjs";
 import path from "node:path";
-import { readLocalizedTextDataRowsSync } from "../../../../scripts/build/shared/textDataIo.mjs";
+import { readGameLocalizedTextDataRows } from "../../../../scripts/build/shared/textDataIo.mjs";
 import { readPublishedAssetBytes, readPublishedAssetJson } from "../../../../scripts/lib/publishedAsset.mjs";
+
 /*
 ================
 load
@@ -40,7 +37,7 @@ const { createGameplay } = await load( "src/engine/runtime/simulation/worker/ses
 const { createEntities } = await load( "src/engine/runtime/simulation/worker/session/world/entities/entities.ts" );
 const { generalGuideArticles, CLOSING_ARTICLE } = await load( "src/engine/foundation/ui/guide-catalog.ts" );
 
-test("guide publication discovers inline images and preserves converted retail pixels", async () => {
+test("guide publication discovers inline images and publishes the retail containers", async () => {
 	assert.deepEqual(
 		collectGuideImageReferences(
 			'<IMG src="interface\\guide\\gd_start.ddj"><img src="interface/guide/gd_start.ddj">'
@@ -48,14 +45,16 @@ test("guide publication discovers inline images and preserves converted retail p
 		[ "interface/guide/gd_start.ddj" ]
 	);
 	assert.throws( () => collectGuideImageReferences( '<img src="interface/../secret.ddj">' ) );
-	const references = collectGuideImageReferences( await readText( path.join( textDataDir, "texthelp.txt" ) ) );
+	const references = collectGuideImageReferences( await readGameText( `${TEXTDATA_FOLDER}/texthelp.txt` ) );
 	assert.ok( references.includes( "interface/guide/gd_start.ddj" ) );
 	assert.ok( references.includes( "interface/image/eguide_minimap.ddj" ) );
 	for ( const reference of references ) {
-		const relative = path.join( "Media_extracted", reference.replace( /\.ddj$/, ".png" ) );
+		const relative = path.join( "Media_extracted", reference.replace( /\.ddj$/, ".texture" ) );
+		// The published image is the archive image's own native container
+		// (textures/gameImages.mjs), not a staged copy: the same bytes.
 		assert.deepEqual(
 			await readFile( path.join( imagePublicRoot, relative ) ),
-			await readFile( path.join( imageSourceRoot, relative ) ),
+			gameImageTexture( `Media/${reference}` ),
 			reference
 		);
 	}
@@ -124,7 +123,7 @@ test("automatic guide scan preserves native precedence and novice-region edges",
 });
 test("published event articles parse without dropping native images, colors or emphasis", async () => {
 	const data = await readPublishedAssetJson( "/assets/data/event-guide-catalog.json" );
-	const nativeQuest = readLocalizedTextDataRowsSync( path.join( textDataDir, "texthelp.txt" ) ).find( row =>
+	const nativeQuest = readGameLocalizedTextDataRows( `${TEXTDATA_FOLDER}/texthelp.txt` ).find( row =>
 		row[1] === "SRO_GGW_EVE_QUEST"
 	);
 	assert.equal( nativeQuest?.[8], "", "the extracted English quest article is authored empty" );
@@ -138,7 +137,7 @@ test("published event articles parse without dropping native images, colors or e
 		assert.ok( guideTokens( row.englishContent ).length > 0, `article ${id}` );
 	}
 	const first = guideTokens( data.eventRowsByState[1].englishContent );
-	assert.ok( first.some( t => t.kind === "image" && t.path.endsWith( "gd_start.png" ) ) );
+	assert.ok( first.some( t => t.kind === "image" && t.path.endsWith( "gd_start.texture" ) ) );
 	assert.ok( first.some( t => t.kind === "text" && t.strong ) );
 	assert.ok( first.some( t => t.kind === "text" && t.color?.[0] === 1 ) );
 	assert.throws( () => guideTokens( '<img src="interface\\..\\secret.ddj">' ) );
@@ -203,7 +202,7 @@ cancel
 	for ( const image of pictures ) assert.ok( data.warmPaths.includes( image.path ), image.path );
 	for ( const layout of [ data.layout, data.menu, data.mentor, data.mentorSlot ] ) {
 		for ( const node of Object.values( layout ) ) {
-			if ( node.texture?.endsWith( ".png" ) ) {
+			if ( node.texture?.endsWith( ".texture" ) ) {
 				assert.ok( data.warmPaths.includes( node.texture ), node.texture );
 			}
 		}

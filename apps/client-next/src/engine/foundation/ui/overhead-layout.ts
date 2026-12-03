@@ -18,6 +18,7 @@ client loads (hwanleveldata.txt, textdata type 0x44 in its loader at
 ===========================================================================
 */
 import { iconPath } from "./icon";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import type { EntityState } from "@/engine/contracts/world";
 import type { GameplayState } from "@/engine/contracts/gameplay";
 import type { GameOptions } from "@/engine/foundation/gameplay/game-options";
@@ -41,7 +42,7 @@ const STALL_TITLE_RISE = 20;
 // Port-only (#2958): a 5-star caravan's star row over its transport. The
 // art and the 5-star tint are the transport bag's own (6A7DD0,
 // cos-trade-info.ts); the row rides this far above the highest row.
-const CARAVAN_STAR_PATH = "/assets/images/Media_extracted/interface/ifcommon/com_star.png";
+const CARAVAN_STAR_PATH = "Media/interface/ifcommon/com_star.ddj";
 const CARAVAN_STAR_RISE = 20;
 // Port-only, not native (#3358): a rostered player's Contributor title,
 // yellow (0xffff00) as the owner asked, on the name board left of the
@@ -283,7 +284,7 @@ export function overheadLayout(
 			null;
 		if ( kind ) {
 			fortressMark = {
-				path: "/assets/images/Media_extracted/icon/etc/mark_" + kind + (team + 1) + ".png",
+				path: nativeImage( "Media/icon/etc/mark_" + kind + (team + 1) + ".ddj" ),
 				y: -(options.guildNames ? 64 : 44) - (own ?
 					options.ownStatus ? 16 : 0 :
 					options.partyStatus && social?.members.some( m => m.name === entity.name ) ?
@@ -309,7 +310,11 @@ export function overheadLayout(
 	// transport's nameplate, five stars in the bag window's row and tint,
 	// above every other row; speech rises above it in turn.
 	const caravanMark = entity.kind === "cos" && game.caravanStars?.includes( entity.gid ) ?
-			{ path: CARAVAN_STAR_PATH, tint: tradeStarTint( TRADE_STARS_MAX ), y: stallY - CARAVAN_STAR_RISE } :
+			{
+				path: nativeImage( CARAVAN_STAR_PATH ),
+				tint: tradeStarTint( TRADE_STARS_MAX ),
+				y: stallY - CARAVAN_STAR_RISE
+			} :
 			null,
 		speechY = caravanMark ? caravanMark.y : stallY;
 	return {

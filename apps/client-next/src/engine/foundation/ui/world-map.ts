@@ -14,13 +14,14 @@ import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import { featuresAt } from "@/engine/foundation/world/plane";
 import { dungeonId, REGION_SIZE, sectorX, sectorY } from "@/engine/foundation/world/world-space";
 import { minimapRotation } from "./hud-readouts";
-const WORLD_MAP_ROOT = "/assets/images/Media_extracted/interface/worldmap/map/";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
+const WORLD_MAP_ROOT = "Media/interface/worldmap/map/";
 // The overview page is tiles of 128 pixels; tile names count four regions per
 // tile from the layout's top-left region (66 x 113 and 28 x 8 tiles natively;
 // worldmap_mapinfo.txt row 0 widens it for a client that ships more map).
 // The local player's map sign, drawn last (57ce80).
-export const MAP_LOCAL_MARKER = "/assets/images/Media_extracted/interface/minimap/mm_sign_character.png";
-const MAP_SIGN_ROOT = "/assets/images/Media_extracted/interface/minimap/";
+export const MAP_LOCAL_MARKER = "Media/interface/minimap/mm_sign_character.ddj";
+const MAP_SIGN_ROOT = "Media/interface/minimap/";
 const WORLD_TILE_SIZE = 128;
 const WORLD_TILE_REGIONS = 4;
 // 575660 measures map points from this sector, in 192-unit sectors.
@@ -44,8 +45,10 @@ The overview tile at column x, row y.
 ================
 */
 function worldMapTilePath( x: number, y: number, overview: WorldOverview ): string {
-	return WORLD_MAP_ROOT +
-		`map_world_${overview.left + x * WORLD_TILE_REGIONS}x${overview.top - y * WORLD_TILE_REGIONS}.png`;
+	return nativeImage(
+		WORLD_MAP_ROOT +
+			`map_world_${overview.left + x * WORLD_TILE_REGIONS}x${overview.top - y * WORLD_TILE_REGIONS}.ddj`
+	);
 }
 
 /*
@@ -56,7 +59,7 @@ A town page's single picture.
 ================
 */
 function worldMapPagePath( image: string ): string {
-	return WORLD_MAP_ROOT + "map_" + image + ".png";
+	return nativeImage( WORLD_MAP_ROOT + "map_" + image + ".ddj" );
 }
 
 /*
@@ -342,9 +345,9 @@ row is an AI player, which the world page draws larger.
 */
 export function betaPlayerSign( name: string ): { readonly path: string; readonly ai: boolean; } {
 	const ai = name.startsWith( "[AI]" );
-	if ( ai && name.includes( "Trader" ) ) return { path: MAP_SIGN_ROOT + "mm_sign_npc.png", ai };
-	if ( ai && name.includes( "Thief" ) ) return { path: MAP_SIGN_ROOT + "mm_sign_monster.png", ai };
-	return { path: MAP_SIGN_ROOT + "mm_sign_otherplayer.png", ai };
+	if ( ai && name.includes( "Trader" ) ) return { path: nativeImage( MAP_SIGN_ROOT + "mm_sign_npc.ddj" ), ai };
+	if ( ai && name.includes( "Thief" ) ) return { path: nativeImage( MAP_SIGN_ROOT + "mm_sign_monster.ddj" ), ai };
+	return { path: nativeImage( MAP_SIGN_ROOT + "mm_sign_otherplayer.ddj" ), ai };
 }
 /*
 ================
@@ -522,7 +525,7 @@ export function decodeMapIcons( raw: unknown, layout: WorldMapLayout = nativeLay
 				width,
 				height,
 				destination,
-				path: "/assets/images/Media_extracted/" + path.replace( /\.ddj$/, ".png" )
+				path: nativeImage( "Media/" + path )
 			}
 		];
 	} );
@@ -695,7 +698,7 @@ export function worldMapPresentation(
 		p.regionId,
 		p.x,
 		p.z,
-		MAP_LOCAL_MARKER,
+		nativeImage( MAP_LOCAL_MARKER ),
 		minimapRotation( p.angle )
 	);
 	return {
@@ -878,7 +881,7 @@ const MAP_MARKER_SIZE = 16;
 const MAP_REGION_UNITS = 192;
 // REVERSE_MAP_MARKER marks a reverse return map point (port-only): the
 // shipped hunting-point sign.
-export const REVERSE_MAP_MARKER = "/assets/images/Media_extracted/interface/worldmap/wmap_sign_huntingpoint.png";
+export const REVERSE_MAP_MARKER = "Media/interface/worldmap/wmap_sign_huntingpoint.ddj";
 
 /*
 ================

@@ -33,6 +33,7 @@ mframe_wnd piece), so no second ring is drawn here.
 ===========================================================================
 */
 
+import { imageUrlStem, nativeImageFile } from "@/engine/foundation/assets/native-image-path";
 import type { CollectionBookHudState, CollectionBookSlotModel } from "@/engine/contracts/collection-book";
 import type { UiRect } from "@/engine/contracts/ui";
 import {
@@ -253,11 +254,11 @@ export function collectionBookView( input: CollectionBookViewInput ): Collection
 	================
 	*/
 	function bar( node: ResLayoutControl, rect: UiRect, selectedRow: boolean, piece: number ) {
-		const stem = resLayoutImagePath( node.texture ).replace( /\.png$/, "" ).replace( /left$/, "" );
+		const stem = imageUrlStem( resLayoutImagePath( node.texture ) ).replace( /left$/, "" );
 		const base = selectedRow ? stem.replace( "com_bar01_", "com_bar01select_" ) : stem;
-		image( base + "left.png", [ rect[0], rect[1], piece, rect[3] ] );
-		image( base + "mid.png", [ rect[0] + piece, rect[1], rect[2] - 2 * piece, rect[3] ] );
-		image( base + "right.png", [ rect[0] + rect[2] - piece, rect[1], piece, rect[3] ] );
+		image( nativeImageFile( base + "left" ), [ rect[0], rect[1], piece, rect[3] ] );
+		image( nativeImageFile( base + "mid" ), [ rect[0] + piece, rect[1], rect[2] - 2 * piece, rect[3] ] );
+		image( nativeImageFile( base + "right" ), [ rect[0] + rect[2] - piece, rect[1], piece, rect[3] ] );
 	}
 
 	/*

@@ -23,13 +23,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { sharedCacheEnvironment } from "../../lib/goEnvironment.mjs";
 import { buildStatePath } from "../../lib/generatedRoot.mjs";
-import { resolveOnDiskPathSync } from "../world/io.mjs";
-import { dataExtractedRoot, rebuildRoot as repositoryRoot, retailTextdataRoot } from "../world/paths.mjs";
+import { dataAssetExists } from "../shared/jmxAssetIO.mjs";
+import { rebuildRoot as repositoryRoot } from "../world/paths.mjs";
+import { retailTextdataDir } from "../shared/textDataIo.mjs";
 import { qinshiTombCombatEnabled } from "../shared/qinshiTomb.mjs";
 import { TITLE_CROWD_ROSTER } from "./resolveCharRoster.mjs";
 import { gitRootLines } from "../shared/treeIdentity.mjs";
-
-const textdataDir = retailTextdataRoot;
 
 // characterdata columns for the COS gate: service flag, then TypeID1..4.
 const CHARACTERDATA_SERVICE = 0;
@@ -202,7 +201,7 @@ function exportRoster( subcommand, label, env ) {
 	const identity = [ serverRoot, subcommand, env.SRO_QINSHI_TOMB ?? "" ].join( "\n" );
 	const known = rosterExports.get( identity );
 	if ( known !== undefined ) return known;
-	const result = spawnSync( evidenceTool( serverRoot ), [ subcommand, "-textdata-dir", textdataDir ], {
+	const result = spawnSync( evidenceTool( serverRoot ), [ subcommand, "-textdata-dir", retailTextdataDir() ], {
 		cwd: serverRoot,
 		env,
 		encoding: "utf8",
@@ -371,12 +370,7 @@ export function enabledCosReferences( rows ) {
 	const crowd = new Set( TITLE_CROWD_ROSTER );
 	const shipped = cols => {
 		const value = cols?.find( value => /\.(?:bsr|cpd)$/i.test( value ) );
-		return !!value &&
-			fs.existsSync(
-				resolveOnDiskPathSync(
-					path.join( dataExtractedRoot, "res", value.replaceAll( "\\", "/" ).toLowerCase() )
-				)
-			);
+		return !!value && dataAssetExists( `res/${value}` );
 	};
 	const modelled = ( codename, cols ) =>
 		shipped( cols ) || !!cols[CHARACTERDATA_BASE] && cols[CHARACTERDATA_BASE] !== codename &&
@@ -410,14 +404,8 @@ async function serverExportsInputs( serverRoot ) {
 		hash.update( `${line}
 ` );
 	}
-	const names = fs.existsSync( textdataDir ) ? fs.readdirSync( textdataDir ).sort() : [];
-	for ( const name of names ) {
-		const fileStat = fs.statSync( path.join( textdataDir, name ), { bigint: true } );
-		hash.update( `textdata/${name}|${fileStat.size}|${fileStat.mtimeNs}
-` );
-	}
-	hash.update( `textdata|${names.length}
-` );
+	// The laid folder is named by its content's digest.
+	hash.update( `textdata|${path.basename( retailTextdataDir() )}\n` );
 	const extension = process.platform === "win32" ? ".exe" : "";
 	for ( const folder of (process.env.PATH ?? "").split( path.delimiter ) ) {
 		const go = path.join( folder, `go${extension}` );

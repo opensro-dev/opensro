@@ -26,19 +26,19 @@ test( "published cosmetic equip and unequip change pixels through the live prese
 			document.body.append( canvas );
 			const renderer = createRenderer( canvas, random );
 			let actors = [];
-			const presenter = createCharacterPresentation(
+			const presenter = createCharacterPresentation( {
 				assets,
-				{
+				renderer: {
 					...renderer,
 					setCharacterActors( value, portraits, clocks ) {
 						actors = value;
 						renderer.setCharacterActors( value, portraits, clocks );
 					}
 				},
-				location.origin,
-				() => {},
+				origin: location.origin,
+				play: () => {},
 				random
-			);
+			} );
 			const output = document.createElement( "canvas" );
 			output.width = output.height = 192;
 			const context = output.getContext( "2d" );

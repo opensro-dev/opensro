@@ -16,6 +16,15 @@ import assert from "node:assert/strict";
 import { defined } from "../helpers/defined.mjs";
 import { NATIVE_ONLY } from "../helpers/expanded-build.mjs";
 import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
+import {
+	crossCityTeleportEnabled,
+	loadCrossCityTeleportLinkRows
+} from "../../../../scripts/build/shared/crossCityTeleport.mjs";
+import {
+	janganTombTeleportEnabled,
+	loadJanganTombTeleportLinkRows
+} from "../../../../scripts/build/shared/janganTombTeleport.mjs";
+import { loadMuhanTeleportLinkRows, muhanEnabled } from "../../../../scripts/build/shared/muhan.mjs";
 const { travelMode, resetTravelRegion, gateRequest, isReturnScroll, isStallChangeItem } = await import(
 	"../../src/engine/foundation/gameplay/travel.ts"
 );
@@ -43,12 +52,34 @@ test("the 755E40 answer switch splits group 3 by subtype: scrolls cast, subtype 
 	assert.equal( isStallChangeItem( word( 4 ) | 2 ), false );
 	assert.equal( isReturnScroll( word( 4 ) ), false );
 });
+// The links of a native build: 85 retail plus the 5 Qin-Shi tomb gates.
+const RETAIL_AND_TOMB_LINKS = 90;
+// The port-only switches that add teleport links, with their rows.
+const LINK_SWITCHES = [
+	[ muhanEnabled, loadMuhanTeleportLinkRows ],
+	[ janganTombTeleportEnabled, loadJanganTombTeleportLinkRows ],
+	[ crossCityTeleportEnabled, loadCrossCityTeleportLinkRows ]
+];
+
+/*
+================
+switchedLinks
+
+The links the enabled port-only switches add to the published catalogue.
+================
+*/
+function switchedLinks() {
+	return LINK_SWITCHES.filter( ( [enabled] ) => enabled() )
+		.reduce( ( count, [, load] ) => count + load().rows.filter( columns => Number( columns[0] ) !== 0 ).length, 0 );
+}
+
 test( "primary portal menu resolves selected reference and authored destination IDs", NATIVE_ONLY, () => {
 	const raw = readPublishedAssetJsonSync( "/assets/data/teleportData.json" ),
 		catalog = decodePortalCatalog( raw );
 	// 85 retail links plus the 5 between the Qin-Shi tomb floors' gates
-	// (GATE_JINSI_*, baked since #2043).
-	assert.equal( catalog.links.length, 90 );
+	// (GATE_JINSI_*, baked since #2043), plus the links of each port-only
+	// switch the build had on (buildTeleportDataAsset.mjs).
+	assert.equal( catalog.links.length, RETAIL_AND_TOMB_LINKS + switchedLinks() );
 	const text = {
 		"UIIT_CTL_TELEPORT_RESULT": "Teleport to [%s]area. [%d]gold",
 		"UIIT_CTL_TELEPORT_FREE_RESULT": "Teleport to [%s]area.",
@@ -313,13 +344,13 @@ test("loading mode dispatch includes rebirth, destinations, thief, legacy custom
 	) {
 		assert.ok(
 			travelLoadingQuads( 1024, 768, { mode, region: 0x694f }, 2, .5 )[1].texture.endsWith(
-				"loading_" + name + ".png"
+				"loading_" + name + ".texture"
 			)
 		);
 	}
 	const q = travelLoadingQuads( 1024, 768, { mode: 6, region: 0x694f }, 1, .5 );
 	assert.equal( q.length, 4 );
-	assert.ok( q[1].texture.endsWith( "loading_form.png" ) );
+	assert.ok( q[1].texture.endsWith( "loading_form.texture" ) );
 });
 
 test("inventory admission precedes mode changes and nonzero appearance cooldown suppresses mode 6", () => {
@@ -416,7 +447,9 @@ test("loading completion restores destination mode after initial entry, rebirth 
 		core.receive( reset, 0 );
 		const travel = drain( core ).events.find( e => e.kind === "travel" ).travel;
 		assert.equal( travel.mode, 2 );
-		assert.ok( travelLoadingQuads( 1024, 768, travel, 1, .5 )[1].texture.endsWith( "loading_constantinople.png" ) );
+		assert.ok(
+			travelLoadingQuads( 1024, 768, travel, 1, .5 )[1].texture.endsWith( "loading_constantinople.texture" )
+		);
 		core.dispose();
 	}
 });

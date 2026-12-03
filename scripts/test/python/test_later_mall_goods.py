@@ -16,6 +16,7 @@ second-currency copy).
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import pk2_fixture
 import json
 import unittest
 from pathlib import Path
@@ -221,14 +222,12 @@ class LaterMallGoodsTest(unittest.TestCase):
 			["1", "11", "MALL_ARCHEMY_ATHANASIA", package, "9"],
 		]
 		prices = [["1", "11", package, "16", "225750"], ["1", "11", package, "2", "57"]]
-		with tempfile.TemporaryDirectory() as root:
-			text = Path(root) / goods.TEXT_ROOT
-			text.mkdir(parents=True)
-			for name, table in (("refshopgoods.txt", rows), ("refpricepolicyofitem.txt", prices)):
-				(text / name).write_bytes(b"\xff\xfe" + "".join("\t".join(row) + "\r\n" for row in table).encode("utf-16-le"))
-			goods.strip_joined(Path(root), {package: ["2"]})
-			left = {name: (text / name).read_bytes()[2:].decode("utf-16-le").split("\r\n")[:-1]
-				for name in ("refshopgoods.txt", "refpricepolicyofitem.txt")}
+		encode = lambda table: b"\xff\xfe" + "".join("\t".join(row) + "\r\n" for row in table).encode("utf-16-le")
+		variant = pk2_fixture.scratch_variant(self)
+		pk2_fixture.lay_tables(variant, {"refshopgoods.txt": encode(rows), "refpricepolicyofitem.txt": encode(prices)})
+		goods.strip_joined(variant, {package: ["2"]})
+		left = {name: variant.read(pk2_fixture.text_path(name))[2:].decode("utf-16-le").split("\r\n")[:-1]
+			for name in ("refshopgoods.txt", "refpricepolicyofitem.txt")}
 		self.assertEqual(left["refshopgoods.txt"], ["\t".join(rows[0])])
 		self.assertEqual(left["refpricepolicyofitem.txt"], ["\t".join(prices[0])])
 

@@ -29,6 +29,7 @@ should be enabled, playable"), as the native trees show them.
 import type { Pose } from "@/engine/contracts/gameplay";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import { DONWHANG_CAVE_DUNGEON, TOMB_FIRST_DUNGEON } from "@/engine/foundation/ui/world-map";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 
 export const WORLDMAP_GUIDE_CATALOG = "/assets/data/worldmap-guide.json";
 const CATALOG_FORMAT = "opensro-worldmap-guide-v1";
@@ -564,7 +565,7 @@ export function guideOverlay(
 	// 4 / 8 (right / bottom) set.
 	const icon: UiRect = [ Math.round( x! ), Math.round( y! ), MONSTER_ICON_SIZE, MONSTER_ICON_SIZE ];
 	quads.push( {
-		texture: catalog.imageRoot + "worldmap/wmap_monster_icon.png",
+		texture: nativeImage( "Media/interface/worldmap/wmap_monster_icon.ddj" ),
 		rect: icon,
 		uv: [ 0, 0, 1, 1 ],
 		color: [ 1, 1, 1, 1 ],
@@ -655,7 +656,7 @@ export function guideDungeonGround( catalog: WorldMapGuideCatalog, index: number
 			x: local( (page.origin[0] + monster.point[0] * page.perTile[0] / page.tile[0]) * REGION_SIZE ),
 			z: local( (page.origin[1] + 1 - monster.point[1] * page.perTile[1] / page.tile[1]) * REGION_SIZE ),
 			size: MONSTER_ICON_SIZE,
-			texture: catalog.imageRoot + "worldmap/wmap_monster_icon.png"
+			texture: nativeImage( "Media/interface/worldmap/wmap_monster_icon.ddj" )
 		};
 	} else {
 		const at = tileWorld( page, monster.sector[0], monster.sector[1] );
@@ -663,7 +664,7 @@ export function guideDungeonGround( catalog: WorldMapGuideCatalog, index: number
 			x: local( at.x + monster.point[0] * at.scale ),
 			z: local( at.z - monster.point[1] * (page.perTile[1] * REGION_SIZE) / page.tile[1] ),
 			size: MONSTER_ICON_SIZE,
-			texture: catalog.imageRoot + "worldmap/wmap_monster_icon.png"
+			texture: nativeImage( "Media/interface/worldmap/wmap_monster_icon.ddj" )
 		};
 	}
 	const paths = [ ...tiles.map( tile => tile.texture ), ...(icon ? [ icon.texture ] : []) ];

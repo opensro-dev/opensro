@@ -78,7 +78,7 @@ function assertEveryHoleSweeps( owner, now ) {
 		const bag = inventoryItemCooldownQuads( state.itemCooldowns, hole, now, RECT, RECT );
 		const bar = quickslotItemCooldownQuads( state.itemCooldowns, hole, now, RECT, RECT );
 		assert.equal( bag.length, 1 );
-		assert.ok( bag[0].texture.endsWith( "skill_delay.png" ) );
+		assert.ok( bag[0].texture.endsWith( "skill_delay.texture" ) );
 		assert.deepEqual( bar[0], bag[0], "bag and quickslot share the gray clock frame" );
 		assert.ok( bar.length > 1, "quickslots retain the ordinary countdown digits" );
 	}

@@ -16,11 +16,15 @@ step moved here too, so its key is this module's code (#4251).
 ===========================================================================
 """
 
+import itertools
+import typing
+
 from vsro import import_vsro_alexandria as stage1
 from content import later_tables
-from pathlib import Path
 
-from variant.variant_files import TEXTDATA, log, log_omitted_links, replace_file
+from variant.variant_files import log, log_omitted_links
+from content import variant_tables
+from core import game_tree
 from content import pharaoh_temple as temple
 from core import published_ids
 from content.alexandria_map_tables import native_text_row
@@ -44,12 +48,73 @@ TOMB_GATE_CODES = (
 # SRO_PHARAOH_TEMPLE (pharaoh_temple.py): the two clicked desert gates and the
 # two walk-in gates inside the Temple. Their world column is flattened (below).
 TEMPLE_GATE_CODES = temple.GATE_CODES
+
+# The three gate tables, and the key the merge holds the object-name text
+# table under: textdataname.txt in the native tree, textdata_object.txt in
+# the source client.
+TELEPORT_DATA = "teleportdata.txt"
+TELEPORT_BUILDING = "teleportbuilding.txt"
+TELEPORT_LINK = "teleportlink.txt"
+GATE_TABLES = (TELEPORT_DATA, TELEPORT_BUILDING, TELEPORT_LINK)
+TEXT_TABLE = "text"
+NATIVE_TEXT_FILE = "textdataname.txt"
+SOURCE_TEXT_FILE = "textdata_object.txt"
+
+# teleportdata: a gate's id, its code, the building (or NPC) it stands on
+# and its name's text key.
+TELEPORT_COLUMNS = 13
+TELEPORT_ID_COLUMN = 1
+TELEPORT_CODE_COLUMN = 2
+TELEPORT_BUILDING_COLUMN = 3
+TELEPORT_TEXT_COLUMN = 4
 # The last teleportdata column names the destination game world. The source's
 # tomb exits name worlds 57-59, one per tomb. The v1.150 world table does not
 # define them, but the port does while SRO_PHARAOH_TOMB is on (the three
 # permanent per-tomb worlds, #1750), so the column stands as authored and the
 # server resolves it through its widened world catalogue.
 TELEPORT_WORLD_COLUMN = 12
+
+# teleportbuilding, an object table: every object's id and code sit in the
+# same two columns; a building's name's text key follows.
+BUILDING_COLUMNS = 58
+OBJECT_ID_COLUMN = 1
+OBJECT_CODE_COLUMN = 2
+BUILDING_TEXT_COLUMN = 5
+# The server spawns a gate building at GID 250000 + its id, below the
+# ground items' band at 300000 (npcworlddata.go, domain.GroundItemGIDBase:
+# "teleport identity overflow"), so a building id stays under 50000.
+BUILDING_ID_LIMIT = 50000
+
+# teleportlink: whether the row is in service, its two ends, the
+# scheduling pair, then five conditions of [kind, operand, operand].
+LINK_COLUMNS = 21
+LINK_SERVICE_COLUMN = 0
+LINK_FROM_COLUMN = 1
+LINK_TO_COLUMN = 2
+LINK_SCHEDULE_COLUMNS = slice(4, 6)
+# The one scheduling pair the v1.150 server accepts.
+LINK_SCHEDULE_ALWAYS = ["1", "0"]
+LINK_CONDITIONS_START = 6
+LINK_CONDITION_WIDTH = 3
+LINK_CONDITION_COLUMNS = range(LINK_CONDITIONS_START, LINK_COLUMNS, LINK_CONDITION_WIDTH)
+NO_CONDITION_KIND = 0
+NO_CONDITION = ["0", "0", "0"]
+IN_SERVICE = "1"
+LINK_KIND_LEVEL = 1
+# The condition kinds the v1.150 server's portal catalogue evaluates
+# (portalAdmission): 1 level, 2 transport, 4 and 5 an item held (5 spends
+# one), 6 outside job mode (portal_conditions.go, #3399), 7 thief suit
+# with a transport (#1749 PR-C(ii)). Any other kind is dropped and
+# reported, below.
+LINK_KINDS_EVALUATED = (1, 2, 4, 5, 6, 7)
+# The item kinds: Data_1 is an item identity of the source client, which
+# the variant's item tables number differently.
+LINK_KINDS_ITEM = (4, 5)
+
+# The object-name text table: a row's key, and the width of a whole row.
+TEXT_KEY_COLUMN = 1
+TEXT_COLUMNS = 10
+
 # The v1.150 server's level cap (levels.json levelCap). The VSRO links need
 # level 95 for a cap of 110; clamped here so the city stays reachable.
 NATIVE_LEVEL_CAP = 90
@@ -65,19 +130,22 @@ EXPANSION_LEVEL_CAP = 110
 LEVEL_CAP_NATIVE_VALUES = ("", "0", "off", "false", "90")
 LEVEL_CAP_DEGREE10_VALUES = ("100",)
 LEVEL_CAP_EXPANSION_VALUES = ("110",)
-LINK_COLUMNS = 21
-LINK_KIND_LEVEL = 1
-# The condition kinds the v1.150 server's portal catalogue evaluates
-# (portalAdmission): 1 level, 2 transport, 4 and 5 an item held (5 spends
-# one), 6 outside job mode (portal_conditions.go, #3399), 7 thief suit
-# with a transport (#1749 PR-C(ii)). Any other kind is dropped and
-# reported, below.
-LINK_KINDS_EVALUATED = (1, 2, 4, 5, 6, 7)
-# The item kinds: Data_1 is an item identity of the source client, which
-# the variant's item tables number differently.
-LINK_KINDS_ITEM = (4, 5)
-TELEPORT_COLUMNS = 13
-BUILDING_COLUMNS = 58
+
+
+# ================
+# GateNumbering
+#
+# How one merge numbers its gates: ids maps every source teleport id to
+# the variant's (a gate the native table holds keeps the native id, by
+# code), new_ids are the source ids of the gates being added, and
+# source_codes and native_ids name a source id's code and a code's
+# native id.
+# ================
+class GateNumbering(typing.NamedTuple):
+	ids: dict
+	new_ids: set
+	source_codes: dict
+	native_ids: dict
 
 
 # ================
@@ -94,13 +162,13 @@ def by_column(raw, column, width=0):
 # The object ids an object table's rows hold.
 # ================
 def by_ids(raw):
-	return {int(row[1]) for row in stage1.table_rows(raw) if len(row) > 1 and row[1].isdigit()}
+	rows = [row for row in stage1.table_rows(raw) if len(row) > OBJECT_ID_COLUMN]
+	return {int(row[OBJECT_ID_COLUMN]) for row in rows if row[OBJECT_ID_COLUMN].isdigit()}
 
 
-# The server spawns a gate building at GID 250000 + its id, below the
-# ground items' band at 300000 (npcworlddata.go, domain.GroundItemGIDBase:
-# "teleport identity overflow"), so a building id stays under 50000.
-BUILDING_ID_LIMIT = 50000
+#============================================================================
+# Gate building ids
+#============================================================================
 
 
 # ================
@@ -111,13 +179,11 @@ BUILDING_ID_LIMIT = 50000
 # imports' fresh ids above the limit, so the top of the band is free.
 # ================
 def free_building_ids(taken, count):
-	taken, out, candidate = set(taken), [], BUILDING_ID_LIMIT - 1
-	while len(out) < count:
-		if candidate <= 0:
-			raise ValueError("no free gate building id under the server's limit")
-		if candidate not in taken:
-			out.append(candidate)
-		candidate -= 1
+	taken = set(taken)
+	free = (candidate for candidate in range(BUILDING_ID_LIMIT - 1, 0, -1) if candidate not in taken)
+	out = list(itertools.islice(free, count))
+	if len(out) < count:
+		raise ValueError("no free gate building id under the server's limit")
 	return out
 
 
@@ -132,8 +198,8 @@ def free_building_ids(taken, count):
 # once written. Numbered against teleportbuilding alone, the Sky Temple
 # gate took the id a fox pet held (#4004).
 # ================
-def gate_building_taken(buildings_raw, text_root, character_shard, allocated):
-	held = published_ids.taken_objects(text_root, (character_shard, "teleportbuilding.txt"), BUILDING_ID_LIMIT)
+def gate_building_taken(buildings_raw, tree, character_shard, allocated):
+	held = published_ids.taken_objects(tree, (character_shard, TELEPORT_BUILDING), BUILDING_ID_LIMIT)
 	held |= by_ids(buildings_raw) | {int(identity) for identity in allocated.values()}
 	return {str(identity) for identity in held}
 
@@ -151,18 +217,14 @@ def gate_building_taken(buildings_raw, text_root, character_shard, allocated):
 # ================
 def building_identities(rows, taken):
 	pinned = published_ids.published(published_ids.OBJECTS)
-	ids = {row[1]: str(pinned[row[2]]) for row in rows if len(row) > 2 and row[2] in pinned}
-	own = {int(identity) for identity in ids.values()}
-	held = set(taken) | own
-	moving = []
-	for row in rows:
-		if row[1] in ids:
-			continue
-		if int(row[1]) in held or int(row[1]) >= BUILDING_ID_LIMIT:
-			moving.append(row[1])
-		else:
-			ids[row[1]] = row[1]
-	fresh = free_building_ids(held | {int(row[1]) for row in rows}, len(moving))
+	coded = [row for row in rows if len(row) > OBJECT_CODE_COLUMN and row[OBJECT_CODE_COLUMN] in pinned]
+	ids = {row[OBJECT_ID_COLUMN]: str(pinned[row[OBJECT_CODE_COLUMN]]) for row in coded}
+	held = set(taken) | {int(identity) for identity in ids.values()}
+	unpinned = [row[OBJECT_ID_COLUMN] for row in rows if row[OBJECT_ID_COLUMN] not in ids]
+	moving = [identity for identity in unpinned if int(identity) in held or int(identity) >= BUILDING_ID_LIMIT]
+	staying = [identity for identity in unpinned if identity not in set(moving)]
+	ids.update({identity: identity for identity in staying})
+	fresh = free_building_ids(held | {int(row[OBJECT_ID_COLUMN]) for row in rows}, len(moving))
 	ids.update({identity: str(new) for identity, new in zip(moving, fresh)})
 	return ids
 
@@ -181,12 +243,43 @@ def building_identities(rows, taken):
 # ================
 def gate_buildings(buildings, taken):
 	ids = building_identities(buildings, taken)
-	moved = {}
+	old_ids = [row[OBJECT_ID_COLUMN] for row in buildings]
 	for row in buildings:
-		if ids[row[1]] != row[1]:
-			moved[row[1]] = ids[row[1]]
-			row[1] = moved[row[1]]
-	return moved
+		row[OBJECT_ID_COLUMN] = ids[row[OBJECT_ID_COLUMN]]
+	return {old: ids[old] for old in old_ids if ids[old] != old}
+
+
+#============================================================================
+# Links and their conditions
+#============================================================================
+
+
+# ================
+# is_unevaluated
+# ================
+def is_unevaluated(condition):
+	"""Whether a link condition is of a kind the v1.150 server does not evaluate."""
+	kind = int(condition[0])
+	return kind != NO_CONDITION_KIND and kind not in LINK_KINDS_EVALUATED
+
+
+# ================
+# translate_condition
+#
+# One link condition [kind, operand, operand] as the native table holds
+# it: a level clamped to the build's cap, an item renumbered through
+# items, a kind the server does not evaluate emptied (the server refuses
+# the whole catalogue otherwise). None when an item condition names an
+# item items does not map.
+# ================
+def translate_condition(condition, level_cap, items):
+	kind, operand, second = condition
+	if int(kind) in LINK_KINDS_ITEM:
+		item = items.get(operand)
+		return None if item is None else [kind, item, second]
+	if kind == str(LINK_KIND_LEVEL) and int(operand) > level_cap:
+		return [kind, str(level_cap), second]
+	return list(NO_CONDITION) if is_unevaluated(condition) else condition
 
 
 # ================
@@ -205,30 +298,146 @@ def translate_link(row, ids, level_cap, dropped=None, items=None):
 
 	Returns None when an item condition names an item items does not map:
 	dropping that condition would open a keyed gate to everyone, so the
-	whole link stays out (merge_gate_tables reports it).
+	whole link stays out (merge_gate_tables reports it). The conditions
+	dropped ahead of that item's are still reported, as they always were.
 	"""
 	columns = list(row[:LINK_COLUMNS])
-	columns[1], columns[2] = ids[row[1]], ids[row[2]]
-	columns[4], columns[5] = "1", "0"
-	for at in range(6, LINK_COLUMNS, 3):
-		if columns[at] == str(LINK_KIND_LEVEL) and int(columns[at + 1]) > level_cap:
-			columns[at + 1] = str(level_cap)
-		if int(columns[at]) in LINK_KINDS_ITEM:
-			item = (items or {}).get(columns[at + 1])
-			if item is None:
-				return None
-			columns[at + 1] = item
-			continue
-		# A condition kind the v1.150 server does not evaluate is dropped;
-		# the server refuses the whole catalogue otherwise.
-		if int(columns[at]) != 0 and int(columns[at]) not in LINK_KINDS_EVALUATED:
-			if dropped is not None:
-				dropped.append({
-					"from": columns[1], "to": columns[2],
-					"kind": int(columns[at]), "operands": columns[at + 1:at + 3]
-				})
-			columns[at:at + 3] = ["0", "0", "0"]
-	return columns
+	columns[LINK_FROM_COLUMN], columns[LINK_TO_COLUMN] = ids[row[LINK_FROM_COLUMN]], ids[row[LINK_TO_COLUMN]]
+	columns[LINK_SCHEDULE_COLUMNS] = LINK_SCHEDULE_ALWAYS
+	sources = [columns[at:at + LINK_CONDITION_WIDTH] for at in LINK_CONDITION_COLUMNS]
+	translated = [translate_condition(source, level_cap, items or {}) for source in sources]
+	unmapped = translated.index(None) if None in translated else len(translated)
+	lost = [source for source in sources[:unmapped] if is_unevaluated(source)]
+	if dropped is not None:
+		dropped.extend(dropped_condition(columns, source) for source in lost)
+	if unmapped < len(translated):
+		return None
+	return columns[:LINK_CONDITIONS_START] + [value for condition in translated for value in condition]
+
+
+# ================
+# dropped_condition
+# ================
+def dropped_condition(columns, condition):
+	"""The report of one condition a link lost, by the link's renumbered ends."""
+	return {
+		"from": columns[LINK_FROM_COLUMN], "to": columns[LINK_TO_COLUMN],
+		"kind": int(condition[0]), "operands": condition[1:]
+	}
+
+
+# ================
+# joins_new_gate
+#
+# Whether a source link belongs in the merge: in service, with a new
+# gate at one end, and at the other a new gate or one the native table
+# holds by code.
+# ================
+def joins_new_gate(row, numbering):
+	if len(row) != LINK_COLUMNS or row[LINK_SERVICE_COLUMN] != IN_SERVICE:
+		return False
+	near, far = row[LINK_FROM_COLUMN], row[LINK_TO_COLUMN]
+	if near not in numbering.new_ids and far not in numbering.new_ids:
+		return False
+	other = far if near in numbering.new_ids else near
+	return other in numbering.new_ids or numbering.source_codes.get(other) in numbering.native_ids
+
+
+# ================
+# omitted_link
+# ================
+def omitted_link(row, ids):
+	"""The report of a link left out for an item the variant does not carry."""
+	conditions = [row[at:at + LINK_CONDITION_WIDTH] for at in LINK_CONDITION_COLUMNS]
+	return {
+		"from": ids[row[LINK_FROM_COLUMN]], "to": ids[row[LINK_TO_COLUMN]],
+		"items": sorted({condition[1] for condition in conditions if int(condition[0]) in LINK_KINDS_ITEM})
+	}
+
+
+# ================
+# gate_links
+#
+# The source links that join the new gates, translated; with the
+# conditions they lost and the links left out whole.
+# ================
+def gate_links(links_raw, numbering, level_cap, items):
+	dropped = []
+	joining = [row for row in stage1.table_rows(links_raw) if joins_new_gate(row, numbering)]
+	translated = [(row, translate_link(row, numbering.ids, level_cap, dropped, items)) for row in joining]
+	links = [link for _, link in translated if link is not None]
+	omitted = [omitted_link(row, numbering.ids) for row, link in translated if link is None]
+	return links, dropped, omitted
+
+
+#============================================================================
+# The merge
+#============================================================================
+
+
+# ================
+# gate_numbering
+#
+# The merge's numbering, refused when the source lacks one of codes or
+# when a new gate's source id is already a native teleport id.
+# ================
+def gate_numbering(native_gates, source_gates, codes):
+	native_ids = {code: row[TELEPORT_ID_COLUMN] for code, row in native_gates.items()}
+	source_codes = {row[TELEPORT_ID_COLUMN]: code for code, row in source_gates.items()}
+	new_ids = {row[TELEPORT_ID_COLUMN] for code, row in source_gates.items() if code in codes}
+	if len(new_ids) != len(codes):
+		raise SystemExit(f"VSRO teleportdata lacks some of {codes}")
+	if new_ids & set(native_ids.values()):
+		raise SystemExit("a VSRO gate id is already a native teleport id")
+	ids = {source_id: native_ids.get(code, source_id) for source_id, code in source_codes.items()}
+	return GateNumbering(ids, new_ids, source_codes, native_ids)
+
+
+# ================
+# gate_data_rows
+#
+# The new gates' teleportdata rows; a gate named in flatten has its
+# destination world set to the persistent world.
+# ================
+def gate_data_rows(source_gates, codes, flatten):
+	rows = [list(source_gates[code]) for code in codes]
+	for row in [row for code, row in zip(codes, rows) if code in flatten]:
+		row[TELEPORT_WORLD_COLUMN] = temple.SOURCE_WORLD_COLUMN_VALUE
+	return rows
+
+
+# ================
+# gate_building_rows
+#
+# The source building rows the gates stand on, and the standalone ones
+# named by code; refused when a standalone code has no row.
+# ================
+def gate_building_rows(buildings_raw, building_ids, standalone):
+	whole = [row for row in stage1.table_rows(buildings_raw) if len(row) >= BUILDING_COLUMNS]
+	rows = [
+		list(row) for row in whole
+		if row[OBJECT_ID_COLUMN] in building_ids or row[OBJECT_CODE_COLUMN] in standalone
+	]
+	missing = standalone - {row[OBJECT_CODE_COLUMN] for row in rows}
+	if missing:
+		raise SystemExit(f"VSRO teleportbuilding lacks {sorted(missing)}")
+	return rows
+
+
+# ================
+# gate_text_rows
+#
+# The names of the new gates and buildings the native text table lacks,
+# as native rows.
+# ================
+def gate_text_rows(native_text, source_text, data_rows, buildings):
+	wanted = {row[TELEPORT_TEXT_COLUMN] for row in data_rows} | {row[BUILDING_TEXT_COLUMN] for row in buildings}
+	held = {row[TEXT_KEY_COLUMN] for row in stage1.table_rows(native_text) if len(row) > TEXT_KEY_COLUMN}
+	texts = {
+		row[TEXT_KEY_COLUMN]: row for row in stage1.table_rows(source_text)
+		if len(row) >= TEXT_COLUMNS and row[TEXT_KEY_COLUMN] in wanted
+	}
+	return [native_text_row(texts[key]) for key in sorted(texts) if key not in held]
 
 
 # ================
@@ -255,66 +464,27 @@ def merge_gate_tables(
 	Returns {name: bytes} for the changed files, and the list of gates
 	added.
 	"""
-	native_gates = by_column(native["teleportdata.txt"], 2, TELEPORT_COLUMNS)
-	vsro_gates = by_column(vsro["teleportdata.txt"], 2, TELEPORT_COLUMNS)
-	native_ids = {code: row[1] for code, row in native_gates.items()}
-	vsro_codes = {row[1]: code for code, row in vsro_gates.items()}
-	new_ids = {row[1] for code, row in vsro_gates.items() if code in codes}
-	if len(new_ids) != len(codes):
-		raise SystemExit(f"VSRO teleportdata lacks some of {codes}")
-	if new_ids & {row[1] for row in native_gates.values()}:
-		raise SystemExit("a VSRO gate id is already a native teleport id")
-	ids = {vsro_id: native_ids.get(code, vsro_id) for vsro_id, code in vsro_codes.items()}
+	native_gates = by_column(native[TELEPORT_DATA], TELEPORT_CODE_COLUMN, TELEPORT_COLUMNS)
+	source_gates = by_column(vsro[TELEPORT_DATA], TELEPORT_CODE_COLUMN, TELEPORT_COLUMNS)
+	numbering = gate_numbering(native_gates, source_gates, codes)
 
-	data_rows = []
-	for code in codes:
-		row = list(vsro_gates[code])
-		if code in flatten:
-			row[TELEPORT_WORLD_COLUMN] = temple.SOURCE_WORLD_COLUMN_VALUE
-		data_rows.append(row)
-	building_ids = {row[3] for row in data_rows}
-	standalone = set(buildings)
-	buildings = [
-		list(row) for row in stage1.table_rows(vsro["teleportbuilding.txt"])
-		if len(row) >= BUILDING_COLUMNS and (row[1] in building_ids or row[2] in standalone)
-	]
-	missing = standalone - {row[2] for row in buildings}
-	if missing:
-		raise SystemExit(f"VSRO teleportbuilding lacks {sorted(missing)}")
-	moved = gate_buildings(buildings, taken | by_ids(native["teleportbuilding.txt"]))
+	data_rows = gate_data_rows(source_gates, codes, flatten)
+	building_ids = {row[TELEPORT_BUILDING_COLUMN] for row in data_rows}
+	building_rows = gate_building_rows(vsro[TELEPORT_BUILDING], building_ids, set(buildings))
+	moved = gate_buildings(building_rows, taken | by_ids(native[TELEPORT_BUILDING]))
 	for row in data_rows:
-		row[3] = moved.get(row[3], row[3])
-	links, dropped_conditions, omitted_links = [], [], []
-	for row in stage1.table_rows(vsro["teleportlink.txt"]):
-		if len(row) != LINK_COLUMNS or row[0] != "1" or not ({row[1], row[2]} & new_ids):
-			continue
-		other = row[2] if row[1] in new_ids else row[1]
-		if other not in new_ids and (other not in vsro_codes or vsro_codes[other] not in native_ids):
-			continue
-		translated = translate_link(row, ids, level_cap, dropped_conditions, items)
-		if translated is None:
-			omitted_links.append({
-				"from": ids[row[1]], "to": ids[row[2]],
-				"items": sorted({row[at + 1] for at in range(6, LINK_COLUMNS, 3) if int(row[at]) in LINK_KINDS_ITEM})
-			})
-			continue
-		links.append(translated)
-
-	text_keys = {row[4] for row in data_rows} | {row[5] for row in buildings}
-	native_keys = {row[1] for row in stage1.table_rows(native["text"]) if len(row) > 1}
-	texts = {
-		row[1]: row for row in stage1.table_rows(vsro["text"]) if len(row) >= 10 and row[1] in text_keys
-	}
-	text_rows = [native_text_row(texts[key]) for key in sorted(texts) if key not in native_keys]
+		row[TELEPORT_BUILDING_COLUMN] = moved.get(row[TELEPORT_BUILDING_COLUMN], row[TELEPORT_BUILDING_COLUMN])
+	links, dropped_conditions, omitted_links = gate_links(vsro[TELEPORT_LINK], numbering, level_cap, items)
+	text_rows = gate_text_rows(native[TEXT_TABLE], vsro[TEXT_TABLE], data_rows, building_rows)
 	return {
-		"teleportdata.txt": append_rows(native["teleportdata.txt"], data_rows),
-		"teleportbuilding.txt": append_rows(native["teleportbuilding.txt"], buildings),
-		"teleportlink.txt": append_rows(native["teleportlink.txt"], links),
-		"text": append_rows(native["text"], text_rows)
+		TELEPORT_DATA: append_rows(native[TELEPORT_DATA], data_rows),
+		TELEPORT_BUILDING: append_rows(native[TELEPORT_BUILDING], building_rows),
+		TELEPORT_LINK: append_rows(native[TELEPORT_LINK], links),
+		TEXT_TABLE: append_rows(native[TEXT_TABLE], text_rows)
 	}, {
-		"gates": list(codes), "links": len(links), "buildings": len(buildings), "texts": len(text_rows),
+		"gates": list(codes), "links": len(links), "buildings": len(building_rows), "texts": len(text_rows),
 		# The server hides these structures while SRO_ALEXANDRIA is off (alexandria.go).
-		"buildingCodes": sorted(row[2] for row in buildings),
+		"buildingCodes": sorted(row[OBJECT_CODE_COLUMN] for row in building_rows),
 		# Link conditions the native catalogue cannot evaluate yet, reported
 		# so the loss is visible in the build output and manifest (#1749).
 		**({"droppedConditions": dropped_conditions} if dropped_conditions else {}),
@@ -325,12 +495,7 @@ def merge_gate_tables(
 
 
 #============================================================================
-# Region names, world map and minimap
-#============================================================================
-
-
-#============================================================================
-# Trees
+# The level cap
 #============================================================================
 
 
@@ -359,18 +524,37 @@ def gate_level_cap(environ=None):
 
 
 # ================
+# read_gate_tables
+#
+# The gate tables and the object-name text table of the native tree and
+# of the source client, each keyed as merge_gate_tables reads them.
+# ================
+def read_gate_tables(vsro_root, native_tree):
+	tables = {name: native_tree.read(variant_tables.text_path(name)) for name in GATE_TABLES}
+	tables[TEXT_TABLE] = native_tree.read(variant_tables.text_path(NATIVE_TEXT_FILE))
+	with later_tables.Archive.open(vsro_root) as source:
+		vsro = {name: source.file(name) for name in GATE_TABLES}
+		vsro[TEXT_TABLE] = source.file(SOURCE_TEXT_FILE)
+	return tables, vsro
+
+
+# ================
 # add_gates
 # ================
 def add_gates(vsro_root, native, out):
 	"""Write the gate rows into the variant's textdata; returns their summary and tables."""
+	with game_tree.variant_tree(native, out) as variant:
+		return stage_gates(vsro_root, variant)
+
+
+# ================
+# stage_gates
+#
+# add_gates over the variant's tree.
+# ================
+def stage_gates(vsro_root, variant):
 	level_cap = gate_level_cap()
-	textdata = Path("Media_extracted") / TEXTDATA
-	names = ("teleportdata.txt", "teleportbuilding.txt", "teleportlink.txt")
-	tables = {name: (native / textdata / name).read_bytes() for name in names}
-	tables["text"] = (native / textdata / "textdataname.txt").read_bytes()
-	with later_tables.Archive.open(vsro_root) as source:
-		vsro = {name: source.file(name) for name in names}
-		vsro["text"] = source.file("textdata_object.txt")
+	tables, vsro = read_gate_tables(vsro_root, variant.native)
 	from cap110.cap110_monsters import tomb_enabled
 	codes = GATE_CODES + TOMB_GATE_CODES if tomb_enabled() else GATE_CODES
 	buildings = ()
@@ -381,8 +565,8 @@ def add_gates(vsro_root, native, out):
 	# and every released id, whose items later steps add (the pin).
 	# Every consumer tests building ids, all under BUILDING_ID_LIMIT
 	# (building_identities, free_building_ids).
-	taken = published_ids.occupied_objects(native / textdata) | published_ids.taken_objects(
-		out / textdata, below=BUILDING_ID_LIMIT)
+	taken = published_ids.occupied_objects(variant.native) | published_ids.taken_objects(
+		variant, below=BUILDING_ID_LIMIT)
 	merged, summary = merge_gate_tables(
 		tables, vsro, codes=codes, level_cap=level_cap, flatten=TEMPLE_GATE_CODES, taken=taken,
 		buildings=buildings
@@ -392,5 +576,5 @@ def add_gates(vsro_root, native, out):
 			f"({', '.join(dropped['operands'])}) dropped; the v1.150 server has no evaluator for it")
 	log_omitted_links("gates", summary)
 	for name, content in merged.items():
-		replace_file(out / textdata / ("textdataname.txt" if name == "text" else name), content)
+		variant.write(variant_tables.text_path(NATIVE_TEXT_FILE if name == TEXT_TABLE else name), content)
 	return summary, merged

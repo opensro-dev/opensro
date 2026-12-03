@@ -25,6 +25,7 @@ import { parseCifDefines, applyCifPreprocessor } from "./shared/cifPreprocessor.
 import { describeSpriteFile, expandAuthoredDdjPaths, parseCifLayout } from "./shared/cifResources.mjs";
 import { attachCifSpriteResources } from "./shared/cifSpriteResources.mjs";
 import { normalizeAssetPath, readText, writeJson } from "./shared/resourceIo.mjs";
+import { NATIVE_IMAGE_SUFFIX } from "./shared/assetPaths.mjs";
 
 // The v1.696 interface import's output paths and staging names (#5118).
 const INTERFACE_INDEX = "/assets/data/res-ui-v1696/index.json";
@@ -62,7 +63,8 @@ const V1696_TEXT_SUFFIX = ".txt";
 const V1696_JSON_SUFFIX = ".json";
 // An archive texture path, and the PNG the build publishes it as.
 const DDJ_PATTERN = /\.ddj$/i;
-const PNG_SUFFIX = ".png";
+// The guide's monster masks are drawn by the import (PNG); its archive art ships native.
+const MASK_SUFFIX = ".png";
 
 /*
 ================
@@ -135,11 +137,11 @@ export function laterWorldMapGuidePublicPaths( catalog ) {
 	const paths = [ LATER_WORLDMAP_GUIDE_CATALOG ];
 	if ( catalog && typeof catalog.imageRoot === "string" ) {
 		for ( const name of catalog.art ?? [] ) {
-			if ( typeof name === "string" && name ) paths.push( catalog.imageRoot + name + PNG_SUFFIX );
+			if ( typeof name === "string" && name ) paths.push( catalog.imageRoot + name + NATIVE_IMAGE_SUFFIX );
 		}
 		for ( const monster of catalog.monsters ?? [] ) {
 			for ( const tile of monster?.tiles ?? [] ) {
-				if ( typeof tile?.[2] === "string" && tile[2] ) paths.push( catalog.imageRoot + tile[2] + PNG_SUFFIX );
+				if ( typeof tile?.[2] === "string" && tile[2] ) paths.push( catalog.imageRoot + tile[2] + MASK_SUFFIX );
 			}
 		}
 	}
@@ -181,7 +183,7 @@ export async function importLaterWorldMapGuideStep() {
 
 // CIFMacroSystemGuide's under-minimap icon (#3907): icon/etc/mecro_0.ddj
 // from the pinned v1.696 Media.pk2 (SRO_V1696_ROOT).
-const LATER_MACRO_GUIDE_ICON = "/assets/images/Media_extracted/icon/etc/mecro_0.png";
+const LATER_MACRO_GUIDE_ICON = "/assets/images/Media_extracted/icon/etc/mecro_0.texture";
 
 /*
 ================
@@ -211,7 +213,7 @@ export function laterMacroGuidePublicPaths() {
 ================
 importLaterMacroGuideStep
 
-Publishes mecro_0.png for CIFMacroSystemGuide. Without the archive the
+Publishes mecro_0.texture for CIFMacroSystemGuide. Without the archive the
 build says so in one line; the HUD hides the button when the image is
 missing.
 ================
@@ -291,7 +293,7 @@ export function laterCollectionBookImportPlan( env = process.env, archiveThere =
 laterCollectionBookPublicPaths
 
 The public paths the importer's own catalogue names: the data file, the
-32 big icons and the underbar icon, each .ddj published as .png.
+32 big icons and the underbar icon, each .ddj published as .texture.
 ================
 */
 export function laterCollectionBookPublicPaths( catalog ) {
@@ -302,11 +304,11 @@ export function laterCollectionBookPublicPaths( catalog ) {
 	const paths = [ LATER_COLLECTION_BOOK_CATALOG ];
 	for ( const item of catalog.items ) {
 		if ( typeof item?.bigIcon === "string" && item.bigIcon ) {
-			paths.push( imageRoot + item.bigIcon.replace( DDJ_PATTERN, PNG_SUFFIX ) );
+			paths.push( imageRoot + item.bigIcon.replace( DDJ_PATTERN, NATIVE_IMAGE_SUFFIX ) );
 		}
 	}
 	if ( typeof catalog.underbarIcon === "string" && catalog.underbarIcon ) {
-		paths.push( imageRoot + catalog.underbarIcon.replace( DDJ_PATTERN, PNG_SUFFIX ) );
+		paths.push( imageRoot + catalog.underbarIcon.replace( DDJ_PATTERN, NATIVE_IMAGE_SUFFIX ) );
 	}
 	return paths;
 }
@@ -371,7 +373,9 @@ laterCentreBannerPublicPaths
 ================
 */
 export function laterCentreBannerPublicPaths() {
-	return [ "corner", "edge", "edge2" ].map( ( part ) => LATER_CENTRE_BANNER_ROOT + `com_center_${part}.png` );
+	return [ "corner", "edge", "edge2" ].map( ( part ) =>
+		LATER_CENTRE_BANNER_ROOT + `com_center_${part}${NATIVE_IMAGE_SUFFIX}`
+	);
 }
 
 /*
@@ -418,7 +422,7 @@ Map an authored DDJ path or frame prefix to the separate v1.696 art tree.
 ================
 */
 export function v1696ImagePublicPath( ddjPath ) {
-	return V1696_IMAGE_ROOT + normalizeAssetPath( ddjPath ).replace( DDJ_PATTERN, PNG_SUFFIX );
+	return V1696_IMAGE_ROOT + normalizeAssetPath( ddjPath ).replace( DDJ_PATTERN, NATIVE_IMAGE_SUFFIX );
 }
 
 /*
@@ -433,7 +437,7 @@ tree. Stems are v1696_interface_art.art_stem's: folded, no .ddj.
 export function v1696ArtPublicPath( ddjPath, shared ) {
 	const stem = normalizeAssetPath( ddjPath ).replace( DDJ_PATTERN, "" );
 	if ( !shared.has( stem ) ) return v1696ImagePublicPath( ddjPath );
-	return V1150_IMAGE_ROOT + stem + (DDJ_PATTERN.test( ddjPath ) ? PNG_SUFFIX : "");
+	return V1150_IMAGE_ROOT + stem + (DDJ_PATTERN.test( ddjPath ) ? NATIVE_IMAGE_SUFFIX : "");
 }
 
 /*

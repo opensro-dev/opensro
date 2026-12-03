@@ -12,6 +12,7 @@ port-only, not native.
 ===========================================================================
 */
 import type { AssetOwner } from "@/engine/contracts/assets";
+import { nativeImage, nativeImageState } from "@/engine/foundation/assets/native-image-path";
 import type { Pose } from "@/engine/contracts/gameplay";
 import type { UiControl, UiEvent, UiQuad, UiRect, UiView } from "@/engine/contracts/ui";
 import type { AuthoredControl, AuthoredLayout } from "@/engine/foundation/ui/authored-layout";
@@ -82,10 +83,10 @@ const WORLD_MAP_WIDTH = MAP_WINDOW_WIDTH, WORLD_MAP_HEIGHT = MAP_WINDOW_HEIGHT;
 // at native scale for panning; the generic window fit would otherwise draw
 // the whole window, labels included, at a fraction of their size.
 const COMPACT_MAP_MARGIN = 4;
-const ROOT = "/assets/images/Media_extracted/";
+const ROOT = "Media/";
 // Job war: the dungeon pages' blue teleporter sign marks the
 // Behemoth; JOB_WAR_MAP_ID + gid is its button (ui.ts asks to teleport).
-const JOB_WAR_SIGN = ROOT + "interface/worldmap/dungeon/map_world_iconwf.png";
+const JOB_WAR_SIGN = nativeImage( ROOT + "interface/worldmap/dungeon/map_world_iconwf.ddj" );
 export const JOB_WAR_MAP_ID = "jobwar-map:";
 // The sign is drawn larger than the map's other signs, centred on its point.
 const JOB_WAR_SIGN_SIZE = 28;
@@ -685,7 +686,7 @@ export function createWorldMapHud( options: MapHudOptions ) {
 							x: target.x,
 							z: target.z,
 							rotation: 0,
-							path: ROOT + "interface/worldmap/wmap_sign_questnpc.png"
+							path: nativeImage( ROOT + "interface/worldmap/wmap_sign_questnpc.ddj" )
 						} );
 					}
 				}
@@ -702,7 +703,7 @@ export function createWorldMapHud( options: MapHudOptions ) {
 									x: target.x,
 									z: target.z,
 									rotation: 0,
-									path: ROOT + "interface/worldmap/wmap_quest_icon.png"
+									path: nativeImage( ROOT + "interface/worldmap/wmap_quest_icon.ddj" )
 								} );
 							}
 						}
@@ -718,7 +719,7 @@ export function createWorldMapHud( options: MapHudOptions ) {
 						x: spot.x,
 						z: spot.z,
 						rotation: 0,
-						path: ROOT + "interface/worldmap/wmap_sign_questnpc.png"
+						path: nativeImage( ROOT + "interface/worldmap/wmap_sign_questnpc.ddj" )
 					} );
 				}
 				for ( const point of game?.huntingPoints ?? [] ) {
@@ -728,7 +729,7 @@ export function createWorldMapHud( options: MapHudOptions ) {
 						x: live.x,
 						z: live.z,
 						rotation: -live.angle * Math.PI * 2 / 65536,
-						path: ROOT + "interface/worldmap/wmap_sign_huntingpoint.png"
+						path: nativeImage( ROOT + "interface/worldmap/wmap_sign_huntingpoint.ddj" )
 					} );
 				}
 				// Beta operator roster (port-only, beta-map.ts): every other online
@@ -762,7 +763,7 @@ export function createWorldMapHud( options: MapHudOptions ) {
 						x: row.x,
 						z: row.z,
 						rotation: 0,
-						path: ROOT + "interface/worldmap/wmap_sign_" + row.kind + ".png"
+						path: nativeImage( ROOT + "interface/worldmap/wmap_sign_" + row.kind + ".ddj" )
 					} );
 				}
 				// The species picked from the monster drawer (issue
@@ -774,7 +775,7 @@ export function createWorldMapHud( options: MapHudOptions ) {
 						x: picked.x,
 						z: picked.z,
 						rotation: 0,
-						path: ROOT + "interface/worldmap/wmap_sign_huntingpoint.png"
+						path: nativeImage( ROOT + "interface/worldmap/wmap_sign_huntingpoint.ddj" )
 					} );
 				}
 			}
@@ -841,7 +842,7 @@ export function createWorldMapHud( options: MapHudOptions ) {
 						...caveRoster.map( row => ({
 							x: row.x,
 							z: row.z,
-							path: ROOT + "interface/worldmap/wmap_sign_" + row.kind + ".png"
+							path: nativeImage( ROOT + "interface/worldmap/wmap_sign_" + row.kind + ".ddj" )
 						}) )
 					],
 					ground: guideCaveGround
@@ -971,7 +972,7 @@ export function createWorldMapHud( options: MapHudOptions ) {
 					...mapProjection.background,
 					...(mapGuide?.quads ?? []).map( q =>
 						q.texture.startsWith( "/assets/npc/hunting-portraits/" ) && !resources.has( q.texture ) ?
-							{ ...q, texture: HUNTING_MONSTER_SIGN } :
+							{ ...q, texture: nativeImage( HUNTING_MONSTER_SIGN ) } :
 							q
 					),
 					...(mapGuide?.labels ?? []).flatMap( row =>
@@ -1133,8 +1134,8 @@ export function createWorldMapHud( options: MapHudOptions ) {
 					mapLayout
 				);
 				for ( const row of mapMarkers ) paths.push( row.path );
-				if ( nestSigns ) paths.push( UNIQUE_NEST_SIGN );
-				paths.push( MAP_LOCAL_MARKER );
+				if ( nestSigns ) paths.push( nativeImage( UNIQUE_NEST_SIGN ) );
+				paths.push( nativeImage( MAP_LOCAL_MARKER ) );
 			}
 			// Admission holds a window until its art is resident (admission.ts;
 			// native never waits, 53FF00/5405DF), and trim() releases what no
@@ -1183,12 +1184,15 @@ export function createWorldMapHud( options: MapHudOptions ) {
 				controls.push( ...(mapGuide?.controls ?? []), ...mapHits );
 				if ( guideAvailable && mapPage === 0 && !caveMap ) {
 					paths.push(
-						ROOT + "interface/ifcommon/com_checkbutton_on.png",
-						ROOT + "interface/ifcommon/com_checkbutton_off.png"
+						nativeImage( ROOT + "interface/ifcommon/com_checkbutton_on.ddj" ),
+						nativeImage( ROOT + "interface/ifcommon/com_checkbutton_off.ddj" )
 					);
 					image(
 						[ mx + 10, my + 10, 16, 16 ],
-						ROOT + "interface/ifcommon/com_checkbutton_" + (mapGuideEnabled ? "on" : "off") + ".png"
+						nativeImageState(
+							ROOT + "interface/ifcommon/com_checkbutton.ddj",
+							mapGuideEnabled ? "_on" : "_off"
+						)
 					);
 					quads.push(
 						...text.quads( "Hunting", [ mx + 30, my + 10, 48, 17 ], full, [ .96, .88, .66, 1 ], {

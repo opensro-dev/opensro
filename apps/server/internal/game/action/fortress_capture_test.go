@@ -174,8 +174,12 @@ TestCaptureResetsAttackersToTheFortressGate
 On the stone's fall the new holder's side (the holder and the applied
 guilds of its union) stays where it stands and hears the fresh fortress
 list; every attacker, the old owner included, is reset to the fortress's
-own gate point - still inside the world, not expelled to the town. A
-resident outside the war keeps their place.
+own gate point - still inside the world, not expelled to the town - and
+hears the fresh list with the reset's re-entry, as every world entry
+does. That re-entry lands in a fortress world during the war, so it also
+carries the new holder's side of the registry, as the retail server's
+per-entry send does (#5399). A resident outside the war keeps their
+place and hears neither.
 ================
 */
 func TestCaptureResetsAttackersToTheFortressGate(t *testing.T) {
@@ -188,6 +192,7 @@ func TestCaptureResetsAttackersToTheFortressGate(t *testing.T) {
 		}
 	}
 	rt.FortressWarChanged(testDivision, now, true)
+	rt.Fortresses.SetPeriod(testDivision, fortress.PeriodWar, true)
 	rt.Fortresses.Occupy(testDivision, jangan, 7)
 	rt.Fortresses.SetApplication(testDivision, jangan, 9, fortress.RequestAttack, true)
 	rt.Fortresses.SetApplication(testDivision, jangan, 11, fortress.RequestAttack, true)
@@ -223,6 +228,7 @@ func TestCaptureResetsAttackersToTheFortressGate(t *testing.T) {
 		}
 	}
 	rt.FortressList = func(int64) []byte { return []byte{0} }
+	rt.WarGuilds = func(fortress.Record) []byte { return []byte{0x10} }
 	rt.RevivalRoll = func() (uint32, error) { return 0, nil }
 
 	killStructure(t, rt, c, structureKindGuardTower, now)
@@ -250,16 +256,24 @@ func TestCaptureResetsAttackersToTheFortressGate(t *testing.T) {
 		}
 		return false
 	}
+	heardRegistry := func(name string) bool {
+		for _, subtype := range heard[name] {
+			if subtype == 0x10 {
+				return true
+			}
+		}
+		return false
+	}
 	if !inside(c) || resets[c.Name] != 0 || !heardList(c.Name) {
 		t.Fatalf("the breaker: inside=%v resets=%d list=%v", inside(c), resets[c.Name], heardList(c.Name))
 	}
 	if !inside(ally) || resets[ally.Name] != 0 || !heardList(ally.Name) {
 		t.Fatalf("the new holder's ally: inside=%v resets=%d list=%v", inside(ally), resets[ally.Name], heardList(ally.Name))
 	}
-	if !atGate(old) || resets[old.Name] == 0 || heardList(old.Name) {
+	if !atGate(old) || resets[old.Name] == 0 || !heardList(old.Name) {
 		t.Fatalf("the old owner: atGate=%v resets=%d list=%v", atGate(old), resets[old.Name], heardList(old.Name))
 	}
-	if !atGate(oldAlly) || resets[oldAlly.Name] == 0 || heardList(oldAlly.Name) {
+	if !atGate(oldAlly) || resets[oldAlly.Name] == 0 || !heardList(oldAlly.Name) {
 		t.Fatalf("the old owner's ally: atGate=%v resets=%d list=%v", atGate(oldAlly), resets[oldAlly.Name], heardList(oldAlly.Name))
 	}
 	if !inside(by) || resets[by.Name] != 0 || heardList(by.Name) {
@@ -267,6 +281,20 @@ func TestCaptureResetsAttackersToTheFortressGate(t *testing.T) {
 	}
 	if !inside(quiet) || resets[quiet.Name] != 0 || heardList(quiet.Name) {
 		t.Fatalf("the unapplied ally: inside=%v resets=%d list=%v", inside(quiet), resets[quiet.Name], heardList(quiet.Name))
+	}
+	// The registry of the new defending side rides with the list at the
+	// capture to the holder's side, and with the reset attackers'
+	// re-entry into the fortress world; the untouched residents hear
+	// nothing.
+	for _, x := range []*enterworld.Character{c, ally, old, oldAlly} {
+		if !heardRegistry(x.Name) {
+			t.Fatalf("%s missed the new side's registry", x.Name)
+		}
+	}
+	for _, other := range []*enterworld.Character{by, quiet} {
+		if heardRegistry(other.Name) {
+			t.Fatalf("%s heard the registry and neither holds nor re-entered", other.Name)
+		}
 	}
 }
 

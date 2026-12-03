@@ -22,7 +22,8 @@ import { paramJobFraction, paramJobHelpText, paramJobRemainingMs } from "@/engin
 import { iconPath } from "./icon";
 import { skillMetadataById } from "@/engine/foundation/gameplay/skill-catalog";
 import { mostWantedRow } from "@/engine/foundation/gameplay/most-wanted";
-export const buffTimerRoot = "/assets/images/Media_extracted/icon/stateodd/";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
+export const buffTimerRoot = "Media/icon/stateodd/";
 // 6E6E00 kinds 7/8: the Academy buff bar's full scale is the saved
 // buff's 24 h window (0x5265C00 ms), and the slot-7 pass is offered
 // once an hour of the window has accumulated (6E2840).
@@ -376,7 +377,7 @@ export function abnormalIcon( bit: number ) {
 		"",
 		"incubation"
 	][bit];
-	return { path: name ? buffTimerRoot + "s_" + name + "_icon.png" : "", label: name ?? "" };
+	return { path: name ? nativeImage( buffTimerRoot + "s_" + name + "_icon.ddj" ) : "", label: name ?? "" };
 }
 
 /*

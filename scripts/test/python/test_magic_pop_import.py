@@ -14,6 +14,7 @@ earlier steps wrote it.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import pk2_fixture
 import json
 import tempfile
 import unittest
@@ -23,12 +24,12 @@ from unittest import mock
 from cap110 import cap110_item_import as shared
 from cap110 import cap110_items as items
 from core import pin_file
-from content import jupiter_import as jupiter
 from content import magic_pop_import as pop
 from avatars import mall_avatar_import as avatars
 from core import sro_pk2
 from test_nasrun_import import archive_bytes, utf16
 from core import build_env
+from core import game_tree
 
 # Native ids the output tree holds (v1.150 rows) and the later ids of the
 # fixture's v1.696 rows; the import must never keep a later id.
@@ -173,6 +174,33 @@ def tree_row(group, sub):
 	return ["1", "3", "1", "6", "2", "100", group, "101", sub, "15"]
 
 
+
+# ================
+# TextView
+#
+# The variant's tables as the build reads them: through the variant tree
+# over the native client, each read on a tree opened for it (a test runs
+# the import between reads, and the import opens its own).
+# ================
+class TextView:
+	def __init__(self, native, output):
+		self.native, self.output = native, output
+
+	def table(self, name):
+		return pk2_fixture.read_variant(self.native, self.output, pk2_fixture.text_path(name))
+
+	def has(self, name):
+		return self.has_file(pk2_fixture.text_path(name))
+
+	def has_file(self, game_path):
+		with game_tree.variant_tree(self.native, self.output) as variant:
+			return variant.exists(game_path)
+
+	def laid_tables(self):
+		folder = pk2_fixture.variant_text(self.output)
+		return [path.name for path in folder.iterdir()] if folder.is_dir() else []
+
+
 # ================
 # MagicPopImportTest
 # ================
@@ -186,10 +214,8 @@ class MagicPopImportTest(unittest.TestCase):
 	# ================
 	def fixture(self, base, pool_rows=None, later_items=None, machine=pop.MACHINE_CODENAME, extra_names=()):
 		later, native, output = base / "later", base / "native", base / "output"
-		text_root = output / pop.TEXT_ROOT
-		text_root.mkdir(parents=True)
 		later.mkdir()
-		(native / pop.TEXT_ROOT).mkdir(parents=True)
+		tables = {}
 		if later_items is None:
 			later_items = [
 				gear_row("ITEM_EVENT_CH_SWORD_01_A_RARE", LATER_EVENT_SWORD, 1),
@@ -265,26 +291,27 @@ class MagicPopImportTest(unittest.TestCase):
 		native_items = [plain_row("ITEM_CH_TBLADE_07_A_RARE", NATIVE_GEAR, ("3", "1", "6", "4")),
 			plain_row("ITEM_ETC_E060517_MON_GENERATION_BOX", NATIVE_BOX, ("3", "3", "15", "1")),
 			plain_row("ITEM_ETC_ARCHEMY_MAGICSTONE_LUCK_10", NATIVE_STONE, ("3", "3", "11", "7"))]
-		(text_root / "itemdata.txt").write_bytes(utf16([["itemdata_5000.txt"]]))
-		(text_root / "itemdata_5000.txt").write_bytes(utf16(native_items))
 		machine_row = ["1", str(pop.MACHINE_ID), machine]
-		(text_root / "characterdata.txt").write_bytes(utf16([["characterdata_9000.txt"]]))
-		(text_root / "characterdata_9000.txt").write_bytes(utf16([machine_row]))
-		(text_root / "skilldata.txt").write_bytes(utf16([["skilldata_9000.txt"]]))
-		(text_root / "skilldata_9000.txt").write_bytes(utf16([]))
-		# The native section order (characterInfo first, where the section
-		# writer inserts rows).
-		(text_root / "skilleffect.txt").write_bytes(utf16([
-			["#section", "characterInfo"], ["#section", "skillaniset2"], ["#section", "skilleffectset"],
-		]))
-		native_names = utf16([text_row("SN_ITEM_CH_SWORD_01_A_RARE", "Sword one")])
-		(text_root / pop.NAME_TABLE).write_bytes(native_names)
-		(native / pop.TEXT_ROOT / pop.NAME_TABLE).write_bytes(native_names)
-		ui = utf16([["1", "UIIT_CTL_WK_CH_WEAPON", "Weapon", "", "", "Weapon", "Weapon", "Weapon", "Weapon", "Weapon"],
-			["1", "UIIT_CTL_WK_CH_WEAPON_SWORD", "Sword", "", "", "Sword", "Sword", "Sword", "Sword", "Sword"]])
-		(text_root / pop.UI_TABLE).write_bytes(ui)
-		self.before = {path.name: path.read_bytes() for path in text_root.iterdir()}
-		return later, native, output, text_root
+		tables.update({
+			"itemdata.txt": utf16([["itemdata_5000.txt"]]),
+			"itemdata_5000.txt": utf16(native_items),
+			"characterdata.txt": utf16([["characterdata_9000.txt"]]),
+			"characterdata_9000.txt": utf16([machine_row]),
+			"skilldata.txt": utf16([["skilldata_9000.txt"]]),
+			"skilldata_9000.txt": utf16([]),
+			# The native section order (characterInfo first, where the
+			# section writer inserts rows).
+			"skilleffect.txt": utf16([
+				["#section", "characterInfo"], ["#section", "skillaniset2"], ["#section", "skilleffectset"],
+			]),
+			pop.NAME_TABLE: utf16([text_row("SN_ITEM_CH_SWORD_01_A_RARE", "Sword one")]),
+			pop.UI_TABLE: utf16([
+				["1", "UIIT_CTL_WK_CH_WEAPON", "Weapon", "", "", "Weapon", "Weapon", "Weapon", "Weapon", "Weapon"],
+				["1", "UIIT_CTL_WK_CH_WEAPON_SWORD", "Sword", "", "", "Sword", "Sword", "Sword", "Sword", "Sword"]]),
+		})
+		pk2_fixture.native_client(native, pk2_fixture.text_files(tables))
+		self.before = tables
+		return later, native, output, TextView(native, output)
 
 	# ================
 	# run_import
@@ -302,21 +329,17 @@ class MagicPopImportTest(unittest.TestCase):
 		self.closure_worn = {}
 		self.model_seeds = []
 
-		def copy_asset_closure(rows, native_root, output_root, archives, worn=True):
+		def copy_asset_closure(rows, variant, archives, worn=True):
 			self.closure_rows += [row[items.CODENAME] for row in rows]
 			self.closure_worn.update({row[items.CODENAME]: worn for row in rows})
 			path = "icon/item/china/weapon/event_fixture.ddj"
-			target = output_root / shared.FOLDERS["Media"] / path
-			target.parent.mkdir(parents=True, exist_ok=True)
-			target.write_bytes(b"icon")
+			variant.write(f"Media/{path}", b"icon")
 			return [{"archive": "Media", "path": path, "source": "later", "sha256": "x"}]
 
-		def copy_resource_closure(seeds, native_root, output_root, archives, posture=None):
+		def copy_resource_closure(seeds, variant, archives, posture=None):
 			self.model_seeds += sorted(seed[1] for seed in seeds)
 			path = "etc/summon_flower_01.bsr"
-			target = output_root / shared.FOLDERS["Data"] / path
-			target.parent.mkdir(parents=True, exist_ok=True)
-			target.write_bytes(b"model")
+			variant.write(f"Data/{path}", b"model")
 			return [{"archive": "Data", "path": path, "source": "later", "sha256": "x"}]
 
 		with mock.patch.object(avatars, "open_archives", open_archives), \
@@ -332,7 +355,7 @@ class MagicPopImportTest(unittest.TestCase):
 	# ================
 	def pool(self, text_root):
 		rows = [line.split("\t") for line in
-			(text_root / pop.POOL_TABLE).read_bytes().decode("utf-16").splitlines() if line.strip()]
+			text_root.table(pop.POOL_TABLE).decode("utf-16").splitlines() if line.strip()]
 		for row in rows:
 			self.assertEqual(len(row), pop.POOL_COLUMNS)
 		return rows
@@ -434,7 +457,7 @@ class MagicPopImportTest(unittest.TestCase):
 			for identity in summary["items"].values():
 				self.assertNotIn(identity, (LATER_EVENT_SWORD, LATER_EVENT_BOW, LATER_SP_SCROLL, LATER_FLOWER, NATIVE_GEAR, NATIVE_BOX))
 			shard = {row[items.CODENAME]: row for row in (line.split("\t") for line in
-				(text_root / pop.ITEM_SHARD).read_bytes().decode("utf-16").splitlines() if line.strip())}
+				text_root.table(pop.ITEM_SHARD).decode("utf-16").splitlines() if line.strip())}
 			self.assertEqual(sorted(shard), sorted(gear + carried))
 			for code in gear:
 				self.assertEqual(shard[code][pop.SOCKET_PARAM:pop.SOCKET_PARAM + 2], ["-1", items.UNUSED])
@@ -442,17 +465,17 @@ class MagicPopImportTest(unittest.TestCase):
 				self.assertEqual(shard[code][items.PLACEHOLDER_NAME], items.UNUSED)
 			# A carried prize keeps the later row's parameters as authored.
 			self.assertEqual(shard["ITEM_ETC_SUMMON_FLOWER_01"][items.PARAM_FIRST + 1], "STRUCTURE_SUMMON_FLOWER_01")
-			manifest = (text_root / "itemdata.txt").read_bytes().decode("utf-16")
+			manifest = text_root.table("itemdata.txt").decode("utf-16")
 			self.assertIn(pop.ITEM_SHARD, manifest)
-			names = (text_root / pop.NAME_TABLE).read_bytes().decode("utf-16")
+			names = text_root.table(pop.NAME_TABLE).decode("utf-16")
 			self.assertIn("Bow nine", names)
 			self.assertEqual(summary["texts"], ["SN_ITEM_CH_BOW_09_A_RARE", "SN_ITEM_ETC_SUMMON_FLOWER_01",
 				"SN_ITEM_EVENT_SKILLPOINT_SCROLL"] + [
 				f"SN_SKILL_SUMMON_FLOWER_{number:02d}" for number in range(1, 6)])
 			again = self.run_import(later, native, output, {})
 			self.assertEqual(again["items"], summary["items"])
-			self.assertEqual((text_root / pop.NAME_TABLE).read_bytes().decode("utf-16").count("Bow nine"), 1)
-			self.assertEqual((text_root / "itemdata.txt").read_bytes().decode("utf-16").count(pop.ITEM_SHARD), 1)
+			self.assertEqual(text_root.table(pop.NAME_TABLE).decode("utf-16").count("Bow nine"), 1)
+			self.assertEqual(text_root.table("itemdata.txt").decode("utf-16").count(pop.ITEM_SHARD), 1)
 
 	# ================
 	# test_flowers_stage_kinds_skills_and_effects
@@ -467,21 +490,21 @@ class MagicPopImportTest(unittest.TestCase):
 			later, native, output, text_root = self.fixture(Path(root))
 			summary = self.run_import(later, native, output, {})
 			kinds = {row[2]: row for row in
-				(line.split("\t") for line in (text_root / pop.CHARACTER_SHARD).read_bytes().decode("utf-16").splitlines()
+				(line.split("\t") for line in text_root.table(pop.CHARACTER_SHARD).decode("utf-16").splitlines()
 					if line.strip())}
 			self.assertEqual(sorted(kinds), sorted(f"STRUCTURE_SUMMON_FLOWER_{number:02d}" for number in range(1, 6)))
 			skills = {row[3]: int(row[1]) for row in
-				(line.split("\t") for line in (text_root / pop.SKILL_SHARD).read_bytes().decode("utf-16").splitlines()
+				(line.split("\t") for line in text_root.table(pop.SKILL_SHARD).decode("utf-16").splitlines()
 					if line.strip())}
 			self.assertEqual(set(skills), {f"SKILL_SUMMON_FLOWER_{number:02d}" for number in range(1, 6)})
 			self.assertNotIn(37193, skills.values())
 			for number in range(1, 6):
 				kind = kinds[f"STRUCTURE_SUMMON_FLOWER_{number:02d}"]
 				self.assertEqual(int(kind[89]), skills[f"SKILL_SUMMON_FLOWER_{number:02d}"])
-			manifest = (text_root / "characterdata.txt").read_bytes().decode("utf-16")
+			manifest = text_root.table("characterdata.txt").decode("utf-16")
 			self.assertIn(pop.CHARACTER_SHARD, manifest)
 			names = {row[1]: row for row in
-				(line.split("\t") for line in (text_root / pop.NAME_TABLE).read_bytes().decode("utf-16").splitlines()
+				(line.split("\t") for line in text_root.table(pop.NAME_TABLE).decode("utf-16").splitlines()
 					if line.strip())}
 			self.assertIn("Flower", names["SN_STRUCTURE_SUMMON_FLOWER_01"][8])
 			# The skills' own names are staged; v1.696 ships no skill
@@ -491,7 +514,7 @@ class MagicPopImportTest(unittest.TestCase):
 				self.assertEqual(text, f"Flower skill {number}")
 			self.assertEqual(sorted(summary["absentTexts"]),
 				[f"SN_SKILL_SUMMON_FLOWER_{number:02d}_TT_DESC" for number in range(1, 6)])
-			effects = (text_root / "skilleffect.txt").read_bytes().decode("utf-16")
+			effects = text_root.table("skilleffect.txt").decode("utf-16")
 			self.assertIn("EFFECT_AM_STRUCTURE_SUMMON_FLOWER_01", effects)
 			self.assertIn("STRUCTURE_SUMMON_FLOWER_01", effects)
 			self.assertIn("SKILL_SUMMON_FLOWER_01_DEAD", effects)
@@ -514,18 +537,18 @@ class MagicPopImportTest(unittest.TestCase):
 			later, native, output, text_root = self.fixture(Path(root))
 			summary = self.run_import(later, native, output, {})
 			self.assertTrue(summary["enabled"])
-			self.assertTrue((text_root / pop.CHARACTER_SHARD).exists())
-			self.assertTrue((text_root / pop.SKILL_SHARD).exists())
+			self.assertTrue(text_root.has(pop.CHARACTER_SHARD))
+			self.assertTrue(text_root.has(pop.SKILL_SHARD))
 			reaped = pop.add_magic_pop(native, output, None, env={pop.FLAG: "off"})
 			self.assertFalse(reaped["enabled"])
 			for name in (pop.CHARACTER_SHARD, pop.SKILL_SHARD):
-				self.assertFalse((text_root / name).exists(), name)
+				self.assertFalse(text_root.has(name), name)
 			for manifest, shard in (("characterdata.txt", pop.CHARACTER_SHARD), ("skilldata.txt", pop.SKILL_SHARD)):
-				self.assertNotIn(shard, (text_root / manifest).read_bytes().decode("utf-16"))
-			names = (text_root / pop.NAME_TABLE).read_bytes().decode("utf-16")
+				self.assertNotIn(shard, text_root.table(manifest).decode("utf-16"))
+			names = text_root.table(pop.NAME_TABLE).decode("utf-16")
 			self.assertNotIn("SN_STRUCTURE_SUMMON_FLOWER_01", names)
 			self.assertNotIn("SN_SKILL_SUMMON_FLOWER_01", names)
-			effects = (text_root / "skilleffect.txt").read_bytes().decode("utf-16")
+			effects = text_root.table("skilleffect.txt").decode("utf-16")
 			self.assertNotIn("STRUCTURE_SUMMON_FLOWER_01", effects)
 			self.assertNotIn("SKILL_SUMMON_FLOWER_01_DEAD", effects)
 			self.assertFalse((output / pop.MARKER).exists())
@@ -537,17 +560,17 @@ class MagicPopImportTest(unittest.TestCase):
 		with tempfile.TemporaryDirectory() as root:
 			later, native, output, text_root = self.fixture(Path(root))
 			summary = self.run_import(later, native, output, {})
-			npc = (text_root / pop.NPC_MAP_TABLE).read_bytes().decode("utf-16")
+			npc = text_root.table(pop.NPC_MAP_TABLE).decode("utf-16")
 			self.assertEqual(npc.strip(), "1\t9251\t1\t2\t3\t4")
-			tree = [line for line in (text_root / pop.TREE_TABLE).read_bytes().decode("utf-16").splitlines() if line]
+			tree = [line for line in text_root.table(pop.TREE_TABLE).decode("utf-16").splitlines() if line]
 			self.assertEqual(len(tree), 2)
 			# The one label the tree's UI table lacked, in the later English.
 			self.assertEqual(summary["uiTexts"], ["UIIT_CTL_WK_CH_WEAPON_BOW"])
-			ui = (text_root / pop.UI_TABLE).read_bytes().decode("utf-16")
+			ui = text_root.table(pop.UI_TABLE).decode("utf-16")
 			self.assertIn("UIIT_CTL_WK_CH_WEAPON_BOW\tBow", ui)
 			self.assertEqual(ui.count("UIIT_CTL_WK_CH_WEAPON\t"), 1)
 			# The native pool table is never written.
-			self.assertFalse((text_root / "gachaitemset.txt").exists())
+			self.assertFalse(text_root.has("gachaitemset.txt"))
 
 	# ================
 	# test_off_reaps_every_output
@@ -557,15 +580,18 @@ class MagicPopImportTest(unittest.TestCase):
 			with tempfile.TemporaryDirectory() as root:
 				later, native, output, text_root = self.fixture(Path(root))
 				summary = self.run_import(later, native, output, {})
-				icon = output / shared.FOLDERS["Media"] / summary["assets"][0]["path"]
-				self.assertTrue(icon.exists())
+				icon = "Media/" + summary["assets"][0]["path"]
+				self.assertTrue(text_root.has_file(icon))
 				# The second case names no client: the root argument is unset too.
 				result = pop.add_magic_pop(native, output, later if pop.FLAG in env else None, env=env)
 				self.assertFalse(result["enabled"])
-				after = {path.name: path.read_bytes() for path in text_root.iterdir()}
+				# Every table reads native again, and nothing else of the
+				# import's stays laid.
+				after = {name: text_root.table(name) for name in self.before}
 				self.assertEqual(after, self.before)
+				self.assertLessEqual(set(text_root.laid_tables()), set(self.before))
 				self.assertFalse((output / pop.MARKER).exists())
-				self.assertFalse(icon.exists())
+				self.assertFalse(text_root.has_file(icon))
 
 	# ================
 	# test_unknown_reward_refuses

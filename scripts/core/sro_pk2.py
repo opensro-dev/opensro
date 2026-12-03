@@ -25,7 +25,6 @@ Requires pycryptodome (scripts/config/requirements.txt).
 import hashlib
 import json
 import mmap
-import os
 import struct
 from pathlib import Path
 
@@ -218,7 +217,7 @@ def keep_walk(key, blocks, files):
 	_walks[key] = walk
 	if len(files) < DIRECTORY_CACHE_MIN_ENTRIES:
 		return
-	from core.prepare_client_resources import write_atomically
+	from core.atomic_write import write_atomically
 	record = {"blocks": [list(block) for block in walk[0]],
 		"files": [[entry.path, entry.offset, entry.size] for entry in files]}
 	try:

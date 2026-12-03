@@ -158,8 +158,15 @@ func NewDevDepsWithRoster(paths DevPaths, textdata *TextdataCatalogs, roster *Ro
 	chatConfig := LoadMissionChatConfig(chatPath)
 
 	npcSpawns := paths.NpcSpawns
+	var nestWorldNpcs []simulation.WorldNpc
 	if len(npcSpawns.Roster) == 0 {
-		npcSpawns.Roster = simulation.LoadNpcWorldRoster(textdataDir)
+		// The fortress staff stand in their fortress world, not the field
+		// (the v1.188 nests' world, simulation/npcnestworld.go).
+		var nestErr error
+		npcSpawns.Roster, nestWorldNpcs, nestErr = simulation.SplitNestWorldNpcs(simulation.LoadNpcWorldRoster(textdataDir))
+		if nestErr != nil {
+			return nil, fmt.Errorf("bootstrap: %w", nestErr)
+		}
 		var gateErr error
 		npcSpawns.Roster, gateErr = simulation.AppendTeleportGates(textdataDir, npcSpawns.Roster)
 		if gateErr != nil {
@@ -206,6 +213,7 @@ func NewDevDepsWithRoster(paths DevPaths, textdata *TextdataCatalogs, roster *Ro
 		}
 		npcSpawns.WorldNpcs = append(npcSpawns.WorldNpcs, attendants...)
 	}
+	npcSpawns.WorldNpcs = append(npcSpawns.WorldNpcs, nestWorldNpcs...)
 	if npcSpawns.Enabled {
 		if err := simulation.ValidateNpcRoster(npcSpawns.Roster); err != nil {
 			return nil, fmt.Errorf("bootstrap: invalid NPC roster: %w", err)

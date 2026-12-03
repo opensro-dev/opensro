@@ -23,6 +23,8 @@ import { bakeNpcSecondaryResources } from "../../build/char/npcSecondaryResource
 import { npcManifestModels, splitNpcManifestModels } from "../../build/shared/npcManifest.mjs";
 import { readPreviousResourceGlbPaths, resourceGlbOutput } from "../../build/char/resourceGlbOutput.mjs";
 import { collectAssetPackGroups } from "../../build/assetPackGroups.mjs";
+import { TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
+import { useGameFiles } from "./gameFilesFixture.mjs";
 
 /*
 ================
@@ -75,12 +77,13 @@ test("booths use enabled item models and one-hop links, never drop models", asyn
 	const direct = itemRow( { id: 3, code: "ITEM_MALL_BOOTH_DIRECT", model: "item/avatar/booth.bsr" } ).split( "\t" );
 	direct[55] = "item/etc/drop_ch_bag.bsr";
 	const disabled = itemRow( { id: 4, code: "ITEM_MALL_BOOTH_DISABLED", model: "item/disabled.bsr", enabled: false } );
-	await fs.writeFile(
-		path.join( root, "itemdata_1.txt" ),
-		[ base, linked, direct.join( "\t" ), disabled ].join( "\n" ),
-		"utf16le"
-	);
-	const roster = loadBoothModelRoster( root );
+	useGameFiles( t, {
+		[`${TEXTDATA_FOLDER}/itemdata_1.txt`]: Buffer.from(
+			[ base, linked, direct.join( "\t" ), disabled ].join( "\n" ),
+			"utf16le"
+		)
+	} );
+	const roster = loadBoothModelRoster();
 	assert.equal( roster.length, DEFAULT_BOOTH_MODELS.length + 1 );
 	for ( const bsr of DEFAULT_BOOTH_MODELS ) assert.ok( roster.some( row => row.bsrPath === bsr ) );
 	const custom = roster.find( row => row.bsrPath === "res/item/avatar/booth.bsr" );

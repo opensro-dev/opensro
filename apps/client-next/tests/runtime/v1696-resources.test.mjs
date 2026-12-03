@@ -149,3 +149,51 @@ test("disposal is terminal and idempotent", () => {
 	assert.equal( owner.step( false ), false );
 	assert.deepEqual( calls, before );
 });
+
+test("later windows are demanded only while enabled and do not delay HUD publication", () => {
+	const requests = [], pending = new Map(), admitted = [];
+	const bytes = value => ({ kind: "bytes", buffer: new TextEncoder().encode( JSON.stringify( value ) ) });
+	const assets = /** @type {any} */ ({
+		available: () => 100,
+		request: url => {
+			requests.push( new URL( url ).pathname );
+			return requests.length;
+		},
+		take: id => {
+			const value = pending.get( id );
+			pending.delete( id );
+			return value;
+		},
+		cancel: () => {}
+	});
+	const layouts = /** @type {any} */ ({ request: ( set, name ) => admitted.push( [ set, name ] ), take: () => null });
+	const owner = createV1696Resources( assets, "https://example.test", layouts );
+	assert.equal( owner.window( "ifcosinfo" ), null );
+	assert.equal( owner.resUiWindow( "stallnetwork" ), null );
+	owner.step( true );
+	assert.equal( requests.length, V1696_HUD_LAYOUTS.length + 2 );
+	assert.equal( owner.window( "ifcosinfo" ), null );
+	owner.resUiWindow( "stallnetwork" );
+	owner.step( true );
+	assert.equal( requests.at( -1 ), "/assets/cif/layouts-v1696/ifcosinfo.json" );
+	// A .2dt window waits for the index's image roots (#5275).
+	assert.deepEqual( admitted, [] );
+	const windowId = requests.length;
+	pending.set( 1, bytes( {} ) );
+	pending.set( 2, bytes( { layouts: [] } ) );
+	for ( let id = 3; id < windowId; id++ ) pending.set( id, { kind: "error" } );
+	owner.step( true );
+	assert.ok( owner.hud() );
+	owner.resUiWindow( "stallnetwork" );
+	assert.deepEqual( admitted, [ [ "res-ui-v1696", "stallnetwork" ] ] );
+	assert.equal( owner.window( "ifcosinfo" ), null );
+	const sections = (nativeWindowSections( "ifcosinfo" ) ?? []).map( name => ({ name, nodes: [] }) );
+	pending.set( windowId, bytes( { controlsByName: {}, sections } ) );
+	owner.step( true );
+	assert.deepEqual( owner.window( "ifcosinfo" ), {} );
+	owner.step( false );
+	assert.equal( owner.window( "ifcosinfo" ), null );
+	assert.equal( owner.resUiWindow( "stallnetwork" ), null );
+	assert.equal( requests.length, windowId );
+	assert.equal( admitted.length, 1 );
+});

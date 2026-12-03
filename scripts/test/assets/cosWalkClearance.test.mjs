@@ -20,7 +20,8 @@ import { test } from "node:test";
 import { assembleAvatar } from "../../build/char/buildAvatar.mjs";
 import { groundClipFeet, groundedBanBasename, measureClipLowestY } from "../../build/char/clipGrounding.mjs";
 import { parseBan } from "../../build/char/formats.mjs";
-import { dataAssetPath, loadDataAsset } from "../../build/shared/jmxAssetIO.mjs";
+import { loadDataAsset } from "../../build/shared/jmxAssetIO.mjs";
+import { buildGameTree } from "../../lib/gameTree.mjs";
 
 // A one-bone rig: root at height 10 and one vertex bound to it whose
 // bind position sits half a unit under the ground plane.
@@ -194,10 +195,15 @@ const KNOWN_SINKS = new Map( [
 	[ "c_pegasus.bsr run", -4.88 ]
 ] );
 const SINK_LIMIT = -2.0;
+// Data/res/cos/<file>: a COS resource's own file, not one in a subfolder.
+const COS_FILE_DEPTH = 4;
 
 test("census: every COS walk and run keeps its feet within the named sinks", async () => {
-	const files = fs.readdirSync( dataAssetPath( "res/cos" ) )
-		.filter( file => file.toLowerCase().endsWith( ".bsr" ) )
+	const files = buildGameTree().files( "Data/res/cos" )
+		.filter( gamePath =>
+			gamePath.split( "/" ).length === COS_FILE_DEPTH && gamePath.toLowerCase().endsWith( ".bsr" )
+		)
+		.map( gamePath => gamePath.slice( gamePath.lastIndexOf( "/" ) + 1 ) )
 		.sort();
 	assert.ok( files.length >= 54, `census saw only ${files.length} COS resources` );
 	const offenders = new Map();

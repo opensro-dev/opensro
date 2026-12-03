@@ -15,7 +15,7 @@ import math
 import pathlib
 import struct
 
-from core import sro_paths
+from core import game_tree
 from build.loot_sql_pages import Backup, variable_fields
 
 TABLE = "_ItemQuotation"
@@ -25,7 +25,9 @@ COLUMNS = (
 	"id", "service", "npc", "item", "base", "lower", "upper",
 	"baseStock", "step", "stock",
 )
-DEFAULT_MEDIA = sro_paths.EXTRACTED_ROOT / "Media_extracted" / "server_dep" / "silkroad" / "textdata"
+# The v1.150 textdata tables that name item and character codes.
+MEDIA_TABLE_PREFIXES = ("itemdata", "characterdata")
+MEDIA_TABLE_PATTERN = "*data*.txt"
 
 
 # ================
@@ -48,12 +50,10 @@ def read_reference_codenames(backup):
 # ================
 # read_media_ids
 # ================
-def read_media_ids(directory):
+def read_media_ids(tables):
 	media_ids = {}
-	for path in sorted(directory.glob("*data*.txt")):
-		if not path.name.startswith(("itemdata", "characterdata")):
-			continue
-		for line in path.read_bytes().decode("utf-16").splitlines():
+	for _, stored in tables:
+		for line in stored.decode("utf-16").splitlines():
 			cells = line.split("\t")
 			if len(cells) < 3 or cells[0] != "1":
 				continue
@@ -122,15 +122,38 @@ def read_quotations(backup, media_ids=None):
 
 
 # ================
+# folder_tables
+#
+# The code tables of a textdata folder on disk, as (name, bytes), sorted.
+# ================
+def folder_tables(directory):
+	paths = sorted(directory.glob(MEDIA_TABLE_PATTERN))
+	return [(path.name, path.read_bytes()) for path in paths if path.name.startswith(MEDIA_TABLE_PREFIXES)]
+
+
+# ================
+# tree_tables
+#
+# The same tables read from the build's game tree.
+# ================
+def tree_tables():
+	prefix = game_tree.TEXTDATA_FOLDER + game_tree.SEPARATOR
+	with game_tree.build_game_tree() as tree:
+		names = sorted(path[len(prefix):] for path in tree.files(game_tree.TEXTDATA_FOLDER))
+		wanted = [name for name in names if game_tree.SEPARATOR not in name and name.startswith(MEDIA_TABLE_PREFIXES)]
+		return [(name, tree.read(prefix + name)) for name in wanted if pathlib.PurePath(name).match(MEDIA_TABLE_PATTERN)]
+
+
+# ================
 # main
 # ================
 def main():
 	parser = argparse.ArgumentParser(description=__doc__)
 	parser.add_argument("backup", type=pathlib.Path)
 	parser.add_argument("output", type=pathlib.Path)
-	parser.add_argument("--media", type=pathlib.Path, default=DEFAULT_MEDIA)
+	parser.add_argument("--media", type=pathlib.Path, help="a v1.150 textdata folder (default: the game tree's)")
 	args = parser.parse_args()
-	media_ids = read_media_ids(args.media)
+	media_ids = read_media_ids(folder_tables(args.media) if args.media else tree_tables())
 	backup = Backup(args.backup, extra_tables=(TABLE,))
 	try:
 		rows = read_quotations(backup, media_ids=media_ids)

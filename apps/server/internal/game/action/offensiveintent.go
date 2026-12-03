@@ -95,8 +95,8 @@ beginOffensiveSkill
 Retain the target through approach; release revalidates authority and costs.
 ================
 */
-func (rt *Runtime) beginOffensiveSkill(division string, c, snapshot *enterworld.Character, cast wire.SkillAction, doors characterDoors) OpResult {
-	return rt.beginOffensiveIntent(division, c, snapshot, cast, doors, false)
+func (rt *Runtime) beginOffensiveSkill(division string, c, snapshot *enterworld.Character, cast wire.SkillAction, now int64, doors characterDoors) OpResult {
+	return rt.beginOffensiveIntent(division, c, snapshot, cast, now, doors, false)
 }
 
 /*
@@ -108,7 +108,7 @@ cast (resolveItemOffensiveSkill): only that intent, while it stays the
 character's current one, may release the unlearned skill.
 ================
 */
-func (rt *Runtime) beginOffensiveIntent(division string, c, snapshot *enterworld.Character, cast wire.SkillAction, doors characterDoors, itemSkill bool) OpResult {
+func (rt *Runtime) beginOffensiveIntent(division string, c, snapshot *enterworld.Character, cast wire.SkillAction, now int64, doors characterDoors, itemSkill bool) OpResult {
 	if c == nil {
 		return OpResult{}
 	}
@@ -128,7 +128,6 @@ func (rt *Runtime) beginOffensiveIntent(division string, c, snapshot *enterworld
 			return offensiveRefusal(code)
 		}
 	}
-	now := rt.Now().UnixMilli()
 	if _, code := rt.offensiveCost(division, snapshot, skill, now); code != 0 {
 		return offensiveRefusal(code)
 	}

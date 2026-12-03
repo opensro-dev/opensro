@@ -22,7 +22,8 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { sharedCacheEnvironment } from "../../lib/goEnvironment.mjs";
 import { exportDataAsset } from "../shared/dataAssetExport.mjs";
-import { publicRoot, rebuildRoot, retailTextdataRoot } from "../world/paths.mjs";
+import { publicRoot, rebuildRoot } from "../world/paths.mjs";
+import { retailTextdataDir } from "../shared/textDataIo.mjs";
 
 const FORMAT = "sro-unique-nests";
 const VERSION = 1;
@@ -62,7 +63,7 @@ exportServerUniqueNests
 Asks the server's classifier for the table over the build's textdata.
 ================
 */
-export function exportServerUniqueNests( textdataDir = retailTextdataRoot, env = process.env ) {
+export function exportServerUniqueNests( textdataDir = retailTextdataDir(), env = process.env ) {
 	const serverRoot = path.resolve( env.SRO_SERVER_SOURCE_ROOT ?? path.join( rebuildRoot, "apps", "server" ) );
 	const result = spawnSync(
 		"go",
@@ -78,7 +79,7 @@ export function exportServerUniqueNests( textdataDir = retailTextdataRoot, env =
 	if ( result.error || result.status !== 0 ) {
 		throw Error(
 			`[unique-nests] export failed (go run ./cmd/tools/sro-evidence unique-nests in ${serverRoot}): ` +
-				`${result.error ?? ""} ${result.stderr ?? ""}`.trim()
+				`status ${result.status} signal ${result.signal} ${result.error ?? ""} ${result.stderr ?? ""}`.trim()
 		);
 	}
 	return JSON.parse( result.stdout );

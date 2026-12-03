@@ -123,32 +123,27 @@ Fetched lazily by the quest plane when the mission scene mounts.
 import fs from "node:fs";
 import path from "node:path";
 import { exportDataAsset } from "../shared/dataAssetExport.mjs";
+import { TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
 import {
-	readTextDataRowsSync,
-	readLocalizedTextDataRowsSync,
-	listTextDataShardNamesSync
+	gameTextDataExists,
+	listGameTextDataShards,
+	readGameLocalizedTextDataRows,
+	readGameTextDataRows
 } from "../shared/textDataIo.mjs";
 import { questGuideRecords } from "../shared/questGuideRecords.mjs";
 import { completeGuideTitles } from "../shared/textResources.mjs";
 import { completedEnglish, isPlaceholderText } from "../shared/englishCompletions.mjs";
 import { configuredLevelCap } from "../shared/levelCap.mjs";
 
-import { extractedRoot, gameRoot, publicRoot } from "../world/paths.mjs";
+import { publicRoot } from "../world/paths.mjs";
 
-const textdataRoot = path.join(
-	extractedRoot,
-	"Media_extracted",
-	"server_dep",
-	"silkroad",
-	"textdata"
-);
-const questDataPath = path.join( textdataRoot, "questdata.txt" );
-const questContentsDataPath = path.join( textdataRoot, "questcontentsdata.txt" );
-const textQuestPath = path.join( textdataRoot, "textquest.txt" );
-const textEventPath = path.join( textdataRoot, "textevent.txt" );
-const textDataNamePath = path.join( textdataRoot, "textdataname.txt" );
-const textHelpPath = path.join( textdataRoot, "texthelp.txt" );
-const guideDataPath = path.join( textdataRoot, "gameguidedata.txt" );
+const questDataPath = `${TEXTDATA_FOLDER}/questdata.txt`;
+const questContentsDataPath = `${TEXTDATA_FOLDER}/questcontentsdata.txt`;
+const textQuestPath = `${TEXTDATA_FOLDER}/textquest.txt`;
+const textEventPath = `${TEXTDATA_FOLDER}/textevent.txt`;
+const textDataNamePath = `${TEXTDATA_FOLDER}/textdataname.txt`;
+const textHelpPath = `${TEXTDATA_FOLDER}/texthelp.txt`;
+const guideDataPath = `${TEXTDATA_FOLDER}/gameguidedata.txt`;
 // The checked-in SQL reward snapshot (scripts/data/quest): the same join
 // source the server's compiled-quest generator reads (SelectionCnt and
 // the choice items, VERSION 6 above).
@@ -211,7 +206,7 @@ export function buildQuestDataAsset() {
 			guideDataPath
 		]
 	) {
-		if ( !fs.existsSync( requiredPath ) ) {
+		if ( !gameTextDataExists( requiredPath ) ) {
 			throw new Error( `[questdata] required source missing: ${requiredPath}` );
 		}
 	}
@@ -223,7 +218,7 @@ export function buildQuestDataAsset() {
 	const giveupWarnByCodename = new Map();
 	const countryByCodename = new Map();
 	const progressClearByCodename = new Map();
-	for ( const cols of readTextDataRowsSync( questContentsDataPath ) ) {
+	for ( const cols of readGameTextDataRows( questContentsDataPath ) ) {
 		const codename = cols[CONTENTS_CODENAME_COLUMN]?.trim();
 		if ( !codename || giveupWarnByCodename.has( codename ) ) {
 			continue;
@@ -249,7 +244,7 @@ export function buildQuestDataAsset() {
 	// The kept rows' (id, codename) pairs, parallel to `rows`: the VERSION 6
 	// reward join keys on the codename and ships by id.
 	const keptQuests = [];
-	for ( const cols of readTextDataRowsSync( questDataPath ) ) {
+	for ( const cols of readGameTextDataRows( questDataPath ) ) {
 		// The table loader keeps Service==1 rows (CTextParser_ReadInt @0x7f44fd); short
 		// rows would underrun the native parse.
 		if ( cols.length < MIN_COLUMN_COUNT || cols[0].trim() !== "1" ) {
@@ -277,7 +272,7 @@ export function buildQuestDataAsset() {
 		// The textdataname slice the choice names resolve through (the same
 		// table the helmet merge below reads): key column 1, English column 8.
 		const textDataNameEntries = {};
-		for ( const cols of readLocalizedTextDataRowsSync( textDataNamePath ) ) {
+		for ( const cols of readGameLocalizedTextDataRows( textDataNamePath ) ) {
 			const key = cols[1]?.trim();
 			if ( key && !(key in textDataNameEntries) ) {
 				textDataNameEntries[key] = (cols[8]?.trim() ?? "").replaceAll( "\\n", "\n" );
@@ -303,8 +298,8 @@ export function buildQuestDataAsset() {
 			}
 			if ( !itemByCodename ) {
 				itemByCodename = new Map();
-				for ( const shardName of listTextDataShardNamesSync( textdataRoot, /^itemdata.*\.txt$/i ) ) {
-					for ( const cols of readTextDataRowsSync( path.join( textdataRoot, shardName ) ) ) {
+				for ( const shardName of listGameTextDataShards( TEXTDATA_FOLDER, /^itemdata.*\.txt$/i ) ) {
+					for ( const cols of readGameTextDataRows( `${TEXTDATA_FOLDER}/${shardName}` ) ) {
 						const codename = cols[ITEMDATA_CODENAME_COLUMN]?.trim() ?? "";
 						const refId = Number.parseInt( cols[ITEMDATA_REF_OBJ_ID_COLUMN] ?? "", 10 );
 						if (
@@ -377,7 +372,7 @@ export function buildQuestDataAsset() {
 	// SQuestContents+0x08 symbols (CIFQuest_ResolveContentsText) - both against this one
 	// manager slice, exactly the native CTextStringManager_LoadTextDataFile wholesale boot load.
 	const textEntries = {};
-	for ( const cols of readLocalizedTextDataRowsSync( textQuestPath ) ) {
+	for ( const cols of readGameLocalizedTextDataRows( textQuestPath ) ) {
 		const key = cols[1]?.trim();
 		// Duplicate keys keep the FIRST row (the manager's std::map
 		// insert-if-absent).
@@ -415,7 +410,7 @@ export function buildQuestDataAsset() {
 	const IMPORTED_TALK_PREFIXES = [ "SN_TALK_QEV_SERVER_EVENT_QUEST_" ];
 	const talkPrefixes = [ ...SEASONAL_TALK_PREFIXES, ...IMPORTED_TALK_PREFIXES ];
 	const seasonalTalkFound = new Set();
-	for ( const cols of readLocalizedTextDataRowsSync( textEventPath ) ) {
+	for ( const cols of readGameLocalizedTextDataRows( textEventPath ) ) {
 		const key = cols[1]?.trim();
 		if ( !key || !talkPrefixes.some( ( prefix ) => key.startsWith( prefix ) ) || key in textEntries ) {
 			continue;
@@ -458,7 +453,7 @@ export function buildQuestDataAsset() {
 	];
 	const halloweenHelmetWanted = new Set( HALLOWEEN_HELMET_SYMBOLS );
 	const halloweenHelmetFound = new Set();
-	for ( const cols of readLocalizedTextDataRowsSync( textDataNamePath ) ) {
+	for ( const cols of readGameLocalizedTextDataRows( textDataNamePath ) ) {
 		const key = cols[1]?.trim();
 		if ( !key || !halloweenHelmetWanted.has( key ) || key in textEntries ) {
 			continue;
@@ -479,13 +474,13 @@ export function buildQuestDataAsset() {
 	// Native English/English lookup (797240/791F50): keep authored empty and
 	// literal "0" cells. Column 3 contains translator notes, never UI fallback.
 	const guideKeys = new Set(
-		readTextDataRowsSync( guideDataPath ).filter( r => r[0] === "1" && Number( r[1] ) >= 100000 ).flatMap(
+		readGameTextDataRows( guideDataPath ).filter( r => r[0] === "1" && Number( r[1] ) >= 100000 ).flatMap(
 			r => [ r[5], r[6] ]
 		)
 	);
 	const guideTextEntries = {};
 	for ( const file of [ textQuestPath, textHelpPath ] ) {
-		for ( const fields of readLocalizedTextDataRowsSync( file ) ) {
+		for ( const fields of readGameLocalizedTextDataRows( file ) ) {
 			const key = fields[1];
 			if ( fields[0] !== "1" || !guideKeys.has( key ) || key in guideTextEntries ) {
 				continue;
@@ -507,7 +502,7 @@ export function buildQuestDataAsset() {
 			textHelpPath,
 			guideDataPath
 		]
-			.map( ( sourcePath ) => path.relative( gameRoot, sourcePath ).replaceAll( "\\", "/" ) ),
+			.map( ( sourcePath ) => sourcePath ),
 		format: "sro-questdata",
 		version: 5,
 		// Source column index per shipped tab-separated field (the contract in
@@ -529,8 +524,8 @@ export function buildQuestDataAsset() {
 		rewards,
 		// Additive guide projection: preserves the existing quest-journal schema.
 		guideRecords: questGuideRecords(
-			readTextDataRowsSync( questDataPath ),
-			readTextDataRowsSync( questContentsDataPath ),
+			readGameTextDataRows( questDataPath ),
+			readGameTextDataRows( questContentsDataPath ),
 			guideLevelCap
 		),
 		// The level cap the guide records were cut at: a quest above it is

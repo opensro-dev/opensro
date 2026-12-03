@@ -44,6 +44,17 @@ func structureRepairFixture(t *testing.T, grade int) (*Runtime, *enterworld.Char
 	rt.deps.(*enterworld.Deps).Skills = namedItemSkills{staticSkillSource{skill.ID: skill}}
 	rt.Guilds = fortressGuilds{guild: domain.GuildRecord{ID: 77}, members: []domain.GuildMemberRecord{{CharID: c.ID, FortressRole: 1}}}
 	rt.Fortresses.SetPeriod(testDivision, fortress.PeriodWar, true)
+	// The holder's member repairs: guild 77 holds the fixture's
+	// fortress (an unheld fortress refuses everyone, see the refusal
+	// table's "unheld" row).
+	definition, ok := instance.Lookup(instance.ID(domain.CharacterWorldInstance(c)).Definition())
+	if !ok {
+		t.Fatal("the repair fixture stands outside a known world")
+	}
+	fortressID, ok := rt.Fortresses.ForWorld(definition)
+	if !ok || !rt.Fortresses.Occupy(testDivision, fortressID, 77) {
+		t.Fatal("guild 77 does not hold the repair fixture's fortress")
+	}
 	lease, _ := rt.Monsters.PopulationLease(testDivision, instance.Pack(2, 1))
 	var target monster.Instance
 	for _, row := range rt.Monsters.PopulationInstances(testDivision, lease, []uint16{0x62aa}) {
@@ -106,7 +117,7 @@ TestStructureRepairRefusalOrder
 ================
 */
 func TestStructureRepairRefusalOrder(t *testing.T) {
-	for _, name := range []string{"war", "missing", "full", "destroyed", "role", "outside", "guild", "range", "line", "malformed"} {
+	for _, name := range []string{"war", "missing", "full", "destroyed", "role", "outside", "guild", "unheld", "range", "line", "malformed"} {
 		t.Run(name, func(t *testing.T) {
 			rt, c, _, target, request := structureRepairFixture(t, 1)
 			want := uint8(3)
@@ -133,6 +144,11 @@ func TestStructureRepairRefusalOrder(t *testing.T) {
 				def, _ := instance.Lookup(instance.ID(domain.CharacterWorldInstance(c)).Definition())
 				id, _ := rt.Fortresses.ForWorld(def)
 				rt.Fortresses.Occupy(testDivision, id, 88)
+				want = repairWrongGuild
+			case "unheld":
+				def, _ := instance.Lookup(instance.ID(domain.CharacterWorldInstance(c)).Definition())
+				id, _ := rt.Fortresses.ForWorld(def)
+				rt.Fortresses.Occupy(testDivision, id, 0)
 				want = repairWrongGuild
 			case "range":
 				rt.Worlds.Update(simulation.WorldKey(testDivision, c.Name), func() simulation.WorldState { return simulation.SeedWorldState(c) }, func(w *simulation.WorldState) { w.Spawn.X += 151 })

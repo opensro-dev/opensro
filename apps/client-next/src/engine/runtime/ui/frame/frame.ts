@@ -27,13 +27,14 @@ import {
 	type AuthoredControl,
 	type AuthoredLayout
 } from "@/engine/foundation/ui/authored-layout";
-import { barChrome } from "@/engine/foundation/ui/bar";
+import { barChrome, barParts } from "@/engine/foundation/ui/bar";
 import { guideTokens, hasSml2Markup } from "@/engine/foundation/ui/guide-content";
 import { skillPointReadouts } from "@/engine/foundation/ui/hud-readouts";
 import { latticeCells } from "@/engine/foundation/ui/inventory-layout";
 import { normalTile } from "@/engine/foundation/ui/normal-tile";
 import { MESSAGE_FRAME, MESSAGE_TILE, partyProposalAssets } from "@/engine/foundation/ui/party-proposal";
-import { stretchRing } from "@/engine/foundation/ui/stretch-ring";
+import { nativeImage, nativeImageFile, nativeImageState } from "@/engine/foundation/assets/native-image-path";
+import { stretchRing, stretchRingParts } from "@/engine/foundation/ui/stretch-ring";
 import { narrowFace, textLines } from "@/engine/foundation/ui/text-lines";
 import { messageBoxLines, textMessageBoxLayout } from "@/engine/foundation/ui/text-message-box";
 
@@ -186,7 +187,12 @@ export function windowBox(
 	blocks.push( r );
 	rect( frame, { r: r, color: [ .06, .075, .065, .96 ] } );
 	quads.push(
-		...frameRing( r, FRAME, PARTS.map( part => resources.size( FRAME + part + ".png" ) ), full )
+		...frameRing(
+			r,
+			frameParts().map( part => nativeImageFile( FRAME + part ) ),
+			PARTS.map( part => resources.size( nativeImageFile( FRAME + part ) ) ),
+			full
+		)
 	);
 	if ( tile ) {
 		frame.paths.push( tile );
@@ -630,12 +636,12 @@ export function authoredChrome(
 		node.type === "CIFFrame" || node.type === "CIFSubFrame" || node.type === "CIF_NPCTalk" ||
 		node.type === "CIFScrollManager"
 	) {
-		paths.push( ...PARTS.map( p => node.texture + p + ".png" ) );
+		paths.push( ...PARTS.map( p => nativeImageFile( node.texture + p ) ) );
 		quads.push(
 			...frameRing(
 				r,
-				node.texture,
-				PARTS.map( p => resources.size( node.texture + p + ".png" ) ),
+				frameParts().map( p => nativeImageFile( node.texture + p ) ),
+				PARTS.map( p => resources.size( nativeImageFile( node.texture + p ) ) ),
 				full
 			)
 		);
@@ -651,12 +657,22 @@ export function authoredChrome(
 			);
 		}
 	} else if ( node.type === "CIFBarWnd" ) {
-		const bar = barChrome( r, node.texture, resources.size, full );
+		const bar = barChrome(
+			r,
+			barParts().map( part => nativeImageFile( node.texture + part ) ),
+			resources.size,
+			full
+		);
 		paths.push( ...bar.paths );
 		quads.push( ...bar.quads );
 		if ( node.text ) authoredText( frame, { node, ox, oy, value: frame.copy( node.text ) } );
 	} else if ( node.type === "CIFStretchWnd" ) {
-		const ring = stretchRing( r, node.texture, resources.size, full );
+		const ring = stretchRing(
+			r,
+			stretchRingParts().map( part => nativeImageFile( node.texture + part ) ),
+			resources.size,
+			full
+		);
 		paths.push( ...ring.paths );
 		quads.push( ...ring.quads );
 	} else if ( node.type === "CIFLattice" ) {
@@ -668,7 +684,7 @@ export function authoredChrome(
 				Math.floor( r[3] / LATTICE_CELL )
 			)
 		) {
-			const path = node.texture + cell.part + ".png";
+			const path = nativeImageFile( node.texture + cell.part );
 			paths.push( path );
 			if ( resources.has( path ) ) {
 				rect( frame, { r: cell.rect, color: frame.white, textureId: path } );
@@ -762,11 +778,16 @@ export function simpleMessageBox( frame: UiAuthoredFrame, box: MessageBox ) {
 	);
 	frame.paths.push( ...partyProposalAssets() );
 	quads.push(
-		...normalTile( layout.background, MESSAGE_TILE, resources.size( MESSAGE_TILE ), full ),
+		...normalTile(
+			layout.background,
+			nativeImage( MESSAGE_TILE ),
+			resources.size( nativeImage( MESSAGE_TILE ) ),
+			full
+		),
 		...frameRing(
 			layout.frame,
-			MESSAGE_FRAME,
-			PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
+			frameParts().map( p => nativeImage( MESSAGE_FRAME + p + ".ddj" ) ),
+			PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
 			full
 		),
 		...text.quads( box.title, layout.title, full, white, { hAlign: 1, vAlign: 0 } )
@@ -813,7 +834,7 @@ export function simpleMessageBox( frame: UiAuthoredFrame, box: MessageBox ) {
 
 // ============================================================================
 
-const IFCOMMON = "/assets/images/Media_extracted/interface/ifcommon/";
+const IFCOMMON = "Media/interface/ifcommon/";
 const FRAME_PARTS = frameParts();
 // An unavailable tab (port-only): half-alpha plate, grey label.
 const GREY_TAB_PLATE = [ 1, 1, 1, 0x80 / 255 ] as const;
@@ -842,12 +863,12 @@ export function nativeFrame(
 ) {
 	const r: UiRect = [ px, py, node.rect[2], node.rect[3] ];
 	frame.blocks.push( r );
-	frame.paths.push( ...FRAME_PARTS.map( p => node.texture + p + ".png" ) );
+	frame.paths.push( ...FRAME_PARTS.map( p => nativeImageFile( node.texture + p ) ) );
 	frame.quads.push(
 		...frameRing(
 			r,
-			node.texture,
-			FRAME_PARTS.map( p => frame.resources.size( node.texture + p + ".png" ) ),
+			frameParts().map( p => nativeImageFile( node.texture + p ) ),
+			FRAME_PARTS.map( p => frame.resources.size( nativeImageFile( node.texture + p ) ) ),
 			frame.full
 		)
 	);
@@ -889,7 +910,7 @@ export function nativeTab(
 		r[2] - client[0] - client[2],
 		r[3] - client[1] - client[3]
 	];
-	const path = IFCOMMON + family + (selected ? "_on" : "_off") + ".png";
+	const path = nativeImageState( IFCOMMON + family + ".ddj", selected ? "_on" : "_off" );
 	// Port-only, not native (owner 2026-11-21: the default, no row): a tab
 	// the player cannot use is dimmed; the original drew it like any other.
 	const grey = disabled;
@@ -958,7 +979,7 @@ export function nativeSpin(
 			...node,
 			type: "CIFButton",
 			rect: [ xx, r[1], SPIN_ARROW, SPIN_ARROW ],
-			texture: IFCOMMON + "com_" + side + "_arrow.png"
+			texture: nativeImage( IFCOMMON + "com_" + side + "_arrow.ddj" )
 		};
 		authoredButton( frame, { node: n, ox: 0, oy: 0, id, label: id, disabled } );
 	}

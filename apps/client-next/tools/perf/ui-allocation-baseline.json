@@ -1,5 +1,8 @@
 {
 	"world-hud": {
 		"bytesPerFrame": 31546
+	},
+	"world-hud-v1696": {
+		"bytesPerFrame": 39763
 	}
 }

@@ -38,7 +38,7 @@ const layouts = Object.fromEntries(
 	)
 );
 const entity = { gid: 1, kind: "monster", name: "Mangyang", level: 10, maxHp: 100, rarity: 0 };
-const render = e => targetStatus( layouts, e, 10, 50, k => k, s => s.length * 6, "remembered.png" );
+const render = e => targetStatus( layouts, e, 10, 50, k => k, s => s.length * 6, "remembered.texture" );
 test("target width follows the selected authored frame", () => {
 	const root = layouts.iftargetwindow;
 	const wide = {
@@ -82,7 +82,7 @@ test("grade 8 (imported uniques) gets the unique title and a gauge; unlisted gra
 		const output = defined( targetStatus( layouts, apis, 110, hp, k => k, s => s.length * 6, "" ) );
 		const gauge = defined( output.images.find( image => image.node.name.includes( "HPGAUGE" ) ) );
 		assert.equal( gauge.fraction, expected );
-		assert.ok( output.gradeIcon.endsWith( "tw_icon_unique.png" ) );
+		assert.ok( output.gradeIcon.endsWith( "tw_icon_unique.texture" ) );
 	}
 	assert.equal( monsterMaximumHp( { ...entity, rarity: 2 } ), undefined );
 });
@@ -92,7 +92,7 @@ test("grade 7 (the summon scroll's and Pandora's waves) gets its title, the elit
 	const output = defined( targetStatus( layouts, strong, 60, 7059 * 30, k => k, s => s.length * 6, "" ) );
 	const gauge = defined( output.images.find( image => image.node.name.includes( "HPGAUGE" ) ) );
 	assert.equal( gauge.fraction, 1 );
-	assert.ok( output.gradeIcon.endsWith( "tw_icon_elite.png" ) );
+	assert.ok( output.gradeIcon.endsWith( "tw_icon_elite.texture" ) );
 	assert.ok( output.texts.some( text => JSON.stringify( text ).includes( "UIIT_STT_MOB_STRONG" ) ) );
 });
 test("all supported target families use exclusive authored layouts and native width changes", () => {
@@ -124,7 +124,7 @@ test("all supported target families use exclusive authored layouts and native wi
 });
 test("unhandled grade retains the native dynamic icon while clearing its title", () => {
 	const result = render( { ...entity, rarity: 2 } );
-	assert.equal( defined( result ).gradeIcon, "remembered.png" );
+	assert.equal( defined( result ).gradeIcon, "remembered.texture" );
 	assert.equal( defined( defined( result ).texts.find( row => row.node.name === "GDR_TWSM_TEXT_LEV" ) ).value, "" );
 });
 test("fortress structures and guards take the native fortress or wide NPC window", () => {
@@ -148,10 +148,10 @@ test("fortress structures and guards take the native fortress or wide NPC window
 	assert.equal( gauge( fortress ).node.rect[2], 195 );
 	assert.equal( gauge( fortress ).fraction, .5 );
 	assert.equal( defined( fortress.texts.find( t => t.node.name === "GDR_TWFS_TEXT_ID" ) ).node.rect[2], 177 );
-	assert.ok( gem( fortress ).endsWith( "tw_gem_normal.png" ) );
+	assert.ok( gem( fortress ).endsWith( "tw_gem_normal.texture" ) );
 	assert.ok(
 		gem( defined( render( { ...entity, kind: "npc", tidWord: 0x244 | (4 << 11) } ) ) ).endsWith(
-			"tw_gem_player.png"
+			"tw_gem_player.texture"
 		)
 	);
 	// Any other structure is a CICNonuser, not a CICNPC: 5823B0's standard
@@ -160,7 +160,7 @@ test("fortress structures and guards take the native fortress or wide NPC window
 	assert.deepEqual( [ standard.width, standard.height ], [ 196, 51 ] );
 	assert.equal( gauge( standard ).node.rect[2], 168 );
 	assert.equal( defined( standard.texts.find( t => t.node.name === "GDR_TWCE_TEXT_ID" ) ).node.rect[2], 137 );
-	assert.ok( gem( standard ).endsWith( "tw_gem_normal.png" ) );
+	assert.ok( gem( standard ).endsWith( "tw_gem_normal.texture" ) );
 	assert.equal( layouts.iftw_fortressstructure.GDR_TWFS_GAUGE_HPGAUGE.rect[2], 50, "authored data is never mutated" );
 });
 

@@ -12,6 +12,7 @@ no timer.
 
 ===========================================================================
 */
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import type { MapMarker } from "./world-map";
 
 export const UNIQUE_NESTS_PATH = "/assets/data/uniqueNests.json";
@@ -19,7 +20,7 @@ export const UNIQUE_NESTS_PATH = "/assets/data/uniqueNests.json";
 // corrupt answer.
 export const UNIQUE_NESTS_BYTES_LIMIT = 262144;
 // The minimap's native unique sign (+0x3b0, drawn for rarity 3).
-export const UNIQUE_NEST_SIGN = "/assets/images/Media_extracted/interface/minimap/mm_sign_unique.png";
+export const UNIQUE_NEST_SIGN = "Media/interface/minimap/mm_sign_unique.ddj";
 const UNIQUE_NESTS_FORMAT = "sro-unique-nests";
 const UNIQUE_NESTS_VERSION = 1;
 const MAX_UNIQUE_NESTS = 4096;
@@ -51,6 +52,6 @@ export function decodeUniqueNests( raw: unknown ): readonly MapMarker[] {
 		) {
 			throw Error( "Invalid unique nest" );
 		}
-		return { regionId, x, z, rotation: 0, path: UNIQUE_NEST_SIGN };
+		return { regionId, x, z, rotation: 0, path: nativeImage( UNIQUE_NEST_SIGN ) };
 	} );
 }

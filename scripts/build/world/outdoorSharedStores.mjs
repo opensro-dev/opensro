@@ -20,7 +20,9 @@ import path from "node:path";
 import { compareText } from "../shared/textOrder.mjs";
 import { normalizeAssetPath, publicPathToFile } from "../shared/assetPaths.mjs";
 import { mapWithConcurrency, settleAll } from "../shared/asyncUtils.mjs";
-import { trackReads } from "../graph/reads.mjs";
+import { GAME_READ, trackReads } from "../graph/reads.mjs";
+import { decodeJmxText } from "../shared/jmxBinaryReader.mjs";
+import { buildGameTree, gameReadDigest } from "../../lib/gameTree.mjs";
 import { sha256Hex } from "../shared/hash.mjs";
 import { outdoorFileDigest } from "./outdoorFileDigests.mjs";
 import { claimKeptOutput, claimPublicFile } from "../shared/publicationLedger.mjs";
@@ -47,10 +49,10 @@ import { copyReferencedWaterImages, resolveWaterTextures } from "./assets/copyWa
 import { exists, publishedFile, publishedJson, retireRawJson } from "./io.mjs";
 import { publishedGzipJson } from "../shared/compressionUtils.mjs";
 import { publishBytesAtomically } from "../shared/atomicPublish.mjs";
-import { parseJmxMapObjectPlacementO2, readJmxMapObjectInfo } from "./jmx/index.mjs";
+import { parseJmxMapObjectInfo, parseJmxMapObjectPlacementO2 } from "./jmx/index.mjs";
 import { buildTitleSectorObjectResources } from "./objects/buildTitleSectorObjectResources.mjs";
 import { holdKeptToItsCode, proveMade } from "./outdoorRegenerationProof.mjs";
-import { extractedRoot, generatedRoot, publicRoot } from "./paths.mjs";
+import { generatedRoot, publicRoot } from "./paths.mjs";
 
 export { OUTDOOR_WORLD_OBJECT_MESH_ROOT_PUBLIC_PATH };
 
@@ -73,6 +75,15 @@ const BYTE_CODE_SAMPLE_OBJECTS = 8;
 // that is not there (contentDigestOfFileSet).
 const LISTING_PREFIX = "list:";
 const MISSING_DIGEST = "missing";
+// A recorded read that names a folder now (a record from before the extracted
+// tree was retired): its digest is this marker, so the record is stale and rebuilds.
+const DIRECTORY_DIGEST = "directory";
+// The object catalogue's game path; the stores digest it and parse it
+// through the game tree.
+const OBJECT_INFO_GAME_PATH = "Map/object.ifo";
+// The Map folders whose every file the render store can consume
+// (renderDependencyFiles).
+const RENDER_DEPENDENCY_FOLDERS = [ "Map/weather", "Map/skybox", "Map/water" ];
 
 /*
 ================
@@ -91,21 +102,16 @@ function sharedStorePaths( root ) {
 
 /*
 ================
-listFilesRecursive
+treeKeyBase
+
+The root legacy read keys resolve against and fresh filesystem reads
+are keyed by: the game tree's first overlay root (the build tree's
+extracted root). A tree with no overlay keys filesystem reads by the
+generated root alone.
 ================
 */
-async function listFilesRecursive( directory ) {
-	const files = [];
-	const entries = await readdir( directory, { withFileTypes: true } ).catch( () => [] );
-	for ( const entry of entries ) {
-		const entryPath = path.join( directory, entry.name );
-		if ( entry.isDirectory() ) {
-			files.push( ...(await listFilesRecursive( entryPath )) );
-		} else if ( entry.isFile() ) {
-			files.push( entryPath );
-		}
-	}
-	return files;
+function treeKeyBase() {
+	return buildGameTree().roots().overlayRoots[0] ?? null;
 }
 
 /*
@@ -116,6 +122,11 @@ SHA-256 over the sorted (path, content-hash) pairs of a file set: any
 content change at the same path, addition or removal moves the digest.
 "list:<dir>" entries (from a tracked-reads scope) fold the directory's
 entry names in, so a file appearing in a listed directory counts too.
+An entry may name a filesystem file (an absolute path, or a recorded
+"extracted:"/"generated:" key already resolved to one), or a game
+read ("game:<path>", "game:list:<folder>") digested through the game
+tree: the two vocabularies a record can hold, the filesystem one from
+before the outdoor pass read the tree (#5204 lane D).
 ================
 */
 export async function contentDigestOfFileSet( filePaths, keyBase = null ) {
@@ -130,10 +141,17 @@ export async function contentDigestOfFileSet( filePaths, keyBase = null ) {
 fileSetRow
 
 One entry's line in a file set's digest: a listed directory's entry
-names, or a file's content digest.
+names, or a file's content digest. A game entry digests through the
+tree (gameReadDigest, "missing" for a file no layer holds).
 ================
 */
 async function fileSetRow( entry, keyBase ) {
+	if ( entry.startsWith( GAME_READ ) ) {
+		const name = entry.slice( GAME_READ.length );
+		return entry.startsWith( GAME_READ + LISTING_PREFIX ) ?
+			`list\0${entry}\0${await gameReadDigest( name )}\n` :
+			`${entry}\0${await gameReadDigest( name )}\n`;
+	}
 	if ( !entry.startsWith( LISTING_PREFIX ) ) {
 		return `${portableReadKey( entry, keyBase )}\0${await digestOrMissing( entry )}\n`;
 	}
@@ -152,6 +170,7 @@ Absence is a digestible fact; a permission or I/O failure is not
 */
 async function digestOrMissing( file ) {
 	return outdoorFileDigest( file ).catch( ( error ) => {
+		if ( error.code === "EISDIR" ) return DIRECTORY_DIGEST;
 		if ( error.code !== "ENOENT" ) throw error;
 		return MISSING_DIGEST;
 	} );
@@ -168,6 +187,9 @@ dependency identity. A path under neither root keeps its absolute form.
 ================
 */
 function portableReadKey( file, keyBase = null ) {
+	// A game read is already portable: its name is the game path, no
+	// tree location in it.
+	if ( file.startsWith( GAME_READ ) ) return file;
 	// A directory listing keeps its prefix through the encoding: the
 	// directory it names is what relocates, the "list:" is not a path.
 	if ( file.startsWith( "list:" ) ) {
@@ -187,6 +209,9 @@ function portableReadKey( file, keyBase = null ) {
 }
 
 function resolveReadKey( key, keyBase = null ) {
+	// A game read resolves to itself: contentDigestOfFileSet digests
+	// it through the tree. Legacy keys name files under a root.
+	if ( key.startsWith( GAME_READ ) ) return key;
 	if ( key.startsWith( "list:" ) ) {
 		return `list:${resolveReadKey( key.slice( 5 ), keyBase )}`;
 	}
@@ -195,7 +220,24 @@ function resolveReadKey( key, keyBase = null ) {
 	if ( match[1] === "generated" ) {
 		return path.join( generatedRoot, ...match[2].split( "/" ) );
 	}
-	return path.join( keyBase ?? extractedRoot, ...match[2].split( "/" ) );
+	return path.join( keyBase ?? treeKeyBase() ?? generatedRoot, ...match[2].split( "/" ) );
+}
+
+/*
+================
+foreignReads
+
+The recorded reads another writer could move: those outside the public
+tree this build publishes into. The previous build read some of its own
+outputs (published textures and meshes); this build rewrites them, so a
+"changed during build" check over them fails whenever the outputs
+change, as on the first build after a publishing change.
+================
+*/
+function foreignReads( reads, outputPublicRoot ) {
+	const own = path.resolve( outputPublicRoot ) + path.sep;
+	const outside = ( read ) => !path.resolve( read.replace( LISTING_PREFIX, "" ) ).startsWith( own );
+	return reads.filter( ( read ) => read.startsWith( GAME_READ ) || outside( read ) );
 }
 
 /*
@@ -320,21 +362,24 @@ after the published bytes verify.
 */
 export async function buildOutdoorSharedRenderResources( options = {} ) {
 	return withOutdoorPublicationLock(
-		{ ...options, extractedRoot: options.extractedRoot ?? extractedRoot },
+		options,
 		() => buildOutdoorSharedRenderResourcesUnlocked( options )
 	);
 }
 
 async function buildOutdoorSharedRenderResourcesUnlocked( options ) {
-	options = { ...options, extractedRoot: options.extractedRoot ?? extractedRoot };
-	options.builderHash ??= await outdoorBuilderHash( options.extractedRoot );
+	options = { ...options };
+	options.builderHash ??= await outdoorBuilderHash();
 	const outputPublicRoot = options.publicRoot ?? publicRoot;
 	const recordsRoot = outdoorRecordsRoot( options.recordsRoot );
+	const keyBase = treeKeyBase();
 	const { sharedRenderPath } = sharedStorePaths( outputPublicRoot );
-	const dependencyFiles = await renderDependencyFiles( options.extractedRoot ?? extractedRoot );
+	const dependencyFiles = renderDependencyFiles();
 	const record = readSharedRecord( recordsRoot, "render-assets" );
-	const previousReads = recordedReads( record, options.extractedRoot );
-	const inputDigest = await contentDigestOfFileSet( [ ...dependencyFiles, ...previousReads ], options.extractedRoot );
+	const previousReads = recordedReads( record, keyBase );
+	const inputDigest = await contentDigestOfFileSet( [ ...dependencyFiles, ...previousReads ], keyBase );
+	const foreign = [ ...dependencyFiles, ...foreignReads( previousReads, outputPublicRoot ) ];
+	const foreignDigest = await contentDigestOfFileSet( foreign, keyBase );
 	if (
 		!options.force && record && record.builderHash === options.builderHash &&
 		record.inputDigest === inputDigest &&
@@ -363,7 +408,7 @@ async function buildOutdoorSharedRenderResourcesUnlocked( options ) {
 		outputPublicRoot
 	);
 	if (
-		await contentDigestOfFileSet( [ ...dependencyFiles, ...previousReads ], options.extractedRoot ) !== inputDigest
+		await contentDigestOfFileSet( foreign, keyBase ) !== foreignDigest
 	) {
 		throw new Error( "Known render dependencies changed during build" );
 	}
@@ -372,12 +417,12 @@ async function buildOutdoorSharedRenderResourcesUnlocked( options ) {
 	const built = {
 		kind: "render-assets",
 		builderHash: options.builderHash ?? "",
-		inputDigest: await contentDigestOfFileSet( [ ...dependencyFiles, ...reads ], options.extractedRoot ),
+		inputDigest: await contentDigestOfFileSet( [ ...dependencyFiles, ...reads ], keyBase ),
 		outputSha256: sha256Hex( bytes ),
 		references: [
 			...references,
 			...[ ...reads ].sort( compareText ).map( ( read ) => ({
-				read: portableReadKey( read, options.extractedRoot )
+				read: portableReadKey( read, keyBase )
 			}) )
 		]
 	};
@@ -435,14 +480,16 @@ export function sharedRenderResources( sky, waterTextures ) {
 ================
 renderDependencyFiles
 
-Every sky/water source file the render store can consume, under the
-extracted tree's three texture directories.
+Every sky/water source file the render store can consume, as the
+game reads ("game:<path>") the dependency digest folds: every file
+of the tree's three texture folders.
 ================
 */
-async function renderDependencyFiles( sourceRoot ) {
+function renderDependencyFiles() {
+	const tree = buildGameTree();
 	const files = [];
-	for ( const directory of [ "weather", "skybox", "water" ] ) {
-		files.push( ...(await listFilesRecursive( path.join( sourceRoot, "Map_extracted", directory ) )) );
+	for ( const folder of RENDER_DEPENDENCY_FOLDERS ) {
+		for ( const gamePath of tree.files( folder ) ) files.push( `${GAME_READ}${gamePath}` );
 	}
 	return files;
 }
@@ -459,33 +506,34 @@ naming the stale store; used before routing may publish.
 */
 export async function assertOutdoorSharedStoresCurrent( options ) {
 	return withOutdoorPublicationLock(
-		{ ...options, extractedRoot: options.extractedRoot ?? extractedRoot },
+		options,
 		() => assertSharedStoresCurrentUnlocked( options )
 	);
 }
 
 async function assertSharedStoresCurrentUnlocked( options ) {
-	const sourceRoot = options.extractedRoot ?? extractedRoot;
+	const keyBase = treeKeyBase();
 	const outputPublicRoot = options.publicRoot ?? publicRoot;
 	const recordsRoot = outdoorRecordsRoot( options.recordsRoot );
-	const builderHash = options.builderHash ?? (await outdoorBuilderHash( sourceRoot ));
+	const builderHash = options.builderHash ?? (await outdoorBuilderHash());
 	const render = readSharedRecord( recordsRoot, "render-assets" );
 	const objects = readSharedRecord( recordsRoot, "object-index" );
 	if ( !render || !objects || render.builderHash !== builderHash || objects.builderHash !== builderHash ) {
 		throw new Error( "Outdoor shared stores have no current records under this builder" );
 	}
-	const renderReads = recordedReads( render, sourceRoot );
+	const renderReads = recordedReads( render, keyBase );
 	const renderDigest = await contentDigestOfFileSet(
-		[ ...(await renderDependencyFiles( sourceRoot )), ...renderReads ],
-		sourceRoot
+		[ ...renderDependencyFiles(), ...renderReads ],
+		keyBase
 	);
 	if ( render.inputDigest !== renderDigest || !(await sharedRecordOutputsStand( render, outputPublicRoot )) ) {
 		throw new Error( "Outdoor shared render store is stale" );
 	}
-	const objectInfoPath = path.join( sourceRoot, "Map_extracted", "object.ifo" );
-	const objectInfo = await readJmxMapObjectInfo( objectInfoPath );
+	const objectInfo = parseJmxMapObjectInfo(
+		decodeJmxText( buildGameTree().read( OBJECT_INFO_GAME_PATH ) ),
+		OBJECT_INFO_GAME_PATH
+	);
 	const usage = await collectOutdoorObjectUsage( options.sectors, {
-		extractedRoot: sourceRoot,
 		jobs: options.jobs,
 		recordsRoot,
 		builderHash,
@@ -498,8 +546,11 @@ async function assertSharedStoresCurrentUnlocked( options ) {
 	const [uncatalogued] = uncataloguedObjectIds( objectInfo, usage );
 	if ( uncatalogued !== undefined ) throw new Error( `Outdoor object ${uncatalogued} is missing from object.ifo` );
 	const definitions = outdoorObjectDefinitions( objectInfo, usage );
-	const objectReads = recordedReads( objects, sourceRoot );
-	const dependencyDigest = await contentDigestOfFileSet( [ objectInfoPath, ...objectReads ], sourceRoot );
+	const objectReads = recordedReads( objects, keyBase );
+	const dependencyDigest = await contentDigestOfFileSet(
+		[ `${GAME_READ}${OBJECT_INFO_GAME_PATH}`, ...objectReads ],
+		keyBase
+	);
 	if (
 		objects.inputDigest !==
 			sha256Hex( Buffer.from( `${dependencyDigest}\0${objectUsageDigest( definitions )}`, "utf8" ) ) ||
@@ -528,14 +579,15 @@ buildOutdoorSharedObjectResources
 */
 export async function buildOutdoorSharedObjectResources( options ) {
 	return withOutdoorPublicationLock(
-		{ ...options, extractedRoot: options.extractedRoot ?? extractedRoot },
+		options,
 		() => buildOutdoorSharedObjectResourcesUnlocked( options )
 	);
 }
 
 async function buildOutdoorSharedObjectResourcesUnlocked( options ) {
-	options = { ...options, extractedRoot: options.extractedRoot ?? extractedRoot };
-	options.builderHash ??= await outdoorBuilderHash( options.extractedRoot );
+	options = { ...options };
+	options.builderHash ??= await outdoorBuilderHash();
+	const keyBase = treeKeyBase();
 	// A test-injected resource builder must never contaminate
 	// production action records: its commits live under a derived
 	// builder identity no production run will ever present.
@@ -545,10 +597,11 @@ async function buildOutdoorSharedObjectResourcesUnlocked( options ) {
 	const outputPublicRoot = options.publicRoot ?? publicRoot;
 	const recordsRoot = outdoorRecordsRoot( options.recordsRoot );
 	const { objectIndexPath } = sharedStorePaths( outputPublicRoot );
-	const objectInfoPath = path.join( options.extractedRoot, "Map_extracted", "object.ifo" );
-	const objectInfo = await readJmxMapObjectInfo( objectInfoPath );
+	const objectInfo = parseJmxMapObjectInfo(
+		decodeJmxText( buildGameTree().read( OBJECT_INFO_GAME_PATH ) ),
+		OBJECT_INFO_GAME_PATH
+	);
 	const usage = await collectOutdoorObjectUsage( options.sectors, {
-		extractedRoot: options.extractedRoot,
 		jobs: options.jobs,
 		recordsRoot,
 		builderHash: options.builderHash
@@ -568,12 +621,15 @@ async function buildOutdoorSharedObjectResourcesUnlocked( options ) {
 	// content hash and rebuilds; existence alone never vouches.
 	const usageDigest = objectUsageDigest( objectDefinitions );
 	const previousRecord = readSharedRecord( recordsRoot, "object-index" );
-	const previousReads = recordedReads( previousRecord, options.extractedRoot );
+	const previousReads = recordedReads( previousRecord, keyBase );
+	const objectInfoRead = `${GAME_READ}${OBJECT_INFO_GAME_PATH}`;
 	const dependencyDigest = await contentDigestOfFileSet(
-		[ objectInfoPath, ...previousReads ],
-		options.extractedRoot
+		[ objectInfoRead, ...previousReads ],
+		keyBase
 	);
 	const inputDigest = sha256Hex( Buffer.from( `${dependencyDigest}\0${usageDigest}`, "utf8" ) );
+	const foreign = [ objectInfoRead, ...foreignReads( previousReads, outputPublicRoot ) ];
+	const foreignDigest = await contentDigestOfFileSet( foreign, keyBase );
 	if (
 		!options.force && previousRecord && previousRecord.builderHash === builderIdentity &&
 		previousRecord.inputDigest === inputDigest &&
@@ -666,17 +722,17 @@ async function buildOutdoorSharedObjectResourcesUnlocked( options ) {
 		outputPublicRoot
 	);
 	const readFingerprints = [ ...reads ].sort( compareText ).map( ( read ) => ({
-		read: portableReadKey( read, options.extractedRoot )
+		read: portableReadKey( read, keyBase )
 	}) );
 	if (
-		await contentDigestOfFileSet( [ objectInfoPath, ...previousReads ], options.extractedRoot ) !== dependencyDigest
+		await contentDigestOfFileSet( foreign, keyBase ) !== foreignDigest
 	) {
 		throw new Error( "Known object dependencies changed during build" );
 	}
 	// Commit the identity actually consumed (this build's tracked
 	// reads), not the previous build's read set the check ran against:
 	// the next build compares its check digest against this one.
-	const consumedDigest = await contentDigestOfFileSet( [ objectInfoPath, ...reads ], options.extractedRoot );
+	const consumedDigest = await contentDigestOfFileSet( [ objectInfoRead, ...reads ], keyBase );
 	const built = {
 		kind: "object-index",
 		builderHash: builderIdentity,
@@ -735,7 +791,10 @@ place, with no placements of its own.
 export function outdoorObjectResourceRequest( options, objectDefinitions, usage ) {
 	return {
 		area: OUTDOOR_WORLD_AREA,
-		extractedRoot: options.extractedRoot,
+		// The resource builder still reads a root (its own lane moves
+		// it onto the tree): the tree's first overlay root is that
+		// root, the extracted tree of the build's game root.
+		extractedRoot: treeKeyBase(),
 		gameRoot: options.gameRoot,
 		objectDefinitions,
 		placements: [],
@@ -1011,16 +1070,11 @@ export async function collectOutdoorObjectUsage( sectors, options ) {
 			established.set( id, { contentHash: prepared.contentHash, ids: prepared.ids } );
 			return;
 		}
-		const o2Path = path.join(
-			options.extractedRoot,
-			"Map_extracted",
-			String( sector.sectorY ),
-			`${sector.sectorX}.o2`
-		);
+		const o2GamePath = `Map/${sector.sectorY}/${sector.sectorX}.o2`;
 		let contentHash = prepared?.contentHash ?? options.knownO2Hashes?.get( id ) ?? null;
 		let bytes = null;
 		if ( !contentHash ) {
-			bytes = await readFile( o2Path );
+			bytes = buildGameTree().read( o2GamePath );
 			contentHash = sha256Hex( bytes );
 		}
 		// A sector the aggregate already covers at exactly this hash
@@ -1042,14 +1096,14 @@ export async function collectOutdoorObjectUsage( sectors, options ) {
 			return;
 		}
 		if ( !bytes ) {
-			bytes = await readFile( o2Path );
+			bytes = buildGameTree().read( o2GamePath );
 			contentHash = sha256Hex( bytes );
 			if ( row && row.signature === signatureFor( contentHash ) ) {
 				established.set( id, { contentHash, ids: row.ids, rowSignature: row.signature } );
 				return;
 			}
 		}
-		const placements = parseJmxMapObjectPlacementO2( bytes, o2Path );
+		const placements = parseJmxMapObjectPlacementO2( bytes, o2GamePath );
 		const counts = new Map();
 		for ( const placement of placements.placements ) {
 			counts.set( placement.objectId, (counts.get( placement.objectId ) ?? 0) + 1 );

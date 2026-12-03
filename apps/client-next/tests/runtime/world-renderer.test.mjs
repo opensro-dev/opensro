@@ -1514,7 +1514,7 @@ test("selection texture demand follows scene admission, cancellation, replacemen
 		radius: 230,
 		heights: Array( 289 ).fill( 0 )
 	} ];
-	const expected = [ 1, 2, 3, 4 ].map( i => `/assets/images/Media_extracted/effect/select_0${i}.png` );
+	const expected = [ 1, 2, 3, 4 ].map( i => `/assets/images/Media_extracted/effect/select_0${i}.texture` );
 	const demand = () => world.neededTextures().filter( path => path.includes( "/effect/select_" ) );
 	const prepare = () => world.prepare( geometry, textures, 1 );
 	try {

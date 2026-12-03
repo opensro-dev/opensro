@@ -16,6 +16,7 @@ import { planeKindOf } from "@/engine/foundation/world/plane";
 import { REGION_SIZE } from "@/engine/foundation/world/world-space";
 import { minimapRotation } from "./hud-readouts";
 import { betaPlayerSign, MAP_LOCAL_MARKER, TOMB_FIRST_DUNGEON, worldMapDungeonOf } from "./world-map";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 
 const CATALOG_FORMAT = "sro-later-dungeon-map";
 const CATALOG_VERSION = 2;
@@ -25,7 +26,7 @@ const CAVE_MARKER_SIZE = 16;
 const COLOR_RANGE = 255;
 // The picked species' sign on a dungeon page, the minimap's monster
 // sign the hunting guide uses outdoors.
-const CAVE_MONSTER_MARKER = "/assets/images/Media_extracted/interface/minimap/mm_sign_monster.png";
+const CAVE_MONSTER_MARKER = "Media/interface/minimap/mm_sign_monster.ddj";
 // The beta roster's sign for another player, as the world page draws it.
 
 export interface CaveMapLabel {
@@ -308,7 +309,7 @@ export function caveMapView( input: CaveMapInput ) {
 	}) );
 	for ( const sign of signs ) {
 		quads.push( {
-			texture: catalog.imageRoot + catalog.signIcon + ".png",
+			texture: nativeImage( "Media/interface/worldmap/dungeon/" + catalog.signIcon + ".ddj" ),
 			rect: sign.rect,
 			uv: [ 0, 0, 1, 1 ],
 			color: white,
@@ -317,7 +318,7 @@ export function caveMapView( input: CaveMapInput ) {
 	}
 	if ( mark ) {
 		quads.push( {
-			texture: CAVE_MONSTER_MARKER,
+			texture: nativeImage( CAVE_MONSTER_MARKER ),
 			rect: [
 				left + mapX( mark.x ) - CAVE_MARKER_SIZE / 2,
 				top + mapY( mark.z ) - CAVE_MARKER_SIZE / 2,
@@ -348,7 +349,7 @@ export function caveMapView( input: CaveMapInput ) {
 	// not a "you are here".
 	if ( local ) {
 		quads.push( {
-			texture: MAP_LOCAL_MARKER,
+			texture: nativeImage( MAP_LOCAL_MARKER ),
 			rect: [
 				left + mapX( pose.x ) - CAVE_MARKER_SIZE / 2,
 				top + mapY( pose.z ) - CAVE_MARKER_SIZE / 2,

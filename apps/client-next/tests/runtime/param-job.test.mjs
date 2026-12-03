@@ -172,7 +172,7 @@ test("arena powers use native timed HUD cells, tooltips, refresh and removal", (
 		"Mirror Shell"
 	] );
 	assert.ok(
-		cells.every( c => c.path.endsWith( ".png" ) && c.fraction !== null && c.fraction > 0 && c.fraction < 1 )
+		cells.every( c => c.path.endsWith( ".texture" ) && c.fraction !== null && c.fraction > 0 && c.fraction < 1 )
 	);
 	assert.ok( cells[0].helpText );
 	assert.ok( cells.every( c => c.path.includes( "/icon/port/survival/" ) ) );

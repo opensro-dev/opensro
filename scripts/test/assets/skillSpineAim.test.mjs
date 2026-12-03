@@ -11,11 +11,15 @@ bindings and its last stage releases it.
 ===========================================================================
 */
 import assert from "node:assert/strict";
-import path from "node:path";
 import { test } from "node:test";
 import { buildEffectRecordTable } from "../../build/char/parseSkillEffect.mjs";
 import { isQinShiTombSkillEffectName, qinshiTombEnabled } from "../../build/shared/qinshiTomb.mjs";
-import { clientV150ResinfoRoot, extractedRoot, retailTextdataRoot } from "../../build/world/paths.mjs";
+import { RESINFO_FOLDER, TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
+
+// Game paths of the native skill sources, read in place (#5294).
+const SKILL_EFFECT_GAME_PATH = `${TEXTDATA_FOLDER}/skilleffect.txt`;
+const CLIENT_SKILL_EFFECT_GAME_PATH = `${RESINFO_FOLDER}/skilleffect.txt`;
+const PRIMITIVE_SOUND_FOLDER = "Data/prim/snd";
 
 /*
 ================
@@ -24,10 +28,10 @@ records
 */
 function records() {
 	return buildEffectRecordTable(
-		retailTextdataRoot,
-		path.join( retailTextdataRoot, "skilleffect.txt" ),
-		path.join( extractedRoot, "Data_extracted", "prim", "snd" ),
-		path.join( clientV150ResinfoRoot, "skilleffect.txt" )
+		TEXTDATA_FOLDER,
+		SKILL_EFFECT_GAME_PATH,
+		PRIMITIVE_SOUND_FOLDER,
+		CLIENT_SKILL_EFFECT_GAME_PATH
 	).table;
 }
 

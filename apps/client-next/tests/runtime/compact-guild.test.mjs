@@ -243,7 +243,7 @@ for ( const [width, height] of [ [ 375, 667 ], [ 667, 375 ] ] ) {
 			);
 			nativeGlyphs( fixture );
 			const checkedInk = defined( fixture.scenes.at( -1 ) ).quads.filter( quad =>
-				quad.texture.endsWith( "/com_checkbutton_on.png" )
+				quad.texture.endsWith( "/com_checkbutton_on.texture" )
 			).length;
 			fixture.ui.event( { kind: "activate", id: "guild-grant:2:1" } );
 			output = draw();
@@ -255,7 +255,7 @@ for ( const [width, height] of [ [ 375, 667 ], [ 667, 375 ] ] ) {
 			);
 			assert.equal(
 				defined( fixture.scenes.at( -1 ) ).quads.filter( quad =>
-					quad.texture.endsWith( "/com_checkbutton_on.png" )
+					quad.texture.endsWith( "/com_checkbutton_on.texture" )
 				).length,
 				checkedInk - 1,
 				"toggling a right removes its painted check mark"
@@ -538,7 +538,7 @@ test("compact HUD draws EXP/SP progression and keeps quickslots 0..10 uncovered 
 			let output = draw( 24 );
 			const scene = defined( fixture.scenes.at( -1 ) );
 			const expSegments = scene.quads.filter(
-				quad => typeof quad.texture === "string" && quad.texture.endsWith( "/ub_exp_bar.png" )
+				quad => typeof quad.texture === "string" && quad.texture.endsWith( "/ub_exp_bar.texture" )
 			);
 			assert.ok( expSegments.length > 0, `${width}x${height}: compact HUD draws ub_exp_bar segments` );
 			nativeGlyphs( fixture );
@@ -614,7 +614,8 @@ test("the LetterAlarmGuide reports the mailbox view once per lighting", () => {
 		assert.equal( fixture.ui.stats().error, null );
 	};
 	const views = () => sent.filter( c => c.kind === "gameplay" && c.command.kind === "letter-view" ).length;
-	const alarmed = () => (fixture.scenes.at( -1 )?.quads ?? []).some( q => q.texture.endsWith( "letteralarm_1.png" ) );
+	const alarmed = () =>
+		(fixture.scenes.at( -1 )?.quads ?? []).some( q => q.texture.endsWith( "letteralarm_1.texture" ) );
 	const row = { sender: "Berk", modelRefId: 1907, received: 0, read: false, body: "Hello" };
 	try {
 		Object.assign(

@@ -16,6 +16,7 @@ export default {
 	files: [
 		"scripts/test/assets/petItemIcons.test.mjs",
 		"scripts/test/assets/survivalBuffIcons.test.mjs",
+		"scripts/test/assets/nativeImageAssumptions.test.mjs",
 		"scripts/test/assets/petLootCollar.test.mjs",
 		"scripts/test/assets/crowEgg.test.mjs",
 		"scripts/test/assets/auditSharedRules.test.mjs",
@@ -23,6 +24,7 @@ export default {
 		"scripts/test/assets/meshCloth.test.mjs",
 		"scripts/test/assets/unboundCharacterVertices.test.mjs",
 		"scripts/test/assets/bsrParticleModifiers.test.mjs",
+		"scripts/test/assets/bsrMeshCollisionFlags.test.mjs",
 		"scripts/test/assets/sceneryBones.test.mjs",
 		"scripts/test/assets/missionPresentationOverlay.test.mjs",
 		"scripts/test/assets/avatarAmbientParticles.test.mjs",
@@ -50,6 +52,7 @@ export default {
 		"scripts/test/assets/npcBakePolicy.test.mjs",
 		"scripts/test/assets/animation-sound-bindings.test.mjs",
 		"scripts/test/assets/publicWrite.test.mjs",
+		"scripts/test/assets/fileLink.test.mjs",
 		"scripts/test/assets/generatedArtifactArchive.test.mjs",
 		"scripts/test/assets/gzipPrimaryJson.test.mjs",
 		"scripts/test/assets/jsonAssetCompression.test.mjs",
@@ -126,6 +129,7 @@ export default {
 		"scripts/test/assets/objectTextureLevels.test.mjs",
 		"scripts/test/assets/hdTextureVariants.test.mjs",
 		"scripts/test/assets/textureContainers.test.mjs",
+		"scripts/test/assets/nativeTextureSource.test.mjs",
 		"scripts/test/assets/textureVariantMasks.test.mjs",
 		"scripts/test/assets/textureVariantActions.test.mjs"
 	]

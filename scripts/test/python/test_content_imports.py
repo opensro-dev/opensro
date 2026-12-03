@@ -15,7 +15,7 @@ from unittest import mock
 import os
 
 import script_paths  # noqa: F401
-from variant import content_imports
+import content_imports
 
 
 # ================
@@ -41,14 +41,14 @@ class ContentImportsTest(unittest.TestCase):
 	def test_a_native_extraction_lists_no_imports(self):
 		def check(root):
 			self.assertEqual(content_imports.content_imports(root), [])
-		with_markers(check, [".opensro-preparation.json"], [".opensro-arabia-originals", "Media_extracted"])
+		with_markers(check, [], [".opensro-arabia-originals", "Media_extracted"])
 
 	# ================
 	# test_each_import_marker_names_its_import_sorted
 	# ================
 	def test_each_import_marker_names_its_import_sorted(self):
 		def check(root):
-			self.assertEqual(content_imports.content_imports(root), ["battle-arena", "styria"])
+			self.assertEqual(content_imports.content_imports(root), ["battle-arena", "preparation", "styria"])
 		with_markers(check, [".opensro-styria.json", ".opensro-battle-arena.json",
 			".opensro-preparation.json", "notes.json"], [".opensro-arabia-originals"])
 
@@ -65,7 +65,7 @@ class ContentImportsTest(unittest.TestCase):
 	def test_require_native_tree_passes_on_a_native_tree(self):
 		def check(root):
 			content_imports.require_native_tree(self, root)
-		with_markers(check, [".opensro-preparation.json"])
+		with_markers(check, ["notes.json"])
 
 	# ================
 	# test_require_native_tree_skips_naming_the_imports

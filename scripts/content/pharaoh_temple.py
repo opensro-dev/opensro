@@ -36,11 +36,11 @@ region ids and gate codes, kept in step by a test on each side.
 
 ===========================================================================
 """
-from pathlib import Path
 
 from vsro import import_vsro_alexandria as stage1
 from content import later_tables
-from variant import variant_files
+from content import variant_tables
+from core import game_tree
 from core import build_env
 
 FLAG = "SRO_PHARAOH_TEMPLE"
@@ -87,6 +87,11 @@ SOURCE_WORLD_COLUMN_VALUE = "1"
 # eventzonedata.txt: column 1 is the zone id, column 2 its codename.
 EVENT_ZONE_ID_COLUMN = 1
 EVENT_ZONE_CODE_COLUMN = 2
+# The two tables the layer lays, by game path.
+DATA = "Data"
+EVENT_ZONE_TABLE = "eventzonedata.txt"
+DUNGEON_INFO = DATA + "/dungeon/dungeoninfo.txt"
+EVENT_ZONES = variant_tables.text_path(EVENT_ZONE_TABLE)
 
 
 # ================
@@ -113,7 +118,7 @@ def dungeon_regions():
 # dof_path
 # ================
 def dof_path(dungeon):
-	"""The relative path of a dungeon's .dof under Data_extracted, lower case."""
+	"""The path of a dungeon's .dof in the Data archive, lower case."""
 	return "dungeon/" + dungeon[1].split("\\", 1)[1].replace("\\", "/").lower()
 
 
@@ -196,25 +201,23 @@ def add_temple(vsro_root, native, out):
 	build left rows in is put back, and one that already matches is not
 	touched. Returns the summary.
 	"""
-	enabled = temple_enabled()
-	dungeon_info = Path("Data_extracted") / "dungeon" / "dungeoninfo.txt"
-	event_zones = Path("Media_extracted") / variant_files.TEXTDATA / "eventzonedata.txt"
-	native_info = (native / dungeon_info).read_bytes()
-	native_zones = (native / event_zones).read_bytes()
-	if enabled:
-		wanted_info = merge_dungeon_info(native_info)
-		with later_tables.Archive.open(vsro_root) as source:
-			wanted_zones = merge_event_zones(native_zones, source.file("eventzonedata.txt"))
-	else:
-		wanted_info, wanted_zones = native_info, native_zones
-	for relative, content in ((dungeon_info, wanted_info), (event_zones, wanted_zones)):
-		target = out / relative
-		if not target.is_file() or target.read_bytes() != content:
-			variant_files.replace_file(target, content)
+	with game_tree.variant_tree(native, out) as variant:
+		return stage_temple(vsro_root, variant, temple_enabled())
+
+
+# ================
+# stage_temple
+# ================
+def stage_temple(vsro_root, variant, enabled):
 	if not enabled:
+		# Off, the two tables are the native ones again.
+		variant.drop(DUNGEON_INFO)
+		variant.drop(EVENT_ZONES)
 		return {"enabled": False}
-	staged = variant_files.lower_paths(out / "Data_extracted" / "dungeon")
-	missing = [path for path in map(dof_path, DUNGEONS) if path.split("/", 1)[1] not in staged]
+	variant.write(DUNGEON_INFO, merge_dungeon_info(variant.native.read(DUNGEON_INFO)))
+	with later_tables.Archive.open(vsro_root) as source:
+		variant.write(EVENT_ZONES, merge_event_zones(variant.native.read(EVENT_ZONES), source.file(EVENT_ZONE_TABLE)))
+	missing = [path for path in map(dof_path, DUNGEONS) if variant.laid_file(f"{DATA}/{path}") is None]
 	if missing:
 		raise SystemExit(f"the Pharaoh Temple's dungeon files are missing from the variant: {missing}")
 	return {

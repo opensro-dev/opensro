@@ -21,16 +21,14 @@ a warning, never a failure, because every later layer skips without it.
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { extractedRoot, gameRoot, gameRootSource, rebuildRoot } from "./world/paths.mjs";
+import { extractedRoot, gameArchiveRoot, gameRoot, gameRootSource, rebuildRoot } from "./world/paths.mjs";
 import {
-	BUILD_CLIENT_FILES,
 	CLIENT_ARCHIVES,
 	clientIdentity,
 	missingClientInputs,
 	PYTHON_BUILD_MODULES,
 	PYTHON_INSTALL_HINT,
-	readClientPins,
-	readPreparationManifest
+	readClientPins
 } from "./shared/clientInputs.mjs";
 import { sha256File } from "./shared/hash.mjs";
 import { PORTABLE_OPT_IN, portableAllowed } from "./shared/nativeMipGenerator.mjs";
@@ -64,41 +62,32 @@ const LATER_SOURCES = [
 	}
 ];
 
+// The retired extraction's record and the folders of copies it made
+// (prepare_client_resources.py, removed with #5300).
+const LEFTOVER_EXTRACTION_RECORD = ".opensro-preparation.json";
+const LEFTOVER_EXTRACTION_FOLDERS = [ "Media_extracted", "Data_extracted", "Map_extracted", "Particles_extracted" ];
+
 /*
 ================
-checkPreparation
+checkLeftoverExtraction
 
-Compare the preparation record with the archives now in the game root. An
-extraction made without `assets prepare` has no record; it is usable but
-unverified.
+A game root extracted before the build read the archives in place still
+holds the extraction's record and its 2 GB of copies under extracted/.
+The build lays extracted/ over the archives, so the copies would read as
+overlay content: they are moved aside by hand (soft-delete into temp/).
 ================
 */
-async function checkPreparation( report ) {
-	let manifest;
-	try {
-		manifest = readPreparationManifest();
-	} catch ( error ) {
-		report.fail( "extraction record", `unreadable (${error.message}); run \`pnpm assets prepare\`` );
+function checkLeftoverExtraction( report ) {
+	const record = path.join( extractedRoot, LEFTOVER_EXTRACTION_RECORD );
+	if ( !existsSync( record ) ) {
+		report.pass( "extraction", "none left over; the build reads the archives in place" );
 		return;
 	}
-	if ( !manifest ) {
-		report.warn( "extraction record", "no .opensro-preparation.json; run `pnpm assets prepare` to verify it" );
-		return;
-	}
-	const recorded = { ...manifest.archives, ...(manifest.music ? { Music: manifest.music } : {}) };
-	for ( const archive of CLIENT_ARCHIVES ) {
-		const name = archive.replace( /\.pk2$/, "" ), file = path.join( gameRoot, archive );
-		if ( !recorded[name] ) {
-			report.fail( `extraction ${name}`, "not prepared (or interrupted); run `pnpm assets prepare`" );
-		} else if ( existsSync( file ) && await sha256File( file ) !== recorded[name].sha256 ) {
-			report.fail( `extraction ${name}`, `${archive} changed since preparation; run \`pnpm assets prepare\`` );
-		} else {report.pass(
-				`extraction ${name}`,
-				recorded[name].files ?
-					`${recorded[name].files} files` :
-					`${Object.keys( recorded[name].tracks ?? {} ).length} tracks`
-			);}
-	}
+	report.fail(
+		"extraction",
+		`${record} is left over from the retired extraction: move it and the ` +
+			`${LEFTOVER_EXTRACTION_FOLDERS.join( ", " )} copies it made aside into temp/`
+	);
 }
 
 /*
@@ -106,25 +95,16 @@ async function checkPreparation( report ) {
 checkClientIdentity
 
 Name each client file's known identity (scripts/data/v1150_client_pins.json):
-retail, a recorded local variant, or unknown (a warning). An archive's
-sha256 comes from the extraction record checkPreparation just verified;
-without a record, and for the executable, the file is hashed here.
+retail, a recorded local variant, or unknown (a warning). Each archive
+is hashed where the build reads it, and the executable in the game root.
 ================
 */
 async function checkClientIdentity( report ) {
 	const files = readClientPins();
-	let recorded = {};
-	try {
-		const manifest = readPreparationManifest();
-		recorded = { ...manifest?.archives, ...(manifest?.music ? { Music: manifest.music } : {}) };
-	} catch {
-		// checkPreparation has already reported an unreadable record.
-	}
 	const hashes = {};
 	for ( const archive of CLIENT_ARCHIVES ) {
-		const sha256 = recorded[archive.replace( /.pk2$/, "" )]?.sha256, file = path.join( gameRoot, archive );
-		if ( sha256 ) hashes[archive] = sha256;
-		else if ( existsSync( file ) ) hashes[archive] = await sha256File( file );
+		const file = path.join( gameArchiveRoot, archive );
+		if ( existsSync( file ) ) hashes[archive] = await sha256File( file );
 	}
 	const client = path.join( gameRoot, "SRO_Client.exe" );
 	if ( existsSync( client ) ) hashes["SRO_Client.exe"] = await sha256File( client );
@@ -234,18 +214,10 @@ async function main() {
 	const report = createReport();
 	report.pass( "repository", rebuildRoot );
 	report.pass( "game root", `${gameRoot} (${gameRootSource})` );
-	for ( const archive of CLIENT_ARCHIVES.filter( name => !BUILD_CLIENT_FILES.includes( name ) ) ) {
-		if ( !existsSync( path.join( gameRoot, archive ) ) ) {
-			report.warn(
-				archive,
-				`not in the game root; \`assets prepare\` needs it unless extracted/ is already complete`
-			);
-		}
-	}
 	const missing = missingClientInputs();
 	for ( const problem of missing ) report.fail( "build input", problem );
-	if ( !missing.length ) report.pass( "build inputs", `${extractedRoot} is complete` );
-	await checkPreparation( report );
+	if ( !missing.length ) report.pass( "build inputs", `archives in ${gameArchiveRoot}, music converted` );
+	checkLeftoverExtraction( report );
 	await checkClientIdentity( report );
 	await checkPython( report );
 	checkTools( report );

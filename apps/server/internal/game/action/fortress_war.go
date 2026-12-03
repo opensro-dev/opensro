@@ -19,8 +19,10 @@ guild and the unions retained by the fortress.
 package action
 
 import (
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/world/fortress"
 	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/simulation"
 )
@@ -135,8 +137,8 @@ func (rt *Runtime) runFortressPhase(phase fortressPhase) {
 				keep = c.GuildID != nil && phase.endKeep[fortressID][*c.GuildID]
 			}
 			if keep {
-				if phase.mode == fortressPhaseBegin && rt.FortressList != nil && rt.PushCharacterFrames != nil {
-					rt.PushCharacterFrames(phase.division, c.Name, []wire.Frame{{Opcode: opFortressWarState, Payload: rt.FortressList(record.GuildID)}})
+				if phase.mode == fortressPhaseBegin {
+					rt.pushFortressState(phase.division, c.Name, record, record.GuildID)
 				}
 				continue
 			}
@@ -146,6 +148,129 @@ func (rt *Runtime) runFortressPhase(phase fortressPhase) {
 			rt.Fortresses.ReleaseBattleRecords(phase.division, fortressID)
 		}
 	}
+}
+
+/*
+================
+pushFortressState
+
+The fortress state a resident of the holder's side hears when the set
+can have changed: the subtype-0 fortress list and the subtype-0x10
+registry of the defending side. The registry rides with the list at a
+war's beginning and at every capture (fortress_capture.go), because a
+client still holding the set from its login would rate the war's
+attackers as defenders. Either piece may be unwired in a fixture.
+================
+*/
+func (rt *Runtime) pushFortressState(division string, name string, record fortress.Record, listGuild int64) {
+	if rt.FortressList == nil || rt.PushCharacterFrames == nil {
+		return
+	}
+	frames := []wire.Frame{{Opcode: opFortressWarState, Payload: rt.FortressList(listGuild)}}
+	if rt.WarGuilds != nil {
+		frames = append(frames, wire.Frame{Opcode: opFortressWarState, Payload: rt.WarGuilds(record)})
+	}
+	rt.PushCharacterFrames(division, name, frames)
+}
+
+/*
+================
+FortressEntryFrames
+
+The login's fortress state: the same per-entry frames a teleport's
+re-entry carries, so the two can never drift apart. The retail server
+runs one per-entry handler for both, and it sends no fortress's
+war-guild registry but the entered one's, in the war only; a login that
+sent every fortress's set left the client holding the last one (#5405).
+================
+*/
+func (rt *Runtime) FortressEntryFrames(division string, c *enterworld.Character) []wire.Frame {
+	unlock := rt.lockDivision(division)
+	defer unlock()
+	return rt.fortressEntryFrames(division, c)
+}
+
+/*
+================
+fortressEntryFrames
+
+The fortress state a player starts from on every world entry, with the
+division lock held, in the retail server's per-entry order: the
+subtype-0 list, the entered fortress world's structure roster, its
+holder flags, then, while the war runs, that fortress's holder-side
+war-guild registry and the battle score. The client rebuilds its
+fortress state from each entry, so a teleport's re-entry carries them
+as the login does; without the list the client knows no holder, and the
+staff of a fortress world show no rows to the holder's master (#5399).
+The retail server's per-entry send writes the one entered fortress's
+row in the war only, never the applicant list; outside a fortress
+world or a war no registry rides with an entry.
+================
+*/
+func (rt *Runtime) fortressEntryFrames(division string, c *enterworld.Character) []wire.Frame {
+	// The few fields read under the door, not a detached record: the
+	// re-entry has just built one (#1943).
+	var entrant fortressEntrant
+	rt.deps.Read(division, func() { entrant = entrantOf(c) })
+	var frames []wire.Frame
+	if rt.FortressList != nil {
+		frames = append(frames, wire.Frame{Opcode: opFortressWarState, Payload: rt.FortressList(entrant.guild)})
+	}
+	frames = append(frames, rt.fortressRosterFramesFor(division, entrant)...)
+	frames = append(frames, rt.fortressHolderFramesFor(division, entrant)...)
+	frames = append(frames, rt.fortressRegistryFramesFor(division, entrant)...)
+	return append(frames, rt.fortressBattleFramesFor(division, entrant)...)
+}
+
+/*
+================
+fortressRegistryFramesFor
+
+The entered fortress's holder-side war-guild registry, in the war only,
+with the division lock held.
+================
+*/
+func (rt *Runtime) fortressRegistryFramesFor(division string, entrant fortressEntrant) []wire.Frame {
+	if rt.Fortresses == nil || rt.WarGuilds == nil || !rt.Fortresses.WarActive(division) {
+		return nil
+	}
+	id, ok := rt.Fortresses.ForWorld(entrant.world)
+	if !ok {
+		return nil
+	}
+	record, ok := rt.Fortresses.Get(division, id)
+	if !ok {
+		return nil
+	}
+	return []wire.Frame{{Opcode: opFortressWarState, Payload: rt.WarGuilds(record)}}
+}
+
+/*
+================
+fortressEntrant
+
+What the world-entry fortress frames read of a character: its guild, the
+world definition it stands in (zero outside the catalogue) and its id.
+================
+*/
+type fortressEntrant struct {
+	guild int64
+	world instance.Definition
+	id    int64
+}
+
+/*
+================
+entrantOf
+================
+*/
+func entrantOf(c *enterworld.Character) fortressEntrant {
+	entrant := fortressEntrant{id: c.ID}
+	if c.GuildID != nil {
+		entrant.guild = *c.GuildID
+	}
+	entrant.world, _ = instance.Lookup(instance.ID(domain.CharacterWorldInstance(c)).Definition())
+	return entrant
 }
 
 /*

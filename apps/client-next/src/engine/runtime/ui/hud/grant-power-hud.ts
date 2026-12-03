@@ -86,11 +86,16 @@ export function createGrantPowerHud() {
 		================
 		visible
 
-		The rows the scroll window shows, with their drafted rights.
+		The rows the scroll window shows, with their drafted rights. `limit`
+		caps them at the v1.150 window's five rows unless a later layout
+		(port-only, v1.696 interface, #5118) authors more.
 		================
 		*/
-		visible( count = GRANT_VISIBLE_ROWS ): { readonly row: GrantMember; readonly mask: number; }[] {
-			visibleRows = Math.max( 1, Math.min( GRANT_VISIBLE_ROWS, Math.trunc( count ) ) );
+		visible(
+			count = GRANT_VISIBLE_ROWS,
+			limit = GRANT_VISIBLE_ROWS
+		): { readonly row: GrantMember; readonly mask: number; }[] {
+			visibleRows = Math.max( 1, Math.min( limit, Math.trunc( count ) ) );
 			if ( !rows ) return [];
 			first = Math.min( first, Math.max( 0, rows.length - visibleRows ) );
 			return rows.slice( first, first + visibleRows ).map( row => ({
@@ -106,6 +111,16 @@ export function createGrantPowerHud() {
 		scroll( delta: number ) {
 			if ( !rows ) return;
 			first = Math.max( 0, Math.min( Math.max( 0, rows.length - visibleRows ), first + delta ) );
+		},
+		/*
+		================
+		span
+
+		The first shown row and the row count, for a scroll bar's thumb.
+		================
+		*/
+		span(): { readonly first: number; readonly total: number; } {
+			return { first, total: rows?.length ?? 0 };
 		},
 		/*
 		================

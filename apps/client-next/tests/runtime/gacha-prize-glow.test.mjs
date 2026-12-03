@@ -16,7 +16,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 const { uiFixture } = await import( "../helpers/ui-fixture.mjs" );
 
-const GLOW = "interface/pet/pt_edge_effect.png";
+const GLOW = "interface/pet/pt_edge_effect.texture";
 
 /*
 ================

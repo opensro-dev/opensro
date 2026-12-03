@@ -109,6 +109,7 @@ func (rt *Runtime) relocateCharacter(division string, c *enterworld.Character, l
 	corpses, _ := rt.retireCompanionCorpses(division, c)
 	frames := append(missionReentryFrames(packets), corpses...)
 	frames = append(frames, rt.petArrivalFrames(division, c)...)
+	frames = append(frames, rt.fortressEntryFrames(division, c)...)
 	if _, _, bodyStatus := rt.characterLifeState(division, c); bodyStatus != 0 {
 		frames = append(frames, bodyStatusFrame(enterworld.ObjectIDForCharacter(c), bodyStatus))
 	}

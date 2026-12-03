@@ -10,6 +10,7 @@ DOF floor.
 ===========================================================================
 */
 import { minimapSameFloor } from "./minimap-floor";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import { huntingPose } from "@/engine/foundation/gameplay/hunting";
 import { REGION_SIZE, worldDelta } from "@/engine/foundation/world/world-space";
 import type { EntityState } from "@/engine/contracts/world";
@@ -28,7 +29,7 @@ export interface MinimapMarker {
 	readonly path: string;
 }
 
-const root = "/assets/images/Media_extracted/interface/minimap/mm_sign_";
+const root = "Media/interface/minimap/mm_sign_";
 
 /*
 ================
@@ -48,7 +49,7 @@ export function minimapEntityIcon( entity: EntityState ): string | null {
 		entity.kind === "player" ?
 		"otherplayer" :
 		null;
-	return kind ? root + kind + ".png" : null;
+	return kind ? nativeImage( root + kind + ".ddj" ) : null;
 }
 
 /*
@@ -84,7 +85,7 @@ export function minimapEdge(
 		y: outside ? y * 47 / distance : y,
 		size: outside ? (kind === "party" ? 16 : 32) : kind === "quest" ? 16 : 8,
 		rotation: outside ? -(angle + Math.PI) : 0,
-		path: root + kind + (outside ? "arrow" : kind === "quest" ? "npc" : "") + ".png"
+		path: nativeImage( root + kind + (outside ? "arrow" : kind === "quest" ? "npc" : "") + ".ddj" )
 	};
 }
 
@@ -258,7 +259,7 @@ export function minimapHunting(
 			y: offset[1] * scale,
 			size: 16,
 			rotation: -live.angle * Math.PI * 2 / 65536,
-			path: "/assets/images/Media_extracted/interface/worldmap/wmap_sign_huntingpoint.png"
+			path: nativeImage( "Media/interface/worldmap/wmap_sign_huntingpoint.ddj" )
 		} );
 	}
 	return result;
@@ -284,7 +285,7 @@ export function minimapJobWar( local: Pose, game: GameplayState | null, zoom: nu
 			y: offset[1] * scale,
 			size: 18,
 			rotation: 0,
-			path: "/assets/images/Media_extracted/interface/worldmap/dungeon/map_world_iconwf.png"
+			path: nativeImage( "Media/interface/worldmap/dungeon/map_world_iconwf.ddj" )
 		} );
 	}
 	return result;
@@ -314,7 +315,7 @@ export function minimapWaypoint(
 			y: offset[1],
 			size: 16,
 			rotation: 0,
-			path: "/assets/images/Media_extracted/interface/worldmap/wmap_sign_huntingpoint.png"
+			path: nativeImage( "Media/interface/worldmap/wmap_sign_huntingpoint.ddj" )
 		};
 	}
 	return minimapEdge( offset, "quest" );

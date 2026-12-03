@@ -14,6 +14,7 @@ it reads as itself, and what it refuses (#4761).
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import pk2_fixture
 import tempfile
 import unittest
 from pathlib import Path
@@ -21,7 +22,6 @@ from pathlib import Path
 from content import alexandria_npcs as characters
 from vsro import import_vsro_alexandria as stage1
 from content import later_tables
-from test_later_world_import import pk2
 
 
 def utf16(rows):
@@ -171,7 +171,7 @@ class SourceTests(unittest.TestCase):
 	def test_a_media_archive_an_open_one_and_a_folder_read_alike(self):
 		with tempfile.TemporaryDirectory() as temp:
 			root = Path(temp)
-			(root / "Media.pk2").write_bytes(pk2({stage1.TEXTDATA + name: raw for name, raw in FILES.items()}))
+			(root / "Media.pk2").write_bytes(pk2_fixture.archive_bytes({stage1.TEXTDATA + name: raw for name, raw in FILES.items()}))
 			folder = root / "textdata"
 			folder.mkdir()
 			for name, raw in FILES.items():
@@ -225,33 +225,30 @@ class BuiltTreeTests(unittest.TestCase):
 				["skilldata_300.txt", "skilldata_120000.txt"])
 
 	# ================
-	# test_an_overlay_reads_the_output_over_the_native_tree
+	# test_a_variant_reads_its_own_files_over_the_native_archive
 	#
-	# A step's output index names shards of both trees; each is read
-	# from the output when a step wrote it, else from the native tree,
-	# and the native index stands while no step rewrote it.
+	# A step's index names shards of both trees; each is read from the
+	# variant when a step wrote it, else from the native archive, and the
+	# native index stands while no step rewrote it.
 	# ================
-	def test_an_overlay_reads_the_output_over_the_native_tree(self):
-		with tempfile.TemporaryDirectory() as temp:
-			native, output = Path(temp) / "native", Path(temp) / "output"
-			self.write(native, {
-				"itemdata.txt": [["itemdata_5000.txt"]],
-				"itemdata_5000.txt": [["1", "1", "ITEM_NATIVE"]],
-			})
-			output.mkdir()
-			tree = later_tables.Archive.overlay(native, output)
-			self.assertEqual([row[2] for row in tree.rows("itemdata.txt")], ["ITEM_NATIVE"])
-			self.write(output, {
-				"itemdata.txt": [["itemdata_5000.txt"], ["itemdata_330000.txt"]],
-				"itemdata_5000.txt": [["1", "1", "ITEM_PATCHED"]],
-				"itemdata_330000.txt": [["1", "2", "ITEM_LATER"]],
-			})
-			self.assertEqual([row[2] for row in tree.rows("itemdata.txt")], ["ITEM_PATCHED", "ITEM_LATER"])
-			self.assertEqual([row[2] for row in tree.rows("itemdata.txt", excluding=("itemdata_330000.txt",))],
-				["ITEM_PATCHED"])
-			self.write(output, {"itemdata.txt": [["itemdata_5000.txt"], ["itemdata_missing.txt"]]})
-			with self.assertRaisesRegex(ValueError, "the tree has no itemdata_missing.txt"):
-				tree.rows("itemdata.txt")
+	def test_a_variant_reads_its_own_files_over_the_native_archive(self):
+		encode = utf16
+		variant = pk2_fixture.scratch_variant(self, pk2_fixture.text_files({
+			"itemdata.txt": encode([["itemdata_5000.txt"]]),
+			"itemdata_5000.txt": encode([["1", "1", "ITEM_NATIVE"]]),
+		}))
+		codes = lambda **kwargs: [row[2] for row in later_tables.Archive.game(variant).rows("itemdata.txt", **kwargs)]
+		self.assertEqual(codes(), ["ITEM_NATIVE"])
+		pk2_fixture.lay_tables(variant, {
+			"itemdata.txt": encode([["itemdata_5000.txt"], ["itemdata_330000.txt"]]),
+			"itemdata_5000.txt": encode([["1", "1", "ITEM_PATCHED"]]),
+			"itemdata_330000.txt": encode([["1", "2", "ITEM_LATER"]]),
+		})
+		self.assertEqual(codes(), ["ITEM_PATCHED", "ITEM_LATER"])
+		self.assertEqual(codes(excluding=("itemdata_330000.txt",)), ["ITEM_PATCHED"])
+		pk2_fixture.lay_tables(variant, {"itemdata.txt": encode([["itemdata_5000.txt"], ["itemdata_missing.txt"]])})
+		with self.assertRaisesRegex(ValueError, "textdata has no itemdata_missing.txt"):
+			codes()
 
 
 # ================

@@ -16,12 +16,14 @@ trees only; no game data.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 
 import { buildDungeonResourceManifest } from "../../build/world/assets/buildDungeonResources.mjs";
+import { withGameFiles } from "../pipeline/gameFilesFixture.mjs";
+import { emptyArchive } from "../pipeline/pk2Fixture.mjs";
 import {
 	notedExists,
 	notedReadFile,
@@ -90,6 +92,70 @@ test("a missing file keeps the caller's spelling", async ( t ) => {
 	const asked = path.join( root, "Data_extracted", "Dungeon", "wchina", "absent.dof" );
 
 	assert.equal( await resolveOnDiskPath( asked ), asked );
+});
+
+test("a file in a case-split sibling folder is found", async ( t ) => {
+	// The extractor writes each archive path as authored, so one native
+	// folder can land as two on a case-sensitive disk (bagh_field beside
+	// Bagh_Field), each holding part of the files.
+	const root = await makeExtractedTree( t );
+	const prim = path.join( root, "Data_extracted", "prim" );
+	const lower = path.join( prim, "bagh_field", "farm" );
+	const upper = path.join( prim, "Bagh_Field", "Farm" );
+	await mkdir( lower, { recursive: true } );
+	await mkdir( upper, { recursive: true } );
+	if ( (await readdir( prim )).length < 2 ) {
+		// A disk that folds case merges the two folders: the split cannot
+		// exist there, and the injected-listing test below proves the walk.
+		t.skip( "the file system folds case" );
+		return;
+	}
+	await writeFile( path.join( lower, "other.bms" ), "other" );
+	await writeFile( path.join( upper, "Bridge_tile01.BMS" ), "bms" );
+
+	const asked = path.join( lower, "bridge_tile01.bms" );
+
+	assert.equal( await resolveOnDiskPath( asked ), path.join( upper, "Bridge_tile01.BMS" ) );
+	assert.equal( resolveOnDiskPathSync( asked ), path.join( upper, "Bridge_tile01.BMS" ) );
+	assert.equal(
+		await resolveOnDiskPath( path.join( lower, "OTHER.bms" ) ),
+		path.join( lower, "other.bms" )
+	);
+});
+
+test("the synchronous resolver walks case-split siblings from an injected listing", () => {
+	// The case-split tree on any platform: bagh_field/farm holds part of
+	// the files, Bagh_Field/Farm the rest. The first spelling of the
+	// intermediate folder has farm but not the file, so the walk must
+	// back out of it and try the sibling.
+	const root = path.join( path.parse( process.cwd() ).root, "sro-virtual-split" );
+	const prim = path.join( root, "Data_extracted", "prim" );
+	const lower = path.join( prim, "bagh_field", "farm" );
+	const upper = path.join( prim, "Bagh_Field", "Farm" );
+	const listings = new Map( [
+		[ path.parse( process.cwd() ).root, [ "sro-virtual-split" ] ],
+		[ root, [ "Data_extracted" ] ],
+		[ path.join( root, "Data_extracted" ), [ "prim" ] ],
+		[ prim, [ "bagh_field", "Bagh_Field" ] ],
+		[ path.join( prim, "bagh_field" ), [ "farm" ] ],
+		[ path.join( prim, "Bagh_Field" ), [ "Farm" ] ],
+		[ lower, [ "other.bms" ] ],
+		[ upper, [ "Bridge_tile01.BMS" ] ]
+	] );
+	const listDirectory = virtualLister( listings );
+
+	assert.equal(
+		resolveOnDiskPathSync( path.join( lower, "bridge_tile01.bms" ), listDirectory ),
+		path.join( upper, "Bridge_tile01.BMS" )
+	);
+	assert.equal(
+		resolveOnDiskPathSync( path.join( upper, "OTHER.bms" ), listDirectory ),
+		path.join( lower, "other.bms" )
+	);
+	assert.equal(
+		resolveOnDiskPathSync( path.join( lower, "absent.bms" ), listDirectory ),
+		path.join( lower, "absent.bms" )
+	);
 });
 
 test("case folding is ASCII only, like the native pk2 lookup", async ( t ) => {
@@ -269,29 +335,25 @@ test("the synchronous data readers find files the tree holds in authored case", 
 	writeFileSync( path.join( dataDir, "Res", "Cos", "C_Rudolph.BSR" ), syntheticBsr() );
 	writeFileSync( path.join( dataDir, "Res", "Cos", "P_Goldpig01.BMS" ), "bms-bytes" );
 	writeFileSync( path.join( dataDir, "Res", "Char", "Test_Warrior.BSR" ), "entity-bytes" );
+	writeFileSync( path.join( root, "Data.pk2" ), emptyArchive() );
 
 	const moduleUrl = relative => JSON.stringify( new URL( relative, import.meta.url ).href );
 	const program = `
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { dataAssetPathOnDisk } from ${moduleUrl( "../../build/shared/jmxAssetIO.mjs" )};
+import { dataAssetExists, readDataAssetSync } from ${moduleUrl( "../../build/shared/jmxAssetIO.mjs" )};
 import { entitySource } from ${moduleUrl( "../../build/char/publishEntityBsrModifiers.mjs" )};
 import { readEntityModel } from ${moduleUrl( "../../build/effects/buildEffectPrograms.mjs" )};
 
-const dataDir = path.join( process.env.SRO_GAME_ROOT, "extracted", "Data_extracted" );
-assert.equal(
-	dataAssetPathOnDisk( "res/cos/c_rudolph.bsr" ),
-	path.join( dataDir, "Res", "Cos", "C_Rudolph.BSR" )
-);
 const model = readEntityModel( "res/cos/c_rudolph.bsr" );
 assert.equal( model.particleModifiers.length, 1 );
 assert.equal( model.particleModifiers[0].entries[0].effectPath, "system\\\\fixture.efp" );
 const entity = await entitySource( "res/char/test_warrior.bsr" );
 assert.equal( entity.buffer.toString( "utf8" ), "entity-bytes" );
-assert.equal( fs.existsSync( dataAssetPathOnDisk( "res/cos/p_goldpig01.bms" ) ), true );
-assert.equal( fs.readFileSync( dataAssetPathOnDisk( "res/cos/p_goldpig01.bms" ), "utf8" ), "bms-bytes" );
-assert.equal( fs.existsSync( dataAssetPathOnDisk( "res/cos/absent.bms" ) ), false );
+assert.equal( dataAssetExists( "res/cos/p_goldpig01.bms" ), true );
+assert.equal( readDataAssetSync( "res/cos/p_goldpig01.bms" ).toString( "utf8" ), "bms-bytes" );
+assert.equal( dataAssetExists( "res/cos/absent.bms" ), false );
 console.log( "READERS-OK" );
 `;
 	const run = spawnSync( process.execPath, [ "--input-type=module", "--eval", program ], {
@@ -302,32 +364,23 @@ console.log( "READERS-OK" );
 	assert.match( run.stdout, /READERS-OK/ );
 });
 
-test("the dungeon manifest reads a DOF the table names with authored case", async ( t ) => {
-	const root = await makeExtractedTree( t );
-	const dungeonDir = path.join( root, "Data_extracted", "dungeon" );
-	await writeFile(
-		path.join( dungeonDir, "dungeoninfo.txt" ),
-		'1\t"Dungeon\\wchina\\Dunhwang_Cv.dof"\r\n'
-	);
-	await writeFile( path.join( dungeonDir, "wchina", "dunhwang_cv.dof" ), minimalDof() );
-	const targetPath = path.join( root, "dungeon-resources.json" );
+test("the dungeon manifest reads a DOF the table names with authored case", async () => {
+	await withGameFiles( {
+		"Data/dungeon/dungeoninfo.txt": '1\t"Dungeon\\wchina\\Dunhwang_Cv.dof"\r\n',
+		"Data/dungeon/wchina/dunhwang_cv.dof": minimalDof()
+	}, async ( { root } ) => {
+		const targetPath = path.join( root, "dungeon-resources.json" );
+		const summary = await buildDungeonResourceManifest( { targetPath } );
+		const manifest = JSON.parse( await readFile( targetPath, "utf8" ) );
 
-	const summary = await buildDungeonResourceManifest( {
-		extractedRoot: root,
-		targetPath
+		assert.equal( summary.dungeonCount, 1 );
+		assert.equal( summary.resourceCount, 1 );
+		// The table's row keeps its authored spelling; the manifest records
+		// the game path it read, folded as the archive folds it.
+		assert.equal( manifest.entries[0].dofName, "Dungeon\\wchina\\Dunhwang_Cv.dof" );
+		assert.equal( manifest.resources[0].normalizedName, "dungeon/wchina/dunhwang_cv.dof" );
+		assert.equal( manifest.resources[0].sourcePath, "Data/dungeon/wchina/dunhwang_cv.dof" );
 	} );
-	const manifest = JSON.parse( await readFile( targetPath, "utf8" ) );
-
-	assert.equal( summary.dungeonCount, 1 );
-	assert.equal( summary.resourceCount, 1 );
-	// The table's row keeps its authored spelling; the manifest records
-	// the path it actually read, which is the folded on-disk spelling.
-	assert.equal( manifest.entries[0].dofName, "Dungeon\\wchina\\Dunhwang_Cv.dof" );
-	assert.equal( manifest.resources[0].normalizedName, "dungeon/wchina/dunhwang_cv.dof" );
-	assert.equal(
-		manifest.resources[0].sourcePath,
-		"Data_extracted/dungeon/wchina/dunhwang_cv.dof"
-	);
 });
 
 test("a path under a trusted root is resolved from that root, never above it", async ( t ) => {
@@ -410,6 +463,7 @@ test("the COS roster reads a model stored in authored case", async ( t ) => {
 	const model = path.join( root, "extracted", "Data_extracted", "Res", "Cos", "C_Authored.BSR" );
 	await mkdir( path.dirname( model ), { recursive: true } );
 	await writeFile( model, "bsr" );
+	await writeFile( path.join( root, "Data.pk2" ), emptyArchive() );
 
 	const moduleUrl = relative => JSON.stringify( new URL( relative, import.meta.url ).href );
 	const program = `

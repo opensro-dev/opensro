@@ -54,7 +54,7 @@ func TestTargetInteractSkillCommitsThroughTheLaneDoors(t *testing.T) {
 	rt, c, target, skill, _ := arrowFixture(t)
 	commits := 0
 	cast := wire.SkillAction{ActionId: skill.ID, HasTarget: true, TargetGid: target}
-	result := rt.handleTargetInteractLocked(testDivision, c, cast.Encode(), recordingDoors(rt, &commits))
+	result := rt.handleTargetInteractLocked(testDivision, c, cast.Encode(), rt.Now().UnixMilli(), recordingDoors(rt, &commits))
 	if result.DiagnosticRefusal != "" || commandRefused(result) {
 		t.Fatalf("the press was refused: %+v", result)
 	}

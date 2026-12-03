@@ -10,7 +10,7 @@ which owns four things:
 - Where art goes. A texture v1.696 changed or added is decoded under its
   own root, /assets/images/v1696/, because 126 textures changed at a
   v1.150 path and must never overwrite the v1.150 file. A texture whose
-  bytes equal v1.150's extracted DDJ, and whose v1.150 PNG the build
+  bytes equal v1.150's extracted DDJ, and whose v1.150 .texture the build
   already publishes, is a twin: it is not published again. The .2dt index
   and each resinfo layout name the twins, so the client reads the v1.150
   file (#5148). Art the client reaches through one base (a frame prefix,
@@ -25,31 +25,31 @@ which owns four things:
 
 ===========================================================================
 """
+import functools
 import hashlib
 import json
 
-from core.convert_images import save_image_payload
-from core.prepare_client_resources import write_atomically
-from core.sro_paths import EXTRACTED_ROOT, PUBLIC_ROOT, build_state_path
-from vsro.import_vsro_tomb_minimap import ddj_payload
-from vsro.v1696_media import publish_if_changed
+from core.native_texture import TEXTURE_SUFFIX, ddj_payload, write_texture
+from core.atomic_write import write_atomically
+from core import game_tree
+from core.sro_paths import PUBLIC_ROOT, build_state_path
 
 # The v1.696 art root, and the v1.150 tree a twin resolves to (the
 # client's RES_LAYOUT_IMAGE_ROOT and RES_LAYOUT_V1696_IMAGE_ROOT).
 IMAGE_ROOT = "assets/images/v1696"
 V1150_IMAGE_ROOT = "assets/images/Media_extracted"
-# The v1.150 Media.pk2 extraction below sro_paths.EXTRACTED_ROOT.
-V1150_MEDIA = "Media_extracted"
+# The v1.150 archive the shared interface art is compared in.
+V1150_MEDIA = "Media"
 # Archive path separators: authored paths may use either.
 WINDOWS_SEPARATOR = "\\"
 ARCHIVE_SEPARATOR = "/"
 DDJ_SUFFIX = ".ddj"
-PNG_SUFFIX = ".png"
 # The decode cache's .state entry (scripts/lib/state-layout.json) and format.
 DECODE_CACHE = "v1696-interface-decode-cache.json"
 CACHE_FORMAT = "sro-v1696-interface-decode-cache"
-# Bump when DDJ decoding changes so existing PNGs are decoded again.
-DECODER_VERSION = 1
+# Bump when the published form changes so existing images are written again
+# (2: NTX containers, not PNG).
+DECODER_VERSION = 2
 # Published and cached JSON is tab-indented, as the importers wrote it.
 JSON_INDENT = "\t"
 
@@ -77,34 +77,44 @@ def art_stem(entry):
 # ================
 # public_image
 #
-# The v1.696 PNG path of an archive DDJ.
+# The v1.696 .texture path of an archive DDJ.
 # ================
 def public_image(entry):
-	return f"/{IMAGE_ROOT}/{art_stem(entry)}{PNG_SUFFIX}"
+	return f"/{IMAGE_ROOT}/{art_stem(entry)}{TEXTURE_SUFFIX}"
 
 
 # ================
 # v1150_image
 #
-# The v1.150 PNG path a twin resolves to.
+# The v1.150 .texture path a twin resolves to.
 # ================
 def v1150_image(entry):
-	return f"/{V1150_IMAGE_ROOT}/{art_stem(entry)}{PNG_SUFFIX}"
+	return f"/{V1150_IMAGE_ROOT}/{art_stem(entry)}{TEXTURE_SUFFIX}"
+
+
+# ================
+# build_tree
+#
+# The build's game tree, opened once for every is_twin a run asks.
+# ================
+@functools.cache
+def build_tree():
+	return game_tree.build_game_tree()
 
 
 # ================
 # is_twin
 #
-# True when v1.150's extracted DDJ holds these exact bytes and the build
-# already publishes its PNG, so the v1.150 file can stand in.
+# True when v1.150's Media.pk2 holds these exact bytes and the build
+# already publishes its .texture, so the v1.150 file can stand in.
 # ================
-def is_twin(entry, data, extracted_root=None, public_root=None):
-	extracted = (EXTRACTED_ROOT if extracted_root is None else extracted_root) / V1150_MEDIA / entry
+def is_twin(entry, data, tree=None, public_root=None):
 	published = (PUBLIC_ROOT if public_root is None else public_root) / v1150_image(entry).lstrip("/")
-	try:
-		return published.is_file() and extracted.stat().st_size == len(data) and extracted.read_bytes() == data
-	except OSError:
+	if not published.is_file():
 		return False
+	game_path = f"{V1150_MEDIA}/{entry}"
+	native = build_tree() if tree is None else tree
+	return native.exists(game_path) and native.read(game_path) == data
 
 
 # ================
@@ -155,18 +165,18 @@ def _drop_partial_groups(twins, groups):
 # ================
 # decode_image
 #
-# Keep the existing PNG and its mtime when decoding yields identical bytes.
+# Keep the existing container and its mtime when the bytes are identical.
 # ================
 def decode_image(data, target):
 	payload = ddj_payload(data)
-	publish_if_changed(target, lambda staged: save_image_payload(payload, staged, staged))
+	write_texture(target, payload)
 
 
 # ================
 # publish_art
 #
 # Decode each entry under the v1.696 root unless the cache holds its
-# digest and the PNG is there. The cache dict is updated in place.
+# digest and the .texture is there. The cache dict is updated in place.
 # Decoding is injectable so cache behaviour is testable without images.
 # ================
 def publish_art(read_entry, entries, cache, decode=decode_image, public_root=None):

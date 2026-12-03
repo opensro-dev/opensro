@@ -104,7 +104,7 @@ SERVED_TABLES = {
 # ================
 def served_objects(textdata):
 	rows = {name: [] for name in SERVED_TABLES}
-	for table, row in published_ids.object_rows(textdata):
+	for table, row in published_ids.object_rows(published_ids.folder_tables(textdata)):
 		if len(row) < 3 or not row[2]:
 			continue
 		for name, prefixes in SERVED_TABLES.items():

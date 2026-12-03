@@ -15,11 +15,22 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { join } from "node:path";
-import { dataExtractedRoot } from "../../../../scripts/build/world/paths.mjs";
+import { buildGameTree } from "../../../../scripts/lib/gameTree.mjs";
 import { readDofPresentation } from "../../../../scripts/build/world/assets/buildDungeonResources.mjs";
 import { dungeonWaterVertices, resolveDungeonWater } from "../../../../scripts/build/world/assets/dungeonWater.mjs";
 import { parseJmxResourceBsr, parseJmxBmsStaticMesh } from "../../../../scripts/build/world/objects/formats.mjs";
 import { EXPANDED_BUILD, NATIVE_ONLY } from "../helpers/expanded-build.mjs";
+
+/*
+================
+fileName
+
+The file name of a game path: the game tree lists paths, not folder entries.
+================
+*/
+function fileName( gamePath ) {
+	return gamePath.slice( gamePath.lastIndexOf( "/" ) + 1 );
+}
 
 test("dungeon water fan follows shared-face order and the provider keeps the last tint", async () => {
 	const mesh = { positions: [ 0, 0, 0, 10, 0, 0, 10, 0, 20, 0, 0, 20 ], indices: [ 0, 1, 2, 0, 2, 3 ] };
@@ -58,16 +69,16 @@ test("dungeon water fan follows shared-face order and the provider keeps the las
 });
 
 test( "all shipped water objects resolve their real BSR/BMS provider geometry", { timeout: 30000 }, async () => {
-	const read = path => fs.readFileSync( join( dataExtractedRoot, path.replaceAll( "\\", "/" ).toLowerCase() ) );
+	const read = path => buildGameTree().read( `Data/${path.replaceAll( "\\", "/" )}` );
 	let count = 0, blocks = 0;
 	for ( const dir of [ "china", "wchina" ] ) {
 		for (
-			const name of fs.readdirSync( join( dataExtractedRoot, "dungeon", dir ) ).filter( n =>
+			const name of buildGameTree().files( `Data/dungeon/${dir}` ).map( fileName ).filter( n =>
 				n.endsWith( ".dof" ) && n !== "dunhwang_cv1.dof"
 			)
 		) {
 			const projection = readDofPresentation(
-				fs.readFileSync( join( dataExtractedRoot, "dungeon", dir, name ) ),
+				buildGameTree().read( `Data/dungeon/${dir}/${name}` ),
 				name
 			);
 			const surfaces = await resolveDungeonWater(
@@ -95,12 +106,12 @@ test( "all twelve well-formed retail DOFs retain exact water ownership, transfor
 	let count = 0, water = 0;
 	for ( const dir of [ "china", "wchina" ] ) {
 		for (
-			const name of fs.readdirSync( join( dataExtractedRoot, "dungeon", dir ) ).filter( n =>
+			const name of buildGameTree().files( `Data/dungeon/${dir}` ).map( fileName ).filter( n =>
 				n.endsWith( ".dof" )
 			)
 		) {
-			const file = join( dataExtractedRoot, "dungeon", dir, name ),
-				bytes = fs.readFileSync( file );
+			const file = `Data/dungeon/${dir}/${name}`,
+				bytes = buildGameTree().read( file );
 			if ( name === "dunhwang_cv1.dof" ) {
 				assert.throws( () => readDofPresentation( bytes, file ) );
 				continue;
@@ -185,16 +196,15 @@ test("flare publication retains native mip resources and the shared original sun
 		Array.from( { length: 8 }, ( _, i ) => `/assets/images/Map_extracted/sun/lens${i + 1}.texture` )
 	);
 	assert.equal( new Set( sky.textures.map( t => t.sourcePath ) ).size, sky.textures.length );
-	// The sun disc (lens2) ships its PNG beside its container; the other flares
-	// ship only their containers, and their rows name exactly those.
-	for ( const [index, publicPath] of sky.flareTexturePublicPaths.entries() ) {
-		const shipped = index === 1 ? publicPath.replace( /\.texture$/, ".png" ) : publicPath;
-		assert.ok( sky.textures.some( t => t.publicPath === shipped ), shipped );
+	// Every flare, the sun disc (lens2) included, ships only its container,
+	// and their rows name exactly those.
+	for ( const publicPath of sky.flareTexturePublicPaths ) {
+		assert.ok( sky.textures.some( t => t.publicPath === publicPath ), publicPath );
 	}
-	assert.equal( sky.sunTexturePublicPath, sky.flareTexturePublicPaths[1].replace( /\.texture$/, ".png" ) );
+	assert.equal( sky.sunTexturePublicPath, sky.flareTexturePublicPaths[1] );
 });
 
-import { extractedRoot, imageSourceRoot, normalizeAssetPath } from "../../../../scripts/build/world/paths.mjs";
+import { normalizeAssetPath } from "../../../../scripts/build/world/paths.mjs";
 import { collectDungeonParticleReferences } from "../../../../scripts/build/effects/buildEffectPrograms.mjs";
 import {
 	parseJmxVisualEffect,
@@ -470,21 +480,18 @@ test(
 		assert.ok( uniqueEfps.includes( "map/frame5.efp" ) );
 		assert.ok( uniqueEfps.includes( "map/404_sunbeams.efp" ) );
 
-		const particlesRoot = join( extractedRoot, "Particles_extracted" );
-		const particleImageRoot = join( imageSourceRoot, "Particles_extracted" );
+		const tree = buildGameTree();
 		const effects = {};
 		const meshes = {};
 		const textures = {};
 		for ( const effectPath of uniqueEfps ) {
-			const abs = join( particlesRoot, ...effectPath.split( "/" ) );
-			const parsed = parseJmxVisualEffect( fs.readFileSync( abs ), effectPath );
+			const parsed = parseJmxVisualEffect( tree.read( `Particles/${effectPath}` ), effectPath );
 			effects[effectPath] = parsed;
 			const visitResource = r => {
 				for ( const m of r?.meshes ?? [] ) {
 					const mp = normalizeAssetPath( m.path ?? "" );
 					if ( mp.endsWith( ".bms" ) && !meshes[mp] ) {
-						const bmsAbs = join( particlesRoot, ...mp.split( "/" ) );
-						const decoded = parseJmxBmsStaticMesh( fs.readFileSync( bmsAbs ), bmsAbs );
+						const decoded = parseJmxBmsStaticMesh( tree.read( `Particles/${mp}` ), mp );
 						meshes[mp] = {
 							sourcePath: mp,
 							positions: decoded.positions,
@@ -503,11 +510,22 @@ test(
 			};
 			visit( parsed.root );
 			for ( const tex of collectJmxEffectTexturePaths( parsed ) ) {
-				const png = normalizeAssetPath( tex ).replace( /\.ddj$/i, ".png" );
-				textures[png] = `/assets/images/Particles_extracted/${png}`;
-				assert.ok( fs.existsSync( join( particleImageRoot, ...png.split( "/" ) ) ), png );
+				const name = normalizeAssetPath( tex ).replace( /\.ddj$/i, ".texture" );
+				textures[name] = `/assets/images/Particles_extracted/${name}`;
+				// The publisher converts the archive image behind the name:
+				// its DDJ must resolve in the game tree.
+				assert.ok( tree.exists( `Particles/${name.replace( /\.texture$/, ".ddj" )}` ), name );
 			}
 		}
+		// #5302: the decoder still looks textures up by their .texture name
+		// until the client flip; the publisher already keys them .texture.
+		// The compile below consumes the decoder's format, translated here.
+		const decoderTextures = Object.fromEntries(
+			Object.entries( textures ).map( ( [name, publicPath] ) => [
+				name.replace( /\.texture$/, ".texture" ),
+				publicPath
+			] )
+		);
 		const catalogBytes = new TextEncoder().encode(
 			JSON.stringify( {
 				format: "sro-jmx-easyfx-programs",
@@ -517,7 +535,7 @@ test(
 				ambiguousEffectAliases: {},
 				missingEffects: [],
 				meshes,
-				textures
+				textures: decoderTextures
 			} )
 		);
 		const effectDecoder = createCatalogEffects();

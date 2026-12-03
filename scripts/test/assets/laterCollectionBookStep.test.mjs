@@ -67,9 +67,9 @@ test("the catalogue names the data file, the big icons and the underbar icon", (
 		} ),
 		[
 			"/assets/data/collection-book.json",
-			"/assets/images/Media_extracted/icon/item/etc/talisman_00.png",
-			"/assets/images/Media_extracted/icon/item/etc/talisman_01.png",
-			"/assets/images/Media_extracted/interface/underbar/ub_new_icon_collection.png"
+			"/assets/images/Media_extracted/icon/item/etc/talisman_00.texture",
+			"/assets/images/Media_extracted/icon/item/etc/talisman_01.texture",
+			"/assets/images/Media_extracted/interface/underbar/ub_new_icon_collection.texture"
 		]
 	);
 	assert.throws( () => laterCollectionBookPublicPaths( {} ), /no usable catalogue/ );

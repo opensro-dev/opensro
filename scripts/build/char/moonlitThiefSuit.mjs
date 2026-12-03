@@ -22,6 +22,8 @@ bytes changed.
 
 ===========================================================================
 */
+import { D3DFMT_DXT1, D3DFMT_DXT3, D3DFMT_DXT5 } from "../textures/nativeTextureSource.mjs";
+import { NTX_HEADER_BYTES, NTX_MAGIC } from "../textures/textureContainers.mjs";
 
 // The level-20 thief suit models (itemdata column 52 of the 3.1.7.2 rows
 // STORE_TD_THIEF_TAB1/2 sells: CH 9026/9027 M and 9086/9087 W, EU 9146/9147
@@ -65,11 +67,6 @@ const WARM_SATURATION_MAX = [ 0.36, 0.48 ];
 const WARM_VALUE_MAX = [ 0.30, 0.42 ];
 const WARM_VALUE_LIFT = 0.10;
 
-const NTX_MAGIC = 0x3158544e;
-const NTX_HEADER = 20;
-const DXT1 = 0x31545844;
-const DXT3 = 0x33545844;
-const DXT5 = 0x35545844;
 const GLB_MAGIC = 0x46546c67;
 const GLB_HEADER = 12;
 const CHUNK_HEADER = 8;
@@ -173,10 +170,10 @@ function recolour565( packed, warmCloth ) {
 ================
 recolourColourBlock
 
-One BC colour block at offset. A DXT1 block's endpoint order picks its
+One BC colour block at offset. A D3DFMT_DXT1 block's endpoint order picks its
 mode (c0 > c1: four colours; else three and transparent), so a recoloured
 pair that changed order is swapped back with its indices remapped, and a
-four-colour pair that became equal is made one solid colour. DXT3 and DXT5
+four-colour pair that became equal is made one solid colour. D3DFMT_DXT3 and D3DFMT_DXT5
 colour blocks are always four-colour, so they keep their indices.
 ================
 */
@@ -218,19 +215,21 @@ selects the warm-cloth mask (MOONLIT_MESHES).
 */
 export function recolourNativeTexture( source, warmCloth = false ) {
 	const bytes = Buffer.from( source );
-	if ( bytes.length < NTX_HEADER || bytes.readUInt32LE( 0 ) !== NTX_MAGIC ) {
+	if ( bytes.length < NTX_HEADER_BYTES || bytes.readUInt32LE( 0 ) !== NTX_MAGIC ) {
 		throw Error( "Moonlit: not an NTX texture" );
 	}
 	const width = bytes.readUInt32LE( 4 ), height = bytes.readUInt32LE( 8 );
 	const format = bytes.readUInt32LE( 12 ), levels = bytes.readUInt32LE( 16 );
-	if ( ![ DXT1, DXT3, DXT5 ].includes( format ) ) throw Error( "Moonlit: unsupported texture format" );
-	const blockBytes = format === DXT1 ? 8 : 16, colourOffset = format === DXT1 ? 0 : 8;
-	let offset = NTX_HEADER;
+	if ( ![ D3DFMT_DXT1, D3DFMT_DXT3, D3DFMT_DXT5 ].includes( format ) ) {
+		throw Error( "Moonlit: unsupported texture format" );
+	}
+	const blockBytes = format === D3DFMT_DXT1 ? 8 : 16, colourOffset = format === D3DFMT_DXT1 ? 0 : 8;
+	let offset = NTX_HEADER_BYTES;
 	for ( let level = 0; level < levels; level++ ) {
 		const blocks = Math.ceil( Math.max( 1, width >> level ) / 4 ) * Math.ceil( Math.max( 1, height >> level ) / 4 );
 		if ( offset + blocks * blockBytes > bytes.length ) throw Error( "Moonlit: truncated texture" );
 		for ( let block = 0; block < blocks; block++, offset += blockBytes ) {
-			recolourColourBlock( bytes, offset + colourOffset, format === DXT1, warmCloth );
+			recolourColourBlock( bytes, offset + colourOffset, format === D3DFMT_DXT1, warmCloth );
 		}
 	}
 	if ( offset !== bytes.length ) throw Error( "Moonlit: trailing texture bytes" );

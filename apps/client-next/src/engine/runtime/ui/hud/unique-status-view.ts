@@ -20,6 +20,7 @@ here knows a respawn time, and none is drawn.
 */
 import type { UiRect } from "@/engine/contracts/ui";
 import type { UniqueStatusFeed } from "@/engine/contracts/unique-status";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import {
 	uniqueStatusAgo,
 	uniqueStatusClock,
@@ -33,8 +34,8 @@ type Color = readonly [number, number, number, number];
 const WHITE: Color = [ 1, 1, 1, 1 ];
 const HEADER: Color = [ 180 / 255, 180 / 255, 180 / 255, 1 ];
 const ALIVE: Color = [ .62, 1, .62, 1 ];
-const CHECK_ON = "/assets/images/Media_extracted/interface/ifcommon/com_checkbutton_on.png";
-const CHECK_OFF = "/assets/images/Media_extracted/interface/ifcommon/com_checkbutton_off.png";
+const CHECK_ON = nativeImage( "Media/interface/ifcommon/com_checkbutton_on.ddj" );
+const CHECK_OFF = nativeImage( "Media/interface/ifcommon/com_checkbutton_off.ddj" );
 
 export const UNIQUE_STATUS_WIDTH = 560;
 export const UNIQUE_STATUS_PAGE_ROWS = 12;

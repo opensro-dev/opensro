@@ -8,7 +8,9 @@ from res_ui/questlist.2dt and res_ui/questminilist.2dt (#4245); the
 Battle Arena's windows (#3910, port-only, shown only on a shard running SRO_BATTLE_ARENA)
 from the five res_ui/arena_*.2dt files. The Collection Book's three windows
 (#4898, a v1.188 port, shown only on a shard running SRO_CAP110_TEMPLE) from
-res_ui/nifcollection*.2dt. The v1.150 archives have none. This step reads both from the pinned VSRO
+res_ui/nifcollection*.2dt, and the Forgotten World recall roster (#4896,
+#5281) from res_ui/nifsummonpartyuserwnd.2dt. The v1.150 archives have
+none. This step reads both from the pinned VSRO
 Media.pk2 (res_ui_layout.py owns the format), publishes each as JSON
 under assets/data/res-ui/, and publishes every piece of art they name:
 the control textures with whichever _focus/_press/_disable faces the
@@ -28,9 +30,10 @@ from pathlib import Path
 
 from vsro import res_ui_layout
 from core import sro_pk2
-from core.convert_images import save_image_payload
+from core.atomic_write import write_atomically
+from core.native_texture import TEXTURE_SUFFIX, ddj_payload, write_texture
 from vsro.import_vsro_alexandria import verify_vsro_archive
-from vsro.import_vsro_tomb_minimap import ddj_payload, entry_name
+from vsro.import_vsro_tomb_minimap import entry_name
 from core.sro_paths import PUBLIC_ROOT
 from core import build_env
 
@@ -52,6 +55,11 @@ LAYOUTS = (
 	"nifcollectionwnd",
 	"nifcollectionitemstory",
 	"nifcollectionmsgbox",
+	# The Forgotten World recall roster (VSRO sro_client.exe:
+	# CNIFSummonPartyUserWnd, window 0xD6; finding
+	# forgotten-world-party-recall-exit-v1188.md, claim 5). Shown only on a
+	# shard running SRO_FORGOTTEN_WORLD_ENTRY.
+	"nifsummonpartyuserwnd",
 )
 
 # Art the quest windows swap in at run time, which no record names: the
@@ -122,11 +130,11 @@ def art_entries(names, textures, frames):
 public_image
 
 The public path of one archive image: the v1.150 extraction's layout,
-with the .ddj published as .png.
+with the .ddj published as .texture.
 ================
 """
 def public_image(entry):
-	return f"{IMAGE_ROOT}/{entry[:-len('.ddj')]}.png"
+	return f"{IMAGE_ROOT}/{entry[:-len('.ddj')]}{TEXTURE_SUFFIX}"
 
 
 """
@@ -166,7 +174,7 @@ def main():
 	for layout in layouts:
 		target = PUBLIC_ROOT / LAYOUT_ROOT / f"{layout['name']}.json"
 		target.parent.mkdir(parents=True, exist_ok=True)
-		target.write_text(json.dumps(layout, ensure_ascii=False, indent="\t") + "\n", encoding="utf-8")
+		write_atomically(target, (json.dumps(layout, ensure_ascii=False, indent="\t") + "\n").encode("utf-8"))
 		published.append(f"/{LAYOUT_ROOT}/{layout['name']}.json")
 	index_path = PUBLIC_ROOT / LAYOUT_ROOT / "index.json"
 	ours = set(json.loads(index_path.read_text(encoding="utf-8"))["published"]) if index_path.exists() else set()
@@ -177,8 +185,8 @@ def main():
 		if target.exists() and "/" + public_image(entry) not in ours:
 			continue
 		target.parent.mkdir(parents=True, exist_ok=True)
-		save_image_payload(ddj_payload(sro_pk2.payload(data, entries[entry])), target, target)
+		write_texture(target, ddj_payload(sro_pk2.payload(data, entries[entry])))
 		published.append("/" + public_image(entry))
 	index = {"layouts": list(LAYOUTS), "published": published}
-	index_path.write_text(json.dumps(index, indent="\t") + "\n", encoding="utf-8")
+	write_atomically(index_path, (json.dumps(index, indent="\t") + "\n").encode("utf-8"))
 	print(f"{len(LAYOUTS)} res_ui layout(s) and {len(published) - len(LAYOUTS)} image(s) imported")

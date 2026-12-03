@@ -258,7 +258,7 @@ class ArtEntriesTest(unittest.TestCase):
 	def test_public_image_is_the_extraction_layout(self):
 		self.assertEqual(
 			importer.public_image("interface/quest/qst_sub_window.ddj"),
-			"assets/images/Media_extracted/interface/quest/qst_sub_window.png",
+			"assets/images/Media_extracted/interface/quest/qst_sub_window.texture",
 		)
 
 	def test_the_collection_book_windows_and_their_code_art_are_listed(self):
@@ -269,6 +269,10 @@ class ArtEntriesTest(unittest.TestCase):
 			"interface/ifcommon/com_collection_effect.ddj",
 		):
 			self.assertIn(path, importer.SWAPPED_ART)
+
+	def test_the_recall_roster_window_and_its_selected_row_art_are_listed(self):
+		self.assertIn("nifsummonpartyuserwnd", importer.LAYOUTS)
+		self.assertIn("interface/ifcommon/com_bar01select_", importer.SWAPPED_FRAMES)
 
 
 if __name__ == "__main__":

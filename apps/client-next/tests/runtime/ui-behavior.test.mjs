@@ -85,32 +85,32 @@ reload anything. (In-place edits of an unfrozen array are covered below.)
 */
 test("UI demand is compared by content, whichever array carries it", () => {
 	const f = assetFixture();
-	f.resources.step( [ "/a.png", "/b.png" ], 0 );
+	f.resources.step( [ "/a.texture", "/b.texture" ], 0 );
 	assert.deepEqual( f.requests.length, 2 );
 	f.results.set( 1, { kind: "image", image: { width: 1, height: 1 } } );
 	f.results.set( 2, { kind: "image", image: { width: 1, height: 1 } } );
-	const settled = Object.freeze( [ "/a.png", "/b.png" ] );
+	const settled = Object.freeze( [ "/a.texture", "/b.texture" ] );
 	f.resources.step( settled, 1 );
 	assert.equal( f.resources.step( settled, 2 ), false, "the same frozen array again is the same demand" );
 	assert.equal(
-		f.resources.step( [ "/a.png", "/b.png" ], 3 ),
+		f.resources.step( [ "/a.texture", "/b.texture" ], 3 ),
 		false,
 		"equal contents in a new array change nothing"
 	);
-	f.resources.step( [ "/a.png", "/c.png" ], 4 );
+	f.resources.step( [ "/a.texture", "/c.texture" ], 4 );
 	assert.equal( f.requests.length, 3, "a same-length demand naming a new image requests it" );
-	assert.match( f.requests[2], /c\.png$/ );
+	assert.match( f.requests[2], /c\.texture$/ );
 	// Edited, then frozen: frozen now, but not when it was handed in.
-	const late = [ "/a.png", "/c.png" ];
+	const late = [ "/a.texture", "/c.texture" ];
 	f.resources.step( late, 5 );
-	late[1] = "/d.png";
+	late[1] = "/d.texture";
 	Object.freeze( late );
 	f.resources.step( late, 6 );
 	assert.equal( f.requests.length, 4, "an array frozen after an edit is still read" );
-	assert.match( f.requests[3], /d\.png$/ );
+	assert.match( f.requests[3], /d\.texture$/ );
 });
 test("UI textures recover with backoff, release demand and cannot restart after disposal", () => {
-	const f = assetFixture(), paths = [ "/button.png" ];
+	const f = assetFixture(), paths = [ "/button.texture" ];
 	f.resources.step( paths, 0 );
 	f.results.set( 1, { kind: "error", error: "HTTP 503" } );
 	assert.equal( f.resources.step( paths, 10 ), true, "failure invalidates retained UI error presentation" );
@@ -150,15 +150,15 @@ so it is evicted as soon as demand stops wanting it.
 ================
 */
 test("a resident image list stops reading resident once one of its images is evicted", () => {
-	const f = assetFixture(), baseline = [ "/a.png" ];
+	const f = assetFixture(), baseline = [ "/a.texture" ];
 	assert.equal( f.resources.residentAll( baseline ), false );
 	f.resources.step( baseline, 0 );
 	f.results.set( 1, { kind: "image", image: { width: 4096, height: 4096 } } );
 	f.resources.step( baseline, 1 );
 	assert.equal( f.resources.residentAll( baseline ), true );
 	assert.equal( f.resources.residentAll( baseline ), true, "remembered answer" );
-	f.resources.step( [ "/b.png" ], 2 );
-	assert.equal( f.resources.has( "/a.png" ), false );
+	f.resources.step( [ "/b.texture" ], 2 );
+	assert.equal( f.resources.has( "/a.texture" ), false );
 	assert.equal( f.resources.residentAll( baseline ), false );
 	f.resources.dispose();
 });
@@ -173,7 +173,7 @@ A failure that is still retrying keeps the baseline open.
 ================
 */
 test("a baseline settles over an image the manifest lacks, but not over one still retrying", () => {
-	const f = assetFixture(), baseline = [ "/a.png", "/absent.png" ];
+	const f = assetFixture(), baseline = [ "/a.texture", "/absent.texture" ];
 	f.resources.step( baseline, 0 );
 	f.results.set( 1, { kind: "image", image: { width: 4, height: 4 } } );
 	f.results.set( 2, { kind: "error", error: "network", absent: false } );
@@ -182,7 +182,7 @@ test("a baseline settles over an image the manifest lacks, but not over one stil
 	f.resources.step( baseline, 60_000 );
 	f.results.set( 3, { kind: "error", error: "AssetAbsentError", absent: true } );
 	f.resources.step( baseline, 60_001 );
-	assert.equal( f.resources.has( "/absent.png" ), false );
+	assert.equal( f.resources.has( "/absent.texture" ), false );
 	assert.equal( f.resources.residentAll( baseline ), true );
 	f.resources.dispose();
 });
@@ -192,14 +192,14 @@ test("UI request exceptions are recoverable and released failures do not poison 
 	f.assets.request = () => {
 		throw Error( "queue unavailable" );
 	};
-	f.resources.step( [ "/a.png" ], 0 );
+	f.resources.step( [ "/a.texture" ], 0 );
 	assert.match( f.resources.error(), /queue unavailable/ );
 	f.assets.request = request;
-	f.resources.step( [ "/a.png" ], 999 );
+	f.resources.step( [ "/a.texture" ], 999 );
 	assert.equal( f.requests.length, 0 );
 	f.resources.step( [], 1000 );
 	assert.equal( f.resources.error(), null );
-	f.resources.step( [ "/a.png" ], 1001 );
+	f.resources.step( [ "/a.texture" ], 1001 );
 	assert.equal( f.requests.length, 1 );
 	f.resources.dispose();
 });
@@ -227,36 +227,36 @@ test("released image failures invalidate retained error UI and report attributed
 		"https://fixture.invalid",
 		event => events.push( event )
 	);
-	owner.step( [ "/failed.png" ], 0 );
+	owner.step( [ "/failed.texture" ], 0 );
 	results.set( 1, { kind: "error", error: "Asset HTTP 503" } );
-	assert.equal( owner.step( [ "/failed.png" ], 1 ), true );
-	assert.match( owner.error(), /\/failed.png: Asset HTTP 503/ );
-	owner.step( [ "/failed.png" ], 1001 );
+	assert.equal( owner.step( [ "/failed.texture" ], 1 ), true );
+	assert.match( owner.error(), /\/failed.texture: Asset HTTP 503/ );
+	owner.step( [ "/failed.texture" ], 1001 );
 	results.set( 2, { kind: "error", error: "Asset HTTP 503" } );
-	owner.step( [ "/failed.png" ], 1002 );
+	owner.step( [ "/failed.texture" ], 1002 );
 	assert.equal( events.length, 1, "same retry failure is not repeated in the console" );
 	assert.equal( owner.step( [], 1003 ), true, "clearing failed demand must rebuild the displayed error dialog" );
 	assert.equal( owner.error(), null );
 	assert.equal( events[1].kind, "released" );
 	assert.equal( events[1].attempts, 2 );
-	owner.step( [ "/failed.png" ], 1004 );
+	owner.step( [ "/failed.texture" ], 1004 );
 	results.set( 3, { kind: "error", error: "decode failed" } );
-	owner.step( [ "/failed.png" ], 1005 );
-	owner.step( [ "/failed.png" ], 2005 );
+	owner.step( [ "/failed.texture" ], 1005 );
+	owner.step( [ "/failed.texture" ], 2005 );
 	results.set( 4, { kind: "image", image: { width: 1, height: 1 } } );
-	owner.step( [ "/failed.png" ], 2006 );
+	owner.step( [ "/failed.texture" ], 2006 );
 	assert.equal( events.at( -1 ).kind, "recovered" );
 	assert.equal( owner.error(), null );
 	owner.dispose();
 });
 
 test("settled UI demand notices in-place path edits, waits for completion and retries after release", () => {
-	const f = assetFixture(), paths = [ "/a.png" ];
+	const f = assetFixture(), paths = [ "/a.texture" ];
 	f.resources.step( paths, 0 );
 	f.results.set( 1, { kind: "image", image: { width: 2, height: 2 } } );
 	assert.equal( f.resources.step( paths, 1 ), true );
 	for ( let i = 2; i < 30; i++ ) assert.equal( f.resources.step( paths, i ), false );
-	paths[0] = "/b.png";
+	paths[0] = "/b.texture";
 	assert.equal( f.resources.step( paths, 30 ), false );
 	assert.equal( f.requests.length, 2 );
 	assert.equal( f.resources.step( paths, 31 ), false );
@@ -265,15 +265,15 @@ test("settled UI demand notices in-place path edits, waits for completion and re
 	paths.length = 0;
 	f.resources.step( paths, 33 );
 	assert.equal( f.resources.error(), null );
-	paths.push( "/b.png" );
+	paths.push( "/b.texture" );
 	f.resources.step( paths, 34 );
 	assert.equal( f.requests.length, 3 );
 	f.results.set( 3, { kind: "image", image: { width: 2, height: 2 } } );
 	assert.equal( f.resources.step( paths, 35 ), true );
-	paths[0] = "/a.png";
+	paths[0] = "/a.texture";
 	assert.equal( f.resources.step( paths, 36 ), false );
 	assert.equal( f.requests.length, 3 );
-	assert.equal( f.resources.has( "/a.png" ), true );
+	assert.equal( f.resources.has( "/a.texture" ), true );
 	f.resources.dispose();
 });
 
@@ -300,19 +300,19 @@ test("UI image disposal drains all releases even when cancellation and renderer 
 	}, ( path, image ) => {
 		if ( !image ) {
 			released.push( path );
-			if ( path === "/a.png" ) throw Error( "renderer release failed" );
+			if ( path === "/a.texture" ) throw Error( "renderer release failed" );
 		}
 	}, "https://fixture.invalid" );
-	const paths = [ "/a.png", "/b.png", "/c.png", "/d.png" ];
+	const paths = [ "/a.texture", "/b.texture", "/c.texture", "/d.texture" ];
 	owner.step( paths, 0 );
 	results.set( 1, { kind: "image", image: { width: 10, height: 20 } } );
 	results.set( 2, { kind: "image", image: { width: 20, height: 30 } } );
 	owner.step( paths, 1 );
 	assert.throws( () => owner.dispose(), error => error instanceof AggregateError && error.errors.length === 2 );
 	assert.deepEqual( cancelled, [ 3, 4 ] );
-	assert.deepEqual( released, [ "/a.png", "/b.png" ] );
+	assert.deepEqual( released, [ "/a.texture", "/b.texture" ] );
 	assert.deepEqual( owner.stats(), { pending: 0, failed: [] } );
-	assert.equal( owner.size( "/a.png" ), undefined );
+	assert.equal( owner.size( "/a.texture" ), undefined );
 	owner.dispose();
 	owner.step( paths, 100 );
 	assert.equal( next, 4 );
@@ -330,8 +330,8 @@ transient fault on an icon still retries.
 */
 test("an absent slot icon draws icon_default and an absent image settles blank", () => {
 	const f = assetFixture();
-	const icon = "/assets/images/Media_extracted/icon/item/etc/archemy_reinforce_recipe_a.png";
-	const art = "/assets/images/Media_extracted/interface/missing.png";
+	const icon = "/assets/images/Media_extracted/icon/item/etc/archemy_reinforce_recipe_a.texture";
+	const art = "/assets/images/Media_extracted/interface/missing.texture";
 	const paths = [ icon, art ];
 	f.resources.step( paths, 0 );
 	f.results.set( 1, { kind: "error", error: "Asset absent from published manifest", absent: true } );
@@ -339,7 +339,10 @@ test("an absent slot icon draws icon_default and an absent image settles blank",
 	f.resources.step( paths, 1 );
 	assert.equal( f.resources.error(), null, "absence never blocks the interface" );
 	assert.deepEqual( f.resources.stats().failed, [] );
-	assert.equal( f.requests.at( -1 ), "https://fixture.invalid/assets/images/Media_extracted/icon/icon_default.png" );
+	assert.equal(
+		f.requests.at( -1 ),
+		"https://fixture.invalid/assets/images/Media_extracted/icon/icon_default.texture"
+	);
 	assert.equal( f.requests.length, 3, "the blank image is never requested again" );
 	const image = { width: 32, height: 32 };
 	f.results.set( 3, { kind: "image", image } );
@@ -381,10 +384,10 @@ test("UI image dimensions are captured before ownership is transferred to the re
 			bitmap.height = 0;
 		}
 	}, "https://fixture.invalid" );
-	owner.step( [ "/a.png" ], 0 );
+	owner.step( [ "/a.texture" ], 0 );
 	result = { kind: "image", image };
-	owner.step( [ "/a.png" ], 1 );
-	assert.deepEqual( owner.size( "/a.png" ), [ 32, 64 ] );
+	owner.step( [ "/a.texture" ], 1 );
+	assert.deepEqual( owner.size( "/a.texture" ), [ 32, 64 ] );
 	owner.dispose();
 });
 
@@ -530,7 +533,7 @@ test("the Item Mall notice waits for its frame instead of drawing bare text over
 	// A teleport or world entry cold-loads the frame; until it arrives the
 	// window (text and buttons) is withheld as one admission.
 	let held = true;
-	const f = uiFixture( undefined, path => held && path.endsWith( "/interface/mall/mall_communicate.png" ) );
+	const f = uiFixture( undefined, path => held && path.endsWith( "/interface/mall/mall_communicate.texture" ) );
 	try {
 		/** @type {import("../../src/engine/contracts/ui.ts").UiSemantics | null | undefined} */
 		let last;
@@ -1142,11 +1145,11 @@ test("unique announcement publishes native warning chrome and glyphs, recenters 
 			"border measures the same bold glyphs it draws"
 		);
 		assert.ok(
-			chrome()[4].texture.endsWith( "com_warning_edge2.png" ),
+			chrome()[4].texture.endsWith( "com_warning_edge2.texture" ),
 			"retail first resource argument is the wide left side fade"
 		);
 		assert.ok(
-			chrome()[6].texture.endsWith( "com_warning_edge.png" ),
+			chrome()[6].texture.endsWith( "com_warning_edge.texture" ),
 			"retail second resource argument is the top strip"
 		);
 		assert.equal( chrome()[4].rect[2], 40 );
@@ -1214,15 +1217,17 @@ test("prepared popup opens on the next step, sidebar selection stays open, hotke
 test("inactive UI textures evict by residency pressure and rehydrate after eviction", () => {
 	const f = assetFixture();
 	for ( let i = 0; i < 4; i++ ) {
-		const path = "/" + i + ".png";
+		const path = "/" + i + ".texture";
 		f.resources.step( [ path ], i * 2 );
 		f.results.set( i + 1, { kind: "image", image: { width: 2048, height: 2048 } } );
 		f.resources.step( [ path ], i * 2 + 1 );
 	}
-	assert.equal( f.resources.has( "/0.png" ), false );
-	assert.equal( f.resources.has( "/1.png" ), true );
-	assert.deepEqual( f.published.filter( ( [, image] ) => image === null ).map( ( [path] ) => path ), [ "/0.png" ] );
-	f.resources.step( [ "/0.png" ], 10 );
+	assert.equal( f.resources.has( "/0.texture" ), false );
+	assert.equal( f.resources.has( "/1.texture" ), true );
+	assert.deepEqual( f.published.filter( ( [, image] ) => image === null ).map( ( [path] ) => path ), [
+		"/0.texture"
+	] );
+	f.resources.step( [ "/0.texture" ], 10 );
 	assert.equal( f.requests.length, 5 );
 	f.resources.dispose();
 	assert.deepEqual( f.cancelled, [ 5 ] );
@@ -1321,7 +1326,8 @@ test("Academy Matching registers, modifies and deletes its own entry", () => {
 
 test("the player panel selects the local character and frames itself while selected", () => {
 	const sent = [], f = uiFixture( c => sent.push( c ) );
-	const framed = () => f.scenes.at( -1 ).quads.some( q => q.texture?.endsWith( "/playerminiinfo/pmi_select.png" ) );
+	const framed = () =>
+		f.scenes.at( -1 ).quads.some( q => q.texture?.endsWith( "/playerminiinfo/pmi_select.texture" ) );
 	try {
 		let semantics;
 		for ( let t = 0; t < 1200; t += 100 ) semantics = f.ui.step( f.state, t ) ?? semantics;
@@ -1374,7 +1380,7 @@ test("contextual Shop entry leaves Alchemy through the same lifecycle; locked Ma
 
 test("a new inventory icon keeps the previous popup visible and navigation available until ready", () => {
 	let blocked = true;
-	const f = uiFixture( () => {}, path => blocked && path.endsWith( "/hp_potion_01.png" ) );
+	const f = uiFixture( () => {}, path => blocked && path.endsWith( "/hp_potion_01.texture" ) );
 	try {
 		for ( let t = 0; t < 1200; t += 100 ) f.ui.step( f.state, t );
 		f.ui.event( { kind: "key", code: "KeyC" } );
@@ -1431,7 +1437,7 @@ test("System menu inserts Experimental below Options using the authored buttons"
 
 test("a cold System window admits its frame, buttons and input together after the last texture", () => {
 	let blocked = true;
-	const f = uiFixture( () => {}, path => blocked && path.endsWith( "/system/sys_button.png" ) );
+	const f = uiFixture( () => {}, path => blocked && path.endsWith( "/system/sys_button.texture" ) );
 	try {
 		let scene;
 		for ( let t = 0; t < 1200; t += 100 ) scene = f.ui.step( f.state, t ) ?? scene;
@@ -3245,7 +3251,8 @@ test("COS bag blocks the cells past its capacity under pt_block", () => {
 		f.ui.event( { kind: "activate", id: "cos-bag" } );
 		let output = f.ui.step( state, ++now );
 		const blocked = () =>
-			f.scenes.at( -1 ).quads.filter( q => String( q.texture ).endsWith( "/interface/pet/pt_block.png" ) ).length;
+			f.scenes.at( -1 ).quads.filter( q => String( q.texture ).endsWith( "/interface/pet/pt_block.texture" ) )
+				.length;
 		const slot = id => output.controls.find( c => c.id === id );
 		// A full first page: no cell is blocked.
 		assert.equal( slot( "cos-slot:27" )?.disabled, false );
@@ -3475,7 +3482,7 @@ test("Character and Party use native main-popup art and share drag placement wit
 		assert.ok( preDrag );
 		assert.ok( f.hasText( "Lv 7" ) );
 		assert.ok( !f.hasText( "Mounted: No" ) );
-		assert.ok( f.scenes.at( -1 ).quads.some( q => q.texture.endsWith( "/character/chr_job_window.png" ) ) );
+		assert.ok( f.scenes.at( -1 ).quads.some( q => q.texture.endsWith( "/character/chr_job_window.texture" ) ) );
 		f.ui.event( { kind: "activate", id: "stat-str" } );
 		assert.deepEqual( sent.pop(), { kind: "gameplay", command: { kind: "stat-increase", stat: "str" } } );
 		assert.deepEqual(
@@ -3507,14 +3514,16 @@ test("Character and Party use native main-popup art and share drag placement wit
 		);
 		f.ui.event( { kind: "key", code: "KeyP" } );
 		for ( let i = 22; i < 28; i++ ) result = f.ui.step( f.state, i * 100 ) ?? result;
-		assert.equal( f.scenes.at( -1 ).quads.filter( q => q.texture.endsWith( "/party/pt_slot.png" ) ).length, 7 );
+		assert.equal( f.scenes.at( -1 ).quads.filter( q => q.texture.endsWith( "/party/pt_slot.texture" ) ).length, 7 );
 		f.ui.event( { kind: "activate", id: "party-settings" } );
 		for ( let i = 28; i < 35; i++ ) result = f.ui.step( f.state, i * 100 ) ?? result;
 		assert.ok( result.controls.some( c => c.id === "party-settings-ok" ) );
 		f.ui.event( { kind: "activate", id: "party-setting:1:0" } );
 		f.ui.event( { kind: "activate", id: "party-settings-cancel" } );
 		f.ui.step( f.state, 3600 );
-		assert.ok( !f.scenes.at( -1 ).quads.some( q => q.texture.endsWith( "/messagebox/msgbox_blackbox_03.png" ) ) );
+		assert.ok(
+			!f.scenes.at( -1 ).quads.some( q => q.texture.endsWith( "/messagebox/msgbox_blackbox_03.texture" ) )
+		);
 	} finally {
 		f.dispose();
 	}
@@ -3983,7 +3992,7 @@ test("the party delete question is the native simple message box with its tiled 
 		const [x, y, x2, y2] = bounds( ring );
 		assert.deepEqual( [ x2 - x, y2 - y ], [ 360, 151 ] );
 		const tiles = quads.filter( q =>
-			q.texture.endsWith( "/com_bg_tile_b.png" ) && q.rect[0] >= x && q.rect[1] >= y && q.rect[0] < x2 &&
+			q.texture.endsWith( "/com_bg_tile_b.texture" ) && q.rect[0] >= x && q.rect[1] >= y && q.rect[0] < x2 &&
 			q.rect[1] < y2
 		);
 		assert.deepEqual( bounds( tiles ), [ x + 16, y + 40, x + 360 - 16, y + 151 - 16 ], "the client is tiled" );
@@ -4124,12 +4133,12 @@ test("native party join progress owns input for ten seconds and uses the 200ms g
 		};
 		let scene = f.ui.step( f.state, 2200 );
 		assert.equal( scene.controls.length, 0 );
-		assert.ok( f.scenes.at( -1 ).quads.some( q => q.texture.endsWith( "pt_progress.png" ) && q.rect[2] > 0 ) );
+		assert.ok( f.scenes.at( -1 ).quads.some( q => q.texture.endsWith( "pt_progress.texture" ) && q.rect[2] > 0 ) );
 		f.ui.event( { kind: "key", code: "KeyI" } );
 		assert.equal( sent.length, 0 );
 		scene = f.ui.step( f.state, 12000 );
 		assert.ok( scene.controls.length > 0 );
-		assert.ok( !f.scenes.at( -1 ).quads.some( q => q.texture.endsWith( "pt_progress.png" ) ) );
+		assert.ok( !f.scenes.at( -1 ).quads.some( q => q.texture.endsWith( "pt_progress.texture" ) ) );
 	} finally {
 		f.dispose();
 	}
@@ -4677,7 +4686,7 @@ test("retail extended quickslot layouts, fixed bindings, locks and bottom-bar ac
 		// (skill-queue.ts) and the slot keeps drawing the cooldown.
 		click( "hotbar:41" );
 		assert.deepEqual( commands.pop(), { kind: "skill", skillId: 7 } );
-		assert.ok( f.scenes.at( -1 ).quads.some( q => q.texture.endsWith( "/skill_delay.png" ) ) );
+		assert.ok( f.scenes.at( -1 ).quads.some( q => q.texture.endsWith( "/skill_delay.texture" ) ) );
 	} finally {
 		f.dispose();
 	}
@@ -5373,7 +5382,7 @@ test("NPC ESC uses target release; modal input cannot move or scroll the underly
 
 test("cold service windows cannot republish the companion inventory as their retained frame", () => {
 	let held = true;
-	const f = uiFixture( () => {}, path => held && path.endsWith( "/alcm_window_2.png" ) );
+	const f = uiFixture( () => {}, path => held && path.endsWith( "/alcm_window_2.texture" ) );
 	try {
 		f.ui.step( f.state, 0 );
 		f.ui.event( { kind: "activate", id: "open-window:Alchemy" } );
@@ -5410,7 +5419,7 @@ test("the alchemy frame keeps its authored height, so the description sits on th
 		f.ui.event( { kind: "activate", id: "open-window:Alchemy" } );
 		for ( let i = 1; i < 20; i++ ) f.ui.step( f.state, i * 100 );
 		const quads = f.scenes.at( -1 ).quads;
-		const frame = quads.find( q => q.texture?.endsWith( "/alcm_window_2.png" ) );
+		const frame = quads.find( q => q.texture?.endsWith( "/alcm_window_2.texture" ) );
 		assert.ok( frame, "the alchemy frame is drawn" );
 		assert.deepEqual( frame.rect.slice( 2 ), [ 376, 152 ] );
 		// The parchment spans image rows 92..138 of 148: 94.5..141.7 once stretched.
@@ -5545,11 +5554,11 @@ test("mini HP/MP and target HP animate without new packets, retain through resiz
 		f.state.gameplay.vitals = [ { gid: 1, hp: 50, mp: 30, maxHp: 100, maxMp: 100 } ];
 		const bars = suffix => f.scenes.at( -1 ).quads.filter( q => q.texture.endsWith( suffix ) );
 		for ( let i = 0; i < 250; i++ ) f.ui.step( { ...f.state }, 1000 );
-		const before = bars( "pmi_hp.png" ).at( -1 ).rect[2];
+		const before = bars( "pmi_hp.texture" ).at( -1 ).rect[2];
 		assert.ok( before > 0 );
 		f.state.gameplay = { ...f.state.gameplay, vitals: [ { gid: 1, hp: 60, mp: 20, maxHp: 100, maxMp: 100 } ] };
 		f.rawStep( { ...f.state }, 3000 );
-		let hp = bars( "pmi_hp.png" ), mp = bars( "pmi_mp.png" );
+		let hp = bars( "pmi_hp.texture" ), mp = bars( "pmi_mp.texture" );
 		assert.equal( hp.length, 2 );
 		assert.equal( mp.length, 2 );
 		assert.equal( hp[0].color[3], 96 / 255 );
@@ -5559,11 +5568,14 @@ test("mini HP/MP and target HP animate without new packets, retain through resiz
 			"numbers reflect the packet immediately"
 		);
 		f.rawStep( { ...f.state }, 3016 );
-		assert.ok( bars( "pmi_hp.png" )[1].rect[2] > before, "retained-world earlyout must not stop interpolation" );
-		const advancing = bars( "pmi_hp.png" )[1].rect[2];
+		assert.ok(
+			bars( "pmi_hp.texture" )[1].rect[2] > before,
+			"retained-world earlyout must not stop interpolation"
+		);
+		const advancing = bars( "pmi_hp.texture" )[1].rect[2];
 		f.state.width += 100;
 		f.rawStep( { ...f.state }, 3032 );
-		assert.ok( bars( "pmi_hp.png" )[1].rect[2] > advancing, "resize must not reset current" );
+		assert.ok( bars( "pmi_hp.texture" )[1].rect[2] > advancing, "resize must not reset current" );
 		const monster = {
 			gid: 17,
 			kind: "monster",
@@ -5620,7 +5632,7 @@ test("quick-party vitals interpolate independently and retire on member removal"
 			members: [ { id: 1, name: "Player", status: 0xaa, level: 5 }, member ]
 		};
 		for ( let i = 0; i < 35; i++ ) f.ui.step( { ...f.state }, 1000 );
-		const bars = name => f.scenes.at( -1 ).quads.filter( q => q.texture.endsWith( "qpt_" + name + ".png" ) );
+		const bars = name => f.scenes.at( -1 ).quads.filter( q => q.texture.endsWith( "qpt_" + name + ".texture" ) );
 		assert.equal( bars( "hp" ).length, 1 );
 		const width = bars( "hp" )[0].rect[2];
 		f.state.gameplay = {
@@ -5981,7 +5993,7 @@ test("minimap zoom advances while world inputs are unchanged and resets on exit"
 		f.state.gameplay.pose = { regionId: 0x6262, x: 900, y: 0, z: 900, angle: 0 };
 		for ( let i = 0; i < 40; i++ ) f.ui.step( f.state, i * 100 );
 		// The tile is what the build published: a native .texture for a DXT1
-		// source, else a .png (copyMissionMinimapTileImages.mjs).
+		// source, else a .texture (copyMissionMinimapTileImages.mjs).
 		const tile = /\/minimap\/98x98\.(png|texture)$/;
 		const width = () => f.scenes.at( -1 ).quads.find( q => tile.test( q.texture ) )?.rect[2];
 		assert.equal( width(), 160 );
@@ -6055,7 +6067,7 @@ test("world admission failures publish a visible native retry dialog and clear a
 });
 
 test("a UI image still retrying in world keeps the game on screen and draws once it arrives (#2444)", () => {
-	const icon = "/assets/images/Media_extracted/interface/targetwindow/tw_icon_giant.png";
+	const icon = "/assets/images/Media_extracted/interface/targetwindow/tw_icon_giant.texture";
 	const published = {};
 	const f = uiFixture( undefined, undefined, undefined, undefined, undefined, undefined, undefined, {}, published );
 	try {
@@ -6601,17 +6613,17 @@ test("selecting a quick party member keeps its name and gauges above the opaque 
 		f.state.gameplay.target = 22;
 		for ( let i = 0; i < 30; i++ ) f.ui.step( f.state, i * 100 );
 		const quads = f.scenes.at( -1 ).quads;
-		const selection = quads.findIndex( quad => quad.texture.endsWith( "/qpt_grope_select.png" ) );
+		const selection = quads.findIndex( quad => quad.texture.endsWith( "/qpt_grope_select.texture" ) );
 		assert.ok( selection >= 0, "selected row draws the shipped selection texture" );
 		const backing = quads[selection].rect;
 		const content = quads.map( ( quad, index ) => ({ quad, index }) ).filter( ( { quad } ) =>
 			quad.rect[0] >= backing[0] && quad.rect[0] < backing[0] + backing[2] &&
 			quad.rect[1] >= backing[1] && quad.rect[1] < backing[1] + backing[3] &&
-			(quad.texture === fontAtlas.image || /\/qpt_(hp|mp)\.png$/.test( quad.texture ))
+			(quad.texture === fontAtlas.image || /\/qpt_(hp|mp)\.texture$/.test( quad.texture ))
 		);
 		assert.ok( f.hasText( "Peer" ), "selection preserves the member name" );
 		assert.ok( content.some( ( { quad } ) => quad.texture === fontAtlas.image ) );
-		assert.ok( content.some( ( { quad } ) => quad.texture.endsWith( "/qpt_hp.png" ) ) );
+		assert.ok( content.some( ( { quad } ) => quad.texture.endsWith( "/qpt_hp.texture" ) ) );
 		assert.ok( content.every( ( { index } ) => index > selection ), "opaque backing cannot occlude row content" );
 	} finally {
 		f.dispose();
@@ -6909,7 +6921,7 @@ test("the player panel draws native siege rank and guild status and removes them
 		for ( let t = 0; t < 1200; t += 100 ) semantics = f.ui.step( { ...f.state }, t ) ?? semantics;
 		assert.ok( semantics.controls.some( c => c.id === "GDR_PMI_BATTLE_GRADE" ) );
 		assert.ok( semantics.controls.some( c => c.id === "GDR_PMI_FORTRESS_INFO" && c.helpText.includes( "Owner" ) ) );
-		assert.ok( f.scenes.at( -1 ).quads.some( q => q.texture?.endsWith( "/rank_combat_commander.png" ) ) );
+		assert.ok( f.scenes.at( -1 ).quads.some( q => q.texture?.endsWith( "/rank_combat_commander.texture" ) ) );
 		f.state.gameplay = {
 			...f.state.gameplay,
 			fortress: { ...f.state.gameplay.fortress, wars: [ { id: 1, name: "Owner", flags: 0 } ] }

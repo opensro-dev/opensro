@@ -14,6 +14,8 @@ runtime/ui/hud/fortress-map-hud.ts.
 ===========================================================================
 */
 
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
+
 // The battle aide's NPC function bit (5D8FF0 adds talk action 0x32 for it).
 export const FORTRESS_AIDE_CAPABILITY = 0x1000000;
 
@@ -23,8 +25,8 @@ export const FORTRESS_STRUCTURE_LIST = 0x18;
 export const FORTRESS_STRUCTURE_UPGRADE = 0x0b;
 export const FORTRESS_STRUCTURE_REPAIR = 0x0c;
 
-const ICON_ROOT = "/assets/images/Media_extracted/icon/";
-const GATE_MARKER = "/assets/images/Media_extracted/interface/worldmap/map/gate.png";
+const ICON_ROOT = "Media/icon/";
+const GATE_MARKER = "Media/interface/worldmap/map/gate.ddj";
 
 // 57E250 sizes a structure marker 0x18; 57BE10 draws a barricade's gate at
 // +-8.0.
@@ -256,12 +258,14 @@ export function fortressMarker(
 	zone: FortressMapZone,
 	record: FortressZoneRecord | undefined
 ): { readonly image: string; readonly size: number; } | null {
-	if ( zone.type.startsWith( ZONE_BARRICADE_PREFIX ) ) return { image: GATE_MARKER, size: FORTRESS_GATE_MARKER_SIZE };
+	if ( zone.type.startsWith( ZONE_BARRICADE_PREFIX ) ) {
+		return { image: nativeImage( GATE_MARKER ), size: FORTRESS_GATE_MARKER_SIZE };
+	}
 	const structure = record && record.ref ? catalog.structures.get( record.ref ) : undefined;
 	if ( !record || !structure?.icon ) return null;
 	const stem = structure.icon.slice( 0, -".ddj".length );
 	const variant = record.hp === structure.maxHp ? "" : record.hp > 0 ? "_r" : "_d";
-	return { image: ICON_ROOT + stem + variant + ".png", size: FORTRESS_MARKER_SIZE };
+	return { image: nativeImage( ICON_ROOT + stem + variant + ".ddj" ), size: FORTRESS_MARKER_SIZE };
 }
 
 /*

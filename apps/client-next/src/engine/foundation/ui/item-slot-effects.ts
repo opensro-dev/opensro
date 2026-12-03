@@ -24,8 +24,9 @@ the avatar attachment slot under a one-piece dress (5965E0).
 */
 import type { UiRect } from "@/engine/contracts/ui";
 import { itemRarityIsSealed } from "../gameplay/item-seal";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 
-const SHEET = "/assets/images/Media_extracted/";
+const SHEET = "Media/";
 // CSOItemData_IsRare (789340): item +0xA0 (itemdata column 15) == 2.
 // Summoner rent state (0x3645 flag 0x40, CIFSlot_ApplySummonerRentState
 // 54FC80): 2 summoned, 3 dormant, 4 dead.
@@ -65,11 +66,11 @@ function summonerSlotState( item: SummonerSlotItem | undefined ): number | undef
 // no input. CIFEquipment_SetEquipSlotItem (596190) raises it on slot 7
 // under a two-hand-grip weapon; CIFEquipment_SetAvatarSlotItem (5965E0)
 // raises it on the avatar attachment slot under a one-piece dress.
-const BLOCKED_SHEET = "/assets/images/Media_extracted/effect/icon/int_effect.png";
+const BLOCKED_SHEET = "Media/effect/icon/int_effect.ddj";
 // CIFSlotWithHelp's exchange flag (+0x4FD, written by 54FC60): while it
 // stands, 565850 lays com_item_exchange.ddj (loaded at 554906) over the
 // slot. CIFExchange raises it on all twelve slots of a locked side.
-const EXCHANGE_SHEET = "/assets/images/Media_extracted/interface/ifcommon/com_item_exchange.png";
+const EXCHANGE_SHEET = "Media/interface/ifcommon/com_item_exchange.ddj";
 // The avatar dress TypeID4 (5965E0/56A1E0 test (word & 0xf800) == 0x1000).
 const AVATAR_DRESS_TID4 = 2;
 
@@ -156,7 +157,7 @@ companion's summoner item, and the Magic Pang prize the player chose
 export function slotGlowOverlay( rect: UiRect, seed: number, nowMs: number ): ItemSlotOverlay {
 	const frame = loopFrame( nowMs, GLOW_STEP_MS, GLOW_FRAMES, seed % GLOW_FRAMES );
 	return {
-		path: SHEET + "interface/pet/pt_edge_effect.png",
+		path: nativeImage( SHEET + "interface/pet/pt_edge_effect.ddj" ),
 		uv: [ frame / GLOW_FRAMES, 0, 1 / GLOW_FRAMES, 1 ],
 		rect
 	};
@@ -173,7 +174,7 @@ worn or carried (frame/item-slot.ts).
 export function spiritActiveOverlay( rect: UiRect, seed: number, nowMs: number ): ItemSlotOverlay {
 	const frame = loopFrame( nowMs, SPIRIT_EDGE_STEP_MS, SPIRIT_EDGE_FRAMES, seed % SPIRIT_EDGE_FRAMES );
 	return {
-		path: SHEET + "icon/item/etc/icon_edge_nasrun.png",
+		path: nativeImage( SHEET + "icon/item/etc/icon_edge_nasrun.ddj" ),
 		uv: [ frame / SPIRIT_EDGE_FRAMES, 0, 1 / SPIRIT_EDGE_FRAMES, 1 ],
 		rect
 	};
@@ -237,7 +238,7 @@ export function itemSlotOverlays(
 	if ( itemIsRare( item, expansion ) ) {
 		const frame = loopFrame( nowMs, RARE_STEP_MS, RARE_FRAMES, seed & (RARE_FRAMES - 1) );
 		out.push( {
-			path: SHEET + "icon/item/etc/icon_edge_rare.png",
+			path: nativeImage( SHEET + "icon/item/etc/icon_edge_rare.ddj" ),
 			uv: [
 				(frame % RARE_COLUMNS) / RARE_COLUMNS,
 				Math.floor( frame / RARE_COLUMNS ) / RARE_ROWS,
@@ -251,7 +252,7 @@ export function itemSlotOverlays(
 		const elapsed = nowMs - flash.atMs, frame = Math.floor( elapsed / REPAIR_STEP_MS );
 		if ( flash.kind !== "repair" || elapsed < 0 || frame >= REPAIR_FRAMES ) continue;
 		out.push( {
-			path: SHEET + "icon/icon_mall_repair.png",
+			path: nativeImage( SHEET + "icon/icon_mall_repair.ddj" ),
 			uv: [
 				(frame % REPAIR_COLUMNS) / REPAIR_COLUMNS,
 				Math.floor( frame / REPAIR_COLUMNS ) / REPAIR_ROWS,
@@ -268,7 +269,7 @@ export function itemSlotOverlays(
 			const frame = Math.floor( elapsed / LIFE_STEP_MS );
 			if ( elapsed >= 0 && frame < LIFE_FRAMES ) {
 				out.push( {
-					path: SHEET + "interface/pet/pt_life_effect.png",
+					path: nativeImage( SHEET + "interface/pet/pt_life_effect.ddj" ),
 					uv: [ frame / LIFE_FRAMES, 0, 1 / LIFE_FRAMES, 1 ],
 					rect
 				} );
@@ -277,7 +278,7 @@ export function itemSlotOverlays(
 			const frame = Math.floor( elapsed / CHANGED_STEP_MS );
 			if ( elapsed >= 0 && frame < CHANGED_FRAMES ) {
 				out.push( {
-					path: SHEET + "icon/icon_mall_transgender.png",
+					path: nativeImage( SHEET + "icon/icon_mall_transgender.ddj" ),
 					uv: [
 						(frame % CHANGED_COLUMNS) / CHANGED_COLUMNS,
 						Math.floor( frame / CHANGED_COLUMNS ) / CHANGED_COLUMNS,
@@ -300,7 +301,7 @@ The grey int_effect quad 565850 draws over a blocked slot (+0x614).
 ================
 */
 export function itemSlotBlockedOverlay( rect: UiRect ): ItemSlotOverlay {
-	return { path: BLOCKED_SHEET, uv: [ 0, 0, 1, 1 ], rect };
+	return { path: nativeImage( BLOCKED_SHEET ), uv: [ 0, 0, 1, 1 ], rect };
 }
 
 /*
@@ -314,7 +315,7 @@ Empty slots take it too; the flag is per slot, not per item.
 ================
 */
 export function itemSlotExchangeOverlay( rect: UiRect ): ItemSlotOverlay {
-	return { path: EXCHANGE_SHEET, uv: [ 0, 0, 1, 1 ], rect };
+	return { path: nativeImage( EXCHANGE_SHEET ), uv: [ 0, 0, 1, 1 ], rect };
 }
 
 /*

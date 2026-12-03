@@ -5,7 +5,7 @@ terrainBlockTextures.test.mjs - the shared block-texture publisher on fixtures
 
 Synthetic DDJ/DDS sources (the nativeCharacterTextures fixture shape) prove
 the probe's admission rules, the lightmap publisher's compatibility contract,
-the tile publisher's block/PNG split, the cached-bundle migration an
+the tile publisher's container rule, the cached-bundle migration an
 incremental build runs, and the encode cache's validation. The whole suite
 runs inside its own generated root (SRO_GENERATED_ROOT before any module
 loads), so fixtures never touch the real cache or published tree.
@@ -26,7 +26,7 @@ const {
 	authoredBlockContainer,
 	blockTextureCachePath,
 	probeBlockDdsPayload,
-	probeBlockTextureFile,
+	probeBlockTextureBytes,
 	publishBlockTextureFile,
 	writeAuthoredBlockContainer
 } = await import( "../../build/world/assets/blockTextures.mjs" );
@@ -37,19 +37,32 @@ const {
 	copyReferencedTerrainTileImages,
 	migrateCachedTerrainTileReferences,
 	resolveReferencedTerrainTiles,
-	terrainTileImagePublicPath,
 	terrainTileReferencesCurrent,
 	terrainTileTexturePublicPath
 } = await import( "../../build/world/assets/copyTerrainTileImages.mjs" );
-const { publicRoot, imageSourceRoot } = await import( "../../build/world/paths.mjs" );
+const { publicRoot } = await import( "../../build/world/paths.mjs" );
 const { exists } = await import( "../../build/world/io.mjs" );
 const { publicPathToFile } = await import( "../../build/shared/assetPaths.mjs" );
 const { sha256Hex } = await import( "../../build/shared/hash.mjs" );
 const { outdoorRegionBundleFile, refreshCachedTerrainTileBundle } = await import(
 	"../../build/world/buildOutdoorWorldRegionResources.mjs"
 );
+const { installGameTree } = await import( "../world/gameFiles.mjs" );
+const { EXTRACTED_LAYOUT } = await import( "../../lib/gameTree.mjs" );
 
 test.after( () => rm( generatedRoot, { recursive: true, force: true } ) );
+
+/*
+================
+staleTilePngPublicPath
+
+The public path a pre-flip build published a tile under: the .texture
+path with the retired suffix. Cached-bundle fixtures start there.
+================
+*/
+function staleTilePngPublicPath( ddjFileName ) {
+	return terrainTileTexturePublicPath( ddjFileName ).replace( /\.texture$/, ".png" );
+}
 
 const DXT1 = 0x31545844;
 const DDJ_HEADER = 20;
@@ -65,7 +78,8 @@ bare DDS embedded in MAPT sectors).
 ================
 */
 function fixtureDds( { width = 4, height = 4, fourcc = DXT1, levels = 1, fill = 0x39 } = {} ) {
-	const blockBytes = (fourcc === DXT1 ? 8 : 16) * levels;
+	// Whole 4x4 blocks per level: a 5x5 surface holds 2x2 of them.
+	const blockBytes = (fourcc === DXT1 ? 8 : 16) * Math.ceil( width / 4 ) * Math.ceil( height / 4 ) * levels;
 	const dds = Buffer.alloc( DDS_HEADER + blockBytes, 0 );
 	dds.write( "DDS ", 0, "ascii" );
 	dds.writeUInt32LE( 124, 4 );
@@ -92,28 +106,14 @@ function fixtureDdj( options = {} ) {
 	return ddj;
 }
 
-test("the probe admits power-of-two DXT DDJs and bare DDS payloads, nothing else", async () => {
-	const dir = await mkdtemp( path.join( os.tmpdir(), "sro-block-probe-" ) );
-	try {
-		const admitted = path.join( dir, "tile.ddj" );
-		await writeFile( admitted, fixtureDdj() );
-		assert.equal( await probeBlockTextureFile( admitted ), "dxt1" );
-		// A second read answers from the memo with the same verdict.
-		assert.equal( await probeBlockTextureFile( admitted ), "dxt1" );
-
-		const bare = path.join( dir, "sector.dds" );
-		await writeFile( bare, fixtureDds() );
-		assert.equal( await probeBlockTextureFile( bare ), "dxt1" );
-
-		const nonPot = path.join( dir, "nonpot.dds" );
-		await writeFile( nonPot, fixtureDds( { width: 5, height: 4 } ) );
-		assert.equal( await probeBlockTextureFile( nonPot ), null );
-
-		const missing = path.join( dir, "absent.ddj" );
-		assert.equal( await probeBlockTextureFile( missing ), null );
-	} finally {
-		await rm( dir, { recursive: true, force: true } );
-	}
+test("the probe admits power-of-two DXT DDJs and bare DDS payloads, nothing else", () => {
+	assert.equal( probeBlockTextureBytes( fixtureDdj() ), "dxt1" );
+	// A second probe of the same bytes answers with the same verdict.
+	assert.equal( probeBlockTextureBytes( fixtureDdj() ), "dxt1" );
+	assert.equal( probeBlockTextureBytes( fixtureDds() ), "dxt1" );
+	assert.equal( probeBlockTextureBytes( fixtureDds( { width: 5, height: 4 } ) ), null );
+	// No bytes at all (the old probe's missing file) admits nothing.
+	assert.equal( probeBlockTextureBytes( Buffer.alloc( 0 ) ), null );
 	assert.equal( probeBlockDdsPayload( fixtureDds() ), "dxt1" );
 	assert.equal( probeBlockDdsPayload( fixtureDds( { width: 5, height: 5 } ) ), null );
 	assert.equal( probeBlockDdsPayload( fixtureDds( { width: 16384 } ) ), null );
@@ -123,11 +123,15 @@ test("the probe admits power-of-two DXT DDJs and bare DDS payloads, nothing else
 
 test("the python lane keeps the authored base block and serves repeats from the cache", async () => {
 	const dir = await mkdtemp( path.join( os.tmpdir(), "sro-block-publish-" ) );
+	let restoreTree;
 	try {
-		const source = path.join( dir, "tile.ddj" );
-		await writeFile( source, fixtureDdj() );
+		await mkdir( path.join( dir, "Map_extracted", "tile2d" ), { recursive: true } );
+		await writeFile( path.join( dir, "Map_extracted", "tile2d", "tile.ddj" ), fixtureDdj() );
+		// The publisher reads the game tree: this fixture's extracted tree,
+		// files laid as its only overlay.
+		restoreTree = installGameTree( dir, EXTRACTED_LAYOUT );
 		const first = path.join( dir, "out", "tile.texture" );
-		await publishBlockTextureFile( source, first );
+		await publishBlockTextureFile( "Map/tile2d/tile.ddj", first );
 		const container = await readFile( first );
 		assert.equal( container.readUInt32LE( 0 ), 0x3158544e );
 		assert.equal( container.readUInt32LE( 4 ), 4 );
@@ -141,9 +145,10 @@ test("the python lane keeps the authored base block and serves repeats from the 
 		);
 
 		const second = path.join( dir, "out2", "tile.texture" );
-		await publishBlockTextureFile( source, second );
+		await publishBlockTextureFile( "Map/tile2d/tile.ddj", second );
 		assert.ok( (await readFile( second )).equals( container ) );
 	} finally {
+		restoreTree?.();
 		await rm( dir, { recursive: true, force: true } );
 	}
 });
@@ -260,6 +265,7 @@ test("a region whose inputs changed since its build is stale; one whose inputs m
 	const extracted = await mkdtemp( path.join( os.tmpdir(), "sro-outdoor-inputs-" ) );
 	const recordsRoot = path.join( extracted, "records" );
 	const fixturePublicRoot = path.join( extracted, "public" );
+	let restoreTree;
 	try {
 		const mapRoot = path.join( extracted, "Map_extracted" );
 		await mkdir( path.join( mapRoot, "87" ), { recursive: true } );
@@ -273,12 +279,17 @@ test("a region whose inputs changed since its build is stale; one whose inputs m
 			id: "0x575a",
 			sectorX: 90,
 			sectorY: 87,
-			mapBasePath: path.join( mapRoot, "87", "90" ),
-			navmeshPath: path.join( extracted, "Data_extracted", "navmesh", "nv_575a.nvm" )
+			mapBasePath: "Map/87/90",
+			navmeshPath: "Data/navmesh/nv_575a.nvm"
 		};
-		for ( const ext of [ ".m", ".t", ".o2" ] ) await writeFile( sector.mapBasePath + ext, "sector " + ext );
-		await writeFile( sector.navmeshPath, "navmesh ids 2600" );
-		const builderHash = await outdoorBuilderHash( extracted );
+		const sectorFile = ( ext ) => path.join( mapRoot, "87", `90${ext}` );
+		for ( const ext of [ ".m", ".t", ".o2" ] ) await writeFile( sectorFile( ext ), "sector " + ext );
+		const navmeshFile = path.join( extracted, "Data_extracted", "navmesh", "nv_575a.nvm" );
+		await writeFile( navmeshFile, "navmesh ids 2600" );
+		// The builder reads the game tree: this fixture's extracted tree,
+		// files laid as its only overlay.
+		restoreTree = installGameTree( extracted, EXTRACTED_LAYOUT );
+		const builderHash = await outdoorBuilderHash();
 
 		// The shared stores as their producers commit them: published
 		// bytes plus the SQLite records naming those bytes' hashes.
@@ -317,7 +328,7 @@ test("a region whose inputs changed since its build is stale; one whose inputs m
 			kind: "object-index",
 			builderHash,
 			inputDigest: sha256Hex( Buffer.from(
-				`${await contentDigestOfFileSet( [ objectInfoPath ], extracted )}\0${sha256Hex( Buffer.from( "[]" ) )}`,
+				`${await contentDigestOfFileSet( [ "game:Map/object.ifo" ] )}\0${sha256Hex( Buffer.from( "[]" ) )}`,
 				"utf8"
 			) ),
 			outputSha256: sha256Hex( indexBytes ),
@@ -326,20 +337,19 @@ test("a region whose inputs changed since its build is stale; one whose inputs m
 		commitSharedRecord( recordsRoot, {
 			kind: "render-assets",
 			builderHash,
-			inputDigest: await contentDigestOfFileSet( [], extracted ),
+			inputDigest: await contentDigestOfFileSet( [] ),
 			outputSha256: sha256Hex( Buffer.from( "{}" ) ),
 			references: [ await fingerprint( sharedRenderPath ) ]
 		} );
 		// The sector places nothing: its usage row (keyed by the .o2
 		// content hash, as the collector writes it) is empty.
 		commitSectorUsage( recordsRoot, sector.id, {
-			signature: `${builderHash}:${sha256Hex( await readFile( `${sector.mapBasePath}.o2` ) )}`,
+			signature: `${builderHash}:${sha256Hex( await readFile( sectorFile( ".o2" ) ) )}`,
 			ids: []
 		} );
 
 		const sharedContext = await prepareRegionSharedContext(
 			recordsRoot,
-			extracted,
 			fixturePublicRoot,
 			[ sector ],
 			builderHash
@@ -372,7 +382,6 @@ test("a region whose inputs changed since its build is stale; one whose inputs m
 		} );
 		const check = () =>
 			findStaleOutdoorRegions( {
-				extractedRoot: extracted,
 				sectors: [ sector ],
 				jobs: 1,
 				recordsRoot,
@@ -380,9 +389,9 @@ test("a region whose inputs changed since its build is stale; one whose inputs m
 			} );
 		assert.deepEqual( await check(), [], "unchanged inputs are current" );
 
-		await writeFile( sector.navmeshPath, "navmesh ids 2631" );
+		await writeFile( navmeshFile, "navmesh ids 2631" );
 		assert.deepEqual( await check(), [ sector.id ], "a renumbered navmesh makes the region stale" );
-		await writeFile( sector.navmeshPath, "navmesh ids 2600" );
+		await writeFile( navmeshFile, "navmesh ids 2600" );
 
 		// A changed object catalog names no region: no region's
 		// consumed subset includes the catalog itself. The shared-store
@@ -420,7 +429,6 @@ test("a region whose inputs changed since its build is stale; one whose inputs m
 			loadOutdoorWorldRegionResourceGroup( {
 				indexPath,
 				jobs: 1,
-				extractedRoot: extracted,
 				sectors: [ sector ],
 				recordsRoot,
 				publicRoot: fixturePublicRoot
@@ -429,6 +437,7 @@ test("a region whose inputs changed since its build is stale; one whose inputs m
 		await writeFile( objectInfoPath, catalogV1 );
 		assert.equal( (await load())?.incompleteBundleCount, 0, "a current region loads" );
 	} finally {
+		restoreTree?.();
 		closeOutdoorActionStore( recordsRoot );
 		await rm( extracted, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 } );
 	}
@@ -449,14 +458,18 @@ test("the lightmap publisher retains the raw sibling for existing bundles", asyn
 	assert.ok( await exists( publicPathToFile( sectors, publicRoot ) ) );
 });
 
-test("referenced tiles split between block containers and converted PNG copies", async () => {
+test("referenced tiles split between authored block containers and converted textures", async () => {
 	const extracted = await mkdtemp( path.join( os.tmpdir(), "sro-block-tiles-" ) );
 	const ddjName = "zzz_test_tile_01.ddj";
+	let restoreTree;
 	try {
 		await mkdir( path.join( extracted, "Map_extracted", "tile2d" ), { recursive: true } );
 		await writeFile( path.join( extracted, "Map_extracted", "tile2d", ddjName ), fixtureDdj() );
+		// The tile publisher reads the game tree: this fixture's
+		// extracted tree as its only overlay.
+		restoreTree = installGameTree( extracted, EXTRACTED_LAYOUT );
 		const catalog = { entriesById: { 1: { id: 1, flags: 0, category: 0, ddjFileName: ddjName, metadata: {} } } };
-		const resolved = await resolveReferencedTerrainTiles( [ 1 ], catalog, extracted, extracted );
+		const resolved = await resolveReferencedTerrainTiles( [ 1 ], catalog );
 		assert.equal( resolved[0].blockFormat, "dxt1" );
 		assert.equal( resolved[0].imagePublicPath, terrainTileTexturePublicPath( ddjName ) );
 
@@ -464,28 +477,31 @@ test("referenced tiles split between block containers and converted PNG copies",
 		// Another region can still reference the earlier converted PNG.
 		await mkdir( path.dirname( published ), { recursive: true } );
 		await writeFile( published.replace( /\.texture$/, ".png" ), Buffer.from( "stale" ) );
-		await copyReferencedTerrainTileImages( resolved, extracted );
+		await copyReferencedTerrainTileImages( resolved );
 		assert.ok( await exists( published ) );
 		assert.equal( await exists( published.replace( /\.texture$/, ".png" ) ), true );
 
-		// A non-block tile (non-power-of-two) keeps the converted PNG path and
-		// publishes the staging copy unchanged.
+		// A non-block tile (non-power-of-two) publishes the same .texture
+		// container; the publisher converts the DDJ itself
+		// (textures/gameImages.mjs), so what lands is the NTX container,
+		// not a staged PNG.
 		const pngName = "zzz_test_tile_02.ddj";
 		await writeFile(
 			path.join( extracted, "Map_extracted", "tile2d", pngName ),
 			fixtureDdj( { width: 5, height: 5 } )
 		);
-		const staging = path.join( imageSourceRoot, "Map_extracted", "tile2d", "zzz_test_tile_02.png" );
-		await mkdir( path.dirname( staging ), { recursive: true } );
-		await writeFile( staging, Buffer.from( "converted-png" ) );
+		// Laid after the tree indexed the folder: a fresh tree sees it.
+		restoreTree();
+		restoreTree = installGameTree( extracted, EXTRACTED_LAYOUT );
 		const pngCatalog = { entriesById: { 2: { id: 2, flags: 0, category: 0, ddjFileName: pngName, metadata: {} } } };
-		const pngResolved = await resolveReferencedTerrainTiles( [ 2 ], pngCatalog, extracted, extracted );
+		const pngResolved = await resolveReferencedTerrainTiles( [ 2 ], pngCatalog );
 		assert.equal( pngResolved[0].blockFormat, null );
-		assert.equal( pngResolved[0].imagePublicPath, terrainTileImagePublicPath( pngName ) );
-		await copyReferencedTerrainTileImages( pngResolved, extracted );
-		const publishedPng = publicPathToFile( terrainTileImagePublicPath( pngName ), publicRoot );
-		assert.ok( (await readFile( publishedPng )).equals( Buffer.from( "converted-png" ) ) );
+		assert.equal( pngResolved[0].imagePublicPath, terrainTileTexturePublicPath( pngName ) );
+		await copyReferencedTerrainTileImages( pngResolved );
+		const publishedPng = publicPathToFile( terrainTileTexturePublicPath( pngName ), publicRoot );
+		assert.equal( (await readFile( publishedPng )).readUInt32LE( 0 ), 0x3158544e );
 	} finally {
+		restoreTree?.();
 		await rm( extracted, { recursive: true, force: true } );
 	}
 });
@@ -496,15 +512,19 @@ An incremental build after the format change
 
 A cached region bundle still names the .png a pre-container build published.
 Migrate the chosen bundle while preserving files other bundles still name.
-The reverse migration uses the same dependency-first publication order.
+A .texture reference is current for every tile now, block or not.
 ================
 */
 test("a cached bundle's tile references migrate while preserving compatibility", async () => {
 	const extracted = await mkdtemp( path.join( os.tmpdir(), "sro-block-migrate-" ) );
 	const ddjName = "zzz_test_tile_03.ddj";
+	let restoreTree;
 	try {
 		await mkdir( path.join( extracted, "Map_extracted", "tile2d" ), { recursive: true } );
 		await writeFile( path.join( extracted, "Map_extracted", "tile2d", ddjName ), fixtureDdj() );
+		// The tile publisher reads the game tree: this fixture's
+		// extracted tree as its only overlay.
+		restoreTree = installGameTree( extracted, EXTRACTED_LAYOUT );
 
 		// The pre-container state: the cached bundle references the .png and
 		// the converted .png sits in the published tree.
@@ -514,22 +534,22 @@ test("a cached bundle's tile references migrate while preserving compatibility",
 					referencedTiles: [ {
 						ddjFileName: ddjName,
 						sourcePath: "extracted/Map_extracted/tile2d/" + ddjName,
-						imagePublicPath: terrainTileImagePublicPath( ddjName )
+						imagePublicPath: staleTilePngPublicPath( ddjName )
 					} ]
 				}
 			}
 		};
-		const stalePng = publicPathToFile( terrainTileImagePublicPath( ddjName ), publicRoot );
+		const stalePng = publicPathToFile( staleTilePngPublicPath( ddjName ), publicRoot );
 		await mkdir( path.dirname( stalePng ), { recursive: true } );
 		await writeFile( stalePng, Buffer.from( "converted" ) );
 
 		// The incremental reuse: migrate the cached references, then publish.
-		assert.equal( await migrateCachedTerrainTileReferences( bundle, extracted ), true );
+		assert.equal( await migrateCachedTerrainTileReferences( bundle ), true );
 		assert.equal(
 			bundle.terrainTextures.tileCatalog.referencedTiles[0].imagePublicPath,
 			terrainTileTexturePublicPath( ddjName )
 		);
-		await copyReferencedTerrainTileImages( bundle.terrainTextures.tileCatalog.referencedTiles, extracted );
+		await copyReferencedTerrainTileImages( bundle.terrainTextures.tileCatalog.referencedTiles );
 
 		// Both the migrated reference and earlier bundles' PNG resolve.
 		const published = publicPathToFile( terrainTileTexturePublicPath( ddjName ), publicRoot );
@@ -537,17 +557,15 @@ test("a cached bundle's tile references migrate while preserving compatibility",
 		assert.equal( await exists( stalePng ), true );
 		assert.equal( (await readFile( published )).readUInt32LE( 0 ), 0x3158544e );
 
-		// The reverse: a source the probe no longer admits falls back to the
-		// PNG reference the publisher actually serves.
+		// The flip's other direction is closed: a non-block tile's .texture
+		// reference is already current, because every tile publishes the
+		// container now. Nothing migrates; the copy serves the container.
 		const pngName = "zzz_test_tile_04.ddj";
 		await writeFile(
 			path.join( extracted, "Map_extracted", "tile2d", pngName ),
 			fixtureDdj( { width: 5, height: 5 } )
 		);
-		const staging = path.join( imageSourceRoot, "Map_extracted", "tile2d", "zzz_test_tile_04.png" );
-		await mkdir( path.dirname( staging ), { recursive: true } );
-		await writeFile( staging, Buffer.from( "converted-png" ) );
-		const stale = {
+		const fresh = {
 			terrainTextures: {
 				tileCatalog: {
 					referencedTiles: [ {
@@ -558,18 +576,22 @@ test("a cached bundle's tile references migrate while preserving compatibility",
 				}
 			}
 		};
-		assert.equal( await migrateCachedTerrainTileReferences( stale, extracted ), true );
+		// Laid after the tree indexed the folder: a fresh tree sees it.
+		restoreTree();
+		restoreTree = installGameTree( extracted, EXTRACTED_LAYOUT );
+		assert.equal( await migrateCachedTerrainTileReferences( fresh ), false );
 		assert.equal(
-			stale.terrainTextures.tileCatalog.referencedTiles[0].imagePublicPath,
-			terrainTileImagePublicPath( pngName )
+			fresh.terrainTextures.tileCatalog.referencedTiles[0].imagePublicPath,
+			terrainTileTexturePublicPath( pngName )
 		);
-		await copyReferencedTerrainTileImages( stale.terrainTextures.tileCatalog.referencedTiles, extracted );
-		const publishedPng = publicPathToFile( terrainTileImagePublicPath( pngName ), publicRoot );
-		assert.ok( (await readFile( publishedPng )).equals( Buffer.from( "converted-png" ) ) );
+		await copyReferencedTerrainTileImages( fresh.terrainTextures.tileCatalog.referencedTiles );
+		const publishedPng = publicPathToFile( terrainTileTexturePublicPath( pngName ), publicRoot );
+		assert.equal( (await readFile( publishedPng )).readUInt32LE( 0 ), 0x3158544e );
 
 		// An up-to-date bundle migrates nothing.
-		assert.equal( await migrateCachedTerrainTileReferences( bundle, extracted ), false );
+		assert.equal( await migrateCachedTerrainTileReferences( bundle ), false );
 	} finally {
+		restoreTree?.();
 		await rm( extracted, { recursive: true, force: true } );
 	}
 });
@@ -587,16 +609,18 @@ here the same way the publisher does.
 test("a corrupt cache entry is rejected instead of published", async () => {
 	const extracted = await mkdtemp( path.join( os.tmpdir(), "sro-block-corrupt-" ) );
 	const ddjName = "zzz_test_tile_05.ddj";
+	let restoreTree;
 	try {
 		await mkdir( path.join( extracted, "Map_extracted", "tile2d" ), { recursive: true } );
 		// A distinct payload keeps this test's cache key private: corrupting a
 		// shared key would poison every later fixture run.
 		const source = fixtureDdj( { fill: 0x4b } );
 		await writeFile( path.join( extracted, "Map_extracted", "tile2d", ddjName ), source );
+		restoreTree = installGameTree( extracted, EXTRACTED_LAYOUT );
 
 		// Publish once so the cache entry exists, then corrupt it in place.
 		const first = path.join( extracted, "out", "tile.texture" );
-		await publishBlockTextureFile( path.join( extracted, "Map_extracted", "tile2d", ddjName ), first );
+		await publishBlockTextureFile( `Map/tile2d/${ddjName}`, first );
 		const generator = sha256Hex(
 			await readFile(
 				path.join( import.meta.dirname, "..", "..", "build", "native_texture_mips.py" )
@@ -608,10 +632,11 @@ test("a corrupt cache entry is rejected instead of published", async () => {
 
 		const second = path.join( extracted, "out2", "tile.texture" );
 		await assert.rejects(
-			() => publishBlockTextureFile( path.join( extracted, "Map_extracted", "tile2d", ddjName ), second ),
+			() => publishBlockTextureFile( `Map/tile2d/${ddjName}`, second ),
 			/Invalid block container/
 		);
 	} finally {
+		restoreTree?.();
 		await rm( extracted, { recursive: true, force: true } );
 	}
 });
@@ -628,9 +653,13 @@ file the bundle still reads.
 test("a stale recorded reference is detected and never published under", async () => {
 	const extracted = await mkdtemp( path.join( os.tmpdir(), "sro-block-ledger-hit-" ) );
 	const ddjName = "zzz_test_tile_06.ddj";
+	let restoreTree;
 	try {
 		await mkdir( path.join( extracted, "Map_extracted", "tile2d" ), { recursive: true } );
 		await writeFile( path.join( extracted, "Map_extracted", "tile2d", ddjName ), fixtureDdj( { fill: 0x5a } ) );
+		// The tile publisher reads the game tree: this fixture's
+		// extracted tree as its only overlay.
+		restoreTree = installGameTree( extracted, EXTRACTED_LAYOUT );
 		const current = [ {
 			ddjFileName: ddjName,
 			sourcePath: "y",
@@ -639,30 +668,35 @@ test("a stale recorded reference is detected and never published under", async (
 		const stale = [ {
 			ddjFileName: ddjName,
 			sourcePath: "y",
-			imagePublicPath: terrainTileImagePublicPath( ddjName )
+			imagePublicPath: staleTilePngPublicPath( ddjName )
 		} ];
-		assert.equal( await terrainTileReferencesCurrent( current, extracted ), true );
-		assert.equal( await terrainTileReferencesCurrent( stale, extracted ), false );
+		assert.equal( await terrainTileReferencesCurrent( current ), true );
+		assert.equal( await terrainTileReferencesCurrent( stale ), false );
 
 		// The bundle still reads the PNG: publishing the container would sweep it.
-		const referencedPng = publicPathToFile( terrainTileImagePublicPath( ddjName ), publicRoot );
+		const referencedPng = publicPathToFile( staleTilePngPublicPath( ddjName ), publicRoot );
 		await mkdir( path.dirname( referencedPng ), { recursive: true } );
 		await writeFile( referencedPng, Buffer.from( "still-referenced" ) );
-		await assert.rejects( () => copyReferencedTerrainTileImages( stale, extracted ), /migrate the bundle first/ );
+		await assert.rejects( () => copyReferencedTerrainTileImages( stale ), /migrate the bundle first/ );
 		assert.ok( await exists( referencedPng ), "the referenced PNG survives" );
 	} finally {
+		restoreTree?.();
 		await rm( extracted, { recursive: true, force: true } );
 	}
 });
 
 test("a scoped rebuild keeps shared tile and lightmap references usable in an untouched bundle", async () => {
 	const extracted = await mkdtemp( path.join( os.tmpdir(), "sro-block-shared-" ) );
+	let restoreTree;
 	try {
 		const name = "zzz_shared_regions.ddj";
 		const source = path.join( extracted, "Map_extracted", "tile2d", name );
 		await mkdir( path.dirname( source ), { recursive: true } );
 		await writeFile( source, fixtureDdj() );
-		const tilePath = terrainTileImagePublicPath( name );
+		// The tile publisher reads the game tree: this fixture's
+		// extracted tree as its only overlay.
+		restoreTree = installGameTree( extracted, EXTRACTED_LAYOUT );
+		const tilePath = staleTilePngPublicPath( name );
 		const lightmapPath = terrainLightmapPublicPath( "__test-shared", 240, 241, false );
 		for ( const publicPath of [ tilePath, lightmapPath ] ) {
 			const file = publicPathToFile( publicPath, publicRoot );
@@ -680,7 +714,7 @@ test("a scoped rebuild keeps shared tile and lightmap references usable in an un
 		const original = JSON.stringify( bundle );
 		await writeFile( selected, original );
 		await writeFile( untouched, original );
-		await refreshCachedTerrainTileBundle( selected, extracted );
+		await refreshCachedTerrainTileBundle( selected );
 		const migrated = JSON.parse( await readFile( selected, "utf8" ) );
 		migrated.terrainTextures.sectors[0].lightmapPublicPath = await publishTerrainLightmap(
 			"__test-shared",
@@ -706,12 +740,14 @@ test("a scoped rebuild keeps shared tile and lightmap references usable in an un
 			terrainTileTexturePublicPath( name )
 		);
 	} finally {
+		restoreTree?.();
 		await rm( extracted, { recursive: true, force: true } );
 	}
 });
 
 test("a failed dependency publication preserves the persisted bundle and its earlier texture", async () => {
 	const extracted = await mkdtemp( path.join( os.tmpdir(), "sro-block-failed-migration-" ) );
+	let restoreTree;
 	try {
 		const name = "zzz_failed_migration.ddj";
 		const source = path.join( extracted, "Map_extracted", "tile2d", name );
@@ -719,7 +755,10 @@ test("a failed dependency publication preserves the persisted bundle and its ear
 		// The header qualifies, but its incomplete authored block must fail
 		// validation before the persisted bundle can advertise a new path.
 		await writeFile( source, fixtureDdj().subarray( 0, DDJ_HEADER + DDS_HEADER + 4 ) );
-		const tilePath = terrainTileImagePublicPath( name );
+		// The tile publisher reads the game tree: this fixture's
+		// extracted tree as its only overlay.
+		restoreTree = installGameTree( extracted, EXTRACTED_LAYOUT );
+		const tilePath = staleTilePngPublicPath( name );
 		const previous = publicPathToFile( tilePath, publicRoot );
 		await mkdir( path.dirname( previous ), { recursive: true } );
 		await writeFile( previous, Buffer.from( "previous published bytes" ) );
@@ -728,11 +767,12 @@ test("a failed dependency publication preserves the persisted bundle and its ear
 			terrainTextures: { tileCatalog: { referencedTiles: [ { ddjFileName: name, imagePublicPath: tilePath } ] } }
 		} );
 		await writeFile( output, original );
-		await assert.rejects( () => refreshCachedTerrainTileBundle( output, extracted ), /truncated authored level/ );
+		await assert.rejects( () => refreshCachedTerrainTileBundle( output ), /truncated authored level/ );
 		assert.equal( await readFile( output, "utf8" ), original );
 		assert.equal( await readFile( previous, "utf8" ), "previous published bytes" );
 		assert.equal( await exists( publicPathToFile( terrainTileTexturePublicPath( name ), publicRoot ) ), false );
 	} finally {
+		restoreTree?.();
 		await rm( extracted, { recursive: true, force: true } );
 	}
 });
@@ -750,20 +790,23 @@ character textures).
 test("a source with its full mip chain is remapped without a cache entry", async () => {
 	const extracted = await mkdtemp( path.join( os.tmpdir(), "sro-block-full-chain-" ) );
 	const cacheRoot = path.join( generatedRoot, "intermediate", "block-texture-cache" );
+	let restoreTree;
 	try {
 		await mkdir( path.join( extracted, "Map_extracted", "tile2d" ), { recursive: true } );
 		// 4x4 DXT1 with all three levels (4x4, 2x2, 1x1).
 		const source = fixtureDdj( { levels: 3, fill: 0x6d } );
-		const sourcePath = path.join( extracted, "Map_extracted", "tile2d", "zzz_test_tile_08.ddj" );
-		await writeFile( sourcePath, source );
+		const gamePath = "Map/tile2d/zzz_test_tile_08.ddj";
+		await writeFile( path.join( extracted, "Map_extracted", "tile2d", "zzz_test_tile_08.ddj" ), source );
+		restoreTree = installGameTree( extracted, EXTRACTED_LAYOUT );
 		const before = await readdir( cacheRoot ).catch( () => [] );
 
 		const target = path.join( extracted, "out", "tile.texture" );
-		await publishBlockTextureFile( sourcePath, target );
+		await publishBlockTextureFile( gamePath, target );
 
-		assert.ok( (await readFile( target )).equals( authoredBlockContainer( source, sourcePath ) ) );
+		assert.ok( (await readFile( target )).equals( authoredBlockContainer( source, gamePath ) ) );
 		assert.deepEqual( await readdir( cacheRoot ).catch( () => [] ), before, "no cache entry was written" );
 	} finally {
+		restoreTree?.();
 		await rm( extracted, { recursive: true, force: true } );
 	}
 });
@@ -783,12 +826,14 @@ test("old encoder generations are pruned and a loose current entry is adopted", 
 	const ddjName = "zzz_test_tile_07.ddj";
 	const cacheRoot = path.join( generatedRoot, "intermediate", "block-texture-cache" );
 	const old = new Date( Date.now() - 30 * 24 * 60 * 60 * 1000 );
+	let restoreTree;
 	try {
 		await mkdir( path.join( extracted, "Map_extracted", "tile2d" ), { recursive: true } );
 		const source = fixtureDdj( { fill: 0x5c } );
 		const sourcePath = path.join( extracted, "Map_extracted", "tile2d", ddjName );
 		await writeFile( sourcePath, source );
-		await publishBlockTextureFile( sourcePath, path.join( extracted, "out", "tile.texture" ) );
+		restoreTree = installGameTree( extracted, EXTRACTED_LAYOUT );
+		await publishBlockTextureFile( `Map/tile2d/${ddjName}`, path.join( extracted, "out", "tile.texture" ) );
 		const generator = sha256Hex(
 			await readFile( path.join( import.meta.dirname, "..", "..", "build", "native_texture_mips.py" ) )
 		);
@@ -810,7 +855,7 @@ test("old encoder generations are pruned and a loose current entry is adopted", 
 
 		// An encode would leave the loose file behind; adoption moves it.
 		assert.ok( encoded.length > 0 );
-		await publishBlockTextureFile( sourcePath, path.join( extracted, "out2", "tile.texture" ) );
+		await publishBlockTextureFile( `Map/tile2d/${ddjName}`, path.join( extracted, "out2", "tile.texture" ) );
 
 		assert.equal( await exists( cached ), true, "the loose entry moved into its generation" );
 		assert.equal( await exists( loose ), false );
@@ -818,6 +863,7 @@ test("old encoder generations are pruned and a loose current entry is adopted", 
 		assert.equal( await exists( staleLoose ), false, "an idle loose entry is pruned" );
 		assert.equal( await exists( recentFolder ), true, "a recent generation is kept" );
 	} finally {
+		restoreTree?.();
 		await rm( extracted, { recursive: true, force: true } );
 	}
 });

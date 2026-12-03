@@ -43,7 +43,7 @@ func TestCurrentCommandSurvivesReleaseDequeueButNotFlightOrFinalize(t *testing.T
 				rt.deps.SkillData().(staticSkillSource)[skill.ID] = skill
 				var start OpResult
 				if recovery {
-					start = rt.acceptSupportSkill(testDivision, c, rt.characterSnapshot(testDivision, c), cast, skill)
+					start = rt.acceptSupportSkill(testDivision, c, rt.characterSnapshot(testDivision, c), cast, skill, rt.Now().UnixMilli())
 				} else {
 					var decision skillCastDecision
 					start, decision = rt.acceptSkillCastAt(testDivision, c, rt.characterSnapshot(testDivision, c), cast, now, rt.handlerDoors())

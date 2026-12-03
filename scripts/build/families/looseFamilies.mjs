@@ -22,12 +22,13 @@ family is a new row, never a new script.
 ===========================================================================
 */
 import { indexedPaths, resolveIndexRows } from "../assetPackAliases.mjs";
-import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { readdir, readFile } from "node:fs/promises";
+import { existsSync, readFileSync } from "node:fs";
+import { buildGameTree, TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { imagePackGroup, isImageAsset } from "../assetPackOwnership.mjs";
 import { uiImagePreloadReason } from "../shared/uiImageEligibility.mjs";
+import { NATIVE_IMAGE_SUFFIX } from "../shared/assetPaths.mjs";
 import { buildSkillStageModelAssets } from "../char/buildSkillStageModelAssets.mjs";
 import { publishEntityBsrModifiers } from "../char/publishEntityBsrModifiers.mjs";
 import { buildQuestDataAsset } from "../data/buildQuestDataAsset.mjs";
@@ -63,9 +64,9 @@ import {
 	slotEffectRuntimeImageReferences,
 	worldMapMarkerRuntimeImageReferences
 } from "../shared/cifRuntimeImageCatalog.mjs";
-import { convertedImageFolder, publishConvertedImage } from "../shared/convertedImages.mjs";
+import { convertedImageNames, publishConvertedImage } from "../shared/convertedImages.mjs";
 import { writeJsonIfChanged } from "../shared/jsonOut.mjs";
-import { pythonEnvironment, pythonExecutable, pythonScriptArgs, runPython } from "../shared/pythonRun.mjs";
+import { runPython } from "../shared/pythonRun.mjs";
 import { buildTextResources, completeRestrictionText } from "../shared/textResources.mjs";
 import { DUNGEON_RESOURCE_PUBLIC_PATH } from "../world/assets/buildDungeonResources.mjs";
 import { publishDungeonWorlds } from "../world/assets/dungeonWorldsAction.mjs";
@@ -77,7 +78,7 @@ import {
 	copyReferencedSkyImages,
 	resolveSkyTextures
 } from "../world/assets/copySkyImages.mjs";
-import { publicRoot, retailTextdataRoot } from "../world/paths.mjs";
+import { publicRoot } from "../world/paths.mjs";
 import { publishedGzipJson } from "../shared/compressionUtils.mjs";
 import { writeGzipPrimaryBytes } from "../world/io.mjs";
 import { claimPublicPaths, withPublication } from "../shared/publicationLedger.mjs";
@@ -90,7 +91,37 @@ import {
 // buttons; none of these ships a _disable.
 const BUTTON_STATES = [ "", "_focus", "_press" ];
 const SPRITE_CATALOG = "/assets/cif/cif-sprite-catalog.json";
-const NATIVE_WINDOW_SCRIPT = path.join( import.meta.dirname, "..", "..", "tools", "refresh_native_window_images.py" );
+// The window families whose RGB16 art the native window code draws, and the
+// controls 5B4C30/620450/620180 create outside resinfo (published even when
+// no layout names them).
+const NATIVE_WINDOW_FAMILIES = [
+	"frame",
+	"ifcommon",
+	"system",
+	"messagebox",
+	"inventory",
+	"equipment",
+	"mainpopup",
+	"character",
+	"party",
+	"option",
+	"alchemy",
+	"guild",
+	"pet",
+	"icon"
+];
+const NATIVE_WINDOW_DYNAMIC_FAMILIES = [ "alchemy", "icon" ];
+const NATIVE_WINDOW_ICONS = [ "icon_disable", "icon_item_broken", "icon_item_warning" ];
+const NATIVE_WINDOW_DYNAMIC_PREFIX = "com_short_tab_";
+// DDS (inside the 20-byte DDJ header) pixel format: flags, bit count and the
+// red/alpha masks of A1R5G5B5 and R5G6B5.
+const DDJ_DDS_OFFSET = 20;
+const DDS_PIXEL_FLAGS_OFFSET = 80;
+const DDS_BIT_COUNT_OFFSET = 88;
+const DDS_RED_MASK_OFFSET = 92;
+const DDS_ALPHA_MASK_OFFSET = 104;
+const DDPF_FOURCC = 0x4;
+const RGB16_LAYOUTS = [ [ 0x7c00, 0x8000 ], [ 0xf800, 0 ] ];
 const FOOTPRINT_DDJ = /^effect\/footstep_(sand|snow)\.ddj$/;
 const WORLD_ROOT = path.join( publicRoot, "assets", "world" );
 const SKILL_UI_SCRIPT = path.join( import.meta.dirname, "..", "build_skill_ui.py" );
@@ -389,23 +420,23 @@ function mixedUiImageGroup( file, index, files = [] ) {
 ================
 produceOverlays
 
-Each folder contributes only the files its selector keeps. A <stem>.ddj.png
+Each folder contributes only the files its selector keeps. A <stem>.ddj.texture
 collision is published under its plain name.
 ================
 */
 async function produceOverlays() {
 	const folders = [
-		{ folder: "/assets/images/Media_extracted/icon/", keep: file => file === "buf_effect.png" },
+		{ folder: "/assets/images/Media_extracted/icon/", keep: file => file === "buf_effect.texture" },
 		{ folder: "/assets/images/Media_extracted/icon/stateodd/", keep: () => true },
 		{
 			// The Academy cumulated buff's board icons (6E1470 kinds 7 and 8),
 			// named in code and owned by no item or skill record.
 			folder: "/assets/images/Media_extracted/icon/skill/etc/",
-			keep: file => file === "tc_amends_buff.png" || file === "tc_reserve_buff.png"
+			keep: file => file === "tc_amends_buff.texture" || file === "tc_reserve_buff.texture"
 		},
 		{
 			folder: "/assets/images/Media_extracted/icon/etc/",
-			keep: file => file.startsWith( "mark_" ) || file === "fort_jangan.png"
+			keep: file => file.startsWith( "mark_" ) || file === "fort_jangan.texture"
 		},
 		{
 			folder: "/assets/images/Media_extracted/interface/ifcommon/",
@@ -418,13 +449,13 @@ async function produceOverlays() {
 			folder: "/assets/images/Media_extracted/interface/game/",
 			keep: file =>
 				file.startsWith( "gacha_roll" ) || file.startsWith( "ga_effect_sucess" ) ||
-				(file.startsWith( "ga_effect_" ) && file !== "ga_effect_01.png")
+				(file.startsWith( "ga_effect_" ) && file !== "ga_effect_01.texture")
 		}
 	];
 	const files = [];
 	for ( const { folder, keep } of folders ) {
-		for ( const file of await readdir( convertedImageFolder( folder ) ) ) {
-			if ( !file.endsWith( ".png" ) || file.endsWith( ".ddj.png" ) || !keep( file ) ) continue;
+		for ( const file of await convertedImageNames( folder ) ) {
+			if ( !keep( file ) ) continue;
 			files.push( await publishConvertedImage( folder + file ) );
 		}
 	}
@@ -441,7 +472,7 @@ export const LOOSE_FAMILIES = {
 		defaultGroup: file =>
 			file.endsWith( ".glb" ) ? "game-models" : file.endsWith( ".png" ) ? imagePackGroup( file ) : "game-data",
 		async produce() {
-			await buildDropModelAssets( { skipTextures: true } );
+			await buildDropModelAssets();
 			const icons = await buildPetItemIcons();
 			buildMissionPresentationAsset();
 			const names = "/assets/text/textdataname.en.json";
@@ -581,24 +612,17 @@ export const LOOSE_FAMILIES = {
 			return { files: [ ...new Set( catalog.rows.map( row => row.publicPath ) ) ] };
 		}
 	},
-	// scripts/tools/refresh_native_window_images.py re-decodes the window DDJ
-	// families whose RGB16 payloads the generic converter cannot express and
-	// prints the public paths it wrote.
+	// The window DDJ families whose RGB16 payloads the native window code
+	// draws, published from the archives with the retail bit replication.
 	"native-window": {
 		kind: "refresh",
 		label: "native RGB16 window textures",
 		packFolder: "native-window",
 		defaultGroup: "native-ui",
 		async produce() {
-			const python = pythonExecutable();
-			const output = execFileSync( python.command, [
-				...python.args,
-				...pythonScriptArgs( [ NATIVE_WINDOW_SCRIPT ] )
-			], {
-				encoding: "utf8",
-				env: pythonEnvironment()
-			} );
-			return { files: JSON.parse( output ) };
+			const files = [];
+			for ( const family of NATIVE_WINDOW_FAMILIES ) files.push( ...(await nativeWindowImages( family )) );
+			return { files };
 		}
 	},
 	// The party member status icons, the fortress markers and the party control
@@ -617,11 +641,9 @@ export const LOOSE_FAMILIES = {
 		packFolder: "quick-status",
 		async produce() {
 			const files = [];
-			for ( const kind of [ "hp", "mp" ] ) {
-				files.push(
-					await publishConvertedImage( `/assets/images/Media_extracted/interface/ifcommon/quick_${kind}.png` )
-				);
-			}
+			files.push(
+				...await publishImages( [ "interface/ifcommon/quick_hp.ddj", "interface/ifcommon/quick_mp.ddj" ] )
+			);
 			const sound = await buildAlarmSoundResource();
 			return {
 				files: [ ...files, sound ],
@@ -876,7 +898,7 @@ export const LOOSE_FAMILIES = {
 		defaultGroup: file => file.endsWith( ".wav" ) ? "game-audio" : undefined,
 		async produce() {
 			const flags = parseWeatherEvents(
-				await readFile( path.join( retailTextdataRoot, "skilleffect.txt" ), "utf16le" )
+				Buffer.from( buildGameTree().read( `${TEXTDATA_FOLDER}/skilleffect.txt` ) ).toString( "utf16le" )
 			);
 			const npcPath = publicFile( "/assets/npc/manifest.json" );
 			const npc = JSON.parse( await readFile( npcPath, "utf8" ) );
@@ -929,4 +951,48 @@ export async function produceAllFamilies( log = console.log, context = {}, seams
 		results.push( { name, files: output.files.length } );
 	}
 	return results;
+}
+
+/*
+================
+nativeWindowImages
+
+One window family's published images: its RGB16 art an earlier publisher
+laid, and every control the native code creates outside resinfo.
+================
+*/
+async function nativeWindowImages( family ) {
+	const tree = buildGameTree();
+	const folder = family === "icon" ? "Media/icon" : `Media/interface/${family}`;
+	const published = [];
+	for ( const gamePath of tree.files( folder ).filter( name => /\.ddj$/i.test( name ) ) ) {
+		const stem = path.basename( gamePath, path.extname( gamePath ) );
+		if ( family === "icon" && !NATIVE_WINDOW_ICONS.includes( stem ) ) continue;
+		const publicPath = `/assets/images/Media_extracted/${
+			gamePath.slice( "Media/".length ).replace( /\.ddj$/i, NATIVE_IMAGE_SUFFIX )
+		}`;
+		const dynamic = NATIVE_WINDOW_DYNAMIC_FAMILIES.includes( family ) ||
+			stem.startsWith( NATIVE_WINDOW_DYNAMIC_PREFIX );
+		if ( !dynamic && !(existsSync( path.join( publicRoot, publicPath ) ) && isRgb16( tree.read( gamePath ) )) ) {
+			continue;
+		}
+		published.push( await publishConvertedImage( publicPath ) );
+	}
+	return published;
+}
+
+/*
+================
+isRgb16
+
+Whether a DDJ holds A1R5G5B5 or R5G6B5 pixels.
+================
+*/
+function isRgb16( ddj ) {
+	const bytes = Buffer.from( ddj );
+	if ( bytes.readUInt32LE( DDJ_DDS_OFFSET + DDS_PIXEL_FLAGS_OFFSET ) & DDPF_FOURCC ) return false;
+	if ( bytes.readUInt32LE( DDJ_DDS_OFFSET + DDS_BIT_COUNT_OFFSET ) !== 16 ) return false;
+	const red = bytes.readUInt32LE( DDJ_DDS_OFFSET + DDS_RED_MASK_OFFSET );
+	const alpha = bytes.readUInt32LE( DDJ_DDS_OFFSET + DDS_ALPHA_MASK_OFFSET );
+	return RGB16_LAYOUTS.some( ( [layoutRed, layoutAlpha] ) => red === layoutRed && alpha === layoutAlpha );
 }

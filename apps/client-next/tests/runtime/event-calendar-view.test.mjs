@@ -59,7 +59,7 @@ const BURST = {
 	}) )
 };
 const ORIGIN = [ 100, 50 ];
-const TILE = "tile.png";
+const TILE = "tile.texture";
 
 function ready( feed, selected = null ) {
 	const parsed = scheduleFeed( feed );
@@ -92,7 +92,7 @@ test("today's column stands first and tinted, with the week around it", () => {
 	] );
 	const pictures = eventCalendarPictures( ops );
 	assert.ok( pictures.includes( TILE ) );
-	assert.ok( pictures.some( path => path.endsWith( "interface/option/opt_key02.png" ) ) );
+	assert.ok( pictures.some( path => path.endsWith( "interface/option/opt_key02.texture" ) ) );
 });
 
 test("a day lists six events, then counts the rest", () => {

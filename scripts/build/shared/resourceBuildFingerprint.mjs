@@ -8,7 +8,8 @@ writes, so a no-op rebuild can be skipped outright instead of re-verifying
 ~100k files through the full pipeline (~100s even when nothing changed).
 
 The fingerprint is (path, size, mtimeMs) over:
-- <game root>/extracted            every Media_extracted input the build parses
+- <game root>/extracted            the overlay laid over the archives
+- the client's .pk2 archives        every native input the build parses
 - <rebuild>/.generated/intermediate's image conversion (images/ and its
   manifest, discovery and failure files) feeding the copy steps
 - <rebuild>/scripts/build (+entry) the pipeline code itself, plus every file
@@ -56,7 +57,16 @@ import { readJsonOrUndefined } from "./jsonOut.mjs";
 import { writeStateFile } from "./stateFile.mjs";
 import { ledgerRoot } from "./publicationLedger.mjs";
 import { gitRootLines, gitWorkTreeIdentity, producedTreeLines, publishedTreeLines } from "./treeIdentity.mjs";
-import { extractedRoot, gameRoot, generatedRoot, publicRoot, rebuildRoot } from "../world/paths.mjs";
+import {
+	extractedRoot,
+	gameArchiveRoot,
+	gameRoot,
+	generatedRoot,
+	nativeMusicRoot,
+	publicRoot,
+	rebuildRoot
+} from "../world/paths.mjs";
+import { ARCHIVE_SUFFIX, GAME_ARCHIVES } from "../../lib/gameTree.mjs";
 
 const serverSourceRoot = path.resolve(
 	process.env.SRO_SERVER_SOURCE_ROOT ??
@@ -95,18 +105,6 @@ const CODE_CLOSURE_CACHE_PATH = buildStatePath(
 	`${createHash( "sha256" ).update( path.resolve( rebuildRoot ) ).digest( "hex" ).slice( 0, 12 )}.json`
 );
 const CODE_CLOSURE_CACHE_VERSION = 1;
-// What the lanes read from .generated/intermediate: the image conversion,
-// named by its producer's manifests (convert_images.py MANIFEST_PATH,
-// DISCOVERY_CACHE_PATH and the failure list). The manifest names every
-// converted image with its source and size, and the converter rewrites it
-// on any conversion, so the 30,766 images below it are not walked. The
-// texture-variant, block-texture and terrain-tile caches there belong to
-// steps no lane memo covers, and each keys itself by its own digests.
-const IMAGE_CONVERSION_MANIFESTS = [
-	"image-manifest.csv",
-	"image-discovery.json",
-	"image-conversion-failures.txt"
-];
 
 /** Env vars that alter the build's outputs; a change must invalidate the skip. */
 export const ENV_KNOBS = [
@@ -204,8 +202,7 @@ export function buildKnobsHash() {
 // The entries whose source closure the fingerprint covers beyond scripts/build.
 const CODE_ENTRIES = [
 	path.join( rebuildRoot, "scripts", "build", "build_sro_resources.mjs" ),
-	path.join( rebuildRoot, "scripts", "build", "build_outdoor_world_resources.mjs" ),
-	path.join( rebuildRoot, "scripts", "core", "convert_images.py" )
+	path.join( rebuildRoot, "scripts", "build", "build_outdoor_world_resources.mjs" )
 ];
 
 const FINGERPRINT_ROOTS = [
@@ -219,9 +216,16 @@ const FINGERPRINT_ROOTS = [
 		absolutePath: path.join( rebuildRoot, "docs", "pet-expansion", "assets" ),
 		source: true
 	},
-	// Named by the record its producer (the variant build) writes last; a
-	// tree without one (a plain local extraction) is walked.
+	// The overlay laid over the archives: named by the record its producer
+	// (the variant build) writes last; a game root's own overlay is walked.
 	{ label: "extracted", absolutePath: extractedRoot, produced: true },
+	// The archives the game tree reads in place, and the native client's
+	// converted music a variant's music lookup falls back to.
+	...GAME_ARCHIVES.map( name => ({
+		label: `archive-${name.toLowerCase()}`,
+		absolutePath: path.join( gameArchiveRoot, `${name}${ARCHIVE_SUFFIX}` )
+	}) ),
+	{ label: "native-music", absolutePath: nativeMusicRoot },
 	{ label: "client-executable", absolutePath: path.join( gameRoot, "SRO_Client.exe" ) },
 	// The effects builder checks the archive itself against its evidence.
 	{ label: "particle-archive", absolutePath: path.join( gameRoot, "Particles.pk2" ) },
@@ -257,11 +261,6 @@ const FINGERPRINT_ROOTS = [
 		absolutePath: path.join( serverSourceRoot, "internal", "game", "companion", "petdesign.json" ),
 		source: true
 	},
-	{
-		label: "rebuild-assets",
-		absolutePath: path.join( generatedRoot, "intermediate" ),
-		parts: IMAGE_CONVERSION_MANIFESTS
-	},
 	{ label: "build-scripts", absolutePath: path.join( rebuildRoot, "scripts", "build" ), source: true },
 	{
 		label: "build-entry",
@@ -283,6 +282,8 @@ const FINGERPRINT_ROOTS = [
 // the NPC lane's roster export runs (serverRosterRoots).
 const DATA_ROOT_LABELS = new Set( [
 	"extracted",
+	...GAME_ARCHIVES.map( name => `archive-${name.toLowerCase()}` ),
+	"native-music",
 	"client-executable",
 	"particle-archive",
 	"rebuild-assets",

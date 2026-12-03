@@ -333,7 +333,7 @@ test("the foot's checkbox is the one level filter switch, at its layout place", 
 	assert.equal( hud.activate( "map-level-filter", catalogue(), 20 ), null );
 	assert.deepEqual( hud.filterBand( 20 ), { min: 20, max: 20 + MONSTER_LEVEL_FILTER_SPAN } );
 	assert.equal( control( paint( hud ), "map-level-filter" )?.selected, true );
-	assert.ok( paint( hud ).quads.some( quad => quad.texture.endsWith( "com_checkbutton_on.png" ) ) );
+	assert.ok( paint( hud ).quads.some( quad => quad.texture.endsWith( "com_checkbutton_on.texture" ) ) );
 	hud.dispose();
 });
 
@@ -387,7 +387,7 @@ test("the guide tree opens a group in place and a pick returns the anchor pose",
 	assert.deepEqual( hud.mark(), { regionId: 100, x: 500, z: 300, refObjId: 101 } );
 	view = paint( hud );
 	assert.equal( control( view, "map-monster:100:101" )?.selected, true, "the picked species' lamp" );
-	assert.ok( view.quads.some( quad => quad.texture.endsWith( "gd_contents_lamp.png" ) ) );
+	assert.ok( view.quads.some( quad => quad.texture.endsWith( "gd_contents_lamp.texture" ) ) );
 	// The same species picked from region 50's group centres there instead.
 	hud.activate( "map-region:50", cat, 20 );
 	assert.equal( ids( paint( hud ) ).includes( "map-monster:100:101" ), false, "one group open at a time" );
@@ -422,7 +422,7 @@ test("the guide panel: its frame, the Field and Monster tabs and the tree's scro
 	let view = paint( hud, { full: [ -400, 0, 2000, 900 ] } );
 	assert.deepEqual( control( view, "map-guide" )?.rect, [ -198, 100, 298, 296 ] );
 	assert.deepEqual( control( view, "map-side-tab" )?.rect, [ -198 - 15, 196, 12, 96 ] );
-	assert.ok( view.quads.some( quad => quad.texture.endsWith( "com_side_button.png" ) ) );
+	assert.ok( view.quads.some( quad => quad.texture.endsWith( "com_side_button.texture" ) ) );
 	assert.deepEqual( control( view, "map-guide-tab:area" )?.rect, [ -178, 108, 56, 24 ] );
 	assert.deepEqual( control( view, "map-guide-tab:monster" )?.rect, [ -118, 108, 56, 24 ] );
 	assert.equal( control( view, "map-guide-tab:monster" )?.selected, true, "the Monster tab opens first" );
@@ -498,10 +498,10 @@ test("the dungeon page wears the later client's chrome and its arrows walk the f
 	let view = paint( hud );
 	defined( control( view, "map-pin" ) );
 	assert.equal( control( view, "map-globe" ), undefined );
-	assert.equal( view.quads.some( quad => quad.texture.endsWith( "wmap_button_passivity.png" ) ), true );
+	assert.equal( view.quads.some( quad => quad.texture.endsWith( "wmap_button_passivity.texture" ) ), true );
 	view = paint( hud, { followed: true } );
 	assert.equal( defined( control( view, "map-pin" ) ).selected, true );
-	assert.equal( view.quads.some( quad => quad.texture.endsWith( "wmap_button_automatic.png" ) ), true );
+	assert.equal( view.quads.some( quad => quad.texture.endsWith( "wmap_button_automatic.texture" ) ), true );
 	// On the dungeon page: globe, pin and the selector at the first floor.
 	view = paint( hud, { cave: true, floors, floor: shown() } );
 	defined( control( view, "map-globe" ) );
@@ -536,14 +536,14 @@ test("the dungeon page draws the atlas globe and pin and demands both (issue #32
 	const hud = tools();
 	const floors = caveDungeonFloors( CAVE, 32769 );
 	const view = paint( hud, { cave: true, floors, floor: floors[0] } );
-	assert.equal( view.quads.some( quad => quad.texture.endsWith( "wmap_big_button_world.png" ) ), true );
-	assert.equal( view.quads.some( quad => quad.texture.endsWith( "wmap_button_passivity.png" ) ), true );
+	assert.equal( view.quads.some( quad => quad.texture.endsWith( "wmap_big_button_world.texture" ) ), true );
+	assert.equal( view.quads.some( quad => quad.texture.endsWith( "wmap_button_passivity.texture" ) ), true );
 	assert.equal(
-		view.paths.includes( "/assets/images/Media_extracted/interface/worldmap/wmap_big_button_world.png" ),
+		view.paths.includes( "/assets/images/Media_extracted/interface/worldmap/wmap_big_button_world.texture" ),
 		true
 	);
 	assert.equal(
-		view.paths.includes( "/assets/images/Media_extracted/interface/worldmap/wmap_button_passivity.png" ),
+		view.paths.includes( "/assets/images/Media_extracted/interface/worldmap/wmap_button_passivity.texture" ),
 		true
 	);
 	hud.dispose();
@@ -615,7 +615,7 @@ test("the floor spinner and the foot note stand at their layout places", () => {
 	const line = written.find( row => row.value === "Fixture note" );
 	assert.equal( line?.style?.hAlign, 2 );
 	assert.deepEqual( line?.rect, [ 123, 707, 733, 10 ] );
-	assert.ok( view.quads.some( quad => quad.texture.endsWith( "wmap_wnd_bottom_frame.png" ) ) );
+	assert.ok( view.quads.some( quad => quad.texture.endsWith( "wmap_wnd_bottom_frame.texture" ) ) );
 	const filter = control( view, "map-level-filter" );
 	assert.equal( filter?.helpText, "Fixture note" );
 	hud.activate( "map-level-filter", undefined, undefined );
@@ -846,7 +846,7 @@ test("dungeon entrances open their map and a dungeon starts on the player's floo
 		assert.equal( icon.helpText, "Open the Donwhang Stone Cave map", "the marker carries the popup text" );
 		assert.equal(
 			f.scenes.at( -1 )?.quads.some( quad =>
-				quad.texture.endsWith( "xy_dungeon.png" ) &&
+				quad.texture.endsWith( "xy_dungeon.texture" ) &&
 				quad.rect[0] <= icon.rect[0] && quad.rect[1] <= icon.rect[1] &&
 				quad.rect[0] + quad.rect[2] >= icon.rect[0] + icon.rect[2] &&
 				quad.rect[1] + quad.rect[3] >= icon.rect[1] + icon.rect[3]
@@ -871,7 +871,7 @@ test("dungeon entrances open their map and a dungeon starts on the player's floo
 		// frame would sit in the map's wide clip.
 		const caveMarker = () =>
 			(f.scenes.at( -1 )?.quads ?? []).some(
-				quad => quad.texture.endsWith( "mm_sign_character.png" ) && (quad.clip?.[2] ?? 0) > 300
+				quad => quad.texture.endsWith( "mm_sign_character.texture" ) && (quad.clip?.[2] ?? 0) > 300
 			);
 		assert.equal( caveMarker(), false, "no player sign on a dungeon viewed from outside" );
 		// The page's monster list fills from the catalogue (issue #3239).
@@ -896,7 +896,7 @@ test("dungeon entrances open their map and a dungeon starts on the player's floo
 		);
 		assert.equal(
 			(f.scenes.at( -1 )?.quads ?? []).some(
-				quad => quad.texture.endsWith( "mm_sign_character.png" ) && (quad.clip?.[2] ?? 0) > 300
+				quad => quad.texture.endsWith( "mm_sign_character.texture" ) && (quad.clip?.[2] ?? 0) > 300
 			),
 			true,
 			"the player sign stands on their own floor"
@@ -928,7 +928,7 @@ test("the globe stands off the world page beside the pin, at their layout places
 	assert.equal( control( view, "map-locate" ), undefined, "v1.188 has no location button" );
 	view = paint( hud, { page: 1 } );
 	assert.deepEqual( defined( control( view, "map-globe" ) ).rect, [ 817, 139, 36, 36 ], "a town page shows it" );
-	assert.ok( view.paths.some( path => path.endsWith( "wmap_big_button_world.png" ) ) );
+	assert.ok( view.paths.some( path => path.endsWith( "wmap_big_button_world.texture" ) ) );
 	hud.dispose();
 });
 

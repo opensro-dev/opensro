@@ -157,6 +157,11 @@ func TestFortressTaxRateBelongsToTheHolder(t *testing.T) {
 /*
 ================
 TestFortressAideEntryIsAnAdmittedNoOp
+
+The aide entry is an admitted no-op only for the hired holder
+(fortress_services_test.go). An ordinary merchant, an aide whose
+fortress the viewer does not hold hired, and a distant aide each
+refuse.
 ================
 */
 func TestFortressAideEntryIsAnAdmittedNoOp(t *testing.T) {
@@ -168,8 +173,9 @@ func TestFortressAideEntryIsAnAdmittedNoOp(t *testing.T) {
 		t.Fatalf("ordinary merchant admitted aide action: %+v", out.Frames)
 	}
 	rt.NpcRoster[0].Services = simulation.NpcServices(0).With(simulation.NpcServiceFortressAide)
-	if out = rt.HandleFortressInteraction(testDivision, c, request); len(out.Frames) != 0 {
-		t.Fatalf("aide fabricated an answer: %+v", out.Frames)
+	out = rt.HandleFortressInteraction(testDivision, c, request)
+	if len(out.Frames) != 1 || !bytes.Equal(out.Frames[0].Payload, []byte{siege.ActionAide, 2, fortressErrInvalid}) {
+		t.Fatalf("aide without a holding answered: %+v", out.Frames)
 	}
 	moveMerchantAway(rt, npcHitRange+10)
 	if out = rt.HandleFortressInteraction(testDivision, c, request); len(out.Frames) != 1 {

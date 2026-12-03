@@ -24,7 +24,6 @@ import {
 	pickAttachedMotionClips,
 	attachedMotionMetadata
 } from "./attachedMotionClips.mjs";
-import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { characterMaterialVariants } from "./materialVariants.mjs";
 import path from "node:path";
@@ -44,19 +43,21 @@ import { assembleCompoundCharacter } from "./itemAttachments.mjs";
 import { parseSkillAniSet } from "./parseSkillEffect.mjs";
 import { parseBan, parseCharacterBsr } from "./formats.mjs";
 import { SKILL_EFFECT_ANIMATION_ID_BY_NAME } from "./native/skillEffectAnimationRegistry.ts";
-import { dataAssetPathOnDisk, dataRoot, loadDataAsset, loadMaterialTextures } from "../shared/jmxAssetIO.mjs";
+import { dataAssetExists, loadDataAsset, loadMaterialTextures } from "../shared/jmxAssetIO.mjs";
 import { runGraph } from "../graph/graph.mjs";
 import { claimPublicFile } from "../shared/publicationLedger.mjs";
 import { normalizeAssetPath } from "../shared/assetPaths.mjs";
 import { loadOptionalDataAsset } from "../shared/optionalDataAsset.mjs";
 import { qinshiTombCombatEnabled } from "../shared/qinshiTomb.mjs";
-import { modelReadRoots, retailTextdataRoot } from "../world/paths.mjs";
+import { TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
+import { modelReadRoots } from "../world/paths.mjs";
 
 const MODULE_FILE = fileURLToPath( import.meta.url );
-const textdataDir = retailTextdataRoot;
+// Game path of the native skilleffect source, read in place (#5294).
+const SKILL_EFFECT_GAME_PATH = `${TEXTDATA_FOLDER}/skilleffect.txt`;
 // The trees one resource's bake reads: extracted game data and converted
 // images (the native texture cache lives under the latter).
-const MODEL_READ_ROOTS = modelReadRoots( dataRoot );
+const MODEL_READ_ROOTS = modelReadRoots();
 
 /*
 ================
@@ -119,7 +120,7 @@ function nonDefaultMonsterSkillStates() {
 	let cached = nonDefaultSkillStatesByTomb.get( tombKey );
 	if ( cached ) return cached;
 	cached = new Map();
-	const aniMap = parseSkillAniSet( path.join( textdataDir, "skilleffect.txt" ) );
+	const aniMap = parseSkillAniSet( SKILL_EFFECT_GAME_PATH );
 	for ( const [name, row] of aniMap ) {
 		if ( !/^MSKILL_/i.test( name ) ) continue;
 		const set = String( row.aniGroup ?? "default" ).toLowerCase();
@@ -229,7 +230,7 @@ export async function materialVariantSlots( bsrPath, isMob ) {
 	if ( source === null ) return [];
 	const slots = [];
 	for ( const [slot, materialPath] of characterMaterialVariants( source, bsrPath ) ) {
-		if ( slot !== 0 && fs.existsSync( dataAssetPathOnDisk( materialPath ) ) ) slots.push( slot );
+		if ( slot !== 0 && dataAssetExists( materialPath ) ) slots.push( slot );
 	}
 	return slots.sort( ( a, b ) => a - b );
 }

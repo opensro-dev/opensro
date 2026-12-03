@@ -74,7 +74,7 @@ const OWNERS = [
 		name: "a window's art",
 		open: assets => {
 			const images = createUiAssets( assets, () => {}, ORIGIN, () => {} );
-			images.step( [ "/assets/images/Media_extracted/icon/item/a.png" ], 0 );
+			images.step( [ "/assets/images/Media_extracted/icon/item/a.texture" ], 0 );
 			return images;
 		}
 	},

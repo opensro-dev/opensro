@@ -3,7 +3,7 @@
 
 dungeonInfo.mjs - read dungeoninfo.txt admission rows for dungeon regions
 
-Reads Data_extracted/dungeon/dungeoninfo.txt (CP949 text) and appends the
+Reads Data/dungeon/dungeoninfo.txt (CP949 text) through the game tree and appends the
 six Qin-Shi Tomb (jinsi) dungeon floor entries (regions 7..2 ->
 Dungeon\china\jinsi_floor01..06.dof) when their retail JMXVDOF files are
 present alongside dungeoninfo.txt. Authored rows name a dungeon by its
@@ -41,11 +41,11 @@ dungeon, so the authored row wins and no second bundle is written.
 ===========================================================================
 */
 
-import { access, readFile } from "node:fs/promises";
-import path from "node:path";
-import { noteRead } from "../../graph/reads.mjs";
+import { buildGameTree } from "../../../lib/gameTree.mjs";
 import { decodeJmxText } from "../../shared/jmxBinaryReader.mjs";
-import { resolveOnDiskPath } from "../io.mjs";
+
+// The native table, as a game path.
+export const DUNGEON_INFO_PATH = "Data/dungeon/dungeoninfo.txt";
 
 // Port-only, not native (#3295): the Mirror Dimension temple interiors
 // of the Jupiter import. The DOF file names are the later client's own
@@ -104,27 +104,6 @@ const QINSHI_TOMB_DUNGEON_INFO_ROWS = Object.freeze( [
 	{ regionId: 2, dofName: "Dungeon\\china\\jinsi_floor06.dof", relativeDofPath: "china/jinsi_floor06.dof" }
 ] );
 
-/*
-================
-fileExists
-================
-*/
-async function fileExists( candidatePath ) {
-	// The probe names a DOF beside the table with authored case
-	// (Arabia/Bagh_mong/...) while an import writes the folded form:
-	// probe the on-disk spelling, or a case-sensitive file system
-	// silently drops the row (#3962). The read is recorded under the
-	// path that was actually probed.
-	const resolved = await resolveOnDiskPath( candidatePath );
-	noteRead( resolved );
-	try {
-		await access( resolved );
-		return true;
-	} catch {
-		return false;
-	}
-}
-
 // A dungeon's sector id is 0x8000 | its index.
 const DUNGEON_REGION_BIT = 0x8000;
 
@@ -155,17 +134,12 @@ Dimension temple interior rows, the Flame Mountain interior row and the
 Kalia Hideout row whose DOF files exist in the same dungeon directory.
 ================
 */
-export async function readDungeonInfoRows( filePath ) {
-	let text;
-	try {
-		// Paths are CP949 byte strings in this retail table, decoded like every other
-		// JMX name so they match the extracted tree (ASCII rows are unchanged).
-		noteRead( filePath );
-		text = decodeJmxText( await readFile( filePath ) );
-	} catch ( error ) {
-		if ( error?.code === "ENOENT" ) return [];
-		throw error;
-	}
+export async function readDungeonInfoRows( gamePath = DUNGEON_INFO_PATH ) {
+	const tree = buildGameTree();
+	if ( !tree.exists( gamePath ) ) return [];
+	// Paths are CP949 byte strings in this retail table, decoded like every
+	// other JMX name (ASCII rows are unchanged).
+	const text = decodeJmxText( tree.read( gamePath ) );
 
 	const rows = [];
 	const seenSectors = new Set();
@@ -186,7 +160,7 @@ export async function readDungeonInfoRows( filePath ) {
 		seenSectors.add( dungeonSectorId( regionId ) );
 	}
 
-	const dungeonDir = path.dirname( filePath );
+	const dungeonDir = gamePath.slice( 0, gamePath.lastIndexOf( "/" ) );
 	await appendRowsWithExistingDofs( rows, seenSectors, dungeonDir, QINSHI_TOMB_DUNGEON_INFO_ROWS );
 	await appendRowsWithExistingDofs( rows, seenSectors, dungeonDir, JUPITER_TEMPLE_DUNGEON_INFO_ROWS );
 	await appendRowsWithExistingDofs( rows, seenSectors, dungeonDir, FLAME_MOUNTAIN_DUNGEON_INFO_ROWS );
@@ -209,7 +183,7 @@ async function appendRowsWithExistingDofs( rows, seenSectors, dungeonDir, table 
 	for ( const entry of table ) {
 		const sectorId = dungeonSectorId( entry.regionId );
 		if ( seenSectors.has( sectorId ) ) continue;
-		if ( await fileExists( path.join( dungeonDir, entry.relativeDofPath ) ) ) {
+		if ( buildGameTree().exists( `${dungeonDir}/${entry.relativeDofPath}` ) ) {
 			rows.push( {
 				regionId: entry.regionId,
 				dofName: entry.dofName

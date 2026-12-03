@@ -8,14 +8,15 @@ nests and the v1.696 client's character rows and map archives. Native rows, IDs 
 ## Switches
 
 The worlds ride `SRO_CAP110_TEMPLE`. Their separate entry loop is built behind
-`SRO_FORGOTTEN_WORLD_ENTRY`, off by default and requiring the temple switch. The importer and server loader
+`SRO_FORGOTTEN_WORLD_ENTRY`, which requires the temple switch. Both are off in the server's defaults (native
+v1.150) and on in the shipped shard profile, `apps/server/config/shard-settings.json`. The importer and server loader
 refuse `SRO_CAP110_TEMPLE` without `SRO_CAP110_MONSTERS`.
 
 | Switch | Where | Effect |
 | --- | --- | --- |
 | `SRO_CAP110_TEMPLE` | Build and server | Forgotten World's worlds (the GOD temple worlds): their kinds, `cap110-temple.txt`, their regions' terrain, the talismans' Collection Book and its four theme-reward quests. No entrance on its own. Needs `SRO_CAP110_MONSTERS` |
 | `SRO_CAP110_MONSTERS` | Build and server | The cap-110 monster template the temple kinds join |
-| `SRO_FORGOTTEN_WORLD_ENTRY` | Build and server | The v1.188 way into Forgotten World, its in-world triggers, gates, notices and attendant NPCs, and its quests' 47 items; off by default, requires `SRO_CAP110_TEMPLE` |
+| `SRO_FORGOTTEN_WORLD_ENTRY` | Build and server | The v1.188 way into Forgotten World, its in-world triggers, gates, notices and attendant NPCs, and its quests' 47 items; off by default, on in the shipped shard profile; requires `SRO_CAP110_TEMPLE` |
 
 The build reads the later client from `SRO_V1696_ROOT` (checked against `scripts/data/v1696_archive_pins.json`) and
 the population from the export folder `SRO_GOD_DATABASE` names. The export

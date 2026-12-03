@@ -95,7 +95,7 @@ test("HUD metadata disposal cancels each owned request and cannot publish late r
 test("new published popup resources prepare automatically without a runtime filename list", () => {
 	const jobs = new Map();
 	let serial = 0;
-	const future = "/assets/images/Media_extracted/interface/new-published-control.png";
+	const future = "/assets/images/Media_extracted/interface/new-published-control.texture";
 	const hud = createHudResources( {
 		available: () => 4 - jobs.size,
 		/*
@@ -177,10 +177,11 @@ test("normal-tile projection covers its interior exactly without scaling source 
 });
 
 test("party popup uses native runtime positions and natural option artwork with client insets", () => {
-	const png = readPublishedAssetBytesSync(
-		"/assets/images/Media_extracted/interface/messagebox/msgbox_blackbox.png"
+	const texture = readPublishedAssetBytesSync(
+		"/assets/images/Media_extracted/interface/messagebox/msgbox_blackbox.texture"
 	);
-	const size = [ png.readUInt32BE( 16 ), png.readUInt32BE( 20 ) ], p = partyProposalLayout( 1200, 900, size );
+	// The NTX header: magic, then little-endian width and height.
+	const size = [ texture.readUInt32LE( 4 ), texture.readUInt32LE( 8 ) ], p = partyProposalLayout( 1200, 900, size );
 	assert.deepEqual( p.frame, [ 450, 362, 300, 176 ] );
 	assert.deepEqual( p.background, [ 466, 402, 268, 120 ] );
 	assert.deepEqual( p.accept, [ 522, 501, 76, 24 ] );
@@ -210,8 +211,8 @@ test("frame remainders preserve native texel scale and leave the interior undraw
 		fc.property( fc.integer( { min: 80, max: 1200 } ), fc.integer( { min: 116, max: 900 } ), ( w, h ) => {
 			const quads = frameRing(
 				[ 7, 11, w, h ],
-				prefix,
-				frameParts().map( part => sizes.get( prefix + part + ".png" ) ),
+				frameParts().map( part => prefix + part + ".texture" ),
+				frameParts().map( part => sizes.get( prefix + part + ".texture" ) ),
 				[ 0, 0, 1600, 1200 ]
 			);
 			assert.equal( quads.reduce( ( sum, q ) => sum + q.rect[2] * q.rect[3], 0 ), w * h - (w - 80) * (h - 116) );
@@ -228,9 +229,23 @@ test("frame remainders preserve native texel scale and leave the interior undraw
 		} ),
 		{ seed: 1506740, numRuns: 150 }
 	);
-	assert.deepEqual( frameRing( [ 0, 0, 380, 420 ], prefix, [], [ 0, 0, 1200, 900 ] ), [] );
+	assert.deepEqual(
+		frameRing( [ 0, 0, 380, 420 ], frameParts().map( part => prefix + part + ".texture" ), [], [
+			0,
+			0,
+			1200,
+			900
+		] ),
+		[]
+	);
 	assert.throws(
-		() => frameRing( [ 0, 0, 380, 420 ], prefix, frameParts().map( () => [ 0, 128 ] ), [ 0, 0, 1200, 900 ] ),
+		() =>
+			frameRing(
+				[ 0, 0, 380, 420 ],
+				frameParts().map( part => prefix + part + ".texture" ),
+				frameParts().map( () => [ 0, 128 ] ),
+				[ 0, 0, 1200, 900 ]
+			),
 		/extent/
 	);
 	assert.equal( frameParts().length, 8 );
@@ -338,11 +353,11 @@ test("native combo children reserve the arrow and draw their authored border ins
 	assert.deepEqual( c.quads[2].rect, [ 234, 80, 2, 3 ] );
 	assert.deepEqual( c.quads[5].rect, [ 100, 83, 1, 14 ] );
 	assert.deepEqual( defined( c.quads.at( -1 ) ).rect, [ 236, 80, 20, 20 ] );
-	assert.ok( c.paths.some( p => p.endsWith( "_focus.png" ) ) );
-	assert.ok( c.paths.some( p => p.endsWith( "_press.png" ) ) );
+	assert.ok( c.paths.some( p => p.endsWith( "_focus.texture" ) ) );
+	assert.ok( c.paths.some( p => p.endsWith( "_press.texture" ) ) );
 });
 
-const { barChrome } = await import( "../../src/engine/foundation/ui/bar.ts" );
+const { barChrome, barParts } = await import( "../../src/engine/foundation/ui/bar.ts" );
 const { matchingSlots } = await import( "../../src/engine/foundation/ui/matching-slots.ts" );
 test("empty and partially filled party/academy pages retain every authored slot", () => {
 	for (
@@ -362,14 +377,19 @@ test("empty and partially filled party/academy pages retain every authored slot"
 	}
 });
 test("Academy and matching title bars cover their middle without stretching the tail texels", () => {
-	const out = barChrome( [ 10, 20, 326, 24 ], "/bar_", p => p.endsWith( "mid.png" ) ? [ 24, 24 ] : [ 12, 24 ], [
-		0,
-		0,
-		800,
-		600
-	] );
+	const out = barChrome(
+		[ 10, 20, 326, 24 ],
+		barParts().map( p => "/bar_" + p + ".texture" ),
+		p => p.endsWith( "mid.texture" ) ? [ 24, 24 ] : [ 12, 24 ],
+		[
+			0,
+			0,
+			800,
+			600
+		]
+	);
 	assert.equal( out.quads.reduce( ( sum, q ) => sum + q.rect[2], 0 ), 326 );
-	assert.ok( out.quads.some( q => q.texture === "/bar_mid.png" ) );
+	assert.ok( out.quads.some( q => q.texture === "/bar_mid.texture" ) );
 	assert.equal( defined( out.quads.at( -1 ) ).uv[2], 14 / 24 );
 	// The pieces tile edge to edge and sample nearest, as the stretch-ring
 	// chrome does: the area sampler fades a tiled piece's edge pixels, so
@@ -384,7 +404,7 @@ test("Skills selects Create and MainSkillWnd without importing Withdrawal overri
 	const raw = readPublishedAssetJsonSync( "/assets/cif/layouts/ifskill.json" );
 	const main = decodeAuthoredLayout( raw, [ "Create", "MainSkillWnd" ] );
 	assert.deepEqual( main.GDR_SKILL_BG.rect, [ 27, 12, 319, 17 ] );
-	assert.ok( main.GDR_SKILL_BOTTOM_BOX.texture.endsWith( "/skill/skl_wnd_box.png" ) );
+	assert.ok( main.GDR_SKILL_BOTTOM_BOX.texture.endsWith( "/skill/skl_wnd_box.texture" ) );
 	assert.deepEqual( authoredRect( main.GDR_SKILL_BOTTOM_BOX, 0, 0 ), [ 0, 299, 364, 36 ] );
 	assert.throws( () => decodeAuthoredLayout( raw, [ "absent" ] ), /Missing authored section/ );
 });

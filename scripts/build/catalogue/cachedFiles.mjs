@@ -25,12 +25,27 @@ linked to an entry keeps its bytes.
 import { createHash } from "node:crypto";
 import { existsSync, linkSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { linkRefused } from "../shared/fileLink.mjs";
 
-// The errors that mean "no link here" rather than a fault: another
-// volume, a file system without hard links, NTFS's 1,024 links per file.
-const LINK_REFUSED = new Set( [ "EXDEV", "EPERM", "ENOTSUP", "EMLINK" ] );
 // Entries fan out by the first two hex digits of their name.
 const FAN_OUT_DIGITS = 2;
+
+/*
+================
+linkOrWrite
+
+target as a link to the cache entry, or the bytes written where the
+volume refuses the link.
+================
+*/
+function linkOrWrite( link, entry, target, bytes ) {
+	try {
+		link( entry, target );
+	} catch ( error ) {
+		if ( !linkRefused( error ) ) throw error;
+		writeFileSync( target, bytes );
+	}
+}
 
 /*
 ================
@@ -54,11 +69,6 @@ export function cachedFileWriter( cacheDir, link = linkSync ) {
 		// Removed first: writing onto a target that is a link to an older
 		// entry would write through into the cache.
 		rmSync( target, { force: true } );
-		try {
-			link( entry, target );
-		} catch ( error ) {
-			if ( !LINK_REFUSED.has( error.code ) ) throw error;
-			writeFileSync( target, bytes );
-		}
+		linkOrWrite( link, entry, target, bytes );
 	};
 }

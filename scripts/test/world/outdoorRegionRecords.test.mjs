@@ -17,6 +17,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 import { createHash } from "node:crypto";
+import { mkdtempSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -43,6 +44,8 @@ import {
 	withOutdoorPublicationLock
 } from "../../build/world/outdoorRegionLedger.mjs";
 
+import { installGameTree } from "./gameFiles.mjs";
+
 const LEDGER_URL = pathToFileURL(
 	path.join(
 		path.dirname( fileURLToPath( import.meta.url ) ),
@@ -53,6 +56,22 @@ const LEDGER_URL = pathToFileURL(
 		"outdoorRegionLedger.mjs"
 	)
 ).href;
+const GAME_TREE_URL = pathToFileURL(
+	path.join(
+		path.dirname( fileURLToPath( import.meta.url ) ),
+		"..",
+		"..",
+		"lib",
+		"gameTree.mjs"
+	)
+).href;
+
+// The publication lock covers the game tree's overlay roots: the
+// file's tests lock a fixture tree, never the operator's client.
+// Installed for the process; the lock-holder child installs the same
+// root from GAME_FIXTURE_ROOT baked into its source.
+const GAME_FIXTURE_ROOT = mkdtempSync( path.join( os.tmpdir(), "sro-outdoor-lock-tree-" ) );
+installGameTree( GAME_FIXTURE_ROOT );
 
 /*
 ================
@@ -582,6 +601,10 @@ test("a second process holding the publication lock excludes this one until it d
 		childPath,
 		`
 		import { withOutdoorPublicationLock } from ${JSON.stringify( LEDGER_URL )};
+		import { createGameTree, useBuildGameTree } from ${JSON.stringify( GAME_TREE_URL )};
+		useBuildGameTree( createGameTree( { archiveRoot: null, overlays: [ ${
+			JSON.stringify( GAME_FIXTURE_ROOT )
+		} ] } ) );
 		await withOutdoorPublicationLock(
 			{ recordsRoot: ${JSON.stringify( world.recordsRoot )}, publicRoot: ${JSON.stringify( publicRoot )} },
 			async () => {
@@ -747,21 +770,23 @@ test("a region record with no shared dependency identity is never committed", as
 
 test("a prepared context binds to its action and to the producer generation of the tree", async () => {
 	const root = await mkdtemp( path.join( os.tmpdir(), "sro-prepared-binding-" ) );
-	const roots = {
-		recordsRoot: path.join( root, "records" ),
-		publicRoot: path.join( root, "public" ),
-		extractedRoot: path.join( root, "variant", "extracted" )
-	};
-	await mkdir( path.join( roots.extractedRoot, "Map_extracted" ), { recursive: true } );
+	const recordsRoot = path.join( root, "records" );
+	const publicRoot = path.join( root, "public" );
+	// The tree's one overlay root stands in for a variant's extracted
+	// tree: its variant stamp is the producer generation.
+	const treeRoot = path.join( root, "variant", "extracted" );
+	await mkdir( treeRoot, { recursive: true } );
+	const restoreTree = installGameTree( treeRoot );
+	const roots = { recordsRoot, publicRoot };
 	const consume = ( preparedSharedContext ) =>
 		findStaleOutdoorRegions( {
-			...roots,
+			recordsRoot,
+			publicRoot,
 			sectors: [],
 			builderHash: "parser-a",
 			preparedSharedContext
 		} );
-	const prepare = () =>
-		prepareRegionSharedContext( roots.recordsRoot, roots.extractedRoot, roots.publicRoot, [], "parser-a" );
+	const prepare = () => prepareRegionSharedContext( recordsRoot, publicRoot, [], "parser-a" );
 	try {
 		// Established and consumed in one action: accepted.
 		let carried = null;
@@ -778,11 +803,14 @@ test("a prepared context binds to its action and to the producer generation of t
 		// The producer rewrote the tree inside the action: refused.
 		await withOutdoorPublicationLock( roots, async () => {
 			const context = await prepare();
-			await writeFile( path.join( roots.extractedRoot, ".opensro-preparation.json" ), "{}" );
+			const stamp = path.join( root, "variant", ".state", "variant-stamp.json" );
+			await mkdir( path.dirname( stamp ), { recursive: true } );
+			await writeFile( stamp, "{}" );
 			await assert.rejects( consume( context ), /not this action's verified generation/ );
 		} );
 	} finally {
-		closeOutdoorActionStore( roots.recordsRoot );
+		restoreTree();
+		closeOutdoorActionStore( recordsRoot );
 		await rm( root, { recursive: true, force: true } );
 	}
 });

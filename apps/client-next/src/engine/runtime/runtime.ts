@@ -27,8 +27,7 @@ import { createNavigationStream } from "./navigation/navigation";
 import { createFrontend } from "./frontend/frontend";
 import { createUi } from "./ui/ui";
 import { createAudio } from "./audio/audio";
-import { createCharacterPresentation, viewerCatalogueDemand } from "./characters/characters";
-import { parseViewerRequest } from "@/engine/foundation/ui/viewer-request";
+import { createCharacterPresentation } from "./characters/characters";
 import { creationProtectorFloor } from "@/engine/foundation/ui/character-create";
 import { createWorldStream } from "./world/world";
 import { createPresentation } from "./presentation/presentation";
@@ -47,7 +46,6 @@ import { createFrameWork } from "./frame-work";
 import { hiddenFrameRenders } from "@/engine/foundation/rendering/hidden-render";
 import { createFramePacing } from "./frame-pacing";
 import { createRenderer } from "./renderer/renderer";
-import { createViewer } from "./viewer/viewer";
 import { createSimulationHost } from "./simulation/host";
 import { ARROW_TURN_WORDS_PER_MS } from "@/engine/foundation/gameplay/direction-movement";
 import type { FreeCameraKeys } from "@/engine/foundation/rendering/free-camera";
@@ -1105,16 +1103,16 @@ export function startRuntime(
 			);
 		}
 		const characters = own(
-			createCharacterPresentation(
+			createCharacterPresentation( {
 				assets,
 				renderer,
-				new URL( "/", import.meta.url ).href,
-				audio.enqueue,
+				origin: new URL( "/", import.meta.url ).href,
+				play: audio.enqueue,
 				random,
-				world.soundSurface,
-				presentation,
-				audio.effectsEnabled
-			)
+				soundSurface: world.soundSurface,
+				health: presentation,
+				soundEnabled: audio.effectsEnabled
+			} )
 		);
 		// Platform installation publishes saved preferences synchronously. Install
 		// it after every recipient exists, before accepting browser input.
@@ -1904,89 +1902,4 @@ World admission: ${renderer.worldStats().sceneId ?? "none"}; ${renderer.worldSta
 		}
 		throw error;
 	}
-}
-
-/*
-================
-viewerDemand
-
-The catalogue demand the viewer's presentation is built with, from the
-request the query names (characters.ts viewerCatalogueDemand). A query
-the viewer itself refuses (bad-request, answered on its own path) still
-gets the monster demand here: this presentation only has to not stand
-in the way of that answer.
-================
-*/
-function viewerDemand( search: string ): readonly string[] {
-	try {
-		return viewerCatalogueDemand( parseViewerRequest( search ).kind );
-	} catch {
-		return viewerCatalogueDemand( "monster" );
-	}
-}
-
-/*
-================
-startViewerRuntime
-
-Port-only, not native (docs/guides/VIEWER.md): the embeddable 3D viewer page. It
-creates only the owners one drawn model needs (assets, renderer and the
-character presentation, as startRuntime builds them) and drives
-viewer/viewer.ts by animation frames only while it asks for them: an idle
-interactive view costs nothing until input wakes it. The owners are
-disposed when the viewer is done. No session, input, audio or UI.
-================
-*/
-export function startViewerRuntime( canvas: HTMLCanvasElement, picture: HTMLCanvasElement, search: string ): void {
-	const random = createPresentationRandom( 1 );
-	const assets = createAssets();
-	const renderer = createRenderer( canvas, random );
-	// Port-only: as startRuntime, the asset owner learns the device's
-	// texture features once, so a native texture read never waits on an
-	// answer this page would never give (texture-variants.ts, #2772).
-	void renderer.textureFeatures().then( features => assets.textureFeatures( features ) );
-	const characters = createCharacterPresentation(
-		assets,
-		renderer,
-		new URL( "/", import.meta.url ).href,
-		() => {},
-		random,
-		// Sound surface, health, sound gate and due rules keep their
-		// defaults; the subject's catalogue demand is the one port the
-		// viewer sets (#5237).
-		undefined,
-		undefined,
-		undefined,
-		undefined,
-		viewerDemand( search )
-	);
-	let scheduled = false, disposed = false;
-	/*
-	================
-	viewerFrame
-	================
-	*/
-	const viewerFrame = ( now: number ) => {
-		scheduled = false;
-		const next = viewer.frame( now );
-		if ( next === "draw" ) wake();
-		else if ( next === "done" ) {
-			disposed = true;
-			characters.dispose();
-			renderer.dispose();
-			assets.dispose();
-		}
-	};
-	/*
-	================
-	wake
-	================
-	*/
-	const wake = () => {
-		if ( scheduled || disposed ) return;
-		scheduled = true;
-		requestAnimationFrame( viewerFrame );
-	};
-	const viewer = createViewer( { canvas, picture, search, renderer, characters, wake } );
-	wake();
 }

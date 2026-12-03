@@ -36,14 +36,19 @@ from core import published_ids
 from vsro import import_vsro_alexandria as tables
 from core import sro_pk2
 from content import later_tables
-from core.prepare_client_resources import safe_target, write_atomically
+from content import variant_tables
+from core import game_tree
+from core.atomic_write import write_atomically
 from core.sro_paths import trees_overlap
 from core import build_env
 
 MARKER = ".opensro-cap110-rewards.json"
 REWARDS_FILE = "cap110-rewards.txt"
+ITEM_INDEX = "itemdata.txt"
+NAME_TABLE = "textdataname.txt"
+# The later client's text tables the imported items' names come from.
+LATER_TEXT_TABLES = ("textdata_equip&skill.txt", "textdata_object.txt", "textdata_new.txt")
 OUTPUT_SHARD = "itemdata_110001.txt"
-TEXT_ROOT = Path("Media_extracted") / tables.TEXTDATA
 REWARDS_VERSION = 1
 # Source group ids are offset into a range the native groups never use, so an
 # imported group can neither replace nor join a native one.
@@ -182,8 +187,8 @@ def convert_rows(selected, occupied, previous):
 # own shard (ours by default; another importer passes its shard so a rebuild
 # does not reserve the identities it is about to retain).
 # ================
-def occupied_identities(text_root, later_rows, own_shard=OUTPUT_SHARD):
-	return {int(row[items.IDENTITY]) for row in later_rows} | published_ids.occupied_objects(text_root, (own_shard,))
+def occupied_identities(tree, later_rows, own_shard=OUTPUT_SHARD):
+	return {int(row[items.IDENTITY]) for row in later_rows} | published_ids.occupied_objects(tree, (own_shard,))
 
 
 # ================
@@ -193,27 +198,21 @@ def occupied_identities(text_root, later_rows, own_shard=OUTPUT_SHARD):
 # tomb and the qinshi family (#1800 step 2). A family's nest file is
 # present exactly when its switch built it, so presence is the ask.
 # ================
-def population_codes(text_root):
+def population_codes(variant):
 	codes = set()
 	for name in (monsters.POPULATION_FILE, monsters.TOMB_FILE, monsters.QINSHI_FILE):
-		path = text_root / name
-		if path.exists():
-			codes.update(row["Codename"] for row in json.loads(path.read_text(encoding="utf-8"))["Rows"])
+		if variant.exists(variant_tables.text_path(name)):
+			codes.update(row["Codename"] for row in json.loads(variant.read(variant_tables.text_path(name)))["Rows"])
 	return codes
 
 
 # ================
 # remove_owned
 # ================
-def remove_owned(text_root, prior):
-	(text_root / REWARDS_FILE).unlink(missing_ok=True)
-	(text_root / OUTPUT_SHARD).unlink(missing_ok=True)
-	monsters.unlist_shard(text_root, "itemdata.txt", OUTPUT_SHARD)
-	text_path = text_root / "textdataname.txt"
-	owned = set(prior.get("nameSymbols", []))
-	if owned and text_path.exists():
-		kept = [row for row in characters.translation_rows(text_path.read_bytes()) if len(row) < 2 or row[1] not in owned]
-		write_atomically(text_path, monsters.encode_rows(kept))
+def remove_owned(variant, prior):
+	variant_tables.remove_file(variant, REWARDS_FILE)
+	variant_tables.remove_shard(variant, ITEM_INDEX, OUTPUT_SHARD)
+	variant_tables.strip_records(variant, NAME_TABLE, set(prior.get("nameSymbols", [])))
 
 
 # ================
@@ -223,43 +222,81 @@ def add_rewards(vsro_root, native, output, source_root=None):
 	native, output = Path(native).resolve(), Path(output).resolve()
 	if trees_overlap(native, output):
 		raise ValueError("reward overlay must be separate from native extraction")
-	text_root, marker = output / TEXT_ROOT, output / MARKER
+	marker = output / MARKER
 	prior = json.loads(marker.read_text(encoding="utf-8")) if marker.exists() else {}
-	shard = safe_target(text_root, OUTPUT_SHARD)
-	if shard.exists():
-		if not marker.exists():
-			raise ValueError("output already owns an unmarked reward item shard")
-		if sro_pk2.digest(shard.read_bytes()) != prior.get("shardSha256"):
-			raise ValueError("refusing to replace a locally changed reward item shard")
-	if not build_env.switch(monsters.FLAG):
-		if marker.exists():
-			remove_owned(text_root, prior)
-			marker.unlink()
-		return {"enabled": False}
-	named = source_root or build_env.setting(monsters.SOURCE_ENV)
-	if not named:
-		# Client-only build (#3246): no database rewards exist to carry,
-		# so this step imports no items and writes no rewards file; the
-		# server keeps its native consumables while the file is absent
-		# (loot/cap110.go). What an export build owned here leaves with
-		# it, and the population check is the export path's own order.
-		population = population_codes(text_root)
-		if not population:
-			raise ValueError("no installed Alexandria monster population to reward")
-		remove_owned(text_root, prior)
-		summary = {"enabled": True, "format": "opensro-cap110-rewards-v1", "portOnly": True,
-			"source": "client", "fixed": 0, "random": 0, "groups": 0,
-			"monsters": sorted(population), "imported": 0, "nameSymbols": []}
-		write_atomically(marker, (json.dumps(summary, indent=2) + "\n").encode("utf-8"))
-		return summary
-	source_root = Path(named)
+	with game_tree.variant_tree(native, output) as variant:
+		variant_tables.refuse_changed_shard(variant, OUTPUT_SHARD, marker, prior.get("shardSha256"))
+		if not build_env.switch(monsters.FLAG):
+			if marker.exists():
+				remove_owned(variant, prior)
+				marker.unlink()
+			return {"enabled": False}
+		named = source_root or build_env.setting(monsters.SOURCE_ENV)
+		if not named:
+			return client_only_rewards(variant, marker, prior)
+		return stage_rewards(variant, vsro_root, Path(named), marker, prior)
+
+
+# ================
+# client_only_rewards
+#
+# A client-only build (#3246): no database rewards exist to carry, so
+# this step imports no items and writes no rewards file; the server
+# keeps its native consumables while the file is absent
+# (loot/cap110.go). What an export build owned here leaves with it, and
+# the population check is the export path's own order.
+# ================
+def client_only_rewards(variant, marker, prior):
+	population = population_codes(variant)
+	if not population:
+		raise ValueError("no installed Alexandria monster population to reward")
+	remove_owned(variant, prior)
+	summary = {"enabled": True, "format": "opensro-cap110-rewards-v1", "portOnly": True,
+		"source": "client", "fixed": 0, "random": 0, "groups": 0,
+		"monsters": sorted(population), "imported": 0, "nameSymbols": []}
+	write_atomically(marker, (json.dumps(summary, indent=2) + "\n").encode("utf-8"))
+	return summary
+
+
+# ================
+# open_later_archives
+#
+# The later client's archives and their identities, open for stack.
+# ================
+def open_later_archives(stack, vsro_root):
+	archives, identities = {}, {}
+	for name in item_import.FOLDERS:
+		handle = stack.enter_context(open(Path(vsro_root) / f"{name}.pk2", "rb"))
+		data = stack.enter_context(mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ))
+		archives[name] = (data, {item_import.normalized_path(entry.path): entry for entry in sro_pk2.read_directory(data)})
+		identities[name] = tables.sha256_of(data)
+	return archives, identities
+
+
+# ================
+# merged_names
+#
+# The variant's name table with the later client's texts for converted
+# merged in: (table bytes, authored descriptions absent, symbols added).
+# ================
+def merged_names(variant, read_later, converted):
+	later_texts = [row for name in LATER_TEXT_TABLES for row in read_later.rows(name)]
+	base_text = variant.read(variant_tables.text_path(NAME_TABLE))
+	merged_text, missing_descriptions = items.merge_texts(base_text, later_texts, converted)
+	known = {row[1] for row in characters.translation_rows(base_text) if len(row) > 1}
+	added_names = sorted({row[1] for row in characters.translation_rows(merged_text) if len(row) > 1} - known)
+	return merged_text, missing_descriptions, added_names
+
+
+# ================
+# stage_rewards
+#
+# The export path; see add_rewards.
+# ================
+def stage_rewards(variant, vsro_root, source_root, marker, prior):
 	monsters.require_pinned_export(source_root)
-	# ================
-	# read
-	# ================
-	def read_export(name):
-		return json.loads((source_root / name).read_text(encoding="utf-8"))
-	population = population_codes(text_root)
+	read_export = lambda name: json.loads((source_root / name).read_text(encoding="utf-8"))
+	population = population_codes(variant)
 	if not population:
 		raise ValueError("no installed Alexandria monster population to reward")
 	rules = project_rewards(read_export("vsro-assigned-fixed.json"), read_export("vsro-assigned-random.json"),
@@ -267,51 +304,36 @@ def add_rewards(vsro_root, native, output, source_root=None):
 	if not rules["Fixed"] and not rules["Random"]:
 		raise ValueError("the installed monsters have no database rewards")
 	with ExitStack() as stack:
-		archives, identities = {}, {}
-		for name in item_import.FOLDERS:
-			handle = stack.enter_context(open(Path(vsro_root) / f"{name}.pk2", "rb"))
-			data = stack.enter_context(mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ))
-			archives[name] = (data, {item_import.normalized_path(entry.path): entry for entry in sro_pk2.read_directory(data)})
-			identities[name] = tables.sha256_of(data)
+		archives, identities = open_later_archives(stack, vsro_root)
 		media, index = archives["Media"]
-		# ================
-		# read_later
-		# ================
 		read_later = later_tables.Archive.media(media, index)
 		later_rows = item_import.read_item_tables(read_later)
 		later = items.index_items(later_rows)
-		base = native / TEXT_ROOT
-		native_items = items.index_items(item_import.read_item_tables(later_tables.Archive.tree(base)))
+		native_items = items.index_items(item_import.read_item_tables(later_tables.Archive.game(variant.native)))
 		native_codes = set(native_items)
 		selected = select_imports(reward_items(rules), later, native_items)
-		converted = convert_rows(selected, occupied_identities(text_root, later_rows),
+		converted = convert_rows(selected, occupied_identities(variant, later_rows),
 			{code: entry["target"] for code, entry in prior.get("idMap", {}).items()})
-		text_path = safe_target(text_root, "textdataname.txt")
-		later_texts = [row for name in ("textdata_equip&skill.txt", "textdata_object.txt", "textdata_new.txt")
-			for row in read_later.rows(name)]
-		base_text = text_path.read_bytes()
-		merged_text, missing_descriptions = items.merge_texts(base_text, later_texts, converted)
-		known = {row[1] for row in characters.translation_rows(base_text) if len(row) > 1}
-		added_names = sorted({row[1] for row in characters.translation_rows(merged_text) if len(row) > 1} - known)
-		assets = item_import.copy_asset_closure(converted, native, output, archives, worn=False)
-		raw_shard = b"\xff\xfe" + characters.table_text(converted).encode("utf-16-le")
-		write_atomically(shard, raw_shard)
-		write_atomically(text_path, merged_text)
-		monsters.list_shard(text_root, "itemdata.txt", OUTPUT_SHARD)
-		write_atomically(safe_target(text_root, REWARDS_FILE), (json.dumps(rules) + "\n").encode("utf-8"))
-		summary = {"enabled": True, "format": "opensro-cap110-rewards-v1", "portOnly": True,
-			"fixed": len(rules["Fixed"]), "random": len(rules["Random"]), "groups": len(rules["Groups"]),
-			"monsters": sorted({rule["Monster"] for rule in rules["Fixed"] + rules["Random"]}),
-			"imported": len(converted), "alreadyNative": sorted(set(reward_items(rules)) & native_codes),
-			"idMap": {row[items.CODENAME]: {"source": int(later[row[items.CODENAME]][items.IDENTITY]),
-				"target": int(row[items.IDENTITY])} for row in converted},
-			"nameSymbols": sorted(set(prior.get("nameSymbols", [])) | set(added_names)),
-			"absentAuthoredDescriptions": missing_descriptions, "assets": assets,
-			"laterArchiveHashes": identities, "shardSha256": sro_pk2.digest(raw_shard),
-			"exportHashes": {name: sro_pk2.digest((source_root / name).read_bytes()) for name in (
-				"vsro-assigned-fixed.json", "vsro-assigned-random.json", "vsro-assigned-groups.json")}}
-		write_atomically(marker, (json.dumps(summary, indent=2) + "\n").encode("utf-8"))
-		return summary
+		merged_text, missing_descriptions, added_names = merged_names(variant, read_later, converted)
+		assets = item_import.copy_asset_closure(converted, variant, archives, worn=False)
+	raw_shard = variant_tables.UTF16_MARK + characters.table_text(converted).encode("utf-16-le")
+	variant.write(variant_tables.text_path(OUTPUT_SHARD), raw_shard)
+	variant.write(variant_tables.text_path(NAME_TABLE), merged_text)
+	variant_tables.list_shard(variant, ITEM_INDEX, OUTPUT_SHARD)
+	variant.write(variant_tables.text_path(REWARDS_FILE), (json.dumps(rules) + "\n").encode("utf-8"))
+	summary = {"enabled": True, "format": "opensro-cap110-rewards-v1", "portOnly": True,
+		"fixed": len(rules["Fixed"]), "random": len(rules["Random"]), "groups": len(rules["Groups"]),
+		"monsters": sorted({rule["Monster"] for rule in rules["Fixed"] + rules["Random"]}),
+		"imported": len(converted), "alreadyNative": sorted(set(reward_items(rules)) & native_codes),
+		"idMap": {row[items.CODENAME]: {"source": int(later[row[items.CODENAME]][items.IDENTITY]),
+			"target": int(row[items.IDENTITY])} for row in converted},
+		"nameSymbols": sorted(set(prior.get("nameSymbols", [])) | set(added_names)),
+		"absentAuthoredDescriptions": missing_descriptions, "assets": assets,
+		"laterArchiveHashes": identities, "shardSha256": sro_pk2.digest(raw_shard),
+		"exportHashes": {name: sro_pk2.digest((source_root / name).read_bytes()) for name in (
+			"vsro-assigned-fixed.json", "vsro-assigned-random.json", "vsro-assigned-groups.json")}}
+	write_atomically(marker, (json.dumps(summary, indent=2) + "\n").encode("utf-8"))
+	return summary
 
 
 # ================

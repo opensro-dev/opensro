@@ -9,6 +9,7 @@ import type { UiRect, UiQuad, UiControl, UiEvent } from "@/engine/contracts/ui";
 import type { createRetainedLayout } from "@/engine/foundation/ui/retained-layout";
 import type { feedbackLevels } from "@/engine/foundation/gameplay/feedback-levels";
 import { experienceBar, EXPERIENCE_BAR, gaugeFill } from "@/engine/foundation/ui/progression-bars";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import { experienceReadout } from "@/engine/foundation/ui/hud-readouts";
 import { authoredRect } from "@/engine/foundation/ui/authored-layout";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
@@ -186,9 +187,10 @@ export function createUnderBarHud( deps: UnderBarHudDeps ) {
 		);
 		authoredText( frame, bar.GDR_STATIC_QUICKSLOT!, barX, barY, "F" + (hotbarPage + 1) );
 		const required = levels.get( game?.progression?.level ?? 0 )?.[0];
-		paths.push( EXPERIENCE_BAR );
+		paths.push( nativeImage( EXPERIENCE_BAR ) );
 		if (
-			required && game?.progression?.experience !== undefined && deps.resources.has( EXPERIENCE_BAR )
+			required && game?.progression?.experience !== undefined &&
+			deps.resources.has( nativeImage( EXPERIENCE_BAR ) )
 		) quads.push( ...experienceBar( game.progression.experience, required, barX, barY, full ) );
 		if ( game?.progression?.experience !== undefined && game.progression.level !== undefined ) {
 			authoredText(
@@ -239,9 +241,10 @@ export function createUnderBarHud( deps: UnderBarHudDeps ) {
 		] );
 		blocks.push( [ expX, expY, expW, expH ] );
 		const required = levels.get( game?.progression?.level ?? 0 )?.[0];
-		paths.push( EXPERIENCE_BAR );
+		paths.push( nativeImage( EXPERIENCE_BAR ) );
 		if (
-			required && game?.progression?.experience !== undefined && deps.resources.has( EXPERIENCE_BAR )
+			required && game?.progression?.experience !== undefined &&
+			deps.resources.has( nativeImage( EXPERIENCE_BAR ) )
 		) {
 			quads.push(
 				...experienceBar(

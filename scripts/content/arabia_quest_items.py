@@ -32,18 +32,17 @@ from content import alexandria_map_tables as map_tables
 from content import alexandria_npcs as characters
 from cap110 import cap110_item_import as item_import
 from cap110 import cap110_items as items
-from cap110 import cap110_monsters as monsters
 from cap110 import cap110_rewards as rewards
 from vsro import import_vsro_alexandria as tables
-from content import later_world_import
 from core import sro_pk2
 from content import later_tables
-from core.prepare_client_resources import safe_target, write_atomically
+from content import variant_tables
+from core import game_tree
+from core.atomic_write import write_atomically
 from core import build_env
 
 MARKER = ".opensro-arabia-quest-items.json"
 OUTPUT_SHARD = "itemdata_200001.txt"
-TEXT_ROOT = Path("Media_extracted") / tables.TEXTDATA
 FORMAT = "opensro-arabia-quest-items-v1"
 FLAG = "SRO_ARABIA"
 ITEM_PREFIX = "ITEM_QNO_AR"
@@ -93,14 +92,9 @@ def select_quest_items(later, held):
 # What a previous on build left: the shard, its manifest line and the
 # merged names.
 # ================
-def remove_owned(text_root, prior):
-	(text_root / OUTPUT_SHARD).unlink(missing_ok=True)
-	monsters.unlist_shard(text_root, "itemdata.txt", OUTPUT_SHARD)
-	text_path = text_root / "textdataname.txt"
-	owned = set(prior.get("nameSymbols", []))
-	if owned and text_path.exists():
-		kept = [row for row in characters.translation_rows(text_path.read_bytes()) if len(row) < 2 or row[1] not in owned]
-		write_atomically(text_path, monsters.encode_rows(kept))
+def remove_owned(variant, prior):
+	variant_tables.remove_shard(variant, rewards.ITEM_INDEX, OUTPUT_SHARD)
+	variant_tables.strip_records(variant, rewards.NAME_TABLE, set(prior.get("nameSymbols", [])))
 
 
 # ================
@@ -108,11 +102,10 @@ def remove_owned(text_root, prior):
 #
 # The layer's off path: the marker's record leaves, and so does it.
 # ================
-def remove_quest_items(output):
-	output = Path(output)
-	marker = output / MARKER
+def remove_quest_items(variant):
+	marker = variant.root / MARKER
 	if marker.exists():
-		remove_owned(output / TEXT_ROOT, json.loads(marker.read_text(encoding="utf-8")))
+		remove_owned(variant, json.loads(marker.read_text(encoding="utf-8")))
 		marker.unlink()
 
 
@@ -121,14 +114,26 @@ def remove_quest_items(output):
 #
 # The item rows the build already holds: every shard itemdata.txt
 # names, our own shard aside (its rows are the ones being replaced, so
-# holding them would empty the selection on a rebuild). A listed name
-# resolves against the disk - the manifest spells the authored case
-# (ItemData_...) while a folded extraction holds another.
+# holding them would empty the selection on a rebuild).
 # ================
-def held_item_rows(text_root):
-	manifest_names = [row[0].strip() for row in tables.table_rows((text_root / "itemdata.txt").read_bytes())]
-	return [row for name in manifest_names if name.lower() != OUTPUT_SHARD
-		for row in tables.table_rows(later_world_import.on_disk_path(text_root, name).read_bytes())]
+def held_item_rows(variant):
+	return later_tables.Archive.game(variant).rows(rewards.ITEM_INDEX, excluding=(OUTPUT_SHARD,))
+
+
+# ================
+# later_name_texts
+#
+# The later name files are sharded like questdata: the base file is a
+# manifest of shard names. textdata_new.txt does not exist in the later
+# client at all, and an optional family must not kill the import, so an
+# absent table reads as no rows (a listed shard the archive lacks still
+# refuses, and a missing NAME refuses in merge_texts).
+# ================
+def later_name_texts(read):
+	later_name_rows = [row for name in rewards.LATER_TEXT_TABLES for row in read.rows(name, optional=True)]
+	if not later_name_rows:
+		raise SystemExit("the later client has no item name text to import the quest items under")
+	return [map_tables.later_text_row(row) for row in later_name_rows]
 
 
 # ================
@@ -136,66 +141,39 @@ def held_item_rows(text_root):
 #
 # read(name) returns one later textdata table of the v1.696 client (the
 # Arabia layer's reader, over its already-open Media archive); root is
-# that client's folder, for the asset closure's archives; native is the
-# native extraction the closure checks resources against.
+# that client's folder, for the asset closure's archives; variant is the
+# Arabia layer's tree.
 # ================
-def add_quest_items(read, root, native, output):
-	output, native = Path(output), Path(native)
-	text_root, marker = output / TEXT_ROOT, output / MARKER
+def add_quest_items(read, root, variant):
+	marker = variant.root / MARKER
 	prior = json.loads(marker.read_text(encoding="utf-8")) if marker.exists() else {}
-	shard = safe_target(text_root, OUTPUT_SHARD)
-	if shard.exists():
-		if not marker.exists():
-			raise ValueError("output already owns an unmarked Arabia quest item shard")
-		if sro_pk2.digest(shard.read_bytes()) != prior["shardSha256"]:
-			raise ValueError("refusing to replace a locally changed Arabia quest item shard")
+	variant_tables.refuse_changed_shard(variant, OUTPUT_SHARD, marker, prior.get("shardSha256"))
 	with ExitStack() as stack:
-		archives, identities = {}, {}
-		for name in item_import.FOLDERS:
-			handle = stack.enter_context(open(Path(root) / f"{name}.pk2", "rb"))
-			data = stack.enter_context(mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ))
-			archives[name] = (data, {item_import.normalized_path(entry.path): entry for entry in sro_pk2.read_directory(data)})
-			identities[name] = tables.sha256_of(data)
-
-		held_rows = held_item_rows(text_root)
+		archives, identities = rewards.open_later_archives(stack, root)
 		later_rows = item_import.read_item_tables(read)
 		later = items.index_items(later_rows)
-		held = items.index_items(held_rows)
+		held = items.index_items(held_item_rows(variant))
 		selected = select_quest_items(later, held)
-		converted = rewards.convert_rows(selected, rewards.occupied_identities(text_root, later_rows, OUTPUT_SHARD),
+		converted = rewards.convert_rows(selected, rewards.occupied_identities(variant, later_rows, OUTPUT_SHARD),
 			{code: entry["target"] for code, entry in prior.get("idMap", {}).items()})
-		text_path = safe_target(text_root, "textdataname.txt")
-		# The later name files are sharded like questdata: the base
-		# file is a manifest of shard names. textdata_new.txt does not
-		# exist in the later client at all, and an optional family must
-		# not kill the import, so an absent table reads as no rows (a
-		# listed shard the archive lacks still refuses, and a missing
-		# NAME refuses in merge_texts below).
-		later_name_rows = [
-			row for name in ("textdata_equip&skill.txt", "textdata_object.txt", "textdata_new.txt")
-			for row in read.rows(name, optional=True)
-		]
-		if not later_name_rows:
-			raise SystemExit("the later client has no item name text to import the quest items under")
-		later_texts = [map_tables.later_text_row(row) for row in later_name_rows]
-		base_text = text_path.read_bytes()
-		merged_text, missing_descriptions = items.merge_texts(base_text, later_texts, converted)
+		base_text = variant.read(variant_tables.text_path(rewards.NAME_TABLE))
+		merged_text, missing_descriptions = items.merge_texts(base_text, later_name_texts(read), converted)
 		known = {row[1] for row in characters.translation_rows(base_text) if len(row) > 1}
 		added_names = sorted({row[1] for row in characters.translation_rows(merged_text) if len(row) > 1} - known)
-		assets = item_import.copy_asset_closure(converted, native, output, archives, worn=False)
-		raw_shard = b"\xff\xfe" + characters.table_text(converted).encode("utf-16-le")
-		write_atomically(shard, raw_shard)
-		write_atomically(text_path, merged_text)
-		monsters.list_shard(text_root, "itemdata.txt", OUTPUT_SHARD)
-		summary = {"enabled": True, "format": FORMAT, "portOnly": True,
-			"imported": len(converted), "codenames": [row[items.CODENAME] for row in converted],
-			"idMap": {row[items.CODENAME]: {"source": int(later[row[items.CODENAME]][items.IDENTITY]),
-				"target": int(row[items.IDENTITY])} for row in converted},
-			"nameSymbols": sorted(set(prior.get("nameSymbols", [])) | set(added_names)),
-			"absentAuthoredDescriptions": missing_descriptions, "assets": assets,
-			"laterArchiveHashes": identities, "shardSha256": sro_pk2.digest(raw_shard)}
-		write_atomically(marker, (json.dumps(summary, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
-		return summary
+		assets = item_import.copy_asset_closure(converted, variant, archives, worn=False)
+	raw_shard = variant_tables.UTF16_MARK + characters.table_text(converted).encode("utf-16-le")
+	variant.write(variant_tables.text_path(OUTPUT_SHARD), raw_shard)
+	variant.write(variant_tables.text_path(rewards.NAME_TABLE), merged_text)
+	variant_tables.list_shard(variant, rewards.ITEM_INDEX, OUTPUT_SHARD)
+	summary = {"enabled": True, "format": FORMAT, "portOnly": True,
+		"imported": len(converted), "codenames": [row[items.CODENAME] for row in converted],
+		"idMap": {row[items.CODENAME]: {"source": int(later[row[items.CODENAME]][items.IDENTITY]),
+			"target": int(row[items.IDENTITY])} for row in converted},
+		"nameSymbols": sorted(set(prior.get("nameSymbols", [])) | set(added_names)),
+		"absentAuthoredDescriptions": missing_descriptions, "assets": assets,
+		"laterArchiveHashes": identities, "shardSha256": sro_pk2.digest(raw_shard)}
+	write_atomically(marker, (json.dumps(summary, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+	return summary
 
 
 # ================
@@ -210,15 +188,13 @@ def main():
 	native, output = Path(args.native_extracted).resolve(), Path(args.output).resolve()
 	if native == output or native in output.parents or output in native.parents:
 		raise ValueError("quest item overlay must be separate from native extraction")
-	if not enabled():
-		remove_quest_items(output)
-		print(json.dumps({"enabled": False}, indent=2))
-		return
-	root = Path(args.v1696_root) if args.v1696_root else build_env.v1696_input_root()
-	with open(root / "Media.pk2", "rb") as handle, mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as media:
-		index = tables.archive_index(media)
-
-		read = later_tables.Archive.media(media, index)
-
-		summary = add_quest_items(read, root, native, output)
+	with game_tree.variant_tree(native, output) as variant:
+		if not enabled():
+			remove_quest_items(variant)
+			print(json.dumps({"enabled": False}, indent=2))
+			return
+		root = Path(args.v1696_root) if args.v1696_root else build_env.v1696_input_root()
+		with open(root / "Media.pk2", "rb") as handle, mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as media:
+			read = later_tables.Archive.media(media, tables.archive_index(media))
+			summary = add_quest_items(read, root, variant)
 	print(json.dumps({key: value for key, value in summary.items() if key not in ("assets", "idMap")}, indent=2))

@@ -37,7 +37,7 @@ from pathlib import Path
 from vsro import import_vsro_alexandria as stage1
 from content import later_tables
 from content import alexandria_npcs as characters
-from core.prepare_client_resources import file_digest, safe_target, write_atomically
+from core.atomic_write import file_digest, safe_target, write_atomically
 from core import build_env
 
 OUTPUT_FORMAT = "opensro-vsro-optional-teleport-v1"

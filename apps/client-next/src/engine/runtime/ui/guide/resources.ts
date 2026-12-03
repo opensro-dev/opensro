@@ -24,20 +24,21 @@ import type { AssetOwner } from "@/engine/contracts/assets";
 import { decodeAuthoredLayout, type AuthoredLayout } from "@/engine/foundation/ui/authored-layout";
 import { guideTokens, type GuideToken } from "@/engine/foundation/ui/guide-content";
 import { iconPath } from "@/engine/foundation/ui/icon";
-const IMAGE_ROOT = "/assets/images/Media_extracted/interface/";
+import { isNativeImageUrl, nativeImage } from "@/engine/foundation/assets/native-image-path";
+const IMAGE_ROOT = "Media/interface/";
 // These controls are assembled by the native guide at runtime, outside CIF layouts.
 const GUIDE_ARTWORK = {
-	side: IMAGE_ROOT + "guide/gd_side_tab.png",
-	expanded: IMAGE_ROOT + "ifcommon/com_side_button.png",
-	collapsed: IMAGE_ROOT + "ifcommon/com_side02_button.png",
-	tabOn: IMAGE_ROOT + "ifcommon/com_tab_on.png",
-	tabOff: IMAGE_ROOT + "ifcommon/com_tab_off.png",
-	group: IMAGE_ROOT + "guide/gd_index.png",
-	article: IMAGE_ROOT + "guide/gd_contents.png",
-	event: IMAGE_ROOT + "guide/gd_contents_event.png",
-	selected: IMAGE_ROOT + "guide/gd_contents_lamp.png",
-	groupOpen: IMAGE_ROOT + "guide/gd_index_button_open.png",
-	groupClosed: IMAGE_ROOT + "guide/gd_index_button_close.png"
+	side: nativeImage( IMAGE_ROOT + "guide/gd_side_tab.ddj" ),
+	expanded: nativeImage( IMAGE_ROOT + "ifcommon/com_side_button.ddj" ),
+	collapsed: nativeImage( IMAGE_ROOT + "ifcommon/com_side02_button.ddj" ),
+	tabOn: nativeImage( IMAGE_ROOT + "ifcommon/com_tab_on.ddj" ),
+	tabOff: nativeImage( IMAGE_ROOT + "ifcommon/com_tab_off.ddj" ),
+	group: nativeImage( IMAGE_ROOT + "guide/gd_index.ddj" ),
+	article: nativeImage( IMAGE_ROOT + "guide/gd_contents.ddj" ),
+	event: nativeImage( IMAGE_ROOT + "guide/gd_contents_event.ddj" ),
+	selected: nativeImage( IMAGE_ROOT + "guide/gd_contents_lamp.ddj" ),
+	groupOpen: nativeImage( IMAGE_ROOT + "guide/gd_index_button_open.ddj" ),
+	groupClosed: nativeImage( IMAGE_ROOT + "guide/gd_index_button_close.ddj" )
 } as const;
 
 /*
@@ -202,8 +203,7 @@ export function createGuideResources(
 						};
 						for ( const row of Object.values( source.resourcesByDdjPath ?? {} ) ) {
 							if (
-								typeof row.publicPath !== "string" || !row.publicPath.startsWith( "/assets/images/" ) ||
-								!row.publicPath.endsWith( ".png" )
+								typeof row.publicPath !== "string" || !isNativeImageUrl( row.publicPath )
 							) throw Error( "Invalid guide image catalogue" );
 							warm.add( row.publicPath );
 						}

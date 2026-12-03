@@ -143,7 +143,7 @@ const VIEWER_LOOK_CATALOGUES: readonly string[] = [
 viewerCatalogueDemand
 
 The demand list a viewer presentation is built with, by subject kind
-(runtime.ts startViewerRuntime). The world client passes no demand and
+(viewer-runtime.ts startViewerRuntime). The world client passes no demand and
 admits the full published set.
 ================
 */
@@ -153,20 +153,21 @@ export function viewerCatalogueDemand( kind: "monster" | "look" ): readonly stri
 
 /*
 ================
-createCharacterPresentation
+CharacterPorts
 
-Own character catalog admission and actor assembly across the dock, creation
-preview, world and the viewer's lone subjects. An active empty dock still
-needs its catalog admitted.
+What the character presentation is built with. The first five are
+required; an omitted optional port keeps its default.
 ================
 */
-export function createCharacterPresentation(
-	assets: AssetOwner,
-	renderer: Renderer,
-	origin: string,
-	play: ( event: import("@/engine/contracts/audio").SoundEvent ) => void,
-	random: PresentationRandom,
-	soundSurface: ( pose: import("@/engine/contracts/gameplay").Pose ) => string | undefined = () => undefined,
+export interface CharacterPorts {
+	assets: AssetOwner;
+	renderer: Renderer;
+	// The page origin model and texture URLs resolve against.
+	origin: string;
+	play: ( event: import("@/engine/contracts/audio").SoundEvent ) => void;
+	random: PresentationRandom;
+	// The ground sound under a pose; none when omitted.
+	soundSurface?: ( pose: import("@/engine/contracts/gameplay").Pose ) => string | undefined;
 	health?: {
 		impact(
 			gid: number,
@@ -179,17 +180,33 @@ export function createCharacterPresentation(
 		dead( gid: number ): boolean;
 		release( key: string, now: number ): void;
 		finishedCasts(): void;
-	},
-	soundEnabled?: () => boolean,
+	};
+	soundEnabled?: () => boolean;
 	// When an entity's appearance is resolved and its motion decided again
 	// (presentation-due.ts); a test passes always-due rules to compare
 	// against every entity in full.
-	due: PresentationDue = PRESENTATION_DUE,
+	due?: PresentationDue;
 	// The catalogue manifests this presentation admits (presentation-
 	// catalog.ts): the full set when omitted, a viewer subject's subset
 	// (viewerCatalogueDemand) for the embeddable viewer.
-	catalogueDemand?: readonly string[]
-) {
+	catalogueDemand?: readonly string[];
+}
+
+/*
+================
+createCharacterPresentation
+
+Own character catalog admission and actor assembly across the dock, creation
+preview, world and the viewer's lone subjects. An active empty dock still
+needs its catalog admitted.
+================
+*/
+export function createCharacterPresentation( ports: CharacterPorts ) {
+	// Plain property reads, not destructuring: the execution map follows them.
+	const assets = ports.assets, renderer = ports.renderer, origin = ports.origin, play = ports.play;
+	const random = ports.random, health = ports.health, soundEnabled = ports.soundEnabled;
+	const catalogueDemand = ports.catalogueDemand;
+	const soundSurface = ports.soundSurface ?? (() => undefined), due = ports.due ?? PRESENTATION_DUE;
 	let probe: CharacterFrameProbe | undefined;
 	let frameWork: import("@/engine/contracts/runtime").FrameWork | undefined;
 	// The frame-clock reading the presenter last published with; step never

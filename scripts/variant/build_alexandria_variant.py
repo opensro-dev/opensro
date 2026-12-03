@@ -19,22 +19,27 @@ before anything is read; a missing or changed archive fails the build,
 
 into <variant root>/extracted/:
 
-	Media_extracted, Particles_extracted, Music_mp3
-		hard links to the native files (copies where links are refused);
-		Particles_extracted also gains the VSRO effect files the native lacks.
+only the files the variant adds or changes, in the extracted layout
+(<Archive>_extracted); the native files stay in the archives, and the
+build reads the variant as that overlay over them (game_tree.py):
+
+	Particles_extracted
+		the VSRO effect files the native lacks.
+	Music_mp3
+		the VSRO tracks the city's areas name (area_music.py).
 	Map_extracted
-		native files, plus the city's 36 regions with their ground-tile ids
+		the city's 36 regions with their ground-tile ids
 		remapped where the VSRO catalog disagrees with the native one,
 		plus tile2d.ifo / object.ifo merged (the native row wins; a VSRO row
 		fills a native placeholder or a new id), the new tile textures, and
 		the VSRO environment.ifo (a superset; see ENVIRONMENT_NOTE).
 	Data_extracted
-		native files, plus every VSRO Data.pk2 file the native tree lacks
+		every VSRO Data.pk2 file the native tree lacks
 		(the city's buildings and their materials and textures), the city's
 		navmesh, and navmesh/mapinfo.mfo with the city's bits set.
 
-No native file is ever overwritten or changed: a link is never written
-through, and a VSRO file is added only where no native file of that name
+No native file is ever overwritten or changed: the archives are only
+read, and a VSRO file is added only where no native file of that name
 exists, except source-authored overview tiles covering imported regions.
 A rerun with the same code, flags and sources over an untouched tree is
 skipped (variant_stamp.py); --force rebuilds anyway. Below that, each
@@ -51,6 +56,7 @@ Build the variant with its own generated tree:
 import argparse
 import json
 import os
+import shutil
 from pathlib import Path
 
 # The steps are functions of their own modules, called by the runner: no
@@ -62,6 +68,7 @@ from content import area_music
 from vsro import import_vsro_alexandria as stage1
 from content import later_presentation
 from content import pharaoh_temple as temple
+from core import game_tree
 from core import published_ids
 from variant import variant_base
 from variant import variant_files
@@ -71,14 +78,15 @@ from variant import variant_stamp
 from variant import variant_steps
 from core import build_progress
 from core import extraction_lock
-from variant import variant_reuse
 from core.build_parallelism import build_jobs
-from core.prepare_client_resources import write_atomically
+from core.atomic_write import write_atomically
 from core.sro_paths import EXTRACTED_ROOT, GAME_ROOT
 from variant.variant_files import link_file, log
 from core import build_env
 
 VARIANT_MANIFEST = ".opensro-alexandria-variant.json"
+# The native navmesh table that names the regions the native tree holds.
+NATIVE_MAPINFO = "Data/navmesh/mapinfo.mfo"
 # Game-root files the build reads besides extracted/: the doctor and the
 # builders want the client and Particles.pk2 beside it.
 LINKED_FILES = ("SRO_Client.exe", "Particles.pk2")
@@ -102,11 +110,9 @@ PORT_STOCK_FLAG = "SRO_ALEXANDRIA_PORT_STOCK"
 # clear_content
 #
 # A build lays the variant's content down from nothing. The steps below
-# only add (link_tree skips a target that exists, add_missing_files fills
-# what the native tree lacks), so over last release's tree a re-extracted
-# native file would keep its old bytes and a file the sources dropped
-# would never leave (ops #368 review, 2026-11-16). Removing a hard link
-# leaves the native file it names alone. The build state beside the tree
+# only add (add_missing_files fills what the native tree lacks), so over
+# last release's tree a file the sources dropped would never leave (ops
+# #368 review, 2026-11-16). The build state beside the tree
 # (.state: the settle ledger, the asset caches) and the generated tree
 # stay: settle gives each file whose bytes come back the same its old time
 # (variant_settle.py), so the caches downstream still hit.
@@ -115,9 +121,8 @@ def clear_content(variant, native):
 	out = variant / "extracted"
 	if out.resolve() == Path(native).resolve() or Path(native).resolve() in out.resolve().parents:
 		raise SystemExit(f"{out} is inside the native extraction; refusing to clear it")
-	# Moved aside, not deleted: base takes each unchanged file back
-	# (variant_reuse.py, #4337).
-	variant_reuse.stash_tree(variant, out.name)
+	if out.is_dir():
+		shutil.rmtree(out)
 	for name in (VARIANT_MANIFEST,) + LINKED_FILES:
 		(variant / name).unlink(missing_ok=True)
 	return out
@@ -274,8 +279,7 @@ def build_variant(vsro_root, native, variant, imported_root=None, force=False, e
 	# in the tree, stage 1's, the temple's and each later layer's (#3546).
 	runner.register("music", area_music.add_music, (vsro_root, native, out, later,), roots=(later,) if later else ())
 	runner.register(
-		"environment", variant_files.copy_vsro_file,
-		(vsro_root, "Map", "environment.ifo", out / "Map_extracted" / "environment.ifo")
+		"environment", variant_files.lay_vsro_file, (vsro_root, "Map", "environment.ifo", native, out)
 	)
 	# The effect programs, stage objects, sounds and sound rules every
 	# imported skill and kind names (#4730): after every step that writes
@@ -312,8 +316,7 @@ def build_variant(vsro_root, native, variant, imported_root=None, force=False, e
 	if control.resume and not runner.resumed:
 		raise SystemExit(f"--resume: {variant} holds no checkpoint of a stopped build with these arguments")
 	if explain:
-		for name, verdict in runner.explain():
-			log(f"step {name}: {verdict}")
+		log_verdicts(runner)
 		control.budget.disarm()
 		return None
 	runner.begin(force)
@@ -323,12 +326,7 @@ def build_variant(vsro_root, native, variant, imported_root=None, force=False, e
 		# nothing, as it always did.
 		clear_content(variant, native)
 	out.mkdir(parents=True, exist_ok=True)
-	for name in LINKED_FILES:
-		source = native.parent / name
-		if not source.is_file():
-			raise SystemExit(f"{source} is missing; the variant needs the v1.150 client files")
-		if not (variant / name).exists():
-			link_file(source, variant / name)
+	link_client_files(native, variant)
 
 	def take(name):
 		return runner.result(runner.index(name))
@@ -336,8 +334,10 @@ def build_variant(vsro_root, native, variant, imported_root=None, force=False, e
 	got["base"] = take("base")
 	got["gates"] = take("gates")
 	gate_tables = got["gates"][1]
+	with game_tree.variant_tree(native, out) as tree:
+		native_regions = stage1.mfo_regions(tree.native.read(NATIVE_MAPINFO))
 	stranded = stage1.gates_without_terrain(gate_tables["teleportdata.txt"], variant_gates.GATE_CODES,
-		set(regions) | stage1.mfo_regions((native / "Data_extracted" / "navmesh" / "mapinfo.mfo").read_bytes()))
+		set(regions) | native_regions)
 	if stranded:
 		raise SystemExit(f"gates {', '.join(stranded)} stand on regions stage 1 did not import; rerun stage 1")
 	got["temple"] = take("temple")
@@ -406,7 +406,6 @@ def build_variant(vsro_root, native, variant, imported_root=None, force=False, e
 		"skills": got["skills"],
 		"skillEffects": got["skill-effects"],
 		"itemGlow": got["item-glow"],
-		"linked": base["linked"],
 		"note": ENVIRONMENT_NOTE
 	}
 	# Absent while nothing was imported, so an off manifest stays byte-for-byte.
@@ -427,13 +426,14 @@ def build_variant(vsro_root, native, variant, imported_root=None, force=False, e
 	# Items, characters and teleport buildings share one id space and the
 	# client keeps one object per id: a fox pet whose id a gears stone also
 	# held spawned as a ground item and disconnected players (#3994).
-	shared = published_ids.shared_objects(out / "Media_extracted" / stage1.TEXTDATA)
+	with game_tree.variant_tree(native, out) as tree:
+		shared = published_ids.shared_objects(tree)
+		moved = published_ids.moved_objects(tree)
 	if shared:
 		sample = ", ".join(f"{identity} {'/'.join(codes)}" for identity, codes in sorted(shared.items())[:5])
 		raise ValueError(f"{len(shared)} object ids are held by two rows: {sample}")
 	# A released object keeps its id whichever importer numbered it: a
 	# player's records name it by id (#4019).
-	moved = published_ids.moved_objects(out / "Media_extracted" / stage1.TEXTDATA)
 	if moved:
 		sample = ", ".join(f"{code} {pinned}->{built}" for code, (pinned, built) in sorted(moved.items())[:5])
 		raise ValueError(f"{len(moved)} released object ids moved: {sample}")
@@ -445,6 +445,30 @@ def build_variant(vsro_root, native, variant, imported_root=None, force=False, e
 	runner.finish()
 	control.budget.disarm()
 	return manifest
+
+
+# ================
+# log_verdicts
+# ================
+def log_verdicts(runner):
+	"""Each step's verdict as the next build would reach it (--explain)."""
+	for name, verdict in runner.explain():
+		log(f"step {name}: {verdict}")
+
+
+# ================
+# link_client_files
+#
+# The v1.150 client files the variant shares with the native root, linked
+# where the variant lacks them; refused when the native root lacks one.
+# ================
+def link_client_files(native, variant):
+	sources = [native.parent / name for name in LINKED_FILES]
+	missing = [source for source in sources if not source.is_file()]
+	if missing:
+		raise SystemExit(f"{missing[0]} is missing; the variant needs the v1.150 client files")
+	for source in [source for source in sources if not (variant / source.name).exists()]:
+		link_file(source, variant / source.name)
 
 
 # ================
@@ -482,9 +506,6 @@ def port_stock_enabled(environ=None):
 
 
 # ================
-# main
-# ================
-# ================
 # stamped_build
 #
 # The build behind the stamp: skipped when the stamp says nothing moved,
@@ -509,10 +530,11 @@ def stamped_build(args, vsro_root, imported, variant):
 	# SRO_GAME_ROOT lost the game root resolves beside the checkout,
 	# whose extracted/ is not there, and the rebuild would clear a
 	# finished tree to build over the empty place (#5187).
-	if not EXTRACTED_ROOT.is_dir():
+	missing = [name for name in game_tree.GAME_ARCHIVES if not (GAME_ROOT / f"{name}{game_tree.ARCHIVE_SUFFIX}").is_file()]
+	if missing:
 		raise SystemExit(
-			f"the native extraction {EXTRACTED_ROOT} is not a folder; the game root resolved to {GAME_ROOT} "
-			"- set SRO_GAME_ROOT to the folder holding the v1.150 client and its extracted/"
+			f"the game root {GAME_ROOT} lacks {missing[0]}{game_tree.ARCHIVE_SUFFIX}; "
+			"set SRO_GAME_ROOT to the folder holding the v1.150 client"
 		)
 	log(f"rebuilding: {', '.join(stale[:8])}{' ...' if len(stale) > 8 else ''}")
 	variant_stamp.clear_stamp(variant)
@@ -548,6 +570,37 @@ def stamped_build(args, vsro_root, imported, variant):
 	return manifest
 
 
+# ================
+# locked_build
+#
+# The stamped build under the extraction lock: the outdoor builder reads
+# <variant>/extracted under the same lock, so it never sees a
+# half-rebuilt tree (#4337, PM point 1). Every second of the build sits
+# inside a named span, and a long one says it is alive (#4337, blind
+# spots B3/B4).
+# ================
+def locked_build(args, vsro_root, imported, variant):
+	with extraction_lock.hold_extraction(variant / "extracted", "variant build"), build_progress.Heartbeat():
+		return stamped_build(args, vsro_root, imported, variant)
+
+
+# ================
+# interruption
+#
+# What an interrupted build leaves with: the interrupt itself, or the
+# budget's exit when the budget fired it. The budget named the action
+# and its phase as it fired; the step's transaction was discarded on the
+# way out.
+# ================
+def interruption(args, interrupt: KeyboardInterrupt) -> BaseException:
+	if not control_of(args).budget.expired:
+		return interrupt
+	return SystemExit(build_progress.BUDGET_EXIT)
+
+
+# ================
+# main
+# ================
 def main():
 	parser = argparse.ArgumentParser(description="Build the v1.150 + Alexandria game root (port-only, not native).")
 	parser.add_argument("--vsro-root", default=build_env.setting(build_env.VSRO_ROOT_ENV) or None, help="VSRO client folder")
@@ -581,19 +634,10 @@ def main():
 	if args.explain:
 		build_variant(vsro_root, EXTRACTED_ROOT, variant, args.imported_root, explain=True, control=control_of(args))
 		return
-	# Every second of the build sits inside a named span, and a long one
-	# says it is alive (#4337, blind spots B3/B4).
 	try:
-		# The outdoor builder reads <variant>/extracted under this lock;
-		# it never sees a half-rebuilt tree (#4337, PM point 1).
-		with extraction_lock.hold_extraction(variant / "extracted", "variant build"), build_progress.Heartbeat():
-			manifest = stamped_build(args, vsro_root, imported, variant)
-	except KeyboardInterrupt:
-		if not control_of(args).budget.expired:
-			raise
-		# The budget named the action and its phase as it fired; the
-		# step's transaction was discarded on the way out.
-		raise SystemExit(build_progress.BUDGET_EXIT)
+		manifest = locked_build(args, vsro_root, imported, variant)
+	except KeyboardInterrupt as interrupt:
+		raise interruption(args, interrupt)
 	if manifest is None:
 		return
 	log(f"tile remap {manifest['tileRemap']}, {manifest['mapFilesAdded']} map files, {manifest['dataFilesAdded']} data files")

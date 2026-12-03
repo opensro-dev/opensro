@@ -230,7 +230,8 @@ const (
 	// {u32 jid}{u8 role} - two dwords into one local, member by jid,
 	// role byte to member+0x5c + the UIIT_STT_FORT_GUILD_* title
 	// switch into member+0x60 (role 0 clears). result 2 {u8 2}
-	// {u8 code} - never emitted (same rationale).
+	// {u8 code} is a category-0x10 notice: the position-grant refusals
+	// 0x58-0x5D (errors.go).
 	OpGuildPositionGrantAck uint16 = 0xB65F
 	// OpGuildGpDonateAck is the 0xB40F GP-donate answer to the DONATING
 	// ACTOR - a second-host frame (CNetProcessSecond registrar

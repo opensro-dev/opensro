@@ -23,7 +23,7 @@ const { decodeNativeTexture } = await import( "../../src/engine/foundation/asset
 const { regionOffsetXZ } = await import( "../../src/engine/foundation/world/world-space.ts" );
 const camera = { eye: [ 0, 0, 0 ], target: [ 0, 0, 1 ], near: 1, far: 2000, fov: 1 };
 const matrix = Float32Array.from( [ .001, 0, 0, 0, 0, .001, 0, 0, 0, 0, .001, 0, 0, 0, .5, 1 ] );
-const PATHS = [ "rain1", "snow1", "snow2" ].map( n => "/assets/images/Map_extracted/weather/" + n + ".png" );
+const PATHS = [ "rain1", "snow1", "snow2" ].map( n => "/assets/images/Map_extracted/weather/" + n + ".texture" );
 const midpoint = ( a, b ) => Math.trunc( (a + b) / 2 );
 
 /*

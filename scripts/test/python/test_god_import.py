@@ -9,7 +9,8 @@ switch off reaps exactly what the marker enrolled.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
-from core import pin_file
+import pk2_fixture
+from core import game_tree, pin_file
 import later_fixtures
 from content import later_tables
 import hashlib
@@ -131,10 +132,10 @@ class GodImportTest(unittest.TestCase):
 	# ================
 	def fixture(self, base, export_rows, extra_rows=()):
 		v1696, native, output, source = base / "v1696", base / "native", base / "output", base / "source"
-		text_root = output / god.TEXT_ROOT
+		text_root = pk2_fixture.variant_text(output)
 		text_root.mkdir(parents=True)
 		v1696.mkdir()
-		native.mkdir()
+		pk2_fixture.native_client(native, {})
 		source.mkdir()
 		native_char = ["0"] * 104
 		native_char[1], native_char[2] = "100", "MOB_NATIVE"
@@ -413,8 +414,8 @@ class GodImportTest(unittest.TestCase):
 	def test_on_joins_the_installed_rewards(self):
 		with tempfile.TemporaryDirectory() as root:
 			native, output = Path(root) / "native", Path(root) / "output"
-			native.mkdir()
-			text_root = output / god.TEXT_ROOT
+			pk2_fixture.native_client(native, {})
+			text_root = pk2_fixture.variant_text(output)
 			text_root.mkdir(parents=True)
 			piece = ["0"] * 13
 			piece[0], piece[1], piece[2], piece[9:13] = "1", "8", "ITEM_CH_SHIELD_11_SET_A_RARE", ["3", "1", "4", "1"]
@@ -435,8 +436,8 @@ class GodImportTest(unittest.TestCase):
 	def test_off_rebuild_removes_the_rewards_file(self):
 		with tempfile.TemporaryDirectory() as root:
 			native, output = Path(root) / "native", Path(root) / "output"
-			native.mkdir()
-			text_root = output / god.TEXT_ROOT
+			pk2_fixture.native_client(native, {})
+			text_root = pk2_fixture.variant_text(output)
 			text_root.mkdir(parents=True)
 			(text_root / god_rewards.REWARDS_FILE).write_text("{}", encoding="utf-8")
 			with mock.patch.dict(os.environ, OFF):
@@ -628,7 +629,6 @@ class FlameInteriorDataPassTest(unittest.TestCase):
 	NAV = "navmesh/ainavdata_32786.dat"
 
 	def test_the_data_pass_copies_the_interior_and_enrols_it(self):
-		from test_later_world_import import pk2  # the suite's archive builder
 		from content import skytemple_import
 		textdata = later.tables.TEXTDATA
 		catalog = b'JMXV2DTI1001\r\n1\r\n00000 0x00000000 "ok" "native.ddj"\r\n'
@@ -636,13 +636,15 @@ class FlameInteriorDataPassTest(unittest.TestCase):
 			base = Path(temp)
 			v1696, native, out = base / "v1696", base / "native", (base / "out").resolve()
 			v1696.mkdir()
-			(v1696 / "Map.pk2").write_bytes(pk2({"tile2d.ifo": catalog, "object.ifo": catalog}))
-			(v1696 / "Data.pk2").write_bytes(pk2({**self.INTERIOR, self.NAV: b"JMXVNVM 0101"}))
-			(v1696 / "Media.pk2").write_bytes(pk2({
+			(v1696 / "Map.pk2").write_bytes(pk2_fixture.archive_bytes({"tile2d.ifo": catalog, "object.ifo": catalog}))
+			(v1696 / "Data.pk2").write_bytes(pk2_fixture.archive_bytes({**self.INTERIOR, self.NAV: b"JMXVNVM 0101"}))
+			(v1696 / "Media.pk2").write_bytes(pk2_fixture.archive_bytes({
 				textdata + "regioncode.txt": utf16([]), textdata + "textzonename.txt": utf16([])}))
-			(v1696 / "Particles.pk2").write_bytes(pk2({"system/noop.efp": b"JMXVEFF"}))
-			for folder in ("Data_extracted", "Media_extracted", "Particles_extracted"):
-				(native / folder).mkdir(parents=True)
+			(v1696 / "Particles.pk2").write_bytes(pk2_fixture.archive_bytes({"system/noop.efp": b"JMXVEFF"}))
+			# The region and zone tables the merge reads, plus the two tables
+			# the switch-off reap of the monster pass edits.
+			pk2_fixture.native_client(native, pk2_fixture.text_files(dict.fromkeys(
+				("regioncode.txt", "textzonename.txt", "textdataname.txt", "skilleffect.txt"), utf16([]))))
 			for name in ("tile2d.ifo", "object.ifo"):
 				target = out / "Map_extracted" / name
 				target.parent.mkdir(parents=True, exist_ok=True)
@@ -650,12 +652,6 @@ class FlameInteriorDataPassTest(unittest.TestCase):
 			mapinfo = out / "Data_extracted" / "navmesh" / "mapinfo.mfo"
 			mapinfo.parent.mkdir(parents=True)
 			mapinfo.write_bytes(b"JMXVMFO 1000" + bytes(12) + bytes(8192))
-			text_root = out / god.TEXT_ROOT
-			text_root.mkdir(parents=True)
-			# The region and zone tables the merge reads, plus the two tables
-			# the switch-off reap of the monster pass edits.
-			for name in ("regioncode.txt", "textzonename.txt", "textdataname.txt", "skilleffect.txt"):
-				(text_root / name).write_bytes(utf16([]))
 
 			# The particle walk is not this test's subject: the Data pass and
 			# the enrolment are real, the effect closure is stood in for.
@@ -667,25 +663,26 @@ class FlameInteriorDataPassTest(unittest.TestCase):
 				return {"enabled": True}
 
 			with mock.patch.object(skytemple_import, "copy_resource_closure", walk):
-				result = later.merge_world(god.SPEC, native, out, v1696, [self.FLAME_REGION], monsters)
+				with game_tree.variant_tree(native, out) as variant:
+					result = later.merge_world(god.SPEC, variant, v1696, [self.FLAME_REGION], monsters)
 
 			for file_path, raw in self.INTERIOR.items():
-				self.assertEqual((out / "Data_extracted" / file_path).read_bytes(), raw, file_path)
-			self.assertTrue((out / "Data_extracted" / self.NAV).exists())
+				self.assertEqual(pk2_fixture.read_variant(native, out, "Data/" + file_path), raw, file_path)
+			self.assertTrue(pk2_fixture.laid(native, out, "Data/" + self.NAV))
 			self.assertEqual(result["localRegions"], 1)
 			self.assertEqual(result["dataFilesAdded"], len(self.INTERIOR))
 			self.assertEqual(result["navmeshAdded"], 1)
 			# The marker enrols them, so the switch off reaps them.
 			enrolled = json.loads((out / god.MARKER).read_text(encoding="utf-8"))["regionMerge"]["files"]
 			for file_path in [*self.INTERIOR, self.NAV]:
-				self.assertIn("data_extracted/" + file_path, enrolled)
+				self.assertIn("data/" + file_path, enrolled)
 
 			# The GOD import again with its switch off reaps every byte it
 			# staged, the interior's own files and nav data included (#4890).
 			with mock.patch.dict(os.environ, {"SRO_CAP110_TEMPLE": "", "SRO_CAP110_MONSTERS": ""}):
 				self.assertEqual(god.add_god(native, out, v1696), {"enabled": False})
 			for file_path in [*self.INTERIOR, self.NAV]:
-				self.assertFalse((out / "Data_extracted" / file_path).exists(), file_path)
+				self.assertFalse(pk2_fixture.laid(native, out, "Data/" + file_path), file_path)
 			self.assertFalse((out / god.MARKER).exists())
 
 

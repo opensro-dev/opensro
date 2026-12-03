@@ -18,13 +18,15 @@ and an open stall closes for modification without asking.
 ===========================================================================
 */
 import { INSERT_MESSAGE_GEOMETRY } from "@/engine/foundation/ui/insert-message-box";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import type { StallCommand, StallLine, StallListing, StallState } from "@/engine/foundation/gameplay/stall";
 import type { ChatLine } from "@/engine/contracts/gameplay";
+import type { StallNetworkCategory } from "@/engine/foundation/ui/stall-network-categories";
 
 // CIFStallSlot_UpdateContents 0x5B0500 and Clear 0x5B06F0 select these backplates.
 export const STALL_SLOT_IMAGES = {
-	occupied: "/assets/images/Media_extracted/interface/stall/stl_slot_02.png",
-	empty: "/assets/images/Media_extracted/interface/stall/stl_slot_05.png"
+	occupied: nativeImage( "Media/interface/stall/stl_slot_02.ddj" ),
+	empty: nativeImage( "Media/interface/stall/stl_slot_05.ddj" )
 } as const;
 
 // CIFStall_SetTradingState uses byte alpha 128 for a visitor's closed stall.
@@ -40,7 +42,7 @@ The resource file's unpadded icon name is replaced before the window paints.
 */
 export function stallTradingPresentation( owner: boolean, open: boolean ) {
 	return {
-		icon: "/assets/images/Media_extracted/interface/stall/stl_condition_icon_" + (open ? "01" : "02") + ".png",
+		icon: nativeImage( "Media/interface/stall/stl_condition_icon_" + (open ? "01" : "02") + ".ddj" ),
 		status: open ? "UIIT_STT_TRADING_NOW" : "UIIT_STT_STALL_MODIFYING",
 		toggle: open ? "UIIT_STT_END_STALL" : "UIIT_STT_START_STALL",
 		canModify: owner && !open,
@@ -161,6 +163,25 @@ export const STALL_COMBO_MEDIUM = 42;
 export const STALL_COMBO_DEGREE = 43;
 // CIFStallNetwork_OnCreate: CIFComboBox_SetVisibleRowCount( combo, 0xC ) on each.
 export const STALL_COMBO_ROWS = 12;
+// A combo's value before a category is chosen, and the degree combo's "any" row.
+const STALL_SCAN_SELECT = "UIIT_CTL_WARENETWORK_SCAN_SELECT";
+const STALL_SCAN_END = "UIIT_CTL_WARENETWORK_SCAN_END";
+// The level column counts the item's first requirement only when it is the level.
+const REQUIREMENT_LEVEL = 1;
+
+/*
+================
+StallNetworkCombo
+
+One search combo as a stall network window shows it.
+================
+*/
+export interface StallNetworkCombo {
+	readonly id: number;
+	readonly entries: readonly string[];
+	readonly value: string;
+	readonly disabled: boolean;
+}
 
 /*
 ================
@@ -233,6 +254,59 @@ export function stallNetworkOrder(
 		if ( x === y ) return a - b;
 		return (x < y ? -1 : 1) * (draft.ascending ? 1 : -1);
 	} );
+}
+
+/*
+================
+stallListingLevel
+
+A network row's required level, the one the level column shows and
+sorts by: the item's first requirement when that is the level,
+otherwise 0 (the column stays empty).
+================
+*/
+export function stallListingLevel( row: StallListing ): number {
+	const fields = row.item.tooltip?.fields;
+	return fields?.reqLevelType1 === REQUIREMENT_LEVEL ? fields.requiredLevel ?? 0 : 0;
+}
+
+/*
+================
+stallNetworkCombos
+
+The three search combos (large, medium and degree) with their entries,
+shown value and whether they can open, for both stall network windows
+(the v1.150 one and the port-only v1.696 one). copy resolves a text key.
+================
+*/
+export function stallNetworkCombos(
+	draft: StallNetworkDraft,
+	roots: readonly StallNetworkCategory[] | null,
+	copy: ( key: string ) => string
+): StallNetworkCombo[] {
+	const large = roots?.[draft.large], medium = large?.children[draft.medium];
+	const choose = copy( STALL_SCAN_SELECT ), any = copy( STALL_SCAN_END );
+	const degrees = Array.from( { length: medium?.degrees ?? 0 }, ( _, i ) => String( i + 1 ) );
+	return [
+		{
+			id: STALL_COMBO_LARGE,
+			entries: (roots ?? []).map( row => copy( row.label ) ),
+			value: large ? copy( large.label ) : choose,
+			disabled: !roots
+		},
+		{
+			id: STALL_COMBO_MEDIUM,
+			entries: (large?.children ?? []).map( row => copy( row.label ) ),
+			value: medium ? copy( medium.label ) : choose,
+			disabled: !large
+		},
+		{
+			id: STALL_COMBO_DEGREE,
+			entries: [ any, ...degrees ],
+			value: draft.degree ? String( draft.degree ) : any,
+			disabled: !medium?.degrees
+		}
+	];
 }
 
 /*

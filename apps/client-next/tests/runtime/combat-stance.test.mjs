@@ -300,13 +300,13 @@ function fixture(
 		audioListener: () => null,
 		characterSocket: () => null
 	};
-	const presentation = createCharacterPresentation(
+	const presentation = createCharacterPresentation( {
 		assets,
 		renderer,
-		"http://localhost",
-		() => {},
-		createPresentationRandom( 1 )
-	);
+		origin: "http://localhost",
+		play: () => {},
+		random: createPresentationRandom( 1 )
+	} );
 	const entities = [
 		entity( 1, wingOverride ? { avatars: [ { refObjId: 23298 } ] } : {} ),
 		entity( 2 ),

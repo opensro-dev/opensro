@@ -11,6 +11,7 @@ The rendered file is one title per line, sorted by id.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import pk2_fixture
 import tempfile
 import unittest
 from pathlib import Path
@@ -120,7 +121,7 @@ class TitleBuildTest(unittest.TestCase):
 	def test_add_titles_skip_reaps_a_stale_table(self):
 		with tempfile.TemporaryDirectory() as scratch:
 			out = Path(scratch) / "variant"
-			target = out / titles.TEXT_ROOT / "titles.txt"
+			target = pk2_fixture.variant_text(out) / "titles.txt"
 			target.parent.mkdir(parents=True)
 			target.write_bytes(b"stale")
 			summary = titles.add_titles(Path(scratch), out, {}, default_root=Path(scratch) / "absent")

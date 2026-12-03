@@ -112,7 +112,7 @@ test("each roster sign takes a hover area inset by 2 and no tooltip", () => {
 	try {
 		const areas = paint();
 		assert.deepEqual( areas.map( c => c.id ), [ "map-roster:apprenticeship:Pupil", "map-roster:party:Friend" ] );
-		const sign = input.quads[quadIndex( "wmap_sign_party.png" )].rect;
+		const sign = input.quads[quadIndex( "wmap_sign_party.texture" )].rect;
 		const party = areas[1];
 		assert.deepEqual( party.rect, [ sign[0] + 2, sign[1] + 2, 12, 12 ] );
 		assert.equal( party.helpText, undefined );
@@ -130,10 +130,10 @@ test("a hovered member's name sits centred on its sign's top edge, painted right
 	try {
 		input.hover = "map-roster:party:Friend";
 		paint();
-		const signAt = quadIndex( "wmap_sign_party.png" ), sign = input.quads[signAt].rect;
+		const signAt = quadIndex( "wmap_sign_party.texture" ), sign = input.quads[signAt].rect;
 		const labelAt = quadIndex( "glyph:Friend" ), width = "Friend".length * GLYPH_WIDTH;
 		assert.equal( labelAt, signAt + 1 );
-		assert.ok( quadIndex( "mm_sign_character.png" ) > labelAt, "the local player still paints over the name" );
+		assert.ok( quadIndex( "mm_sign_character.texture" ) > labelAt, "the local player still paints over the name" );
 		assert.deepEqual( input.quads[labelAt].rect, [
 			Math.trunc( sign[0] + 8 - width / 2 ),
 			Math.trunc( sign[1] - GLYPH_HEIGHT ),
@@ -143,7 +143,7 @@ test("a hovered member's name sits centred on its sign's top edge, painted right
 		assert.equal( quadIndex( "glyph:Pupil" ), -1, "only the hovered member is named" );
 		input.hover = "map-roster:apprenticeship:Pupil";
 		paint();
-		assert.equal( quadIndex( "glyph:Pupil" ), quadIndex( "wmap_sign_apprenticeship.png" ) + 1 );
+		assert.equal( quadIndex( "glyph:Pupil" ), quadIndex( "wmap_sign_apprenticeship.texture" ) + 1 );
 		assert.equal( quadIndex( "glyph:Friend" ), -1 );
 	} finally {
 		hud.dispose();

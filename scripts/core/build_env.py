@@ -178,3 +178,13 @@ def require_path(name, need, env=None):
 # ================
 def v1696_input_root(env=None):
 	return path_setting(V1696_ROOT_ENV, env) or V1696_INPUT_ROOT
+
+
+# ================
+# log
+#
+# The build's console line: printed and flushed at once, so a step's
+# progress interleaves in order with the processes it spawns.
+# ================
+def log(message):
+	print(message, flush=True)

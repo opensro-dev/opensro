@@ -69,8 +69,8 @@ test("a Blue Berserk names the blue twin of every gauge picture, and nothing els
 		assert.equal( hwanSkin( root + name + ".png", undefined ), root + name + ".png" );
 	}
 	assert.equal(
-		hwanSkin( "/assets/images/Media_extracted/interface/playerminiinfo/pmi_hp.png", 3 ),
-		"/assets/images/Media_extracted/interface/playerminiinfo/pmi_hp.png"
+		hwanSkin( "/assets/images/Media_extracted/interface/playerminiinfo/pmi_hp.texture", 3 ),
+		"/assets/images/Media_extracted/interface/playerminiinfo/pmi_hp.texture"
 	);
 });
 

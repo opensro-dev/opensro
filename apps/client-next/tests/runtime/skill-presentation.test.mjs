@@ -23,7 +23,10 @@ test("shipped skill name and icon resolve to published assets", () => {
 	assert.ok( publishedAssetExistsSync( iconPath( "skill\\china\\sword_smash_a.ddj" ) ) );
 });
 test("skill icons resolve inside the native icon root and reject traversal or remote URLs", () => {
-	assert.equal( iconPath( "skill\\china\\SWORD.ddj" ), "/assets/images/Media_extracted/icon/skill/china/sword.png" );
+	assert.equal(
+		iconPath( "skill\\china\\SWORD.ddj" ),
+		"/assets/images/Media_extracted/icon/skill/china/sword.texture"
+	);
 	for ( const path of [ "../../x.ddj", "/x.ddj", "https://example/x.ddj", "xxx", "a//b.ddj" ] ) {
 		assert.equal( iconPath( path ), null );
 	}

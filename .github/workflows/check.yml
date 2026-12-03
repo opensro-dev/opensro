@@ -106,5 +106,5 @@ jobs:
           esac
           echo "source-check: $SOURCE_CHECK (needed: $PORTABLE)"
 
-  # The asset pipeline and asset-dependent suites consume a locally extracted,
-  # licensed v1.150 client and are intentionally not run on hosted machines.
+  # The asset pipeline and asset-dependent suites consume a local, licensed
+  # v1.150 client's archives and are intentionally not run on hosted machines.

@@ -487,19 +487,20 @@ export function socialPacket(
 		}
 	} else if ( op === 0x751a ) {
 		// The member's recall prompt (temple_attendant.go): the native
-		// shape {u32 leaderGid, u32 layerId, u32, string leaderName}.
-		// The box lives 20 s; the worker drops it at the deadline
-		// without sending.
-		const gid = u32();
+		// shape {u32 serial, u32 leaderGid, u32 5, string leaderName}.
+		// The serial is echoed in 0x751C; the native client stores the
+		// leader id and never reads it, and drops the constant. The box
+		// lives 20 s; the worker drops it at the deadline without sending.
+		const serial = u32();
 		u32();
 		u32();
 		const name = str();
-		if ( !gid ) {
+		if ( !serial ) {
 			throw Error( "Invalid party recall prompt" );
 		}
 		next = {
 			...next,
-			partyRecallPrompt: { gid, name, expiresAt: (noticeContext.now ?? 0) + RECALL_PROMPT_MS }
+			partyRecallPrompt: { serial, name, expiresAt: (noticeContext.now ?? 0) + RECALL_PROMPT_MS }
 		};
 	} else if ( op === 0xb519 ) {
 		// The leader's recall roster: {u8 1, u8 n, n x {u32 gid,

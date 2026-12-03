@@ -39,7 +39,7 @@ test('party overlays use shipped art and update through the production UI',{time
   before.afterLeave=!!document.querySelector('[data-ui-id="party-target:2"]');return before;
  });
  assert.deepEqual(result.failed,[]);assert.equal(result.rendererError,null);
- assert.ok(result.paths.some(p=>p.endsWith('/qpt_hp.png')));assert.ok(result.paths.some(p=>p.endsWith('/s_poisoning_icon.png')));assert.ok(result.paths.some(p=>p.endsWith('/sword_smash_a.png')));
+ assert.ok(result.paths.some(p=>p.endsWith('/qpt_hp.texture')));assert.ok(result.paths.some(p=>p.endsWith('/s_poisoning_icon.texture')));assert.ok(result.paths.some(p=>p.endsWith('/sword_smash_a.texture')));
  assert.equal(result.command.command.kind,'select');assert.equal(result.command.command.gid,2);assert.equal(result.afterDespawn,0);assert.equal(result.afterLeave,false);
  assert.ok(result.anchored.some(q=>q.rect[1]<-25));
  await writeFile('temp/artifacts/overlays/browser.json',JSON.stringify(result,null,2));

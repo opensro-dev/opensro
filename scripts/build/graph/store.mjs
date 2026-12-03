@@ -35,8 +35,8 @@ trusted: the record is dropped and the action runs again.
 
 ===========================================================================
 */
-import { constants } from "node:fs";
-import { copyFile, link, mkdir, readdir, rename, rm, stat, utimes } from "node:fs/promises";
+import { linkRefused, placeObject, replaceWithLink, sameFile } from "../shared/fileLink.mjs";
+import { link, mkdir, readdir, rename, rm, stat, utimes } from "node:fs/promises";
 import path from "node:path";
 import { buildStatePath, sharedCachePath } from "../../lib/generatedRoot.mjs";
 import { isIdle } from "../shared/cacheRetention.mjs";
@@ -46,7 +46,9 @@ import { openFileHashCache } from "../shared/fileHashCache.mjs";
 import { sha256File, sha256Hex } from "../shared/hash.mjs";
 import { readJsonOrUndefined } from "../shared/jsonOut.mjs";
 import { writeStateJson } from "../shared/stateFile.mjs";
-import { actionKey, discoveredName, MISSING_DIGEST, outputPath } from "./action.mjs";
+import { actionKey, discoveredName, GAME_ROOT, MISSING_DIGEST, outputPath } from "./action.mjs";
+import { gameReadDigest } from "../../lib/gameTree.mjs";
+import { GAME_READ } from "./reads.mjs";
 
 export const RECORD_FORMAT = "sro-action-record";
 export const RECORD_VERSION = 1;
@@ -92,14 +94,7 @@ export async function openStore( options = {} ) {
 	const codeHashes = new Map(), codeFiles = new Map();
 	const store = {
 		root,
-		async hashFile( absolutePath ) {
-			try {
-				return await hashCache.hashFile( absolutePath );
-			} catch ( error ) {
-				if ( error?.code === "ENOENT" ) return undefined;
-				throw error;
-			}
-		},
+		hashFile: absolutePath => hashCache.hashFile( absolutePath ).catch( missingAsUndefined ),
 		codeHash( entry ) {
 			// One closure walk per entry per build, however many actions share it.
 			if ( !codeHashes.has( entry ) ) {
@@ -341,14 +336,27 @@ True when every [root, name, digest] still names a file with that digest
 ================
 */
 async function discoveredReadsHold( store, action, discovered ) {
-	const roots = action?.discoverRoots;
-	if ( !roots || !Array.isArray( discovered ) ) return false;
+	if ( !Array.isArray( discovered ) ) return false;
 	for ( const [root, name, digest] of discovered ) {
-		if ( !roots[root] ) return false;
-		const file = path.join( roots[root], ...name.split( "/" ) );
-		if ( ((await store.hashFile( file )) ?? MISSING_DIGEST) !== digest ) return false;
+		if ( (await discoveredDigest( store, action, root, name )) !== digest ) return false;
 	}
 	return true;
+}
+
+/*
+================
+discoveredDigest
+
+What one discovered read holds now: a game read's entry in the build's
+game tree, a file under one of the action's roots, or undefined for a
+root the action no longer names (which no recorded digest equals).
+================
+*/
+async function discoveredDigest( store, action, root, name ) {
+	if ( root === GAME_ROOT ) return gameReadDigest( name, file => store.hashFile( file ) );
+	const folder = action?.discoverRoots?.[root];
+	if ( !folder ) return undefined;
+	return (await store.hashFile( path.join( folder, ...name.split( "/" ) ) )) ?? MISSING_DIGEST;
 }
 
 /*
@@ -408,19 +416,18 @@ export async function storeOutputs( store, action, key, options = {} ) {
 ================
 discoveredDigests
 
-The record's discovered reads, sorted by root and name; undefined for an
-action that declares no roots.
+The record's discovered reads, sorted by root and name; undefined when
+there are none to record. An action that declares no roots records only
+its game reads: its files are its declared inputs (action.mjs), and what
+its readers note on disk is already in them.
 ================
 */
 async function discoveredDigests( store, action, reads ) {
-	if ( !action.discoverRoots ) {
-		if ( reads && reads.size > 0 ) {
-			throw new Error( `action ${action.name}: discovered reads without discoverRoots` );
-		}
-		return undefined;
-	}
+	const all = [ ...(reads ?? []) ];
+	const recorded = action.discoverRoots ? all : all.filter( file => file.startsWith( GAME_READ ) );
+	if ( !action.discoverRoots && recorded.length === 0 ) return undefined;
 	const named = [];
-	for ( const file of reads ?? [] ) {
+	for ( const file of recorded ) {
 		const at = discoveredName( action, file );
 		if ( !at ) throw new Error( `action ${action.name}: read ${file} lies outside its discoverRoots` );
 		named.push( at );
@@ -429,8 +436,7 @@ async function discoveredDigests( store, action, reads ) {
 	named.sort( ( a, b ) => a[0] !== b[0] ? (a[0] < b[0] ? -1 : 1) : a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0 );
 	const discovered = [];
 	for ( const [root, name] of named ) {
-		const file = path.join( action.discoverRoots[root], ...name.split( "/" ) );
-		discovered.push( [ root, name, (await store.hashFile( file )) ?? MISSING_DIGEST ] );
+		discovered.push( [ root, name, await discoveredDigest( store, action, root, name ) ] );
 	}
 	return discovered;
 }
@@ -459,7 +465,7 @@ async function putObject( store, file, sha256, wantLink ) {
 			// A rerun (a miss whose bytes the store already holds) wrote a
 			// new file: a linking action's output becomes the object, or the
 			// tree keeps a second copy for good (628 MB after one full rerun).
-			if ( wantLink && !(await sameFile( file, target )) ) await replaceWithLink( target, file );
+			await relinkWhenCopy( wantLink, target, file );
 			return existing;
 		}
 		await rm( target, { force: true } );
@@ -494,10 +500,47 @@ async function publishExclusive( temporary, target ) {
 		return;
 	} catch ( error ) {
 		if ( error?.code === "EEXIST" ) return;
-		if ( ![ "EXDEV", "EPERM", "ENOTSUP", "EMLINK" ].includes( error?.code ) ) throw error;
+		if ( !linkRefused( error ) ) throw error;
 	}
 	if ( await statOrUndefined( target ) ) return;
 	await rename( temporary, target );
+}
+
+/*
+================
+missingAsUndefined
+
+A missing file hashes to undefined; any other fault is thrown on.
+================
+*/
+function missingAsUndefined( error ) {
+	if ( error?.code === "ENOENT" ) return undefined;
+	throw error;
+}
+
+/*
+================
+relinkWhenCopy
+
+A tree file that holds an object's bytes as its own copy becomes a link
+to the object, when the action links.
+================
+*/
+async function relinkWhenCopy( wantLink, object, file ) {
+	if ( wantLink && !(await sameFile( file, object )) ) await replaceWithLink( object, file );
+}
+
+/*
+================
+standsAsLaid
+
+Whether a target already is what materialize would lay: the recorded
+bytes, and, for a linking action, the store's object itself.
+================
+*/
+async function standsAsLaid( store, action, target, sha256 ) {
+	if ( (await store.hashFile( target )) !== sha256 ) return false;
+	return !action.link || sameFile( target, objectPath( store, sha256 ) );
 }
 
 /*
@@ -517,9 +560,7 @@ export async function materialize( store, action, record, outputRoot = action.ou
 		// A target holding the bytes stays, unless the action links and the
 		// target is a copy: it is then replaced by the link, so a tree laid
 		// down before the action linked stops holding a second copy.
-		if ( (await store.hashFile( target )) === output.sha256 ) {
-			if ( !action.link || (await sameFile( target, objectPath( store, output.sha256 ) )) ) continue;
-		}
+		if ( await standsAsLaid( store, action, target, output.sha256 ) ) continue;
 		await mkdir( path.dirname( target ), { recursive: true } );
 		const temporary = `${target}.${process.pid}.${Math.random().toString( 16 ).slice( 2 )}.tmp`;
 		try {
@@ -532,66 +573,6 @@ export async function materialize( store, action, record, outputRoot = action.ou
 		placed += 1;
 	}
 	return placed;
-}
-
-/*
-================
-replaceWithLink
-
-Puts a hard link to object at file, by a temp name renamed over it, so a
-reader of file never sees it missing or torn. The object is only linked,
-never opened for writing, so its mtime (readRecord's trust check) stays.
-A volume that refuses the link leaves file as it was.
-================
-*/
-async function replaceWithLink( object, file ) {
-	const temporary = `${file}.${process.pid}.${Math.random().toString( 16 ).slice( 2 )}.tmp`;
-	try {
-		await link( object, temporary );
-		await rename( temporary, file );
-	} catch ( error ) {
-		if ( ![ "EXDEV", "EPERM", "ENOTSUP", "EMLINK", "EACCES", "EBUSY" ].includes( error?.code ) ) throw error;
-	} finally {
-		await rm( temporary, { force: true } );
-	}
-}
-
-/*
-================
-sameFile
-
-Whether two paths name one file (a hard link), by volume and file id.
-BigInt stats: an NTFS file id does not fit a double.
-================
-*/
-async function sameFile( one, other ) {
-	const [a, b] = await Promise.all( [
-		stat( one, { bigint: true } ).catch( () => null ),
-		stat( other, { bigint: true } ).catch( () => null )
-	] );
-	return Boolean( a && b && a.dev === b.dev && a.ino === b.ino );
-}
-
-/*
-================
-placeObject
-
-A hard link when the caller asked for one and the volume allows it, else
-a copy (a clone where the filesystem supports one). The target must not
-exist; callers place under a temp name and rename it over the real one,
-so no writer ever changes a linked file in place.
-================
-*/
-export async function placeObject( object, target, wantLink ) {
-	if ( wantLink ) {
-		try {
-			await link( object, target );
-			return;
-		} catch ( error ) {
-			if ( ![ "EXDEV", "EPERM", "ENOTSUP", "EMLINK" ].includes( error?.code ) ) throw error;
-		}
-	}
-	await copyFile( object, target, constants.COPYFILE_FICLONE );
 }
 
 /*

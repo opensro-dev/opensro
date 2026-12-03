@@ -49,6 +49,7 @@ import {
 } from "../../build/shared/textDataIo.mjs";
 import { normalizeRegionId, regionIdFromSectorCoordinates } from "../../build/world/paths.mjs";
 import { readDungeonInfoRows } from "../../build/world/assets/dungeonInfo.mjs";
+import { withGameFiles } from "../pipeline/gameFilesFixture.mjs";
 
 test("maintained generated-artifact lifecycle source is visible to version control", () => {
 	const repoRoot = path.resolve( import.meta.dirname, "../../.." );
@@ -202,7 +203,7 @@ test("shared asset paths and region ids preserve each caller's formatting contra
 	assert.equal( publicPathToFile( "/assets/images/icon.png", root ), filePath );
 	assert.equal(
 		toPublicImagePath( "Media_extracted", "Interface\\Guild\\Mark.DDJ" ),
-		"/assets/images/Media_extracted/interface/guild/mark.png"
+		"/assets/images/Media_extracted/interface/guild/mark.texture"
 	);
 	assert.equal(
 		toPublicImagePath( "Map_extracted/tile2d", "Tile.DDJ.PNG", { replaceExtension: false } ),
@@ -214,13 +215,12 @@ test("shared asset paths and region ids preserve each caller's formatting contra
 	assert.throws( () => normalizeRegionId( "region-694e" ), /Invalid 16-bit region id/ );
 });
 
-test("shared concurrency, recursive walking, binary, and dungeon readers retain contracts", async ( t ) => {
+test("shared concurrency, recursive walking and binary readers retain contracts", async ( t ) => {
 	const root = await mkdtemp( path.join( os.tmpdir(), "sro-shared-utils-" ) );
 	t.after( () => rm( root, { recursive: true, force: true } ) );
 
 	await writeFile( path.join( root, "top.JSON" ), "{}" );
 	await writeFile( path.join( root, "ignored.txt" ), "x" );
-	await writeFile( path.join( root, "dungeoninfo.txt" ), '// comment\r\n17 "dungeon\\alpha.dof"\r\n' );
 	const nested = path.join( root, "nested" );
 	await writeFile( path.join( root, "invalid.json" ), "{" );
 	await mkdir( nested );
@@ -237,82 +237,6 @@ test("shared concurrency, recursive walking, binary, and dungeon readers retain 
 		[]
 	);
 	assert.equal( await readJsonOrUndefined( path.join( root, "invalid.json" ) ), undefined );
-	assert.deepEqual( await readDungeonInfoRows( path.join( root, "dungeoninfo.txt" ) ), [
-		{ regionId: 17, dofName: "dungeon\\alpha.dof" }
-	] );
-
-	// Port-only rows ride on file existence (#3295): the Mirror Dimension
-	// interiors join only when the import's DOFs sit beside the table.
-	const jupiterPiety = path.join( root, "jupiter", "piety" );
-	const jupiterHide = path.join( root, "jupiter", "hide" );
-	await mkdir( jupiterPiety, { recursive: true } );
-	await mkdir( jupiterHide, { recursive: true } );
-	await writeFile( path.join( jupiterPiety, "piety_boss_di.dof" ), "x" );
-	await writeFile( path.join( jupiterHide, "hide.dof" ), "x" );
-	assert.deepEqual( await readDungeonInfoRows( path.join( root, "dungeoninfo.txt" ) ), [
-		{ regionId: 17, dofName: "dungeon\\alpha.dof" },
-		{ regionId: 32787, dofName: "Dungeon\\jupiter\\piety\\piety_boss_di.dof" },
-		{ regionId: 32790, dofName: "Dungeon\\jupiter\\hide\\hide.dof" }
-	] );
-
-	// The Kalia Hideout row (the later client's dungeoninfo index 25,
-	// region 0x8000 | 25) rides the same existence rule on the Arabia
-	// import's staged DOF (#4134).
-	const arabiaDungeon = path.join( root, "Arabia", "Bagh_mong" );
-	await mkdir( arabiaDungeon, { recursive: true } );
-	await writeFile( path.join( arabiaDungeon, "bagh_mong_boss.dof" ), "x" );
-	assert.deepEqual( await readDungeonInfoRows( path.join( root, "dungeoninfo.txt" ) ), [
-		{ regionId: 17, dofName: "dungeon\\alpha.dof" },
-		{ regionId: 32787, dofName: "Dungeon\\jupiter\\piety\\piety_boss_di.dof" },
-		{ regionId: 32790, dofName: "Dungeon\\jupiter\\hide\\hide.dof" },
-		{ regionId: 25, dofName: "Dungeon\\Arabia\\Bagh_mong\\bagh_mong_boss.dof" }
-	] );
-
-	// The Flame Mountain interior (#4890) is the later clients' dungeon
-	// 18, region 0x8012, and joins only once the GOD import's DOF sits
-	// beside the table: the read above proved its absence adds nothing.
-	const flameDungeon = path.join( root, "property", "flame" );
-	await mkdir( flameDungeon, { recursive: true } );
-	await writeFile( path.join( flameDungeon, "flame.dof" ), "x" );
-	assert.deepEqual( await readDungeonInfoRows( path.join( root, "dungeoninfo.txt" ) ), [
-		{ regionId: 17, dofName: "dungeon\\alpha.dof" },
-		{ regionId: 32787, dofName: "Dungeon\\jupiter\\piety\\piety_boss_di.dof" },
-		{ regionId: 32790, dofName: "Dungeon\\jupiter\\hide\\hide.dof" },
-		{ regionId: 32786, dofName: "Dungeon\\Property\\flame\\flame.dof" },
-		{ regionId: 25, dofName: "Dungeon\\Arabia\\Bagh_mong\\bagh_mong_boss.dof" }
-	] );
-
-	// A row the table itself declares keeps its authored name and is not
-	// appended twice.
-	await writeFile(
-		path.join( root, "dungeoninfo.txt" ),
-		'32787 "authored\\interior.dof"\r\n32786 "authored\\flame.dof"\r\n'
-	);
-	await writeFile( path.join( jupiterPiety, "piety_boss_uno.dof" ), "x" );
-	assert.deepEqual( await readDungeonInfoRows( path.join( root, "dungeoninfo.txt" ) ), [
-		{ regionId: 32787, dofName: "authored\\interior.dof" },
-		{ regionId: 32786, dofName: "authored\\flame.dof" },
-		{ regionId: 32788, dofName: "Dungeon\\jupiter\\piety\\piety_boss_uno.dof" },
-		{ regionId: 32790, dofName: "Dungeon\\jupiter\\hide\\hide.dof" },
-		{ regionId: 25, dofName: "Dungeon\\Arabia\\Bagh_mong\\bagh_mong_boss.dof" }
-	] );
-
-	// The later clients' authored row names the dungeon by its index with a
-	// service column first (`service index "dof"`): index 18 is sector
-	// 0x8012, the same dungeon as the table's 32786, so the authored row
-	// wins and exactly one row covers 0x8012 (#4890).
-	await writeFile(
-		path.join( root, "dungeoninfo.txt" ),
-		'1\t18\t"Dungeon\\Property\\flame\\flame.dof"\r\n'
-	);
-	assert.deepEqual( await readDungeonInfoRows( path.join( root, "dungeoninfo.txt" ) ), [
-		{ regionId: 18, dofName: "Dungeon\\Property\\flame\\flame.dof" },
-		{ regionId: 32787, dofName: "Dungeon\\jupiter\\piety\\piety_boss_di.dof" },
-		{ regionId: 32788, dofName: "Dungeon\\jupiter\\piety\\piety_boss_uno.dof" },
-		{ regionId: 32790, dofName: "Dungeon\\jupiter\\hide\\hide.dof" },
-		{ regionId: 25, dofName: "Dungeon\\Arabia\\Bagh_mong\\bagh_mong_boss.dof" }
-	] );
-
 	let active = 0;
 	let maximumActive = 0;
 	const mapped = await mapWithConcurrency( [ 3, 1, 2, 0 ], 2, async ( value, index ) => {
@@ -328,6 +252,86 @@ test("shared concurrency, recursive walking, binary, and dungeon readers retain 
 	const backing = new Uint8Array( [ 9, 1, 2, 3, 8 ] );
 	assert.equal( typedArrayToBase64( backing.subarray( 1, 4 ) ), Buffer.from( [ 1, 2, 3 ] ).toString( "base64" ) );
 	assert.throws( () => typedArrayToBase64( new ArrayBuffer( 2 ) ), /ArrayBuffer view/ );
+});
+
+/*
+================
+dungeonRows
+
+The rows readDungeonInfoRows reads from a game tree of files (game paths
+under Data/dungeon).
+================
+*/
+function dungeonRows( files ) {
+	return withGameFiles( files, () => readDungeonInfoRows() );
+}
+
+test("dungeoninfo rows append the port-only interiors whose DOFs exist", async () => {
+	const table = { "Data/dungeon/dungeoninfo.txt": '// comment\r\n17 "dungeon\\alpha.dof"\r\n' };
+	assert.deepEqual( await dungeonRows( table ), [ { regionId: 17, dofName: "dungeon\\alpha.dof" } ] );
+
+	// Port-only rows ride on file existence (#3295): the Mirror Dimension
+	// interiors join only when the import's DOFs sit beside the table.
+	const jupiter = {
+		...table,
+		"Data/dungeon/jupiter/piety/piety_boss_di.dof": "x",
+		"Data/dungeon/jupiter/hide/hide.dof": "x"
+	};
+	assert.deepEqual( await dungeonRows( jupiter ), [
+		{ regionId: 17, dofName: "dungeon\\alpha.dof" },
+		{ regionId: 32787, dofName: "Dungeon\\jupiter\\piety\\piety_boss_di.dof" },
+		{ regionId: 32790, dofName: "Dungeon\\jupiter\\hide\\hide.dof" }
+	] );
+
+	// The Kalia Hideout row (the later client's dungeoninfo index 25,
+	// region 0x8000 | 25) rides the same existence rule on the Arabia
+	// import's staged DOF (#4134).
+	const arabia = { ...jupiter, "Data/dungeon/Arabia/Bagh_mong/bagh_mong_boss.dof": "x" };
+	assert.deepEqual( await dungeonRows( arabia ), [
+		{ regionId: 17, dofName: "dungeon\\alpha.dof" },
+		{ regionId: 32787, dofName: "Dungeon\\jupiter\\piety\\piety_boss_di.dof" },
+		{ regionId: 32790, dofName: "Dungeon\\jupiter\\hide\\hide.dof" },
+		{ regionId: 25, dofName: "Dungeon\\Arabia\\Bagh_mong\\bagh_mong_boss.dof" }
+	] );
+
+	// The Flame Mountain interior (#4890) is the later clients' dungeon
+	// 18, region 0x8012, and joins only once the GOD import's DOF sits
+	// beside the table: the read above proved its absence adds nothing.
+	const flame = { ...arabia, "Data/dungeon/property/flame/flame.dof": "x" };
+	assert.deepEqual( await dungeonRows( flame ), [
+		{ regionId: 17, dofName: "dungeon\\alpha.dof" },
+		{ regionId: 32787, dofName: "Dungeon\\jupiter\\piety\\piety_boss_di.dof" },
+		{ regionId: 32790, dofName: "Dungeon\\jupiter\\hide\\hide.dof" },
+		{ regionId: 32786, dofName: "Dungeon\\Property\\flame\\flame.dof" },
+		{ regionId: 25, dofName: "Dungeon\\Arabia\\Bagh_mong\\bagh_mong_boss.dof" }
+	] );
+
+	// A row the table itself declares keeps its authored name and is not
+	// appended twice.
+	const authored = {
+		...flame,
+		"Data/dungeon/dungeoninfo.txt": '32787 "authored\\interior.dof"\r\n32786 "authored\\flame.dof"\r\n',
+		"Data/dungeon/jupiter/piety/piety_boss_uno.dof": "x"
+	};
+	assert.deepEqual( await dungeonRows( authored ), [
+		{ regionId: 32787, dofName: "authored\\interior.dof" },
+		{ regionId: 32786, dofName: "authored\\flame.dof" },
+		{ regionId: 32788, dofName: "Dungeon\\jupiter\\piety\\piety_boss_uno.dof" },
+		{ regionId: 32790, dofName: "Dungeon\\jupiter\\hide\\hide.dof" },
+		{ regionId: 25, dofName: "Dungeon\\Arabia\\Bagh_mong\\bagh_mong_boss.dof" }
+	] );
+	// The later clients' authored row names the dungeon by its index with a
+	// service column first (`service index "dof"`): index 18 is sector
+	// 0x8012, the same dungeon as the table's 32786, so the authored row
+	// wins and exactly one row covers 0x8012 (#4890).
+	const later = { ...authored, "Data/dungeon/dungeoninfo.txt": '1\t18\t"Dungeon\\Property\\flame\\flame.dof"\r\n' };
+	assert.deepEqual( await dungeonRows( later ), [
+		{ regionId: 18, dofName: "Dungeon\\Property\\flame\\flame.dof" },
+		{ regionId: 32787, dofName: "Dungeon\\jupiter\\piety\\piety_boss_di.dof" },
+		{ regionId: 32788, dofName: "Dungeon\\jupiter\\piety\\piety_boss_uno.dof" },
+		{ regionId: 32790, dofName: "Dungeon\\jupiter\\hide\\hide.dof" },
+		{ regionId: 25, dofName: "Dungeon\\Arabia\\Bagh_mong\\bagh_mong_boss.dof" }
+	] );
 });
 
 test("shared JMX readers expose one counted-string contract and validate bounds", () => {
@@ -391,7 +395,7 @@ test("JMX names decode as CP949 and asset paths fold ASCII case only", () => {
 	assert.equal( normalizeAssetPath( "ÁÉ/ABC" ), "ÁÉ/abc" );
 	assert.equal(
 		toPublicImagePath( "Media_extracted", "Icon\\ÁB.DDJ" ),
-		"/assets/images/Media_extracted/icon/Áb.png"
+		"/assets/images/Media_extracted/icon/Áb.texture"
 	);
 });
 

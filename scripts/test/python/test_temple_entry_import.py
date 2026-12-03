@@ -6,6 +6,7 @@ test_temple_entry_import.py - bounded import and reference-remap contracts
 ===========================================================================
 """
 import script_paths  # noqa: F401
+import pk2_fixture
 import json
 import tempfile
 import unittest
@@ -43,7 +44,7 @@ class TempleEntryImportTest(unittest.TestCase):
 	def test_off_and_pairing(self):
 		with tempfile.TemporaryDirectory() as temp:
 			native, output = Path(temp) / "native", Path(temp) / "out"
-			native.mkdir()
+			pk2_fixture.native_client(native, {})
 			output.mkdir()
 			self.assertEqual(entry.add_temple_entry(None, native, output, {}), {"enabled": False})
 			with self.assertRaisesRegex(ValueError, "requires SRO_CAP110_TEMPLE"):
@@ -76,8 +77,8 @@ class TempleEntryImportTest(unittest.TestCase):
 		with tempfile.TemporaryDirectory() as temp:
 			base = Path(temp)
 			native, output, later = base / "native", base / "out", base / "later"
-			native.mkdir()
-			text = output / entry.TEXT_ROOT
+			pk2_fixture.native_client(native, {})
+			text = pk2_fixture.variant_text(output)
 			text.mkdir(parents=True)
 			later.mkdir()
 			for table in ("characterdata", "skilldata", "itemdata"):

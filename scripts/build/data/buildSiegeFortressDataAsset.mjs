@@ -40,22 +40,15 @@ id for the emblem draw's map-keyed lookup.
 ===========================================================================
 */
 
-import fs from "node:fs";
 import path from "node:path";
 import { exportDataAsset } from "../shared/dataAssetExport.mjs";
 import { imagePublicPath } from "../shared/cifResources.mjs";
-import { readTextDataRowsSync } from "../shared/textDataIo.mjs";
+import { TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
+import { gameTextDataExists, readGameTextDataRows } from "../shared/textDataIo.mjs";
 
-import { extractedRoot, gameRoot, publicRoot } from "../world/paths.mjs";
+import { publicRoot } from "../world/paths.mjs";
 
-const siegeFortressDataPath = path.join(
-	extractedRoot,
-	"Media_extracted",
-	"server_dep",
-	"silkroad",
-	"textdata",
-	"siegefortress.txt"
-);
+const siegeFortressDataPath = `${TEXTDATA_FOLDER}/siegefortress.txt`;
 
 /*
 ================
@@ -66,14 +59,14 @@ pnpm task assets:step -- buildSiegeFortressDataAsset
 ================
 */
 export function buildSiegeFortressDataAsset() {
-	if ( !fs.existsSync( siegeFortressDataPath ) ) {
+	if ( !gameTextDataExists( siegeFortressDataPath ) ) {
 		console.warn( `[siegefortress] source missing (${siegeFortressDataPath}) - skipping` );
 		return { written: false, rows: 0 };
 	}
 
 	const rows = [];
 	const rowsById = {};
-	for ( const rawColumns of readTextDataRowsSync( siegeFortressDataPath ) ) {
+	for ( const rawColumns of readGameTextDataRows( siegeFortressDataPath ) ) {
 		const columns = rawColumns.map( ( column ) => column.trim() );
 		if ( columns.length < 13 || columns[0] !== "1" || !/^\d+$/.test( columns[1] ) ) {
 			continue;
@@ -91,7 +84,7 @@ export function buildSiegeFortressDataAsset() {
 	}
 
 	const catalog = {
-		sourcePath: path.relative( gameRoot, siegeFortressDataPath ).replaceAll( "\\", "/" ),
+		sourcePath: siegeFortressDataPath,
 		format: "sro-siegefortressdata",
 		version: 1,
 		rows,

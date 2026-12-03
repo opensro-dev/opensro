@@ -52,8 +52,6 @@ marker records.
 """
 from contextlib import ExitStack
 import json
-import mmap
-from pathlib import Path
 
 from content import alexandria_npcs as characters
 from cap110 import cap110_item_import as item_import
@@ -62,9 +60,9 @@ from core import published_ids
 from vsro import import_vsro_alexandria as tables
 from content import later_world_import
 from content import winter_event_import as winter
-from core import sro_pk2
 from content import later_tables
-from core.prepare_client_resources import safe_target, write_atomically
+from content import variant_tables
+from core.atomic_write import write_atomically
 from core import build_env
 from core.sro_paths import SCRIPTS_DATA, V1696_ARCHIVE_PINS
 
@@ -73,6 +71,9 @@ MARKER = ".opensro-rigid-scrolls.json"
 CHARACTER_SHARD = "characterdata_320000.txt"
 SKILL_SHARD = "skilldata_320000.txt"
 ITEM_SHARD = "itemdata_320000.txt"
+# The item index the shard is listed in, and the name table.
+ITEM_INDEX = "itemdata.txt"
+NAME_TABLE = "textdataname.txt"
 PIN_FILE = V1696_ARCHIVE_PINS
 # Data too, not Media alone: the scrolls' drop model resolves from
 # it through the item asset closure, and the tuple feeds the pin
@@ -216,43 +217,33 @@ def authored_texts(rows):
 # import is reaped and no archive is read.
 # ================
 def add_rigid(native, out, env=None):
-	native, output = Path(native).resolve(), Path(out).resolve()
-	if native == output or native in output.parents or output in native.parents:
-		raise ValueError("rigid scroll overlay must be separate from native extraction")
-	marker = output / MARKER
+	with later_world_import.open_variant(SPEC.label, native, out) as variant:
+		return stage_rigid(variant, env)
+
+
+# ================
+# stage_rigid
+# ================
+def stage_rigid(variant, env):
+	marker = variant.root / MARKER
 	prior = cap110.read_json(marker) if marker.exists() else {}
-	text_root = output / later_world_import.TEXT_ROOT
 	root = build_env.setting(build_env.V1696_ROOT_ENV, env)
 	if not root:
-		reap_items(output, prior)
-		later_world_import.reap_monsters(SPEC, output, prior)
+		reap_items(variant, prior)
+		later_world_import.reap_monsters(SPEC, variant, prior)
 		return {"enabled": False, "reason": f"{build_env.V1696_ROOT_ENV} is not set"}
 	later_world_import.require_pin(SPEC, root, ARCHIVES)
 	with ExitStack() as stack:
-		archives = {}
-		for name in ARCHIVES:
-			handle = stack.enter_context(open(Path(root) / f"{name}.pk2", "rb"))
-			data = stack.enter_context(mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ))
-			archives[name] = (data, {item_import.normalized_path(entry.path): entry for entry in sro_pk2.read_directory(data)})
-		media = archives["Media"][0]
-		index = tables.archive_index(media)
-
-		# ================
-		# read
-		# ================
-		read = later_tables.Archive.media(media, index)
-
-
+		archives = {name: winter.item_archive(stack, root, name) for name in ARCHIVES}
+		read = later_tables.Archive.media(archives["Media"][0], tables.archive_index(archives["Media"][0]))
 		later = later_tables.characters(read)
-		refs = {}
-		for code in KINDS:
-			row = later.get(code)
-			if row is None:
-				raise ValueError(f"the v1.696 client carries no character row {code}")
-			refs[code] = characters.convert_character(row)
-		kinds = later_world_import.stage_kinds(SPEC.label, read, refs, text_root, prior, CHARACTER_SHARD, SKILL_SHARD,
+		missing = [code for code in KINDS if code not in later]
+		if missing:
+			raise ValueError(f"the v1.696 client carries no character row {missing[0]}")
+		refs = {code: characters.convert_character(later[code]) for code in KINDS}
+		kinds = later_world_import.stage_kinds(SPEC.label, read, refs, variant, prior, CHARACTER_SHARD, SKILL_SHARD,
 			lambda code: code in refs, english=KIND_NAMES)
-		staged = add_items(native, output, archives, prior)
+		staged = add_items(variant, archives, prior)
 	summary = {"enabled": True, **kinds, **staged}
 	write_atomically(marker, (json.dumps(summary, indent=2) + "\n").encode())
 	return summary
@@ -265,24 +256,19 @@ def add_rigid(native, out, env=None):
 # and model closure they name, and the authored name rows, in the
 # item shard of this import's band.
 # ================
-def add_items(native, output, archives, prior):
-	text_root = output / later_world_import.TEXT_ROOT
-	native_text = Path(native) / later_world_import.TEXT_ROOT
+def add_items(variant, archives, prior):
 	rows = scroll_rows()
-	occupied = published_ids.occupied_objects(text_root, (ITEM_SHARD,))
+	occupied = published_ids.occupied_objects(variant, (ITEM_SHARD,))
 	allocated = published_ids.allocate(published_ids.OBJECTS, occupied, [row[ITEM_CODE] for row in rows], prior.get("items", {}))
 	for row in rows:
 		row[ITEM_ID] = str(allocated[row[ITEM_CODE]])
-	write_atomically(safe_target(text_root, ITEM_SHARD), cap110.encode_rows(rows))
-	manifest = text_root / "itemdata.txt"
-	current = manifest.read_bytes() if manifest.exists() else (native_text / "itemdata.txt").read_bytes()
-	names = [r[0] for r in tables.table_rows(current) if r and r[0].lower() != ITEM_SHARD]
-	write_atomically(manifest, cap110.encode_rows([[name] for name in names + [ITEM_SHARD]]))
-	resources = item_import.copy_asset_closure(rows, Path(native), output, archives, worn=False)
+	variant.write(variant_tables.text_path(ITEM_SHARD), cap110.encode_rows(rows))
+	variant_tables.list_shard_last(variant, ITEM_INDEX, ITEM_SHARD)
+	resources = item_import.copy_asset_closure(rows, variant, archives, worn=False)
 	texts = authored_texts(rows)
 	symbols = [row[1] for row in texts]
-	name_path = text_root / "textdataname.txt"
-	write_atomically(name_path, winter.replace_text_rows(name_path.read_bytes(), symbols, texts))
+	name_path = variant_tables.text_path(NAME_TABLE)
+	variant.write(name_path, winter.replace_text_rows(variant.read(name_path), symbols, texts))
 	return {
 		"items": {row[ITEM_CODE]: int(row[ITEM_ID]) for row in rows},
 		"itemSymbols": symbols,
@@ -297,20 +283,10 @@ def add_items(native, output, archives, prior):
 # authored name rows and the resources a previous build copied from
 # the later archives leave; everything else stays.
 # ================
-def reap_items(output, prior):
-	text_root = output / later_world_import.TEXT_ROOT
-	(text_root / ITEM_SHARD).unlink(missing_ok=True)
-	manifest = text_root / "itemdata.txt"
-	if manifest.exists():
-		names = [r[0] for r in tables.table_rows(manifest.read_bytes()) if r]
-		kept = [name for name in names if name.lower() != ITEM_SHARD]
-		if len(kept) != len(names):
-			write_atomically(manifest, cap110.encode_rows([[name] for name in kept]))
-	name_path = text_root / "textdataname.txt"
+def reap_items(variant, prior):
+	variant_tables.remove_shard(variant, ITEM_INDEX, ITEM_SHARD)
+	name_path = variant_tables.text_path(NAME_TABLE)
 	symbols = set(prior.get("itemSymbols", []))
-	if symbols and name_path.exists():
-		write_atomically(name_path, winter.drop_text_rows(name_path.read_bytes(), symbols))
-	for record in prior.get("itemResources", []):
-		folder = item_import.FOLDERS.get(record.get("archive"))
-		if folder:
-			safe_target(output / folder, record["path"]).unlink(missing_ok=True)
+	if symbols and variant.laid_file(name_path) is not None:
+		variant.write(name_path, winter.drop_text_rows(variant.read(name_path), symbols))
+	variant_tables.remove_later_assets(variant, prior.get("itemResources", []))

@@ -66,7 +66,7 @@ test("minutes clamp at the plate's two digits", () => {
 test("each digit names its own texture", () => {
 	assert.equal(
 		flagWarTimerDigitTexture( 7 ),
-		"/assets/images/Media_extracted/interface/timer/timer_7.png"
+		"/assets/images/Media_extracted/interface/timer/timer_7.texture"
 	);
 });
 

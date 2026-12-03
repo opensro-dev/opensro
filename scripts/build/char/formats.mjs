@@ -8,6 +8,7 @@ formats.mjs - native asset compilation
 import { readMeshCloth } from "../shared/meshCloth.mjs";
 import { readBmsSectionOffsets } from "../shared/bmsSections.mjs";
 import { parseModDataSection } from "../shared/bsrModifiers.mjs";
+import { readBsrMeshSection } from "../shared/bsrMeshSection.mjs";
 // SRO skinned-character file parsers (build-time).
 // Formats reverse-engineered and validated against the native client.
 //
@@ -51,7 +52,7 @@ export function parseCharacterBsr( buf, where = "<bsr>" ) {
 			environmentModifiers: []
 		};
 
-	const meshPaths = readCountedStringList( buf, ptr[1] );
+	const meshPaths = ptr[1] ? readBsrMeshSection( buf, ptr, where ).paths : [];
 
 	// Skeleton section @ptr[2]: u32 count, then count x {string bskPath, string attachBone}.
 	// attachBone is the WEARER bone the item's whole bone branch is parented to (RE:
@@ -261,25 +262,6 @@ export function parseAttachPartLink( buf ) {
 		);
 	}
 	return { a, b, c, pairs };
-}
-
-/*
-================
-readCountedStringList
-================
-*/
-function readCountedStringList( buf, off ) {
-	if ( !off || off + 4 > buf.length ) return [];
-	const count = buf.readUInt32LE( off );
-	if ( count > 4096 ) return [];
-	let p = off + 4;
-	const out = [];
-	for ( let i = 0; i < count && p + 4 <= buf.length; i += 1 ) {
-		const s = readStr( buf, p );
-		out.push( s.value );
-		p = s.nextOffset;
-	}
-	return out;
 }
 
 // ---------------------------------------------------------------- skinned BMS

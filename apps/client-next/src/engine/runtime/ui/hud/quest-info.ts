@@ -19,6 +19,7 @@ least one newly opened quest; with none, the section is destroyed
 
 ===========================================================================
 */
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import {
 	questInfoEntries,
 	questInfoIconFrame,
@@ -26,7 +27,7 @@ import {
 	type QuestInfoRecord
 } from "@/engine/foundation/ui/quest-info";
 
-export const questInfoIconPaths = [ 1, 2 ].map( n => `/assets/images/Media_extracted/icon/etc/qstinfoic_${n}.png` );
+export const questInfoIconPaths = [ 1, 2 ].map( n => nativeImage( `Media/icon/etc/qstinfoic_${n}.ddj` ) );
 
 /*
 ================

@@ -31,11 +31,12 @@ from vsro import import_vsro_alexandria as tables
 from content import later_tables
 from content import later_world_import
 from avatars import mall_avatar_import as avatars
-from content import nasrun_import as nasrun
 from core import sro_pk2
-from content import later_items_import as item_assets
-from core.prepare_client_resources import write_atomically
-from core.sro_paths import SCRIPTS_DATA, trees_overlap
+from content import later_fortress_import as fortress
+from content import skytemple_import as sky
+from content import variant_tables
+from core.atomic_write import write_atomically
+from core.sro_paths import SCRIPTS_DATA
 from core import build_env
 
 FLAG = "SRO_FORGOTTEN_WORLD_ENTRY"
@@ -44,13 +45,17 @@ CHARACTER_SHARD = "characterdata_370000.txt"
 SKILL_SHARD = "skilldata_370000.txt"
 TRIGGER_FILE = "temple-triggers.json"
 ATTENDANT_FILE = "temple-attendants.json"
-ZONE_IFO = "Data_extracted/navmesh/objectstring.god.portonly.ifo"
-TEXT_ROOT = later_world_import.TEXT_ROOT
+ZONE_IFO = "Data/navmesh/objectstring.god.portonly.ifo"
+# The tables the import lays rows in.
+CHARACTER_INDEX = "characterdata.txt"
+SKILL_INDEX = "skilldata.txt"
+ZONE_TABLE = "eventzonedata.txt"
+NAME_TABLE = "textdataname.txt"
+UI_TABLE = "textuisystem.txt"
 SOURCE = SCRIPTS_DATA / "temple-trigger-source.json"
 ATTENDANT_SOURCE = SCRIPTS_DATA / "temple-attendant-source.json"
 ATTENDANT_FORMAT = "opensro-temple-attendant-source-v1"
 ATTENDANT_KINDS = ("NPC_FWORLD_RECALL_PARTY", "NPC_INS_EXIT_TELEPORT")
-NAVMESH = Path("Data_extracted") / "navmesh"
 
 
 # ================
@@ -136,26 +141,21 @@ def zone_rows(read, zone_names):
 # and skill shards, the owned name and UI rows, the placement file, the
 # copied resources and the marker.
 # ================
-def remove_owned(output, prior):
-	text_root = output / TEXT_ROOT
-	(text_root / TRIGGER_FILE).unlink(missing_ok=True)
-	(text_root / ATTENDANT_FILE).unlink(missing_ok=True)
-	(text_root / CHARACTER_SHARD).unlink(missing_ok=True)
-	(text_root / SKILL_SHARD).unlink(missing_ok=True)
-	cap110.unlist_shard(text_root, "characterdata.txt", CHARACTER_SHARD)
-	cap110.unlist_shard(text_root, "skilldata.txt", SKILL_SHARD)
+def remove_owned(variant, prior):
+	variant_tables.remove_file(variant, TRIGGER_FILE)
+	variant_tables.remove_file(variant, ATTENDANT_FILE)
+	variant_tables.remove_shard(variant, CHARACTER_INDEX, CHARACTER_SHARD)
+	variant_tables.remove_shard(variant, SKILL_INDEX, SKILL_SHARD)
 	zone_ids = {str(zone) for zone in prior.get("zoneIds", [])}
 	if zone_ids:
-		zone_path = text_root / "eventzonedata.txt"
-		if zone_path.exists():
-			write_atomically(zone_path, cap110.encode_rows(
-				[row for row in tables.table_rows(zone_path.read_bytes()) if len(row) <= 1 or row[1] not in zone_ids]))
-	nasrun.strip_texts(text_root / "textdataname.txt", set(prior.get("nameSymbols", [])))
-	nasrun.strip_texts(text_root / "textuisystem.txt", set(prior.get("uiTexts", [])))
-	effects.reap_later_effects(text_root, prior)
-	(output / ZONE_IFO).unlink(missing_ok=True)
-	item_assets.remove_assets(output, prior.get("assets", []))
-	(output / MARKER).unlink(missing_ok=True)
+		sky.keep_rows(variant, ZONE_TABLE, lambda row: len(row) <= 1 or row[1] not in zone_ids)
+	variant_tables.strip_texts(variant, NAME_TABLE, set(prior.get("nameSymbols", [])))
+	variant_tables.strip_texts(variant, UI_TABLE, set(prior.get("uiTexts", [])))
+	effects.reap_later_effects(variant, prior)
+	if variant.laid_file(ZONE_IFO) is not None:
+		variant.remove(ZONE_IFO)
+	variant_tables.remove_later_assets(variant, prior.get("assets", []))
+	(variant.root / MARKER).unlink(missing_ok=True)
 
 
 # ================
@@ -165,14 +165,14 @@ def remove_owned(output, prior):
 # nest a trigger activates must be one of its SpawnType 1 nests, and every
 # hive nest must exist. A mismatch is refused by name.
 # ================
-def check_population(text_root, evidence):
-	path = text_root / god_import.POPULATION_FILE
-	if not path.exists():
+def check_population(variant, evidence):
+	game_path = variant_tables.text_path(god_import.POPULATION_FILE)
+	if not variant.exists(game_path):
 		return
 	try:
-		document = json.loads(path.read_text(encoding="utf-8"))
+		document = json.loads(variant.read(game_path).decode("utf-8"))
 	except ValueError as error:
-		raise ValueError(f"{path} is unreadable: {error}")
+		raise ValueError(f"{game_path} is unreadable: {error}")
 	rows = {row["NestID"]: row for row in document.get("Rows", [])}
 	for nest in evidence["activeNests"]:
 		row = rows.get(nest)
@@ -181,22 +181,27 @@ def check_population(text_root, evidence):
 		if row.get("SpawnType", 0) != 1:
 			raise ValueError(f"trigger activates nest {nest}, which is not a SpawnType 1 nest")
 	for hive, row in evidence["hives"].items():
-		for nest in row["nests"]:
-			if nest not in rows:
-				raise ValueError(f"trigger hive {hive} names nest {nest}, which the temple population lacks")
+		missing = [nest for nest in row["nests"] if nest not in rows]
+		if missing:
+			raise ValueError(f"trigger hive {hive} names nest {missing[0]}, which the temple population lacks")
 
 
 # ================
 # add_temple_triggers
 # ================
 def add_temple_triggers(vsro_root, native, output, env=None):
-	native, output = Path(native).resolve(), Path(output).resolve()
-	if trees_overlap(native, output):
-		raise ValueError("Forgotten World trigger output must be separate from native extraction")
-	marker = output / MARKER
+	with later_world_import.open_variant("Forgotten World trigger", native, output) as variant:
+		return stage_temple_triggers(vsro_root, variant, env)
+
+
+# ================
+# stage_temple_triggers
+# ================
+def stage_temple_triggers(vsro_root, variant, env):
+	marker = variant.root / MARKER
 	prior = cap110.read_json(marker) if marker.exists() else {}
 	if not enabled(env):
-		remove_owned(output, prior)
+		remove_owned(variant, prior)
 		return {"enabled": False}
 	god_import.require_entry_pairing(env)
 	if not vsro_root:
@@ -210,57 +215,27 @@ def add_temple_triggers(vsro_root, native, output, env=None):
 		raise ValueError(f"{ATTENDANT_SOURCE.name} is not {ATTENDANT_FORMAT}")
 	zones = source_zones(evidence)
 	zone_names = set(zones)
-	text_root = output / TEXT_ROOT
 	# Rebuild texts from the preceding layers, retaining marker-owned ids.
-	nasrun.strip_texts(text_root / "textdataname.txt", set(prior.get("nameSymbols", [])))
-	nasrun.strip_texts(text_root / "textuisystem.txt", set(prior.get("uiTexts", [])))
+	variant_tables.strip_texts(variant, NAME_TABLE, set(prior.get("nameSymbols", [])))
+	variant_tables.strip_texts(variant, UI_TABLE, set(prior.get("uiTexts", [])))
 	with ExitStack() as stack:
 		archives, hashes = avatars.open_archives(stack, vsro_root, avatars.VSRO_SOURCE)
-		media, index = archives["Media"]
-		read = later_tables.Archive.media(media, index)
-		gate_codes = {zone["structure"] for zone in zones.values()}
-		character_refs = later_tables.characters(read)
-		gate_refs = {code: row for code, row in character_refs.items()
-			if code in gate_codes}
-		missing = sorted(gate_codes - set(gate_refs))
-		if missing:
-			raise ValueError("the pinned VSRO client lacks gate structures: " + str(missing))
-		# The attendants share the shard, so both kind sets stage in one
-		# allocation; the gate structures keep their characterinfo rows.
-		refs = {**gate_refs, **attendant_refs(character_refs)}
-		staged = later_world_import.stage_kinds("Forgotten World gates and attendants", read, refs, text_root, prior,
+		read = later_tables.Archive.media(*archives["Media"])
+		refs, gate_refs = trigger_refs(read, zones)
+		staged = later_world_import.stage_kinds("Forgotten World gates and attendants", read, refs, variant, prior,
 			CHARACTER_SHARD, SKILL_SHARD, lambda code: code in gate_refs, allocation_order=sorted(gate_refs))
-		rows = zone_rows(read, zone_names)
-		zone_path = text_root / "eventzonedata.txt"
-		current = tables.table_rows(zone_path.read_bytes())
-		known = {row[1] for row in current if len(row) > 1}
-		added = [row for row in rows if row[1] not in known]
-		write_atomically(zone_path, cap110.encode_rows(current + added))
-		ui_path = text_root / "textuisystem.txt"
-		ui_base = ui_path.read_bytes() if ui_path.exists() else (native / TEXT_ROOT / "textuisystem.txt").read_bytes()
-		ui, ui_added = items.merge_ui_texts(ui_base, read.rows("textuisystem.txt"), set(evidence["notices"]))
-		if not set(evidence["notices"]).issubset({row[1] for row in tables.table_rows(ui) if len(row) > 1}):
-			raise ValueError("the pinned VSRO client lacks gate notice texts")
-		write_atomically(ui_path, ui)
+		ui_added = stage_zone_tables(variant, read, zone_names, set(evidence["notices"]))
 		models = shared.copy_resource_closure(
 			shared.character_model_seeds(refs.values(), characters.MODEL_COLUMN),
-			native, output, archives, posture=shared.WALK_EVERYTHING)
-	check_population(text_root, evidence)
-	path, handle, data = tables.open_archive(v1696_root, "Data")
-	try:
-		entry = tables.archive_index(data).get("navmesh/objectstring.ifo")
-		if entry is None:
-			raise ValueError("the pinned v1.696 client has no navmesh/objectstring.ifo")
-		placements = objectstring_lines(sro_pk2.payload(data, entry).decode("latin1"), zone_names)
-	finally:
-		data.close()
-		handle.close()
+			variant, archives, posture=shared.WALK_EVERYTHING)
+	check_population(variant, evidence)
+	placements = later_placements(v1696_root, zone_names)
 	if len(placements) != len(zone_names):
 		raise ValueError("the v1.696 objectstring.ifo does not place every gate zone")
-	ifo = "JMXVOBJI1000\n" + str(len(placements)) + "\n" + "\n".join(placements) + "\n"
-	write_atomically(output / ZONE_IFO, ifo.encode("latin1"))
-	write_atomically(text_root / TRIGGER_FILE, SOURCE.read_bytes())
-	write_atomically(text_root / ATTENDANT_FILE, ATTENDANT_SOURCE.read_bytes())
+	ifo = fortress.OBJECTSTRING_HEADER + "\n" + str(len(placements)) + "\n" + "\n".join(placements) + "\n"
+	variant.write(ZONE_IFO, ifo.encode(fortress.OBJECTSTRING_ENCODING))
+	variant.write(variant_tables.text_path(TRIGGER_FILE), SOURCE.read_bytes())
+	variant.write(variant_tables.text_path(ATTENDANT_FILE), ATTENDANT_SOURCE.read_bytes())
 	summary = {"enabled": True, "triggerFile": TRIGGER_FILE, "zoneIds": sorted(zone["id"] for zone in zones.values()),
 		"zoneNames": sorted(zone_names), "assets": models, "archiveHashes": hashes,
 		"sourceSHA256": evidence["sourceSHA256"], "characterShard": CHARACTER_SHARD,
@@ -269,3 +244,56 @@ def add_temple_triggers(vsro_root, native, output, env=None):
 		**staged, "uiTexts": sorted(set(prior.get("uiTexts", [])) | set(ui_added))}
 	write_atomically(marker, (json.dumps(summary, indent=2) + "\n").encode())
 	return summary
+
+
+# ================
+# trigger_refs
+#
+# The gate structures the zones name and the attendants, by codename.
+# The attendants share the shard, so both kind sets stage in one
+# allocation; the gate structures keep their characterinfo rows.
+# Returns (every kind, the gate kinds).
+# ================
+def trigger_refs(read, zones):
+	gate_codes = {zone["structure"] for zone in zones.values()}
+	character_refs = later_tables.characters(read)
+	gate_refs = {code: row for code, row in character_refs.items() if code in gate_codes}
+	missing = sorted(gate_codes - set(gate_refs))
+	if missing:
+		raise ValueError("the pinned VSRO client lacks gate structures: " + str(missing))
+	return {**gate_refs, **attendant_refs(character_refs)}, gate_refs
+
+
+# ================
+# stage_zone_tables
+#
+# The gate zones' event-zone rows the variant lacks, and the gate
+# notices in the interface table. Returns the notice symbols added.
+# ================
+def stage_zone_tables(variant, read, zone_names, notices):
+	zone_path = variant_tables.text_path(ZONE_TABLE)
+	current = tables.table_rows(variant.read(zone_path))
+	known = {row[1] for row in current if len(row) > 1}
+	added = [row for row in zone_rows(read, zone_names) if row[1] not in known]
+	variant.write(zone_path, cap110.encode_rows(current + added))
+	ui_path = variant_tables.text_path(UI_TABLE)
+	ui, ui_added = items.merge_ui_texts(variant.read(ui_path), read.rows(UI_TABLE), notices)
+	if not notices.issubset({row[1] for row in tables.table_rows(ui) if len(row) > 1}):
+		raise ValueError("the pinned VSRO client lacks gate notice texts")
+	variant.write(ui_path, ui)
+	return ui_added
+
+
+# ================
+# later_placements
+#
+# The gate zones' placements out of the v1.696 objectstring.ifo.
+# ================
+def later_placements(v1696_root, zone_names):
+	_path, handle, data = tables.open_archive(v1696_root, "Data")
+	with handle, data:
+		entry = tables.archive_index(data).get(fortress.OBJECTSTRING)
+		if entry is None:
+			raise ValueError(f"the pinned v1.696 client has no {fortress.OBJECTSTRING}")
+		return objectstring_lines(sro_pk2.payload(data, entry).decode(fortress.OBJECTSTRING_ENCODING), zone_names)
+

@@ -14,7 +14,7 @@ cells using normalized UVs.
 
 `buildPetItemIcons()` publishes this source through full CIF and focused
 `pnpm assets refresh pet-loot` builds, with the normal publication ledger and
-UI icon packs. Set `SRO_GAME_ROOT` to your extracted client root.
+UI icon packs. Set `SRO_GAME_ROOT` to your client root.
 
 Top-right badges show server-observed Resolve, bear retaliation hits or crow
 burst progress. Mark Prey shows attacks remaining to recharge. The left row

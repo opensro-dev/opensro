@@ -56,7 +56,8 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, wr
 import { readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { defineAction, outputPath } from "../graph/action.mjs";
-import { keyOf, materialize, openStore, placeObject, readRecord, storeOutputs } from "../graph/store.mjs";
+import { keyOf, materialize, openStore, readRecord, storeOutputs } from "../graph/store.mjs";
+import { placeObject } from "../shared/fileLink.mjs";
 import { CLIENT_PUBLIC_ROOT, generatedPath, sharedCachePath } from "../../lib/generatedRoot.mjs";
 import { claimPublicFile, isPublicationOpen } from "../shared/publicationLedger.mjs";
 import { ENCODERS, encoderPath } from "./encoders.mjs";

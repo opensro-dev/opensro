@@ -133,10 +133,10 @@ test("a checked box draws its _on art and reports itself selected", () => {
 		window.setId( CHECK, "toggle" );
 		window.setChecked( CHECK, true );
 	} );
-	assert.ok( checked.frame.paths.includes( ROOT + "interface/ifcommon/com_check_on.png" ) );
+	assert.ok( checked.frame.paths.includes( ROOT + "interface/ifcommon/com_check_on.texture" ) );
 	assert.equal( checked.hit( "toggle" ).selected, true );
 	const unchecked = drawn( window => window.setId( CHECK, "toggle" ) );
-	assert.ok( unchecked.frame.paths.includes( ROOT + "interface/ifcommon/com_check_off.png" ) );
+	assert.ok( unchecked.frame.paths.includes( ROOT + "interface/ifcommon/com_check_off.texture" ) );
 	assert.equal( unchecked.hit( "toggle" ).selected, false );
 });
 
@@ -160,7 +160,7 @@ test("a button keeps its authored art for an empty image and labels its click", 
 		window.setImage( BUTTON, "" );
 		window.setStates( BUTTON, { press: true } );
 	} );
-	assert.ok( pressed.frame.paths.includes( ROOT + "interface/ifcommon/com_button_press.png" ) );
+	assert.ok( pressed.frame.paths.includes( ROOT + "interface/ifcommon/com_button_press.texture" ) );
 	// An empty label is no label: the click reads its id.
 	assert.equal( pressed.hit( "go" ).label, "go" );
 	const labelled = drawn( window => {

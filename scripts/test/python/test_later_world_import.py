@@ -11,19 +11,25 @@ the marker - the files it wrote, the availability bits it set, and
 the region rows it merged - beside the monster outputs the imports
 always reaped. The self-driven worlds enter that reap through
 their public add functions, pinned below.
+
+Every tree here is a native client of archives (pk2_fixture) and a
+variant over it; a marker enrols folded game paths.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import pk2_fixture
 import later_fixtures
+import contextlib
 import dataclasses
 import json
 import os
-import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
+from content import later_sectors
 from content import hunting2_import as hunting2
 from content import jupiter_import as jupiter
 from content import later_world_import as later
@@ -33,7 +39,21 @@ from content import alexandria_npcs as characters
 from cap110 import cap110_monsters as cap110
 from vsro import import_vsro_alexandria as tables
 from content import later_tables
+from core import game_tree
 from core import shard_switch
+
+# The availability file, its header and one sector's bit (JMXVMFO).
+MAPINFO = later_sectors.MAPINFO
+MAPINFO_HEADER = b"JMXVMFO 1000" + bytes(12)
+MAPINFO_BITS = 8192
+MAPINFO_OFFSET = 24
+SECTOR_BITS = 8
+# The Jupiter region the reap fixture enrols, and the sector it lays.
+JUPITER_REGION = "21707"
+JUPITER_SECTOR = (129, 85)
+NATIVE_SECTOR = (1, 1)
+JUPITER_FILES = ("Map/85/129.m", "Data/navmesh/nv_55f1.nvm", "Media/minimap/129x85.ddj")
+KEPT_FILE = "Map/keep.txt"
 
 
 # ================
@@ -44,96 +64,120 @@ def utf16(rows):
 
 
 # ================
+# text
+#
+# The game path of one textdata table.
+# ================
+def text(name):
+	return pk2_fixture.text_path(name)
+
+
+# ================
+# mapinfo
+#
+# An availability file with the bits of sectors set.
+# ================
+def mapinfo(*sectors):
+	data = bytearray(MAPINFO_HEADER + bytes(MAPINFO_BITS))
+	for sector_x, sector_y in sectors:
+		region_id = (sector_y << SECTOR_BITS) | sector_x
+		data[MAPINFO_OFFSET + (region_id >> 3)] |= 0x80 >> (region_id & 7)
+	return bytes(data)
+
+
+# ================
+# available
+# ================
+def available(data, sector):
+	region_id = (sector[1] << SECTOR_BITS) | sector[0]
+	return bool(data[MAPINFO_OFFSET + (region_id >> 3)] & (0x80 >> (region_id & 7)))
+
+
+# ================
+# lay_world
+#
+# A native client with the two region tables (a placeholder row for
+# region_id, one native region, one native zone) and native_files, and a
+# variant the world's merge has been into: the placeholder replaced by
+# code, the region's zone rows joined, files written, the sectors'
+# availability bits set, and the world's record in its marker.
+# ================
+def lay_world(base, module, region_id, code, zone, files, sectors, native_files=None):
+	native, out = base / "native", base / "out"
+	pk2_fixture.native_client(native, {
+		text("regioncode.txt"): utf16([["0", region_id, "xxx", "0"], ["0", "12345", "NATIVE_CODE", "0"]]),
+		text("textzonename.txt"): utf16([["0", "NATIVE_ZONE"] + ["x"] * 8]),
+		**(native_files or {}),
+	})
+	with game_tree.variant_tree(native, out) as variant:
+		variant.write(text("regioncode.txt"), utf16([["0", "12345", "NATIVE_CODE", "0"], ["0", region_id, code, "0"]]))
+		variant.write(text("textzonename.txt"), utf16([
+			["0", "NATIVE_ZONE"] + ["x"] * 8, ["0", region_id] + ["x"] * 8, ["0", zone] + ["x"] * 8]))
+		variant.write(text("skilleffect.txt"), utf16([
+			["#section", "characterinfo"], ["MOB_NATIVE"] + ["0"] * 12, ["#section", "skillaniset"]]))
+		variant.write(text("textdataname.txt"), utf16([["1", "UIO_OBJ_MOB_NATIVE", "Native"]]))
+		variant.write(text("skilldata.txt"), later_fixtures.index("skilldata_5000.txt"))
+		variant.write(text(module.CHARACTER_SHARD), utf16([]))
+		for game_path in (*files, KEPT_FILE):
+			variant.write(game_path, b"x")
+		variant.write(MAPINFO, mapinfo(*sectors))
+	(out / module.MARKER).write_text(json.dumps({
+		"characters": {},
+		"regionMerge": {
+			"files": [game_tree.sro_pk2.fold_ascii(game_path) for game_path in files],
+			"sectors": [list(sectors[0])],
+			"regions": [int(region_id)],
+			"prefixes": [code + "_"],
+		},
+	}), encoding="utf-8")
+	return native, out
+
+
+# ================
 # LaterWorldReapTest
 # ================
 class LaterWorldReapTest(unittest.TestCase):
 	# ================
 	# fixture
 	#
-	# A native textdata (a placeholder region row, one native region,
-	# one native zone) and a variant the Jupiter merge has been into:
-	# the placeholder replaced by the later code row, the region's
-	# zone rows joined, the enrolled files written, one availability
+	# The Jupiter merge's tree: its three files enrolled, its sector's
 	# bit set - and one bit of the tree's own that must survive.
 	# ================
-	def fixture(self, base):
-		native, out = base / "native", base / "out"
-		native_tables = native / jupiter.TEXT_ROOT
-		native_tables.mkdir(parents=True)
-		(native_tables / "regioncode.txt").write_bytes(utf16([
-			["0", "21707", "xxx", "0"], ["0", "12345", "NATIVE_CODE", "0"]]))
-		(native_tables / "textzonename.txt").write_bytes(utf16([
-			["0", "NATIVE_ZONE"] + ["x"] * 8]))
-		text_root = out / jupiter.TEXT_ROOT
-		text_root.mkdir(parents=True)
-		(text_root / "regioncode.txt").write_bytes(utf16([
-			["0", "12345", "NATIVE_CODE", "0"], ["0", "21707", "JUPITER_FIELD", "0"]]))
-		(text_root / "textzonename.txt").write_bytes(utf16([
-			["0", "NATIVE_ZONE"] + ["x"] * 8,
-			["0", "21707"] + ["x"] * 8,
-			["0", "JUPITER_FIELD_EAST"] + ["x"] * 8]))
-		(text_root / "skilleffect.txt").write_bytes(utf16([
-			["#section", "characterinfo"], ["MOB_NATIVE"] + ["0"] * 12, ["#section", "skillaniset"]]))
-		(text_root / "textdataname.txt").write_bytes(utf16([["1", "UIO_OBJ_MOB_NATIVE", "Native"]]))
-		(text_root / "skilldata.txt").write_bytes(later_fixtures.index("skilldata_5000.txt"))
-		(text_root / jupiter.CHARACTER_SHARD).write_bytes(utf16([]))
-		for relative in ("Map_extracted/85/129.m", "Data_extracted/navmesh/nv_55f1.nvm",
-				"Media_extracted/minimap/129x85.ddj", "Map_extracted/keep.txt"):
-			target = out / relative
-			target.parent.mkdir(parents=True, exist_ok=True)
-			target.write_bytes(b"x")
-		mapinfo = bytearray(b"JMXVMFO 1000" + bytes(12) + bytes(8192))
+	def fixture(self, base, native_files=None):
+		return lay_world(base, jupiter, JUPITER_REGION, "JUPITER_FIELD", "JUPITER_FIELD_EAST", JUPITER_FILES,
+			(JUPITER_SECTOR, NATIVE_SECTOR), native_files)
 
-		def set_bit(sector_x, sector_y):
-			region_id = (sector_y << 8) | sector_x
-			mapinfo[24 + (region_id >> 3)] |= 0x80 >> (region_id & 7)
-
-		set_bit(129, 85)
-		set_bit(1, 1)
-		(out / "Data_extracted" / "navmesh" / "mapinfo.mfo").write_bytes(bytes(mapinfo))
-		(out / jupiter.MARKER).write_text(json.dumps({
-			"characters": {},
-			"regionMerge": {
-				"files": ["map_extracted/85/129.m", "data_extracted/navmesh/nv_55f1.nvm",
-					"media_extracted/minimap/129x85.ddj"],
-				"sectors": [[129, 85]],
-				"regions": [21707],
-				"prefixes": ["JUPITER_FIELD_"],
-			},
-		}), encoding="utf-8")
-		return native, out, text_root
+	# ================
+	# reap
+	# ================
+	def reap(self, native, out):
+		with game_tree.variant_tree(native, out) as variant:
+			later.reap_world(jupiter.SPEC, variant)
 
 	# ================
 	# test_off_reaps_the_enrolled_region_merge
 	# ================
 	def test_off_reaps_the_enrolled_region_merge(self):
 		with tempfile.TemporaryDirectory() as root:
-			native, out, text_root = self.fixture(Path(root))
-			later.reap_world(jupiter.SPEC, native, out)
-			for relative in ("Map_extracted/85/129.m", "Data_extracted/navmesh/nv_55f1.nvm",
-					"Media_extracted/minimap/129x85.ddj", jupiter.CHARACTER_SHARD):
-				self.assertFalse((out / relative).exists() if relative != jupiter.CHARACTER_SHARD
-					else (text_root / relative).exists())
-			self.assertTrue((out / "Map_extracted" / "keep.txt").exists())
+			native, out = self.fixture(Path(root))
+			self.reap(native, out)
+			with game_tree.variant_tree(native, out) as variant:
+				for game_path in (*JUPITER_FILES, text(jupiter.CHARACTER_SHARD)):
+					self.assertFalse(variant.exists(game_path), game_path)
+				self.assertTrue(variant.exists(KEPT_FILE))
+				self.assertFalse(available(variant.read(MAPINFO), JUPITER_SECTOR))
+				self.assertTrue(available(variant.read(MAPINFO), NATIVE_SECTOR))
+				regioncode = variant.read(text("regioncode.txt")).decode("utf-16")
+				zonename = variant.read(text("textzonename.txt")).decode("utf-16")
 			self.assertFalse((out / jupiter.MARKER).exists())
-			mapinfo = (out / "Data_extracted" / "navmesh" / "mapinfo.mfo").read_bytes()
-
-			def available(sector_x, sector_y):
-				region_id = (sector_y << 8) | sector_x
-				return bool(mapinfo[24 + (region_id >> 3)] & (0x80 >> (region_id & 7)))
-
-			self.assertFalse(available(129, 85))
-			self.assertTrue(available(1, 1))
-			regioncode = (text_root / "regioncode.txt").read_bytes().decode("utf-16")
 			self.assertIn("xxx", regioncode)
 			self.assertIn("NATIVE_CODE", regioncode)
 			self.assertNotIn("JUPITER_FIELD", regioncode)
-			zonename = (text_root / "textzonename.txt").read_bytes().decode("utf-16")
 			self.assertIn("NATIVE_ZONE", zonename)
-			self.assertNotIn("21707", zonename)
+			self.assertNotIn(JUPITER_REGION, zonename)
 			self.assertNotIn("JUPITER_FIELD_EAST", zonename)
 			# A second off build has nothing enrolled and stays quiet.
-			later.reap_world(jupiter.SPEC, native, out)
+			self.reap(native, out)
 
 	# ================
 	# test_off_keeps_a_sector_native_already_enables
@@ -143,88 +187,34 @@ class LaterWorldReapTest(unittest.TestCase):
 	# ================
 	def test_off_keeps_a_sector_native_already_enables(self):
 		with tempfile.TemporaryDirectory() as root:
-			native, out, _ = self.fixture(Path(root))
-			native_map = bytearray(b"JMXVMFO 1000" + bytes(12) + bytes(8192))
-			region_id = (85 << 8) | 129
-			native_map[24 + (region_id >> 3)] |= 0x80 >> (region_id & 7)
-			(native / "Data_extracted" / "navmesh").mkdir(parents=True)
-			(native / "Data_extracted" / "navmesh" / "mapinfo.mfo").write_bytes(bytes(native_map))
-			later.reap_world(jupiter.SPEC, native, out)
-			mapinfo = (out / "Data_extracted" / "navmesh" / "mapinfo.mfo").read_bytes()
-			self.assertTrue(mapinfo[24 + (region_id >> 3)] & (0x80 >> (region_id & 7)))
+			native, out = self.fixture(Path(root), {MAPINFO: mapinfo(JUPITER_SECTOR)})
+			self.reap(native, out)
+			self.assertTrue(available(pk2_fixture.read_variant(native, out, MAPINFO), JUPITER_SECTOR))
 
 	# ================
 	# test_off_refuses_an_enrolled_path_outside_the_overlay
 	# ================
 	def test_off_refuses_an_enrolled_path_outside_the_overlay(self):
 		with tempfile.TemporaryDirectory() as root:
-			native, out, _ = self.fixture(Path(root))
-			marker = json.loads((out / jupiter.MARKER).read_text(encoding="utf-8"))
-			marker["regionMerge"]["files"] = ["../native/keep.txt"]
-			(out / jupiter.MARKER).write_text(json.dumps(marker), encoding="utf-8")
-			(native / "keep.txt").write_bytes(b"x")
-			with self.assertRaises(ValueError):
-				later.reap_world(jupiter.SPEC, native, out)
-			self.assertTrue((native / "keep.txt").exists())
+			native, out = self.fixture(Path(root))
+			keep = Path(root) / "keep.txt"
+			keep.write_bytes(b"x")
+			for outside in ("../keep.txt", "map/../../../keep.txt"):
+				marker = json.loads((out / jupiter.MARKER).read_text(encoding="utf-8"))
+				marker["regionMerge"]["files"] = [outside]
+				(out / jupiter.MARKER).write_text(json.dumps(marker), encoding="utf-8")
+				with self.assertRaises(ValueError):
+					self.reap(native, out)
+				self.assertTrue(keep.exists())
 
 	# ================
 	# test_off_without_a_prior_build_is_quiet
 	# ================
 	def test_off_without_a_prior_build_is_quiet(self):
 		with tempfile.TemporaryDirectory() as root:
-			base = Path(root)
-			later.reap_world(jupiter.SPEC, base / "native", base / "out")
-			self.assertFalse((base / "out" / jupiter.MARKER).exists())
-
-	# ================
-	# enrolled_fixture
-	#
-	# One self-driven world's post-merge tree, fabricated as
-	# merge_world would have left it: the region row replaced, the
-	# zone rows joined, the enrolled sector file written, its
-	# availability bit set, and the world's record in its marker.
-	# ================
-	def enrolled_fixture(self, base, module, region_id, sector, code, zone):
-		native, out = base / "native", base / "out"
-		native_tables = native / module.TEXT_ROOT
-		native_tables.mkdir(parents=True)
-		(native_tables / "regioncode.txt").write_bytes(utf16([
-			["0", str(region_id), "xxx", "0"], ["0", "12345", "NATIVE_CODE", "0"]]))
-		(native_tables / "textzonename.txt").write_bytes(utf16([
-			["0", "NATIVE_ZONE"] + ["x"] * 8]))
-		text_root = out / module.TEXT_ROOT
-		text_root.mkdir(parents=True)
-		(text_root / "regioncode.txt").write_bytes(utf16([
-			["0", "12345", "NATIVE_CODE", "0"], ["0", str(region_id), code, "0"]]))
-		(text_root / "textzonename.txt").write_bytes(utf16([
-			["0", "NATIVE_ZONE"] + ["x"] * 8,
-			["0", str(region_id)] + ["x"] * 8,
-			["0", zone] + ["x"] * 8]))
-		(text_root / module.CHARACTER_SHARD).write_bytes(utf16([]))
-		(text_root / "skilleffect.txt").write_bytes(utf16([
-			["#section", "characterinfo"], ["MOB_NATIVE"] + ["0"] * 12, ["#section", "skillaniset"]]))
-		(text_root / "textdataname.txt").write_bytes(utf16([["1", "UIO_OBJ_MOB_NATIVE", "Native"]]))
-		(text_root / "skilldata.txt").write_bytes(later_fixtures.index("skilldata_5000.txt"))
-		sector_relative = f"Map_extracted/{sector[1]}/{sector[0]}.m"
-		for relative in (sector_relative, "Map_extracted/keep.txt"):
-			target = out / relative
-			target.parent.mkdir(parents=True, exist_ok=True)
-			target.write_bytes(b"x")
-		mapinfo = bytearray(b"JMXVMFO 1000" + bytes(12) + bytes(8192))
-		region_key = (sector[1] << 8) | sector[0]
-		mapinfo[24 + (region_key >> 3)] |= 0x80 >> (region_key & 7)
-		nav_dir = out / "Data_extracted" / "navmesh"
-		nav_dir.mkdir(parents=True, exist_ok=True)
-		(nav_dir / "mapinfo.mfo").write_bytes(bytes(mapinfo))
-		(out / module.MARKER).write_text(json.dumps({
-			"regionMerge": {
-				"files": [sector_relative.lower()],
-				"sectors": [[sector[0], sector[1]]],
-				"regions": [region_id],
-				"prefixes": [code + "_"],
-			},
-		}), encoding="utf-8")
-		return native, out, text_root, sector_relative, region_key
+			native = pk2_fixture.native_client(Path(root) / "native", {})
+			self.reap(native, Path(root) / "out")
+			self.assertFalse((Path(root) / "out" / jupiter.MARKER).exists())
 
 	# ================
 	# check_off_reaps_the_region_merge
@@ -237,22 +227,22 @@ class LaterWorldReapTest(unittest.TestCase):
 	# below failed.
 	# ================
 	def check_off_reaps_the_region_merge(self, module, flag, entry, region_id, sector, code, zone):
+		sector_path = f"Map/{sector[1]}/{sector[0]}.m"
 		with tempfile.TemporaryDirectory() as root:
-			native, out, text_root, sector_relative, region_key = self.enrolled_fixture(
-				Path(root), module, region_id, sector, code, zone)
+			native, out = lay_world(Path(root), module, str(region_id), code, zone, (sector_path,), (sector,))
 			with mock.patch.dict(os.environ, {flag: ""}):
 				self.assertEqual(entry(native, out), {"enabled": False})
-			self.assertFalse((out / sector_relative).exists())
-			self.assertTrue((out / "Map_extracted" / "keep.txt").exists())
-			self.assertFalse((text_root / module.CHARACTER_SHARD).exists())
+			with game_tree.variant_tree(native, out) as variant:
+				self.assertFalse(variant.exists(sector_path))
+				self.assertTrue(variant.exists(KEPT_FILE))
+				self.assertFalse(variant.exists(text(module.CHARACTER_SHARD)))
+				self.assertFalse(available(variant.read(MAPINFO), sector))
+				regioncode = variant.read(text("regioncode.txt")).decode("utf-16")
+				zonename = variant.read(text("textzonename.txt")).decode("utf-16")
 			self.assertFalse((out / module.MARKER).exists())
-			mapinfo = (out / "Data_extracted" / "navmesh" / "mapinfo.mfo").read_bytes()
-			self.assertFalse(mapinfo[24 + (region_key >> 3)] & (0x80 >> (region_key & 7)))
-			regioncode = (text_root / "regioncode.txt").read_bytes().decode("utf-16")
 			self.assertIn("xxx", regioncode)
 			self.assertIn("NATIVE_CODE", regioncode)
 			self.assertNotIn(code, regioncode)
-			zonename = (text_root / "textzonename.txt").read_bytes().decode("utf-16")
 			self.assertIn("NATIVE_ZONE", zonename)
 			self.assertNotIn(str(region_id), zonename)
 			with mock.patch.dict(os.environ, {flag: ""}):
@@ -274,37 +264,6 @@ class LaterWorldReapTest(unittest.TestCase):
 
 
 # ================
-# pk2
-#
-# A test archive holding files at nested paths ({"a/b.txt": bytes}).
-# ================
-def pk2(files):
-	from test_client_preparation import ArchiveBuilder
-	builder = ArchiveBuilder()
-	tree = {}
-	for path, raw in files.items():
-		node = tree
-		*folders, name = path.split("/")
-		for folder in folders:
-			node = node.setdefault(folder, {})
-		node[name] = raw
-
-	def emit(node):
-		offset = builder.folder([])
-		entries = []
-		for name, child in node.items():
-			if isinstance(child, dict):
-				entries.append((1, name.encode("ascii"), emit(child), 0))
-			else:
-				entries.append((2, name.encode("ascii"), *builder.add_payload(child)))
-		builder.blocks[offset] = entries
-		return offset
-
-	emit(tree)
-	return builder.build()
-
-
-# ================
 # MergeWorldParticleTest
 #
 # merge_world itself runs the particle walk: a model its Data pass
@@ -321,53 +280,44 @@ class MergeWorldParticleTest(unittest.TestCase):
 		textdata = later.tables.TEXTDATA
 		# One native row each: the merges number new rows past the highest.
 		catalog = b'JMXV2DTI1001\r\n1\r\n00000 0x00000000 "ok" "native.ddj"\r\n'
+		archive = pk2_fixture.archive_bytes
 		with tempfile.TemporaryDirectory() as temp:
 			base = Path(temp)
-			v1696, native, out = base / "v1696", base / "native", (base / "out").resolve()
+			v1696, out = base / "v1696", (base / "out").resolve()
 			v1696.mkdir()
-			(v1696 / "Map.pk2").write_bytes(pk2({"tile2d.ifo": catalog, "object.ifo": catalog}))
-			(v1696 / "Data.pk2").write_bytes(pk2({self.MODEL: b"JMXVBSR 0109"}))
-			(v1696 / "Media.pk2").write_bytes(pk2({textdata + "regioncode.txt": utf16([]),
+			(v1696 / "Map.pk2").write_bytes(archive({"tile2d.ifo": catalog, "object.ifo": catalog}))
+			(v1696 / "Data.pk2").write_bytes(archive({self.MODEL: b"JMXVBSR 0109"}))
+			(v1696 / "Media.pk2").write_bytes(archive({textdata + "regioncode.txt": utf16([]),
 				textdata + "textzonename.txt": utf16([])}))
-			(v1696 / "Particles.pk2").write_bytes(pk2({self.EFFECT: b"JMXVEFF"}))
-			for folder in ("Data_extracted", "Media_extracted", "Particles_extracted"):
-				(native / folder).mkdir(parents=True)
-			for name in ("tile2d.ifo", "object.ifo"):
-				target = out / "Map_extracted" / name
-				target.parent.mkdir(parents=True, exist_ok=True)
-				target.write_bytes(catalog)
-			mapinfo = out / "Data_extracted" / "navmesh" / "mapinfo.mfo"
-			mapinfo.parent.mkdir(parents=True)
-			mapinfo.write_bytes(b"JMXVMFO 1000" + bytes(12) + bytes(8192))
-			text_root = out / jupiter.TEXT_ROOT
-			text_root.mkdir(parents=True)
-			for name in ("regioncode.txt", "textzonename.txt"):
-				(text_root / name).write_bytes(utf16([]))
+			(v1696 / "Particles.pk2").write_bytes(archive({self.EFFECT: b"JMXVEFF"}))
+			native = pk2_fixture.native_client(base / "client" / "native", {
+				"Map/tile2d.ifo": catalog, "Map/object.ifo": catalog, MAPINFO: mapinfo(),
+				text("regioncode.txt"): utf16([]), text("textzonename.txt"): utf16([]),
+			})
 			walks = []
 
-			def walk(seeds, archives, walk_native, output, tolerate_gaps=False):
+			def walk(seeds, archives, variant, tolerate_gaps=False):
 				# The real walk parses the model and finds this program in
 				# the Particles archive; the archive read stays real.
 				data, index = archives["Particles"]
 				walks.append((seeds, sorted(archives), tolerate_gaps))
-				target = Path(output) / "Particles_extracted" / self.EFFECT
-				target.parent.mkdir(parents=True, exist_ok=True)
-				target.write_bytes(later.sro_pk2.payload(data, index[self.EFFECT]))
-				return {"files": ["Particles_extracted/" + self.EFFECT], "missingEffects": [],
+				variant.write("Particles/" + self.EFFECT, later.sro_pk2.payload(data, index[self.EFFECT]))
+				return {"files": ["Particles/" + self.EFFECT], "missingEffects": [],
 					"missingFiles": [], "unparsedFiles": []}
 
 			def monsters():
 				(out / jupiter.MARKER).write_text("{}", encoding="utf-8")
 				return {"enabled": True}
 
-			with mock.patch.object(skytemple_import, "copy_resource_closure", walk):
-				result = later.merge_world(jupiter.SPEC, native, out, v1696, [], monsters)
+			with mock.patch.object(skytemple_import, "copy_resource_closure", walk), \
+					game_tree.variant_tree(native, out) as variant:
+				result = later.merge_world(jupiter.SPEC, variant, v1696, [], monsters)
+				self.assertEqual(variant.read("Particles/" + self.EFFECT), b"JMXVEFF")
 			self.assertEqual(walks, [([self.MODEL], ["Data", "Particles"], True)])
-			self.assertEqual((out / "Particles_extracted" / self.EFFECT).read_bytes(), b"JMXVEFF")
 			self.assertEqual(result["particleFilesAdded"], 1)
 			record = json.loads((out / jupiter.MARKER).read_text(encoding="utf-8"))["regionMerge"]
-			self.assertIn("data_extracted/" + self.MODEL, record["files"])
-			self.assertIn("particles_extracted/" + self.EFFECT, record["files"])
+			self.assertIn("data/" + self.MODEL, record["files"])
+			self.assertIn("particles/" + self.EFFECT, record["files"])
 
 
 # ================
@@ -382,12 +332,12 @@ class MergeWorldParticleTest(unittest.TestCase):
 # ================
 class ParticleClosureTest(unittest.TestCase):
 	ENROLLED = {
-		"data_extracted/res/mob/jupiter/babilion.bsr",
-		"data_extracted/res/cos/p_ghost.bsr",
-		"data_extracted/res/dun/jupiter/hide/hide01_boss.cpd",
-		"data_extracted/prim/mesh/mob/jupiter/babilion.bms",
-		"map_extracted/1/2.m",
-		"media_extracted/minimap/1x2.ddj",
+		"data/res/mob/jupiter/babilion.bsr",
+		"data/res/cos/p_ghost.bsr",
+		"data/res/dun/jupiter/hide/hide01_boss.cpd",
+		"data/prim/mesh/mob/jupiter/babilion.bms",
+		"map/1/2.m",
+		"media/minimap/1x2.ddj",
 	}
 
 	# ================
@@ -397,8 +347,6 @@ class ParticleClosureTest(unittest.TestCase):
 	# opened and closed.
 	# ================
 	def fake_archives(self, log):
-		import contextlib
-
 		@contextlib.contextmanager
 		def opened(root):
 			log.append(("open", root))
@@ -414,21 +362,21 @@ class ParticleClosureTest(unittest.TestCase):
 	def test_every_enrolled_model_seeds_the_walk_over_both_archives(self):
 		calls, log = [], []
 
-		def closure(seeds, archives, native, output, tolerate_gaps=False):
-			calls.append((seeds, sorted(archives), native, output, tolerate_gaps))
-			return {"files": ["Particles_extracted/monster/jupiter/skill_jupiter_babilion_at11_body.efp",
-				"Particles_extracted/system/event_summer_ghost_pick.efp"],
+		def closure(seeds, archives, variant, tolerate_gaps=False):
+			calls.append((seeds, sorted(archives), variant, tolerate_gaps))
+			return {"files": ["Particles/monster/jupiter/skill_jupiter_babilion_at11_body.efp",
+				"Particles/system/event_summer_ghost_pick.efp"],
 				"missingEffects": ["monster/system_appear.efp"], "missingFiles": [], "unparsedFiles": []}
 
-		result = later.particle_closure("native", "out", "v1696", self.ENROLLED, closure, self.fake_archives(log))
+		result = later.particle_closure("variant", "v1696", self.ENROLLED, closure, self.fake_archives(log))
 		self.assertEqual(calls, [(["res/cos/p_ghost.bsr", "res/dun/jupiter/hide/hide01_boss.cpd",
-			"res/mob/jupiter/babilion.bsr"], ["Data", "Particles"], "native", "out", True)])
+			"res/mob/jupiter/babilion.bsr"], ["Data", "Particles"], "variant", True)])
 		self.assertEqual(log, [("open", "v1696"), ("close", "v1696")])
-		# The record's form: lower-case and overlay-relative, so
-		# reap_regions unlinks them with the Data files on a switch off.
+		# The record's form: folded game paths, so reap_regions drops them
+		# with the Data files on a switch off.
 		self.assertEqual(result["added"], [
-			"particles_extracted/monster/jupiter/skill_jupiter_babilion_at11_body.efp",
-			"particles_extracted/system/event_summer_ghost_pick.efp"])
+			"particles/monster/jupiter/skill_jupiter_babilion_at11_body.efp",
+			"particles/system/event_summer_ghost_pick.efp"])
 		self.assertEqual(result["gaps"], {"missingEffects": ["monster/system_appear.efp"]})
 
 	# ================
@@ -440,8 +388,7 @@ class ParticleClosureTest(unittest.TestCase):
 		def closure(*_args, **_kwargs):
 			raise AssertionError("no seed, no walk")
 
-		result = later.particle_closure("native", "out", "v1696", {"map_extracted/1/2.m"}, closure,
-			self.fake_archives(log))
+		result = later.particle_closure("variant", "v1696", {"map/1/2.m"}, closure, self.fake_archives(log))
 		self.assertEqual(result, {"added": [], "gaps": {}})
 		self.assertEqual(log, [])
 
@@ -449,16 +396,13 @@ class ParticleClosureTest(unittest.TestCase):
 	# test_the_reap_removes_the_enrolled_particle_files
 	# ================
 	def test_the_reap_removes_the_enrolled_particle_files(self):
+		effect = "Particles/system/event_summer_ghost_pick.efp"
 		with tempfile.TemporaryDirectory() as temp:
-			base = Path(temp)
-			native, out = base / "native", (base / "out").resolve()
-			native.mkdir()
-			effect = out / "Particles_extracted" / "system" / "event_summer_ghost_pick.efp"
-			effect.parent.mkdir(parents=True)
-			effect.write_bytes(b"JMXVEFF")
-			later.reap_regions(jupiter.SPEC, native, out,
-				{"files": ["particles_extracted/system/event_summer_ghost_pick.efp"]})
-			self.assertFalse(effect.exists())
+			native = pk2_fixture.native_client(Path(temp) / "native", {})
+			with game_tree.variant_tree(native, Path(temp) / "out") as variant:
+				variant.write(effect, b"JMXVEFF")
+				later.reap_regions(variant, {"files": [game_tree.sro_pk2.fold_ascii(effect)]})
+				self.assertFalse(variant.exists(effect))
 
 	# ================
 	# test_the_self_driven_merges_pin_the_particles_archive
@@ -468,15 +412,14 @@ class ParticleClosureTest(unittest.TestCase):
 	# ================
 	def test_the_self_driven_merges_pin_the_particles_archive(self):
 		self.assertIn("Particles", later.MERGE_ARCHIVES)
-		cases = ((hunting2, "SRO_HUNTING2", lambda: hunting2.add_hunting2("native", "out", "v1696")),
-			(muhan, "SRO_MUHAN", lambda: muhan.add_muhan("native", "out", "v1696", "exports")))
+		cases = ((hunting2, "SRO_HUNTING2", lambda: hunting2.merge_hunting2("variant", "v1696")),
+			(muhan, "SRO_MUHAN", lambda: muhan.merge_muhan("variant", "v1696", "exports")))
 		for module, flag, run in cases:
 			with self.subTest(flag=flag), mock.patch.dict(os.environ, {flag: "on"}), \
 					mock.patch.object(later, "require_pin", side_effect=SystemExit("pinned")) as pin:
 				with self.assertRaisesRegex(SystemExit, "pinned"):
 					run()
 				self.assertEqual(pin.call_args.args[2], later.MERGE_ARCHIVES)
-
 
 
 # ================
@@ -568,7 +511,7 @@ class MissingExportTest(unittest.TestCase):
 		with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, env, clear=True), \
 				mock.patch.object(later, "require_pin") as pin:
 			with self.assertRaises(SystemExit) as refusal:
-				later.add_world(spec, Path(tmp) / "native", Path(tmp) / "out", "v1696", None, False)
+				later.add_world(spec, SimpleNamespace(root=Path(tmp)), "v1696", None, False)
 		self.assert_names_the_way_out(refusal, spec.flag, spec.source_env)
 		pin.assert_not_called()
 
@@ -577,7 +520,7 @@ class MissingExportTest(unittest.TestCase):
 		env[muhan.FLAG] = "1"
 		with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, env, clear=True), 				mock.patch.object(later, "require_pin") as pin:
 			with self.assertRaises(SystemExit) as refusal:
-				muhan.add_muhan(Path(tmp) / "native", Path(tmp) / "out", "v1696")
+				muhan.merge_muhan(SimpleNamespace(root=Path(tmp)), "v1696", None)
 		self.assert_names_the_way_out(refusal, muhan.FLAG, muhan.SOURCE_ENV)
 		pin.assert_not_called()
 
@@ -600,16 +543,16 @@ class MapWorldTest(unittest.TestCase):
 		with tempfile.TemporaryDirectory() as temp:
 			marker = Path(temp) / self.SPEC.marker
 			marker.write_text(json.dumps({"regionMerge": {"regions": [7]}, "stale": 1}))
-			self.assertEqual(later.write_map_marker(self.SPEC, temp), {"enabled": True, "characters": 0})
+			variant = SimpleNamespace(root=Path(temp))
+			self.assertEqual(later.write_map_marker(self.SPEC, variant), {"enabled": True, "characters": 0})
 			self.assertEqual(json.loads(marker.read_text()), {"regionMerge": {"regions": [7]}, "enabled": True})
 
 	def test_off_reaps_and_reads_no_archive(self):
 		with tempfile.TemporaryDirectory() as temp:
-			native, out = Path(temp) / "native", Path(temp) / "out"
 			with mock.patch.dict(os.environ, {self.SPEC.flag: "off"}), 				mock.patch.object(later, "reap_world") as reap, 				mock.patch.object(later, "require_pin") as pin, 				mock.patch.object(later.tables, "open_archive") as opened, 				mock.patch.object(later, "merge_world") as merge:
-				self.assertEqual(later.add_map_world(self.SPEC, native, out, temp, lambda rows_of: [1]),
+				self.assertEqual(later.add_map_world(self.SPEC, "variant", temp, lambda rows_of: [1]),
 					{"enabled": False})
-			reap.assert_called_once_with(self.SPEC, native, out)
+			reap.assert_called_once_with(self.SPEC, "variant")
 			pin.assert_not_called()
 			opened.assert_not_called()
 			merge.assert_not_called()
@@ -625,13 +568,14 @@ class MapWorldTest(unittest.TestCase):
 				def rule(rows_of):
 					seen.append(rows_of("teleportdata.txt"))
 					return [25580]
-				self.assertEqual(later.add_map_world(self.SPEC, "n", "o", temp, rule), {"enabled": True})
+				self.assertEqual(later.add_map_world(self.SPEC, "variant", temp, rule), {"enabled": True})
 			self.assertEqual(order, ["pin", "open"])
 			self.assertEqual(pin.call_args.args[2], later.MERGE_ARCHIVES)
 			self.assertEqual(seen, [[["row", "text"]]])
-			media.close.assert_called_once()
-			handle.close.assert_called_once()
-			spec, _native, _out, root, regions, _monsters = merge.call_args.args
+			media.__exit__.assert_called_once()
+			handle.__exit__.assert_called_once()
+			spec, variant, root, regions, _monsters = merge.call_args.args
+			self.assertEqual(variant, "variant")
 			self.assertIs(spec, self.SPEC)
 			self.assertEqual((root, regions), (Path(temp), [25580]))
 
@@ -646,18 +590,18 @@ class MapWorldTest(unittest.TestCase):
 class LaterWorldStagedRefsTest(unittest.TestCase):
 	def test_a_default_spec_stages_every_claimed_kind(self):
 		refs = {"MOB_SD_OSIRIS_3": ["row"]}
-		self.assertIs(population.staged_refs(jupiter.SPEC, Path("."), refs), refs)
+		self.assertIs(population.staged_refs(jupiter.SPEC, "variant", refs), refs)
 
 	def test_a_placing_spec_leaves_a_standing_kind_on_its_row(self):
 		with tempfile.TemporaryDirectory() as temp:
-			text_root = Path(temp)
-			(text_root / "characterdata.txt").write_bytes(later_fixtures.index("characterdata_120000.txt"))
-			(text_root / "characterdata_120000.txt").write_bytes(utf16([
-				["1", "38210", "MOB_SD_OSIRIS_3"] + ["0"] * 10,
-				["1", "38211", "MOB_SD_OTHER"] + ["0"] * 10]))
+			native = pk2_fixture.native_client(Path(temp) / "native", pk2_fixture.text_files(
+				later_fixtures.sharded("characterdata.txt", {"characterdata_120000.txt": [
+					["1", "38210", "MOB_SD_OSIRIS_3"] + ["0"] * 10,
+					["1", "38211", "MOB_SD_OTHER"] + ["0"] * 10]})))
 			spec = dataclasses.replace(jupiter.SPEC, place_standing=True)
 			refs = {"MOB_SD_OSIRIS_3": ["a"], "MOB_SD_NEW": ["b"]}
-			self.assertEqual(population.staged_refs(spec, text_root, refs), {"MOB_SD_NEW": ["b"]})
+			with game_tree.variant_tree(native, Path(temp) / "out") as variant:
+				self.assertEqual(population.staged_refs(spec, variant, refs), {"MOB_SD_NEW": ["b"]})
 
 
 SUMMONER = "MOB_TEST_SUMMONER"
@@ -721,28 +665,29 @@ def later_text_row(symbol):
 # ================
 # summon_fixture
 #
-# A textdata tree holding one native kind, and the synthetic later
+# A native client holding one native kind, and the synthetic later
 # client stage_kinds reads: the summoner kind naming a summon skill,
 # the kinds the skill (and the first summoned kind's own skill)
 # summons, and a later row for the native kind. The summoner's skill
 # summons 2002 (staged) and 2003 (the native kind's later identity).
 # ================
 def summon_fixture(base, summons=(2002, 2003)):
-	text = base / later.TEXT_ROOT
-	text.mkdir(parents=True)
 	native_row = ["0"] * 120
 	native_row[0] = "1"
 	native_row[1] = str(NATIVE_ID)
 	native_row[2] = NATIVE_KIND
 	native_row[5] = "SN_" + NATIVE_KIND
-	later_fixtures.write_sharded(text, "characterdata.txt", {"characterdata_native.txt": [native_row]})
-	later_fixtures.write_sharded(text, "skilldata.txt", {"skilldata_native.txt": []})
-	(text / "textdataname.txt").write_bytes(later_fixtures.utf16([
-		["1", "SN_" + NATIVE_KIND, "native", "", "", "", "", "", "Native", ""],
-	]))
-	(text / "skilleffect.txt").write_bytes(later_fixtures.utf16([
-		["#section", "characterinfo"], ["#section", "skillaniset"],
-	]))
+	native = {
+		**later_fixtures.sharded("characterdata.txt", {"characterdata_native.txt": [native_row]}),
+		**later_fixtures.sharded("skilldata.txt", {"skilldata_native.txt": []}),
+		"textdataname.txt": later_fixtures.utf16([
+			["1", "SN_" + NATIVE_KIND, "native", "", "", "", "", "", "Native", ""],
+		]),
+		"skilleffect.txt": later_fixtures.utf16([
+			["#section", "characterinfo"], ["#section", "skillaniset"],
+		]),
+	}
+	client = pk2_fixture.native_client(base / "native", pk2_fixture.text_files(native))
 	data = {
 		"characterdata.txt": later_fixtures.utf16([
 			later_character_row(2001, SUMMONER, "7001"),
@@ -764,7 +709,7 @@ def summon_fixture(base, summons=(2002, 2003)):
 	}
 	read = later_tables.Archive(lambda name: data[name], lambda name: name in data, "fixture")
 	refs = {SUMMONER: characters.convert_character(later_character_row(2001, SUMMONER, "7001"))}
-	return text, read, refs
+	return game_tree.variant_tree(client, base / "out"), read, refs
 
 
 # ================
@@ -800,33 +745,34 @@ class SummonClosureTest(unittest.TestCase):
 	# ================
 	def test_staged_summons_resolve(self):
 		with tempfile.TemporaryDirectory() as temp:
-			text, read, refs = summon_fixture(Path(temp))
-			staged = later.stage_kinds("test kinds", read, refs, text, {},
-				"characterdata_900000.txt", "skilldata_900000.txt", lambda code: False)
-			self.assertEqual(sorted(staged["characters"]), sorted([SUMMONER, MINION, MINION2]))
-			self.assertNotIn(NATIVE_KIND, refs)
-			for code, later_id in ((SUMMONER, 2001), (MINION, 2002), (MINION2, 2004)):
-				self.assertNotEqual(staged["characters"][code], later_id)
-			characters_staged = {row[2]: int(row[1]) for row in
-				tables.table_rows((text / "characterdata_900000.txt").read_bytes()) if len(row) > 2}
-			self.assertEqual(characters_staged, staged["characters"])
-			skills = {row[3]: row for row in
-				tables.table_rows((text / "skilldata_900000.txt").read_bytes()) if len(row) > 3}
-			summon = skills["MSKILL_TEST_SUMMON"]
-			cells = cap110.skill_summon_ref_cells(summon)
-			self.assertEqual(int(summon[cells[0]]), staged["characters"][MINION])
-			self.assertEqual(int(summon[cells[1]]), NATIVE_ID)
-			# The record's other words ride along untouched.
-			self.assertEqual([summon[cells[0] + 1], summon[cells[0] + 2], summon[cells[0] + 3]],
-				["1", "1", "2"])
-			minion = skills["MSKILL_TEST_MINION"]
-			minion_cells = cap110.skill_summon_ref_cells(minion)
-			self.assertEqual(int(minion[minion_cells[0]]), staged["characters"][MINION2])
-			tree_ids = set(staged["characters"].values()) | {NATIVE_ID}
-			for row in skills.values():
-				for cell in cap110.skill_summon_ref_cells(row):
-					if int(row[cell]):
-						self.assertIn(int(row[cell]), tree_ids)
+			opened, read, refs = summon_fixture(Path(temp))
+			with opened as variant:
+				staged = later.stage_kinds("test kinds", read, refs, variant, {},
+					"characterdata_900000.txt", "skilldata_900000.txt", lambda code: False)
+				self.assertEqual(sorted(staged["characters"]), sorted([SUMMONER, MINION, MINION2]))
+				self.assertNotIn(NATIVE_KIND, refs)
+				for code, later_id in ((SUMMONER, 2001), (MINION, 2002), (MINION2, 2004)):
+					self.assertNotEqual(staged["characters"][code], later_id)
+				characters_staged = {row[2]: int(row[1]) for row in
+					tables.table_rows(variant.read(text("characterdata_900000.txt"))) if len(row) > 2}
+				self.assertEqual(characters_staged, staged["characters"])
+				skills = {row[3]: row for row in
+					tables.table_rows(variant.read(text("skilldata_900000.txt"))) if len(row) > 3}
+				summon = skills["MSKILL_TEST_SUMMON"]
+				cells = cap110.skill_summon_ref_cells(summon)
+				self.assertEqual(int(summon[cells[0]]), staged["characters"][MINION])
+				self.assertEqual(int(summon[cells[1]]), NATIVE_ID)
+				# The record's other words ride along untouched.
+				self.assertEqual([summon[cells[0] + 1], summon[cells[0] + 2], summon[cells[0] + 3]],
+					["1", "1", "2"])
+				minion = skills["MSKILL_TEST_MINION"]
+				minion_cells = cap110.skill_summon_ref_cells(minion)
+				self.assertEqual(int(minion[minion_cells[0]]), staged["characters"][MINION2])
+				tree_ids = set(staged["characters"].values()) | {NATIVE_ID}
+				for row in skills.values():
+					for cell in cap110.skill_summon_ref_cells(row):
+						if int(row[cell]):
+							self.assertIn(int(row[cell]), tree_ids)
 
 	# ================
 	# test_a_summoned_kind_the_server_owns_is_not_staged
@@ -842,18 +788,19 @@ class SummonClosureTest(unittest.TestCase):
 		owned = ["1", "14818", MINION] + ["0"] * 10
 		with tempfile.TemporaryDirectory() as temp, \
 				mock.patch.object(shard_switch, "server_characters", return_value=[owned]):
-			text, read, refs = summon_fixture(Path(temp))
-			staged = later.stage_kinds("test kinds", read, refs, text, {},
-				"characterdata_900000.txt", "skilldata_900000.txt", lambda code: False)
-			self.assertEqual(sorted(staged["characters"]), [SUMMONER])
-			shard = (text / "characterdata_900000.txt").read_bytes().decode("utf-16")
-			self.assertNotIn(MINION, shard)
-			skills = {row[3]: row for row in
-				tables.table_rows((text / "skilldata_900000.txt").read_bytes()) if len(row) > 3}
-			summon = skills["MSKILL_TEST_SUMMON"]
-			cells = cap110.skill_summon_ref_cells(summon)
-			self.assertEqual(int(summon[cells[0]]), 14818)
-			self.assertNotIn("MSKILL_TEST_MINION", skills)
+			opened, read, refs = summon_fixture(Path(temp))
+			with opened as variant:
+				staged = later.stage_kinds("test kinds", read, refs, variant, {},
+					"characterdata_900000.txt", "skilldata_900000.txt", lambda code: False)
+				self.assertEqual(sorted(staged["characters"]), [SUMMONER])
+				shard = variant.read(text("characterdata_900000.txt")).decode("utf-16")
+				self.assertNotIn(MINION, shard)
+				skills = {row[3]: row for row in
+					tables.table_rows(variant.read(text("skilldata_900000.txt"))) if len(row) > 3}
+				summon = skills["MSKILL_TEST_SUMMON"]
+				cells = cap110.skill_summon_ref_cells(summon)
+				self.assertEqual(int(summon[cells[0]]), 14818)
+				self.assertNotIn("MSKILL_TEST_MINION", skills)
 
 	# ================
 	# test_the_servers_characters_follow_the_tomb_switch
@@ -871,10 +818,11 @@ class SummonClosureTest(unittest.TestCase):
 	# ================
 	def test_unstaged_summon_refuses(self):
 		with tempfile.TemporaryDirectory() as temp:
-			text, read, refs = summon_fixture(Path(temp), summons=(2999,))
-			with self.assertRaisesRegex(ValueError, "does not carry"):
-				later.stage_kinds("test kinds", read, refs, text, {},
-					"characterdata_900000.txt", "skilldata_900000.txt", lambda code: False)
+			opened, read, refs = summon_fixture(Path(temp), summons=(2999,))
+			with opened as variant:
+				with self.assertRaisesRegex(ValueError, "does not carry"):
+					later.stage_kinds("test kinds", read, refs, variant, {},
+						"characterdata_900000.txt", "skilldata_900000.txt", lambda code: False)
 
 
 if __name__ == "__main__":

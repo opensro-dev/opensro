@@ -46,7 +46,7 @@ import mmap
 from pathlib import Path
 
 from cap110 import cap110_item_import as shared
-from core import convert_images
+from core.native_texture import TEXTURE_SUFFIX, write_texture
 from content import god_import
 from vsro import import_vsro_tomb_minimap as minimap
 from content import later_items_import
@@ -54,7 +54,7 @@ from content import later_tables
 from content import later_world_import
 from avatars import mall_avatar_import as avatars
 from core import sro_pk2
-from core.prepare_client_resources import safe_target, write_atomically
+from core.atomic_write import safe_target, write_atomically
 from core.sro_paths import PUBLIC_ROOT, build_state_path, trees_overlap
 from core import build_env
 from core import pin_file
@@ -78,7 +78,7 @@ THEME_COLUMNS = 7
 BOOK_ITEM_COLUMNS = 8
 BOOK_CATALOG = "assets/data/collection-book.json"
 BOOK_CATALOG_PUBLIC = "/assets/data/collection-book.json"
-# The published tree uses the extraction's own layout: one PNG per .ddj.
+# The published tree uses the extraction's own layout: one .texture per .ddj.
 IMAGE_PUBLIC_ROOT = "/assets/images/Media_extracted/"
 PUBLISH_MARKER = "collection-book-public.json"
 # The underbar (system menu) entry's icon, shipped with the underbar's
@@ -322,10 +322,10 @@ def add_temple_talismans(native, output, v1696_root=None):
 # ================
 # public_image
 #
-# One .ddj's published path: the extraction's layout with PNG.
+# One .ddj's published path: the extraction's layout with .texture.
 # ================
 def public_image(path):
-	return IMAGE_PUBLIC_ROOT + path[:-len(".ddj")] + ".png"
+	return IMAGE_PUBLIC_ROOT + path[:-len(".ddj")] + TEXTURE_SUFFIX
 
 
 # ================
@@ -360,7 +360,7 @@ def publish_collection_book(v1696_root=None):
 				raise SystemExit(f"The pinned archive has no Collection Book image {path}.")
 			target = safe_target(PUBLIC_ROOT, public_image(path).lstrip("/"))
 			target.parent.mkdir(parents=True, exist_ok=True)
-			convert_images.save_image_payload(minimap.ddj_payload(sro_pk2.payload(data, entry)), target, target)
+			write_texture(target, sro_pk2.payload(data, entry))
 			files.append(public_image(path))
 	marker = build_state_path(PUBLISH_MARKER)
 	write_atomically(marker, (json.dumps({"files": files}, indent="\t") + "\n").encode())

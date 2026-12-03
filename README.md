@@ -53,7 +53,7 @@ Only changing code, not game data? `corepack pnpm check source` runs the CI gate
 
 Local only and ignored: `.generated/` (all generated game data), `.state/` (caches and locks), `.tools/` (pinned binaries such as Nomad), `temp/` (scratch output) and `node_modules/`.
 
-Retail game media is never committed. The asset build reads an extraction of your own client next to the checkout; see [docs/architecture/ASSET_PIPELINE.md](docs/architecture/ASSET_PIPELINE.md).
+Retail game media is never committed. The asset build reads your own client's PK2 archives in place, next to the checkout; see [docs/architecture/ASSET_PIPELINE.md](docs/architecture/ASSET_PIPELINE.md).
 
 ---
 
@@ -62,8 +62,8 @@ Retail game media is never committed. The asset build reads an extraction of you
 | Command | What it does |
 | --- | --- |
 | `pnpm dev` | Client dev server on <http://127.0.0.1:5180> |
-| `pnpm assets prepare` | Extract your client into `extracted/` |
-| `pnpm assets doctor` | Check the game root, extraction and build tools, with a fix for each problem |
+| `pnpm assets prepare` | Convert your client's music into `extracted/Music_mp3` |
+| `pnpm assets doctor` | Check the game root and build tools, with a fix for each problem |
 | `pnpm assets build full` | Full asset build, outdoor world included (`assets build` reuses the last outdoor world) |
 | `pnpm check source` | The CI gate; needs no game data |
 | `pnpm --filter @sro/client-next check` | Every client gate |

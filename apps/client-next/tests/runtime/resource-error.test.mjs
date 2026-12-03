@@ -17,7 +17,7 @@ import assert from "node:assert/strict";
 const { resourceErrorLines } = await import( sourceFileUrl( "src/engine/foundation/ui/resource-error.ts" ).href );
 test("in-game resource diagnostics wrap the complete filename using glyph widths", () => {
 	const message =
-		"UI image unavailable; retrying: /assets/images/Media_extracted/minimap/77x111.png: Error: Asset HTTP 503";
+		"UI image unavailable; retrying: /assets/images/Media_extracted/minimap/77x111.texture: Error: Asset HTTP 503";
 	const lines = resourceErrorLines( message, 80, s => s.length * 7 );
 	assert.equal( lines.join( "" ), message );
 	assert.ok( lines.every( l => l.length * 7 <= 80 ) );

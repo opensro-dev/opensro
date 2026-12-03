@@ -14,6 +14,7 @@ nothing else of the window. My honor sits over the ranking table
 */
 
 import type { JobHonorFeed } from "@/engine/contracts/job-honor";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import type { UiRect } from "@/engine/contracts/ui";
 import {
 	honorCountdownText,
@@ -33,7 +34,7 @@ export const JOB_HONOR_WIDTH = 560;
 export const JOB_HONOR_HEIGHT = 520;
 // The rows one page of the ranking table holds.
 export const JOB_HONOR_ROWS = 12;
-const ROW_SKIN = "/assets/images/Media_extracted/interface/option/opt_key02.png";
+const ROW_SKIN = nativeImage( "Media/interface/option/opt_key02.ddj" );
 
 const WHITE: Color = [ 1, 1, 1, 1 ];
 const GOLD: Color = [ 1, .85, .5, 1 ];

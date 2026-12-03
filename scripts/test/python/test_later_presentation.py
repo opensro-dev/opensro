@@ -11,6 +11,7 @@ source holds, and a rerun or an off build takes out what it wrote (#4730).
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import pk2_fixture
 import contextlib
 import json
 import tempfile
@@ -49,14 +50,12 @@ def fake_source(root, pins):
 #
 # The walk: writes the seeds the fake archives hold into the variant.
 # ================
-def fake_closure(seeds, archives, native, output, tolerate_gaps=False):
+def fake_closure(seeds, archives, variant, tolerate_gaps=False):
 	written = []
 	for archive, path in seeds:
 		if (archive, path) in HELD:
-			relative = Path(presentation.FOLDERS[archive]) / path
-			(output / relative).parent.mkdir(parents=True, exist_ok=True)
-			(output / relative).write_bytes(path.encode())
-			written.append(relative.as_posix())
+			variant.write(f"{archive}/{path}", path.encode())
+			written.append(f"{archive}/{path}")
 	return {"files": written, "missingSounds": [], "missingEffects": [], "missingFiles": [], "unparsedFiles": []}
 
 
@@ -69,10 +68,12 @@ class PresentationTests(unittest.TestCase):
 	# ================
 	def trees(self, temp, effect_text):
 		native, out = Path(temp) / "native", Path(temp) / "out"
-		for root, text in ((native, TREE), (out, effect_text)):
-			(root / presentation.TEXT_ROOT).mkdir(parents=True)
-			(root / presentation.TEXT_ROOT / "skilleffect.txt").write_bytes(b"\xff\xfe" + text.encode("utf-16-le"))
-		(native / presentation.TEXT_ROOT / presentation.SOUND_TABLE).write_bytes(NATIVE_SOUND.encode("cp949"))
+		pk2_fixture.native_client(native, pk2_fixture.text_files({
+			"skilleffect.txt": b"\xff\xfe" + TREE.encode("utf-16-le"),
+			presentation.SOUND_TABLE: NATIVE_SOUND.encode("cp949"),
+		}))
+		pk2_fixture.variant_text(out).mkdir(parents=True)
+		(pk2_fixture.variant_text(out) / "skilleffect.txt").write_bytes(b"\xff\xfe" + effect_text.encode("utf-16-le"))
 		return native, out
 
 	# ================
@@ -91,7 +92,7 @@ class PresentationTests(unittest.TestCase):
 			native, out = self.trees(temp, ADDED)
 			summary = self.run_pass(native, out)
 
-			sounds = (out / presentation.TEXT_ROOT / presentation.SOUND_TABLE).read_bytes().decode("cp949")
+			sounds = pk2_fixture.read_variant(native, out, pk2_fixture.text_path(presentation.SOUND_TABLE)).decode("cp949")
 			# The added kind's live rule joins in the native layout; a
 			# switched-off rule, a native kind's and another kind's stay out.
 			self.assertIn("\tMOB_NEW\tSND_STAND\t-\t-\t-\t-\t0\tmonster\\\tnew.wav\t80", sounds.split("\r\n"))
@@ -99,8 +100,8 @@ class PresentationTests(unittest.TestCase):
 			self.assertNotIn("older.wav", sounds)
 			self.assertNotIn("other.wav", sounds)
 			self.assertTrue(sounds.startswith(NATIVE_SOUND))
-			self.assertTrue((out / "Particles_extracted/monster/arabia/skill_c_ready.efp").is_file())
-			self.assertTrue((out / "Data_extracted/prim/snd/monster/new.wav").is_file())
+			self.assertTrue(pk2_fixture.laid(native, out, "Particles/monster/arabia/skill_c_ready.efp"))
+			self.assertTrue(pk2_fixture.laid(native, out, "Data/prim/snd/monster/new.wav"))
 			# A file no source holds is recorded, never invented.
 			self.assertEqual(summary["missing"], ["Particles:monster/arabia/absent.efp"])
 			self.assertEqual(summary["files"], 2)
@@ -110,13 +111,13 @@ class PresentationTests(unittest.TestCase):
 
 			# A rerun answers the same.
 			self.assertEqual(self.run_pass(native, out), summary)
-			self.assertEqual((out / presentation.TEXT_ROOT / presentation.SOUND_TABLE).read_bytes().decode("cp949"), sounds)
+			self.assertEqual(pk2_fixture.read_variant(native, out, pk2_fixture.text_path(presentation.SOUND_TABLE)).decode("cp949"), sounds)
 
 			# Off: the imports wrote nothing, so the pass takes its own out.
-			(out / presentation.TEXT_ROOT / "skilleffect.txt").write_bytes(b"\xff\xfe" + TREE.encode("utf-16-le"))
+			(pk2_fixture.variant_text(out) / "skilleffect.txt").write_bytes(b"\xff\xfe" + TREE.encode("utf-16-le"))
 			self.assertEqual(self.run_pass(native, out), {"enabled": False})
-			self.assertEqual((out / presentation.TEXT_ROOT / presentation.SOUND_TABLE).read_bytes().decode("cp949"), NATIVE_SOUND)
-			self.assertFalse((out / "Particles_extracted/monster/arabia/skill_c_ready.efp").exists())
+			self.assertEqual(pk2_fixture.read_variant(native, out, pk2_fixture.text_path(presentation.SOUND_TABLE)).decode("cp949"), NATIVE_SOUND)
+			self.assertFalse(pk2_fixture.laid(native, out, "Particles/monster/arabia/skill_c_ready.efp"))
 			self.assertFalse((out / presentation.MARKER).exists())
 
 	# ================

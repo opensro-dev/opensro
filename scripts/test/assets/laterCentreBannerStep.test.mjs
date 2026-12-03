@@ -43,9 +43,9 @@ test("a configured archive: the plan runs the importer against its folder", () =
 
 test("the public paths are the centre plate's three pieces", () => {
 	assert.deepEqual( laterCentreBannerPublicPaths(), [
-		"/assets/images/Media_extracted/interface/ifcommon/com_center_corner.png",
-		"/assets/images/Media_extracted/interface/ifcommon/com_center_edge.png",
-		"/assets/images/Media_extracted/interface/ifcommon/com_center_edge2.png"
+		"/assets/images/Media_extracted/interface/ifcommon/com_center_corner.texture",
+		"/assets/images/Media_extracted/interface/ifcommon/com_center_edge.texture",
+		"/assets/images/Media_extracted/interface/ifcommon/com_center_edge2.texture"
 	] );
 });
 

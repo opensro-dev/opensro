@@ -49,14 +49,14 @@ function closure( expanded ) {
 			[ "system/unconverted.efp", new Set() ]
 		] ),
 		effectTextures: new Map( [
-			[ "map/ok.efp", new Set( [ "textures/ok.png" ] ) ],
-			[ CURSEFIRE, new Set( [ "textures/beam_r.png", "textures/ok.png" ] ) ],
-			[ "system/lost.efp", new Set( [ "textures/ok.png" ] ) ],
-			[ "system/unconverted.efp", new Set( [ "textures/raw.png" ] ) ]
+			[ "map/ok.efp", new Set( [ "textures/ok.texture" ] ) ],
+			[ CURSEFIRE, new Set( [ "textures/beam_r.texture", "textures/ok.texture" ] ) ],
+			[ "system/lost.efp", new Set( [ "textures/ok.texture" ] ) ],
+			[ "system/unconverted.efp", new Set( [ "textures/raw.texture" ] ) ]
 		] ),
 		hasMesh: ( name ) => name === "meshes/ok.bms",
-		hasTexture: ( name ) => name === "textures/ok.png",
-		hasTextureSource: ( name ) => name === "textures/ok.png" || name === "textures/raw.png",
+		hasTexture: ( name ) => name === "textures/ok.texture",
+		hasTextureSource: ( name ) => name === "textures/ok.texture" || name === "textures/raw.texture",
 		neverShipped: NEVER_SHIPPED,
 		expanded
 	} );
@@ -74,14 +74,14 @@ test("a variant build publishes only an effect whose every missing file no archi
 	assert.deepEqual( gapEffects, { [CURSEFIRE]: [ "meshes/season_circle.bms", "textures/beam_r.ddj" ] } );
 	assert.deepEqual( fatal, [
 		"system/lost.efp: meshes/lost.bms is missing from the extracted tree, and an archive ships it",
-		"system/unconverted.efp: textures/raw.png has its DDJ source but no converted PNG"
+		"system/unconverted.efp: textures/raw.texture has its DDJ source but no published image"
 	] );
 });
 
 test("a variant effect missing one listed and one shipped file is fatal for the shipped one", () => {
 	const { gapEffects, fatal } = splitEffectClosureGaps( {
 		effectMeshes: new Map( [ [ CURSEFIRE, new Set( [ "meshes/lost.bms" ] ) ] ] ),
-		effectTextures: new Map( [ [ CURSEFIRE, new Set( [ "textures/beam_r.png" ] ) ] ] ),
+		effectTextures: new Map( [ [ CURSEFIRE, new Set( [ "textures/beam_r.texture" ] ) ] ] ),
 		hasMesh: () => false,
 		hasTexture: () => false,
 		hasTextureSource: () => false,
@@ -101,7 +101,7 @@ test("a native build refuses every hole, named together", () => {
 		`${CURSEFIRE}: meshes/season_circle.bms is missing (no archive ships it; only a variant build may publish its effect as unavailable)`,
 		`${CURSEFIRE}: textures/beam_r.ddj is missing (no archive ships it; only a variant build may publish its effect as unavailable)`,
 		"system/lost.efp: meshes/lost.bms is missing from the extracted tree, and an archive ships it",
-		"system/unconverted.efp: textures/raw.png has its DDJ source but no converted PNG"
+		"system/unconverted.efp: textures/raw.texture has its DDJ source but no published image"
 	] );
 });
 
@@ -124,8 +124,11 @@ test("an ambiguous mesh name joins the list instead of stopping the scan", () =>
 	] );
 });
 
-test("the rerun hint names the native extraction or the variant root with both later clients", () => {
-	assert.match( effectClosureRerunHint( false, "G:/sro" ), /pnpm assets prepare/ );
+test("the rerun hint names the game root or the variant root with both later clients", () => {
+	assert.match(
+		effectClosureRerunHint( false, "G:/sro" ),
+		/Point SRO_GAME_ROOT at the retail v1\.150 client \(its \.pk2 archives\)/
+	);
 	const variant = effectClosureRerunHint( true, "G:/variant" );
 	assert.match( variant, /build_alexandria_variant\.py --variant-root G:\/variant/ );
 	assert.match( variant, /SRO_VSRO_ROOT=.*SRO_V1696_ROOT=/ );

@@ -9,6 +9,7 @@ only when a player opens it.
 
 ===========================================================================
 */
+import { imageFace } from "@/engine/foundation/assets/native-image-path";
 import type { GameplayCommand } from "@/engine/contracts/gameplay";
 import type { UiRect } from "@/engine/contracts/ui";
 import type { AuthoredControl } from "@/engine/foundation/ui/authored-layout";
@@ -49,9 +50,11 @@ export interface TargetMenuDeps {
 	draw: ReturnType<typeof createHudDraw>;
 	skin: { v1696(): boolean; text( key: string, fallback: string ): string; };
 	layouts: {
-		request( set: ResLayoutSet, name: string ): void;
+		request( set: ResLayoutSet, name: string, setImages?: ResLayoutImages ): void;
 		take( set: ResLayoutSet, name: string ): ResLayout | null;
 	};
+	// The v1.696 images with the index's shared stems; null until it decodes.
+	images(): ResLayoutImages | null;
 	route( id: string ): void;
 	runAction( id: number ): void;
 	sendGameplay( command: GameplayCommand ): void;
@@ -181,8 +184,8 @@ export function createTargetMenuHud( deps: TargetMenuDeps ) {
 		const node = menuNode( control, "CIFButton", images );
 		const r: UiRect = [ ox + control.rect[0], oy + control.rect[1], control.rect[2], control.rect[3] ];
 		const normal = node.texture,
-			focus = normal.replace( ".png", "_focus.png" ),
-			press = normal.replace( ".png", "_press.png" );
+			focus = imageFace( normal, "_focus" ),
+			press = imageFace( normal, "_press" );
 		frame.paths.push( normal, focus, press );
 		const label = deps.skin.text( control.textKey, fallback );
 		frame.controls.push( { id, label, rect: r, kind: "button" } );
@@ -210,7 +213,9 @@ export function createTargetMenuHud( deps: TargetMenuDeps ) {
 			return;
 		}
 		if ( !followTarget( view ) || !state ) return;
-		deps.layouts.request( "res-ui-v1696", "targetmenu" );
+		const images = deps.images();
+		if ( !images ) return;
+		deps.layouts.request( "res-ui-v1696", "targetmenu", images );
 		// Do not expose actions until the selected target has caught up with the click.
 		if ( state.pending ) return;
 		const layout = deps.layouts.take( "res-ui-v1696", "targetmenu" );

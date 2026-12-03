@@ -3,8 +3,7 @@
 
 state_document.py - the build's small JSON state files
 
-The Python build keeps a few reuse records: the image discovery cache
-(convert_images.py), the archives stage 1 already hashed
+The Python build keeps a few reuse records: the archives stage 1 already hashed
 (import_vsro_alexandria.py), the variant's settle ledger
 (variant_settle.py). Each is one JSON object with a "format" tag, an
 optional "version" and one dict body. Each used to read and write it its
@@ -20,7 +19,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from core.prepare_client_resources import write_atomically
+from core.atomic_write import write_atomically
 
 
 # ================

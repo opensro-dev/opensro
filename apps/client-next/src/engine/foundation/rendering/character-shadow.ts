@@ -13,9 +13,10 @@ import type { Geometry } from "@/engine/contracts/geometry";
 import { identity } from "./world-math";
 import { terrainCellKey, type TerrainCells } from "./terrain-interaction";
 import { hypot2 } from "@/engine/foundation/math/hypot";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 export const SHADOW_LIMIT = 10;
 export const SHADOW_DISTANCE = 3000;
-export const BLOB_SHADOW_TEXTURE = "/assets/images/Map_extracted/skybox/shadowsphere.png";
+export const BLOB_SHADOW_TEXTURE = "Map/skybox/shadowsphere.dds";
 /*
 ================
 ShadowProjection

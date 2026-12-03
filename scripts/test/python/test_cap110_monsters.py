@@ -4,6 +4,7 @@ test_cap110_monsters.py - reference identity and optional equipment boundaries.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import pk2_fixture
 from content import later_tables
 import later_fixtures
 import copy
@@ -345,33 +346,6 @@ class Cap110MonstersTest(unittest.TestCase):
 		self.assertEqual(general_tomb, monsters.project_population(spawns, refs, tactics, hives, monsters.TOMB_WORLDS, strict=True))
 
 	# ================
-	# test_qinshi_strict_projection_skips_other_families_but_refuses_its_own
-	# ================
-	def test_qinshi_strict_projection_skips_other_families_but_refuses_its_own(self):
-		def spawn(nest, code):
-			return {"nest_id": nest, "codename": code, "game_world_id": 1, "service": 1, "region_id_unsigned": 32772,
-				"tactics_id": 1, "hive_id": 1, "x": 1.0, "y": 0.0, "z": 2.0, "radius": 400, "generate_radius": 300,
-				"max_total_count": 4, "delay_min": 6, "delay_max": 8, "respawn": 1, "direction_unsigned": 0,
-				"champion_percent": 0, "nest_flag": 0, "hive_flag": 0, "spawn_type": 0}
-		tactics = {1: {"dwTacticsID": 1, "dwObjID": 7, "btAIQoS": 0, "nMaxStamina": 0, "btMaxStaminaVariance": 0,
-			"nSightRange": 130, "btAggressType": 0, "AggressData": 0, "btChangeTarget": 2, "btHelpRequestTo": 0,
-			"btHelpResponseTo": 0, "btBattleStyle": 0, "BattleStyleData": 0, "btDiversionBasis": 0, "btDiversionKeepBasis": 0,
-			"btKeepDistance": 0, "KeepDistanceData": 0, "btTraceType": 0, "btTraceBoundary": 0, "TraceData": 0,
-			"btHomingType": 0, "HomingData": 0, "btAggressTypeOnHoming": 0, "btFleeType": 0, "dwChampionTacticsID": 0,
-			"AdditionOptionFlag": 0, **{f"DiversionBasisData{i}": 0 for i in range(1, 9)},
-			**{f"DiversionKeepBasisData{i}": 0 for i in range(1, 9)}}}
-		hives = {1: {"dwOverwriteMaxTotalCount": 0, "btKeepMonsterCountType": 0}}
-		spawns = [spawn(1, "MOB_SD_FIELD"), spawn(2, "MOB_TQ_SOLDIER")]
-		codes = monsters.family_codes(spawns, monsters.QINSHI_FAMILY)
-		self.assertEqual(codes, {"MOB_TQ_SOLDIER"})
-		rows = monsters.project_population(spawns, {"MOB_TQ_SOLDIER": 1}, tactics, hives,
-			monsters.QINSHI_FAMILY["Worlds"], strict=True, codes=codes)
-		self.assertEqual([(r["NestID"], r["WorldID"]) for r in rows["Rows"]], [(2, 1)])
-		with self.assertRaisesRegex(ValueError, "MOB_TQ_SOLDIER"):
-			monsters.project_population(spawns, {}, tactics, hives,
-				monsters.QINSHI_FAMILY["Worlds"], strict=True, codes=codes)
-
-	# ================
 	# test_family_switches_require_the_field_flag
 	# ================
 	def test_family_switches_require_the_field_flag(self):
@@ -431,10 +405,10 @@ class Cap110MonstersTest(unittest.TestCase):
 	# ================
 	def family_trees(self, base, species):
 		vsro, native, output, source = base / "vsro", base / "native", base / "output", base / "source"
-		text_root = output / monsters.TEXT_ROOT
+		text_root = pk2_fixture.variant_text(output)
 		text_root.mkdir(parents=True)
 		vsro.mkdir()
-		native.mkdir()
+		pk2_fixture.native_client(native, {})
 		source.mkdir()
 
 		def later_monster(code, symbol, level):
@@ -661,16 +635,13 @@ class Cap110MonstersTest(unittest.TestCase):
 			"items": [{"codename": "ITEM_NATIVE", "group": 1}]},
 			"properties.json": {"items": {"ITEM_NATIVE": {"codename": "ITEM_NATIVE", "type": [3, 1, 6, 2],
 				"country": 0, "rarity": 0, "class": 2, "maxMagic": 4, "extra": 1}}, "magic": [], "assignments": []}}
-		with tempfile.TemporaryDirectory() as temporary:
-			text_root, source = Path(temporary) / "text", Path(temporary) / "source"
-			text_root.mkdir()
-			source.mkdir()
-			# A tree whose item index lists no shard.
-			(text_root / "itemdata.txt").write_bytes(utf16([]))
-			self.assertFalse(loot.has_assignments(source))
+		# A tree whose item index lists no shard.
+		variant = pk2_fixture.scratch_variant(self, pk2_fixture.text_files({"itemdata.txt": utf16([])}))
+		with tempfile.TemporaryDirectory() as source:
+			self.assertFalse(loot.has_assignments(Path(source)))
 			with mock.patch.object(loot, "compile_catalogs", return_value=copy.deepcopy(base)):
-				self.assertEqual(loot.stage_field_equipment(text_root, source), 1)
-			staged = json.loads((text_root / loot.EQUIPMENT_FILE).read_text(encoding="utf-8"))
+				self.assertEqual(loot.stage_field_equipment(variant, Path(source)), 1)
+		staged = json.loads(variant.read(pk2_fixture.text_path(loot.EQUIPMENT_FILE)))
 		self.assertEqual(staged["Equipment"], base["equipment.json"])
 		self.assertNotIn("extra", staged["Properties"]["items"]["ITEM_NATIVE"])
 
@@ -848,11 +819,10 @@ class Cap110MonstersTest(unittest.TestCase):
 	# ================
 	def build_fixture(self, base):
 		vsro, native, output = base / "vsro", base / "native", base / "output"
-		text_root = output / monsters.TEXT_ROOT
+		text_root = pk2_fixture.variant_text(output)
 		text_root.mkdir(parents=True)
 		vsro.mkdir()
-		native.mkdir()
-
+		pk2_fixture.native_client(native, {})
 		def later_monster(code, identity, symbol, level):
 			row = self.later_row(code, 0, level)
 			row[1], row[5] = str(identity), symbol
@@ -912,7 +882,7 @@ class Cap110MonstersTest(unittest.TestCase):
 			self.assertEqual(summary["source"], "client")
 			self.assertEqual(summary["equipmentLoot"], "native")
 			self.assertNotIn("sourceBackupSha256", summary)
-			text_root = output / monsters.TEXT_ROOT
+			text_root = pk2_fixture.variant_text(output)
 			population = json.loads((text_root / monsters.POPULATION_FILE).read_text(encoding="utf-8"))
 			self.assertEqual([(r["Codename"], r["RegionID"], r["X"], r["Z"]) for r in population["Rows"]],
 				[("MOB_SD_FIELD", 19001, 10.5, 20.25), ("MOB_SD_FIELD", 19001, 11.5, 21.25)])
@@ -969,7 +939,7 @@ class Cap110MonstersTest(unittest.TestCase):
 					summary = monsters.add_monsters(vsro, native, output, source)
 			self.assertEqual(summary["sourceBackupSha256"], monsters.SOURCE_BACKUP_SHA256)
 			self.assertNotIn("source", summary)
-			population = json.loads((output / monsters.TEXT_ROOT / monsters.POPULATION_FILE).read_text(encoding="utf-8"))
+			population = json.loads((pk2_fixture.variant_text(output) / monsters.POPULATION_FILE).read_text(encoding="utf-8"))
 			self.assertEqual([(r["NestID"], r["RegionID"], r["Radius"]) for r in population["Rows"]], [(9, 100, 400)])
 
 	# ================

@@ -11,6 +11,7 @@ credentials belong to ui.ts.
 ===========================================================================
 */
 import { catalogMessage } from "@/engine/foundation/ui/catalog-message";
+import { imageFace, nativeImage } from "@/engine/foundation/assets/native-image-path";
 import { renameCancelledText } from "@/engine/foundation/gameplay/name-change";
 import { deletionWindowMs } from "./deletion-window";
 import type { AssetOwner } from "@/engine/contracts/assets";
@@ -138,8 +139,8 @@ export function createTitleUi(
 						paths.push( path );
 						if ( name.startsWith( "GDR_BTN_" ) ) {
 							paths.push(
-								path.replace( /\.png$/, "_focus.png" ),
-								path.replace( /\.png$/, "_press.png" )
+								imageFace( path, "_focus" ),
+								imageFace( path, "_press" )
 							);
 						}
 					}
@@ -154,8 +155,8 @@ export function createTitleUi(
 							paths.push( node.ddj.publicPath );
 							if ( node.name.startsWith( "GDR_BTN_" ) ) {
 								paths.push(
-									node.ddj.publicPath.replace( /\.png$/, "_focus.png" ),
-									node.ddj.publicPath.replace( /\.png$/, "_press.png" )
+									imageFace( node.ddj.publicPath, "_focus" ),
+									imageFace( node.ddj.publicPath, "_press" )
 								);
 							}
 						}
@@ -171,14 +172,14 @@ export function createTitleUi(
 					paths.push( n.ddj.publicPath );
 					if ( name.startsWith( "GDR_BTN_" ) && name !== "GDR_BTN_THUMB" ) {
 						paths.push(
-							n.ddj.publicPath.replace( /\.png$/, "_focus.png" ),
-							n.ddj.publicPath.replace( /\.png$/, "_press.png" )
+							imageFace( n.ddj.publicPath, "_focus" ),
+							imageFace( n.ddj.publicPath, "_press" )
 						);
 					}
 				}
 				paths.push(
-					"/assets/images/Media_extracted/interface/outer/server_select.png",
-					"/assets/images/Media_extracted/interface/outer/server_rollover.png"
+					nativeImage( "Media/interface/outer/server_select.ddj" ),
+					nativeImage( "Media/interface/outer/server_rollover.ddj" )
 				);
 			}
 			const scale = h / 1200,
@@ -323,8 +324,8 @@ export function createTitleUi(
 					access = buttonAccess( inhibited, unavailable ),
 					disabled = access !== "enabled";
 				const focused = input.hover === id || input.focus === id, pressed = input.pressed === id && !disabled;
-				const focusPath = path.replace( /\.png$/, "_focus.png" ),
-					pressPath = path.replace( /\.png$/, "_press.png" );
+				const focusPath = imageFace( path, "_focus" ),
+					pressPath = imageFace( path, "_press" );
 				paths.push( path, focusPath, pressPath );
 				image( pressed ? pressPath : !disabled && focused ? focusPath : path, rect, alpha );
 				const caption = n.text ? data!.text[n.text] ?? n.text : "";
@@ -679,14 +680,14 @@ export function createTitleUi(
 								path = n.ddj.publicPath;
 							paths.push(
 								path,
-								path.replace( /\.png$/, "_focus.png" ),
-								path.replace( /\.png$/, "_press.png" )
+								imageFace( path, "_focus" ),
+								imageFace( path, "_press" )
 							);
 							image(
 								input.pressed === id ?
-									path.replace( /\.png$/, "_press.png" ) :
+									imageFace( path, "_press" ) :
 									input.hover === id ?
-									path.replace( /\.png$/, "_focus.png" ) :
+									imageFace( path, "_focus" ) :
 									path,
 								area,
 								a
@@ -893,12 +894,8 @@ export function createTitleUi(
 							const rect: UiRect = [ list[0], list[1] + i * 20, selectedLater ? list[2] : 204, 20 ],
 								id = "server:" + server.id;
 							if ( input.draft === server.id || input.hover === id ) {
-								image(
-									"/assets/images/Media_extracted/interface/outer/server_" +
-										(input.draft === server.id ? "select" : "rollover") + ".png",
-									rect,
-									a
-								);
+								const face = input.draft === server.id ? "select" : "rollover";
+								image( nativeImage( "Media/interface/outer/server_" + face + ".ddj" ), rect, a );
 							}
 							if ( serverList ) {
 								controls.push( {

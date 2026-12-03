@@ -15,9 +15,8 @@ import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
-import path from "node:path";
-import { textDataDir } from "../../../../scripts/build/shared/resourceIo.mjs";
-import { readLocalizedTextDataRowsSync } from "../../../../scripts/build/shared/textDataIo.mjs";
+import { TEXTDATA_FOLDER } from "../../../../scripts/build/shared/resourceIo.mjs";
+import { readGameLocalizedTextDataRows } from "../../../../scripts/build/shared/textDataIo.mjs";
 import { defined } from "../helpers/defined.mjs";
 import { listPublishedAssetPathsSync, readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 const { buttonAccess, buttonTextColor } = await import( "../../src/engine/foundation/ui/button-state.ts" );
@@ -95,7 +94,7 @@ test("native title statuses preserve packed argument order and every simple mess
 	// The branch exists even when the shipped English cell is empty; the
 	// English completion layer supplies the message, so the branch must resolve
 	// it rather than treat the empty retail cell as an unsupported subtype.
-	const stopped = readLocalizedTextDataRowsSync( path.join( textDataDir, "textuisystem.txt" ) ).find( row =>
+	const stopped = readGameLocalizedTextDataRows( `${TEXTDATA_FOLDER}/textuisystem.txt` ).find( row =>
 		row[1] === "UIO_MSG_ERROR_ACCOUNT_STOP"
 	);
 	assert.equal( stopped?.[8], "" );

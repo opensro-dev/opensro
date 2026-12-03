@@ -212,7 +212,7 @@ test("the board shows the saved and received rows with native help", () => {
 	});
 	const board = buffBoard( game, 0, new Set(), undefined, true, helpCopy );
 	const saved = defined( board.find( row => row.id === "academy-buff-saved" ), "saved row" );
-	assert.equal( saved.path, "/assets/images/Media_extracted/icon/skill/etc/tc_reserve_buff.png" );
+	assert.equal( saved.path, "/assets/images/Media_extracted/icon/skill/etc/tc_reserve_buff.texture" );
 	assert.equal( saved.passBuff, true, "an hour has accumulated at 140 minutes in" );
 	assert.equal( saved.fraction, (1300 * 60000 + 1) / 86400000 );
 	assert.equal(
@@ -221,7 +221,7 @@ test("the board shows the saved and received rows with native help", () => {
 			"<UIIT_STT_SILKMALL_P_POINT>: 25 <UIIT_CTL_TC_SAVE_BUFF_POINT>"
 	);
 	const received = defined( board.find( row => row.id === "academy-buff-received:12" ), "received row" );
-	assert.equal( received.path, "/assets/images/Media_extracted/icon/skill/etc/tc_amends_buff.png" );
+	assert.equal( received.path, "/assets/images/Media_extracted/icon/skill/etc/tc_amends_buff.texture" );
 	assert.equal( received.passBuff, undefined, "a received row is never clicked" );
 	assert.equal(
 		received.helpText,

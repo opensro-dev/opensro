@@ -142,12 +142,11 @@ export async function runGraph( specs, options ) {
 				await mkdir( path.dirname( outputPath( action, name ) ), { recursive: true } );
 				await rm( outputPath( action, name ), { force: true } );
 			}
-			// A step that finds its inputs as it runs has them recorded
-			// (reads.mjs); any other step's reads are its declared inputs.
+			// What a step reads as it runs is recorded (reads.mjs): under its
+			// discover roots, and from the game tree in every step. Its other
+			// files are its declared inputs.
 			const context = { action, key, env, outputRoot: action.outputRoot };
-			const { reads, result } = action.discoverRoots ?
-				await trackReads( () => action.run( context ) ) :
-				{ reads: undefined, result: await action.run( context ) };
+			const { reads, result } = await trackReads( () => action.run( context ) );
 			await storeOutputs( store, action, key, { reads, result } );
 			return { hit: false, placed: action.outputs.length, result };
 		}, await declaredReads( store, action ) );

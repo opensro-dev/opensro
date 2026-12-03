@@ -19,13 +19,12 @@ No retail art is committed to Git.
 import argparse
 import json
 import re
-import shutil
-import tempfile
 from collections import namedtuple
 from pathlib import Path
 
 from core import sro_pk2
-from core.convert_images import save_image_payload
+from core.atomic_write import write_atomically
+from core.native_texture import TEXTURE_SUFFIX, write_texture
 from vsro.import_vsro_alexandria import verify_vsro_archive
 from core.sro_paths import PUBLIC_ROOT
 
@@ -33,9 +32,6 @@ CATALOG_FORMAT = "sro-mission-dungeon-minimap-manifest"
 CATALOG_VERSION = 1
 CATALOG_NAME = "later-dungeon-minimap.json"
 TILE_PUBLIC_ROOT = "/assets/images/Media_extracted/minimap_d/"
-DDJ_HEADER_BYTES = 20
-DDJ_MAGIC = b"JMXVDDJ "
-DDS_MAGIC = b"DDS "
 DUNGEON_FLOOR_INDEX = 0
 # The later clients' dungeoninfo.txt binds index 18 to Dungeon/Property/flame/
 # flame.dof, whose embedded general region id is 0x8012 (the server's
@@ -116,19 +112,8 @@ def dungeon_catalog(tiles):
 		"format": CATALOG_FORMAT,
 		"version": CATALOG_VERSION,
 		"dungeons": dungeons,
-		"tilePaths": [f"{TILE_PUBLIC_ROOT}{tile[1]}/{tile[2]}_{tile[4]}.png" for tile in tiles]
+		"tilePaths": [f"{TILE_PUBLIC_ROOT}{tile[1]}/{tile[2]}_{tile[4]}{TEXTURE_SUFFIX}" for tile in tiles]
 	}
-
-
-def ddj_payload(data):
-	"""The DDS inside a DDJ file (convert_images.extract_ddj_payload, in memory)."""
-	if len(data) < DDJ_HEADER_BYTES or not data.startswith(DDJ_MAGIC):
-		raise ValueError("not a JMXVDDJ texture")
-	size = int.from_bytes(data[12:16], "little")
-	payload = data[DDJ_HEADER_BYTES:DDJ_HEADER_BYTES + size]
-	if not payload.startswith(DDS_MAGIC):
-		raise ValueError("DDJ payload is not DDS")
-	return payload
 
 
 def entry_name(entry):
@@ -154,14 +139,11 @@ def main():
 	tiles = dungeon_tiles(entries)
 
 	image_root = PUBLIC_ROOT / "assets" / "images" / "Media_extracted" / "minimap_d"
-	with tempfile.TemporaryDirectory(prefix="sro-dungeon-minimap-") as scratch:
-		for name, tile_directory, prefix, _floor, key in tiles:
-			images = image_root / tile_directory
-			images.mkdir(parents=True, exist_ok=True)
-			target = Path(scratch) / f"{prefix}_{key}.png"
-			save_image_payload(ddj_payload(sro_pk2.payload(data, entries[name])), target, target)
-			shutil.move(str(target), images / target.name)
+	for name, tile_directory, prefix, _floor, key in tiles:
+		images = image_root / tile_directory
+		images.mkdir(parents=True, exist_ok=True)
+		write_texture(images / f"{prefix}_{key}{TEXTURE_SUFFIX}", sro_pk2.payload(data, entries[name]), name)
 	catalog = PUBLIC_ROOT / "assets" / "data" / CATALOG_NAME
 	catalog.parent.mkdir(parents=True, exist_ok=True)
-	catalog.write_text(json.dumps(dungeon_catalog(tiles), separators=(",", ":")), encoding="utf-8", newline="\n")
+	write_atomically(catalog, (json.dumps(dungeon_catalog(tiles), separators=(",", ":"))).encode("utf-8"))
 	print(f"{len(tiles)} later dungeon minimap tile(s) written; run pnpm assets repack")

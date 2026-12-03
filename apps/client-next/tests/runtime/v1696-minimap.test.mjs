@@ -8,7 +8,15 @@ v1696-minimap.test.mjs - optional minimap geometry and tracker placement
 import "../helpers/native-source-loader.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 import { uiFixture } from "../helpers/ui-fixture.mjs";
+
+// A marker v1.150 ships with the same bytes is a shared stem: the index sends
+// it to v1.150's tree, every other later marker to the v1.696 root (#5148).
+const MARKER_STEM = "interface/minimap/mm_sign_character";
+const MARKER_SHARED = readPublishedAssetJsonSync( "/assets/data/res-ui-v1696/index.json" ).shared?.includes(
+	MARKER_STEM
+);
 
 for ( const [width, height] of [ [ 1024, 768 ], [ 1920, 1080 ] ] ) {
 	for ( const on of [ false, true ] ) {
@@ -47,9 +55,9 @@ for ( const [width, height] of [ [ 1024, 768 ], [ 1920, 1080 ] ] ) {
 				assert.ok( tracker, "tracked quest is shown" );
 				assert.ok( tracker.rect[1] >= semantics.hudCorner[1] + semantics.hudCorner[3] );
 				const quads = f.scenes.at( -1 )?.quads ?? [];
-				const marker = quads.find( q => q.texture.endsWith( "/minimap/mm_sign_character.png" ) );
+				const marker = quads.find( q => q.texture.endsWith( "/minimap/mm_sign_character.texture" ) );
 				assert.ok( marker?.mask );
-				assert.equal( marker.texture.startsWith( "/assets/images/v1696/" ), on );
+				assert.equal( marker.texture.startsWith( "/assets/images/v1696/" ), on && !MARKER_SHARED );
 				assert.deepEqual( marker.mask.rect, [ x + 14, on ? 55 : 57, 105, 105 ] );
 			} finally {
 				f.dispose();

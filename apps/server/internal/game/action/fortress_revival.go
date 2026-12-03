@@ -35,6 +35,7 @@ import (
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/combat"
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/simulation"
 )
@@ -151,4 +152,88 @@ func (rt *Runtime) randomGate(gates []portalDestination) (travelPoint, bool) {
 	}
 	gate := unique[int(value)%len(unique)]
 	return travelPoint{spawn: gate.spawn, world: portalWorld(gate)}, true
+}
+
+/*
+================
+recoverSiegeWorldLogin
+
+A lobby login whose saved world is a siege world while its fortress war
+runs: the native enter-game step tests the saved world for a siege world
+and the war for running, then places the PC at the town-recall position,
+which in a siege world during the war is this file's revival answer by
+side (holder, ally, attacker, anyone else). The saved position adopts the
+point, as rebirth does. Natively every lobby login enters the PC its lobby
+entry built, never a live one, so a new session that replaces a character
+still admitted under an older session is placed too and its live actor
+moves with it (siegeLoginMoveLive). The same session (a socket resume or a
+re-entry) keeps its live scene. The caller holds the division door.
+================
+*/
+func (rt *Runtime) recoverSiegeWorldLogin(division string, c *enterworld.Character, session uint64) {
+	if c == nil || c.World == nil {
+		return
+	}
+	owner, admitted := rt.characterAdmissions.Load(simulation.WorldKey(division, c.Name))
+	if admitted && owner.(populationAdmission).session == session {
+		return
+	}
+	point, ok := rt.fortressRevival(division, c)
+	if !ok {
+		return
+	}
+	if admitted {
+		rt.siegeLoginMoveLive(division, c, point)
+		return
+	}
+	rt.deps.Update(c, "siege-world-login", func() bool {
+		state := simulation.SeedWorldState(c)
+		state.Spawn, state.SpawnSet, state.MoveSegment = point.spawn, true, nil
+		writeBackWorld(c, state)
+		setCharacterWorld(c, point.world)
+		return true
+	})
+	rt.Worlds.Forget(simulation.WorldKey(division, c.Name))
+}
+
+/*
+================
+siegeLoginMoveLive
+
+Moves a still-admitted actor and its world membership to point for the
+login that replaces its session. The new session's bootstrap enters it
+there, so unlike a relocation no re-entry goes to the character; its peers
+see the correction a relocation sends. A refused membership move leaves
+everything where it stood.
+================
+*/
+func (rt *Runtime) siegeLoginMoveLive(division string, c *enterworld.Character, point travelPoint) {
+	key := simulation.WorldKey(division, c.Name)
+	from := instance.ID(domain.CharacterWorldInstance(c))
+	var previous simulation.WorldState
+	if !rt.deps.Update(c, "siege-world-login", func() bool {
+		state := rt.Worlds.Update(key, func() simulation.WorldState { return simulation.SeedWorldState(c) }, func(w *simulation.WorldState) {
+			previous = *w
+			w.Spawn, w.SpawnSet, w.MoveSegment = point.spawn, true, nil
+		})
+		writeBackWorld(c, state)
+		setCharacterWorld(c, point.world)
+		return true
+	}) {
+		return
+	}
+	if _, moved := rt.moveWorldMembership(division, c, from, point.world); !moved {
+		rt.deps.Update(c, "siege-world-login-rollback", func() bool {
+			rt.Worlds.Update(key, func() simulation.WorldState { return previous }, func(w *simulation.WorldState) { *w = previous })
+			writeBackWorld(c, previous)
+			setCharacterWorld(c, from)
+			return true
+		})
+		return
+	}
+	if rt.PushDivisionPeerFrames != nil {
+		spawn := point.spawn
+		rt.PushDivisionPeerFrames(division, c.Name, []wire.Frame{{Opcode: wire.OpObjectSourceCorrection, Payload: wire.ObjectSourceCorrection{Gid: enterworld.ObjectIDForCharacter(c),
+			Position: wire.Position{RegionID: spawn.RegionID, X: float32(spawn.X), Y: float32(spawn.Y), Z: float32(spawn.Z), Heading: spawn.Angle}}.Encode()}})
+	}
 }

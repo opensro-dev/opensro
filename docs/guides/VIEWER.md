@@ -72,20 +72,23 @@ P6 `look` object: `bodyRefObjId`, `worn[]` of `{slot, refItemId, plus}`,
 
 ## Design
 
-The client has one ownership root (`src/engine/ownership.json`): one page entry,
-`src/bootstrap.ts`, owns `runtime.ts`, and every runtime owner (assets, renderer,
-characters) has exactly one owner. A second page entry could not reach those owners,
-so the viewer is a second start-up path inside the same tree:
+The client's ownership manifest (`src/engine/ownership.json`) has one game root,
+`src/bootstrap.ts` -> `runtime.ts`, and one declared second root for this page, its
+`viewer` entry: `src/viewer.ts` -> `runtime/viewer-runtime.ts`. The viewer root may
+compose only the game root's children the manifest names (random, assets, renderer,
+character presentation), so the page never loads the session, UI, input or audio
+(`tools/check/verify-ownership.mjs`):
 
-- `viewer.html` loads the same `src/bootstrap.ts` and marks its root
-  `data-page="viewer"`. Bootstrap then calls `runtime.ts` `startViewerRuntime`
-  instead of `startRuntime`. `viewer.html` is a vite build input beside `index.html`.
-- `runtime.ts` `startViewerRuntime` creates only the owners one model needs (assets,
+- `viewer.html` loads `src/viewer.ts`, not `src/bootstrap.ts`, and calls
+  `viewer-runtime.ts` `startViewerRuntime`. `viewer.html` is a vite build input beside
+  `index.html`. The build's monster stills key on the modules this page loads
+  (`buildMonsterPortraitAssets.mjs`), so a UI change no longer redraws them.
+- `viewer-runtime.ts` `startViewerRuntime` creates only the owners one model needs (assets,
   renderer, character presentation, built as `startRuntime` builds them), runs the
-  animation-frame loop (only `runtime.ts` may call `requestAnimationFrame`), and disposes
-  the owners when the viewer is done. It is appended after `startRuntime`; the sealed frame
-  is byte-identical, and the frame barrier is re-sealed with that proof.
-- `runtime/viewer/viewer.ts` (owned by `runtime.ts`) decides each frame. It feeds one
+  animation-frame loop (only `runtime.ts` and `viewer-runtime.ts` may call `requestAnimationFrame`), and disposes
+  the owners when the viewer is done. It moved out of `runtime.ts`; the sealed frame there is
+  byte-identical, and the frame barrier is re-sealed with that proof.
+- `runtime/viewer/viewer.ts` (owned by `viewer-runtime.ts`) decides each frame. It feeds one
   monster entity through the character presentation, so the model resolves and loads
   exactly as in the world. It frames the model, draws it as the inventory doll, reads the
   doll back, encodes the PNG and reports to the embedding page. It is a declared async and
@@ -134,8 +137,8 @@ so the viewer is a second start-up path inside the same tree:
 
 ## Serving
 
-`viewer.html` is a build input beside `index.html`. Both load the one `bootstrap`
-bundle, which branches on `data-page`. Checked 2026-10-11: `vite build` emits
+`viewer.html` is a build input beside `index.html`, with its own entry (`src/viewer.ts`);
+the two pages share only the chunks both import. Checked 2026-10-11: `vite build` emits
 `dist/viewer.html`, and `vite preview` of that build draws the same look still as
 the dev server. The beta package builder (`pnpm --filter @sro/client-next build:beta`) does not list the page
 yet. Adding it there is the step that puts the viewer on the live site.

@@ -1,3 +1,14 @@
+/*
+===========================================================================
+
+errors.go - the guild lanes' result-2 error codes
+
+One low-byte code per guild refusal the v1.150 client words (category
+0x10), with the reference server's trigger for each.
+
+===========================================================================
+*/
+
 package guild
 
 // v1.150 client 75F9B0/75C950 decodes result 2 and one error byte.
@@ -56,10 +67,40 @@ const (
 	// storage right is refused whole; the v1.150 client names it
 	// UIIT_MSG_GUILD_WAREHOUSE_USE_ING.
 	GuildErrStorageRightHeld byte = 0x4C
+	// The fortress-war guild locks (#5330): the reference server
+	// refuses the disband of a guild in the war (a request or a
+	// fortress owned) with the low byte 0x74, of a guild holding a
+	// fortress (owner or temporary holder) with 0x70, and the member
+	// invite, the warehouse open and the kick of a guild fighting a
+	// running war with 0x71, 0x72 and 0x73; the v1.150 client answers
+	// the whole 0x70-0x77 band with the one not-allowed notice. The
+	// invite lane has no result frame to carry 0x71 (invite.go), so
+	// that refusal stays silent there.
+	GuildErrFortressDisbandHolder byte = 0x70
+	GuildErrFortressInviteWar     byte = 0x71
+	GuildErrFortressStorageWar    byte = 0x72
+	GuildErrFortressKickWar       byte = 0x73
+	GuildErrFortressDisbandWar    byte = 0x74
+	// The fortress position grant's refusals (0xB65F result 2), in the
+	// reference server's grant order; the v1.150 client reads them as
+	// category 0x10 (CNetProcess_OnResponse0xB65F, client 768E0B) and
+	// words them UIIT_MSG_FORT_POSITION_GRANT_FAIL_01..06.
+	GuildErrPositionWar        byte = 0x5D // FAIL_01: war running, guild staked
+	GuildErrPositionCommander  byte = 0x58 // FAIL_04: the commander role
+	GuildErrPositionNotHeld    byte = 0x5C // FAIL_06: removing from a member without one
+	GuildErrPositionOccupied   byte = 0x5A // FAIL_02: target holds a position already
+	GuildErrPositionNoFortress byte = 0x5B // FAIL_05: 4/8/0x10 need a fortress held
+	GuildErrPositionFull       byte = 0x59 // FAIL_03: the role's count limit reached
 )
 
-// The category is supplied by the client opcode handler, not on the wire.
-// Wider per-opcode branches (e.g. B663/3C) require their own encoder.
+/*
+================
+EncodeGuildErrorResult
+
+The category is supplied by the client opcode handler, not on the wire.
+Wider per-opcode branches (e.g. B663/3C) require their own encoder.
+================
+*/
 func EncodeGuildErrorResult(code byte) []byte { return []byte{2, code} }
 
 // Not established by these constants: create duplicate/name-policy/database

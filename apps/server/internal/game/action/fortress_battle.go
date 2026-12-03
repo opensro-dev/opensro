@@ -54,21 +54,22 @@ func fortressBattleScore(id uint32, row domain.FortressBattleRecord) wire.Frame 
 
 /*
 ================
-FortressBattleFrames
+fortressBattleFramesFor
 
-The reference server sends the retained score on world entry while the war is active.
-The existing timed-job owner restores buffs; entry never earns a new rank.
+The retained score the reference server sends on world entry while the
+war is active, with the division lock held. The existing timed-job owner
+restores buffs; entry never earns a new rank.
 ================
 */
-func (rt *Runtime) FortressBattleFrames(division string, c *enterworld.Character) []wire.Frame {
-	unlock := rt.lockDivision(division)
-	defer unlock()
-	snapshot := rt.characterSnapshot(division, c)
-	id, ok := rt.activeBattleFortress(division, snapshot)
+func (rt *Runtime) fortressBattleFramesFor(division string, entrant fortressEntrant) []wire.Frame {
+	if rt.Fortresses == nil || !rt.Fortresses.WarActive(division) {
+		return nil
+	}
+	id, ok := rt.Fortresses.ForWorld(entrant.world)
 	if !ok {
 		return nil
 	}
-	row, ok := rt.Fortresses.BattleRecord(division, id, c.ID)
+	row, ok := rt.Fortresses.BattleRecord(division, id, entrant.id)
 	if !ok {
 		return nil
 	}

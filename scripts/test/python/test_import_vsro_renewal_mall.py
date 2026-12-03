@@ -64,7 +64,7 @@ class RenewalMallImportTest(unittest.TestCase):
 		)
 		self.assertEqual(published["rect"], [18, 45, 120, 28])
 		self.assertEqual(published["id"], 104)
-		self.assertEqual(published["texture"], "/assets/images/Media_extracted/later/interface/mall/mall_mainpage.png")
+		self.assertEqual(published["texture"], "/assets/images/Media_extracted/later/interface/mall/mall_mainpage.texture")
 		self.assertFalse(published["frame"])
 		self.assertEqual(published["fontColor"], [222 / 255, 217 / 255, 162 / 255, 1.0])
 		self.assertEqual(published["hAlign"], 1)

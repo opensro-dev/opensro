@@ -13,6 +13,7 @@ when there is one.
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import pk2_fixture
 import later_fixtures
 import sys
 import unittest
@@ -20,11 +21,11 @@ from pathlib import Path
 
 from content import alexandria_npcs as npcs
 from cap110 import cap110_item_import
-from variant.content_imports import require_native_tree
+from content_imports import require_native_tree
 from content import later_tables
 from core.sro_paths import EXTRACTED_ROOT
 
-CENSUS_ROOT = EXTRACTED_ROOT / cap110_item_import.TEXT_ROOT
+CENSUS_ROOT = pk2_fixture.variant_text(EXTRACTED_ROOT)
 CENSUS_UNIQUE_ROWS = 27
 
 

@@ -16,8 +16,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { readLocalizedTextDataRowsSync } from "../../../../scripts/build/shared/textDataIo.mjs";
-import { retailTextdataRoot, serverGameDataRoot } from "../../../../scripts/build/world/paths.mjs";
+import { readGameLocalizedTextDataRows } from "../../../../scripts/build/shared/textDataIo.mjs";
+import { serverGameDataRoot } from "../../../../scripts/build/world/paths.mjs";
+import { buildGameTree, TEXTDATA_FOLDER } from "../../../../scripts/lib/gameTree.mjs";
 import { PORT_ITEMS } from "../../../../scripts/build/shared/portItemRows.mjs";
 import {
 	ITEM_TEXT_COMPLETIONS,
@@ -26,7 +27,7 @@ import {
 	completeItemReferenceProjection
 } from "../../../../scripts/build/shared/itemTextCompletions.mjs";
 import { completeEnglishTextProjection } from "../../../../scripts/build/shared/englishCompletions.mjs";
-import { assertItemNameCoverage } from "../../../../scripts/build/shared/itemNameCoverage.mjs";
+import { assertItemNameCoverage, gameItemDataRows } from "../../../../scripts/build/shared/itemNameCoverage.mjs";
 import { PORT_ITEM_TEXT } from "../../../../scripts/build/shared/portItemRows.mjs";
 import nameCompletions from "../../../../scripts/build/shared/itemNameCompletions.json" with { type: "json" };
 import {
@@ -297,7 +298,7 @@ test("native tooltip border opacity is independent of fill, text and child ornam
 		[ 26 / 255, 35 / 255, 69 / 255, 181 / 255 ],
 		"679190 fill uses 0xB51A2345"
 	);
-	const border = result.quads.filter( q => /com_tooltip_(corner|edge)\.png$/.test( q.texture ) );
+	const border = result.quads.filter( q => /com_tooltip_(corner|edge)\.texture$/.test( q.texture ) );
 	assert.equal( border.length, 8 );
 	assert.ok( border.every( q => q.sampling === "nearest" ), "native stretch border uses point filtering" );
 	for ( const q of border ) {
@@ -308,7 +309,7 @@ test("native tooltip border opacity is independent of fill, text and child ornam
 		);
 	}
 	assert.equal(
-		result.quads.find( q => q.texture.endsWith( "com_diamond.png" ) ).color[3],
+		result.quads.find( q => q.texture.endsWith( "com_diamond.texture" ) ).color[3],
 		1,
 		"child ornament does not inherit parent border alpha"
 	);
@@ -402,7 +403,7 @@ test("consumable tooltip keeps flat and ratio recovery separate; equipment enhan
 test("retail empty item text preserves quantity without invented names or foreign fallback", async () => {
 	const { itemTooltip } = await load( "src/engine/foundation/ui/item-tooltip.ts" );
 	const raw = Object.fromEntries(
-		readLocalizedTextDataRowsSync( path.join( retailTextdataRoot, "textdataname.txt" ) ).map(
+		readGameLocalizedTextDataRows( `${TEXTDATA_FOLDER}/textdataname.txt` ).map(
 			row => [ row[1], row[8] ]
 		)
 	);
@@ -548,7 +549,7 @@ const { createInventory } = await load(
 	"src/engine/runtime/simulation/worker/session/world/gameplay/inventory/inventory.ts"
 );
 test( "item localization is shared by published descriptions and server inventory references", NATIVE_ONLY, () => {
-	const source = readFileSync( path.join( retailTextdataRoot, "textdataname.txt" ) );
+	const source = buildGameTree().read( `${TEXTDATA_FOLDER}/textdataname.txt` );
 	const projected = completeItemTextProjection( source ), again = completeItemTextProjection( projected );
 	// The server bundle applies the item names first, then the authored English
 	// completions for every other untranslated row (buildServerGameDataBundle).
@@ -599,14 +600,14 @@ test( "item localization is shared by published descriptions and server inventor
 		assert.equal( published[key], value );
 		assert.equal( packed[key], value );
 	}
-	assert.deepEqual( assertItemNameCoverage( retailTextdataRoot, published ), {
+	assert.deepEqual( assertItemNameCoverage( gameItemDataRows(), published ), {
 		activeItems: 8439,
 		// Retail titles, the four Hwan time items (#3869), and every
 		// ordinary/sealed pet gear name.
 		itemTitles: 7394 + 4 + PORT_ITEMS.length
 	} );
 	const broken = { ...published, SN_ITEM_ETC_DETECT_01: "-" };
-	assert.throws( () => assertItemNameCoverage( retailTextdataRoot, broken ), /SN_ITEM_ETC_DETECT_01/ );
+	assert.throws( () => assertItemNameCoverage( gameItemDataRows(), broken ), /SN_ITEM_ETC_DETECT_01/ );
 	const inventory = createInventory( () => {} );
 	for (
 		const [refObjId, symbol] of [ [ 9263, "SN_ITEM_MALL_MOVE_SPEED_UP_50" ], [
@@ -718,7 +719,7 @@ test("X-large potions and all purification pills retain their title, ornament an
 		assert.ok( rows.some( r => r.value === text( "UIIT_STT_AMOUNT" ) + " 3" ) );
 		const bubble = tooltipBubble( rows, [ 300, 100, 32, 32 ], [ 0, 0, 1200, 900 ], s => s.length * 7 );
 		assert.equal( bubble.lines.filter( r => r.heading ).map( r => r.value.trim() ).join( " " ), expected );
-		assert.ok( bubble.quads.some( q => q.texture.endsWith( "com_itemsign.png" ) ) );
+		assert.ok( bubble.quads.some( q => q.texture.endsWith( "com_itemsign.texture" ) ) );
 	}
 });
 

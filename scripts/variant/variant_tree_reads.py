@@ -43,10 +43,14 @@ import sysconfig
 
 from core import child_outputs
 
+# The audit event of every open, by name or by flags.
+OPEN_EVENT = "open"
+# The audit event of a library load.
+DLOPEN_EVENT = "ctypes.dlopen"
 # The audit events after which what a step read cannot be known.
 OPAQUE_EVENTS = frozenset({
 	"subprocess.Popen", "os.system", "os.posix_spawn", "os.spawn", "os.exec", "os.startfile", "os.fork",
-	"ctypes.dlopen", "sqlite3.connect",
+	DLOPEN_EVENT, "sqlite3.connect",
 })
 # Audit events whose path arguments a step depends on, by position: the
 # path's content or existence decides what the call does.
@@ -66,6 +70,7 @@ LIST_EVENTS = frozenset({"os.listdir", "os.scandir"})
 # tests are C functions of their own.
 STAT_FUNCTIONS = ("stat", "lstat", "access")
 PATH_TESTS = ("exists", "lexists", "isfile", "isdir", "islink", "isjunction")
+WRAPPED_TESTS = tuple((os, name) for name in STAT_FUNCTIONS) + tuple((os.path, name) for name in PATH_TESTS)
 # Third-party code: running it makes a step opaque.
 PACKAGE_CODE = tuple(
 	os.path.normcase(path) for path in {sysconfig.get_paths()["purelib"], sysconfig.get_paths()["platlib"]}
@@ -74,8 +79,25 @@ PACKAGE_CODE = tuple(
 STANDARD_LIBRARY = tuple(
 	os.path.normcase(path) for path in {sysconfig.get_paths()["stdlib"], sysconfig.get_paths()["platstdlib"]}
 )
+# This module, as a frame names it.
+OWN_FILE = os.path.normcase(os.path.abspath(__file__))
 # How an opaque step is recorded in place of its reads.
 OPAQUE = "opaque"
+# The two lists a step's recorded reads hold.
+READ_PATHS = "paths"
+READ_LISTS = "lists"
+# The variant root's own relative path, and the listing of "no path given".
+VARIANT_ROOT = ""
+CURRENT_FOLDER = "."
+# An open mode that replaces the file whatever it held, unless it also reads.
+REPLACING_MODE_MARK = "w"
+READING_MODE_MARK = "+"
+# What a path holds in a TreeView when it is not a file.
+DIRECTORY = "dir"
+GONE = "gone"
+# A listed directory's names are joined by a byte no name holds.
+NAME_SEPARATOR = "\0"
+TREE_KEY_PREFIX = "tree:"
 
 
 # ================
@@ -112,7 +134,7 @@ class Recorder:
 		absolute = os.path.abspath(text)
 		folded = os.path.normcase(absolute)
 		if folded == self.folded_root:
-			return ""
+			return VARIANT_ROOT
 		if not folded.startswith(self.folded_root + os.sep):
 			return None
 		return absolute[len(self.root) + 1:].replace(os.sep, "/")
@@ -121,19 +143,28 @@ class Recorder:
 	# note
 	#
 	# One access. The variant root and its content root are there for
-	# the whole build; anything else outside the content root is no
-	# effect's, so the step's reads cannot be keyed.
+	# the whole build: only a listing of one is a read. Anything else
+	# outside the content root is no effect's, so the step's reads cannot
+	# be keyed.
 	# ================
 	def note(self, path, listed: bool = False):
 		relative = self.relative(path)
-		if relative is None or relative in ("", self.content):
-			if relative is not None and listed:
-				self.lists.add(relative)
+		if relative is None:
 			return
-		if not (relative + "/").casefold().startswith(self.content.casefold() + "/"):
+		is_root = relative in (VARIANT_ROOT, self.content)
+		if is_root and not listed:
+			return
+		if not is_root and not self.in_content(relative):
 			self.opaque = self.opaque or f"reads {relative} outside the content root"
 			return
 		(self.lists if listed else self.paths).add(relative)
+
+	# ================
+	# in_content
+	# ================
+	def in_content(self, relative: str) -> bool:
+		"""Whether a variant-relative path lies under the content root."""
+		return (relative + "/").casefold().startswith(self.content.casefold() + "/")
 
 	# ================
 	# audit
@@ -142,25 +173,35 @@ class Recorder:
 	# events that make a step opaque.
 	# ================
 	def audit(self, event, args):
-		if event == "open":
-			mode = args[1] if len(args) > 1 else None
-			flags = args[2] if len(args) > 2 else 0
-			# A plain write ("w", O_TRUNC) replaces the file whatever it
-			# held; any other open depends on what is there.
-			if isinstance(mode, str):
-				if "w" in mode and "+" not in mode:
-					return
-			elif flags & os.O_TRUNC and not flags & os.O_RDWR:
-				return
-			self.note(args[0])
+		if event == OPEN_EVENT:
+			self.audit_open(args)
 		elif event in LIST_EVENTS:
-			self.note(args[0] if args and args[0] is not None else ".", listed=True)
+			self.note(args[0] if args and args[0] is not None else CURRENT_FOLDER, listed=True)
 		elif event in PROBE_EVENTS:
-			for position in PROBE_EVENTS[event]:
-				if position < len(args):
-					self.note(args[position])
+			self.audit_probe(event, args)
 		elif event in OPAQUE_EVENTS:
 			self.child(event, args)
+
+	# ================
+	# audit_open
+	#
+	# An open depends on what is there, unless it replaces the file
+	# whatever it held (replaces_file).
+	# ================
+	def audit_open(self, args):
+		mode = args[1] if len(args) > 1 else None
+		flags = args[2] if len(args) > 2 else 0
+		if not replaces_file(mode, flags):
+			self.note(args[0])
+
+	# ================
+	# audit_probe
+	#
+	# A call whose path arguments decide what it does: each one given.
+	# ================
+	def audit_probe(self, event, args):
+		for position in [position for position in PROBE_EVENTS[event] if position < len(args)]:
+			self.note(args[position])
 
 	# ================
 	# child
@@ -173,7 +214,7 @@ class Recorder:
 	# the reads unknown.
 	# ================
 	def child(self, event, args):
-		if event == "ctypes.dlopen" and args and child_outputs.read_only_library(args[0]):
+		if event == DLOPEN_EVENT and args and child_outputs.read_only_library(args[0]):
 			return
 		declaration = child_outputs.active()
 		if declaration is None or declaration.reads is None:
@@ -190,19 +231,22 @@ class Recorder:
 	# Wrap the path tests no audit event reports. Undone by stop.
 	# ================
 	def start(self):
-		def wrapped(function):
-			def test(path, *args, **kwargs):
-				self.note(path)
-				return function(path, *args, **kwargs)
+		present = [(module, name) for module, name in WRAPPED_TESTS if hasattr(module, name)]
+		for module, name in present:
+			function = getattr(module, name)
+			self._saved.append((module, name, function))
+			setattr(module, name, self.noting(function))
 
-			return test
+	# ================
+	# noting
+	# ================
+	def noting(self, function):
+		"""A path test that notes its path before it runs."""
+		def test(path, *args, **kwargs):
+			self.note(path)
+			return function(path, *args, **kwargs)
 
-		for module, names in ((os, STAT_FUNCTIONS), (os.path, PATH_TESTS)):
-			for name in names:
-				function = getattr(module, name, None)
-				if function is not None:
-					self._saved.append((module, name, function))
-					setattr(module, name, wrapped(function))
+		return test
 
 	# ================
 	# stop
@@ -218,18 +262,9 @@ class Recorder:
 	# The code files the step ran: any third-party file makes it opaque.
 	# ================
 	def ran_code(self, files):
-		for path in files:
-			if not path:
-				continue
-			folded = os.path.normcase(path)
-			root = next((root for root in PACKAGE_CODE if folded.startswith(root)), None)
-			# A package on child_outputs' read-only list computes in memory
-			# (pycryptodome's pk2 Blowfish): it reads no tree file, as it
-			# writes none, so base keeps its reads.
-			if root is None or child_outputs.read_only_package(folded, root):
-				continue
-			self.opaque = self.opaque or f"ran installed package code {path}"
-			return
+		foreign = next((path for path in files if path and is_unreadable_package_code(path)), None)
+		if foreign is not None:
+			self.opaque = self.opaque or f"ran installed package code {foreign}"
 
 	# ================
 	# reads
@@ -239,7 +274,34 @@ class Recorder:
 	def reads(self):
 		if self.opaque is not None:
 			return OPAQUE
-		return {"paths": sorted(self.paths), "lists": sorted(self.lists)}
+		return {READ_PATHS: sorted(self.paths), READ_LISTS: sorted(self.lists)}
+
+
+# ================
+# replaces_file
+#
+# Whether an open replaces the file whatever it held: a plain write
+# ("w" with no "+"), or O_TRUNC without O_RDWR when the open gives flags
+# and no text mode.
+# ================
+def replaces_file(mode, flags) -> bool:
+	if isinstance(mode, str):
+		return REPLACING_MODE_MARK in mode and READING_MODE_MARK not in mode
+	return bool(flags & os.O_TRUNC and not flags & os.O_RDWR)
+
+
+# ================
+# is_unreadable_package_code
+#
+# Whether a code file is an installed package's whose reads cannot be
+# known. A package on child_outputs' read-only list computes in memory
+# (pycryptodome's pk2 Blowfish): it reads no tree file, as it writes
+# none, so base keeps its reads.
+# ================
+def is_unreadable_package_code(path) -> bool:
+	folded = os.path.normcase(path)
+	package = next((package for package in PACKAGE_CODE if folded.startswith(package)), None)
+	return package is not None and not child_outputs.read_only_package(folded, package)
 
 
 # ================
@@ -250,14 +312,29 @@ class Recorder:
 # or "" when there is none.
 # ================
 def caller_location() -> str:
-	own = os.path.normcase(os.path.abspath(__file__))
-	frame = sys._getframe(1)
+	frame = next((frame for frame in frames_from(sys._getframe(1)) if is_build_code(frame)), None)
+	if frame is None:
+		return ""
+	return f" at {os.path.basename(frame.f_code.co_filename)}:{frame.f_lineno}"
+
+
+# ================
+# frames_from
+# ================
+def frames_from(frame):
+	"""A frame and each frame that called it, innermost first."""
 	while frame is not None:
-		path = os.path.normcase(os.path.abspath(frame.f_code.co_filename))
-		if path != own and not path.startswith(PACKAGE_CODE + STANDARD_LIBRARY):
-			return f" at {os.path.basename(frame.f_code.co_filename)}:{frame.f_lineno}"
+		yield frame
 		frame = frame.f_back
-	return ""
+
+
+# ================
+# is_build_code
+# ================
+def is_build_code(frame) -> bool:
+	"""Whether a frame runs the build's own code: not this module, a package or the standard library."""
+	path = os.path.normcase(os.path.abspath(frame.f_code.co_filename))
+	return path != OWN_FILE and not path.startswith(PACKAGE_CODE + STANDARD_LIBRARY)
 
 
 #============================================================================
@@ -295,10 +372,16 @@ class TreeView:
 	# ================
 	def apply(self, rows):
 		for relative, sha in rows:
-			if sha is None:
-				self.remove(relative)
-			else:
-				self.add(relative, sha)
+			self.apply_row(relative, sha)
+
+	# ================
+	# apply_row
+	# ================
+	def apply_row(self, relative: str, sha: str | None):
+		if sha is None:
+			self.remove(relative)
+			return
+		self.add(relative, sha)
 
 	# ================
 	# add
@@ -306,12 +389,20 @@ class TreeView:
 	def add(self, relative: str, sha: str):
 		folded = relative.casefold()
 		if folded not in self.files:
-			parent = ""
-			for name in relative.split("/"):
-				key = name.casefold()
-				self.entries.setdefault(parent, {})[key] = name
-				parent = f"{parent}/{key}" if parent else key
+			self.name_entries(relative)
 		self.files[folded] = sha
+
+	# ================
+	# name_entries
+	#
+	# A new file's name in its directory, and each directory's in its own.
+	# ================
+	def name_entries(self, relative: str):
+		parent = ""
+		for name in relative.split("/"):
+			key = name.casefold()
+			self.entries.setdefault(parent, {})[key] = name
+			parent = f"{parent}/{key}" if parent else key
 
 	# ================
 	# remove
@@ -321,27 +412,36 @@ class TreeView:
 		if self.files.pop(folded, None) is None:
 			return
 		while folded:
-			parent, _, name = folded.rpartition("/")
-			names = self.entries.get(parent)
-			if names is None:
-				return
-			names.pop(name, None)
-			if names or not parent:
-				return
-			del self.entries[parent]
-			folded = parent
+			folded = self.drop_entry(folded)
+
+	# ================
+	# drop_entry
+	#
+	# Takes a path's name out of its directory. Returns the directory when
+	# that emptied it, so it goes next; "" when nothing more goes.
+	# ================
+	def drop_entry(self, folded: str) -> str:
+		parent, _, name = folded.rpartition("/")
+		names = self.entries.get(parent)
+		if names is None:
+			return ""
+		names.pop(name, None)
+		if names or not parent:
+			return ""
+		del self.entries[parent]
+		return parent
 
 	# ================
 	# value
 	#
-	# What a path holds: its content hash, "dir", or "gone".
+	# What a path holds: its content hash, DIRECTORY, or GONE.
 	# ================
 	def value(self, relative: str) -> str:
 		folded = relative.casefold()
 		sha = self.files.get(folded)
 		if sha is not None:
 			return sha
-		return "dir" if folded in self.entries else "gone"
+		return DIRECTORY if folded in self.entries else GONE
 
 	# ================
 	# listing
@@ -352,7 +452,7 @@ class TreeView:
 		names = self.entries.get(relative.casefold())
 		if not names:
 			return self.value(relative)
-		return "\0".join(sorted(names.values()))
+		return NAME_SEPARATOR.join(sorted(names.values()))
 
 
 # ================
@@ -366,8 +466,8 @@ def tree_key(view: TreeView, reads) -> str | None:
 	if not isinstance(reads, dict):
 		return None
 	digest = hashlib.sha256()
-	for relative in reads["paths"]:
+	for relative in reads[READ_PATHS]:
 		digest.update(f"path\0{relative}\0{view.value(relative)}\n".encode("utf-8"))
-	for relative in reads["lists"]:
+	for relative in reads[READ_LISTS]:
 		digest.update(f"list\0{relative}\0{view.listing(relative)}\n".encode("utf-8"))
-	return "tree:" + digest.hexdigest()
+	return TREE_KEY_PREFIX + digest.hexdigest()
