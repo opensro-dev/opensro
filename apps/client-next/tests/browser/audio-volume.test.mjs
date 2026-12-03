@@ -423,7 +423,7 @@ test(
 					fixture.draw();
 					const control = fixture.semantic.controls.find( control => control.id === `option-audio:${key}` );
 					return fixture.scenes.at( -1 ).quads.some( quad =>
-						quad.texture?.endsWith( "/com_scroll_button.png" ) &&
+						quad.texture?.endsWith( "/com_scroll_button.texture" ) &&
 						quad.rect[1] === control.rect[1] &&
 						quad.rect[0] === control.rect[0] + Math.trunc( 49 * 186 / 149 )
 					);

@@ -129,8 +129,8 @@ test("named detection entries are primary with a two-bar gauge; lnks skills get 
 	const state = rebuildBuffViewer( target, entries, 0, skill ), icons = buffViewerIcons( target, state, 7, skill );
 	assert.deepEqual( ids( state ), [ [ "b20", "b50", "b10" ], [] ] );
 	assert.deepEqual( icons.map( i => i.gauge.map( p => p.split( "/" ).at( -1 ) ) ), [
-		[ "s_stateodd_time.png", "s_stateodd_time02_gauge.png", "s_stateodd_time_gauge.png" ],
-		[ "s_stateodd_time.png", "s_stateodd_time_gauge.png" ],
+		[ "s_stateodd_time.texture", "s_stateodd_time02_gauge.texture", "s_stateodd_time_gauge.texture" ],
+		[ "s_stateodd_time.texture", "s_stateodd_time_gauge.texture" ],
 		[]
 	] );
 	assert.deepEqual( icons[0].helpSource, { kind: "effect", gid: 7, token: 1, skill: 20, viewer: true } );

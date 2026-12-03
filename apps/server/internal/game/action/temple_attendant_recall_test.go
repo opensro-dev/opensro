@@ -7,7 +7,7 @@ The two conversations the Forgotten World attendants carry
 (temple_attendant.go): the instance exit answers 0xB51D, the recall
 roster 0xB519, the pick 0xB51B and the member's answer 0xB51C. The
 refusal codes are the native 0x1Cxx ones from
-forgotten-world-party-recall-exit-v1188.md claims 2-3.
+forgotten-world-party-recall-exit-v1188.md claims 2-3 and 6.
 
 ===========================================================================
 */
@@ -16,6 +16,7 @@ package action
 import (
 	"encoding/binary"
 	"testing"
+	"time"
 
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
@@ -107,9 +108,30 @@ func (f *templeAttendantFixture) pick(t *testing.T, c *enterworld.Character, gid
 	return f.rt.HandleTempleRecallPick(testDivision, c, wire.NewWriter(4).U32(gid).Payload())
 }
 
-func (f *templeAttendantFixture) answer(c *enterworld.Character, leaderGid, ownGid uint32, accept uint8) OpResult {
+func (f *templeAttendantFixture) answer(c *enterworld.Character, serial, ownGid uint32, accept uint8) OpResult {
 	return f.rt.HandleTempleRecallAnswer(testDivision, c,
-		wire.NewWriter(9).U32(leaderGid).U32(ownGid).U8(accept).Payload())
+		wire.NewWriter(9).U32(serial).U32(ownGid).U8(accept).Payload())
+}
+
+/*
+================
+promptSerial
+
+The first word of the last recall prompt pushed to the member: the
+pending request's serial the answer echoes. Later pushes (a transfer's
+frames) may follow it.
+================
+*/
+func (f *templeAttendantFixture) promptSerial(t *testing.T, c *enterworld.Character) uint32 {
+	t.Helper()
+	frames := f.pushed[c.Name]
+	for i := len(frames) - 1; i >= 0; i-- {
+		if frames[i].Opcode == opTempleRecallPrompt {
+			return binary.LittleEndian.Uint32(frames[i].Payload[0:4])
+		}
+	}
+	t.Fatalf("member %s was pushed no recall prompt (%d frames)", c.Name, len(frames))
+	return 0
 }
 
 /*
@@ -388,10 +410,89 @@ func TestTempleRecallPickRefusals(t *testing.T) {
 
 /*
 ================
+TestTempleRecallPromptLapsesAfterTwentySeconds
+
+Claim 6: the ShardManager drops a pending recall after 20 s and sends
+nothing; a late answer then moves nobody. The port does not hold a leader
+to one pending recall (the ShardManager's 0x1C3A), so a second pick while
+the first waits prompts its member too.
+================
+*/
+func TestTempleRecallPromptLapsesAfterTwentySeconds(t *testing.T) {
+	leader := instanceWorldTestCharacter(51, "RecallLeader")
+	first := instanceWorldTestCharacter(52, "RecallFirst")
+	second := instanceWorldTestCharacter(53, "RecallSecond")
+	f := newTempleAttendantFixture(t, 63, simulation.NpcServiceRecallParty, leader, first, second)
+	f.party(t, leader, first, second)
+	pick := func(c *enterworld.Character) uint16 {
+		return templeResultCode(t, templeResultPayload(t, f.pick(t, leader, enterworld.ObjectIDForCharacter(c)), opTempleRecallPickResult))
+	}
+	if got := pick(first); got != 0 {
+		t.Fatalf("first pick = %04x", got)
+	}
+	lapsed := f.promptSerial(t, first)
+	f.clock.Advance(time.Duration(templeRecallAnswerMs-1) * time.Millisecond)
+	if got := pick(second); got != 0 {
+		t.Fatalf("second pick while the first waits = %04x", got)
+	}
+	if f.promptSerial(t, second) == lapsed {
+		t.Fatal("second prompt reused the first serial")
+	}
+	f.clock.Advance(2 * time.Millisecond)
+	if out := f.answer(first, lapsed, enterworld.ObjectIDForCharacter(first), 1); len(out.Frames) != 0 {
+		t.Fatalf("lapsed answer = %+v, want none", out.Frames)
+	}
+	if domain.CharacterWorldInstance(first) != domain.DefaultWorldInstance {
+		t.Fatal("lapsed answer moved the member")
+	}
+}
+
+/*
+================
+TestTempleRecallRefusesAMemberInATypeOneWorld
+
+Claim 3.3's second 0x1C37 test reads the member's current world's
+_RefGame_World.Type, not the port's instance anchor: a member standing in a
+type-1 world refuses even without one, and the roster shows them
+Impossible. The open world and the fortress worlds are type 0.
+================
+*/
+func TestTempleRecallRefusesAMemberInATypeOneWorld(t *testing.T) {
+	leader := instanceWorldTestCharacter(51, "RecallLeader")
+	member := instanceWorldTestCharacter(52, "RecallQuest")
+	f := newTempleAttendantFixture(t, 63, simulation.NpcServiceRecallParty, leader, member)
+	f.party(t, leader, member)
+	worlds := map[instance.DefinitionID]bool{1: false, 2: false, 10: true} // INS_DEFAULT, INS_FORT_JA, INS_QNO_RM_OLDWOMAN_6
+	for definition, want := range worlds {
+		packed := uint32(instance.Pack(definition, 1))
+		probe := &enterworld.Character{World: &domain.CharacterWorld{PackedInstance: &packed}}
+		if got := templeRecallFromInstanceWorld(probe); got != want {
+			t.Fatalf("world %d: instance world = %v, want %v", definition, got, want)
+		}
+	}
+	packed := uint32(instance.Pack(10, 1))
+	if member.World == nil {
+		member.World = &domain.CharacterWorld{}
+	}
+	member.World.PackedInstance = &packed
+	member.World.InstanceReturn = nil
+	code := templeResultCode(t, templeResultPayload(t, f.pick(t, leader, enterworld.ObjectIDForCharacter(member)), opTempleRecallPickResult))
+	if code != templeRecallInstance {
+		t.Fatalf("pick of a member in a type-1 world = %04x", code)
+	}
+	rows := parseRecallRoster(t, templeResultPayload(t, f.roster(t, leader, f.attendant.Npc.ObjectID), opTempleRecallRosterResult))
+	if rows[enterworld.ObjectIDForCharacter(member)].status != templeRecallImpossible {
+		t.Fatalf("roster row = %+v, want Impossible", rows[enterworld.ObjectIDForCharacter(member)])
+	}
+}
+
+/*
+================
 TestTempleRecallPickPromptAndAnswer
 
-A successful pick prompts the member with the leader's name; the member's
-accept moves it into the leader's layer and stamps the keeper.
+A successful pick prompts the member in the native shape {serial,
+leaderGid, 5, leaderName}; the member's accept, echoing the serial, moves
+it into the leader's layer and stamps the keeper.
 ================
 */
 func TestTempleRecallPickPromptAndAnswer(t *testing.T) {
@@ -408,14 +509,15 @@ func TestTempleRecallPickPromptAndAnswer(t *testing.T) {
 		t.Fatalf("member push = %+v", frames)
 	}
 	prompt := frames[0].Payload
-	leaderGid := binary.LittleEndian.Uint32(prompt[0:4])
-	layer := binary.LittleEndian.Uint32(prompt[4:8])
+	serial := binary.LittleEndian.Uint32(prompt[0:4])
+	leaderGid := binary.LittleEndian.Uint32(prompt[4:8])
+	kind := binary.LittleEndian.Uint32(prompt[8:12])
 	length := int(binary.LittleEndian.Uint16(prompt[12:14]))
-	if leaderGid != enterworld.ObjectIDForCharacter(leader) || layer != uint32(f.lease.ID) ||
+	if serial == 0 || leaderGid != enterworld.ObjectIDForCharacter(leader) || kind != templeRecallPromptKind ||
 		string(prompt[14:14+length]) != leader.Name {
 		t.Fatalf("prompt = %x", prompt)
 	}
-	answer := f.answer(member, leaderGid, enterworld.ObjectIDForCharacter(member), 1)
+	answer := f.answer(member, serial, enterworld.ObjectIDForCharacter(member), 1)
 	frames = answer.Frames
 	if len(frames) == 0 || frames[len(frames)-1].Opcode != opTempleRecallAnswerResult {
 		t.Fatalf("answer frames = %+v, want the success last", frames)
@@ -443,8 +545,8 @@ func TestTempleRecallPickPromptAndAnswer(t *testing.T) {
 ================
 TestTempleRecallAnswerIgnoresAndDeclines
 
-A stale leader gid or a decline leaves the member where they were; the
-leader is told nothing.
+A stale serial or a decline leaves the member where they were; the leader
+is told nothing (claim 6: the ShardManager drops a decline).
 ================
 */
 func TestTempleRecallAnswerIgnoresAndDeclines(t *testing.T) {
@@ -455,16 +557,20 @@ func TestTempleRecallAnswerIgnoresAndDeclines(t *testing.T) {
 	if code := templeResultCode(t, templeResultPayload(t, f.pick(t, leader, enterworld.ObjectIDForCharacter(member)), opTempleRecallPickResult)); code != 0 {
 		t.Fatalf("pick code %04x", code)
 	}
-	// A mismatched leader gid consumes nothing and answers nothing.
-	if out := f.answer(member, enterworld.ObjectIDForCharacter(leader)+1, enterworld.ObjectIDForCharacter(member), 1); len(out.Frames) != 0 {
-		t.Fatalf("mismatched answer = %+v", out.Frames)
+	serial := f.promptSerial(t, member)
+	// A mismatched serial consumes nothing and answers nothing; the
+	// leader's gid in its place is no longer accepted either.
+	for _, stale := range []uint32{serial + 1, enterworld.ObjectIDForCharacter(leader)} {
+		if out := f.answer(member, stale, enterworld.ObjectIDForCharacter(member), 1); len(out.Frames) != 0 {
+			t.Fatalf("mismatched answer %d = %+v", stale, out.Frames)
+		}
 	}
 	if domain.CharacterWorldInstance(member) != domain.DefaultWorldInstance {
 		t.Fatal("mismatched answer moved the member")
 	}
 	// The stored recall is still there; a decline consumes it and moves
 	// nothing, and the leader is told nothing.
-	out := f.answer(member, enterworld.ObjectIDForCharacter(leader), enterworld.ObjectIDForCharacter(member), 0)
+	out := f.answer(member, serial, enterworld.ObjectIDForCharacter(member), 0)
 	if len(out.Frames) != 0 {
 		t.Fatalf("decline = %+v", out.Frames)
 	}
@@ -475,7 +581,7 @@ func TestTempleRecallAnswerIgnoresAndDeclines(t *testing.T) {
 		t.Fatalf("leader push = %+v, want none", f.pushed[leader.Name])
 	}
 	// A consumed recall answers nothing again.
-	if out := f.answer(member, enterworld.ObjectIDForCharacter(leader), enterworld.ObjectIDForCharacter(member), 1); len(out.Frames) != 0 {
+	if out := f.answer(member, serial, enterworld.ObjectIDForCharacter(member), 1); len(out.Frames) != 0 {
 		t.Fatalf("second answer = %+v, want none", out.Frames)
 	}
 	// The member may be picked again after the decline.
@@ -502,7 +608,7 @@ func TestTempleRecallAnswerRefusedWhenLeaderLeft(t *testing.T) {
 	if status := f.rt.ReturnCharacterFromInstance(testDivision, leader); status != instance.Success {
 		t.Fatal(status)
 	}
-	answer := f.answer(member, enterworld.ObjectIDForCharacter(leader), enterworld.ObjectIDForCharacter(member), 1)
+	answer := f.answer(member, f.promptSerial(t, member), enterworld.ObjectIDForCharacter(member), 1)
 	if code := templeResultCode(t, templeResultPayload(t, answer, opTempleRecallAnswerResult)); code != templeRecallGeneric {
 		t.Fatalf("answer after leader left = %04x", code)
 	}
@@ -532,7 +638,7 @@ func TestTempleRecallAnswerRefusedInsideAnotherInstance(t *testing.T) {
 	if status := f.rt.TransferCharacterToInstance(testDivision, member, other, f.start); status != instance.Success {
 		t.Fatal(status)
 	}
-	answer := f.answer(member, enterworld.ObjectIDForCharacter(leader), enterworld.ObjectIDForCharacter(member), 1)
+	answer := f.answer(member, f.promptSerial(t, member), enterworld.ObjectIDForCharacter(member), 1)
 	if code := templeResultCode(t, templeResultPayload(t, answer, opTempleRecallAnswerResult)); code != templeRecallInstance {
 		t.Fatalf("answer inside another instance = %04x", code)
 	}
@@ -570,11 +676,11 @@ func TestTempleAttendantHandlersRefuseWhileTheSwitchIsOff(t *testing.T) {
 		t.Fatalf("pick with switch off = %04x", code)
 	}
 	nowMs := rt.Now().UnixMilli()
-	rt.templeRecalls.put(testDivision, character.Name, templeRecall{
+	serial := rt.templeRecalls.put(testDivision, character.Name, templeRecall{
 		leaderName: "Leader", leaderGid: 99, expiresMs: nowMs + 60_000,
 	})
 	answer := rt.HandleTempleRecallAnswer(testDivision, character,
-		wire.NewWriter(9).U32(99).U32(enterworld.ObjectIDForCharacter(character)).U8(1).Payload())
+		wire.NewWriter(9).U32(serial).U32(enterworld.ObjectIDForCharacter(character)).U8(1).Payload())
 	if len(answer.Frames) != 0 {
 		t.Fatalf("answer with switch off = %+v, want none", answer.Frames)
 	}

@@ -257,10 +257,11 @@ export interface SocialState {
 			readonly cooldownMinutes: number;
 		}[];
 	};
-	// The member's open recall prompt (S->C 0x751A): the leader's gid and
-	// name for UIIT_STT_GNGWC_PARTY_MEMBER_CALL, and the 20-second deadline
-	// after which the box closes and sends nothing.
-	readonly partyRecallPrompt?: { readonly gid: number; readonly name: string; readonly expiresAt: number; };
+	// The member's open recall prompt (S->C 0x751A): the request serial
+	// its 0x751C answer echoes, the leader's name for
+	// UIIT_STT_GNGWC_PARTY_MEMBER_CALL, and the 20-second deadline after
+	// which the box closes and sends nothing.
+	readonly partyRecallPrompt?: { readonly serial: number; readonly name: string; readonly expiresAt: number; };
 	// A one-shot refusal from 0xB519, 0xB51B, 0xB51C or 0xB51D, drained
 	// through the GOD 0x1Cxx router beside the notice.
 	readonly partyRecallNotice?: { readonly code: number; };

@@ -173,7 +173,7 @@ test("the catalogue decodes and refuses an inconsistent import", () => {
 	// The big icons publish as PNG below the image root.
 	assert.equal(
 		collectionBookImagePath( decoded, decoded.items[0].bigIcon ),
-		IMAGES + "icon/item/etc/a1.png"
+		IMAGES + "icon/item/etc/a1.texture"
 	);
 	assert.equal( collectionBookImagePath( decoded, "" ), "" );
 
@@ -214,7 +214,7 @@ test("the model joins the catalogue with the masks", () => {
 	// The display name is the item row's SN_<codename> symbol, not the
 	// codename the server keys on.
 	assert.equal( theme.slots[0].nameKey, "SN_ITEM_TALISMAN_TOGUI_RED_TEARS" );
-	assert.equal( theme.slots[0].icon, IMAGES + "icon/item/etc/a1.png" );
+	assert.equal( theme.slots[0].icon, IMAGES + "icon/item/etc/a1.texture" );
 	assert.equal(
 		theme.slots[1].storyKey,
 		"SN_ITEM_TALISMAN_TOGUI_RED_TALISMAN_TT_DESC_STORY"
@@ -513,10 +513,10 @@ test("the window draws the themes, the cards and the count", () => {
 	// The chosen theme's two bars, and its slot 1 lit with the big icon;
 	// slot 2 keeps the native "?" card.
 	const images = ops.filter( op => op.kind === "image" ).map( op => op.path );
-	assert.ok( images.includes( IMAGES + "icon/item/etc/a1.png" ) );
-	assert.ok( images.includes( IMAGES + "interface/ifcommon/com_collection_deco_window.png" ) );
+	assert.ok( images.includes( IMAGES + "icon/item/etc/a1.texture" ) );
+	assert.ok( images.includes( IMAGES + "interface/ifcommon/com_collection_deco_window.texture" ) );
 	assert.ok(
-		images.includes( IMAGES + "interface/ifcommon/com_bar01select_left.png" ),
+		images.includes( IMAGES + "interface/ifcommon/com_bar01select_left.texture" ),
 		"the chosen row's select bar"
 	);
 	const buttons = ops.filter( op => op.kind === "button" );
@@ -527,7 +527,7 @@ test("the window draws the themes, the cards and the count", () => {
 	assert.equal( buttons[2].label, "Red Tears", "the card is labelled by its display name" );
 
 	const pictures = collectionBookPictures( ops );
-	assert.ok( pictures.includes( IMAGES + "icon/item/etc/a1.png" ) );
+	assert.ok( pictures.includes( IMAGES + "icon/item/etc/a1.texture" ) );
 });
 
 test("a registered slot's click opens its story window", () => {
@@ -566,8 +566,8 @@ test("an unregistered slot opens no story and draws no icon", () => {
 	assert.ok( !buttons.includes( "collection-book-slot:1" ) );
 	assert.ok( buttons.includes( "collection-book-slot:2" ) );
 	const pictures = collectionBookPictures( ops );
-	assert.ok( !pictures.includes( IMAGES + "icon/item/etc/a1.png" ) );
-	assert.ok( pictures.includes( IMAGES + "icon/item/etc/a2.png" ) );
+	assert.ok( !pictures.includes( IMAGES + "icon/item/etc/a1.texture" ) );
+	assert.ok( pictures.includes( IMAGES + "icon/item/etc/a2.texture" ) );
 });
 
 test("the view needs a viewState with a model", () => {

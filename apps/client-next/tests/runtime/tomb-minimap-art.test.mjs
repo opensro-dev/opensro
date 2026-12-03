@@ -18,8 +18,8 @@ const { minimapTiles, minimapWithLaterFloors } = await import( "../../src/engine
 const TOMB = 0x8007, DONWHANG = 0x8001, FLAME = 0x8012;
 const FORMAT = "sro-mission-dungeon-minimap-manifest";
 const RETAIL_TILE = "/assets/images/Media_extracted/minimap_d/donwhang/dh_a01_floor01_128x128.texture";
-const LATER_TILE = "/assets/images/Media_extracted/minimap_d/jinsi/qt_a01_floor01_128x128.png";
-const FLAME_TILE = "/assets/images/Media_extracted/minimap_d/flame_dungeon/flame_dungeon01_128x128.png";
+const LATER_TILE = "/assets/images/Media_extracted/minimap_d/jinsi/qt_a01_floor01_128x128.texture";
+const FLAME_TILE = "/assets/images/Media_extracted/minimap_d/flame_dungeon/flame_dungeon01_128x128.texture";
 /** @param {string} directory @param {string} prefix */
 const floor = ( directory, prefix ) => ({
 	floorIndex: 0,

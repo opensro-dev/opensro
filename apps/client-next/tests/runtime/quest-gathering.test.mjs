@@ -68,8 +68,8 @@ test("collection and return rows share native geometry without overlapping", () 
 	const clock = { startedAtMs: 500, durationMs: 10000 };
 	const bar = returnScrollBar( clock, 1600, 900, { now: 5500, collection: true, row: 1 } );
 	assert.deepEqual( bar.frame, [ 704, 773, 192, 36 ] );
-	const gauge = bar.quads.find( quad => quad.texture.endsWith( "com_casting_gauge_collection.png" ) );
+	const gauge = bar.quads.find( quad => quad.texture.endsWith( "com_casting_gauge_collection.texture" ) );
 	assert.deepEqual( gauge?.rect, [ 710, 800, 92, 8 ] );
 	assert.deepEqual( gauge?.uv, [ 0, 0, 0.5, 1 ] );
-	assert.equal( bar.quads.some( quad => quad.texture.endsWith( "com_casting_gauge_return.png" ) ), false );
+	assert.equal( bar.quads.some( quad => quad.texture.endsWith( "com_casting_gauge_return.texture" ) ), false );
 });

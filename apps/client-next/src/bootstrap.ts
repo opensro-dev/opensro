@@ -12,7 +12,7 @@ the modules under engine/.
 */
 
 import { requestPersistentStorage } from "./engine/foundation/assets/persistent-storage";
-import { startRuntime, startViewerRuntime } from "./engine/runtime/runtime";
+import { startRuntime } from "./engine/runtime/runtime";
 
 /*
 ================
@@ -53,25 +53,7 @@ function startGame() {
 	return started;
 }
 
-/*
-================
-startViewer
-
-viewer.html (docs/guides/VIEWER.md) marks its root data-page="viewer": the same
-entry starts the 3D viewer instead of the game. Port-only, not native.
-================
-*/
-function startViewer() {
-	const canvas = document.querySelector( "canvas[data-viewer=render]" ),
-		picture = document.querySelector( "canvas[data-viewer=picture]" );
-	if ( !(canvas instanceof HTMLCanvasElement) || !(picture instanceof HTMLCanvasElement) ) {
-		throw new Error( "Missing viewer canvas" );
-	}
-	startViewerRuntime( canvas, picture, location.search );
-	return null;
-}
-
-export const runtime = document.documentElement.dataset.page === "viewer" ? startViewer() : startGame();
+export const runtime = startGame();
 
 // The build's stamped revision (vite.config.mjs clientBuildDefinitions). The
 // bench entry exports it so a measurement names the commit it measured

@@ -11,11 +11,14 @@ package guild_test
 
 import (
 	"bytes"
+	"fmt"
 	"strings"
 	"testing"
 
+	"opensro.online/server/internal/data/store"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/social/guild"
+	"opensro.online/server/internal/game/world/fortress"
 )
 
 func mutatorBreakPayload(selectedTargetGid uint32) []byte {
@@ -211,7 +214,7 @@ func TestHandleNameGrantRefusals(t *testing.T) {
 		if tc.want != "" && !strings.Contains(outcome.Refusal, tc.want) {
 			t.Errorf("%s: refusal %q missing %q", tc.name, outcome.Refusal, tc.want)
 		}
-		if outcome.AckPayload != nil || outcome.PushPayload != nil {
+		if outcome.AckPayload != nil || outcome.PushPayload != nil || outcome.ErrorPayload != nil {
 			t.Errorf("%s: refusal carries frames", tc.name)
 		}
 	}
@@ -248,8 +251,10 @@ func positionGrantPushOracle(jid uint32, role uint8) []byte {
 func TestHandlePositionGrantPersistsAndAnswers(t *testing.T) {
 	t.Parallel()
 	deps, _, alfa, _, guildID := newTwoMemberGuildFixture(t)
+	wars := fortressLockWars()
+	stakeFortressOwner(wars, guildID)
 
-	outcome := guild.HandlePositionGrant(deps, mutatorDivision, alfa, mutatorPositionGrantPayload(mutatorBerkJID, 0x10))
+	outcome := guild.HandlePositionGrant(deps, mutatorDivision, alfa, mutatorPositionGrantPayload(mutatorBerkJID, 0x10), wars)
 	if outcome.Refusal != "" {
 		t.Fatalf("position grant refused: %s", outcome.Refusal)
 	}
@@ -268,7 +273,7 @@ func TestHandlePositionGrantPersistsAndAnswers(t *testing.T) {
 	}
 
 	// Role 0 clears (the client's case-0 empty-title arm).
-	clear := guild.HandlePositionGrant(deps, mutatorDivision, alfa, mutatorPositionGrantPayload(mutatorBerkJID, 0))
+	clear := guild.HandlePositionGrant(deps, mutatorDivision, alfa, mutatorPositionGrantPayload(mutatorBerkJID, 0), wars)
 	if clear.Refusal != "" {
 		t.Fatalf("role-0 clear refused: %s", clear.Refusal)
 	}
@@ -280,8 +285,7 @@ func TestHandlePositionGrantPersistsAndAnswers(t *testing.T) {
 
 // TestHandlePositionGrantRefusals proves the silent refusal arms:
 // non-leader actor, a role byte outside the pinned domain, unknown
-// target jid, the commander role, the master as target and malformed
-// bodies.
+// target jid and malformed bodies.
 func TestHandlePositionGrantRefusals(t *testing.T) {
 	t.Parallel()
 	deps, _, alfa, berk, guildID := newTwoMemberGuildFixture(t)
@@ -295,15 +299,10 @@ func TestHandlePositionGrantRefusals(t *testing.T) {
 		{"non-leader", berk, mutatorPositionGrantPayload(mutatorBerkJID, 2), "cannot grant"},
 		{"role outside domain", alfa, mutatorPositionGrantPayload(mutatorBerkJID, 3), "outside the pinned domain"},
 		{"unknown jid", alfa, mutatorPositionGrantPayload(999999, 2), "no member with jid"},
-		// The commander is the master's alone: never granted (client
-		// CIFGuildFortressGrant_OnPositionRadio offers
-		// no 1), never taken from the master (_Guild_Delegate_Master -1002).
-		{"commander", alfa, mutatorPositionGrantPayload(mutatorBerkJID, 1), "belongs to the guild master"},
-		{"the master", alfa, mutatorPositionGrantPayload(guild.GuildJID(alfa.ID), 0), "keeps the commander role"},
 		{"malformed", alfa, []byte{0x01}, ""},
 	}
 	for _, tc := range cases {
-		outcome := guild.HandlePositionGrant(deps, mutatorDivision, tc.actor, tc.payload)
+		outcome := guild.HandlePositionGrant(deps, mutatorDivision, tc.actor, tc.payload, nil)
 		if outcome.Refusal == "" {
 			t.Errorf("%s: not refused", tc.name)
 			continue
@@ -311,7 +310,7 @@ func TestHandlePositionGrantRefusals(t *testing.T) {
 		if tc.want != "" && !strings.Contains(outcome.Refusal, tc.want) {
 			t.Errorf("%s: refusal %q missing %q", tc.name, outcome.Refusal, tc.want)
 		}
-		if outcome.AckPayload != nil || outcome.PushPayload != nil {
+		if outcome.AckPayload != nil || outcome.PushPayload != nil || outcome.ErrorPayload != nil {
 			t.Errorf("%s: refusal carries frames", tc.name)
 		}
 	}
@@ -333,4 +332,126 @@ func memberRowByJID(members []enterworld.GuildMemberRecord, jid uint32) (enterwo
 		}
 	}
 	return enterworld.GuildMemberRecord{}, false
+}
+
+// positionGrantMember is one extra guild member a grant case stakes a
+// role on (created on its own account; it never logs in).
+func positionGrantMember(t *testing.T, authority *store.Store, deps *enterworld.Deps, guildID int64, actorID int64, n int, role uint8) {
+	t.Helper()
+	extra := mutatorCharacter(fmt.Sprintf("Extra%d", n), 6)
+	if err := authority.CreateCharacter(mutatorDivision, fmt.Sprintf("extra-account-%d", n), extra); err != nil {
+		t.Fatalf("CreateCharacter(%s): %v", extra.Name, err)
+	}
+	member := enterworld.GuildMemberRecord{
+		CharID: extra.ID, JID: uint32(9000 + n), Name: extra.Name, Grade: 3, Level: 6,
+	}
+	if !addGuildMemberForTest(deps.Guilds, mutatorDivision, guildID, actorID, member) {
+		t.Fatalf("extra member %d join refused", n)
+	}
+	setMemberRoleForTest(deps, actorID, member.CharID, role)
+}
+
+// setMemberRoleForTest writes one member's stored fortress role.
+func setMemberRoleForTest(deps *enterworld.Deps, actorID int64, charID int64, role uint8) {
+	updateGuildForTest(deps.Guilds, mutatorDivision, actorID, "position-role-test", func(record enterworld.GuildRecord, members []enterworld.GuildMemberRecord) (enterworld.GuildRecord, []enterworld.GuildMemberRecord) {
+		for i := range members {
+			if members[i].CharID == charID {
+				members[i].FortressRole = role
+			}
+		}
+		return record, members
+	})
+}
+
+// TestHandlePositionGrantNativeRefusals pins the reference server's
+// position-grant refusals, one per rule in its order: each case answers
+// the master with 0xB65F result 2 and its code, and leaves Berk's stored
+// role as it was.
+func TestHandlePositionGrantNativeRefusals(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name     string
+		position uint8
+		target   func(alfa *enterworld.Character) uint32
+		berkRole uint8
+		stake    func(*fortress.Authority, int64)
+		war      bool
+		extras   []uint8
+		want     byte
+	}{
+		{name: "war lock, holder", position: 2, stake: stakeFortressOwner, war: true, want: 0x5D},
+		{name: "war lock, applicant", position: 0, berkRole: 2, stake: stakeFortressApplicant, war: true, want: 0x5D},
+		{name: "remove from the commander", position: 0, target: func(alfa *enterworld.Character) uint32 { return guild.GuildJID(alfa.ID) }, want: 0x58},
+		{name: "remove from a member without one", position: 0, want: 0x5C},
+		{name: "grant to a member who holds one", position: 0x20, berkRole: 2, want: 0x5A},
+		{name: "grant the commander", position: 1, want: 0x58},
+		{name: "battle manager without a fortress", position: 4, want: 0x5B},
+		{name: "production manager without a fortress", position: 8, want: 0x5B},
+		{name: "training manager without a fortress", position: 0x10, want: 0x5B},
+		{name: "deputy limit 4", position: 2, extras: []uint8{2, 2, 2, 2}, want: 0x59},
+		{name: "engineer limit 10", position: 0x20, extras: []uint8{0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20}, want: 0x59},
+		{name: "battle manager limit 1", position: 4, stake: stakeFortressOwner, extras: []uint8{4}, want: 0x59},
+	}
+	for _, tc := range cases {
+		deps, authority, alfa, berk, guildID := newTwoMemberGuildFixture(t)
+		wars := fortressLockWars()
+		if tc.stake != nil {
+			tc.stake(wars, guildID)
+		}
+		wars.SetPeriod(mutatorDivision, fortress.PeriodWar, tc.war)
+		setMemberRoleForTest(deps, alfa.ID, berk.ID, tc.berkRole)
+		for i, role := range tc.extras {
+			positionGrantMember(t, authority, deps, guildID, alfa.ID, i, role)
+		}
+		target := uint32(mutatorBerkJID)
+		if tc.target != nil {
+			target = tc.target(alfa)
+		}
+		outcome := guild.HandlePositionGrant(deps, mutatorDivision, alfa, mutatorPositionGrantPayload(target, tc.position), wars)
+		if !bytes.Equal(outcome.ErrorPayload, []byte{2, tc.want}) || outcome.AckPayload != nil || outcome.PushPayload != nil {
+			t.Errorf("%s: answered error % X ack % X push % X, want [02 %02X] alone",
+				tc.name, outcome.ErrorPayload, outcome.AckPayload, outcome.PushPayload, tc.want)
+		}
+		_, members, _ := deps.Guilds.Guild(mutatorDivision, guildID)
+		if row, _ := memberRowByJID(members, mutatorBerkJID); row.FortressRole != tc.berkRole {
+			t.Errorf("%s: Berk's stored role = %#x, want %#x", tc.name, row.FortressRole, tc.berkRole)
+		}
+	}
+}
+
+// TestHandlePositionGrantWithinNativeRules pins the grants the reference
+// server lets through: deputy and engineer without a fortress, the
+// fourth deputy, a fortress role for a holder out of war, and a removal
+// while no war runs even though the guild is staked.
+func TestHandlePositionGrantWithinNativeRules(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name     string
+		position uint8
+		berkRole uint8
+		stake    func(*fortress.Authority, int64)
+		extras   []uint8
+	}{
+		{name: "deputy without a fortress", position: 2},
+		{name: "engineer without a fortress", position: 0x20},
+		{name: "the fourth deputy", position: 2, extras: []uint8{2, 2, 2}},
+		{name: "battle manager for a holder", position: 4, stake: stakeFortressOwner},
+		{name: "training manager for a temporary holder", position: 0x10, stake: stakeFortressTempHolder},
+		{name: "removal for a staked guild out of war", position: 0, berkRole: 2, stake: stakeFortressApplicant},
+	}
+	for _, tc := range cases {
+		deps, authority, alfa, berk, guildID := newTwoMemberGuildFixture(t)
+		wars := fortressLockWars()
+		if tc.stake != nil {
+			tc.stake(wars, guildID)
+		}
+		setMemberRoleForTest(deps, alfa.ID, berk.ID, tc.berkRole)
+		for i, role := range tc.extras {
+			positionGrantMember(t, authority, deps, guildID, alfa.ID, i, role)
+		}
+		outcome := guild.HandlePositionGrant(deps, mutatorDivision, alfa, mutatorPositionGrantPayload(mutatorBerkJID, tc.position), wars)
+		if want := positionGrantAckOracle(mutatorBerkJID, tc.position); outcome.Refusal != "" || !bytes.Equal(outcome.AckPayload, want) {
+			t.Errorf("%s: refusal %q ack % X, want % X", tc.name, outcome.Refusal, outcome.AckPayload, want)
+		}
+	}
 }

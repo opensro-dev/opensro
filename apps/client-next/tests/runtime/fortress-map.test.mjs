@@ -19,6 +19,10 @@ const fortress = await import( "../../src/engine/foundation/gameplay/fortress.ts
 const map = await import( "../../src/engine/foundation/gameplay/fortress-map.ts" );
 const { emptySocial } = await import( "../../src/engine/foundation/gameplay/social.ts" );
 
+// The holder hired its aide, smith and trainer (staffFlags bits 1, 2, 4;
+// #5355: staff serve only once hired).
+const STAFF_HIRED = 7;
+
 const AIDE = 31;
 const SELF = 5;
 const JANGAN = 1;
@@ -258,13 +262,13 @@ test("markers use the structure icon by hit points and the gate for a barricade"
 	const c = catalog(), [position, , barricade] = c.zones;
 	const marker = hp =>
 		defined( map.fortressMarker( c, position, { zone: 91, ref: 11, hp, state: 0, guild: "", minutes: 0 } ) );
-	assert.equal( marker( 1000 ).image, "/assets/images/Media_extracted/icon/etc/strut_d_01.png" );
-	assert.equal( marker( 600 ).image, "/assets/images/Media_extracted/icon/etc/strut_d_01_r.png" );
-	assert.equal( marker( 0 ).image, "/assets/images/Media_extracted/icon/etc/strut_d_01_d.png" );
+	assert.equal( marker( 1000 ).image, "/assets/images/Media_extracted/icon/etc/strut_d_01.texture" );
+	assert.equal( marker( 600 ).image, "/assets/images/Media_extracted/icon/etc/strut_d_01_r.texture" );
+	assert.equal( marker( 0 ).image, "/assets/images/Media_extracted/icon/etc/strut_d_01_d.texture" );
 	assert.equal( marker( 1000 ).size, 24 );
 	assert.equal( map.fortressMarker( c, position, undefined ), null );
 	assert.deepEqual( map.fortressMarker( c, barricade, undefined ), {
-		image: "/assets/images/Media_extracted/interface/worldmap/map/gate.png",
+		image: "/assets/images/Media_extracted/interface/worldmap/map/gate.texture",
 		size: 16
 	} );
 });
@@ -298,7 +302,7 @@ function aideFixture( t, holder ) {
 		target: AIDE,
 		targetCapabilities: 0x1000000,
 		npcConversation: { phase: "menu", gid: AIDE },
-		fortress: { ...baseState(), wars: [ { id: JANGAN, name: holder, flags: 0 } ] },
+		fortress: { ...baseState(), staffFlags: STAFF_HIRED, wars: [ { id: JANGAN, name: holder, flags: 0 } ] },
 		social: {
 			...emptySocial( "Player" ),
 			self: SELF,

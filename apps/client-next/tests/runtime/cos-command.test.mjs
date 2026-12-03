@@ -77,12 +77,12 @@ test("a riding horse cannot be boarded again and leaves through Clean", () => {
 	assert.equal( cos.cosCommandEnabled( 1, horse ), false );
 	assert.equal(
 		cos.cosCommandIcon( 1, horse ),
-		"/assets/images/Media_extracted/icon/action/cos_cmd_embark_disable.png"
+		"/assets/images/Media_extracted/icon/action/cos_cmd_embark_disable.texture"
 	);
 	assert.equal( cos.cosCommandEnabled( 5, horse ), true );
 	assert.equal(
 		cos.cosCommandIcon( 5, horse ),
-		"/assets/images/Media_extracted/icon/action/cos_cmd_ai_destruction.png"
+		"/assets/images/Media_extracted/icon/action/cos_cmd_ai_destruction.texture"
 	);
 	assert.equal( cos.cosCommandLabel( 5, horse ), "UIIT_STT_COS_CLEAN" );
 });
@@ -90,11 +90,11 @@ test("a riding horse cannot be boarded again and leaves through Clean", () => {
 test("a transport toggles boarding by the rider's state", () => {
 	assert.equal(
 		cos.cosCommandIcon( 1, context( TRANSPORT, TRANSPORT_REF ) ),
-		"/assets/images/Media_extracted/icon/action/cos_cmd_embark.png"
+		"/assets/images/Media_extracted/icon/action/cos_cmd_embark.texture"
 	);
 	assert.equal(
 		cos.cosCommandIcon( 1, context( TRANSPORT, TRANSPORT_REF, { mounted: true } ) ),
-		"/assets/images/Media_extracted/icon/action/cos_cmd_disembark.png"
+		"/assets/images/Media_extracted/icon/action/cos_cmd_disembark.texture"
 	);
 	assert.equal(
 		cos.cosCommandLabel( 1, context( TRANSPORT, TRANSPORT_REF, { mounted: true } ) ),
@@ -117,11 +117,11 @@ test("a dead owner keeps only Info", () => {
 test("the attack pet's stance shows and toggles its command mode", () => {
 	assert.equal(
 		cos.cosCommandIcon( 6, context( PET ) ),
-		"/assets/images/Media_extracted/icon/action/cos_cmd_aggressive.png"
+		"/assets/images/Media_extracted/icon/action/cos_cmd_aggressive.texture"
 	);
 	assert.equal(
 		cos.cosCommandIcon( 6, context( { ...PET, commandMode: 0 } ) ),
-		"/assets/images/Media_extracted/icon/action/cos_cmd_defensive.png"
+		"/assets/images/Media_extracted/icon/action/cos_cmd_defensive.texture"
 	);
 	assert.deepEqual( [ 0, 1, 7, undefined ].map( cos.cosStanceToggle ), [ 1, 0, 1, 1 ] );
 });
@@ -164,8 +164,8 @@ test("the command row lays out leftward from the under bar", () => {
 	const layout = cos.cosCommandLayout( 100, 700, 3 );
 	assert.deepEqual( layout.rows.map( r => r.at ), [ [ 660, 666 ], [ 691, 666 ], [ 722, 666 ] ] );
 	assert.deepEqual( layout.rows[0].slot, [ 664, 671, 32, 32 ] );
-	assert.ok( layout.rows[0].frame.endsWith( "am_ctrl_window_front.png" ) );
-	assert.ok( layout.rows[2].frame.endsWith( "am_ctrl_window_end.png" ) );
+	assert.ok( layout.rows[0].frame.endsWith( "am_ctrl_window_front.texture" ) );
+	assert.ok( layout.rows[2].frame.endsWith( "am_ctrl_window_end.texture" ) );
 	assert.deepEqual( layout.toggle, [ 758, 682 ] );
 });
 

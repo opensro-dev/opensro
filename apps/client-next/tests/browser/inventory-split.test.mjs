@@ -129,7 +129,7 @@ test( "native split dialog receives real Shift-click, displays authored geometry
 		await page.locator( '[data-ui-id="slot:14"]' ).click( { modifiers: [ "Shift" ] } );
 		await page.waitForFunction( () => {
 			inventoryFixture.draw();
-			return inventoryFixture.scene.quads.some( q => q.texture.endsWith( "msgbox_iteminfo_3.png" ) );
+			return inventoryFixture.scene.quads.some( q => q.texture.endsWith( "msgbox_iteminfo_3.texture" ) );
 		} );
 		await page.locator( '[data-ui-id="split-amount"]' ).fill( "3" );
 		await page.evaluate( () => inventoryFixture.draw() );
@@ -139,7 +139,9 @@ test( "native split dialog receives real Shift-click, displays authored geometry
 			const atlas = await (await fetch( "/assets/fonts/native-ui-font-atlas.json" )).json(),
 				font = atlas.fonts["0"];
 			const { expandTextRuns } = await import( "/src/engine/foundation/rendering/text-run.ts" );
-			const quantity = inventoryFixture.scene.quads.find( q => q.texture.endsWith( "msgbox_quantity.png" ) ).rect;
+			const quantity = inventoryFixture.scene.quads.find( q =>
+				q.texture.endsWith( "msgbox_quantity.texture" )
+			).rect;
 			const x = quantity[0] - 223, y = quantity[1] - 102;
 			return [ 34, 153 ].map( offset => {
 				const left = x + offset, right = left + 64;
@@ -167,7 +169,7 @@ test( "native split dialog receives real Shift-click, displays authored geometry
 		assert.ok( captions.every( c => c.contained ), "localized captions cannot overlap either quantity control" );
 		const before = await page.evaluate( () => ({
 			commands: inventoryFixture.commands,
-			quantity: inventoryFixture.scene.quads.find( q => q.texture.endsWith( "msgbox_quantity.png" ) )?.rect,
+			quantity: inventoryFixture.scene.quads.find( q => q.texture.endsWith( "msgbox_quantity.texture" ) )?.rect,
 			controls: inventoryFixture.semantics.controls.map( c => c.id )
 		}) );
 		assert.deepEqual( before.commands, [] );

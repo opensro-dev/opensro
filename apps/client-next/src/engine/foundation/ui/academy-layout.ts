@@ -14,6 +14,7 @@ returns.
 import { barChrome, barParts } from "./bar";
 import {
 	imageFace,
+	isNativeImageUrl,
 	nativeImage,
 	nativeImageFile,
 	nativeImageState
@@ -198,7 +199,7 @@ export function academyLayout( args: AcademyLayoutArgs ) {
 				paths.push( ...bar.paths );
 				quads.push( ...bar.quads );
 			}
-			if ( node.texture && node.texture.endsWith( ".png" ) ) image( node.texture, r );
+			if ( node.texture && isNativeImageUrl( node.texture ) ) image( node.texture, r );
 			if ( node.text && !node.name.endsWith( "DUMY" ) ) quads.push( ...staticText( args, node, r ) );
 		}
 	}

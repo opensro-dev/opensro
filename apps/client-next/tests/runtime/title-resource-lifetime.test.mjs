@@ -8,6 +8,7 @@ The UI integration collects hidden title work without another title render.
 
 ===========================================================================
 */
+import { nativeTextureBytes } from "../helpers/native-texture-bytes.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -86,7 +87,9 @@ function fixture( t ) {
 					{
 						kind: "bytes",
 						id: request.id,
-						buffer: new TextEncoder().encode( JSON.stringify( value ) ).buffer
+						buffer: path.endsWith( ".texture" ) ?
+							nativeTextureBytes( 1, 1 ) :
+							new TextEncoder().encode( JSON.stringify( value ) ).buffer
 					}
 			} );
 		}

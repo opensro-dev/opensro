@@ -12,10 +12,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readPublishedAssetBytesSync } from "../../../../scripts/lib/publishedAsset.mjs";
 const { createTitleUi } = await import( "../../src/engine/runtime/ui/title/title.ts" );
-const LATER_LOGIN = "/assets/images/v1696/interface/outer/login_window_2016_id.png";
-const LOCATED_ART = "/assets/images/v1696/interface/outer/login_window_eu_located_bar.png";
-const LATER_INFO = "/assets/images/v1696/interface/outer/info_europe.png";
-const RETAIL_INFO = "/assets/images/Media_extracted/interface/outer/info_europe.png";
+const LATER_LOGIN = "/assets/images/v1696/interface/outer/login_window_2016_id.texture";
+const LOCATED_ART = "/assets/images/v1696/interface/outer/login_window_eu_located_bar.texture";
+const LATER_INFO = "/assets/images/v1696/interface/outer/info_europe.texture";
+const RETAIL_INFO = "/assets/images/Media_extracted/interface/outer/info_europe.texture";
 const FAILED_PATH = "/assets/data/res-ui-v1696/niflobbycharinfo.json";
 
 /*

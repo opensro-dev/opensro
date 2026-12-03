@@ -28,7 +28,12 @@ filter's item-mall-gender:<sex> (issue #4480).
 import type { UiRect } from "@/engine/contracts/ui";
 import type { MallGender, MallOffer, MallTab } from "@/engine/contracts/item-mall";
 import { mallTitle } from "@/engine/foundation/ui/commerce-tooltip";
-import { nativeImage, nativeImageFile, nativeImageState } from "@/engine/foundation/assets/native-image-path";
+import {
+	imageUrlStem,
+	nativeImage,
+	nativeImageFile,
+	nativeImageState
+} from "@/engine/foundation/assets/native-image-path";
 import { type MallCategoryList, mallTabCaptionLater } from "@/engine/foundation/ui/item-mall-layout";
 import { BONUS_SILK_CAPTION_KEY, EARNED_SILK_CAPTION, silkWalletHelp } from "@/engine/foundation/ui/mall-wallet";
 import {
@@ -60,9 +65,9 @@ type Color = readonly [number, number, number, number];
 // The frame op carries a published part prefix (the authored controls'
 // domain), so the outer frame's prefix is cut from its first part's
 // owner URL (the same derivation as ui.ts's MESSAGE_FRAME_TEXTURE).
-const RENEWAL_WINDOW_FRAME_URL = nativeImage( RENEWAL_WINDOW_FRAME + "left_up.ddj" ).slice(
+const RENEWAL_WINDOW_FRAME_URL = imageUrlStem( nativeImage( RENEWAL_WINDOW_FRAME + "left_up.ddj" ) ).slice(
 	0,
-	-"left_up.png".length
+	-"left_up".length
 );
 
 /*

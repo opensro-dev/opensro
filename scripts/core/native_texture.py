@@ -64,6 +64,12 @@ BLOCK_SIDE = 4
 COLOR_BLOCK_BYTES = 8
 ALPHA_BLOCK_BYTES = 16
 OPAQUE = 255
+# The DDS header fields container_image fills: the pixel-format size, the
+# flags of one block-compressed level (caps, height, width, pixel format,
+# linear size) and the texture caps bit.
+DDS_PIXEL_FORMAT_BYTES = 32
+DDSD_BLOCK_LEVEL = 0x1 | 0x2 | 0x4 | 0x1000 | 0x80000
+DDSCAPS_TEXTURE = 0x1000
 CHANNEL_BITS = 8
 # The block formats, by FourCC: the NTX code each ships as, and its block size.
 BLOCK_FORMATS = {
@@ -279,6 +285,41 @@ def decoded_image(data, name="image"):
 	with Image.open(BytesIO(bytes(dds))) as image:
 		image.load()
 		return image.copy()
+
+
+# ================
+# container_image
+#
+# A published NTX container's top level as a Pillow image, for the build
+# steps that read back what the client loads (the catalogue's icons and
+# minimap tiles). BGRA levels are the pixels; block levels decode through
+# Pillow's DDS reader behind a DDS header.
+# ================
+def container_image(payload, name="texture"):
+	magic, width, height, code, count = NTX_HEADER.unpack_from(payload, 0)
+	if magic != NTX_MAGIC or count < 1:
+		raise ValueError(f"{name}: not an NTX container")
+	body = payload[NTX_HEADER.size:]
+	if code == D3DFMT_A8R8G8B8:
+		return Image.frombytes("RGBA", (width, height), bytes(body[:width * height * 4]), "raw", "BGRA")
+	block = next((size for shipped, size in BLOCK_FORMATS.values() if shipped == code), None)
+	if block is None:
+		raise ValueError(f"{name}: unsupported NTX format {code:#x}")
+	size = max(1, -(-width // BLOCK_SIDE)) * max(1, -(-height // BLOCK_SIDE)) * block
+	with Image.open(BytesIO(dds_wrapper(width, height, code, size) + bytes(body[:size]))) as image:
+		image.load()
+		return image.copy()
+
+
+# ================
+# dds_wrapper
+#
+# The 128-byte DDS header (magic included) over one block-compressed level.
+# ================
+def dds_wrapper(width, height, fourcc, size):
+	pixel_format = struct.pack("<III5I", DDS_PIXEL_FORMAT_BYTES, DDPF_FOURCC, fourcc, 0, 0, 0, 0, 0)
+	header = struct.pack("<7I44x", DDS_HEADER_BYTES - len(DDS_MAGIC), DDSD_BLOCK_LEVEL, height, width, size, 0, 1)
+	return DDS_MAGIC + header + pixel_format + struct.pack("<5I", DDSCAPS_TEXTURE, 0, 0, 0, 0)
 
 
 # ================

@@ -364,7 +364,7 @@ for ( const deviceScaleFactor of [ 1, 2 ] ) {
 										[];
 								} ),
 								backgrounds: (scene?.quads ?? []).filter( quad =>
-									typeof quad.texture === "string" && quad.texture.endsWith( "/ub_window_01.png" )
+									typeof quad.texture === "string" && quad.texture.endsWith( "/ub_window_01.texture" )
 								).map( quad => ({ ...quad, size: textureSizes.get( quad.texture ) }) ),
 								controls:
 									semantics?.controls.map( ( { id, rect, disabled } ) => ({ id, rect, disabled }) ) ??

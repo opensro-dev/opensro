@@ -171,8 +171,8 @@ test("pet timers reuse character sweep and expire; event counters do not expire 
 	/** @type {import('../../src/engine/contracts/ui.ts').UiRect} */
 	const rect = [ 0, 0, 32, 32 ];
 	const timer = petCooldownQuads( state, 0, 2000, rect, rect );
-	assert.ok( timer[0].texture.endsWith( "skill_delay.png" ) );
-	assert.ok( timer[1].texture.endsWith( "cool_time_3.png" ) );
+	assert.ok( timer[0].texture.endsWith( "skill_delay.texture" ) );
+	assert.ok( timer[1].texture.endsWith( "cool_time_3.texture" ) );
 	assert.equal( petRowCooldown( state, 0, 2000 ), "3s" );
 	assert.equal( petRowCooldown( state, 0, 5000 ), "" );
 	assert.deepEqual( petCooldownQuads( state, 0, 5500, rect, rect ), [] );

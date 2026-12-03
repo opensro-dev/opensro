@@ -105,16 +105,18 @@ export function recallPickRequest( gid: number ): WireFrame {
 ================
 recallAnswerRequest
 
-0x751C {u32 leaderGid, u32 ownGid, u8 accept}: the member's box answer.
+0x751C {u32 serial, u32 ownGid, u8 accept}: the member's box answer. The
+serial is the prompt's first word, the ShardManager's request number,
+echoed back so the server can match the answer to its pending recall.
 ================
 */
-export function recallAnswerRequest( leaderGid: number, ownGid: number, accept: boolean ): WireFrame {
+export function recallAnswerRequest( serial: number, ownGid: number, accept: boolean ): WireFrame {
 	if (
-		!Number.isInteger( leaderGid ) || leaderGid < 1 || leaderGid > 0xffffffff ||
+		!Number.isInteger( serial ) || serial < 1 || serial > 0xffffffff ||
 		!Number.isInteger( ownGid ) || ownGid < 1 || ownGid > 0xffffffff
 	) throw Error( "Invalid party recall reference" );
 	const payload = new Uint8Array( 9 ), v = new DataView( payload.buffer );
-	v.setUint32( 0, leaderGid, true );
+	v.setUint32( 0, serial, true );
 	v.setUint32( 4, ownGid, true );
 	payload[8] = accept ? 1 : 0;
 	return { opcode: RECALL_ANSWER_REQUEST_OPCODE, payload };

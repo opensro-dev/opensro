@@ -93,10 +93,10 @@ for ( const service of [ "exchange", "stall", "stall-net" ] ) {
 			path =>
 				held && path.endsWith(
 					service === "exchange" ?
-						"/exc_box.png" :
+						"/exc_box.texture" :
 						service === "stall" ?
-						"/stl_slot_01.png" :
-						"/gil_subj_button16.png"
+						"/stl_slot_01.texture" :
+						"/gil_subj_button16.texture"
 				)
 		);
 		t.after( () => f.dispose() );

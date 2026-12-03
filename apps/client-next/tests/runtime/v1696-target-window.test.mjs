@@ -30,7 +30,7 @@ for ( const [width, height] of [ [ 1024, 768 ], [ 1920, 1080 ] ] ) {
 				const quads = f.scenes.at( -1 )?.quads ?? [];
 				assert.ok(
 					quads.some( q =>
-						q.texture.endsWith( "/ifcommon/window_all.png" ) &&
+						q.texture.endsWith( "/ifcommon/window_all.texture" ) &&
 						q.rect[0] === Math.trunc( (width - targetWidth) / 2 ) && q.rect[1] === 7 &&
 						q.rect[2] === targetWidth && q.rect[3] === 36
 					),

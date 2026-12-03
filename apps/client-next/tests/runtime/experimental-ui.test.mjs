@@ -448,7 +448,9 @@ test("two rows share each line and a section header spans both columns", () => {
 		assert.equal( left.rect[2], 312 );
 		// The header art in three slices: its 12-pixel chamfered ends at
 		// their own size, the middle stretched across both columns.
-		const slices = f.scenes.at( -1 ).quads.filter( quad => quad.texture.endsWith( "opt_video_quality_tab.png" ) )
+		const slices = f.scenes.at( -1 ).quads.filter( quad =>
+			quad.texture.endsWith( "opt_video_quality_tab.texture" )
+		)
 			.slice( 0, 3 );
 		assert.equal( slices.length, 3 );
 		const [first, middle, last] = slices.map( quad => defined( quad ) );

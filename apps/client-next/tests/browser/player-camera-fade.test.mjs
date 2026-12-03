@@ -147,7 +147,7 @@ test( "WebGPU player camera fade restores pixels and preserves a peer", { timeou
 						hidden: hidden.png,
 						restored: restored.png,
 						front: frontOnly.png,
-						overlap: overlap.png
+						overlap: overlap.texture
 					}
 				};
 			} finally {

@@ -201,7 +201,7 @@ test("every published mastery and skill-group description has authored help and 
 			assert.equal( native.texts[g.name], "", g.name + " must have native empty-cell evidence" );
 		}
 		const path = "/assets/images/Media_extracted/icon/" +
-			g.icon.replace( /^icon[\\/]/i, "" ).replaceAll( "\\", "/" ).replace( ".ddj", "_focus.png" );
+			g.icon.replace( /^icon[\\/]/i, "" ).replaceAll( "\\", "/" ).replace( ".ddj", "_focus.texture" );
 		assert.ok( publishedAssetExistsSync( path ), path );
 	}
 	const row = masteries.get( 257 );

@@ -249,7 +249,7 @@ test("the picked hunting ground: its tiles tinted 0x80e9c624, the icon's corner 
 	assert.deepEqual( first.rect, [ 1000, 500, 128, 128 ] );
 	assert.deepEqual( second.rect, [ 1128, 500, 128, 128 ] );
 	assert.deepEqual( first.color, [ 0xe9 / 255, 0xc6 / 255, 0x24 / 255, 0x80 / 255 ] );
-	assert.equal( icon.texture, "/assets/images/Media_extracted/interface/worldmap/wmap_monster_icon.png" );
+	assert.equal( icon.texture, "/assets/images/Media_extracted/interface/worldmap/wmap_monster_icon.texture" );
 	assert.deepEqual( ground.icon, [ 1012, 547, 32, 32 ] );
 	assert.deepEqual( ground.paths, ground.quads.map( q => q.texture ), "every mask and the icon are demanded" );
 	assert.deepEqual( guideOverlay( catalog, 0, frame, clip ).quads, [], "a main row draws nothing" );
@@ -327,7 +327,7 @@ test("a dungeon pick's ground: its tiles and icon in the floor's own coordinates
 		x: 1320,
 		z: -1882.5,
 		size: 32,
-		texture: "/assets/images/Media_extracted/interface/worldmap/wmap_monster_icon.png"
+		texture: "/assets/images/Media_extracted/interface/worldmap/wmap_monster_icon.texture"
 	} );
 	assert.deepEqual(
 		donwhang?.paths,
@@ -359,7 +359,7 @@ test("a dungeon pick's ground: its tiles and icon in the floor's own coordinates
 		x: -45,
 		z: -1410,
 		size: 32,
-		texture: "/assets/images/Media_extracted/interface/worldmap/wmap_monster_icon.png"
+		texture: "/assets/images/Media_extracted/interface/worldmap/wmap_monster_icon.texture"
 	} );
 	// A sector-anchored pick stands on its tile's corner plus its point:
 	// tile 128x128 at 256 pixels a sector, the point 10x20 within it.
@@ -367,7 +367,7 @@ test("a dungeon pick's ground: its tiles and icon in the floor's own coordinates
 		x: 75,
 		z: 1770,
 		size: 32,
-		texture: "/assets/images/Media_extracted/interface/worldmap/wmap_monster_icon.png"
+		texture: "/assets/images/Media_extracted/interface/worldmap/wmap_monster_icon.texture"
 	} );
 	assert.equal( guideDungeonGround( catalog, 2 ), null, "a world-page monster has no cave ground" );
 	assert.equal( guideDungeonGround( catalog, 0 ), null, "a main row has no ground" );
@@ -410,7 +410,7 @@ test("the foot's level filter keeps world entries 0..6 above, snaps to the last 
 	const masks = tinted.quads.filter( quad => quad.texture.includes( "guide-mask" ) );
 	assert.equal( masks.length, 2, "Mangyang's two tiles" );
 	assert.deepEqual( masks[0].color, [ 0xd9 / 255, 0xd2 / 255, 0xc6 / 255, 0x80 / 255 ], "gap 0..3 is grey" );
-	assert.equal( tinted.quads.filter( quad => quad.texture.endsWith( "wmap_monster_icon.png" ) ).length, 2 );
+	assert.equal( tinted.quads.filter( quad => quad.texture.endsWith( "wmap_monster_icon.texture" ) ).length, 2 );
 	const red = levelFilterOverlay( catalog, -3, frame, clip ).quads.find( quad =>
 		quad.texture.includes( "guide-mask" )
 	);
@@ -642,10 +642,10 @@ test("the guide's stock scrollbar: chat-window art, and the thumb drags the tree
 	let view = paint( hud );
 	for (
 		const art of [
-			"ifcommon/com_scroll_bar.png",
-			"chattingwnd/chat_arrow_up.png",
-			"chattingwnd/chat_arrow_down.png",
-			"ifcommon/com_scroll_button.png"
+			"ifcommon/com_scroll_bar.texture",
+			"chattingwnd/chat_arrow_up.texture",
+			"chattingwnd/chat_arrow_down.texture",
+			"ifcommon/com_scroll_button.texture"
 		]
 	) {
 		assert.ok( view.quads.some( quad => quad.texture.endsWith( "/interface/" + art ) ), art );
@@ -705,15 +705,15 @@ test("reverse return points are xy_returnicon buttons, the old sign without that
 	const art = reverseMapButtons( { points, clip, screen: clip, hover: null, has: () => true } );
 	assert.deepEqual( art.images[0].rect, [ 92, 192, 32, 32 ], "centred on the point" );
 	assert.deepEqual( art.images[0].uv, [ 0, 0, .5, 1 ], "the strip's left half" );
-	assert.ok( art.images[0].texture.endsWith( "/worldmap/map/xy_returnicon.png" ) );
+	assert.ok( art.images[0].texture.endsWith( "/worldmap/map/xy_returnicon.texture" ) );
 	assert.deepEqual( art.hits.map( hit => [ hit.id, hit.rect ] ), [ [ "reverse-map-point:4", [ 92, 192, 32, 32 ] ] ] );
 	const hovered = reverseMapButtons( { points, clip, screen: clip, hover: "reverse-map-point:4", has: () => true } );
-	assert.ok( hovered.images[0].texture.endsWith( "xy_returnicon_focus.png" ) );
+	assert.ok( hovered.images[0].texture.endsWith( "xy_returnicon_focus.texture" ) );
 	assert.deepEqual( hovered.images[0].uv, [ 0, 0, 1, 1 ] );
 	const bare = reverseMapButtons( { points, clip, screen: clip, hover: null, has: () => false } );
-	assert.ok( bare.images[0].texture.endsWith( "wmap_sign_huntingpoint.png" ) );
+	assert.ok( bare.images[0].texture.endsWith( "wmap_sign_huntingpoint.texture" ) );
 	assert.deepEqual( bare.hits[0].rect, [ 100, 200, 16, 16 ] );
-	assert.ok( bare.paths.some( path => path.endsWith( "xy_returnicon.png" ) ), "the art is still asked for" );
+	assert.ok( bare.paths.some( path => path.endsWith( "xy_returnicon.texture" ) ), "the art is still asked for" );
 });
 
 test("an open dungeon flag's menu hangs its floors below the icon, 155 x 22 each", async () => {
@@ -742,9 +742,9 @@ test("an open dungeon flag's menu hangs its floors below the icon, 155 x 22 each
 		[ "reverse-map-floor:7", [ 292, 251, 155, 22 ] ]
 	] );
 	assert.deepEqual( open.menu.labels.map( label => label.value ), floors.map( floor => floor.name ) );
-	assert.ok( open.menu.images[0].texture.endsWith( "/worldmap/map/map_return.png" ) );
+	assert.ok( open.menu.images[0].texture.endsWith( "/worldmap/map/map_return.texture" ) );
 	assert.ok(
-		open.menu.images[1].texture.endsWith( "/worldmap/map/map_return_focus.png" ),
+		open.menu.images[1].texture.endsWith( "/worldmap/map/map_return_focus.texture" ),
 		"the hovered entry's focus face"
 	);
 	const bare = reverseMapButtons( {

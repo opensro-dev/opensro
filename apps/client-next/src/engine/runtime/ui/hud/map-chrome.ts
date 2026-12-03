@@ -30,7 +30,7 @@ and the foot at its distance from the bottom.
 import type { UiControl, UiQuad, UiRect } from "@/engine/contracts/ui";
 import type { GlyphStyle } from "@/engine/foundation/rendering/ui-glyphs";
 import { frameParts, frameRing } from "@/engine/foundation/ui/frame-ring";
-import { nativeImage } from "@/engine/foundation/assets/native-image-path";
+import { nativeImage, nativeImageFile } from "@/engine/foundation/assets/native-image-path";
 import { normalTile } from "@/engine/foundation/ui/normal-tile";
 
 const IFACE = "Media/interface/";
@@ -76,7 +76,7 @@ const FULL_UV: UiRect = [ 0, 0, 1, 1 ];
 // wmap_wnd_bottom_bigframe), the one chrome piece the later client
 // republishes; every other texture keeps the v1.188 path.
 const V1696_WMAP = "/assets/images/v1696/interface/worldmap/";
-const FOOT_FRAME_V1696 = V1696_WMAP + "wmap_wnd_bottom_bigframe.png";
+const FOOT_FRAME_V1696 = nativeImageFile( V1696_WMAP + "wmap_wnd_bottom_bigframe" );
 // The window (CNIFWorldMap id 28) and its map panel.
 export const MAP_WINDOW_WIDTH = 650;
 export const MAP_WINDOW_HEIGHT = 422;

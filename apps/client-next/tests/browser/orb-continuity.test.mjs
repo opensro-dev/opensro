@@ -57,9 +57,7 @@ test( "kill reward orbs remain visible through native root cycles until arrival"
 				for ( const name of names ) {
 					const { model, imagePaths } = await decodeEffect( "battle/" + name + ".efp" ),
 						images = await Promise.all( imagePaths.map( async path => {
-							const response = await fetch( path );
-							if ( !response.ok ) throw Error( "Texture " + response.status );
-							return createImageBitmap( await response.blob(), {
+							return (await import( "/tests/browser/published-bitmap.mjs" )).publishedBitmap( path, {
 								premultiplyAlpha: "none",
 								colorSpaceConversion: "none"
 							} );

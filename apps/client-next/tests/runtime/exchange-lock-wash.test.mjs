@@ -15,7 +15,7 @@ import assert from "node:assert/strict";
 import { uiFixture } from "../helpers/ui-fixture.mjs";
 import { defined } from "../helpers/defined.mjs";
 
-const WASH = "/interface/ifcommon/com_item_exchange.png";
+const WASH = "/interface/ifcommon/com_item_exchange.texture";
 const SLOTS = 12;
 
 /*

@@ -97,7 +97,7 @@ test("the world map keeps its town page inside a dungeon", () => {
 	// caption and its picture stay exactly as they were. The caption is
 	// 576949's local-map prefix plus the town string (#2276).
 	assert.equal( caption, "UIIT_PAG_LOCALMAP - UIIT_STT_JANGAN" );
-	assert.ok( textures.some( texture => texture.endsWith( "map_jangan.png" ) ) );
+	assert.ok( textures.some( texture => texture.endsWith( "map_jangan.texture" ) ) );
 	assert.ok( !textures.some( texture => texture.includes( "map_world_" ) ) );
 });
 
@@ -107,7 +107,7 @@ test("a world map first opened inside a dungeon derives no town page", () => {
 	// derived from the cave, so no town page appears either.
 	assert.equal( caption, "UIIT_PAG_WORLDMAP" );
 	assert.ok(
-		!textures.some( texture => /map_(jangan|donhwang|khotan|samarkand|constantinople)\.png/.test( texture ) )
+		!textures.some( texture => /map_(jangan|donhwang|khotan|samarkand|constantinople)\.texture/.test( texture ) )
 	);
 });
 
@@ -257,7 +257,7 @@ function caveTextures( betaPlayers, options = {} ) {
 }
 
 test("the Tomb page shows the beta roster's other players on its floor", () => {
-	const OTHER = "mm_sign_otherplayer.png";
+	const OTHER = "mm_sign_otherplayer.texture";
 	const count = ( /** @type {string[]} */ textures ) => textures.filter( t => t.endsWith( OTHER ) ).length;
 	const at = { x: CAVE_POSE.x + 40, z: CAVE_POSE.z };
 	const textures = caveTextures( [
@@ -282,8 +282,8 @@ test("a party member on the dungeon page wears one sign: the party's on their fl
 		members: [ member( 0x8007 ) ],
 		floors: { [minimapPoseKey( { regionId: 0x8007, ...at, y: 0 } )]: 0 }
 	} );
-	assert.equal( count( here, "wmap_sign_party.png" ), 1, "the party sign" );
-	assert.equal( count( here, "mm_sign_otherplayer.png" ), 0, "no stranger's sign under it" );
+	assert.equal( count( here, "wmap_sign_party.texture" ), 1, "the party sign" );
+	assert.equal( count( here, "mm_sign_otherplayer.texture" ), 0, "no stranger's sign under it" );
 	// On B2's page (not the player's floor) no party pass runs, so the beta
 	// sign is the partner's one sign there.
 	const below = caveTextures( [ { gid: 2, regionId: 0x8006, ...at, name: "Partner" } ], {
@@ -291,6 +291,6 @@ test("a party member on the dungeon page wears one sign: the party's on their fl
 		floor: "map-floor:" + 0x8006 + ":0"
 	} );
 	assert.ok( below.some( t => t.endsWith( "map_world_jinf02.png" ) ), "the B2 page is shown" );
-	assert.equal( count( below, "mm_sign_otherplayer.png" ), 1, "the beta sign" );
-	assert.equal( count( below, "wmap_sign_party.png" ), 0, "no party sign off the player's floor" );
+	assert.equal( count( below, "mm_sign_otherplayer.texture" ), 1, "the beta sign" );
+	assert.equal( count( below, "wmap_sign_party.texture" ), 0, "no party sign off the player's floor" );
 });

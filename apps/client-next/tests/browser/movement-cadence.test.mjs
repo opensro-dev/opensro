@@ -163,8 +163,9 @@ test( "movement cadence captures live click reversal and authoritative receipts"
 			canvas.width = 1024;
 			canvas.height = 768;
 			const ctx = canvas.getContext( "2d" ), points = [ [ 800, 200 ], [ 400, 350 ], [ 900, 400 ], [ 600, 200 ] ];
+			const { publishedBitmap } = await import( "/tests/browser/published-bitmap.mjs" );
 			async function samples( url ) {
-				const image = await createImageBitmap( await (await fetch( url )).blob() );
+				const image = await publishedBitmap( url );
 				ctx.clearRect( 0, 0, 1024, 768 );
 				ctx.drawImage( image, 0, 0, 1024, 768 );
 				image.close();
@@ -173,7 +174,7 @@ test( "movement cadence captures live click reversal and authoritative receipts"
 			const actual = await samples( "data:image/png;base64," + png ), errors = [];
 			for ( const variant of [ 1, 2 ] ) {
 				const expected = await samples(
-					"/assets/images/Media_extracted/interface/loading/loading_europe_" + variant + ".png"
+					"/assets/images/Media_extracted/interface/loading/loading_europe_" + variant + ".texture"
 				);
 				errors.push( Math.max( ...actual.map( ( v, i ) => Math.abs( v - expected[i] ) ) ) );
 			}

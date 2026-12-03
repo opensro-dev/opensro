@@ -21,9 +21,9 @@ const { POPUP_LIST_HOVER_BAR, POPUP_LIST_HOVER_TEXT, POPUP_LIST_PRESSED_TEXT, po
 );
 
 const ICON_ROOT = "/assets/images/Media_extracted/interface/stall/";
-const ITEM_ICON = "/assets/images/Media_extracted/icon/item/etc/hp_potion_01.png";
-const PRICE_BACKGROUND = "/assets/images/Media_extracted/interface/messagebox/msgbox_iteminfo.png";
-const CHAT_BACKGROUND = "/assets/images/Media_extracted/interface/ifcommon/bg_tile/com_bg_tile_e.png";
+const ITEM_ICON = "/assets/images/Media_extracted/icon/item/etc/hp_potion_01.texture";
+const PRICE_BACKGROUND = "/assets/images/Media_extracted/interface/messagebox/msgbox_iteminfo.texture";
+const CHAT_BACKGROUND = "/assets/images/Media_extracted/interface/ifcommon/bg_tile/com_bg_tile_e.texture";
 // Chat module interiors and ifstall display inside its 12px frame, relative to the stall.
 const STALL_INTERIORS = [
 	{ name: "message", rect: [ 34, 369, 281, 86 ] },
@@ -64,7 +64,9 @@ function assertStallBackgrounds( quads, origin ) {
 	const backgrounds = quads.flatMap( quad => {
 		if ( !quad.color.every( channel => channel === 1 ) ) return [];
 		if ( quad.texture === CHAT_BACKGROUND ) return [ quad ];
-		if ( quad.texture !== ICON_ROOT + "stl_slot_02.png" && quad.texture !== ICON_ROOT + "stl_slot_05.png" ) {
+		if (
+			quad.texture !== ICON_ROOT + "stl_slot_02.texture" && quad.texture !== ICON_ROOT + "stl_slot_05.texture"
+		) {
 			return [];
 		}
 		assert.deepEqual( quad.rect.slice( 2 ), SLOT_IMAGE_SIZE, "slot artwork retains its native extent" );
@@ -179,19 +181,19 @@ for ( const owner of [ true, false ] ) {
 				memberNames.map( glyphWindows ),
 				"roster paints the owner, known visitors in packet order, and the local visitor once"
 			);
-			assert.equal( quads.filter( row => row.texture === ICON_ROOT + "stl_slot_02.png" ).length, 1 );
-			assert.equal( quads.filter( row => row.texture === ICON_ROOT + "stl_slot_05.png" ).length, 9 );
+			assert.equal( quads.filter( row => row.texture === ICON_ROOT + "stl_slot_02.texture" ).length, 1 );
+			assert.equal( quads.filter( row => row.texture === ICON_ROOT + "stl_slot_05.texture" ).length, 9 );
 			assert.ok( f.hasText( "12,345" ), "price uses native three-digit grouping" );
-			const expected = ICON_ROOT + `stl_condition_icon_${open ? "01" : "02"}.png`;
+			const expected = ICON_ROOT + `stl_condition_icon_${open ? "01" : "02"}.texture`;
 			assert.ok( quads.some( row => row.texture === expected ), expected );
 			assert.ok(
-				!quads.some( row => row.texture === ICON_ROOT + `stl_condition_icon_${open ? "02" : "01"}.png` )
+				!quads.some( row => row.texture === ICON_ROOT + `stl_condition_icon_${open ? "02" : "01"}.texture` )
 			);
 			assert.ok(
 				quads.some( row => row.texture === ITEM_ICON && row.color[3] === (!owner && !open ? 128 / 255 : 1) )
 			);
 			assert.ok(
-				!f.requested.includes( ICON_ROOT + "stl_condition_icon_1.png" ),
+				!f.requested.includes( ICON_ROOT + "stl_condition_icon_1.texture" ),
 				"authored placeholder is never requested"
 			);
 			const presentation = stallTradingPresentation( owner, open );
@@ -201,7 +203,7 @@ for ( const owner of [ true, false ] ) {
 			for ( let i = 0; i < 20; i++ ) frame = f.ui.step( f.state, now += 100 ) ?? frame;
 			const emptyQuads = f.scenes.at( -1 )?.quads ?? [];
 			assertStallBackgrounds( emptyQuads, origin );
-			assert.equal( emptyQuads.filter( quad => quad.texture === ICON_ROOT + "stl_slot_05.png" ).length, 10 );
+			assert.equal( emptyQuads.filter( quad => quad.texture === ICON_ROOT + "stl_slot_05.texture" ).length, 10 );
 		}
 	});
 }
@@ -494,9 +496,9 @@ test("stall prompts use native edits, item artwork and nonoverlapping confirmati
 			} else f.ui.event( { kind: "activate", id: kind === "buy" ? "stall-slot:0" : "stall-trading" } );
 			draw();
 			const quads = f.products.at( -1 )?.quads ?? [],
-				corners = quads.filter( quad => quad.texture.endsWith( "/msgbox2_window_left_up.png" ) ),
+				corners = quads.filter( quad => quad.texture.endsWith( "/msgbox2_window_left_up.texture" ) ),
 				corner = corners.at( -1 ),
-				bottom = quads.filter( quad => quad.texture.endsWith( "/msgbox2_window_right_down.png" ) ).at( -1 );
+				bottom = quads.filter( quad => quad.texture.endsWith( "/msgbox2_window_right_down.texture" ) ).at( -1 );
 			assert.ok( corner && bottom && control( "stall-prompt-ok" ), `${kind} opens its question` );
 			const left = corner.rect[0],
 				top = corner.rect[1],

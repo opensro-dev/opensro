@@ -127,30 +127,30 @@ test(
 						) changed++;
 					}
 					const portrait = canvas.toDataURL(),
-						race = scene.quads.some( q => q.texture.endsWith( "com_kindred_europe.png" ) ),
-						angle0 = scene.quads.find( q => q.texture.endsWith( "mm_sign_character.png" ) )?.rotation;
+						race = scene.quads.some( q => q.texture.endsWith( "com_kindred_europe.texture" ) ),
+						angle0 = scene.quads.find( q => q.texture.endsWith( "mm_sign_character.texture" ) )?.rotation;
 					state.gameplay.pose = { ...pose, angle: 16384 };
 					ui.event( { kind: "hover", id: "ability-details" } );
 					await settle();
 					const tooltip = canvas.toDataURL(),
 						chromeControls = semantics.controls.map( c => c.id ),
 						tooltipChrome = scene.quads.filter( q => q.texture.includes( "com_tooltip_" ) ).length;
-					const angle1 = scene.quads.find( q => q.texture.endsWith( "mm_sign_character.png" ) )?.rotation;
+					const angle1 = scene.quads.find( q => q.texture.endsWith( "mm_sign_character.texture" ) )?.rotation;
 					ui.event( { kind: "hover", id: "status-panel" } );
 					await settle();
 					chromeControls.push( ...semantics.controls.map( c => c.id ) );
 					const statusChrome = scene.quads.some( q =>
-						q.texture.endsWith( "com_scroll_bar.png" ) && q.rect[0] > 1000
+						q.texture.endsWith( "com_scroll_bar.texture" ) && q.rect[0] > 1000
 					);
 					ui.event( { kind: "hover", id: null } );
 					await settle();
 					const statusHidden = !scene.quads.some( q =>
-						q.texture.endsWith( "com_scroll_bar.png" ) && q.rect[0] > 1000
+						q.texture.endsWith( "com_scroll_bar.texture" ) && q.rect[0] > 1000
 					);
 					ui.event( { kind: "activate", id: "ability-details" } );
 					await settle();
 					const details = scene.quads.some( q =>
-						q.texture.endsWith( "window_all.png" ) && q.rect[2] === 135 && q.rect[3] === 189
+						q.texture.endsWith( "window_all.texture" ) && q.rect[2] === 135 && q.rect[3] === 189
 					);
 					ui.event( { kind: "hover", id: null } );
 					ui.event( { kind: "key", code: "KeyM" } );
@@ -251,7 +251,7 @@ test(
 			assert.equal( result.race, true );
 			assert.ok( Math.abs( result.angle0 - result.angle1 ) > 1.5 );
 			assert.equal( result.details, true );
-			assert.ok( result.mapTextures.some( p => p.endsWith( "map_constantinople.png" ) ) );
+			assert.ok( result.mapTextures.some( p => p.endsWith( "map_constantinople.texture" ) ) );
 			assert.ok( result.mapControls.includes( "map-pin" ) );
 			assert.deepEqual( result.small.slice( 2 ), [ 256, 256 ] );
 			assert.deepEqual( result.failed, [] );

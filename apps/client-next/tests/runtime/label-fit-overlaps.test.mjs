@@ -331,8 +331,8 @@ test("the merchant, stall and Item Mall labels stay inside their art (#3728)", a
 	// Merchant: natively "Repurchase" runs left out of the window; "Buy"
 	// over "back" sits between the window frame and the buyback strip.
 	const merchant = await openRecipe( "breadth:merchant" );
-	const strip = artRect( merchant, "com_redeem_window.png" ),
-		frame = artRect( merchant, "mframe_wnd_left_side.png", strip[0] );
+	const strip = artRect( merchant, "com_redeem_window.texture" ),
+		frame = artRect( merchant, "mframe_wnd_left_side.texture", strip[0] );
 	for ( const text of [ "Buy", "back" ] ) {
 		const line = lineNamed( merchant, text );
 		assert.ok( line.rect[0] > frame[0] && line.rect[2] <= strip[0], `${text} at ${line.rect}` );
@@ -345,7 +345,7 @@ test("the merchant, stall and Item Mall labels stay inside their art (#3728)", a
 			)
 		);
 		const coverIndex = merchant.findLastIndex( q =>
-			/com_bg_tile_\w+\.png$/.test( String( q.texture?.src ?? q.texture ) ) &&
+			/com_bg_tile_\w+\.texture$/.test( String( q.texture?.src ?? q.texture ) ) &&
 			q.rect[0] < line.rect[2] && q.rect[0] + q.rect[2] > line.rect[0] &&
 			q.rect[1] < line.rect[3] && q.rect[1] + q.rect[3] > line.rect[1]
 		);
@@ -356,7 +356,7 @@ test("the merchant, stall and Item Mall labels stay inside their art (#3728)", a
 	}
 	// The gallery's shop names its tab, as a real shop's refshoptab does:
 	// "Potion", selected and so bold (glyphs this file's map does not name).
-	const shopTab = artRect( merchant, "com_short_tab_on.png" );
+	const shopTab = artRect( merchant, "com_short_tab_on.texture" );
 	assert.ok(
 		lines( merchant ).some( l =>
 			l.text.length === "Potion".length && l.rect[0] > shopTab[0] && l.rect[2] < shopTab[0] + shopTab[2] &&
@@ -371,7 +371,7 @@ test("the merchant, stall and Item Mall labels stay inside their art (#3728)", a
 	// edges and keeps the native bold.
 	const pang = await openRecipe( "opener:Magic Pang" ), equipment = lineNamed( pang, "Equipment" );
 	const pangTab = pang.find( q =>
-		String( q.texture?.src ?? q.texture ).endsWith( "com_tab_on.png" ) &&
+		String( q.texture?.src ?? q.texture ).endsWith( "com_tab_on.texture" ) &&
 		q.rect[0] < equipment.rect[2] && q.rect[0] + q.rect[2] > equipment.rect[0] &&
 		q.rect[1] < equipment.rect[3] && q.rect[1] + q.rect[3] > equipment.rect[1]
 	).rect;
@@ -387,6 +387,6 @@ test("the merchant, stall and Item Mall labels stay inside their art (#3728)", a
 	// Item Mall: natively "32 spaces" is drawn on its bag icon; "32" over
 	// "spaces" starts right of it.
 	const onMall = await openRecipe( "dialog:item-mall", state => Object.assign( state.gameplay, MALL_BAG ) ),
-		icon = artRect( onMall, "mall_inven_icon.png" );
+		icon = artRect( onMall, "mall_inven_icon.texture" );
 	for ( const text of [ "32", "spaces" ] ) assert.ok( lineNamed( onMall, text ).rect[0] > icon[0] + icon[2] );
 });

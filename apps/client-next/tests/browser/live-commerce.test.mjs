@@ -64,7 +64,7 @@ test( "authenticated mission admits the live commerce session", { timeout: 18000
 			await page.waitForFunction(
 				id =>
 					__commerceHelpHover === id &&
-					__commerceHelpScene?.quads.some( q => q.texture.endsWith( "com_tooltip_corner.png" ) ),
+					__commerceHelpScene?.quads.some( q => q.texture.endsWith( "com_tooltip_corner.texture" ) ),
 				id
 			);
 			await page.screenshot( { path: "temp/artifacts/live-commerce/" + name + ".png" } );

@@ -51,6 +51,17 @@ func TestCombatSpacingFailsClosedWithoutBodyAuthority(t *testing.T) {
 	}
 }
 
+// A structure's record body radius is zero; the reference server adds it as
+// is, so the attack range is the attacker's body plus the reach (#5386).
+func TestCombatSpacingAdmitsABodilessTarget(t *testing.T) {
+	spacing := CombatSpacing{ActorBodyRadius: 4, ActionReach: 6}
+	actor := Spawn{RegionID: 0x62a8, X: 990, Z: 458}
+	target := Spawn{RegionID: 0x62a8, X: 1000, Z: 458}
+	if !spacing.Valid() || spacing.AdmissionRadius() != 10 || !spacing.Contains(actor, target) {
+		t.Fatalf("bodiless target: valid %v, admission radius %v, want 4 + 6", spacing.Valid(), spacing.AdmissionRadius())
+	}
+}
+
 // Machine branch boundaries, not values derived from the implementation.
 func TestCombatSpacingSeparatesInnerAndOuterActionRadii(t *testing.T) {
 	for _, row := range []struct{ reach, inner, outer float64 }{

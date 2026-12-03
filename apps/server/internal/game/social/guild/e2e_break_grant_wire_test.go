@@ -97,7 +97,7 @@ func grantE2ESeedOracle(golfID int64, hotelJID uint32, golfOffline, hotelOffline
 	oracle.u32(0)
 	oracle.str("Warden") // the persisted grant
 	oracle.u32(1907)
-	oracle.u8(0x10) // the persisted fortress role
+	oracle.u8(0x20) // the persisted fortress role
 	oracle.u8(hotelOffline)
 	oracle.u8(0) // voteCount
 	return oracle.buf.Bytes()
@@ -168,7 +168,7 @@ func TestGuildBreakAndGrantsEndToEndOverWire(t *testing.T) {
 		t.Fatalf("target's 0x32C4 = % X, want its name and the Warden title", got)
 	}
 
-	guildSendFrame(t, connGolf, guild.OpGuildPositionGrantRequest, grantE2EPositionGrantPayload(hotelJID, 0x10))
+	guildSendFrame(t, connGolf, guild.OpGuildPositionGrantRequest, grantE2EPositionGrantPayload(hotelJID, 0x20))
 	// The actor-exclusion witness: G's very NEXT frame is the 0xB65F
 	// ack - guildExpectFrame fails loud had the re-seed landed on the
 	// granter too.
@@ -176,7 +176,7 @@ func TestGuildBreakAndGrantsEndToEndOverWire(t *testing.T) {
 	wantB65F.WriteByte(0x01)
 	binary.Write(wantB65F, binary.LittleEndian, hotelJID)
 	binary.Write(wantB65F, binary.LittleEndian, hotelJID)
-	wantB65F.WriteByte(0x10)
+	wantB65F.WriteByte(0x20)
 	if got := guildExpectFrame(t, connGolf, guild.OpGuildPositionGrantAck, "granter's 0xB65F"); !bytes.Equal(got, wantB65F.Bytes()) {
 		t.Fatalf("0xB65F = % X, want % X", got, wantB65F.Bytes())
 	}
@@ -184,7 +184,7 @@ func TestGuildBreakAndGrantsEndToEndOverWire(t *testing.T) {
 	wantRoleDelta.WriteByte(0x06)
 	binary.Write(wantRoleDelta, binary.LittleEndian, hotelJID)
 	wantRoleDelta.WriteByte(0x40)
-	wantRoleDelta.WriteByte(0x10)
+	wantRoleDelta.WriteByte(0x20)
 	if got := guildExpectFrame(t, connHotel, guild.OpGuildUpdatePush, "target's subOp-6 &0x40"); !bytes.Equal(got, wantRoleDelta.Bytes()) {
 		t.Fatalf("target's 0x3B29 = % X, want % X", got, wantRoleDelta.Bytes())
 	}

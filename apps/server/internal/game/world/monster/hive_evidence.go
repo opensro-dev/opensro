@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"fmt"
 	"strings"
+	"sync"
 )
 
 //go:embed data/v1188_hive_caps.tsv
@@ -62,4 +63,22 @@ func loadHiveCaps(text string) map[populationEvidenceKey]hiveCap {
 		policies[cap.Key] = cap.Density
 	}
 	return rows
+}
+
+// nestWorldCodes is the hive projection parsed once for NestWorldCode.
+var nestWorldCodes = sync.OnceValue(func() map[populationEvidenceKey]hiveCap { return loadHiveCaps(hiveCapsTSV) })
+
+/*
+================
+NestWorldCode
+
+The v1.188 shard's world codename (RefGameWorld, e.g. INS_FORT_JA) for
+the nest of this reference at this anchor; false when the projection
+has no such nest. v1.150 npcpos carries no world column, so this is the
+only shipped evidence of which world a placed object stands in.
+================
+*/
+func NestWorldCode(codename string, regionID uint16, x, y, z float64) (string, bool) {
+	cap, ok := nestWorldCodes()[evidenceKey(codename, regionID, x, y, z)]
+	return cap.WorldCode, ok
 }

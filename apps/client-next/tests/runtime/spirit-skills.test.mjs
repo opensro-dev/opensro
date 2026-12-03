@@ -110,7 +110,7 @@ test("a worn, awake Spirit's socket loops the later clients' sixteen-cell edge",
 	const { spiritActiveOverlay } = await import( "../../src/engine/foundation/ui/item-slot-effects.ts" );
 	const rect = /** @type {import("../../src/engine/contracts/ui.ts").UiRect} */ ([ 10, 20, 32, 32 ]);
 	const first = spiritActiveOverlay( rect, 0, 0 ), next = spiritActiveOverlay( rect, 0, 50 );
-	assert.equal( first.path, "/assets/images/Media_extracted/icon/item/etc/icon_edge_nasrun.png" );
+	assert.equal( first.path, "/assets/images/Media_extracted/icon/item/etc/icon_edge_nasrun.texture" );
 	assert.deepEqual( first.rect, rect );
 	assert.equal( first.uv[2], 1 / 16 );
 	assert.equal( next.uv[0] - first.uv[0], 1 / 16, "one cell per 50 ms" );

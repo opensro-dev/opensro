@@ -92,7 +92,7 @@ for ( const [width, height] of [ [ 1024, 768 ], [ 1920, 1080 ] ] ) {
 				const quads = f.scenes.at( -1 )?.quads ?? [];
 				assert.ok(
 					quads.some( q =>
-						q.texture.endsWith( "/com_button_disable.png" ) &&
+						q.texture.endsWith( "/com_button_disable.texture" ) &&
 						q.rect[0] === x + 293 && q.rect[1] === y + 374 && q.rect[2] === 76 && q.rect[3] === 24
 					),
 					"appoint is drawn disabled without an action"

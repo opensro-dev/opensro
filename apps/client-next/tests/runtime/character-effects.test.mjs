@@ -72,7 +72,7 @@ function catalog() {
 				indices: [ 0, 1, 2 ]
 			}
 		},
-		textures: { "texture.png": "/assets/images/texture.png" }
+		textures: { "texture.texture": "/assets/images/texture.texture" }
 	};
 }
 test("authored effect mesh, scale, blend and atlas frames compile without generated substitute geometry", () => {
@@ -84,7 +84,7 @@ test("authored effect mesh, scale, blend and atlas frames compile without genera
 	assert.deepEqual( defined( p.geometry.material ).blendPair, { source: 5, destination: 2 } );
 	assert.equal( defined( p.materialFrames ).colors.at( -1 ), 0 );
 	assert.deepEqual( [ ...defined( p.materialFrames ).windows.slice( -4 ) ], [ 0.5, 1, 0.5, 0 ] );
-	assert.deepEqual( decoded.imagePaths, [ "/assets/images/texture.png" ] );
+	assert.deepEqual( decoded.imagePaths, [ "/assets/images/texture.texture" ] );
 	assert.deepEqual( [ ...p.geometry.indices ], [ 0, 1, 2 ] );
 });
 
@@ -760,7 +760,7 @@ test("effect preflight rejects cumulative expansion before allocating any output
 	);
 	const imageOverflow = catalog();
 	imageOverflow.effects["hit.efp"].root.resource.meshes = Array.from( { length: 65 }, ( _, i ) => {
-		imageOverflow.textures[i + ".png"] = "/assets/images/" + i + ".png";
+		imageOverflow.textures[i + ".texture"] = "/assets/images/" + i + ".texture";
 		return { path: "mesh.bms", textures: [ i + ".ddj" ] };
 	} );
 	const fixtures = [ [ encode( primitiveOverflow ), /primitive budget/ ], [

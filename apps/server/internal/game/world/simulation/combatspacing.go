@@ -37,14 +37,19 @@ const (
 
 const combatApproachQuantizationInset = 1.0
 
-// Valid rejects missing or corrupt authority data. Body radii must be
-// positive because a zero silently recreates the root-overlap defect; reach
-// may be zero for a body-contact action.
+// Valid rejects missing or corrupt authority data. The actor's body radius
+// must be positive because a zero silently recreates the root-overlap
+// defect; reach may be zero for a body-contact action. The target's may be
+// zero: a fortress structure's record radius is zero (its body is its
+// model's collision), and the reference server's structure object answers
+// the +0x560 BCRadius with that record value unchanged, so its attack range
+// is the attacker's body plus the reach (#5386). Every other target's
+// loader already refuses a zero radius.
 func (spacing CombatSpacing) Valid() bool {
 	actor := float64(spacing.ActorBodyRadius)
 	target := float64(spacing.TargetBodyRadius)
 	reach := float64(spacing.ActionReach)
-	return finitePositive(actor) && finitePositive(target) && finiteNonNegative(reach)
+	return finitePositive(actor) && finiteNonNegative(target) && finiteNonNegative(reach)
 }
 
 // AdmissionRadius returns the center-to-center radius at which the action is

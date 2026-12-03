@@ -25,7 +25,7 @@ const { experimentalOptions } = await import( "../../src/engine/foundation/ui/ex
 
 const ROOT = "/assets/images/Media_extracted/interface/loading/";
 const CHROME = [ "loading_form", "gauge_loading", "nowloading" ];
-const names = paths => paths.map( path => path.slice( ROOT.length, -".png".length ) ).sort();
+const names = paths => paths.map( path => path.slice( ROOT.length, -".texture".length ) ).sort();
 const ALIVE = { inWorld: true, dead: false, leaving: false, nextVariant: 1 };
 
 /*
@@ -62,7 +62,7 @@ function fixture( loadingVariant = () => 1 ) {
 	} );
 	const loadingRequested = () =>
 		[ ...requested ].filter( path => path.startsWith( ROOT ) ).map( path =>
-			path.slice( ROOT.length, -".png".length )
+			path.slice( ROOT.length, -".texture".length )
 		)
 			.sort();
 	return { ui, scene: () => scene, loadingRequested };
@@ -113,8 +113,8 @@ for ( const safeLoadingScreen of [ false, true ] ) {
 			assert.deepEqual(
 				[ ...seen ].sort(),
 				safeLoadingScreen ?
-					[ ROOT + "loading_europe_1.png" ] :
-					[ ROOT + "loading_europe_1.png", ROOT + "loading_europe_2.png" ]
+					[ ROOT + "loading_europe_1.texture" ] :
+					[ ROOT + "loading_europe_1.texture", ROOT + "loading_europe_2.texture" ]
 			);
 			assert.equal( f.loadingRequested().includes( "loading_europe_2" ), !safeLoadingScreen );
 		} finally {
@@ -142,7 +142,7 @@ test("changing the saved safe-loading preference affects the next load without a
 		f.ui.step( world, 1000 );
 		assert.ok( f.loadingRequested().includes( "loading_europe_2" ) );
 		f.ui.step( { ...world, worldReady: false }, 1010 );
-		assert.ok( f.scene().quads.some( q => q.texture === ROOT + "loading_europe_2.png" ) );
+		assert.ok( f.scene().quads.some( q => q.texture === ROOT + "loading_europe_2.texture" ) );
 	} finally {
 		f.ui.dispose();
 	}
@@ -197,7 +197,7 @@ test("art demanded on use draws the loading form and gauge at once", () => {
 	const f = fixture();
 	try {
 		const region = travelLoadingBackground( { mode: 2, region: 0x694f }, 1 );
-		assert.equal( region, ROOT + "loading_constantinople.png" );
+		assert.equal( region, ROOT + "loading_constantinople.texture" );
 		const semantics = f.ui.step( {
 			session: { phase: "world", revision: 1, character: "Fixture" },
 			gameplay: null,
@@ -210,12 +210,12 @@ test("art demanded on use draws the loading form and gauge at once", () => {
 		}, 0 );
 		assert.equal( semantics?.loadingVisible, true );
 		const quads = f.scene().quads;
-		assert.ok( quads.some( q => q.texture.endsWith( "gauge_loading.png" ) ), "the gauge is drawn" );
+		assert.ok( quads.some( q => q.texture.endsWith( "gauge_loading.texture" ) ), "the gauge is drawn" );
 		assert.ok( quads.some( q => q.texture === region ), "the region art is drawn once decoded" );
 		assert.ok( f.loadingRequested().includes( "loading_constantinople" ), "and demanded on use" );
 		// The screen's own black backdrop is expected; a bare black screen is
 		// one without the loading form, gauge and status.
-		assert.ok( quads.some( q => q.texture.endsWith( "loading_form.png" ) ), "the loading form is drawn" );
+		assert.ok( quads.some( q => q.texture.endsWith( "loading_form.texture" ) ), "the loading form is drawn" );
 	} finally {
 		f.ui.dispose();
 	}

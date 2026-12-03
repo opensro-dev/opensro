@@ -28,8 +28,9 @@ type NpcSpawnConfig struct {
 	// enabled production composition must provide a non-empty roster.
 	Roster []simulation.NpcDef
 	// WorldNpcs stand only in their world definition's layers, never in
-	// the field roster (port-only Muhan arena NPCs, simulation/
-	// muhan_npcs.go). The action runtime publishes and resolves them.
+	// the field roster (the fortress staff, simulation/npcnestworld.go;
+	// port-only Muhan arena NPCs, simulation/muhan_npcs.go). The action
+	// runtime publishes and resolves them.
 	WorldNpcs []simulation.WorldNpc
 	// ArenaKinds are the arena NPC kinds the switches in force stand,
 	// resolved by codename at boot (port-only, simulation/

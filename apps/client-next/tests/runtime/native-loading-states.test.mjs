@@ -54,8 +54,8 @@ for ( const phase of missionPhases ) {
 				const semantics = f.ui.step( state, 10 ) ?? initial;
 				assert.ok( semantics );
 				assert.equal( semantics.loadingVisible, true );
-				assert.ok( f.scene().quads.some( q => q.texture.endsWith( "loading_europe_1.png" ) ) );
-				assert.equal( f.scene().quads.find( q => q.texture.endsWith( "gauge_loading.png" ) )?.uv[2], .4 );
+				assert.ok( f.scene().quads.some( q => q.texture.endsWith( "loading_europe_1.texture" ) ) );
+				assert.equal( f.scene().quads.find( q => q.texture.endsWith( "gauge_loading.texture" ) )?.uv[2], .4 );
 				assert.ok( semantics );
 				assert.equal( semantics.controls.length, 0 );
 				assert.equal( f.ui.blocks( 512, 384 ), true );
@@ -81,7 +81,7 @@ for ( const phase of rosterPhases ) {
 				worldReady: false
 			};
 			const semantics = f.ui.step( state, 0 );
-			assert.ok( f.scene().quads.some( q => q.texture.endsWith( "loading_charactercustom_europe.png" ) ) );
+			assert.ok( f.scene().quads.some( q => q.texture.endsWith( "loading_charactercustom_europe.texture" ) ) );
 			assert.ok( semantics );
 			assert.equal( semantics.controls.length, 0 );
 			assert.equal( f.ui.blocks( 512, 384 ), true );
@@ -99,7 +99,7 @@ test("resource invalidation repaints before the retained UI poll deadline", () =
 		f.ui.step( state, 0 );
 		const semantics = f.ui.step( { ...state, worldReady: false }, 1 );
 		assert.ok( semantics?.loadingVisible );
-		assert.ok( f.scene().quads.some( q => q.texture.endsWith( "gauge_loading.png" ) ) );
+		assert.ok( f.scene().quads.some( q => q.texture.endsWith( "gauge_loading.texture" ) ) );
 	} finally {
 		f.ui.dispose();
 	}
@@ -130,7 +130,7 @@ test("frontend handoff retains loading despite operation errors and disconnect r
 			f.ui.step( { ...state, session: { phase: "disconnected", revision: 2 } }, 10 )?.loadingVisible,
 			false
 		);
-		assert.ok( f.scene().quads.every( q => !q.texture.endsWith( "gauge_loading.png" ) ) );
+		assert.ok( f.scene().quads.every( q => !q.texture.endsWith( "gauge_loading.texture" ) ) );
 	} finally {
 		f.ui.dispose();
 	}

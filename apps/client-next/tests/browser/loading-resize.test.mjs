@@ -50,15 +50,14 @@ test(
 							loadingScreenQuads(
 								width,
 								height,
-								"/assets/images/Media_extracted/interface/loading/loading_charactercustom_europe.png",
+								"/assets/images/Media_extracted/interface/loading/loading_charactercustom_europe.texture",
 								.75
 							) :
 							travelLoadingQuads( width, height, { mode, region: 0x61a8, revision: 1 }, 1, .75 );
 						for ( const q of quads ) {
 							if ( q.texture && !textures.has( q.texture ) ) {
-								const response = await fetch( q.texture );
-								if ( !response.ok ) throw Error( "Missing loading artwork: " + q.texture );
-								const image = await createImageBitmap( await response.blob() );
+								const image = await (await import( "/tests/browser/published-bitmap.mjs" ))
+									.publishedBitmap( q.texture );
 								textures.set( q.texture, [ image.width, image.height ] );
 								renderer.setUiTexture( q.texture, image );
 							}
