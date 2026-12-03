@@ -12,6 +12,7 @@ import path from "node:path";
 import test from "node:test";
 import {
 	archiveGeneratedArtifact,
+	capGeneratedArtifactArchive,
 	pruneGeneratedArtifactArchive
 } from "../../build/artifacts/generatedArtifactArchive.mjs";
 import { CACHE_MAX_IDLE_MS } from "../../build/shared/cacheRetention.mjs";
@@ -24,6 +25,11 @@ const OTHER_FOLDER = "notes";
 const ARCHIVED_PACK = [ "superseded-asset-pack-output", "assets", "packs", "game-data-001.bin" ];
 // How far past the retention the expired entries are aged.
 const PAST_RETENTION_MS = 60_000;
+// The size-bound fixture: three archived packs of PACK_BYTES, a minute
+// apart, under a bound that holds two of them and their records.
+const PACK_BYTES = 1000;
+const CAP_BYTES = 2500;
+const MINUTE_MS = 60_000;
 
 /*
 ================
@@ -210,4 +216,36 @@ test("the default archive is the shared build state, not the running checkout", 
 	assert.equal( result.status, 0, result.stderr );
 	const archiveRoot = result.stdout.trim();
 	assert.equal( archiveRoot, path.join( root, ".state", "cache", "generated-artifacts-archive" ) );
+});
+
+test("the archive keeps its newest files up to its size bound; older ones go with their records and empty folders", async t => {
+	const archiveRoot = await files.mkdtemp( path.join( os.tmpdir(), "sro-archive-cap-" ) );
+	t.after( () => files.rm( archiveRoot, { recursive: true, force: true } ) );
+	const now = Date.now();
+	const packs = [ [ EXPIRED_DAY, "old.bin", 3 ], [ FRESH_DAY, "middle.bin", 2 ], [ FRESH_DAY, "new.bin", 1 ] ];
+	for ( const [day, name, minutesAgo] of packs ) {
+		const pack = path.join( archiveRoot, day, "superseded-asset-pack-output", name );
+		await files.mkdir( path.dirname( pack ), { recursive: true } );
+		await files.writeFile( pack, Buffer.alloc( PACK_BYTES ) );
+		await files.writeFile( `${pack}.archive.json`, "{}" );
+		const when = new Date( now - minutesAgo * MINUTE_MS );
+		await files.utimes( pack, when, when );
+	}
+	const foreign = path.join( archiveRoot, OTHER_FOLDER, "big.bin" );
+	await files.mkdir( path.dirname( foreign ), { recursive: true } );
+	await files.writeFile( foreign, Buffer.alloc( PACK_BYTES * 4 ) );
+
+	const capped = await capGeneratedArtifactArchive( { archiveRoot, maxBytes: CAP_BYTES } );
+	assert.deepEqual( capped, { removed: 1, bytes: PACK_BYTES + 2 } );
+	// The oldest pack went with its record, and its emptied day folder too.
+	assert.deepEqual( (await files.readdir( archiveRoot )).sort(), [ FRESH_DAY, OTHER_FOLDER ] );
+	const kept = await files.readdir( path.join( archiveRoot, FRESH_DAY, "superseded-asset-pack-output" ) );
+	assert.deepEqual( kept.sort(), [ "middle.bin", "middle.bin.archive.json", "new.bin", "new.bin.archive.json" ] );
+	// A folder not named as a day is someone else's, whatever its size.
+	assert.equal( (await files.stat( foreign )).size, PACK_BYTES * 4 );
+	// Under the bound nothing goes.
+	assert.deepEqual( await capGeneratedArtifactArchive( { archiveRoot, maxBytes: CAP_BYTES } ), {
+		removed: 0,
+		bytes: 0
+	} );
 });

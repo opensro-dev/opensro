@@ -7,10 +7,14 @@ Stage an exclusive archive copy before removing a live file. Worktrees and
 shared generated assets may reside on different volumes.
 
 The archive is a safety net, not a store: everything in it can be built
-again. A day's folder goes once it is older than the build caches'
-retention (pruneGeneratedArtifactArchive), or one worktree's archive of
-superseded packs grows by every build it runs (1.7 GB in one day,
-2026-12-02, #5087).
+again, and no tool reads it back. A day's folder goes once it is older
+than the build caches' retention (pruneGeneratedArtifactArchive), or one
+worktree's archive of superseded packs grows by every build it runs
+(1.7 GB in one day, 2026-12-02, #5087). Age alone does not bound it: the
+release stagings of 2026-12-04 archived 5.5 GB in one day, against the
+5 GB the whole build may keep between releases, so the newest entries are
+kept up to ARCHIVE_MAX_BYTES and older ones go first
+(capGeneratedArtifactArchive).
 
 It sits in the build state beside the shared generated tree
 (buildStatePath), not in the checkout that ran the build: every worktree
@@ -33,6 +37,12 @@ const VERIFY_CHUNK_BYTES = 1024 * 1024;
 const STAGING_NAME_BYTES = 6;
 // A day's folder, as archiveGeneratedArtifact names it.
 const ARCHIVE_DAY_FOLDER = /^\d{4}-\d{2}-\d{2}$/;
+// The archive's size bound: the newest retirements, enough to recover a
+// build's last few superseded packs by hand; everything older can be
+// built again. 1 GiB of the 5 GB the build may keep between releases.
+export const ARCHIVE_MAX_BYTES = 1024 * 1024 * 1024;
+// The provenance record archiveGeneratedArtifact writes beside each file.
+const RECORD_SUFFIX = ".archive.json";
 
 /*
 ================
@@ -217,4 +227,91 @@ export async function pruneGeneratedArtifactArchive( options = {} ) {
 		accept: name => ARCHIVE_DAY_FOLDER.test( name ),
 		now: options.now
 	} );
+}
+
+/*
+================
+archivedEntries
+
+Every archived file under the archive's day folders, with its provenance
+record: { file, bytes, mtimeMs }, bytes counting both. Folders not named
+as a day are someone else's and are not listed.
+================
+*/
+async function archivedEntries( archiveRoot ) {
+	const days = (await filesystem.readdir( archiveRoot ).catch( () => [] )).filter( name =>
+		ARCHIVE_DAY_FOLDER.test( name )
+	);
+	const entries = [];
+	for ( const day of days ) {
+		const names = await filesystem.readdir( path.join( archiveRoot, day ), { recursive: true } );
+		entries.push(
+			...await Promise.all( names.map( name => archivedEntry( path.join( archiveRoot, day, name ) ) ) )
+		);
+	}
+	return entries.filter( Boolean );
+}
+
+/*
+================
+archivedEntry
+
+One archived file and its record as an entry, or null for a record, a
+folder or a file that went away.
+================
+*/
+async function archivedEntry( file ) {
+	if ( file.endsWith( RECORD_SUFFIX ) ) return null;
+	const fileStat = await filesystem.stat( file ).catch( () => null );
+	if ( !fileStat?.isFile() ) return null;
+	const recordStat = await filesystem.stat( `${file}${RECORD_SUFFIX}` ).catch( () => null );
+	return { file, bytes: fileStat.size + (recordStat?.size ?? 0), mtimeMs: fileStat.mtimeMs };
+}
+
+/*
+================
+removeEmptyFolders
+
+Removes the folders under root that hold nothing, deepest first, then
+root itself when it is empty.
+================
+*/
+async function removeEmptyFolders( root ) {
+	const names = await filesystem.readdir( root, { recursive: true, withFileTypes: true } ).catch( () => [] );
+	const folders = names.filter( entry => entry.isDirectory() ).map( entry =>
+		path.join( entry.parentPath, entry.name )
+	);
+	folders.sort( ( a, b ) => b.length - a.length );
+	for ( const folder of [ ...folders, root ] ) await filesystem.rmdir( folder ).catch( () => {} );
+}
+
+/*
+================
+capGeneratedArtifactArchive
+
+Keeps the newest archived files up to options.maxBytes (ARCHIVE_MAX_BYTES)
+and removes the rest with their records, oldest first, then the folders
+left empty. Returns { removed, bytes } of what went.
+================
+*/
+export async function capGeneratedArtifactArchive( options = {} ) {
+	const archiveRoot = path.resolve( options.archiveRoot ?? DEFAULT_ARCHIVE_ROOT );
+	const maxBytes = options.maxBytes ?? ARCHIVE_MAX_BYTES;
+	const entries = (await archivedEntries( archiveRoot )).sort( ( a, b ) => b.mtimeMs - a.mtimeMs );
+	let kept = 0, removed = 0, bytes = 0;
+	for ( const entry of entries ) {
+		kept += entry.bytes;
+		if ( kept <= maxBytes ) continue;
+		await filesystem.rm( entry.file, { force: true } );
+		await filesystem.rm( `${entry.file}${RECORD_SUFFIX}`, { force: true } );
+		removed++;
+		bytes += entry.bytes;
+	}
+	if ( removed > 0 ) {
+		const days = (await filesystem.readdir( archiveRoot ).catch( () => [] )).filter( name =>
+			ARCHIVE_DAY_FOLDER.test( name )
+		);
+		for ( const day of days ) await removeEmptyFolders( path.join( archiveRoot, day ) );
+	}
+	return { removed, bytes };
 }
