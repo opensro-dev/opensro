@@ -69,8 +69,10 @@ function fixture() {
 	// The omitted rendering operations are deliberately unavailable to this fixture.
 	const renderer = { setCharacterActors: ignore, retainCharacterModels: ignore };
 	const owner = createCharacterPresentation( {
-		assets: /** @type {Parameters<typeof createCharacterPresentation>[0]} */ (/** @type {unknown} */ (assets)),
-		renderer: /** @type {Parameters<typeof createCharacterPresentation>[1]} */ (/** @type {unknown} */ (renderer)),
+		assets:
+			/** @type {Parameters<typeof createCharacterPresentation>[0]["assets"]} */ (/** @type {unknown} */ (assets)),
+		renderer:
+			/** @type {Parameters<typeof createCharacterPresentation>[0]["renderer"]} */ (/** @type {unknown} */ (renderer)),
 		origin: "http://localhost",
 		play: ignore,
 		random: createPresentationRandom( 1 )

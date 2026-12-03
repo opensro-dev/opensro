@@ -254,8 +254,10 @@ async function presenterFixture() {
 		setCharacterActors() {}
 	};
 	const presenter = createCharacterPresentation( {
-		assets: /** @type {Parameters<typeof createCharacterPresentation>[0]} */ (/** @type {unknown} */ (assets)),
-		renderer: /** @type {Parameters<typeof createCharacterPresentation>[1]} */ (/** @type {unknown} */ (renderer)),
+		assets:
+			/** @type {Parameters<typeof createCharacterPresentation>[0]["assets"]} */ (/** @type {unknown} */ (assets)),
+		renderer:
+			/** @type {Parameters<typeof createCharacterPresentation>[0]["renderer"]} */ (/** @type {unknown} */ (renderer)),
 		origin: "http://localhost",
 		play: () => {},
 		random: createPresentationRandom( 1 )
