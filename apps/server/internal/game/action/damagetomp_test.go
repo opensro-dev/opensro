@@ -107,16 +107,24 @@ func TestDamageToMPHitSequenceAndPublication(t *testing.T) {
 				t.Fatalf("wrong gauges HP %d MP %d", *c.CurrentHP, *c.CurrentMP)
 			}
 			updates := 0
+			wantHP := uint32(*c.CurrentHP)
+			mpMoved := remainingMP < uint32(mp)
 			for _, f := range privateFramesOf(result) {
 				if f.Opcode == simulation.OpVitalsUpdate {
 					updates++
-					if len(f.Payload) != 11 || f.Payload[6] != 2 || binary.LittleEndian.Uint16(f.Payload[4:]) != 4 || binary.LittleEndian.Uint32(f.Payload[7:]) != remainingMP {
-						t.Fatalf("wrong MP update %x", f.Payload)
+					if mpMoved {
+						if len(f.Payload) != 15 || f.Payload[6] != 3 || binary.LittleEndian.Uint16(f.Payload[4:]) != 4 ||
+							binary.LittleEndian.Uint32(f.Payload[7:]) != wantHP || binary.LittleEndian.Uint32(f.Payload[11:]) != remainingMP {
+							t.Fatalf("wrong HP+MP update %x", f.Payload)
+						}
+					} else if len(f.Payload) != 11 || f.Payload[6] != 1 || binary.LittleEndian.Uint16(f.Payload[4:]) != 4 ||
+						binary.LittleEndian.Uint32(f.Payload[7:]) != wantHP {
+						t.Fatalf("wrong HP update %x", f.Payload)
 					}
 				}
 			}
-			if (updates == 1) != (remainingMP < uint32(mp)) {
-				t.Fatalf("MP updates %d", updates)
+			if updates != 1 {
+				t.Fatalf("vitals updates %d", updates)
 			}
 			if !hasSkillEffect(shield, c.Name, 19592) {
 				t.Fatal("MP exhaustion retired the buff")

@@ -11,6 +11,7 @@ and a fatal monster attack publishes the death and its progression.
 package action
 
 import (
+	"bytes"
 	"encoding/binary"
 	"opensro.online/server/internal/game/pk"
 	"testing"
@@ -103,10 +104,15 @@ func TestMonsterAttackFinalizeWaitsForCastingPlusRecovery(t *testing.T) {
 	if enterworld.CurrentHP(character) >= before {
 		t.Fatal("release did not commit HP")
 	}
-	if len(released) != 1 || len(released[0].Frames) != 1 ||
+	gid := enterworld.ObjectIDForCharacter(character)
+	wantPrivate := simulation.HPRefreshPayload(gid, simulation.VitalsSourceCombatDamage, uint32(enterworld.CurrentHP(character)))
+	if len(released) != 2 || len(released[0].Frames) != 1 ||
 		binary.LittleEndian.Uint32(released[0].Frames[0].Payload[1:]) != token ||
-		binary.LittleEndian.Uint32(released[0].Frames[0].Payload[5:]) != enterworld.ObjectIDForCharacter(character) {
-		t.Fatalf("casting-time release lost token/target identity: %+v", released)
+		binary.LittleEndian.Uint32(released[0].Frames[0].Payload[5:]) != gid ||
+		released[1].OnlyCharacterID != character.ID || len(released[1].Frames) != 1 ||
+		released[1].Frames[0].Opcode != simulation.OpVitalsUpdate ||
+		!bytes.Equal(released[1].Frames[0].Payload, wantPrivate) {
+		t.Fatalf("casting-time release lost token/target identity or private HP refresh: %+v", released)
 	}
 	assertOnlySkillReleases(t, rt.MonsterActionTickHook()(clock.At(2000*time.Millisecond).UnixMilli()))
 	assertSkillCastClose(t, rt.MonsterActionTickHook()(clock.At(2001*time.Millisecond).UnixMilli()), testDivision, token)
