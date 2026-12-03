@@ -5,7 +5,8 @@ main-popup-hud.ts - the shared main popup chrome: drag, close, tabs
 
 Every main-popup window (Character, Academy, Party, Inventory, Actions,
 Skills) opens with the same authored chrome: the drag bar with its close
-button, the tab row that selects a window, and the port-only sort button
+button, the tab row that selects a window (absent under the v1.696
+interface, as in the later client), and the port-only sort button
 beside the Inventory's close. The popup geometry arrives with the call;
 the hud data and the active panel ride the HUD view, and the step lends
 its sort-button drawing through the same view.
@@ -51,6 +52,9 @@ export interface MainPopupHudDeps {
 	/** Window frame skin part names (ui.ts's PARTS). */
 	PARTS: readonly string[];
 	setPanel( panel: UiPanel | "" ): void;
+	// Port-only, not native (v1.696 interface, #5118): the later client
+	// opens these pages from the menu bar, without the side tab column.
+	tabs(): boolean;
 }
 
 /*
@@ -114,8 +118,10 @@ export function createMainPopupHud( deps: MainPopupHudDeps ) {
 				}
 			)
 		);
-		authoredImage( drawFrame, main.GDR_MAINPOPUP_LEFT_DECO_STATIC!, px, py );
+		const tabs = deps.tabs();
+		if ( tabs ) authoredImage( drawFrame, main.GDR_MAINPOPUP_LEFT_DECO_STATIC!, px, py );
 		if ( backing ) authoredImage( drawFrame, backing, px, py );
+		if ( !tabs ) return;
 		for (
 			const [name, destination] of [
 				[ "CHAR", "Character" ],

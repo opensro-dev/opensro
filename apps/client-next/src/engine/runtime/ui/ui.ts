@@ -1361,6 +1361,13 @@ const LETTER_CHILD_FRAME = ROOT + "interface/messagebox/msgbox2_window_";
 const ACADEMY_HONOR_HEADER_IDS = [ 20, 21, 22, 23, 24 ] as const;
 const PARTY_MATCH_RANGE_SEPARATOR_ID = 43;
 const PARTY_MATCH_VISIBLE_ROWS = 12;
+// GDR_PARTYMATCH_SLOTLIST_DUMY (gil_shape, id 68): the header's end above
+// the scrollbar; the original draws its art without the "L" placeholder.
+const PARTY_MATCH_HEADER_CAP_ID = 68;
+// GDR_PARTYMATCH_SCROLL (id 26, x 743) runs beside the twelve slots
+// (y 144-421) in the original (org_ss/party_matching.png): a 16-pixel arrow
+// at each end and the thumb's track between them.
+const PARTY_MATCH_SCROLL_X = 743, PARTY_MATCH_SCROLL_TOP = 160, PARTY_MATCH_SCROLL_TRACK = 230;
 // The properties dialog (ifsetpartymode) lists Auto Share above Distribution
 // in both radio groups: row 0 sets the share bit, row 1 clears it.
 const PARTY_SETTING_ROW_SHARE = 0;
@@ -2942,7 +2949,15 @@ export function createUi( ports: UiPorts ) {
 		experimental,
 		serverEventLayout
 	} );
-	const mainPopupHud = createMainPopupHud( { draw: hudDraw, hudCopy, FRAME, PARTS, setPanel } );
+	const mainPopupHud = createMainPopupHud( {
+		draw: hudDraw,
+		hudCopy,
+		FRAME,
+		PARTS,
+		setPanel,
+		// org_ss/char_menu.png and acadmy_menu.png: no side tabs in v1.696.
+		tabs: () => !skin.v1696()
+	} );
 	let controls: UiControl[] = [], blocks: UiRect[] = [], paths: string[] = [];
 	// The frame's item images (nativeItem): demanded like any path, but a
 	// window does not wait on them. A storage that waited on a deposited
@@ -5492,6 +5507,9 @@ export function createUi( ports: UiPorts ) {
 		else if ( id === "friend-down" ) friendOffset++;
 		else if ( id === "guild-member-up" ) guildMemberOffset = Math.max( 0, guildMemberOffset - 1 );
 		else if ( id === "guild-member-down" ) guildMemberOffset++;
+		// The draw clamps the offset to the list's last page.
+		else if ( id === "party-match-scroll-up" ) partyMatchOffset = Math.max( 0, partyMatchOffset - 1 );
+		else if ( id === "party-match-scroll-down" ) partyMatchOffset++;
 		else if ( id === "friend-whisper" ) {
 			const row = view.gameplay?.friends?.rows.find( r => r.jid === friendSelected );
 			if ( row ) beginWhisper( row.name );
@@ -9266,6 +9284,18 @@ export function createUi( ports: UiPorts ) {
 				return;
 			}
 			if ( event.kind === "scroll" && panel === "Map" && mapHud.scroll( event ) ) {
+				dirty = true;
+				return;
+			}
+			if ( event.kind === "drag" && event.id === "party-match-scroll-thumb" && panel === "Party Matching" ) {
+				const extra = Math.max(
+					0,
+					(view?.gameplay?.partyMatching?.rows.length ?? 0) - PARTY_MATCH_VISIBLE_ROWS
+				);
+				partyMatchOffset = Math.max(
+					0,
+					Math.min( extra, partyMatchOffset + event.dy * extra / PARTY_MATCH_SCROLL_TRACK )
+				);
 				dirty = true;
 				return;
 			}
@@ -19254,12 +19284,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						if ( node.type === "CIFButton" ) {
 							const enabled = node.id === 56 || node.id === 55 || node.id >= 60 && node.id <= 67 ||
 								node.id >= 15 && node.id <= 20 && buttons[node.id as 15];
+							// Port-only, not native (v1.696 interface, #5118): the later
+							// client's captions ("No.", "Auto match") while the option is on.
 							authoredLabeledButton(
 								node,
 								px,
 								py,
 								"party-match:" + node.id,
-								hudCopy( node.text ),
+								v1696Copy( node.text ),
 								!!match?.pending || !enabled
 							);
 						} else if ( node.type === "CIFComboBox" ) {
@@ -19267,7 +19299,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								authoredRect( node, px, py ),
 								"party-match:purpose",
 								hudCopy( "UIIT_CTL_PARTYMATCH_PSEARCH_OBJECT" ),
-								hudCopy( partyPurposes[partySearchDraft.purpose]! )
+								v1696Copy( partyPurposes[partySearchDraft.purpose]! )
 							);
 						} else if ( node.type === "CIFEdit" ) {
 							const key = node.id === 47 ? "name" : node.id === 49 ? "min" : "max";
@@ -19282,6 +19314,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						} else if ( node.id === PARTY_MATCH_RANGE_SEPARATOR_ID ) {
 							// 6374CF installs this caption after creating SearchInfo.
 							authoredText( node, px, py, "~" );
+						} else if ( node.id === PARTY_MATCH_HEADER_CAP_ID ) {
+							// The header's end over the scrollbar: its art only, without
+							// its placeholder caption (org_ss/party_matching.png).
+							authoredImage( node, px, py );
 						} else if ( !node.name.endsWith( "DUMY" ) ) authoredChrome( node, px, py );
 					}
 					const filtered = partyMatchRows(
@@ -19324,9 +19360,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						const values: Record<string, string> = {
 							ID: String( row.id ),
 							NAME: row.name,
-							RACE: hudCopy( "UIIT_CTL_PARTYMATCH_AUTOMATCH_RACE_" + (row.race === 0 ? "CH" : "EU") ),
+							RACE: v1696Copy( "UIIT_CTL_PARTYMATCH_AUTOMATCH_RACE_" + (row.race === 0 ? "CH" : "EU") ),
 							SUBJECT: row.title,
-							OBJECT: hudCopy( partyListingPurposes[row.purpose] ?? "" ),
+							OBJECT: v1696Copy( partyListingPurposes[row.purpose] ?? "" ),
 							NUMBER: row.members + "/" + (row.type & 1 ? 8 : 4),
 							LEVEL: row.min + "~" + row.max
 						};
@@ -19354,6 +19390,20 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							selected: row.id === partyMatchSelection
 						} );
 					}
+					const scroll = chatScrollbar(
+						"party-match-scroll",
+						[ px + PARTY_MATCH_SCROLL_X, py + PARTY_MATCH_SCROLL_TOP, 16, PARTY_MATCH_SCROLL_TRACK ],
+						Math.max( PARTY_MATCH_VISIBLE_ROWS, filtered.length ),
+						PARTY_MATCH_VISIBLE_ROWS,
+						Math.max( 0, filtered.length - PARTY_MATCH_VISIBLE_ROWS ) - partyMatchOffset,
+						resources.size,
+						full,
+						hover,
+						pressed
+					);
+					paths.push( ...scroll.paths );
+					quads.push( ...scroll.quads );
+					controls.push( ...scroll.controls );
 					for (
 						const [id, dx, skin, disabled] of [ [
 							"party-match-prev",
@@ -19386,10 +19436,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						rect( r, [ 0, 0, 0, 1 ] );
 						for ( let i = 0; i < 5; i++ ) {
 							const cell: UiRect = [ r[0] + 2, r[1] + 2 + i * 14, r[2] - 4, 14 ];
-							quads.push( ...text.quads( hudCopy( partyPurposes[i]! ), cell, cell, white ) );
+							quads.push( ...text.quads( v1696Copy( partyPurposes[i]! ), cell, cell, white ) );
 							controls.push( {
 								id: "party-purpose:" + i,
-								label: hudCopy( partyPurposes[i]! ),
+								label: v1696Copy( partyPurposes[i]! ),
 								rect: cell,
 								kind: "button"
 							} );

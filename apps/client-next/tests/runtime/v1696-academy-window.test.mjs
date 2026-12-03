@@ -71,3 +71,14 @@ test("off: Academy docks bottom-right as every main popup page", t => {
 	const { popupRect } = popupFixture( t, false );
 	assert.equal( popupRect( "KeyL" )[0], DOCK_X );
 });
+
+test("the side tab column shows only with the skin off", t => {
+	for ( const on of [ false, true ] ) {
+		const { f, popupRect } = popupFixture( t, on );
+		popupRect( "KeyL" );
+		// org_ss/acadmy_menu.png and char_menu.png: the later client has no
+		// side tabs; its pages open from the menu bar.
+		const tabs = defined( f.presented() ).controls.filter( c => c.id.startsWith( "select-window:" ) );
+		assert.equal( tabs.length, on ? 0 : 7, on ? "on" : "off" );
+	}
+});
