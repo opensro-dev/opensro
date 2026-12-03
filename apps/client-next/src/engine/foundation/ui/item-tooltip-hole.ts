@@ -43,6 +43,9 @@ const MS_PER_SECOND = 1000;
 // The grade switch's authored star rows (Param1); 0x66F52B.
 const MIN_GRADE = 1;
 const MAX_GRADE = 4;
+// The reuse clock's memo key while no cooldown row runs for the item:
+// the block then prints the ref's authored duration, which cannot tick.
+export const HOLE_CLOCK_STILL = -1;
 
 /*
 ================
@@ -61,6 +64,21 @@ export interface HoleCooldowns {
 
 /*
 ================
+isHoleItem
+
+The native predicate 0x666F80 (see the header): TID 3/3/12/7 on an
+item with loaded tooltip fields.
+================
+*/
+function isHoleItem( item: InventoryItem ): boolean {
+	if ( !item.tooltip?.fields || (item.typeFlags & ETC_FAMILY_MASK) !== ETC_FAMILY ) return false;
+	const t = (item.typeFlags >>> TID3_SHIFT) & TID3_MASK,
+		k = (item.typeFlags >>> TID4_SHIFT) & TID4_MASK;
+	return t === HOLE_TYPE && k === HOLE_KIND;
+}
+
+/*
+================
 itemTooltipHole
 
 The Hole block's rows in native order. A missing parameter prints 0, as
@@ -75,9 +93,7 @@ export function itemTooltipHole(
 	cooldowns?: HoleCooldowns
 ): readonly TooltipRow[] {
 	const fields = item.tooltip?.fields;
-	if ( !fields || (item.typeFlags & ETC_FAMILY_MASK) !== ETC_FAMILY ) return [];
-	const t = (item.typeFlags >>> TID3_SHIFT) & TID3_MASK, k = (item.typeFlags >>> TID4_SHIFT) & TID4_MASK;
-	if ( t !== HOLE_TYPE || k !== HOLE_KIND ) return [];
+	if ( !fields || !isHoleItem( item ) ) return [];
 	const rows: TooltipRow[] = [], add = ( value: string ) => rows.push( { value, color: HOLE_ROW_COLOR } );
 	// 0x66F46F reads Param3 and Param4 as the band's ends.
 	const min = fields["itemParam3_2a4"] ?? 0, max = fields["itemParam4_2a8"] ?? 0;
@@ -102,21 +118,52 @@ export function itemTooltipHole(
 ================
 holeClockMs
 
-The block's reuse clock in milliseconds: the live remaining time on the
-item's cooldown row when one runs (the native block asks its cooldown
-manager by group, or by instance with no group - the match itemCooldown
-makes), else the ref's own reuse duration; 0 when neither exists, and
-the block prints no clock row.
+The block's reuse clock in milliseconds: the live remaining time on
+the item's cooldown row when one runs, else the ref's own reuse
+duration; 0 when neither exists, and the block prints no clock row.
 ================
 */
 function holeClockMs( item: InventoryItem, cooldowns: HoleCooldowns | undefined ): number {
-	if ( cooldowns && item.refObjId !== undefined ) {
-		const row = itemCooldown(
-			cooldowns.rows,
-			{ typeFlags: item.typeFlags, refObjId: item.refObjId, tooltip: item.tooltip },
-			cooldowns.nowMs
-		);
-		if ( row ) return Math.max( 0, row.startedAtMs + row.durationMs - cooldowns.nowMs );
-	}
-	return item.tooltip?.fields?.useCooldownDuration528 ?? 0;
+	return holeRunningMs( item, cooldowns ) ?? item.tooltip?.fields?.useCooldownDuration528 ?? 0;
+}
+
+/*
+================
+holeRunningMs
+
+The milliseconds left on the item's own cooldown row while one runs:
+the native block asks its cooldown manager by group, or by instance
+with no group - the match itemCooldown makes. Undefined when no row
+runs or the item cannot be matched.
+================
+*/
+function holeRunningMs( item: InventoryItem, cooldowns: HoleCooldowns | undefined ): number | undefined {
+	if ( !cooldowns || item.refObjId === undefined ) return undefined;
+	const row = itemCooldown(
+		cooldowns.rows,
+		{ typeFlags: item.typeFlags, refObjId: item.refObjId, tooltip: item.tooltip },
+		cooldowns.nowMs
+	);
+	return row ? Math.max( 0, row.startedAtMs + row.durationMs - cooldowns.nowMs ) : undefined;
+}
+
+/*
+================
+holeClockSecond
+
+The reuse clock's live whole second while the item's cooldown row
+runs, else HOLE_CLOCK_STILL. runtime/ui keys its hovered-tooltip memo
+on it: the memo otherwise keeps the rows from the hover's first frame,
+so a running clock froze mid-hover while the session's row list kept
+its identity. Only a Hole item's printed clock can tick, so every
+other item reads still.
+================
+*/
+export function holeClockSecond(
+	item: InventoryItem,
+	cooldowns: HoleCooldowns | undefined
+): number {
+	if ( !isHoleItem( item ) ) return HOLE_CLOCK_STILL;
+	const runningMs = holeRunningMs( item, cooldowns );
+	return runningMs === undefined ? HOLE_CLOCK_STILL : Math.floor( runningMs / MS_PER_SECOND );
 }

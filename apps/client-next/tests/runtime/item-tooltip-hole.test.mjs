@@ -15,6 +15,9 @@ import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 const { itemTooltip } = await import( "../../src/engine/foundation/ui/item-tooltip.ts" );
+const { holeClockSecond, HOLE_CLOCK_STILL } = await import(
+	"../../src/engine/foundation/ui/item-tooltip-hole.ts"
+);
 
 // TID 3/3/12/7: the word the native predicate 0x666F80 accepts.
 const HOLE_FLAGS = 0x6c | 12 << 7 | 7 << 11;
@@ -173,6 +176,37 @@ test("the block keeps the native row order ahead of the amount rows", () => {
 	].map( value => rows.indexOf( value ) );
 	assert.ok( order.every( index => index >= 0 ), rows.join( " | " ) );
 	assert.ok( order.every( ( index, i ) => i === 0 || index > order[i - 1] ) );
+});
+
+test("a hovered Hole's clock second ticks 30 then 29 under one hover", () => {
+	// The session's row list keeps its identity while the clock runs, so
+	// the tooltip memo needs the live second in its key: started 90 s into
+	// a 120 s clock, the same rows read 30, hold 30 half a second on, then
+	// turn 29 across the boundary, and a rebuild off the very same list
+	// prints the ticked clock.
+	const item = hole( 35, 50 );
+	const rows = [ { category: 18, group: 0x71, refObjId: 35883, startedAtMs: 1000000, durationMs: 120000 } ];
+	const at = nowMs =>
+		itemTooltip( item, { masteries: [] }, text, { cooldowns: { rows, nowMs } } ).map( r => r.value );
+	assert.equal( holeClockSecond( item, { rows, nowMs: 1089500 } ), 30 );
+	assert.equal( holeClockSecond( item, { rows, nowMs: 1090000 } ), 30 );
+	assert.ok( at( 1090000 ).includes( "Reuse time 30Second" ) );
+	assert.equal( holeClockSecond( item, { rows, nowMs: 1090500 } ), 29 );
+	assert.ok( at( 1090500 ).includes( "Reuse time 29Second" ) );
+});
+
+test("the clock second holds still while no cooldown row runs", () => {
+	const item = hole( 35, 50 );
+	assert.equal( holeClockSecond( item, { rows: [], nowMs: 1000000 } ), HOLE_CLOCK_STILL );
+	// A row that has run out reads still again: the memo rebuilds once
+	// onto the authored duration, then holds for the rest of the hover.
+	const rows = [ { category: 18, group: 0x71, refObjId: 35883, startedAtMs: 1000000, durationMs: 120000 } ];
+	assert.equal( holeClockSecond( item, { rows, nowMs: 1120000 } ), HOLE_CLOCK_STILL );
+	// A cooling potion prints no clock in its tooltip: still, so its
+	// hover never pays a per-second rebuild.
+	const potion = { ...hole( 35, 50 ), typeFlags: 0xec | 1 << 11 };
+	const potionRows = [ { category: 1, startedAtMs: 1000000, durationMs: 120000 } ];
+	assert.equal( holeClockSecond( potion, { rows: potionRows, nowMs: 1090000 } ), HOLE_CLOCK_STILL );
 });
 
 test("the description prints above the Hole block", () => {

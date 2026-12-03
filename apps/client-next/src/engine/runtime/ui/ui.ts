@@ -765,6 +765,7 @@ import { AUTO_SELECT_ACTION_ID, offeredActions } from "@/engine/foundation/ui/ac
 import { itemTooltip, weaponTypeSymbol } from "@/engine/foundation/ui/item-tooltip";
 import { wearerSex } from "@/engine/foundation/ui/item-equipment-overlay";
 import { itemTooltipSet, tooltipSetViewer } from "@/engine/foundation/ui/item-tooltip-set";
+import { holeClockSecond, HOLE_CLOCK_STILL } from "@/engine/foundation/ui/item-tooltip-hole";
 import { isWeaponSwitchScroll, weaponRaceName } from "@/engine/foundation/gameplay/weapon-switch";
 import { raceSwitchKindOf } from "@/engine/foundation/gameplay/race-switch";
 import { commerceTooltip, mallTitle, mallTooltipRows } from "@/engine/foundation/ui/commerce-tooltip";
@@ -2299,6 +2300,7 @@ export function createUi( ports: UiPorts ) {
 		setGroups: unknown;
 		setEquipment: unknown;
 		cooldownRows: unknown;
+		cooldownSecond: number;
 		rows: readonly TooltipRow[];
 		side: readonly TooltipRow[];
 	} | null = null;
@@ -32863,7 +32865,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							setEquipment = sets?.equipment,
 							// The Hole block's reuse line: the session's cooldown
 							// rows on the quickslot's simulation clock.
-							cooldowns = { rows: game.itemCooldowns ?? [], nowMs: quickslotTime };
+							cooldowns = { rows: game.itemCooldowns ?? [], nowMs: quickslotTime },
+							// Its live whole second rides the memo key below, so a
+							// running clock ticks under a held hover.
+							cooldownSecond = item ? holeClockSecond( item, cooldowns ) : HOLE_CLOCK_STILL;
 						if (
 							tooltipMemo && tooltipMemo.item === item && tooltipMemo.skill === skill &&
 							tooltipMemo.progression === game.progression && tooltipMemo.learned === game.skills &&
@@ -32871,7 +32876,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							tooltipMemo.sex === sex && tooltipMemo.sealUnderHeading === sealUnderHeading &&
 							tooltipMemo.expansion === expansion &&
 							tooltipMemo.setGroups === setGroups && tooltipMemo.setEquipment === setEquipment &&
-							tooltipMemo.cooldownRows === game.itemCooldowns
+							tooltipMemo.cooldownRows === game.itemCooldowns &&
+							tooltipMemo.cooldownSecond === cooldownSecond
 						) {
 							tooltip = tooltipMemo.rows;
 							sideTooltip = tooltipMemo.side;
@@ -32909,6 +32915,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								setGroups,
 								setEquipment,
 								cooldownRows: game.itemCooldowns,
+								cooldownSecond,
 								rows: tooltip,
 								side: sideTooltip
 							};
