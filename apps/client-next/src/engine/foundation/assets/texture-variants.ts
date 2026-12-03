@@ -12,6 +12,11 @@ asset build's re-encoding of each texture in a format it does sample
 (ASTC 4x4; ETC2 is defined, not built), published beside the original under
 TEXTURE_VARIANT_ROOT so every path keeps one owning pack group.
 
+The BC2 sources carry a second set (#2060): BC7, the same 8 bits a texel,
+served to a device that samples BC only while the Experimental "BC7
+textures" row is on. A path the BC7 set does not hold (every non-BC2
+texture) serves its original, exactly as an absent ASTC variant does.
+
 The asset build (scripts) and the asset worker read the same rules here.
 
 ===========================================================================
@@ -33,10 +38,11 @@ const UI_IMAGE_ARCHIVE = "Media";
 TextureVariant
 
 A published variant set. ASTC 4x4 is 8 bits a texel for every source;
-ETC2 keeps BC1's 4 bits for colour textures (RGB8A1) and 8 for alpha.
+ETC2 keeps BC1's 4 bits for colour textures (RGB8A1) and 8 for alpha;
+BC7 is 8 bits a texel for the BC2 sources only (#2060).
 ================
 */
-export type TextureVariant = "etc2" | "astc";
+export type TextureVariant = "etc2" | "astc" | "bc7";
 
 // The adapter features the choice reads (named as WebGPU names them).
 export type TextureFeature = "texture-compression-bc" | "texture-compression-etc2" | "texture-compression-astc";
@@ -46,13 +52,14 @@ export type TextureFeature = "texture-compression-bc" | "texture-compression-etc
 textureVariantOrder
 
 The sets the asset build publishes, in the order a device is served them.
-Only ASTC 4x4 is built (scripts/build/textures): it is what iPhone and
-iPad sample. ETC2 joins this list when its set is built; a set listed here
-but not published would send such a device to paths that do not exist.
+ASTC 4x4 is built for devices without BC (scripts/build/textures): it is
+what iPhone and iPad sample; BC7 is built for the BC2 sources (#2060).
+ETC2 joins this list when its set is built; a set listed here but not
+published would send such a device to paths that do not exist.
 ================
 */
 export function textureVariantOrder(): readonly TextureVariant[] {
-	return [ "astc" ];
+	return [ "bc7", "astc" ];
 }
 
 /*
@@ -63,6 +70,7 @@ The WebGPU feature a variant set needs.
 ================
 */
 export function textureVariantFeature( variant: TextureVariant ): TextureFeature {
+	if ( variant === "bc7" ) return "texture-compression-bc";
 	return variant === "etc2" ? "texture-compression-etc2" : "texture-compression-astc";
 }
 
@@ -70,16 +78,21 @@ export function textureVariantFeature( variant: TextureVariant ): TextureFeature
 ================
 chooseTextureVariant
 
-The variant a device is served: none where it samples BC (the retail
-textures upload unchanged) or the switch is off, else the first variant
-whose feature it has.
+The variant a device is served: a device that samples BC gets the BC7
+set only while its own row is on (bc7Enabled) and the retail textures
+otherwise; a device without BC gets the first published variant whose
+feature it has, only while the compressed-textures switch (enabled)
+is on. The two switches never cross: BC7 is not served for the
+compressed-textures switch, nor ASTC to a device that samples BC.
 ================
 */
 export function chooseTextureVariant(
 	features: ReadonlySet<string>,
-	enabled: boolean
+	enabled: boolean,
+	bc7Enabled: boolean = false
 ): TextureVariant | null {
-	if ( !enabled || features.has( "texture-compression-bc" ) ) return null;
+	if ( features.has( "texture-compression-bc" ) ) return bc7Enabled ? "bc7" : null;
+	if ( !enabled ) return null;
 	return textureVariantOrder().find( variant => features.has( textureVariantFeature( variant ) ) ) ?? null;
 }
 

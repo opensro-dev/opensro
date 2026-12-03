@@ -455,8 +455,9 @@ export function createAssets(): AssetOwner {
 	// (texture-variants.ts). The switch is read here because the worker
 	// starts before the platform; native texture reads wait for the answer,
 	// so with the switch off it is given at once, else when the device knows
-	// its features (textureFeatures).
-	let compressedTextures = false, variantSent = false;
+	// its features (textureFeatures). The BC7 row (#2060) is read with it:
+	// with both switches off the answer is likewise given at once.
+	let compressedTextures = false, bc7Textures = false, variantSent = false;
 	// Port-only (#2061): the HD set's row, read from the same stored
 	// record. Nothing is sent while it is off, so the worker fetches
 	// none of the set; when it is on, the format follows the device's
@@ -468,9 +469,10 @@ export function createAssets(): AssetOwner {
 	try {
 		const options = storedExperimentalOptions( globalThis.localStorage ).options;
 		compressedTextures = options.compressedTextures;
+		bc7Textures = options.bc7Textures;
 		hdTexturesEnabled = options.hdTextures;
 	} catch {}
-	if ( !compressedTextures ) {
+	if ( !compressedTextures && !bc7Textures ) {
 		send( { kind: "texture-variant", variant: null } );
 		variantSent = true;
 	}
@@ -502,7 +504,10 @@ export function createAssets(): AssetOwner {
 			if ( disposed || variantSent ) return;
 			variantSent = true;
 			lastFeatures = features;
-			send( { kind: "texture-variant", variant: chooseTextureVariant( new Set( features ), true ) } );
+			send( {
+				kind: "texture-variant",
+				variant: chooseTextureVariant( new Set( features ), compressedTextures, bc7Textures )
+			} );
 			sendHdTextures( features );
 		},
 		/*

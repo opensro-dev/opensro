@@ -1,0 +1,321 @@
+/*
+===========================================================================
+
+buildBc7TextureVariants.mjs - BC7 re-encodings of the BC2 textures
+
+Port-only, not native (#2060). Only the retail BC2 (DXT3) textures are
+re-encoded, as BC7 for a device that samples BC behind the Experimental
+"BC7 textures" row (client foundation/assets/texture-variants.ts), and
+written to their variant paths beside the originals, so each path keeps
+one owning pack group. BC2 and BC7 are both 8 bits a texel: the set
+costs the same bytes as the sources it replaces, and the retail files
+never change. Every authored level is decoded with the client's own
+NTX decoder and encoded by the pinned texconv (encoders.mjs) with its
+CPU codec, so a variant keeps its source's level count and dimensions
+exactly (bc7VariantEncode.mjs); results are cached by the source's
+SHA-256 under the encoder pin.
+
+A variant has no CPU decoder, so picking cannot read its alpha back.
+Each one whose source has any alpha below 255 carries that alpha
+(level 0, one byte a texel, decoded bit-exactly from the BC2 blocks)
+after its levels, so a variant picks exactly as the original; an
+opaque source carries none (native-texture.ts NTX_PICK_ALPHA). The
+mask has its own cache beside the encoder's, keyed by the source's
+SHA-256 and by the code hash of the byte code (bc7VariantEncode.mjs,
+with the decoder it imports).
+
+	node scripts/lib/runMain.mjs scripts/build/textures/buildBc7TextureVariants.mjs
+		[--jobs N] [--only /assets/prefix] [--limit N]
+		[--out DIR] [--roundtrip DIR]
+
+--out writes the variants (and their cache) below DIR instead of the
+published tree: a private build that leaves the shared tree untouched.
+
+--roundtrip writes, for each texture, the BC7 result decoded back to an
+uncompressed BGRA NTX at DIR/<published path>: the texels a GPU sampling
+the variant reads, for side-by-side frames on a machine without BC7.
+
+===========================================================================
+*/
+import { buildJobs } from "../shared/buildParallelism.mjs";
+import { codeHash } from "../shared/codeStamp.mjs";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readSync, readdirSync, rmSync } from "node:fs";
+import { readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { CLIENT_PUBLIC_ROOT, generatedPath, sharedCachePath } from "../../lib/generatedRoot.mjs";
+import { claimPublicFile, isPublicationOpen } from "../shared/publicationLedger.mjs";
+import { ENCODERS, encoderPath } from "./encoders.mjs";
+import { BC7_ENCODE_MODULE, BC7_SOURCE_FORMAT, encodeBc7Texture, pickAlphaSection } from "./bc7VariantEncode.mjs";
+import { NTX_HEADER_BYTES, NTX_MAGIC } from "./textureContainers.mjs";
+import { cachedPickAlpha, maskCacheRoot, publishVariant, writeCacheFile } from "./buildTextureVariants.mjs";
+import { decodeNativeTexture } from "../../../apps/client-next/src/engine/foundation/assets/native-texture.ts";
+import { textureVariantPath } from "../../../apps/client-next/src/engine/foundation/assets/texture-variants.ts";
+import { compareText } from "../shared/textOrder.mjs";
+import { sha256Hex } from "../shared/hash.mjs";
+import { removeIdleEntries } from "../shared/cacheRetention.mjs";
+
+const VARIANT = "bc7";
+// The retail BC2 container code (client native-texture.ts D3DFMT_DXT3).
+const D3DFMT_DXT3 = 0x33545844;
+// The fourcc's offset in an NTX header (textureContainers.mjs ntxContainer).
+const NTX_FORMAT_OFFSET = 12;
+
+/*
+================
+options
+================
+*/
+function options( argv ) {
+	const out = {
+		jobs: buildJobs(),
+		only: "/assets/",
+		limit: Infinity,
+		out: null,
+		roundtrip: null
+	};
+	for ( let i = 0; i < argv.length; i++ ) {
+		const value = argv[i + 1];
+		if ( argv[i] === "--jobs" ) out.jobs = Math.max( 1, Number( value ) ), i++;
+		else if ( argv[i] === "--only" ) out.only = value, i++;
+		else if ( argv[i] === "--limit" ) out.limit = Number( value ), i++;
+		else if ( argv[i] === "--roundtrip" ) out.roundtrip = path.resolve( value ), i++;
+		else if ( argv[i] === "--out" ) out.out = path.resolve( value ), i++;
+		else throw new Error( `Unknown option ${argv[i]}` );
+	}
+	return out;
+}
+
+/*
+================
+isBc2Texture
+
+Whether a published .texture file holds a BC2 source: its NTX header
+names the format, so the walk reads twenty bytes, never the levels.
+================
+*/
+function isBc2Texture( file ) {
+	const header = Buffer.alloc( NTX_HEADER_BYTES );
+	const fd = openSync( file, "r" );
+	try {
+		readSync( fd, header, 0, NTX_HEADER_BYTES, 0 );
+	} finally {
+		closeSync( fd );
+	}
+	return header.readUInt32LE( 0 ) === NTX_MAGIC && header.readUInt32LE( NTX_FORMAT_OFFSET ) === D3DFMT_DXT3;
+}
+
+/*
+================
+nativeTextures
+
+Every published BC2 native texture below /assets/, as [file, public
+path], leaving out the variants themselves. Other formats keep their
+original on a BC7 device (the worker's per-path fallback), so the set
+holds only what it re-encodes.
+================
+*/
+function nativeTextures( root, only ) {
+	const out = [];
+	const walk = directory => {
+		for ( const entry of readdirSync( directory, { withFileTypes: true } ) ) {
+			const file = path.join( directory, entry.name );
+			if ( entry.isDirectory() ) {
+				if ( entry.name !== "packs" ) walk( file );
+				continue;
+			}
+			if ( !entry.name.endsWith( ".texture" ) ) continue;
+			const publicPath = "/" + path.relative( root, file ).split( path.sep ).join( "/" );
+			if ( publicPath.startsWith( only ) && textureVariantPath( publicPath, VARIANT ) && isBc2Texture( file ) ) {
+				out.push( [ file, publicPath ] );
+			}
+		}
+	};
+	walk( path.join( root, "assets" ) );
+	return out.sort( ( a, b ) => compareText( a[1], b[1] ) );
+}
+
+/*
+================
+bc7MaskCodeHash
+
+The code hash of everything that shapes a BC7 picking mask
+(codeStamp.mjs): bc7VariantEncode.mjs, which holds the mask rule, the
+container that writes its tag and the client's NTX decoder. A change
+to any serves no stale mask.
+================
+*/
+export function bc7MaskCodeHash() {
+	return codeHash( BC7_ENCODE_MODULE );
+}
+
+/*
+================
+pruneEncoderCache
+
+The encoder cache's retention (cacheRetention.mjs), as the ASTC pass
+keeps its own: an entry whose source this pass covered stays however
+old; any other entry, mask, abandoned .scratch- folder, superseded
+mask folder or another encoder version's folder goes once idle.
+================
+*/
+async function pruneEncoderCache( { cacheRoot, cacheName, maskRoot, usedDigests } ) {
+	const used = name => usedDigests.has( name.slice( 0, name.indexOf( "." ) ) );
+	await removeIdleEntries( cacheRoot, { accept: name => name.endsWith( ".ntx" ), keep: used } );
+	await removeIdleEntries( maskRoot, { accept: name => name.endsWith( ".pka" ), keep: used } );
+	await removeIdleEntries( cacheRoot, {
+		accept: name => name.startsWith( ".scratch-" ) || name.startsWith( "pick-alpha-" ),
+		keep: name => name === path.basename( maskRoot ),
+		touchKept: true
+	} );
+	await removeIdleEntries( path.dirname( cacheRoot ), {
+		accept: name => name.startsWith( "bc7-" ),
+		keep: name => name === cacheName,
+		touchKept: true
+	} );
+}
+
+/*
+================
+buildBc7TextureVariants
+
+The pass, for the resource build (resourceBuild.mjs) and the CLI below.
+Each written variant is claimed in the open publication, so the claim
+audit keeps it and a variant whose texture was retired is left out.
+Only the windows-x64 encoder is pinned: elsewhere the pass is skipped
+and clients read the originals.
+================
+*/
+export async function buildBc7TextureVariants( flags = {} ) {
+	flags = {
+		jobs: buildJobs(),
+		only: "/assets/",
+		limit: Infinity,
+		out: null,
+		roundtrip: null,
+		// The tree the textures are published in (a fixture's, in tests).
+		publicRoot: CLIENT_PUBLIC_ROOT,
+		...flags
+	};
+	if ( process.platform !== "win32" ) {
+		console.log( "BC7 texture variants: skipped (the pinned texconv is windows-x64 only)" );
+		return { skipped: true };
+	}
+	const texconv = await encoderPath( "texconv" );
+	const cacheName = `bc7-${ENCODERS.texconv.version}`;
+	const cacheRoot = flags.out ?
+		path.join( flags.out, "intermediate", "texture-variants-bc7", cacheName ) :
+		// Named by the source's SHA-256 under an encoder folder, so trees
+		// may share it (generatedRoot.mjs sharedCachePath).
+		sharedCachePath(
+			path.join( "texture-variants-bc7", cacheName ),
+			generatedPath( "intermediate", "texture-variants-bc7", cacheName )
+		);
+	const outputRoot = flags.out ? path.join( flags.out, "client-public" ) : flags.publicRoot;
+	const maskRoot = maskCacheRoot( cacheRoot, await bc7MaskCodeHash() );
+	mkdirSync( maskRoot, { recursive: true } );
+	const textures = nativeTextures( flags.publicRoot, flags.only ).slice( 0, flags.limit );
+	// One job per source digest in flight: textures of the same bytes
+	// await it instead of reading a cache file another worker is writing.
+	const inFlight = new Map();
+	// Every source digest this pass covers: the encoder cache keeps
+	// their entries (pruneEncoderCache).
+	const usedDigests = new Set();
+	let next = 0,
+		encoded = 0,
+		cached = 0,
+		masked = 0,
+		sourceBytes = 0,
+		variantBytes = 0;
+	const startedAt = performance.now();
+	/*
+	================
+	produce
+
+	The encoded levels, round trip and picking mask of one source, from
+	the caches or encoded and recorded there.
+	================
+	*/
+	async function produce( digest, source, texture, scratch ) {
+		const cachedVariant = path.join( cacheRoot, `${digest}.ntx` ),
+			cachedBack = path.join( cacheRoot, `${digest}.back.ntx` );
+		const mask = await cachedPickAlpha( maskRoot, digest, () => pickAlphaSection( texture ) );
+		if ( existsSync( cachedVariant ) && (!flags.roundtrip || existsSync( cachedBack )) ) {
+			const variant = await readFile( cachedVariant );
+			const back = flags.roundtrip ? await readFile( cachedBack ) : null;
+			return { variant, back, mask, hit: true, cacheFile: cachedVariant };
+		}
+		const result = await encodeBc7Texture( texconv, source, scratch, !!flags.roundtrip );
+		writeCacheFile( cachedVariant, result.variant );
+		if ( result.roundtrip ) writeCacheFile( cachedBack, result.roundtrip );
+		return { variant: result.variant, back: result.roundtrip, mask, hit: false, cacheFile: cachedVariant };
+	}
+	/*
+	================
+	worker
+	================
+	*/
+	async function worker() {
+		const scratch = mkdtempSync( path.join( cacheRoot, ".scratch-" ) );
+		try {
+			while ( next < textures.length ) {
+				const [file, publicPath] = textures[next++];
+				const source = await readFile( file ), digest = sha256Hex( source );
+				usedDigests.add( digest );
+				const texture = decodeNativeTexture( new Uint8Array( source ) );
+				if ( texture.format !== BC7_SOURCE_FORMAT ) continue;
+				let job = inFlight.get( digest );
+				if ( !job ) {
+					job = produce( digest, source, texture, scratch ).finally( () => inFlight.delete( digest ) );
+					inFlight.set( digest, job );
+				}
+				const { variant: levels, back, mask, hit, cacheFile } = await job;
+				if ( hit ) cached++;
+				else encoded++;
+				if ( mask.length ) masked++;
+				const variant = Buffer.concat( [ levels, mask ] );
+				const target = path.join( outputRoot, ...textureVariantPath( publicPath, VARIANT ).split( "/" ) );
+				mkdirSync( path.dirname( target ), { recursive: true } );
+				// A new file renamed over the target, never a write through
+				// a link sharing the cache entry's bytes (publishVariant).
+				await publishVariant( target, variant, mask.length ? null : cacheFile );
+				if ( !flags.out && isPublicationOpen() ) claimPublicFile( target );
+				if ( back ) {
+					const mirror = path.join( flags.roundtrip, ...publicPath.split( "/" ) );
+					mkdirSync( path.dirname( mirror ), { recursive: true } );
+					await writeFile( mirror, back );
+				}
+				sourceBytes += source.length;
+				variantBytes += variant.length;
+				if ( (encoded + cached) % 500 === 0 ) {
+					console.log( `${encoded + cached} of ${textures.length} textures produced` );
+				}
+			}
+		} finally {
+			rmSync( scratch, { recursive: true, force: true } );
+		}
+	}
+	await Promise.all( Array.from( { length: flags.jobs }, worker ) );
+	// Only a pass over every published texture knows which entries are dead.
+	if ( flags.only === "/assets/" && flags.limit === Infinity ) {
+		await pruneEncoderCache( { cacheRoot, cacheName, maskRoot, usedDigests } );
+	}
+	const mb = bytes => (bytes / 1048576).toFixed( 1 );
+	console.log(
+		`texture variants (bc7 texconv ${ENCODERS.texconv.version}): ${textures.length} BC2 textures, ` +
+			`${encoded} encoded, ${cached} from the encoder cache, ${masked} carry a picking mask, ` +
+			`${mb( sourceBytes )} MB BC2 -> ${mb( variantBytes )} MB BC7, ` +
+			`${((performance.now() - startedAt) / 1000).toFixed( 1 )} s`
+	);
+	return { textures: textures.length, encoded, cached, masked, sourceBytes, variantBytes };
+}
+
+/*
+================
+main
+
+One standalone pass with its options (--jobs, --only, --limit, --out, --roundtrip).
+================
+*/
+export async function main( argv ) {
+	await buildBc7TextureVariants( options( argv ) );
+}

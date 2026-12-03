@@ -19,6 +19,7 @@ summary it prints (resourceBuildSummary.mjs).
 
 import { produceAllFamilies } from "./families/looseFamilies.mjs";
 import { buildTextureVariants } from "./textures/buildTextureVariants.mjs";
+import { buildBc7TextureVariants } from "./textures/buildBc7TextureVariants.mjs";
 import { buildHdTextureVariants } from "./textures/buildHdTextureVariants.mjs";
 import { buildHdTexturePacks, hdTexturesEnabled } from "./textures/buildHdTexturePacks.mjs";
 import { buildUiImagePreloadManifest } from "./uiImagePreload.mjs";
@@ -191,6 +192,7 @@ export const RESOURCE_BUILD_STEPS = Object.freeze( {
 	buildNativeCharacterTextures,
 	produceAllFamilies,
 	buildTextureVariants,
+	buildBc7TextureVariants,
 	buildHdTextureVariants: buildHdTextureVariantsStep,
 	buildHdTexturePacks: buildHdTexturePacksStep,
 	importLaterDungeonMaps: importLaterDungeonMapsStep,
@@ -427,6 +429,10 @@ export async function buildSroResources( steps = RESOURCE_BUILD_STEPS, options =
 	// devices without BC is encoded now, before the packs are listed
 	// (textures/buildTextureVariants.mjs; cached by source digest).
 	const textureVariants = await timed( "textureVariants", () => steps.buildTextureVariants() );
+	// Port-only (#2060): the BC7 variants of the BC2 textures, encoded in
+	// the same window, before the packs are listed
+	// (textures/buildBc7TextureVariants.mjs; cached by source digest).
+	const bc7TextureVariants = await timed( "bc7TextureVariants", () => steps.buildBc7TextureVariants() );
 	// Port-only (#2061): the HD set's x2 variants of the world object
 	// textures, published outside /assets under hd/ before its own pack
 	// step runs below; skipped unless the build opted in (SRO_HD_TEXTURES).
@@ -553,6 +559,7 @@ export async function buildSroResources( steps = RESOURCE_BUILD_STEPS, options =
 		backgroundInstall,
 		families,
 		textureVariants,
+		bc7TextureVariants,
 		hdTextureVariants,
 		hdTexturePacks,
 		laterDungeonMaps,

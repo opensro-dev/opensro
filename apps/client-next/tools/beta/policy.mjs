@@ -68,6 +68,7 @@ const audiences = {
 	"ui-icons": "public",
 	"particle-textures": "public",
 	"texture-variants-astc": "public",
+	"texture-variants-bc7": "public",
 	// The v1.696 interface option (#5148): the same files game-images and
 	// game-data carried before they moved to their own lazy group.
 	"v1696-interface": "public",
