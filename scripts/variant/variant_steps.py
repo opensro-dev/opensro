@@ -94,6 +94,9 @@ REPLAYED = "replayed"
 RAN = "ran"
 # Why a step's writes cannot be told from its write log.
 PACKAGE_CODE_RAN = "ran installed package code"
+# What the stale log says of a step that reran to the effect it had
+# (judge_rerun): its key moved, its output did not.
+SAME_EFFECT = "reran to the same effect"
 # The rows a step's profile prints (--profile-phase).
 PROFILE_ROWS = 25
 # A first snapshot shorter than this is not worth a word in the step's line.
@@ -201,6 +204,14 @@ def store_row(variant_root: Path, row: tuple, named: dict) -> Stored:
 	sha = word[0] if word is not None and word[1:] == (size, mtime_ns) else None
 	stored_sha, relinked = variant_blobs.store_tree_file(variant_root, Path(path), sha)
 	return Stored(stored_sha, sha is not None, relinked, size)
+
+
+# ================
+# effect_rows
+# ================
+def effect_rows(effect: list) -> list[tuple]:
+	"""An effect's rows in one form, whether the journal's lists or a run's tuples."""
+	return sorted(tuple(row) for row in effect)
 
 
 # ================
@@ -314,6 +325,9 @@ class Runner:
 		self.code_root = REPO_ROOT if repository_root is None else Path(repository_root)
 		self.steps: list[dict] = []
 		self.journal: list[dict] | None = None
+		# The steps that reran to the effect they had, and the seconds
+		# they took (judge_rerun): a key that moved for nothing.
+		self.same_effect = {"steps": 0, "seconds": 0.0}
 		# What the step that just ran cost to record, by part (say_record).
 		self.record_seconds: dict[str, float] = {}
 		# How many of the journal's steps are this build's steps, in
@@ -876,7 +890,30 @@ class Runner:
 			# source or script changed, and nothing named the part that moved.
 			trail = variant_keys.TreeTrail(self.journal_tree, self.tree, self.writers)
 			print(f"step {step['name']}: {self.keys.stale_text(step, entry, now, trail=trail)}", flush=True)
-		return self.run_step(step, later, later_key), RAN
+		started = time.perf_counter()
+		value = self.run_step(step, later, later_key)
+		if entry is not None:
+			self.judge_rerun(step["name"], entry, self.records[-1], time.perf_counter() - started)
+		return value, RAN
+
+	# ================
+	# judge_rerun
+	#
+	# A stale step that ran and left exactly the effect and result its
+	# journal held: the key moved, the output did not. The steps after it
+	# key on what they read (variant_tree_reads), so they hold; but the
+	# step's own run was waste, and said with its seconds it is counted.
+	# Until 2026-12-04 nothing counted it: "no false stales" was a feeling,
+	# and a staging that reran all 55 steps for a moved constant read the
+	# same as one that rebuilt the world.
+	# ================
+	def judge_rerun(self, name: str, entry: dict, record: dict, seconds: float) -> None:
+		if entry.get("result") != record["result"] or effect_rows(entry["effect"]) != effect_rows(record["effect"]):
+			return
+		self.same_effect["steps"] += 1
+		self.same_effect["seconds"] += seconds
+		print(f"step {name}: {SAME_EFFECT} in {seconds:.1f} s: its key moved, its output did not", flush=True)
+		self.keys.log_stale(name, [SAME_EFFECT], [f"ran {seconds:.1f} s and left the effect its journal held"])
 
 	# ================
 	# recorded_entry
@@ -1112,3 +1149,10 @@ class Runner:
 		if sum(seconds.values()) >= RECORD_NOTE_SECONDS:
 			shown = ", ".join(f"{part} {taken:.1f} s" for part, taken in seconds.items())
 			print(f"variant: finish: {shown}", flush=True)
+		wasted = self.same_effect
+		if wasted["steps"]:
+			print(
+				f"variant: {wasted['steps']} step(s) {SAME_EFFECT}, {wasted['seconds']:.1f} s: "
+				f"their keys moved for nothing ({variant_keys.STALE_LOG_NAME})",
+				flush=True,
+			)
