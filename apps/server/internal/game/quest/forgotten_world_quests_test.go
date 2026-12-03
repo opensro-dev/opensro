@@ -37,6 +37,8 @@ const (
 	forgottenWorldItemID   = 920000
 	forgottenWorldWeaponID = 930000
 	forgottenWorldMaxStack = 50
+	// The v1.150 questcontentsdata layout's column count.
+	forgottenWorldContentsColumns = 13
 )
 
 var forgottenWorldObjectives = map[ObjectiveKind]int{
@@ -84,6 +86,26 @@ func (items forgottenWorldItems) ItemRefByCodename(codename string) (*enterworld
 
 /*
 ================
+forgottenWorldContentsRow
+
+One questcontentsdata row: the codename, then one SN_CON line per
+mission (a single-mission quest's is _1), padded to the v1.150 layout.
+================
+*/
+func forgottenWorldContentsRow(spec QuestSpec) string {
+	lines := []string{"SN_CON_" + spec.Codename + "_1"}
+	for _, mission := range spec.Objectives[min(1, len(spec.Objectives)):] {
+		lines = append(lines, mission.ContentsSymbol)
+	}
+	row := append([]string{spec.Codename, "name", "3", "xxx", fmt.Sprint(len(lines))}, lines...)
+	for len(row) < forgottenWorldContentsColumns {
+		row = append(row, "xxx")
+	}
+	return strings.Join(row, "\t")
+}
+
+/*
+================
 forgottenWorldFixture
 
 The Collection Book fixture catalog with its four rows, plus one
@@ -106,17 +128,7 @@ func forgottenWorldFixture(t *testing.T, withRows bool) (*Catalog, []QuestSpec) 
 		questRows = append(questRows, fmt.Sprintf("1\t%d\t%s\t%d\tname\tSN_%s\tSN_PAY_%s\txxx\tSN_PAYCON_%s\tSN_NN_%s\tSN_NC_%s",
 			forgottenWorldFixtureID+i, spec.Codename, spec.MinLevel, spec.Codename, spec.Codename, spec.Codename,
 			spec.Codename, spec.Codename))
-		lines := []string{"SN_CON_" + spec.Codename + "_1"}
-		for _, mission := range spec.Objectives {
-			if mission.ContentsSymbol != lines[0] {
-				lines = append(lines, mission.ContentsSymbol)
-			}
-		}
-		row := append([]string{spec.Codename, "name", "3", "xxx", fmt.Sprint(len(lines))}, lines...)
-		for len(row) < 13 {
-			row = append(row, "xxx")
-		}
-		contentsRows = append(contentsRows, strings.Join(row, "\t"))
+		contentsRows = append(contentsRows, forgottenWorldContentsRow(spec))
 	}
 	for name, rows := range map[string][]string{"questdata.txt": questRows, "questcontentsdata.txt": contentsRows} {
 		path := filepath.Join(catalog.dir, name)

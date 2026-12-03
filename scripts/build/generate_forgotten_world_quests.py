@@ -116,6 +116,19 @@ def one_call(calls, name):
 
 
 # ================
+# menu_rows
+#
+# One InsertQuestMenuStringList call as its NPC and (key, symbol) rows,
+# without the keys the projection ignores.
+# ================
+def menu_rows(call):
+	npc, rows = call[1], call[3:]
+	if len(rows) != 2 * call[2]:
+		raise Unsupported(f"menu of {npc} names {call[2]} rows but carries {len(rows) // 2}")
+	return npc, [(key, symbol) for key, symbol in zip(rows[0::2], rows[1::2]) if key not in MENU_IGNORED]
+
+
+# ================
 # menu_symbols
 #
 # Every NPC's menu rows: the NPC whose rows carry the offer is the start
@@ -123,20 +136,13 @@ def one_call(calls, name):
 # ================
 def menu_symbols(calls):
 	symbols, start = {}, None
-	for call in calls:
-		if call[0] != "InsertQuestMenuStringList":
-			continue
-		npc, rows = call[1], call[3:]
-		if len(rows) != 2 * call[2]:
-			raise Unsupported(f"menu of {npc} names {call[2]} rows but carries {len(rows) // 2}")
-		for key, symbol in zip(rows[0::2], rows[1::2]):
-			if key in MENU_IGNORED:
-				continue
-			if key not in MENU_FIELDS or MENU_FIELDS[key] in symbols:
-				raise Unsupported(f"menu key {key} at {npc}")
-			symbols[MENU_FIELDS[key]] = symbol
-			if key == MENU_OFFER:
-				start = npc
+	menus = [menu_rows(call) for call in calls if call[0] == "InsertQuestMenuStringList"]
+	for npc, key, symbol in [(npc, key, symbol) for npc, rows in menus for key, symbol in rows]:
+		if key not in MENU_FIELDS or MENU_FIELDS[key] in symbols:
+			raise Unsupported(f"menu key {key} at {npc}")
+		symbols[MENU_FIELDS[key]] = symbol
+		if key == MENU_OFFER:
+			start = npc
 	if start is None:
 		raise Unsupported("no offer menu")
 	return start, symbols
@@ -257,12 +263,7 @@ def project(code, calls, reward):
 	divide = one_call(calls, "LuaSetDivideType")[1]
 	if divide not in DIVIDE_TYPES:
 		raise Unsupported(f"divide type {divide}")
-	required = []
-	for call in calls:
-		if call[0] == "LuaInsertDependancyQuests":
-			if len(call) != 2 + call[1]:
-				raise Unsupported("dependency list length")
-			required += call[2:]
+	required = dependencies(calls)
 	spec = {
 		"Codename": code,
 		# LuaSetAchievementLimit. For the 52 LuaSetRealTime quests the
@@ -285,23 +286,35 @@ def project(code, calls, reward):
 
 
 # ================
+# dependencies
+#
+# LuaInsertDependancyQuests(n, codenames...): every one must be completed.
+# ================
+def dependencies(calls):
+	lists = [call for call in calls if call[0] == "LuaInsertDependancyQuests"]
+	if any(len(call) != 2 + call[1] for call in lists):
+		raise Unsupported("dependency list length")
+	return [code for call in lists for code in call[2:]]
+
+
+# ================
 # resolve_prerequisites
 #
 # A quest whose prerequisite is neither projected nor authored elsewhere
-# (the talisman quests) waits in the audit, and so does every quest after it.
+# (the talisman quests) waits in the audit, and so does every quest after it:
+# each pass drops the quests whose prerequisites are gone, until none goes.
 # ================
 def resolve_prerequisites(specs, audit):
 	authored = {code for code, reason in audit.items() if reason.startswith("talisman mission")}
-	changed = True
-	while changed:
-		changed = False
-		for code in sorted(specs):
-			missing = [need for need in specs[code]["RequiredQuests"] if need not in specs and need not in authored]
-			if missing:
-				audit[code] = "prerequisite pending: " + ",".join(missing)
-				del specs[code]
-				changed = True
-	return specs, audit
+	while True:
+		missing = {code: [need for need in spec["RequiredQuests"] if need not in specs and need not in authored]
+			for code, spec in specs.items()}
+		waiting = {code: needs for code, needs in missing.items() if needs}
+		if not waiting:
+			return specs, audit
+		for code, needs in waiting.items():
+			audit[code] = "prerequisite pending: " + ",".join(needs)
+			del specs[code]
 
 
 # ================
