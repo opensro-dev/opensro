@@ -50,6 +50,7 @@ export default {
 		"scripts/test/assets/npcBakePolicy.test.mjs",
 		"scripts/test/assets/animation-sound-bindings.test.mjs",
 		"scripts/test/assets/publicWrite.test.mjs",
+		"scripts/test/assets/fileLink.test.mjs",
 		"scripts/test/assets/generatedArtifactArchive.test.mjs",
 		"scripts/test/assets/gzipPrimaryJson.test.mjs",
 		"scripts/test/assets/jsonAssetCompression.test.mjs",
