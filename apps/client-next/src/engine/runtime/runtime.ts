@@ -1103,16 +1103,16 @@ export function startRuntime(
 			);
 		}
 		const characters = own(
-			createCharacterPresentation(
+			createCharacterPresentation( {
 				assets,
 				renderer,
-				new URL( "/", import.meta.url ).href,
-				audio.enqueue,
+				origin: new URL( "/", import.meta.url ).href,
+				play: audio.enqueue,
 				random,
-				world.soundSurface,
-				presentation,
-				audio.effectsEnabled
-			)
+				soundSurface: world.soundSurface,
+				health: presentation,
+				soundEnabled: audio.effectsEnabled
+			} )
 		);
 		// Platform installation publishes saved preferences synchronously. Install
 		// it after every recipient exists, before accepting browser input.

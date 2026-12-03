@@ -87,13 +87,13 @@ export function createStageFixture(
 			if ( !state.gameplay ) throw Error( "Actor recipe requires a world snapshot" );
 			const game = state.gameplay;
 			characters?.dispose();
-			characters = createCharacterPresentation(
+			characters = createCharacterPresentation( {
 				assets,
 				renderer,
-				location.origin,
-				() => {},
-				createPresentationRandom( 2 )
-			);
+				origin: location.origin,
+				play: () => {},
+				random: createPresentationRandom( 2 )
+			} );
 			worldActor = true;
 			// An empty world still supplies the production renderer's region basis.
 			renderer.setWorld( { id: "qa-actor-stage", originRegion: 0x6a48, groups: [], warnings: [] } );
@@ -136,13 +136,13 @@ export function createStageFixture(
 			worldActor = false;
 			owner?.dispose();
 			characters?.dispose();
-			characters = createCharacterPresentation(
+			characters = createCharacterPresentation( {
 				assets,
 				renderer,
-				location.origin,
-				() => {},
-				createPresentationRandom( 2 )
-			);
+				origin: location.origin,
+				play: () => {},
+				random: createPresentationRandom( 2 )
+			} );
 			owner = createFrontend(
 				assets,
 				renderer,

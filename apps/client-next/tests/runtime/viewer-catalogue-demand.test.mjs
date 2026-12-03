@@ -107,23 +107,19 @@ function demandFixture( demand ) {
 		}
 	};
 	const c = createCharacters(),
-		p = createCharacterPresentation(
+		p = createCharacterPresentation( {
 			assets,
-			{
+			renderer: {
 				setCharacterModel: c.model,
 				setCharacterAssembly: c.assembly,
 				setCharacterActors: c.actors,
 				retainCharacterModels: c.retain
 			},
-			"http://localhost",
-			() => {},
-			createPresentationRandom( 1 ),
-			undefined,
-			undefined,
-			undefined,
-			undefined,
-			demand
-		);
+			origin: "http://localhost",
+			play: () => {},
+			random: createPresentationRandom( 1 ),
+			catalogueDemand: demand
+		} );
 	const catalogues = () =>
 		CATALOGUES.filter(
 			path => requested.some( url => url.endsWith( path ) )
