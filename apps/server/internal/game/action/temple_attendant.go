@@ -83,7 +83,7 @@ const (
 
 // Claim 6: the ShardManager's request timeout (float 20.0 s at its
 // 0x751A case) and the prompt's third word, the constant 5 the leader's
-// server writes (0x5ba13e); the client reads it and drops it.
+// server writes into the pick it forwards; the client reads it and drops it.
 const (
 	templeRecallAnswerMs   int64  = 20_000
 	templeRecallPromptKind uint32 = 5
