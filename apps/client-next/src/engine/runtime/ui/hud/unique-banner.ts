@@ -20,22 +20,23 @@ import {
 	sealDropTierFromText
 } from "@/engine/foundation/gameplay/system-notices";
 import { noticeText } from "@/engine/foundation/ui/notice-text";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import type { BannerPlateStyle } from "@/engine/foundation/ui/unique-banner";
 import type { UiTuning } from "@/engine/foundation/ui/ui-tuning";
 
 export const uniqueBannerPaths = [ "corner", "edge", "edge2" ].map( part =>
-	`/assets/images/Media_extracted/interface/ifcommon/com_warning_${part}.png`
+	nativeImage( `Media/interface/ifcommon/com_warning_${part}.ddj` )
 );
 // 67d030 targets warning id 35, not the red notice sibling.
 export const notificationBannerPaths = [ "corner", "edge", "edge2" ].map( part =>
-	`/assets/images/Media_extracted/interface/ifcommon/com_notice_${part}.png`
+	nativeImage( `Media/interface/ifcommon/com_notice_${part}.ddj` )
 );
 // The later client's centre plate family (#3260), published from the
 // pinned v1.696 archive by scripts/vsro/import_v1696_centre_banner.py; the
 // build without that archive never publishes it, and the row then
 // keeps the native notice plate above.
 export const centreBannerPaths = [ "corner", "edge", "edge2" ].map( part =>
-	`/assets/images/Media_extracted/interface/ifcommon/com_center_${part}.png`
+	nativeImage( `Media/interface/ifcommon/com_center_${part}.ddj` )
 );
 
 /*

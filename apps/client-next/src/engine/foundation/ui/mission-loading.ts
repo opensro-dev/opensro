@@ -7,6 +7,7 @@ browser presentation contains the illustration above a readable footer.
 ===========================================================================
 */
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 const DESKTOP_WIDTH = 800;
 const DESKTOP_HEIGHT = 600;
 // The compact footer, bottom up: the DOM status (loading.css: up to three
@@ -19,7 +20,7 @@ const COMPACT_FRAME_BOTTOM = 136;
 const COMPACT_LABEL_BOTTOM = 100;
 const COMPACT_LABEL_WIDTH = 108;
 const COMPACT_LABEL_HEIGHT = 15;
-const root = "/assets/images/Media_extracted/interface/loading/";
+const root = "Media/interface/loading/";
 /*
 ================
 missionLoadingAssets
@@ -36,7 +37,7 @@ export function missionLoadingAssets() {
 		"loading_charactercustom_europe",
 		"loading_rebirth",
 		"loading_thief2"
-	].map( name => root + name + ".png" );
+	].map( name => nativeImage( root + name + ".ddj" ) );
 }
 /*
 ================
@@ -79,7 +80,7 @@ export function loadingArtDemand( state: LoadingArtState ): string[] {
 	];
 	if ( state.inWorld && state.dead ) paths.push( "loading_rebirth" );
 	if ( !state.inWorld || state.leaving ) paths.push( "loading_charactercustom", "loading_charactercustom_europe" );
-	return paths.map( name => root + name + ".png" );
+	return paths.map( name => nativeImage( root + name + ".ddj" ) );
 }
 
 /*
@@ -91,7 +92,12 @@ the centered 4:3 background and bottom-centered control group.
 ================
 */
 export function missionLoadingQuads( width: number, height: number, variant: number, progress: number ): UiQuad[] {
-	return loadingScreenQuads( width, height, root + `loading_europe_${variant === 2 ? 2 : 1}.png`, progress );
+	return loadingScreenQuads(
+		width,
+		height,
+		nativeImage( root + `loading_europe_${variant === 2 ? 2 : 1}.ddj` ),
+		progress
+	);
 }
 /*
 ================
@@ -207,7 +213,7 @@ export function regionLoadingBackground( region: number ): string {
 	else if ( region === 0x8001 ) name = "dungeons_donwhang";
 	// Royal mausoleum is named by retail for 8002..8007, but that artwork is
 	// absent from this Legend III publication. Retain the published default.
-	return root + "loading_" + name + ".png";
+	return nativeImage( root + "loading_" + name + ".ddj" );
 }
 
 /*
@@ -237,12 +243,12 @@ export function travelLoadingBackground(
 	return travel.mode === 6 ?
 		null :
 		travel.mode === 1 ?
-		root + "loading_rebirth.png" :
+		nativeImage( root + "loading_rebirth.ddj" ) :
 		travel.mode === 4 ?
-		root + "loading_thief2.png" :
+		nativeImage( root + "loading_thief2.ddj" ) :
 		travel.mode === 2 || travel.mode === 3 ?
 		regionLoadingBackground( travel.region ) :
 		travel.mode === 5 ?
-		root + "loading_charactercustom.png" :
-		root + `loading_europe_${variant === 2 ? 2 : 1}.png`;
+		nativeImage( root + "loading_charactercustom.ddj" ) :
+		nativeImage( root + `loading_europe_${variant === 2 ? 2 : 1}.ddj` );
 }

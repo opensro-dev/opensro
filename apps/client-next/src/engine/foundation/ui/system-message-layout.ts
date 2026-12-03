@@ -8,6 +8,7 @@ port-only compact width reflows text without scaling bitmap glyphs.
 
 ===========================================================================
 */
+import { imageFace } from "@/engine/foundation/assets/native-image-path";
 import { tooltipColor } from "./tooltip-rows";
 import type { UiQuad, UiRect, UiControl } from "@/engine/contracts/ui";
 import type { AuthoredLayout } from "./authored-layout";
@@ -121,7 +122,7 @@ export function systemMessageLayout(
 	if ( chrome ) quads.push( ...scroll.quads );
 	if ( chrome ) controls.push( ...scroll.controls );
 	const filter = layout.GDR_SYETEM_MESSAGE_CHATOPTION_BTN!,
-		filterVariants = [ "", "_focus", "_press" ].map( s => filter.texture.replace( ".png", s + ".png" ) );
+		filterVariants = [ "", "_focus", "_press" ].map( s => imageFace( filter.texture, s ) );
 	paths.push( ...filterVariants );
 	const filterPath = filterVariants[pressed === "status-filter" ? 2 : hover === "status-filter" ? 1 : 0]!;
 	if ( chrome && size( filterPath ) ) {
@@ -143,7 +144,7 @@ export function systemMessageLayout(
 	}
 	const node = layout.GDR_SYETEM_MESSAGE_SIZE_BTN!,
 		r: UiRect = [ x + panelWidth - CONTROL_WIDTH, y + rows * 42 + 13, CONTROL_WIDTH, 20 ],
-		variants = [ "", "_focus", "_press" ].map( s => node.texture.replace( ".png", s + ".png" ) );
+		variants = [ "", "_focus", "_press" ].map( s => imageFace( node.texture, s ) );
 	paths.push( ...variants );
 	const path = variants[pressed === "status-size" ? 2 : hover === "status-size" ? 1 : 0]!;
 	if ( chrome && size( path ) ) {

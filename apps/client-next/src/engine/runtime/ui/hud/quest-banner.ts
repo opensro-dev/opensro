@@ -1,8 +1,9 @@
 import type {QuestProgressEvent} from '@/engine/contracts/gameplay';
 import type {SystemNotice} from '@/engine/foundation/gameplay/system-notices';
 import {questProgressText} from '@/engine/foundation/ui/quest-presentation';
+import {nativeImage} from '@/engine/foundation/assets/native-image-path';
 
-export const questBannerPaths=['corner','edge','edge2'].map(part=>`/assets/images/Media_extracted/interface/ifcommon/com_quest_${part}.png`);
+export const questBannerPaths=['corner','edge','edge2'].map(part=>nativeImage(`Media/interface/ifcommon/com_quest_${part}.ddj`));
 // Independent CIFNotify child 42. The quest owner supplies ordered transitions;
 // this adapter localizes them once, even when no journal window is admitted.
 export function createQuestBanner(banner:{reset():void;step(notices:readonly SystemNotice[],now:number,ready:boolean):boolean;value(copy:(key:string)=>string):string;alpha():number}){

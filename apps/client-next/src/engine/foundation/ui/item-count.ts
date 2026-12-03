@@ -13,8 +13,9 @@ infinity sign instead, drawn in the same pixel style as the digits.
 import type { InventoryItem } from "@/engine/contracts/gameplay";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import { isPetGearRef } from "@/engine/foundation/gameplay/inventory-item";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 
-const ROOT = "/assets/images/Media_extracted/interface/item_number/item_number_";
+const ROOT = "Media/interface/item_number/item_number_";
 // Each digit sprite is a 4x7 white glyph on a 5x8 black backing.
 const DIGIT_STEP = 5;
 const DIGIT_SIZE = 8;
@@ -105,7 +106,7 @@ export function itemCountQuads(
 			rect: [ x, r[1] + DIGIT_TOP, DIGIT_SIZE, DIGIT_SIZE ],
 			clip,
 			color: [ 1, 1, 1, 1 ],
-			texture: ROOT + digits[i] + ".png",
+			texture: nativeImage( ROOT + digits[i] + ".ddj" ),
 			uv: [ 0, 0, 1, 1 ]
 		} );
 	}

@@ -11,21 +11,27 @@ returns.
 
 ===========================================================================
 */
-import { barChrome } from "./bar";
+import { barChrome, barParts } from "./bar";
+import {
+	imageFace,
+	nativeImage,
+	nativeImageFile,
+	nativeImageState
+} from "@/engine/foundation/assets/native-image-path";
 import { matchingSlots } from "./matching-slots";
 import type { AuthoredControl, AuthoredLayout } from "./authored-layout";
 import { authoredRect } from "./authored-layout";
 import { frameParts, frameRing } from "./frame-ring";
 import { normalTile } from "./normal-tile";
 import { comboBoxChrome } from "./combo-box";
-import { stretchRing } from "./stretch-ring";
+import { stretchRing, stretchRingParts } from "./stretch-ring";
 import { fitLines, narrowFace } from "./text-lines";
 import type { UiRect, UiQuad, UiControl } from "@/engine/contracts/ui";
 import { academyCanJoin, type AcademyState } from "@/engine/foundation/gameplay/academy";
 import type { GlyphStyle } from "@/engine/foundation/rendering/ui-glyphs";
 
-const ROOT = "/assets/images/Media_extracted/interface/ifcommon/";
-const CHAT = "/assets/images/Media_extracted/interface/chattingwnd/";
+const ROOT = "Media/interface/ifcommon/";
+const CHAT = "Media/interface/chattingwnd/";
 // The authored scrollbar's thumb travel inside its strip: 232 minus the
 // two 15px arrow buttons and the 16px thumb. ui.ts inverts a thumb drag
 // with the same span.
@@ -142,13 +148,20 @@ export function academyLayout( args: AcademyLayoutArgs ) {
 			continue;
 		}
 		if ( node.type === "CIFStretchWnd" ) {
-			const ring = stretchRing( r, node.texture, size, clip );
+			const ring = stretchRing(
+				r,
+				stretchRingParts().map( part => nativeImageFile( node.texture + part ) ),
+				size,
+				clip
+			);
 			paths.push( ...ring.paths );
 			quads.push( ...ring.quads );
 		} else if ( node.type === "CIFFrame" ) {
-			const parts = frameParts().map( p => node.texture + p + ".png" );
+			const parts = frameParts().map( p => nativeImageFile( node.texture + p ) );
 			paths.push( ...parts );
-			quads.push( ...frameRing( r, node.texture, parts.map( size ), clip ) );
+			quads.push(
+				...frameRing( r, frameParts().map( p => nativeImageFile( node.texture + p ) ), parts.map( size ), clip )
+			);
 		} else if ( node.type === "CIFNormalTile" ) {
 			paths.push( node.texture );
 			quads.push( ...normalTile( r, node.texture, size( node.texture ), clip ) );
@@ -162,7 +175,7 @@ export function academyLayout( args: AcademyLayoutArgs ) {
 					id === "academy-register" && !!state.own ||
 					(id === "academy-modify" || id === "academy-delete") && !state.own;
 			const variants = (header ? [ "", "_focus", "_press", "" ] : [ "", "_focus", "_press", "_disable" ]).map(
-				s => node.texture.replace( ".png", s + ".png" )
+				s => imageFace( node.texture, s )
 			);
 			paths.push( ...variants );
 			image( variants[disabled ? 3 : pressed === id ? 2 : hover === id ? 1 : 0]!, r );
@@ -176,7 +189,12 @@ export function academyLayout( args: AcademyLayoutArgs ) {
 			if ( id ) controls.push( { id, label: caption, kind: "button", rect: r, disabled } );
 		} else if ( node.type === "CIFStatic" || node.type === "CIFBarWnd" ) {
 			if ( node.type === "CIFBarWnd" && node.texture ) {
-				const bar = barChrome( r, node.texture, size, clip );
+				const bar = barChrome(
+					r,
+					barParts().map( part => nativeImageFile( node.texture + part ) ),
+					size,
+					clip
+				);
 				paths.push( ...bar.paths );
 				quads.push( ...bar.quads );
 			}
@@ -189,7 +207,7 @@ export function academyLayout( args: AcademyLayoutArgs ) {
 		// 675690 switches the bound row between normal and selected bar skins;
 		// an unselected row is not an absent background.
 		const prefix = ROOT + "com_bar01" + (row && row.id === selected ? "select" : "") + "_";
-		const bar = barChrome( r, prefix, size, clip );
+		const bar = barChrome( r, barParts().map( part => nativeImage( prefix + part + ".ddj" ) ), size, clip );
 		paths.push( ...bar.paths );
 		quads.push( ...bar.quads );
 		if ( !row ) continue;
@@ -231,7 +249,9 @@ export function academyLayout( args: AcademyLayoutArgs ) {
 			[ "academy-next", 394, "right", !!state.request || state.page >= state.pages ]
 		] as const
 	) {
-		const arrows = [ "", "_focus", "_press", "_disable" ].map( s => ROOT + "com_" + skin + "_arrow" + s + ".png" );
+		const arrows = [ "", "_focus", "_press", "_disable" ].map( s =>
+			nativeImageState( ROOT + "com_" + skin + "_arrow.ddj", s )
+		);
 		paths.push( ...arrows );
 		const r: UiRect = [ x + dx, y + 437, 16, 16 ];
 		image( arrows[disabled ? 3 : pressed === id ? 2 : hover === id ? 1 : 0]!, r );
@@ -255,7 +275,7 @@ export function academyLayout( args: AcademyLayoutArgs ) {
 			span = Math.max( 1, state.pages - 1 ),
 			fraction = state.pages > 1 ? (state.page - 1) / span : 0,
 			thumbY = r[1] + 15 + Math.round( fraction * ACADEMY_SCROLL_TRAVEL_PX );
-		image( ROOT + "com_scroll_bar.png", r );
+		image( nativeImage( ROOT + "com_scroll_bar.ddj" ), r );
 		const scrollButton = (
 			id: string,
 			label: string,
@@ -264,7 +284,7 @@ export function academyLayout( args: AcademyLayoutArgs ) {
 			disabled: boolean,
 			draggable = false
 		) => {
-			const variants = [ "", "_focus", "_press" ].map( s => path.replace( ".png", s + ".png" ) );
+			const variants = [ "", "_focus", "_press" ].map( s => nativeImageState( path, s ) );
 			paths.push( ...variants );
 			image( variants[disabled ? 0 : pressed === id ? 2 : hover === id ? 1 : 0]!, rect );
 			controls.push( { id, label, kind: "button", rect, disabled, draggable } );
@@ -272,21 +292,21 @@ export function academyLayout( args: AcademyLayoutArgs ) {
 		scrollButton(
 			"academy-scroll-up",
 			"Previous page",
-			CHAT + "chat_arrow_up.png",
+			CHAT + "chat_arrow_up.ddj",
 			[ r[0], r[1], 15, 15 ],
 			!!state.request || state.page <= 1
 		);
 		scrollButton(
 			"academy-scroll-down",
 			"Next page",
-			CHAT + "chat_arrow_down.png",
+			CHAT + "chat_arrow_down.ddj",
 			[ r[0], r[1] + r[3] - 15, 15, 15 ],
 			!!state.request || state.page >= state.pages
 		);
 		scrollButton(
 			"academy-scroll-thumb",
 			"Page",
-			ROOT + "com_scroll_button.png",
+			ROOT + "com_scroll_button.ddj",
 			[ r[0], thumbY, 15, 16 ],
 			!!state.request || state.pages <= 1,
 			true

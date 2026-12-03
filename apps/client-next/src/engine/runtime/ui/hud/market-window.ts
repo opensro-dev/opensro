@@ -24,6 +24,7 @@ market.ts); this file only lays them out (market-hud.ts holds the drafts).
 ===========================================================================
 */
 import type { MarketRow } from "@/engine/contracts/market";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import {
 	marketAmount,
@@ -83,7 +84,7 @@ const MENU_CURRENT: UiQuad["color"] = [ .2, .25, .3, 1 ];
 const MENU_HOVER: UiQuad["color"] = [ .12, .14, .17, 1 ];
 // The body's tile: the NPC talk window's on the same mframe (com_bg_tile_d),
 // dark enough to meet the frame's inner edge art without a seam.
-const WINDOW_TILE = IFCOMMON + "bg_tile/com_bg_tile_d.png";
+const WINDOW_TILE = nativeImage( IFCOMMON + "bg_tile/com_bg_tile_d.ddj" );
 // The Price header's sort mark: two triangles of four pixel rows in a
 // 10-pixel box, set this far right of the caption.
 const SORT_TRIANGLE_ROWS = 4;

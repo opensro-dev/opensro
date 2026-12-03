@@ -9,6 +9,7 @@ only when a player opens it.
 
 ===========================================================================
 */
+import { imageFace } from "@/engine/foundation/assets/native-image-path";
 import type { GameplayCommand } from "@/engine/contracts/gameplay";
 import type { UiRect } from "@/engine/contracts/ui";
 import type { AuthoredControl } from "@/engine/foundation/ui/authored-layout";
@@ -181,8 +182,8 @@ export function createTargetMenuHud( deps: TargetMenuDeps ) {
 		const node = menuNode( control, "CIFButton", images );
 		const r: UiRect = [ ox + control.rect[0], oy + control.rect[1], control.rect[2], control.rect[3] ];
 		const normal = node.texture,
-			focus = normal.replace( ".png", "_focus.png" ),
-			press = normal.replace( ".png", "_press.png" );
+			focus = imageFace( normal, "_focus" ),
+			press = imageFace( normal, "_press" );
 		frame.paths.push( normal, focus, press );
 		const label = deps.skin.text( control.textKey, fallback );
 		frame.controls.push( { id, label, rect: r, kind: "button" } );

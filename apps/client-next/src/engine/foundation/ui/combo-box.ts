@@ -11,7 +11,8 @@ which combo is open and its scroll position.
 ===========================================================================
 */
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
-import { stretchRing } from "./stretch-ring";
+import { nativeImage, nativeImageState } from "@/engine/foundation/assets/native-image-path";
+import { stretchRing, stretchRingParts } from "./stretch-ring";
 
 // The open list's rows (CIFPopupListCtrl_OnCreate 536E20 over CIFListCtrl).
 // Text by row state (CIFListCtrl_SetRowStateColors 523CD0): white at rest,
@@ -55,10 +56,15 @@ export function comboBoxChrome(
 	clip: UiRect,
 	state: 0 | 1 | 2 = 0
 ) {
-	const root = "/assets/images/Media_extracted/interface/ifcommon/",
+	const root = "Media/interface/ifcommon/",
 		list: UiRect = [ r[0], r[1], r[2] - 20, r[3] ],
-		ring = stretchRing( list, root + "com_blacksquare_", size, clip );
-	const arrows = [ "", "_focus", "_press" ].map( s => root + "com_qst_downarrow_button" + s + ".png" ),
+		ring = stretchRing(
+			list,
+			stretchRingParts().map( part => nativeImage( root + "com_blacksquare_" + part + ".ddj" ) ),
+			size,
+			clip
+		);
+	const arrows = [ "", "_focus", "_press" ].map( s => nativeImageState( root + "com_qst_downarrow_button.ddj", s ) ),
 		quads: UiQuad[] = [
 			{ rect: list, clip, texture: "", uv: [ 0, 0, 1, 1 ], color: [ 0, 0, 0, 1 ] },
 			...ring.quads

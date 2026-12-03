@@ -11,12 +11,13 @@ question lines and the two answer buttons.
 */
 import type { UiRect } from "@/engine/contracts/ui";
 import type { AuthoredControl } from "./authored-layout";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import { frameParts } from "./frame-ring";
 import { messageBox } from "./message-box";
 
-export const MESSAGE_FRAME = "/assets/images/Media_extracted/interface/messagebox/msgbox2_window_";
-export const MESSAGE_TILE = "/assets/images/Media_extracted/interface/ifcommon/bg_tile/com_bg_tile_b.png";
-export const PARTY_OPTION = "/assets/images/Media_extracted/interface/messagebox/msgbox_blackbox.png";
+export const MESSAGE_FRAME = "Media/interface/messagebox/msgbox2_window_";
+export const MESSAGE_TILE = "Media/interface/ifcommon/bg_tile/com_bg_tile_b.ddj";
+export const PARTY_OPTION = "Media/interface/messagebox/msgbox_blackbox.ddj";
 
 // 52F460 case 0x1C: the union box resizes to 470x144 and moves the name
 // line by 0x4C and both buttons by 0x51 from the guild box's places.
@@ -31,7 +32,11 @@ partyProposalAssets
 ================
 */
 export function partyProposalAssets() {
-	return [ MESSAGE_TILE, PARTY_OPTION, ...frameParts().map( p => MESSAGE_FRAME + p + ".png" ) ];
+	return [
+		nativeImage( MESSAGE_TILE ),
+		nativeImage( PARTY_OPTION ),
+		...frameParts().map( p => nativeImage( MESSAGE_FRAME + p + ".ddj" ) )
+	];
 }
 
 /*
@@ -133,7 +138,7 @@ export function guildQuestionLayout( width: number, height: number, messageHeigh
 // three stacked buttons in this art: ids 200 and 202 the two points, 201
 // Cancel. CIFButton's texture setter (541100, slot 0x34 of its +0x84
 // vtable) derives the _focus, _press and _disable siblings.
-export const REVERSE_RETURN_BUTTON = "/assets/images/Media_extracted/interface/ifcommon/com_return_button.png";
+export const REVERSE_RETURN_BUTTON = "Media/interface/ifcommon/com_return_button.ddj";
 // The box (5325CF), the question line (id 1, 5325EF and 532608) and the
 // buttons (53264A..5326DA): 252 x 24 at x 25, from y 76 at a 31 px pitch.
 const REVERSE_RETURN_WIDTH = 300;
@@ -190,7 +195,7 @@ export function reverseReturnButton( r: UiRect ): AuthoredControl {
 		rect: r,
 		client: [ 0, 6, 0, 0 ],
 		uv: [ 0, 0, 1, 1 ],
-		texture: REVERSE_RETURN_BUTTON,
+		texture: nativeImage( REVERSE_RETURN_BUTTON ),
 		size: [ REVERSE_RETURN_BUTTON_WIDTH, REVERSE_RETURN_BUTTON_HEIGHT ],
 		text: "",
 		color: [ 254 / 255, 251 / 255, 216 / 255, 1 ],

@@ -10,6 +10,7 @@ its starter items live in foundation/ui/character-create.ts.
 
 ===========================================================================
 */
+import { imageFace } from "@/engine/foundation/assets/native-image-path";
 import { catalogMessage } from "@/engine/foundation/ui/catalog-message";
 import type { TitleLayout, TitleNode, TitleInteraction } from "./internal/title-contract";
 
@@ -119,7 +120,7 @@ export function drawCreation(
 	================
 	*/
 	function button( n: TitleNode, id: string, r: UiRect, disabled = !enabled, alpha = 1, path = n.ddj!.publicPath ) {
-		const focus = path.replace( /\.png$/, "_focus.png" ), press = path.replace( /\.png$/, "_press.png" );
+		const focus = imageFace( path, "_focus" ), press = imageFace( path, "_press" );
 		paths.push( path, focus, press );
 		image( !disabled && input.pressed === id ? press : !disabled && input.hover === id ? focus : path, r, alpha );
 		const inset = n.clientRect ?? { x: 0, y: 0, width: 0, height: 0 },
@@ -159,8 +160,8 @@ export function drawCreation(
 				paths.push( n.ddj.publicPath );
 				if ( n.name.startsWith( "GDR_BTN_" ) && n.name !== "GDR_BTN_THUMB" ) {
 					paths.push(
-						n.ddj.publicPath.replace( /\.png$/, "_focus.png" ),
-						n.ddj.publicPath.replace( /\.png$/, "_press.png" )
+						imageFace( n.ddj.publicPath, "_focus" ),
+						imageFace( n.ddj.publicPath, "_press" )
 					);
 				}
 			}
@@ -178,8 +179,8 @@ export function drawCreation(
 			) {
 				paths.push(
 					variant,
-					variant.replace( /\.png$/, "_focus.png" ),
-					variant.replace( /\.png$/, "_press.png" )
+					imageFace( variant, "_focus" ),
+					imageFace( variant, "_press" )
 				);
 			}
 		}

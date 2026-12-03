@@ -12,6 +12,7 @@ import type { TerrainRange } from "@/engine/contracts/scene";
 import type { Geometry } from "@/engine/contracts/geometry";
 import { identity } from "./world-math";
 import { terrainCellKey, type TerrainCells } from "./terrain-interaction";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 /*
 ================
 footprintTextures
@@ -19,8 +20,8 @@ footprintTextures
 */
 export function footprintTextures() {
 	return [
-		"/assets/images/Media_extracted/effect/footstep_sand.png",
-		"/assets/images/Media_extracted/effect/footstep_snow.png"
+		nativeImage( "Media/effect/footstep_sand.ddj" ),
+		nativeImage( "Media/effect/footstep_snow.ddj" )
 	] as const;
 }
 type Vertex = readonly [number, number, number];

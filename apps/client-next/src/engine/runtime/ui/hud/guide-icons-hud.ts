@@ -14,6 +14,7 @@ owner come once as deps.
 import type { UiRect } from "@/engine/contracts/ui";
 import type { SessionCommand } from "@/engine/contracts/session";
 import { MACRO_GUIDE_ICON_PATH, macroGuideIconRect } from "./sro-macro-hud";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
 import type { createHudDraw } from "./hud-draw";
 import type { InterfaceSkin } from "./interface-skin";
@@ -180,7 +181,7 @@ export function createGuideIconsHud( deps: GuideIconsHudDeps ) {
 		const { worldVisible, options, guidePending, panel } = view;
 		const { w, controls, blocks } = drawFrame;
 		if ( worldVisible && options.eventGuide && guidePending && panel !== "Game Guide" ) {
-			const path = ROOT + "icon/etc/eventguide_1.png",
+			const path = nativeImage( ROOT + "icon/etc/eventguide_1.ddj" ),
 				r = slot( "event", [
 					Math.max( 0, w - GUIDE_RIGHT_INSET ),
 					EVENT_GUIDE_Y,

@@ -15,8 +15,9 @@ state leaves the native board.
 ===========================================================================
 */
 import type { MostWantedState } from "@/engine/contracts/most-wanted";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 
-const JOB_ICON_ROOT = "/assets/images/Media_extracted/interface/ifcommon/";
+const JOB_ICON_ROOT = "Media/interface/ifcommon/";
 
 /*
 ================
@@ -30,11 +31,11 @@ The names are the overhead marks (86B350, name-visibility.ts jobMark):
 export function mostWantedJobIcon( job: number ): string | null {
 	switch ( job ) {
 		case 1:
-			return JOB_ICON_ROOT + "com_job_merchant.png";
+			return nativeImage( JOB_ICON_ROOT + "com_job_merchant.ddj" );
 		case 2:
-			return JOB_ICON_ROOT + "com_job_thief.png";
+			return nativeImage( JOB_ICON_ROOT + "com_job_thief.ddj" );
 		case 3:
-			return JOB_ICON_ROOT + "com_job_hunter.png";
+			return nativeImage( JOB_ICON_ROOT + "com_job_hunter.ddj" );
 	}
 	return null;
 }

@@ -1,3 +1,4 @@
+import { archiveImageRoot } from "@/engine/foundation/assets/native-image-path";
 import type { Pose } from "@/engine/contracts/gameplay";
 import { featuresAt } from "@/engine/foundation/world/plane";
 import { REGION_SIZE, sectorX, sectorY } from "@/engine/foundation/world/world-space";
@@ -119,7 +120,7 @@ export function minimapTiles( pose: Pose, zoom: number, floor?: MinimapFloor, ar
 			const key = (rx + dx) + "x" + (rz + dz);
 			if ( dungeon && !floor!.tiles.includes( key ) ) continue;
 			const path = art.get(
-				("/assets/images/Media_extracted/" +
+				(archiveImageRoot( "Media" ) +
 					(dungeon ? "minimap_d/" + floor!.directory + "/" + floor!.prefix + "_" : "minimap/") + key)
 					.toLowerCase()
 			);

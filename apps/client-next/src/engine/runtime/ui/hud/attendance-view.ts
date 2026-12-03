@@ -18,12 +18,13 @@ server time; the day turns at 04:00 UTC.
 import type { AttendanceFeed } from "@/engine/contracts/attendance";
 import type { UiRect } from "@/engine/contracts/ui";
 import { dayChecked, tierClaimed, tierEarned } from "@/engine/foundation/gameplay/attendance";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 
 type Color = readonly [number, number, number, number];
 
 export const ATTENDANCE_WIDTH = 560;
 export const ATTENDANCE_HEIGHT = 480;
-const ROW_SKIN = "/assets/images/Media_extracted/interface/option/opt_key02.png";
+const ROW_SKIN = nativeImage( "Media/interface/option/opt_key02.ddj" );
 const GRID_COLUMNS = 7;
 const CELL_W = 70;
 const CELL_H = 44;

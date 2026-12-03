@@ -20,7 +20,9 @@ whole screen before it draws.
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import type { CaravanHire } from "@/engine/foundation/gameplay/caravan-hire";
 import { MESSAGE_TILE } from "@/engine/foundation/ui/party-proposal";
+import { nativeImage, nativeImageFile } from "@/engine/foundation/assets/native-image-path";
 import { normalTile } from "@/engine/foundation/ui/normal-tile";
+import { nativeImageState } from "@/engine/foundation/assets/native-image-path";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
 import type { CaravanHireHud, CaravanHirePick } from "./caravan-hire-hud";
 
@@ -30,7 +32,7 @@ const ROW_HEIGHT = 22;
 const ROWS_PER_PAGE = 12;
 const PICK_WIDTH = 340;
 const PICK_HEIGHT = 210;
-const CHECK = "/assets/images/Media_extracted/interface/ifcommon/com_checkbutton_";
+const CHECK = "Media/interface/ifcommon/com_checkbutton.ddj";
 const GREEN: UiQuad["color"] = [ 0.47, 0.92, 0.47, 1 ];
 const RED: UiQuad["color"] = [ 0.95, 0.42, 0.38, 1 ];
 const MUTED: UiQuad["color"] = [ 0.82, 0.77, 0.66, 1 ];
@@ -119,7 +121,9 @@ messageTile
 ================
 */
 function messageTile( frame: UiAuthoredFrame, r: UiRect ) {
-	frame.quads.push( ...normalTile( r, MESSAGE_TILE, frame.resources.size( MESSAGE_TILE ), frame.full ) );
+	frame.quads.push(
+		...normalTile( r, nativeImage( MESSAGE_TILE ), frame.resources.size( nativeImage( MESSAGE_TILE ) ), frame.full )
+	);
 }
 
 /*
@@ -141,7 +145,10 @@ export function drawCaravanHire(
 	const admission = paint.beginWindow( frame );
 	paint.windowBox( frame, { title: hire.title, x: px, y: py, width: WIDTH, height: HEIGHT } );
 	paint.closeButton( frame, px + WIDTH - 26, py + 6, "caravan-hire-close" );
-	frame.paths.push( MESSAGE_TILE, ...frame.chrome.parts.map( part => frame.chrome.frame + part + ".png" ) );
+	frame.paths.push(
+		nativeImage( MESSAGE_TILE ),
+		...frame.chrome.parts.map( part => nativeImageFile( frame.chrome.frame + part ) )
+	);
 	messageTile( frame, [ px + 16, py + 40, WIDTH - 32, HEIGHT - 56 ] );
 	const available = hire.rows.filter( r => r.available ).length;
 	paint.label( frame, {
@@ -160,7 +167,7 @@ export function drawCaravanHire(
 	}
 	paint.image( frame, {
 		r: [ px + WIDTH - 196, py + 50, 16, 16 ],
-		path: CHECK + (onlyAvailable ? "on" : "off") + ".png"
+		path: nativeImageState( CHECK, onlyAvailable ? "_on" : "_off" )
 	} );
 	paint.label( frame, { value: "Show only available", x: px + WIDTH - 174, y: py + 50 } );
 	frame.controls.push( {

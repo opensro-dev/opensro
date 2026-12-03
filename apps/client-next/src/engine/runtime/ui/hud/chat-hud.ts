@@ -15,6 +15,7 @@ message and region banner owners) come once as deps.
 import type { UiControl, UiQuad, UiRect } from "@/engine/contracts/ui";
 import type { GlyphStyle } from "@/engine/foundation/rendering/ui-glyphs";
 import { authoredRect } from "@/engine/foundation/ui/authored-layout";
+import { nativeImageState } from "@/engine/foundation/assets/native-image-path";
 import { chatLayout } from "@/engine/foundation/ui/chat-layout";
 import type { createRetainedLayout } from "@/engine/foundation/ui/retained-layout";
 import type { MessageTip } from "@/engine/foundation/ui/message-tips";
@@ -589,8 +590,10 @@ export function createChatHud( deps: ChatHudDeps ) {
 					STATUS_FILTER_CHECK_SIZE,
 					STATUS_FILTER_CHECK_SIZE
 				],
-				path = ROOT + "interface/ifcommon/com_checkbutton_" +
-					(statusFilters.has( category ) ? "on" : "off") + ".png";
+				path = nativeImageState(
+					ROOT + "interface/ifcommon/com_checkbutton.ddj",
+					statusFilters.has( category ) ? "_on" : "_off"
+				);
 			paths.push( path );
 			if ( resources.has( path ) ) rect( drawFrame, check, white, path );
 			quads.push(

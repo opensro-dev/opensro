@@ -17,6 +17,7 @@ world carries the score while the match runs.
 import type { StyriaFeed } from "@/engine/contracts/styria";
 import type { UiRect } from "@/engine/contracts/ui";
 import { styriaClockText, styriaCountdown, styriaResultWord, styriaSideName } from "@/engine/foundation/ui/styria";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 
 type Color = readonly [number, number, number, number];
 
@@ -24,7 +25,7 @@ export const STYRIA_WIDTH = 440;
 export const STYRIA_HEIGHT = 308;
 export const STYRIA_STRIP_WIDTH = 320;
 export const STYRIA_STRIP_HEIGHT = 40;
-const ROW_SKIN = "/assets/images/Media_extracted/interface/option/opt_key02.png";
+const ROW_SKIN = nativeImage( "Media/interface/option/opt_key02.ddj" );
 
 const WHITE: Color = [ 1, 1, 1, 1 ];
 const GOLD: Color = [ 1, .85, .5, 1 ];

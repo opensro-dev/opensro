@@ -20,10 +20,11 @@ static with no texture does.
 import type { AssetOwner } from "@/engine/contracts/assets";
 import type { UiTexture } from "@/engine/contracts/texture";
 import { decodeNativeTexture } from "@/engine/foundation/assets/native-texture";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 
-const ICON_ROOT = "/assets/images/Media_extracted/icon/";
-
-const DEFAULT_ICON = ICON_ROOT + "icon_default.png";
+const DEFAULT_ICON = nativeImage( "Media/icon/icon_default.ddj" );
+// The icon lane is the directory the default icon lives in.
+const ICON_ROOT = DEFAULT_ICON.slice( 0, DEFAULT_ICON.lastIndexOf( "/" ) + 1 );
 // Remembered absent paths beyond current demand are dropped past this count.
 const MAX_REMEMBERED_ABSENT = 480;
 const MAX_RESIDENT_BYTES = 48 * 1024 * 1024;

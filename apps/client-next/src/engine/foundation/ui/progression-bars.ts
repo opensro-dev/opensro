@@ -1,5 +1,7 @@
-import type {UiQuad,UiRect} from '@/engine/contracts/ui';
-export const EXPERIENCE_BAR='/assets/images/Media_extracted/interface/underbar/ub_exp_bar.png';
+import type { UiQuad, UiRect } from "@/engine/contracts/ui";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
+
+export const EXPERIENCE_BAR = "Media/interface/underbar/ub_exp_bar.ddj";
 
 // CIFUnderBar 0x5742b0: ten 20px sprites, with the trailing UV/destination
 // cropped in 0.1-percent increments. EXP arithmetic stays qword until division.
@@ -10,7 +12,7 @@ export function experienceBar(experience:string,required:string,x:number,y:numbe
  const quads:UiQuad[]=[];
  for(let i=0;i<pieces+(tail>0?1:0);i++){
   const fill=i<pieces?1:tail;
-  quads.push({texture:EXPERIENCE_BAR,rect:[x+18+i*20,y+27,20*fill,20],uv:[0,0,fill,1],color:[1,1,1,1],clip});
+  quads.push({texture:nativeImage(EXPERIENCE_BAR),rect:[x+18+i*20,y+27,20*fill,20],uv:[0,0,fill,1],color:[1,1,1,1],clip});
  }
  return quads;
 }

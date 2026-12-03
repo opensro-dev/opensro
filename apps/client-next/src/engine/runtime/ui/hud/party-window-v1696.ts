@@ -8,6 +8,7 @@ party commands, portrait ownership and the native settings dialog.
 
 ===========================================================================
 */
+import { imageFace } from "@/engine/foundation/assets/native-image-path";
 import type { UiRect, UiView } from "@/engine/contracts/ui";
 import type { SocialState, PartyMember } from "@/engine/foundation/gameplay/social";
 import type { AuthoredControl } from "@/engine/foundation/ui/authored-layout";
@@ -174,9 +175,9 @@ export function createPartyWindowV1696( deps: {
 		const control = paint.input.layout.controls[key]!,
 			node = partyNode( control, paint.input.layout.images, "CIFButton" );
 		const { frame } = paint, r = partyRect( paint, key ), normal = node.texture;
-		const focus = normal.replace( ".png", "_focus.png" ),
-			press = normal.replace( ".png", "_press.png" ),
-			off = normal.replace( ".png", "_disable.png" );
+		const focus = imageFace( normal, "_focus" ),
+			press = imageFace( normal, "_press" ),
+			off = imageFace( normal, "_disable" );
 		frame.paths.push( normal, focus, press, off );
 		const label = control.textKey ? deps.skin.text( control.textKey, fallback ) : fallback;
 		if ( id ) {
@@ -341,7 +342,7 @@ export function createPartyWindowV1696( deps: {
 		image( paint, "2" );
 		// The selected party tab has no action; union party is not ported.
 		const tab = partyNode( input.layout.controls["3"]!, input.layout.images );
-		authoredImage( frame, tab, paint.ox, paint.oy, tab.texture.replace( ".png", "_press.png" ) );
+		authoredImage( frame, tab, paint.ox, paint.oy, imageFace( tab.texture, "_press" ) );
 		frame.blocks.push( partyRect( paint, "2" ) );
 		chrome( paint, "711", "CIFFrame" );
 		chrome( paint, "711/106", "CIFNormalTile" );
