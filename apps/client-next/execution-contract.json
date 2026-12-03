@@ -5084,10 +5084,10 @@
 		},
 		{
 			"file": "src/engine/runtime/ui/res-layout/res-layout.ts",
-			"expression": "options.text",
-			"function": "drawControl",
+			"expression": "draw.lookup",
+			"function": "controlText",
 			"kind": "callback",
-			"reason": "The window owner supplies localized text for authored keys."
+			"reason": "The window owner supplies localized text for authored keys (createResLayoutWindow's options.text, carried on each control's draw)."
 		}
 	],
 	"sequences": [

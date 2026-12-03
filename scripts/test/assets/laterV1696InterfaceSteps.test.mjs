@@ -15,7 +15,7 @@ import {
 	laterV1696ResinfoImportPlan,
 	RESOURCE_BUILD_STEPS
 } from "../../build/resourceBuild.mjs";
-import { v1696ImagePublicPath } from "../../build/laterV1696Imports.mjs";
+import { v1696ArtPublicPath, v1696ImagePublicPath, v1696ResinfoRefs } from "../../build/laterV1696Imports.mjs";
 
 /*
 ================
@@ -116,4 +116,50 @@ test("interface steps skip with one line each", async t => {
 	assert.deepEqual( await RESOURCE_BUILD_STEPS.importLaterV1696Resinfo(), { skipped: true } );
 	assert.equal( lines.length, 1 );
 	assert.match( lines[0], /^Later v1\.696 interface resinfo: skipped/ );
+});
+
+/*
+================
+A twin Python found reads the v1.150 file; a shared frame prefix points
+at v1.150's parts; everything else stays on the v1.696 root (#5148).
+================
+*/
+test("resinfo art resolves twins to the v1.150 tree", () => {
+	const shared = new Set( [ "interface/frame/same", "interface/frame/mframe_wnd_" ] );
+	assert.equal(
+		v1696ArtPublicPath( "Interface\\Frame\\Same.DDJ", shared ),
+		"/assets/images/Media_extracted/interface/frame/same.png"
+	);
+	assert.equal(
+		v1696ArtPublicPath( "Interface\\Frame\\MFrame_Wnd_", shared ),
+		"/assets/images/Media_extracted/interface/frame/mframe_wnd_"
+	);
+	assert.equal(
+		v1696ArtPublicPath( "interface/frame/changed.ddj", shared ),
+		"/assets/images/v1696/interface/frame/changed.png"
+	);
+});
+
+/*
+================
+The refs name every group: a frame prefix by its prefix, a button by none.
+================
+*/
+test("resinfo refs carry each multi-file node as a group", () => {
+	const staged = {
+		art: new Set( [ "a.ddj" ] ),
+		textKeys: new Set( [ "KEY" ] ),
+		groups: new Map( [
+			[ "interface/frame/mframe_wnd_", [ "interface/frame/mframe_wnd_left_up.ddj" ] ],
+			[ "interface/button.ddj", [ "interface/button.ddj", "interface/button_focus.ddj" ] ]
+		] )
+	};
+	assert.deepEqual( v1696ResinfoRefs( staged ), {
+		art: [ "a.ddj" ],
+		textKeys: [ "KEY" ],
+		groups: [
+			{ name: "interface/frame/mframe_wnd_", parts: [ "interface/frame/mframe_wnd_left_up.ddj" ] },
+			{ name: null, parts: [ "interface/button.ddj", "interface/button_focus.ddj" ] }
+		]
+	} );
 });

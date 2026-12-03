@@ -12,8 +12,18 @@ const { createResLayoutWindow } = await import( "../../src/engine/runtime/ui/res
 const raw = JSON.parse(
 	readFileSync( new URL( "../fixtures/res-ui-v1696/nifundermenubar_title.json", import.meta.url ), "utf8" )
 );
+// The v1.696 set with nothing shared, and with one texture and one whole
+// frame shared with v1.150 (the index's shared list, #5148).
+const V1696_IMAGES = model.resLayoutImages( model.RES_LAYOUT_V1696_IMAGE_ROOT );
+const SHARED_IMAGES = model.resLayoutImages( model.RES_LAYOUT_V1696_IMAGE_ROOT, [
+	"interface/same",
+	"interface/frame_",
+	"interface/frame_left_up",
+	"interface/frame_mid_up"
+] );
+const V1150_ROOT = "/assets/images/Media_extracted/";
 test("v2 underbar decodes and draws at its anchored origin", () => {
-	const layout = model.decodeResLayout( raw, model.RES_LAYOUT_V1696_IMAGE_ROOT );
+	const layout = model.decodeResLayout( raw, V1696_IMAGES );
 	const v1 = model.decodeResLayout( {
 		...raw,
 		version: 1,
@@ -40,7 +50,6 @@ test("v2 underbar decodes and draws at its anchored origin", () => {
 	);
 	assert.throws( () => model.decodeResLayout( { ...raw, reparented: [ "missing" ] } ) );
 	assert.throws( () => model.decodeResLayout( { ...raw, reparented: null } ) );
-	assert.throws( () => model.decodeResLayout( raw, "/foreign/" ) );
 	const frame = /** @type {any} */ ({
 		paths: [],
 		quads: [],
@@ -71,14 +80,14 @@ test("geometry helpers clip and resolve art", () => {
 		assert.equal( model.resLayoutGaugeQuad( [ 0, 0, 10, 2 ], ratio, null ), null );
 	}
 	assert.equal(
-		model.resLayoutImagePath( "interface/a.ddj", model.RES_LAYOUT_V1696_IMAGE_ROOT ),
+		model.resLayoutImagePath( "interface/a.ddj", V1696_IMAGES ),
 		"/assets/images/v1696/interface/a.png"
 	);
 	assert.equal(
-		model.resLayoutFramePrefix( "interface/frame_", model.RES_LAYOUT_V1696_IMAGE_ROOT ),
+		model.resLayoutFramePrefix( "interface/frame_", V1696_IMAGES ),
 		"/assets/images/v1696/interface/frame_"
 	);
-	assert.deepEqual( model.resLayoutFrameParts( "interface/frame_", model.RES_LAYOUT_V1696_IMAGE_ROOT ), [
+	assert.deepEqual( model.resLayoutFrameParts( "interface/frame_", V1696_IMAGES ), [
 		"/assets/images/v1696/interface/frame_left_up.png",
 		"/assets/images/v1696/interface/frame_right_up.png",
 		"/assets/images/v1696/interface/frame_right_down.png",
@@ -139,7 +148,7 @@ test("later control types select their art and resolve keyed text", () => {
 			control( "6", 5, { text: "fallback", textKey: "KEY" } ),
 			control( "7", 4, { texture: "interface/button.ddj" } )
 		]
-	}, model.RES_LAYOUT_V1696_IMAGE_ROOT );
+	}, V1696_IMAGES );
 	const labels = [];
 	const frame = /** @type {any} */ ({
 		paths: [],
@@ -236,11 +245,11 @@ function singleControlLayout( type, fields ) {
 		name: "single",
 		root: "0",
 		controls: [ root, child ]
-	}, model.RES_LAYOUT_V1696_IMAGE_ROOT );
+	}, V1696_IMAGES );
 }
 
 test("all EXP gauges start empty", () => {
-	const layout = model.decodeResLayout( raw, model.RES_LAYOUT_V1696_IMAGE_ROOT );
+	const layout = model.decodeResLayout( raw, V1696_IMAGES );
 	for ( let i = 20; i <= 29; i++ ) assert.equal( layout.controls[String( i )]?.type, 10 );
 	const { frame } = fixtureFrame();
 	createResLayoutWindow( layout ).draw( frame, 112, 700 );
@@ -285,8 +294,32 @@ test("keyed text keeps its authored fallback without a translation", () => {
 
 test("v1 layouts use the legacy image root", () => {
 	const layout = model.decodeResLayout( { ...raw, version: 1 } );
-	assert.equal( layout.imageRoot, model.RES_LAYOUT_IMAGE_ROOT );
+	assert.equal( layout.images, null );
 	const { frame } = fixtureFrame();
 	createResLayoutWindow( layout ).draw( frame, 0, 0 );
 	assert.ok( frame.paths.includes( "/assets/images/Media_extracted/interface/underbar/ub_new_mainbar2.png" ) );
+});
+
+test("a stem the v1.696 set shares with v1.150 reads the v1.150 file", () => {
+	assert.equal( model.resLayoutImagePath( "interface/same.ddj", SHARED_IMAGES ), V1150_ROOT + "interface/same.png" );
+	assert.equal(
+		model.resLayoutImagePath( "interface/changed.ddj", SHARED_IMAGES ),
+		"/assets/images/v1696/interface/changed.png"
+	);
+	assert.equal( model.resLayoutFramePrefix( "interface/frame_", SHARED_IMAGES ), V1150_ROOT + "interface/frame_" );
+	assert.equal(
+		model.resLayoutFrameParts( "interface/frame_", SHARED_IMAGES )[0],
+		V1150_ROOT + "interface/frame_left_up.png"
+	);
+	// A v1.150 layout has no images: every stem is a v1.150 path.
+	assert.equal( model.resLayoutImagePath( "interface/same.ddj", null ), V1150_ROOT + "interface/same.png" );
+});
+
+test("only the v1.696 set shares, and only interface stems", () => {
+	assert.throws( () => model.resLayoutImages( V1150_ROOT, [ "interface/same" ] ), /outside v1\.696/ );
+	assert.throws(
+		() => model.resLayoutImages( model.RES_LAYOUT_V1696_IMAGE_ROOT, [ "icon/etc/x" ] ),
+		/shared stem/
+	);
+	assert.throws( () => model.resLayoutImages( "/elsewhere/" ), /image root/ );
 });

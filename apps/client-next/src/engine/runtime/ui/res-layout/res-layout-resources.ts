@@ -9,7 +9,8 @@ its tracker (issue #4245), and the v1.188 Collection Book's two windows
 calls step every frame, demand gates admission only, completions are
 always collected so a closed window cannot retain the shared asset slots.
 Named request/take calls also admit layouts from the v1.696 set, decoded
-with its own image root. Dispose cancels any request this module still owns.
+with the images the caller names (its root and the stems it shares with
+v1.150, #5148). Dispose cancels any request this module still owns.
 
 A missing Collection Book layout (a build whose VSRO import never ran) is
 not a game error: the book window stays unoffered, and the quest windows
@@ -20,9 +21,10 @@ are unaffected.
 
 import {
 	decodeResLayout,
-	RES_LAYOUT_IMAGE_ROOT,
 	RES_LAYOUT_V1696_IMAGE_ROOT,
+	resLayoutImages,
 	type ResLayout,
+	type ResLayoutImages,
 	type ResLayoutSet
 } from "@/engine/foundation/ui/res-layout";
 import type { AssetOwner } from "@/engine/contracts/assets";
@@ -62,7 +64,7 @@ interface LayoutLoads {
 	readonly assets: Pick<AssetOwner, "available" | "request" | "take" | "cancel">;
 	readonly base: string;
 	readonly paths: string[];
-	readonly sets: ResLayoutSet[];
+	readonly images: (ResLayoutImages | null)[];
 	readonly states: Load[];
 	error: string | null;
 }
@@ -81,8 +83,7 @@ function collectLayout( loads: LayoutLoads, i: number ): boolean {
 	try {
 		if ( result.kind !== "bytes" ) throw Error( "Res layout unavailable" );
 		const value = JSON.parse( new TextDecoder( "utf-8", { fatal: true } ).decode( result.buffer ) );
-		const root = loads.sets[i] === "res-ui-v1696" ? RES_LAYOUT_V1696_IMAGE_ROOT : RES_LAYOUT_IMAGE_ROOT;
-		loads.states[i] = { kind: "ready", value: decodeResLayout( value, root ) };
+		loads.states[i] = { kind: "ready", value: decodeResLayout( value, loads.images[i] ) };
 	} catch ( e ) {
 		loads.states[i] = { kind: "failed", message: String( e ) };
 		if ( i < QUEST_PATHS.length ) loads.error = String( e );
@@ -113,29 +114,32 @@ export function createResLayoutResources(
 	base: string
 ) {
 	const paths: string[] = [ ...QUEST_PATHS, ...COLLECTION_PATHS ];
-	const sets: ResLayoutSet[] = paths.map( () => "res-ui" );
+	const images: (ResLayoutImages | null)[] = paths.map( () => null );
 	const requested: boolean[] = paths.map( () => false );
 	const states: Load[] = paths.map( () => ({ kind: "idle" }) );
-	const loads: LayoutLoads = { assets, base, paths, sets, states, error: null };
+	const loads: LayoutLoads = { assets, base, paths, images, states, error: null };
 	return {
 		/*
 ================
 		request
 
 		Port-only, not native (v1.696 interface, #5118): mark named layout
-		demand sticky, reusing an existing entry when present.
+		demand sticky, reusing an existing entry when present. A v1.696
+		layout decodes with setImages (the index's shared stems, #5148);
+		without them it reads its own root only.
 ================
 		*/
-		request( set: ResLayoutSet, name: string ) {
+		request( set: ResLayoutSet, name: string, setImages?: ResLayoutImages ) {
 			if ( !/^[a-z0-9_]+$/.test( name ) ) throw Error( "Invalid res layout name" );
 			const path = `/assets/data/${set}/${name}.json`;
 			let i = paths.indexOf( path );
 			if ( i < 0 ) {
 				i = paths.length;
 				paths.push( path );
-				sets.push( set );
+				images.push( null );
 				states.push( { kind: "idle" } );
 			}
+			images[i] = set === "res-ui" ? null : setImages ?? resLayoutImages( RES_LAYOUT_V1696_IMAGE_ROOT );
 			requested[i] = true;
 		},
 		/*
