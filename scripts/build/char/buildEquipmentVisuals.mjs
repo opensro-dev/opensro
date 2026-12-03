@@ -16,7 +16,8 @@ import { defaultWearLanguage } from "./defaultWearPolicy.mjs";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { clientV150ResinfoRoot, extractedRoot, retailTextdataRoot } from "../world/paths.mjs";
+import { RESINFO_FOLDER } from "../../lib/gameTree.mjs";
+import { extractedRoot } from "../world/paths.mjs";
 import { loadAvatarVisualOverrides } from "./avatarVisualOverrides.mjs";
 import { resolveRoster } from "./resolveCharRoster.mjs";
 import {
@@ -28,7 +29,7 @@ import {
 } from "./itemAttachments.mjs";
 import { loadDataAsset } from "../shared/jmxAssetIO.mjs";
 import { runGraph } from "../graph/graph.mjs";
-import { noteRead, trackReads } from "../graph/reads.mjs";
+import { replayReads, trackReads } from "../graph/reads.mjs";
 import { openStore } from "../graph/store.mjs";
 import { claimPublicFile } from "../shared/publicationLedger.mjs";
 import { buildStatePath } from "../../lib/generatedRoot.mjs";
@@ -100,7 +101,7 @@ export function itemSetAction( set, donorWithReads ) {
 		discoverRoots: ITEM_SET_READ_ROOTS,
 		run: async ( { outputRoot } ) => {
 			const { donor: found, reads } = await donorWithReads( set.donor );
-			for ( const file of reads ) noteRead( file );
+			replayReads( reads );
 			const entry = await buildItemSetGlb( {
 				tag: "equipment",
 				key: set.key,
@@ -408,13 +409,13 @@ function spiritItemEffects() {
 
 export async function buildEquipmentVisuals( dress, options = {} ) {
 	dress.defaultWearLanguage = defaultWearLanguage();
-	const rows = loadEquipmentRecords( retailTextdataRoot ),
-		roster = resolveRoster( retailTextdataRoot ).resolved,
+	const rows = loadEquipmentRecords(),
+		roster = resolveRoster().resolved,
 		cache = new Map(),
 		out = {};
 	// Separate native table: never inherit this from an item's linked model row.
 	dress.avatarVisualOverrides = loadAvatarVisualOverrides(
-		path.join( clientV150ResinfoRoot, "avataritemdata.txt" ),
+		`${RESINFO_FOLDER}/avataritemdata.txt`,
 		rows
 	);
 	dress.avatarAuxiliary = await buildAuxiliaryAvatarSets( dress.avatarVisualOverrides );
@@ -491,7 +492,7 @@ export async function buildEquipmentVisuals( dress, options = {} ) {
 	// avatar records under reserved ids (visualChanges.mjs).
 	dress.visualChanges = {};
 	dress.spiritItemEffects = spiritItemEffects();
-	const visualPieces = loadVisualChanges( retailTextdataRoot );
+	const visualPieces = loadVisualChanges();
 	for ( const piece of visualPieces ) {
 		const record = { ...piece.record, model: piece.models.M, bodies: {} };
 		out[piece.id] = record;

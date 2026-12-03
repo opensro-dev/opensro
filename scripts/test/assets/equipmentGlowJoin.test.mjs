@@ -19,8 +19,10 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
+import { RESINFO_FOLDER, TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
 import { equipmentGlowCatalog } from "../../build/char/equipmentGlowMetadata.mjs";
 import { equipmentEnchantSparks } from "../../build/char/equipmentParticles.mjs";
+import { useGameFiles } from "../pipeline/gameFilesFixture.mjs";
 
 /*
 ================
@@ -42,18 +44,17 @@ async function fixtureRoot( t, files ) {
 test("the glow catalog joins native tiers and marks the later client's tiers enhanced", async ( t ) => {
 	const tier = ( group, threshold, op ) =>
 		`${group} ${threshold} 0.005,-0.005 res\\glow.ddj ${op} 7 255,0,0 0,255,0 1000 1`;
-	const nativeResinfo = await fixtureRoot( t, {
-		"itemtypenumber.txt": [ tier( 1, 3, 4 ), tier( 1, 5, 4 ), tier( 1, 7, 5 ), tier( 1, 9, 5 ) ].join( "\n" ) +
-			"\n",
-		"itemoption.txt": "ITEM_CH_SWORD_01_A 1\n"
-	} );
 	const vsroResinfo = await fixtureRoot( t, {
 		"itemtypenumber.txt": [ tier( 2, 6, 5 ), tier( 2, 10, 5 ) ].join( "\n" ) + "\n",
 		"itemoption.txt": "ITEM_CH_SWORD_01_A 2\n"
 	} );
-	// itemdata shards are native UTF-16LE textdata; the resinfo tables are latin1.
-	const textdata = await fixtureRoot( t, {
-		"itemdata_1.txt": Buffer.from(
+	// The native tables live in the test's game tree (#5294): itemdata shards
+	// are UTF-16LE textdata; the resinfo tables are latin1.
+	useGameFiles( t, {
+		[`${RESINFO_FOLDER}/itemtypenumber.txt`]: [ tier( 1, 3, 4 ), tier( 1, 5, 4 ), tier( 1, 7, 5 ), tier( 1, 9, 5 ) ]
+			.join( "\n" ) + "\n",
+		[`${RESINFO_FOLDER}/itemoption.txt`]: "ITEM_CH_SWORD_01_A 1\n",
+		[`${TEXTDATA_FOLDER}/itemdata_1.txt`]: Buffer.from(
 			"1\t71\tITEM_CH_SWORD_01_A\n1\t72\tITEM_CH_BOW_01_A\n0\t73\tITEM_CH_SWORD_01_A\n",
 			"utf16le"
 		)
@@ -70,14 +71,14 @@ test("the glow catalog joins native tiers and marks the later client's tiers enh
 		enhanced
 	});
 	const nativeRows = [ row( 3, 1, false ), row( 5, 1, false ), row( 7, 2, false ), row( 9, 2, false ) ];
-	const catalog = equipmentGlowCatalog( vsroResinfo, nativeResinfo, textdata );
+	const catalog = equipmentGlowCatalog( vsroResinfo, RESINFO_FOLDER, TEXTDATA_FOLDER );
 	assert.deepEqual( catalog.get( 71 ), [ ...nativeRows, row( 6, 2, true ), row( 10, 2, true ) ] );
 	// No itemoption row: no glow. Inactive itemdata row: not an item.
 	assert.equal( catalog.get( 72 ), undefined );
 	assert.equal( catalog.get( 73 ), undefined );
 	assert.equal( catalog.size, 1 );
 	// Without the later client's tables the same item carries native rows only.
-	const nativeOnly = equipmentGlowCatalog( await fixtureRoot( t, {} ), nativeResinfo, textdata );
+	const nativeOnly = equipmentGlowCatalog( await fixtureRoot( t, {} ), RESINFO_FOLDER, TEXTDATA_FOLDER );
 	assert.deepEqual( nativeOnly.get( 71 ), nativeRows );
 });
 

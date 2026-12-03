@@ -10,7 +10,6 @@ another alias, which the client would reject whole.
 ===========================================================================
 */
 import assert from "node:assert/strict";
-import path from "node:path";
 import { test } from "node:test";
 import {
 	aliasBasicOriginals,
@@ -18,7 +17,12 @@ import {
 	HWAN_EFFECTS_WITHOUT_SERVICE,
 	loadSkillDataRows
 } from "../../build/char/parseSkillEffect.mjs";
-import { clientV150ResinfoRoot, extractedRoot, retailTextdataRoot } from "../../build/world/paths.mjs";
+import { RESINFO_FOLDER, TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
+
+// Game paths of the native skill sources, read in place (#5294).
+const SKILL_EFFECT_GAME_PATH = `${TEXTDATA_FOLDER}/skilleffect.txt`;
+const CLIENT_SKILL_EFFECT_GAME_PATH = `${RESINFO_FOLDER}/skilleffect.txt`;
+const PRIMITIVE_SOUND_FOLDER = "Data/prim/snd";
 
 // The Blue Berserk records stand only while the shard runs the cap-110
 // expansion (levelCap.mjs cap110ExpansionEnabled, #4466).
@@ -50,10 +54,10 @@ retailRecordTable
 */
 function retailRecordTable() {
 	return buildEffectRecordTable(
-		retailTextdataRoot,
-		path.join( retailTextdataRoot, "skilleffect.txt" ),
-		path.join( extractedRoot, "Data_extracted", "prim", "snd" ),
-		path.join( clientV150ResinfoRoot, "skilleffect.txt" )
+		TEXTDATA_FOLDER,
+		SKILL_EFFECT_GAME_PATH,
+		PRIMITIVE_SOUND_FOLDER,
+		CLIENT_SKILL_EFFECT_GAME_PATH
 	);
 }
 
@@ -84,12 +88,12 @@ test("an alias of an alias fails the build", () => {
 
 test("the shipped table aliases a pet's levelled attack to its original, one step", () => {
 	const { table } = buildEffectRecordTable(
-		retailTextdataRoot,
-		path.join( retailTextdataRoot, "skilleffect.txt" ),
-		path.join( extractedRoot, "Data_extracted", "prim", "snd" ),
-		path.join( clientV150ResinfoRoot, "skilleffect.txt" )
+		TEXTDATA_FOLDER,
+		SKILL_EFFECT_GAME_PATH,
+		PRIMITIVE_SOUND_FOLDER,
+		CLIENT_SKILL_EFFECT_GAME_PATH
 	);
-	const wolf = loadSkillDataRows( retailTextdataRoot ).find( row => row.levelName === "PSKILL_P_WOLF_002_ATTACK_01" );
+	const wolf = loadSkillDataRows().find( row => row.levelName === "PSKILL_P_WOLF_002_ATTACK_01" );
 	assert.ok( wolf?.originalId, "the levelled wolf attack names a Basic_Original" );
 	assert.deepEqual( table[wolf.id], { remapOf: wolf.originalId } );
 	assert.equal( table[wolf.originalId]?.remapOf, undefined, "the original is a record, not an alias" );
@@ -116,6 +120,6 @@ test("the Niya General spirit trap draws its ground model with the expansion alt
 	) {
 		assert.equal( namedTable[name]?.objectResource?.path, "res/etc/capture_trap.bsr", name );
 	}
-	const trap = loadSkillDataRows( retailTextdataRoot ).find( row => row.levelName === "SKILL_QNO_CH_HWAN_1_4_04_01" );
+	const trap = loadSkillDataRows().find( row => row.levelName === "SKILL_QNO_CH_HWAN_1_4_04_01" );
 	assert.equal( table[trap.id]?.objectResource?.path, "res/etc/capture_trap.bsr", "the skill id carries the record" );
 });

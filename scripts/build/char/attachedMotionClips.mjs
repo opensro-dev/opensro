@@ -16,12 +16,14 @@ clip.
 
 ===========================================================================
 */
-import path from "node:path";
+import { TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
 import { parseSkillAniSet } from "./parseSkillEffect.mjs";
 import { SKILL_EFFECT_ANIMATION_ID_BY_NAME } from "./native/skillEffectAnimationRegistry.ts";
 import { qinshiTombCombatEnabled } from "../shared/qinshiTomb.mjs";
-import { retailTextdataRoot } from "../world/paths.mjs";
 import { findAnimationSet, pickAnimationSetSoundEvents, pickAnimationStateTableMetadata } from "./animationUtils.mjs";
+
+// Game path of the native skilleffect source, read in place (#5294).
+const SKILL_EFFECT_GAME_PATH = `${TEXTDATA_FOLDER}/skilleffect.txt`;
 
 const requiredByTomb = new Map();
 
@@ -59,7 +61,7 @@ export function defaultAttachedMotionRequests() {
 	let requests = requiredByTomb.get( tombKey );
 	if ( !requests ) {
 		requests = attachedMotionRequests(
-			parseSkillAniSet( path.join( retailTextdataRoot, "skilleffect.txt" ) ).values()
+			parseSkillAniSet( SKILL_EFFECT_GAME_PATH ).values()
 		);
 		requiredByTomb.set( tombKey, requests );
 	}
