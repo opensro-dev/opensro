@@ -396,7 +396,28 @@ replaces. 28 of their 39 icons are v1.150 files; the other 11 come with the shar
 The entry switch without the temple switch is refused before any archive opens, with the one error
 every entry layer shares (`god_import.require_entry_pairing`).
 
-The other 94 quests, their gather drops and the calendar-day reset are #4933's next slices.
+**Quests (slice 2).** `scripts/build/generate_forgotten_world_quests.py` compiles the committed
+snapshot `scripts/data/quest/forgotten-world-source.json` (each chunk's calls and its v1.188 reward
+rows) into the server's table `apps/server/internal/game/quest/.generated/forgotten_world_quests.json`
+(`check:forgotten-world-quests`, `scripts/data/quest/README.md`). The table holds 79 of the other 94:
+
+- 37 kill, 31 gather (the monster drops at the script's percent), 6 delivery, 4 talk, and
+  `QNO_FW_RB1_021`'s two parallel kills;
+- four pay a choose-one degree 6 to 9 rare weapon (`RB1_010`, `RB1_015`, `RB1_022`, `BA1_008`),
+  all native v1.150 items; every giver is a native Hotan, Chinese or European NPC.
+
+The 15 RS quests whose v1.188 rows pay skill points directly wait in its audit
+(`forgotten_world_quests_audit.json`): the port's quest spec has no direct skill-point reward yet.
+
+`temple_quest_tables.py` imports the client rows of every quest in that table, read from the table
+itself, beside the four above. Those rows also need `SRO_FORGOTTEN_WORLD_ENTRY`, because their quest
+items come from slice 1. A quest the server cannot run gets no row, so no guide article lists a quest
+no NPC offers. The server loads a spec only where its row stands, so the switch decides both sides
+at once. Read against the VSRO 1.188 client and the v1.150 tables, all 83 rows exist, no quest id
+collides, and the four region headers 210000-240000 head every article.
+
+**Interim, not native.** The 52 daily quests run once per character until the calendar-day reset
+lands (#4933 slice 3).
 
 ## Attendants (#4891)
 

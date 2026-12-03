@@ -17,9 +17,11 @@ package quest
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -33,9 +35,8 @@ const (
 	forgottenWorldProjected = 79
 	// The fixture questdata ids start above every shipped and imported id.
 	forgottenWorldFixtureID = 900000
-	// The fixture quest items' and weapons' RefObjIDs.
+	// The first fixture RefObjID of the table's quest items and weapons.
 	forgottenWorldItemID   = 920000
-	forgottenWorldWeaponID = 930000
 	forgottenWorldMaxStack = 50
 	// The v1.150 questcontentsdata layout's column count.
 	forgottenWorldContentsColumns = 13
@@ -48,16 +49,43 @@ var forgottenWorldObjectives = map[ObjectiveKind]int{
 // The four reward quests' weapons: degree 6 to 9 rares.
 var forgottenWorldWeapon = regexp.MustCompile(`^ITEM_(CH|EU)_[A-Z]+_0[6-9]_[AB]_RARE$`)
 
+// An item codename quoted anywhere in the generated table.
+var forgottenWorldItemName = regexp.MustCompile(`"(ITEM_[A-Z0-9_]+)"`)
+
 /*
 ================
 forgottenWorldItems
 
 Every ITEM_QNO_FW_* resolves as a 3/3/9/0 quest item and every reward
-weapon with its country; the rest falls through to the Collection Book
-fixture source.
+weapon with its country, each with its own RefObjID from ids; the rest falls
+through to the Collection Book fixture source.
 ================
 */
-type forgottenWorldItems struct{ collectionQuestItems }
+type forgottenWorldItems struct {
+	collectionQuestItems
+	ids map[string]uint32
+}
+
+/*
+================
+newForgottenWorldItems
+
+One RefObjID per item codename the generated table names, by sorted
+position: two items never share an id.
+================
+*/
+func newForgottenWorldItems() forgottenWorldItems {
+	names := map[string]bool{}
+	for _, match := range forgottenWorldItemName.FindAllSubmatch(forgottenWorldCatalog, -1) {
+		names[string(match[1])] = true
+	}
+	sorted := slices.Sorted(maps.Keys(names))
+	ids := make(map[string]uint32, len(sorted))
+	for i, name := range sorted {
+		ids[name] = forgottenWorldItemID + uint32(i)
+	}
+	return forgottenWorldItems{ids: ids}
+}
 
 /*
 ================
@@ -65,22 +93,19 @@ ItemRefByCodename
 ================
 */
 func (items forgottenWorldItems) ItemRefByCodename(codename string) (*enterworld.ItemRef, bool) {
-	id := uint32(0)
-	for _, c := range codename {
-		id = id*31 + uint32(c)
-	}
-	if strings.HasPrefix(codename, "ITEM_QNO_FW_") {
-		return &enterworld.ItemRef{RefObjID: forgottenWorldItemID + id%1000, Codename: codename, TypeIDs: [4]int64{3, 3, 9, 0},
+	id, named := items.ids[codename]
+	if named && strings.HasPrefix(codename, "ITEM_QNO_FW_") {
+		return &enterworld.ItemRef{RefObjID: id, Codename: codename, TypeIDs: [4]int64{3, 3, 9, 0},
 			NativeFields: enterworld.NewNativeFields(map[string]float64{"maxStack": forgottenWorldMaxStack})}, true
 	}
-	if !forgottenWorldWeapon.MatchString(codename) {
+	if !named || !forgottenWorldWeapon.MatchString(codename) {
 		return items.collectionQuestItems.ItemRefByCodename(codename)
 	}
 	country := int64(1)
 	if strings.HasPrefix(codename, "ITEM_CH_") {
 		country = 0
 	}
-	return &enterworld.ItemRef{RefObjID: forgottenWorldWeaponID + id%10000, Codename: codename, Country: country,
+	return &enterworld.ItemRef{RefObjID: id, Codename: codename, Country: country,
 		NameStrID: "SN_" + codename}, true
 }
 
@@ -195,7 +220,7 @@ func TestForgottenWorldQuestsLoadOnlyWithTheirRows(t *testing.T) {
 	clientdata.RequireGameData(t)
 
 	catalog, specs := forgottenWorldFixture(t, true)
-	defs, err := LoadDefinitions(catalog, forgottenWorldItems{})
+	defs, err := LoadDefinitions(catalog, newForgottenWorldItems())
 	if err != nil {
 		t.Fatalf("LoadDefinitions: %v", err)
 	}
@@ -206,7 +231,7 @@ func TestForgottenWorldQuestsLoadOnlyWithTheirRows(t *testing.T) {
 	}
 
 	bare, _ := forgottenWorldFixture(t, false)
-	bareDefs, err := LoadDefinitions(bare, forgottenWorldItems{})
+	bareDefs, err := LoadDefinitions(bare, newForgottenWorldItems())
 	if err != nil {
 		t.Fatalf("LoadDefinitions over the bare fixture: %v", err)
 	}
