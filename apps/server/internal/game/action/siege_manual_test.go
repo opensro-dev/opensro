@@ -445,7 +445,7 @@ func TestCampKeepsItsGuildAcrossSavesAndRestarts(t *testing.T) {
 TestOwnCampRefusesItsGuild
 
 The server's attack check refuses a headquarters of the attacker's own
-guild (0x303E); anyone else may strike it.
+guild or union (0x303E); anyone else may strike it.
 ================
 */
 func TestOwnCampRefusesItsGuild(t *testing.T) {
@@ -473,10 +473,16 @@ func TestOwnCampRefusesItsGuild(t *testing.T) {
 	camp := monster.Instance{Gid: 9, Ref: monster.MonsterRef{Structure: true, TypeID4: structureKindHeadquarters},
 		Nest: monster.NestRow{WorldCode: "INS_FORT_JA", EventStructID: testCampZone}}
 	rt.fortressCamps.set(fortressCampKey{testDivision, jangan, testCampZone}, testAttackerGuild)
+	// The camp's guild or union refuses (#5328): guild
+	// testAttackerGuild+100 stands in the camp guild's union.
+	rt.Unions = union.New()
+	if _, err := rt.Unions.Join(testDivision, testAttackerGuild, testAttackerGuild+100); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		guild int64
 		want  uint16
-	}{{testAttackerGuild, structureRefusedOwnHQ}, {testAttackerGuild + 1, 0}, {77, 0}} {
+	}{{testAttackerGuild, structureRefusedOwnHQ}, {testAttackerGuild + 100, structureRefusedOwnHQ}, {testAttackerGuild + 1, 0}, {77, 0}} {
 		guild := tc.guild
 		c.GuildID = &guild
 		if code := rt.structureAttackRefusal(testDivision, c, camp, basic.ID, 0); code != tc.want {
