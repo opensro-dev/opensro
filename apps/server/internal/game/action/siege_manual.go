@@ -343,9 +343,11 @@ func (rt *Runtime) raiseSiegeStructure(division string, plan siegeManualPlan, no
 	built, _ := rt.structureOnZone(division, plan.world, plan.zone)
 	rt.storeStructureRow(division, domain.FortressStructureRecord{FortressID: plan.fortressID, EventStructID: plan.zone,
 		RefObjID: plan.refObjID, OwnerGuildID: plan.guild, HP: built.CurrentHP})
+	ledger := &rt.fortressBarricades
 	if plan.camp {
-		rt.fortressCamps.set(fortressCampKey{division, plan.fortressID, plan.zone}, plan.guild)
+		ledger = &rt.fortressCamps
 	}
+	ledger.set(fortressCampKey{division, plan.fortressID, plan.zone}, plan.guild)
 	rt.pushStructureRoster(division, plan.fortressID, plan.world)
 }
 
@@ -396,7 +398,9 @@ fortressCampLedger
 
 The guild that placed each camp, by zone. The camp itself is the zone's
 structure, which the monster state owns; a zone keeps its entry until
-the war ends or another camp replaces a destroyed one.
+the war ends or another camp replaces a destroyed one. A second ledger
+keeps each standing barricade's builder the same way, until the
+barricade goes.
 ================
 */
 type fortressCampLedger struct {

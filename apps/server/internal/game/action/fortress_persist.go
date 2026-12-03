@@ -19,6 +19,7 @@ package action
 
 import (
 	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/world/fortress"
 	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
 )
@@ -143,8 +144,32 @@ func (rt *Runtime) restoreFortressStructures(division string, nowMs int64) bool 
 			rt.fortressCamps.set(fortressCampKey{division, record.FortressID, record.EventStructID}, record.OwnerGuildID)
 			rt.nameCampOwner(division, worlds[record.FortressID], record.EventStructID, record.OwnerGuildID)
 		}
+		if row.Ref.TypeID4 == structureKindBarricade && record.OwnerGuildID != 0 {
+			rt.fortressBarricades.set(fortressCampKey{division, record.FortressID, record.EventStructID}, record.OwnerGuildID)
+		}
 	}
 	return true
+}
+
+/*
+================
+structureRowOwner
+
+The guild a structure's row is stored under: a camp and a barricade
+keep the guild that built them, every other structure is the holder's.
+================
+*/
+func (rt *Runtime) structureRowOwner(division string, record fortress.Record, row monster.Instance) int64 {
+	key := fortressCampKey{division, record.ID, row.Nest.EventStructID}
+	switch row.Ref.TypeID4 {
+	case structureKindHeadquarters:
+		return rt.fortressCamps.owner(key)
+	case structureKindBarricade:
+		if built := rt.fortressBarricades.owner(key); built != 0 {
+			return built
+		}
+	}
+	return record.Holder()
 }
 
 /*
@@ -159,14 +184,9 @@ func (rt *Runtime) saveFortressStructures(division string) {
 		record, _ := rt.Fortresses.Get(division, fortressID)
 		for _, row := range rt.Monsters.WorldStructures(division, world) {
 			key := savedStructureKey{division, fortressID, row.Nest.EventStructID}
-			// A camp is its attacking guild's, every other structure the holder's.
-			owner := record.Holder()
-			if row.Ref.TypeID4 == structureKindHeadquarters {
-				owner = rt.fortressCamps.owner(fortressCampKey{division, fortressID, row.Nest.EventStructID})
-			}
 			next := domain.FortressStructureRecord{
 				FortressID: fortressID, EventStructID: row.Nest.EventStructID, RefObjID: row.Ref.RefObjID,
-				OwnerGuildID: owner, HP: row.CurrentHP, State: row.StructureState,
+				OwnerGuildID: rt.structureRowOwner(division, record, row), HP: row.CurrentHP, State: row.StructureState,
 			}
 			previous, saved := rt.fortressPersist.saved[key]
 			// The made time is the upgrade's, not the tick's: keep it.
