@@ -10,7 +10,7 @@ func completionCount(c *enterworld.Character, id uint32) uint32 {
 	return count
 }
 
-func canAcceptAgain(c *enterworld.Character, def *Definition) bool {
+func (rt *Runtime) canAcceptAgain(c *enterworld.Character, def *Definition) bool {
 	// An ended quest is in state 5, which the talk never offers (state 4).
 	if questEnded(c, def.RefID) {
 		return false
@@ -18,7 +18,8 @@ func canAcceptAgain(c *enterworld.Character, def *Definition) bool {
 	if def.Repeatable {
 		return true
 	}
-	count := completionCount(c, def.RefID)
+	// A daily quest's count reads as reset on a new day (daily.go).
+	count := rt.dailyCompletionCount(c, def)
 	if count == 0 && completedThroughPredecessor(c, def) {
 		count = 1
 	}

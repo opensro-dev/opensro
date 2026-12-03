@@ -621,6 +621,7 @@ func clonePopulatedCharacter() *Character {
 		QuickSlots:              []QuickSlotBinding{{Slot: 1}},
 		CompletedQuestIds:       []uint32{1},
 		QuestCompletionCounts:   map[uint32]uint32{1: 1},
+		DailyCompletionDays:     map[uint32]uint32{1: 20261203},
 		QuestSupplies:           map[uint32]QuestSupplyState{1: {Day: 1}},
 		EndedQuestIds:           []uint32{1},
 		ActiveQuests: []ActiveQuestRecord{{
