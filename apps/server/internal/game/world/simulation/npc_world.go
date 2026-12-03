@@ -3,7 +3,9 @@
 
 npc_world.go - one world instance's own NPCs, asked for once a tick
 
-The static roster stands in every world. Beside it a world instance may
+The static roster stands in the field world only (RosterStandsIn): an
+object stands in the one world its nest names, and the roster is the
+field's npcpos population (#5392). A world instance may
 hold NPCs of its own (Ticker.WorldNpcs: a quest gate, a Battle Arena
 flag, the static NPCs of one world definition). The scope pass runs over
 the two lists apart, each with its own scratch, and the roster is never
@@ -33,7 +35,31 @@ import (
 	"cmp"
 	"reflect"
 	"slices"
+
+	"opensro.online/server/internal/domain"
 )
+
+// noWorldRecorded is a session snapshot's world word before any world is
+// recorded for it.
+const noWorldRecorded uint32 = 0
+
+/*
+================
+RosterStandsIn
+
+Whether the static field roster stands in this packed world instance:
+only the field world (INS_DEFAULT) holds it. The v1.188 server binds an
+object's cells and sight to the one world and layer its nest names when
+it enters the world, and the client draws only what the server spawns
+into its view, so a session in another world never sees, selects or
+talks to a field NPC. Zero is a snapshot with no world recorded, read
+as the field the way domain.CharacterWorldInstance reads a character
+with none.
+================
+*/
+func RosterStandsIn(world uint32) bool {
+	return world == domain.DefaultWorldInstance || world == noWorldRecorded
+}
 
 /*
 ================

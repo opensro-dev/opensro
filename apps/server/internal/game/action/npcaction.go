@@ -18,6 +18,7 @@ import (
 	"fmt"
 
 	log "github.com/sirupsen/logrus"
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/gacha"
 	"opensro.online/server/internal/game/item/wire"
@@ -293,7 +294,7 @@ func (rt *Runtime) npcForCurrentViewer(divisionID string, character *enterworld.
 		func() simulation.WorldState { return simulation.SeedWorldState(character) },
 	)
 	viewer := world.LiveSpawnAt(rt.Now().UnixMilli())
-	for _, npc := range rt.NpcRoster {
+	for _, npc := range rt.fieldRoster(character) {
 		if npc.ObjectID != gid {
 			continue
 		}
@@ -340,5 +341,21 @@ func (rt *Runtime) npcVisibleTo(divisionID string, character *enterworld.Charact
 		simulation.WorldKey(divisionID, character.Name),
 		func() simulation.WorldState { return simulation.SeedWorldState(character) },
 	)
-	return simulation.NpcVisibleAt(npc, world.LiveSpawnAt(rt.Now().UnixMilli()))
+	return simulation.RosterStandsIn(domain.CharacterWorldInstance(character)) &&
+		simulation.NpcVisibleAt(npc, world.LiveSpawnAt(rt.Now().UnixMilli()))
+}
+
+/*
+================
+fieldRoster
+
+The static roster as this character's world holds it: the whole roster
+in the field world, nothing in any other (simulation.RosterStandsIn).
+================
+*/
+func (rt *Runtime) fieldRoster(character *enterworld.Character) []simulation.NpcDef {
+	if !simulation.RosterStandsIn(domain.CharacterWorldInstance(character)) {
+		return nil
+	}
+	return rt.NpcRoster
 }

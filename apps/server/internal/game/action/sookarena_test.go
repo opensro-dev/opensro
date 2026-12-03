@@ -134,6 +134,10 @@ func TestSookAdmissionIsolationAndVictory(t *testing.T) {
 /*
 ================
 TestSookColosseumGateDoesNotBlockAdmission
+
+The venue lies in the battle-zone worlds, where the field roster does
+not stand (#5392): a roster object in its region, gate or NPC, never
+blocks admission.
 ================
 */
 func TestSookColosseumGateDoesNotBlockAdmission(t *testing.T) {
@@ -146,11 +150,8 @@ func TestSookColosseumGateDoesNotBlockAdmission(t *testing.T) {
 		}
 		rt.NpcRoster = append(rt.NpcRoster, npc)
 		rt.enterSookArena(testDivision, c)
-		if (rt.sookRun(testDivision, c) != nil) != gate {
-			t.Fatalf("gate=%v: wrong admission result", gate)
-		}
-		if !gate && (sookEntries(rt, c) != 0 || c.SookArenaActive) {
-			t.Fatal("rejected occupied arena spent an entry")
+		if rt.sookRun(testDivision, c) == nil {
+			t.Fatalf("gate=%v: a field roster object in the venue region refused admission", gate)
 		}
 	}
 }
