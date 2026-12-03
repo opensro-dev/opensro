@@ -5327,7 +5327,7 @@
 		{
 			"file": "src/engine/foundation/ui/buff-viewer.ts",
 			"expression": "skill",
-			"function": "callback:map:0",
+			"function": "callback:array:0",
 			"kind": "callback",
 			"reason": "The HUD owners that draw buff viewers (player gauge, party board, target window) lend the skill lookup ui.ts gives them (skillsOf); the viewer asks for each buff's skill and never reads the skill tables itself."
 		},
@@ -5355,7 +5355,7 @@
 		{
 			"file": "src/engine/foundation/ui/chat-layout.ts",
 			"expression": "copy",
-			"function": "callback:forEach:0",
+			"function": "callback:array:0",
 			"kind": "callback",
 			"reason": "Called with the localized copy lookup (hudCopy), which hud/chat-hud.ts passes on from the deps ui.ts lends it; the flow cannot follow a value lent across the owner boundary."
 		},
@@ -5572,7 +5572,7 @@
 		{
 			"file": "src/engine/runtime/ui/hud/chat-hud.ts",
 			"expression": "text.quads",
-			"function": "callback:forEach:0",
+			"function": "callback:array:0",
 			"kind": "callback",
 			"reason": "chat-hud.ts calls text.quads, which ui.ts lends it (through its deps, the frame or the HUD view); the flow cannot follow a value lent across the owner boundary."
 		},
@@ -5593,14 +5593,14 @@
 		{
 			"file": "src/engine/runtime/ui/hud/chat-hud.ts",
 			"expression": "resources.has",
-			"function": "callback:forEach:0",
+			"function": "callback:array:0",
 			"kind": "callback",
 			"reason": "chat-hud.ts calls resources.has, which ui.ts lends it (through its deps, the frame or the HUD view); the flow cannot follow a value lent across the owner boundary."
 		},
 		{
 			"file": "src/engine/runtime/ui/hud/chat-hud.ts",
 			"expression": "hudCopy",
-			"function": "callback:forEach:0",
+			"function": "callback:array:0",
 			"kind": "callback",
 			"reason": "chat-hud.ts calls hudCopy, which ui.ts lends it (through its deps, the frame or the HUD view); the flow cannot follow a value lent across the owner boundary."
 		},
@@ -5677,7 +5677,7 @@
 		{
 			"file": "src/engine/runtime/ui/hud/hotbar-hud.ts",
 			"expression": "resources.has",
-			"function": "callback:filter:0",
+			"function": "callback:array:0",
 			"kind": "callback",
 			"reason": "The hotbar borrows this lookup or owner operation from the UI for the current frame."
 		},
@@ -5810,7 +5810,7 @@
 		{
 			"file": "src/engine/runtime/ui/hud/main-popup-hud.ts",
 			"expression": "resources.size",
-			"function": "callback:map:0",
+			"function": "callback:array:0",
 			"kind": "callback",
 			"reason": "main-popup-hud.ts calls resources.size, which ui.ts lends it (through its deps, the frame or the HUD view); the flow cannot follow a value lent across the owner boundary."
 		},
@@ -5936,7 +5936,7 @@
 		{
 			"file": "src/engine/runtime/ui/hud/player-gauge-hud.ts",
 			"expression": "text.run",
-			"function": "callback:find:0",
+			"function": "callback:array:0",
 			"kind": "callback",
 			"reason": "The player gauge measures its HP readout with the text owner the frame carries (UiAuthoredFrame.text, lent by ui.ts)."
 		},
