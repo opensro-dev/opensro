@@ -631,8 +631,8 @@ func (rt *Runtime) recallMemberRefusal(division string, member *enterworld.Chara
 templeRecallFromInstanceWorld
 
 Claim 3.3's second 0x1C37 test: the member's current game world must be
-_RefGame_World.Type 0. Native looks the member's world id up in
-CGameWorldMgr and refuses when the row's Type byte is set; only the open
+_RefGame_World.Type 0. Native looks the member's world id up in its
+game-world table and refuses when the row's Type byte is set; only the open
 world and the fortress worlds are type 0. An id the catalog does not know
 counts as the open world.
 ================
