@@ -154,8 +154,11 @@ func (rt *Runtime) fortressDismissObject(division string, c *enterworld.Characte
 ================
 fortressStructureOwner
 
-The fortress whose world holds structure gid, with that world and the
-structure's guild (vfunc +0x644: the fortress holder).
+The fortress whose world holds structure gid, with that world, the
+structure and its own guild (vfunc +0x644: the owner stored with the
+structure, the guild that built it). Only a barricade's builder is
+kept (fortressBarricades); every other structure answers 0, as only a
+barricade passes the demolition's kind test.
 ================
 */
 func (rt *Runtime) fortressStructureOwner(division string, gid uint32) (uint32, instance.ID, monster.Instance, int64, bool) {
@@ -164,8 +167,8 @@ func (rt *Runtime) fortressStructureOwner(division string, gid uint32) (uint32, 
 			if row.Gid != gid {
 				continue
 			}
-			record, _ := rt.Fortresses.Get(division, fortressID)
-			return fortressID, world, row, record.Holder(), true
+			owner := rt.fortressBarricades.owner(fortressCampKey{division, fortressID, row.Nest.EventStructID})
+			return fortressID, world, row, owner, true
 		}
 	}
 	return 0, 0, monster.Instance{}, 0, false
@@ -175,8 +178,10 @@ func (rt *Runtime) fortressStructureOwner(division string, gid uint32) (uint32, 
 ================
 fortressDemolishStructure
 
-The native demolition in its refusal order: not a siege structure (0x282B), another
-guild's (0x282C), a member that is none of commander, sub-commander and
+The native demolition in its refusal order: not a barricade (0x282B: the
+siege structure's kind test, vfunc +0x3F8, is the TypeID4 6 barricade test,
+so the heart, gates, towers and camps all refuse), another guild's than
+the one that built it (0x282C), a member that is none of commander, sub-commander and
 battle commander (0x282F), then an unknown fortress or a structure whose
 state is already 1 (3). Success empties the zone (the structure leaves the
 fortress and the world, database result case 0x15), stores the vacancy and answers
@@ -187,11 +192,11 @@ func (rt *Runtime) fortressDemolishStructure(division string, c *enterworld.Char
 	if rt.Fortresses == nil || rt.Monsters == nil {
 		return fortressRefusal(request.Action, fortressErrUnknown)
 	}
-	fortressID, world, row, holder, ok := rt.fortressStructureOwner(division, request.Target)
-	if !ok {
+	fortressID, world, row, owner, ok := rt.fortressStructureOwner(division, request.Target)
+	if !ok || row.Ref.TypeID4 != structureKindBarricade {
 		return fortressRefusal(request.Action, fortressErrNotStructure)
 	}
-	if c.GuildID == nil || holder == 0 || *c.GuildID != holder {
+	if c.GuildID == nil || owner == 0 || *c.GuildID != owner {
 		return fortressRefusal(request.Action, fortressErrNotOwnGuild)
 	}
 	role := rt.guildFortressRole(division, c)
@@ -208,7 +213,9 @@ func (rt *Runtime) fortressDemolishStructure(division string, c *enterworld.Char
 	if !rt.Monsters.SetStructureOccupant(division, world, zone, 0, rt.Now().UnixMilli()) {
 		return fortressRefusal(request.Action, fortressErrUnknown)
 	}
-	rt.storeStructureRow(division, domain.FortressStructureRecord{FortressID: fortressID, EventStructID: zone, OwnerGuildID: holder})
+	rt.fortressBarricades.drop(fortressCampKey{division, fortressID, zone})
+	record, _ := rt.Fortresses.Get(division, fortressID)
+	rt.storeStructureRow(division, domain.FortressStructureRecord{FortressID: fortressID, EventStructID: zone, OwnerGuildID: record.Holder()})
 	rt.pushStructureRoster(division, fortressID, world)
 	reply := wire.NewWriter(6).U8(request.Action).U8(1).U32(zone)
 	return OpResult{Frames: []wire.Frame{{Opcode: opFortressInteractionResult, Payload: reply.Payload()}}}

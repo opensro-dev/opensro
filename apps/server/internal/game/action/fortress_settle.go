@@ -223,6 +223,7 @@ func (rt *Runtime) removeBarricadeRow(s structureSettle, row monster.Instance) b
 	if !rt.Monsters.SetStructureOccupant(s.division, s.world, zone, 0, s.nowMs) {
 		return false
 	}
+	rt.fortressBarricades.drop(fortressCampKey{s.division, s.fortressID, zone})
 	rt.storeStructureRow(s.division, domain.FortressStructureRecord{
 		FortressID: s.fortressID, EventStructID: zone, OwnerGuildID: s.holder,
 	})
