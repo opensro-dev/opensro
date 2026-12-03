@@ -15,7 +15,7 @@ const { experimentalTabs, experimentalRows, V1696_INTERFACE_ROW_VISIBLE } = awai
 );
 const { createInterfaceSkin } = await import( "../../src/engine/runtime/ui/hud/interface-skin.ts" );
 
-test("the later skin is opt-in and the preview is hidden", () => {
+test("the later skin is opt-in and its row is listed", () => {
 	assert.equal( OFF.v1696Interface, false );
 	assert.equal( experimentalOptions( {} ).v1696Interface, false );
 	assert.equal( experimentalOptions( { v1696Interface: true } ).v1696Interface, true );
@@ -30,13 +30,14 @@ test("the later skin is opt-in and the preview is hidden", () => {
 				null
 			], [ "?x=1&v1696ui=1", true ] ])
 	) assert.equal( previewInterfaceOption( query ), expected );
-	assert.equal( V1696_INTERFACE_ROW_VISIBLE, false );
+	assert.equal( V1696_INTERFACE_ROW_VISIBLE, true );
 	assert.equal(
-		experimentalTabs( null, true ).flatMap( experimentalRows ).filter( row => row.key === "v1696Interface" ).length,
+		experimentalTabs( null, true, false ).flatMap( experimentalRows ).filter( row => row.key === "v1696Interface" )
+			.length,
 		0
 	);
 	assert.equal(
-		experimentalTabs( null, true, true ).find( tab => tab.title === "Interface" )?.sections.find( section =>
+		experimentalTabs( null, true ).find( tab => tab.title === "Interface" )?.sections.find( section =>
 			section.title === "Windows"
 		)?.rows.filter( row => row.key === "v1696Interface" ).length,
 		1
@@ -59,7 +60,7 @@ test("the later skin is opt-in and the preview is hidden", () => {
 	assert.equal( skin.revision(), 0 );
 	saved = { ...OFF, v1696Interface: true };
 	assert.equal( skin.v1696(), true );
-	assert.equal( skin.preview(), true );
+	assert.equal( skin.preview(), false );
 	assert.equal( skin.revision(), 1 );
 	assert.equal( skin.revision(), 1 );
 	assert.equal( skin.text( "K", "fallback" ), "Later" );
