@@ -24,7 +24,8 @@ import path from "node:path";
 import { sharedCacheEnvironment } from "../../lib/goEnvironment.mjs";
 import { buildStatePath } from "../../lib/generatedRoot.mjs";
 import { dataAssetExists } from "../shared/jmxAssetIO.mjs";
-import { rebuildRoot as repositoryRoot } from "../world/paths.mjs";
+import { serverSourceRoot } from "../world/paths.mjs";
+import { settingsDigest } from "../../lib/buildSettings.mjs";
 import { retailTextdataDir } from "../shared/textDataIo.mjs";
 import { qinshiTombCombatEnabled } from "../shared/qinshiTomb.mjs";
 import { TITLE_CROWD_ROSTER } from "./resolveCharRoster.mjs";
@@ -43,6 +44,12 @@ const CHARACTERDATA_TYPE_ID2 = 10;
 const CHARACTERDATA_TYPE_ID3 = 11;
 const CHARACTERDATA_TYPE_ID4 = 12;
 const ROSTER_EXPORT_MAX_BYTES = 16 * 1024 * 1024;
+// The tomb switch a creatable export is given, its two words, and the
+// mark of an export that runs under this process's env instead.
+const QINSHI_TOMB_ENV = "SRO_QINSHI_TOMB";
+const TOMB_ON = "on";
+const TOMB_OFF = "off";
+const INHERITED_TOMB = "";
 
 // serverRoot -> the sro-evidence executable built from it this process.
 const evidenceTools = new Map();
@@ -53,9 +60,12 @@ const EVIDENCE_TOOL_ROOT = buildStatePath( "sro-evidence" );
 const EVIDENCE_TOOL_STALE_MS = 60 * 60 * 1000;
 // serverExportsKey under the identity of what the exports read
 // (serverExportsInputs), one record per server tree.
-const EXPORTS_KEY_CACHE_VERSION = 1;
-// The environment an export may read: the shard flags and Go's own.
-const EXPORT_ENV_PREFIXES = [ "SRO_", "GO", "CGO_" ];
+// v2: the build settings' answers and the Go variables that change the
+// binary replace every SRO_/GO/CGO_ variable.
+const EXPORTS_KEY_CACHE_VERSION = 2;
+// The Go variables that change what a tool build compiles; the rest
+// (GOCACHE, GOPATH, GOMAXPROCS) say where or how fast, never what.
+const GO_BINARY_VARIABLES = [ "GOFLAGS", "GOOS", "GOARCH", "GOAMD64", "GOEXPERIMENT", "GOTOOLCHAIN", "CGO_ENABLED" ];
 
 /*
 ================
@@ -151,8 +161,8 @@ resolveNpcModel follows the guarded base chain and the clone's manifest
 entry reuses the base GLB.
 ================
 */
-function loadServerRoster( subcommand, expectedFormat, label, env = process.env ) {
-	const roster = JSON.parse( exportRoster( subcommand, label, env ) );
+function loadServerRoster( subcommand, expectedFormat, label, tomb = INHERITED_TOMB ) {
+	const roster = JSON.parse( exportRoster( subcommand, label, tomb ) );
 	if (
 		roster.format !== expectedFormat ||
 		!Array.isArray( roster.refs ) ||
@@ -191,14 +201,15 @@ function loadServerRoster( subcommand, expectedFormat, label, env = process.env 
 exportRoster
 
 One sro-evidence export's stdout, run once per process for each server
-tree, subcommand and tomb posture (the only variable an export reads).
+tree, subcommand and tomb word: "on" or "off" given to the child as
+SRO_QINSHI_TOMB, or INHERITED_TOMB for an export that runs under this
+process's env.
 ================
 */
-function exportRoster( subcommand, label, env ) {
-	const serverRoot = path.resolve(
-		process.env.SRO_SERVER_SOURCE_ROOT ?? path.join( repositoryRoot, "apps", "server" )
-	);
-	const identity = [ serverRoot, subcommand, env.SRO_QINSHI_TOMB ?? "" ].join( "\n" );
+function exportRoster( subcommand, label, tomb = INHERITED_TOMB ) {
+	const serverRoot = serverSourceRoot();
+	const identity = [ serverRoot, subcommand, tomb ].join( "\n" );
+	const env = tomb === INHERITED_TOMB ? process.env : { ...process.env, [QINSHI_TOMB_ENV]: tomb };
 	const known = rosterExports.get( identity );
 	if ( known !== undefined ) return known;
 	const result = spawnSync( evidenceTool( serverRoot ), [ subcommand, "-textdata-dir", retailTextdataDir() ], {
@@ -253,7 +264,7 @@ export function serverExportsKey() {
 	return createHash( "sha256" )
 		.update( serverRosterKey() )
 		.update( "\n" )
-		.update( exportRoster( "unique-nests", "unique-nests", process.env ) )
+		.update( exportRoster( "unique-nests", "unique-nests" ) )
 		.digest( "hex" );
 }
 
@@ -261,24 +272,27 @@ export function serverExportsKey() {
 ================
 rosterExportSet
 
-Every export the bake reads, each with the env it runs under.
+Every export the bake reads, each with the tomb word it runs under.
 ================
 */
 function rosterExportSet() {
 	return [
-		[ "creatable-monsters", creatableExportEnv() ],
-		[ "spawnable-npcs", process.env ],
-		[ "fortress-structures", process.env ]
+		[ "creatable-monsters", creatableTombWord() ],
+		[ "spawnable-npcs", INHERITED_TOMB ],
+		[ "fortress-structures", INHERITED_TOMB ]
 	];
 }
 
 /*
 ================
-creatableExportEnv
+creatableTombWord
+
+The bake's effective tomb posture as the word the creatable export is
+given (loadCreatableMobRoster).
 ================
 */
-function creatableExportEnv() {
-	return { ...process.env, SRO_QINSHI_TOMB: qinshiTombCombatEnabled() ? "on" : "off" };
+function creatableTombWord() {
+	return qinshiTombCombatEnabled() ? TOMB_ON : TOMB_OFF;
 }
 
 /*
@@ -299,7 +313,7 @@ export function loadCreatableMobRoster() {
 		"creatable-monsters",
 		"sro-creatable-monster-roster",
 		"creatable monster",
-		creatableExportEnv()
+		creatableTombWord()
 	);
 }
 
@@ -392,7 +406,8 @@ serverExportsInputs
 
 The identity of everything the exports read: the server tree's sources
 (git), the textdata they parse (each file's size and mtime: 170 files),
-the Go toolchain on PATH, and every SRO_/GO environment variable. null
+the Go toolchain on PATH, the build settings' answers and the Go
+variables that change the binary. null
 when the server tree is outside a git work tree: then the exports run.
 ================
 */
@@ -415,13 +430,11 @@ async function serverExportsInputs( serverRoot ) {
 ` );
 		break;
 	}
-	const env = Object.keys( process.env ).filter( name => EXPORT_ENV_PREFIXES.some( p => name.startsWith( p ) ) );
-	for ( const name of env.sort() ) {
-		hash.update( `env|${name}=${process.env[name]}
-` );
-	}
-	hash.update( `tomb|${qinshiTombCombatEnabled() ? "on" : "off"}
-` );
+	// An export is a Go child: it reads whichever shard switches it reads
+	// from its env, which no scope hears, so every setting's answer keys
+	// it (the tomb posture its env is given among them).
+	hash.update( `settings|${settingsDigest()}\n` );
+	for ( const name of GO_BINARY_VARIABLES ) hash.update( `go-env|${name}=${process.env[name] ?? ""}\n` );
 	return hash.digest( "hex" );
 }
 
@@ -436,9 +449,7 @@ toolchain or the flags do. A miss runs the exports and records the key.
 ================
 */
 export async function cachedServerExportsKey() {
-	const serverRoot = path.resolve(
-		process.env.SRO_SERVER_SOURCE_ROOT ?? path.join( repositoryRoot, "apps", "server" )
-	);
+	const serverRoot = serverSourceRoot();
 	const inputs = await serverExportsInputs( serverRoot );
 	if ( inputs === null ) return serverExportsKey();
 	const tag = createHash( "sha256" ).update( serverRoot ).digest( "hex" ).slice( 0, 12 );

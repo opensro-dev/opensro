@@ -810,6 +810,25 @@ async function generateInProcess( sector, context ) {
 
 /*
 ================
+claimGeneratedRegion
+
+Claims what a generated region published. Generation publishes the
+region's terrain tiles and its sectors' terrain lightmaps
+(prepareCellTerrainTexture.mjs). On a worker thread those claims stay in
+that thread's ledger. generateRegion republishes the tiles before it
+stores the bundle (a no-op job when the generation ran here); this claims
+the bundle and everything it names, as a kept region claims itself
+(keepRegion). Without this, a cold build on workers
+left every lightmap to the claim audit as a file no step produced (3,865
+in the 12-04 variant staging).
+================
+*/
+export async function claimGeneratedRegion( outputPath, fields ) {
+	await claimKeptOutput( outputPath, fields.references ?? [] );
+}
+
+/*
+================
 generateRegion
 
 "built": generate, store, materialize, verify, commit - in that order.
@@ -824,9 +843,6 @@ the bundle, stored once.
 async function generateRegion( sector, region, run ) {
 	const { regionId, outputPath, signature, regionShared, inputDigest } = region;
 	const { bytes, fields } = await run.generate( sector );
-	// Generation publishes the region's terrain tiles; on a worker thread its
-	// claims stay in that thread's ledger, so this thread publishes and claims
-	// them (a no-op job when the generation ran here).
 	await copyReferencedTerrainTileImages( fields.tiles );
 	const outputSha256 = await storeBundleBlob( run.recordsRoot, bytes );
 	// The whole build runs under the publication lock, so
@@ -837,6 +853,7 @@ async function generateRegion( sector, region, run ) {
 		const publicPath = outdoorRegionBundlePublicPath( sector.id );
 		throw new Error( `outdoor ${regionId}: bundle at ${publicPath} does not verify against its blob` );
 	}
+	await claimGeneratedRegion( outputPath, fields );
 	const info = await stat( outputPath );
 	const record = {
 		id: regionId,

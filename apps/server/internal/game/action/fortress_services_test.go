@@ -238,7 +238,9 @@ func TestFortressAideEntryServesOnlyTheHiredHolder(t *testing.T) {
 	if err := rt.Fortresses.Restore(testDivision, d.authority.Fortresses()); err != nil {
 		t.Fatal(err)
 	}
+	aide := rt.NpcRoster[0].ObjectID
 	standInFortressWorld(d.character)
+	standTestNpc(rt, d.character, func(npc simulation.NpcDef) bool { return npc.ObjectID == aide })
 	request := fortressServiceRequest(siege.ActionAide, false)
 	out := rt.HandleFortressInteraction(testDivision, d.character, request)
 	assertFortressRefused(t, out, siege.ActionAide)

@@ -25,6 +25,7 @@ off state, and the client treats a missing index as an empty set.
 import path from "node:path";
 import { CLIENT_PUBLIC_ROOT } from "../../lib/generatedRoot.mjs";
 import { buildAssetPacks, listPublicAssetFiles } from "../assetPacks.mjs";
+import { switchOn } from "../../lib/buildSettings.mjs";
 
 export const HD_TEXTURES_FLAG = "SRO_HD_TEXTURES";
 export const HD_PACK_INDEX_PATH = "/hd/packs/manifest.json";
@@ -44,7 +45,7 @@ the native texture set alone.
 ================
 */
 export function hdTexturesEnabled( env = process.env ) {
-	return env[HD_TEXTURES_FLAG] === "1";
+	return switchOn( HD_TEXTURES_FLAG, env );
 }
 
 /*

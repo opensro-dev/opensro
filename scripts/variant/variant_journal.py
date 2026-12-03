@@ -25,7 +25,7 @@ from core.sro_paths import tree_state_root
 from variant import variant_blobs
 from variant import variant_codec
 from variant import variant_stamp
-from variant.variant_code import FILE_COMPONENT, FLAG_COMPONENT
+from variant.variant_code import SETTING_COMPONENTS
 
 JOURNAL_FORMAT = "sro-variant-steps"
 # 2: a step's code is what it ran, keyed by repository-relative path (#4251).
@@ -175,9 +175,8 @@ def moved_code(was: dict | None, now: dict) -> list[str]:
 # ================
 def component_change(name: str, was: dict, now: dict) -> str:
 	"""One moved code component, said for a person."""
-	if name.startswith(FLAG_COMPONENT):
-		flag = name[len(FLAG_COMPONENT):]
-		return f"{name}: {shown_value((was.get('values') or {}).get(flag))} -> {shown_value((now.get('values') or {}).get(flag))}"
+	if name.startswith(SETTING_COMPONENTS):
+		return f"{name}: {shown_value((was.get('values') or {}).get(name))} -> {shown_value((now.get('values') or {}).get(name))}"
 	if name not in was["parts"]:
 		return f"{name}: joined the closure"
 	if name not in now["parts"]:

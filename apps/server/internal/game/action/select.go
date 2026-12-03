@@ -557,11 +557,12 @@ func (rt *Runtime) resolveLiveObject(
 	// Selection uses the same live message-block predicate as NPC publication.
 	if rt.NpcSpawn.Enabled {
 		viewer := rt.liveSpawn(simulation.WorldKey(divisionID, character.Name), character, rt.Now().UnixMilli())
-		for index := range rt.NpcRoster {
-			npc := &rt.NpcRoster[index]
+		roster := rt.fieldRoster(character)
+		for index := range roster {
+			npc := &roster[index]
 			if npc.ObjectID == gid &&
 				simulation.NpcVisibleAt(*npc, viewer) {
-				return selectedObject{npc: &rt.NpcRoster[index]}, true
+				return selectedObject{npc: npc}, true
 			}
 		}
 		// A static world NPC of the character's own world (worldnpc.go).

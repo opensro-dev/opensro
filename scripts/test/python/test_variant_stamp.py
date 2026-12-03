@@ -28,9 +28,13 @@ MANIFEST = ".opensro-alexandria-variant.json"
 # A later time than any file in the scratch tree, in nanoseconds.
 LATER_NS = 4_000_000_000_000_000_000
 SECRET = "webhook-secret-value"
-# An operator machine's folder variable. Built at run time: spelled here as
-# one literal, this file would name it and make it a key input.
-MACHINE_VARIABLE = "SRO_" + "UNNAMED_MACHINE_FOLDER"
+# A value row of build-settings.json: its text must never reach the stamp.
+VALUE_SETTING = "SRO_GAME_DATA_VERSION"
+# Variables with no row: an operator machine's folder, a webhook, and
+# where the asset build's content caches sit. None of them is a setting.
+MACHINE_VARIABLE = "SRO_UNNAMED_MACHINE_FOLDER"
+WEBHOOK_VARIABLE = "SRO_X_WEBHOOK"
+CACHE_ROOT_VARIABLE = "SRO_SHARED_CACHE_ROOT"
 
 
 class Stamp(unittest.TestCase):
@@ -54,7 +58,8 @@ class Stamp(unittest.TestCase):
 			"SRO_V1696_ROOT": str(self.write(root / "v1696" / "Media.pk2", b"later").parent),
 			arabia_import.NESTS_ENV: str(self.write(root / "nests.json", b"[]")),
 			"SRO_GAME_ROOT": str(self.variant),
-			"SRO_X_WEBHOOK": SECRET,
+			WEBHOOK_VARIABLE: SECRET,
+			VALUE_SETTING: SECRET,
 			MACHINE_VARIABLE: str(self.write(root / "home" / "notes.txt", b"machine").parent),
 			"SRO_BUILD_JOBS": "15"
 		}
@@ -145,7 +150,7 @@ class Stamp(unittest.TestCase):
 		self.assertEqual(self.stale(), [f"sources:{self.key(self.native)}"])
 
 	def test_a_changed_flag_is_named(self):
-		self.assertEqual(self.stale({**self.env, "SRO_ALEXANDRIA": "on"}), ["env:SRO_ALEXANDRIA"])
+		self.assertEqual(self.stale({**self.env, "SRO_ALEXANDRIA": "on"}), ["settings:SRO_ALEXANDRIA"])
 
 	def test_parallelism_is_not_an_input(self):
 		self.assertEqual(self.stale({**self.env, "SRO_BUILD_JOBS": "4"}), [])
@@ -161,24 +166,26 @@ class Stamp(unittest.TestCase):
 		self.assertIn(self.key(Path(self.env["SRO_V1696_ROOT"])), sources)
 		self.assertNotIn(self.key(Path(self.env[MACHINE_VARIABLE])), sources)
 
-	# A variable no checked-in code names cannot change the variant: a new
-	# or moved machine folder never makes it stale (#5038), a named flag does.
-	def test_only_named_variables_are_inputs(self):
+	# A variable with no row cannot change the variant: a new or moved
+	# machine folder never makes it stale (#5038), a setting does.
+	def test_only_setting_rows_are_inputs(self):
 		moved = {**self.env, MACHINE_VARIABLE: str(Path(self.temp.name) / "elsewhere")}
 		self.assertEqual(self.stale(moved), [])
-		self.assertNotIn(MACHINE_VARIABLE, self.inputs()["env"])
-		self.assertIn("SRO_ALEXANDRIA", self.inputs()["env"])
+		settings = self.inputs()["settings"]
+		for name in (MACHINE_VARIABLE, WEBHOOK_VARIABLE, "SRO_BUILD_JOBS"):
+			self.assertNotIn(name, settings)
+		self.assertIn("SRO_ALEXANDRIA", settings)
 
 	# The asset build's content cache is written by every build; walking
 	# it as a source rebuilt r203's variant on each release.
 	def test_the_shared_cache_is_never_a_source(self):
 		cache = self.write(Path(self.temp.name) / "cache" / "actions" / "k.json", b"{}").parents[1]
-		env = {**self.env, variant_stamp.SHARED_CACHE_ROOT_ENV: str(cache)}
+		env = {**self.env, CACHE_ROOT_VARIABLE: str(cache)}
 		variant_stamp.write_stamp(self.variant, self.inputs(env))
 		self.assertNotIn(self.key(cache), self.inputs(env)["sources"])
 		self.write(cache / "actions" / "new.json", b"{}")
 		self.assertEqual(self.stale(env), [])
-		self.assertEqual(self.stale({**env, variant_stamp.SHARED_CACHE_ROOT_ENV: str(cache / "actions")}), [])
+		self.assertEqual(self.stale({**env, CACHE_ROOT_VARIABLE: str(cache / "actions")}), [])
 
 	# A build with no Arabia nest extraction named (SRO_ARABIA off, or a
 	# contributor's tree) still stamps: the extraction has no default, so
@@ -214,7 +221,7 @@ class Stamp(unittest.TestCase):
 	def test_values_never_reach_the_stamp_file(self):
 		text = variant_stamp.stamp_path(self.variant).read_text(encoding="utf-8")
 		self.assertNotIn(SECRET, text)
-		self.assertIn("SRO_X_WEBHOOK", text)
+		self.assertIn(VALUE_SETTING, text)
 
 
 class Code(unittest.TestCase):

@@ -13,9 +13,18 @@ service rows only to a player whose own world is that fortress world
 client 8645E0, never from the NPC), so a staff NPC in the field world
 answers nobody.
 
+Some rows have no nest: a fortress gate pulley (characterdata column 4
+names its gate's event zone, whose eventzonedata row names INS_FORT_JA)
+and a placed gate building (its teleportdata row names world 2 for
+Jangan's inner gates). Their own row's world (NpcDef.WorldCode) places
+them; the v1.188 server spawns the pulleys as NPCs too, from the
+fortress's own tables.
+
 SplitNestWorldNpcs moves those rows to the WorldNpc path, keeping each
 row's object identity, so the scope pass publishes them only to their
 world's sessions and select and the NPC requests resolve them there.
+The field roster left behind stands in the field world only
+(RosterStandsIn): every object stands in one world (#5392).
 
 ===========================================================================
 */
@@ -33,17 +42,21 @@ import (
 ================
 SplitNestWorldNpcs
 
-The roster rows whose v1.188 nest names a world other than the field
-world, as world NPCs of that world definition; every other row stays in
-the field roster in its order. A nest world the v1.150 catalogue does
-not ship refuses: the NPC would otherwise stand nowhere.
+The roster rows whose own row (WorldCode) or, lacking one, v1.188 nest
+names a world other than the field world, as world NPCs of that world
+definition; every other row stays in the field roster in its order. A
+world the v1.150 catalogue does not ship refuses: the NPC would
+otherwise stand nowhere.
 ================
 */
 func SplitNestWorldNpcs(roster []NpcDef) ([]NpcDef, []WorldNpc, error) {
 	field := make([]NpcDef, 0, len(roster))
 	var world []WorldNpc
 	for _, npc := range roster {
-		code, ok := monster.NestWorldCode(npc.Codename, npc.Spawn.RegionID, npc.Spawn.X, npc.Spawn.Y, npc.Spawn.Z)
+		code, ok := npc.WorldCode, npc.WorldCode != ""
+		if !ok {
+			code, ok = monster.NestWorldCode(npc.Codename, npc.Spawn.RegionID, npc.Spawn.X, npc.Spawn.Y, npc.Spawn.Z)
+		}
 		if !ok || code == fieldDefaultWorld {
 			field = append(field, npc)
 			continue

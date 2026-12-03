@@ -40,6 +40,8 @@ const RUN_MAX_AGE_MS = 48 * 60 * 60 * 1000;
 const LEFTOVER_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 // mkdtemp's shape: our prefix, then Node's 6 or Python's 8 random characters.
 const LEFTOVER_NAME = /^sro-[a-z0-9]+(?:-[a-z0-9]+)*-(?:[A-Za-z0-9]{6}|[a-z0-9_]{8})$/;
+// The prefix a scratch folder is made with: LEFTOVER_NAME before its random part.
+const LEFTOVER_PREFIX = /^sro-[a-z0-9]+(?:-[a-z0-9]+)*-$/;
 
 /*
 ================
@@ -68,6 +70,38 @@ export function openRunTemp( options = {} ) {
 	process.env.TMPDIR = folder;
 	process.on( "exit", () => removeFolder( folder ) );
 	return folder;
+}
+
+/*
+================
+runScratchFolder
+
+A new scratch folder for this run, named prefix plus mkdtemp's random
+characters: under the run's own folder while a run is open (os.tmpdir()
+is that folder then), else in the system temp, where its shape
+(LEFTOVER_NAME) lets sweepRunTemp remove it after a killed run. prefix
+must be "sro-<words>-".
+================
+*/
+export function runScratchFolder( prefix ) {
+	if ( !LEFTOVER_PREFIX.test( prefix ) ) throw new Error( `run scratch: ${prefix} is not an sro-<words>- prefix` );
+	return fs.mkdtempSync( path.join( os.tmpdir(), prefix ) );
+}
+
+/*
+================
+appendScratchLine
+
+Appends one line to a file in a scratch folder this run made
+(runScratchFolder): a sink several child processes write to in turn and
+their parent reads back. Refused anywhere else: a built file is never
+appended to (check_build_writes.mjs).
+================
+*/
+export function appendScratchLine( file, line ) {
+	const folder = path.basename( path.dirname( path.resolve( file ) ) );
+	if ( !LEFTOVER_NAME.test( folder ) ) throw new Error( `run scratch: ${file} is not in a run scratch folder` );
+	fs.appendFileSync( file, `${line}\n` );
 }
 
 /*

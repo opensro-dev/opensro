@@ -15,6 +15,7 @@ import (
 	"time"
 
 	log "github.com/sirupsen/logrus"
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/sookarena"
 	"opensro.online/server/internal/game/world/battlearena"
 	"opensro.online/server/internal/game/world/instance"
@@ -160,17 +161,16 @@ func NewDevDepsWithRoster(paths DevPaths, textdata *TextdataCatalogs, roster *Ro
 	npcSpawns := paths.NpcSpawns
 	var nestWorldNpcs []simulation.WorldNpc
 	if len(npcSpawns.Roster) == 0 {
-		// The fortress staff stand in their fortress world, not the field
-		// (the v1.188 nests' world, simulation/npcnestworld.go).
-		var nestErr error
-		npcSpawns.Roster, nestWorldNpcs, nestErr = simulation.SplitNestWorldNpcs(simulation.LoadNpcWorldRoster(textdataDir))
-		if nestErr != nil {
-			return nil, fmt.Errorf("bootstrap: %w", nestErr)
-		}
-		var gateErr error
-		npcSpawns.Roster, gateErr = simulation.AppendTeleportGates(textdataDir, npcSpawns.Roster)
+		roster, gateErr := simulation.AppendTeleportGates(textdataDir, simulation.LoadNpcWorldRoster(textdataDir))
 		if gateErr != nil {
 			return nil, gateErr
+		}
+		// The fortress staff, pulleys and inner gates stand in their
+		// fortress world, not the field (simulation/npcnestworld.go).
+		var nestErr error
+		npcSpawns.Roster, nestWorldNpcs, nestErr = simulation.SplitNestWorldNpcs(roster)
+		if nestErr != nil {
+			return nil, fmt.Errorf("bootstrap: %w", nestErr)
 		}
 		gateKinds, kindsErr := simulation.LoadRuntimeGateKinds(textdataDir)
 		if kindsErr != nil {
@@ -493,7 +493,12 @@ func NewDevDepsWithRoster(paths DevPaths, textdata *TextdataCatalogs, roster *Ro
 	// rows). Monster rows ride between the two - POLICY: no native pin on
 	// the intra-list ordering of monster vs NPC vs ground rows exists yet.
 	deps.ObjectListRows = func(divisionID string, character *Character, entry *LocalPlayerEntry) []Packet {
-		rows := npcSpawns.NpcObjectListRows(entry)
+		// The field roster stands in the field world only; another world's
+		// own NPCs reach the session through the tick's scope pass.
+		var rows []Packet
+		if simulation.RosterStandsIn(domain.CharacterWorldInstance(character)) {
+			rows = npcSpawns.NpcObjectListRows(entry)
+		}
 		instances := monsterSpawns.MonsterObjectListInstances(monsters, divisionID, entry)
 		RecordMonsterObjectList(monsters, divisionID, character, instances)
 		// The bootstrap rows still sample the bare terrain here: the

@@ -4,7 +4,7 @@
 actionGraph.test.mjs - the action cache keys on content and replays it
 
 Temp trees stand in for the build (no game data). The key moves with
-input bytes, code, env and params, and not with a touch; an unchanged
+input bytes, code and params, never with a touch or the environment; an unchanged
 rerun runs nothing and lays nothing down; a deleted output comes back
 from the store; another worktree's output root is filled without a run;
 a failure records nothing and stops what depends on it; two builds
@@ -60,7 +60,6 @@ function upper( f, runs, overrides = {} ) {
 		outputRoot: f.out,
 		outputs: [ "A.txt" ],
 		code: [ path.join( f.root, "tool.mjs" ) ],
-		env: [ "SRO_TEST_KNOB" ],
 		run: async ( { outputRoot } ) => {
 			runs.push( "upper" );
 			const text = await readFile( path.join( f.src, "a.txt" ), "utf8" );
@@ -79,14 +78,13 @@ async function build( f, specs, options = {} ) {
 	}
 }
 
-test("the key moves with bytes, code, env and params, not with a touch", async ( t ) => {
+test("the key moves with bytes, code and params, not with a touch or the environment", async ( t ) => {
 	const f = await fixture( t );
 	const store = await f.open();
-	const key = ( spec, env = {} ) =>
+	const key = spec =>
 		actionKey( defineAction( spec ), {
 			hashInput: file => store.hashFile( file ),
-			codeHashOf: entry => store.codeHash( entry ),
-			env
+			codeHashOf: entry => store.codeHash( entry )
 		} );
 	const spec = upper( f, [] );
 	const first = await key( spec );
@@ -96,8 +94,7 @@ test("the key moves with bytes, code, env and params, not with a touch", async (
 	await writeFile( path.join( f.root, "a.txt" ), "alphA" );
 	const changed = await key( spec );
 	assert.notEqual( changed, first, "a byte change moves it" );
-	assert.notEqual( await key( spec, { SRO_TEST_KNOB: "on" } ), changed, "a named variable moves it" );
-	assert.equal( await key( spec, { SRO_OTHER: "on" } ), changed, "an unnamed variable does not" );
+	assert.throws( () => defineAction( { ...spec, env: [ "SRO_TEST_KNOB" ] } ), /declares env/ );
 	assert.notEqual( await key( { ...spec, params: { tier: 2 } } ), changed, "params move it" );
 	f.code.set( path.join( f.root, "tool.mjs" ), "code-2" );
 	const recoded = await openStore( {

@@ -898,7 +898,12 @@ func (t *Ticker) runSessionLegs(state *divisionTickState, session SessionSnapsho
 	// The legs of one division run in order on one worker, so the
 	// division's scope scratch is free to carry from session to session;
 	// the push below copies the frames before it returns.
-	if frames := NpcScopeFramesInto(&state.npcScope, t.rosterAt(nowMs), session, nowMs); len(frames) != 0 {
+	// The roster stands in the field world only: a session elsewhere is
+	// scoped with its NPCs off, so any roster NPC it still shows despawns
+	// and none spawns (RosterStandsIn).
+	rosterView := session
+	rosterView.NpcsEnabled = session.NpcsEnabled && RosterStandsIn(session.WorldInstance)
+	if frames := NpcScopeFramesInto(&state.npcScope, t.rosterAt(nowMs), rosterView, nowMs); len(frames) != 0 {
 		t.Push.PushToSession(session.SessionID, frames)
 	}
 	// Then the NPCs of the session's own world, in the order they followed
@@ -912,7 +917,7 @@ func (t *Ticker) runSessionLegs(state *divisionTickState, session SessionSnapsho
 
 	// Leg 1: the per-session NPC entity tick.
 	// An empty batch delivers nothing (Bridge.deliver), so skip the push.
-	if session.NpcsEnabled && len(t.Roster) > 0 {
+	if rosterView.NpcsEnabled && len(t.Roster) > 0 {
 		if frames := NpcMoveFrames(t.Roster, session.NpcAnchor, tick); len(frames) != 0 {
 			t.Push.PushToSession(session.SessionID, frames)
 		}

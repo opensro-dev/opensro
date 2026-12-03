@@ -22,12 +22,11 @@ record holds what it read:
   nothing else of the build. Until 2026-12-03 it was the whole module of
   each listed step plus the whole text of resourceBuild.mjs, so any edit
   to the orchestration reran every lane;
-- environment: the SRO_* variables, less the knobs that only change speed;
-- knobs: of those, the lines whose variable a file the lane reaches names
-  (laneKnobsHash). A read-keyed lane compares knobs, so an audio or font
-  lane no longer reruns for a teleport switch it never reads (#5204 item
-  2); a lane that starts a child process compares the whole environment,
-  since the child inherits every variable.
+- settings: a lane keys the build settings it read among its reads
+  (buildSettings.mjs, each by its answer), so an audio or font lane never
+  reruns for a teleport switch it never reads (#5204 item 2). A lane
+  that starts a child process compares every setting's answer instead
+  (settingsDigest), since the scope cannot hear what the child read.
 A change to one data table then reruns only the lanes that read it: a
 whole-root key reran all three lanes for any variant import (r204n,
 Media_extracted/server_dep, #4337). A lane that starts a child process
@@ -69,24 +68,17 @@ import { exportsCodeHash, exportsReach } from "./codeStamp.mjs";
 import { openFileHashCache } from "./fileHashCache.mjs";
 import { claimPublicPaths, recordClaims } from "./publicationLedger.mjs";
 import { writeStateJson } from "./stateFile.mjs";
-import { buildKnobLines, buildKnobsHash, hashRoots } from "./resourceBuildFingerprint.mjs";
+import { hashRoots } from "./resourceBuildFingerprint.mjs";
+import { settingsDigest } from "../../lib/buildSettings.mjs";
 
-// v4: the knobs are buildKnobLines, the effective tomb posture included.
-const MEMO_VERSION = 4;
+// v5: settings are reads (heard lanes) or every answer (opaque lanes).
+const MEMO_VERSION = 5;
 const MEMO_ROOT = buildStatePath( "lane-memo" );
 const STAT_CONCURRENCY = 64;
-const KEY_PARTS = [ "startup", "environment", "roots" ];
+const KEY_PARTS = [ "startup", "settings", "roots" ];
 // The parts a read-keyed record compares: its reads stand in for the
-// data roots and the start-up outputs.
-const READ_KEY_PARTS = [ "knobs", "roots" ];
-// A knob line names its variable between its kind and "=" ("env SRO_X=1",
-// "posture SRO_X=true", resourceBuildFingerprint.mjs buildKnobLines).
-const KNOB_LINE = /^\w+ (\w+)=/;
-// The quotes a prefix scan's literal sits in ("SRO_", npcModelRoster.mjs
-// EXPORT_ENV_PREFIXES).
-const PREFIX_QUOTES = [ '"', "'", "`" ];
-// The character a scanned prefix ends on: a knob name's word boundary.
-const PREFIX_END = "_";
+// data roots, the start-up outputs and the settings.
+const READ_KEY_PARTS = [ "roots" ];
 // The one code key of a lane: what its seeds reach.
 const LANE_CODE = "lane";
 // The part only a record from before the reach keys holds: the whole
@@ -322,10 +314,7 @@ export function createLaneMemo( {
 		log,
 		publicRoot,
 		memoRoot,
-		environment: buildKnobsHash(),
-		knobLines: buildKnobLines(),
-		// Source text by absolute path, read once per build (laneKnobsHash).
-		sources: new Map(),
+		settings: settingsDigest(),
 		// The records of the lanes that ran, until commit writes them again.
 		pending: new Map(),
 		hashCache: null
@@ -358,98 +347,10 @@ async function laneParts( memo, { seeds, roots = [], key } ) {
 	return {
 		data: memo.upstream.data,
 		startup: memo.upstream.startup,
-		environment: memo.environment,
-		knobs: await laneKnobsHash( memo, seeds ),
+		settings: memo.settings,
 		roots: await rootsPart( roots, key ),
 		code: { [LANE_CODE]: await exportsCodeHash( seeds ) }
 	};
-}
-
-/*
-================
-laneKnobsHash
-
-The sha256 of the knob lines whose variable is named in a file the
-lane's seeds reach (codeStamp.mjs exportsReach). A variable read under a
-computed name still has its literal in a reached module: shardSwitch.mjs
-reads the names its callers pass. A module that reads variables by
-prefix (npcModelRoster.mjs hashes every SRO_ variable into the server
-export's key, since the Go exporter reads knobs no JS names) names them
-with the quoted prefix, which counts for every knob it starts
-(namedIn). The assumption: a reached module reads a build knob only
-under its name or a quoted prefix of it ending in "_". Naming a variable
-is enough; reading it is not required, so the filter can only keep too
-much, never too little.
-================
-*/
-async function laneKnobsHash( memo, seeds ) {
-	const reached = await exportsReach( seeds );
-	const texts = [];
-	for ( const file of reached ) texts.push( await sourceText( memo, path.resolve( file ) ) );
-	const named = memo.knobLines.filter( line => namedIn( texts, KNOB_LINE.exec( line )?.[1] ) );
-	return createHash( "sha256" ).update( named.map( line => `${line}\n` ).join( "" ) ).digest( "hex" );
-}
-
-/*
-================
-namedIn
-
-Whether any text names the variable, whole or as a quoted prefix ending
-in "_" ("SRO_" names every SRO_ knob); a line with no variable is kept.
-================
-*/
-function namedIn( texts, name ) {
-	if ( name === undefined ) return true;
-	const quoted = quotedPrefixes( name );
-	return texts.some( text => text.includes( name ) || quoted.some( prefix => text.includes( prefix ) ) );
-}
-
-/*
-================
-quotedPrefixes
-
-Every quoted literal a prefix scan for the variable could use: each
-proper prefix ending in "_", in each quote ("SRO_" for SRO_MUHAN).
-================
-*/
-function quotedPrefixes( name ) {
-	const quoted = [];
-	for (
-		let end = name.indexOf( PREFIX_END );
-		end >= 0 && end < name.length - 1;
-		end = name.indexOf( PREFIX_END, end + 1 )
-	) {
-		const prefix = name.slice( 0, end + 1 );
-		quoted.push( ...PREFIX_QUOTES.map( quote => quote + prefix + quote ) );
-	}
-	return quoted;
-}
-
-/*
-================
-sourceText
-
-A reached file's text, once per build; empty when it cannot be read.
-================
-*/
-async function sourceText( memo, file ) {
-	if ( !memo.sources.has( file ) ) memo.sources.set( file, await readFile( file, "utf8" ).catch( () => "" ) );
-	return memo.sources.get( file );
-}
-
-/*
-================
-underKnobKeys
-
-A read-keyed record from before the knobs part holds the whole
-environment only. When that equals today's, every knob it was built
-under stands, which is stricter than today's key: the record takes the
-lane's knobs part instead of rerunning (learnKeys writes it back).
-================
-*/
-function underKnobKeys( recorded, current ) {
-	if ( !recorded || !Array.isArray( recorded.reads ) || "knobs" in recorded ) return recorded;
-	return recorded.environment === current.environment ? { ...recorded, knobs: current.knobs } : recorded;
 }
 
 /*
@@ -502,7 +403,7 @@ async function replay( memo, name, { parts }, interrupted ) {
 	const record = await readRecord( memo, name );
 	if ( record?.version !== MEMO_VERSION ) return undefined;
 	if ( record.parts && LEGACY_ENTRY in record.parts ) return runs( memo, name, LEGACY_REASON );
-	const recorded = underKnobKeys( record.parts, parts );
+	const recorded = record.parts;
 	const changed = await changedParts( recorded, parts, await fileHashes( memo ) );
 	if ( changed.length > 0 ) return runs( memo, name, `${changed.join( ", " )} changed` );
 	const claims = record.outputs.map( row => row[0] );
@@ -520,7 +421,7 @@ async function replay( memo, name, { parts }, interrupted ) {
 learnKeys
 
 A record that replayed learns the keys it predates, on the replay it
-earned: the knobs part (underKnobKeys), and the per-folder data keys
+earned: the per-folder data keys
 #4337 added beside each root hash, which are instrumentation, not a
 change (changedParts already proved every shared key equal). Without
 this the first build carrying new keys reruns every lane and names
@@ -548,7 +449,7 @@ claimed outputs' signatures and its result.
 ================
 */
 async function writeRecord( memo, name, record ) {
-	const { data, startup, ...rest } = record.parts;
+	const { data, startup, settings, ...rest } = record.parts;
 	const parts = record.reads ?
 		{ ...rest, reads: await readDigests( record.reads, await fileHashes( memo ) ) } :
 		record.parts;

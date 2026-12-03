@@ -99,6 +99,11 @@ type MonsterRef struct {
 	// member and the guild, and how long after it was made it must stand
 	// before it may be upgraded again (the fortress structure upgrade).
 	UpgradeGold, UpgradeGuildPoints, BuildMinutes uint32
+	// ReqLevel is _RefObjCommon's ReqLevel1, characterdata column 33: the
+	// level a fortress structure upgrade asks of the member raising a
+	// structure to this one (40, 60 and 90 for tiers 2 to 4). Level is the
+	// tier, not this.
+	ReqLevel uint8
 	// TypeID4 is characterdata column 12. The client classification gates
 	// ignore it, but the reference server's spawn routine reads the full
 	// TypeID word: monster TID4 4 (the MOB_QT_* quest monsters) never
@@ -252,6 +257,8 @@ const (
 	colCanRevive  = 23
 	colCostRepair = 27
 	colCostRevive = 28
+	// _RefObjCommon's ReqLevel1, the first required-level pair's level.
+	colReqLevel1 = 33
 
 	// A structure's upgrade gold, guild points and build minutes.
 	colUpgradeGold        = 110
@@ -494,6 +501,10 @@ func parseMonsterRefTables(textdataDir string, tables [][][]string) map[uint32]M
 			}
 			var costRepair, costRevive, upgradeGold, upgradeGuildPoints, buildMinutes uint32
 			var canRevive bool
+			var reqLevel uint32
+			if structure && len(cols) > colReqLevel1 {
+				reqLevel, _ = columnUint32(cols, colReqLevel1)
+			}
 			if structure && len(cols) > colCostRevive {
 				costRepair, _ = columnUint32(cols, colCostRepair)
 				costRevive, _ = columnUint32(cols, colCostRevive)
@@ -514,6 +525,7 @@ func parseMonsterRefTables(textdataDir string, tables [][][]string) map[uint32]M
 				UpgradeGold:        upgradeGold,
 				UpgradeGuildPoints: upgradeGuildPoints,
 				BuildMinutes:       buildMinutes,
+				ReqLevel:           uint8(reqLevel),
 				TypeID4:            uint8(tid4),
 				Codename:           codename,
 				OneDamageHits:      oneDamageHitCodenames[codename],

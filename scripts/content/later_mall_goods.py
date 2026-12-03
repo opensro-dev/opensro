@@ -77,6 +77,7 @@ marker strips its previous rows before a rebuild lists them again.
 ===========================================================================
 """
 import collections
+import dataclasses
 from contextlib import ExitStack
 import json
 import re
@@ -85,6 +86,10 @@ from pathlib import Path
 from vsro import import_vsro_alexandria as tables
 from avatars import mall_avatar_import as avatars
 from content import mall_tables as mall
+from content.mall_tables import (
+	GOODS_PACKAGE, GOODS_SLOT, GOODS_TAB, PACKAGE_CODE, PACKAGE_ID, PACKAGE_WIDTH, PRICE_CURRENCY, PRICE_PACKAGE,
+	SCRAP_ITEM, SCRAP_PACKAGE, SCRAP_WIDTH, TAB_CODE, in_service,
+)
 from content import variant_tables
 from core import game_tree
 from core.atomic_write import write_atomically
@@ -97,17 +102,20 @@ from core import build_env
 
 MARKER = ".opensro-later-mall.json"
 FORMAT = "opensro-later-mall-v1"
+# The marker's JSON indent, for a reader comparing two runs.
+MARKER_INDENT = 2
 SHOP_TAB_TABLE = "refshoptab.txt"
-SHOP_TAB_CODE = 3
 TAB_LABEL = 5
 TEXT_TABLE = "textuisystem.txt"
 # The Devil's Spirit's tabs (#4240 part 4): the tree has neither, so a
 # good in one lists only when the step carries the tab over from the
 # later client, as mall_avatar_import carries the attachment tab.
 NASRUN_TABS = ("MALL_PREMIUM_NASRUN", "MALL_PREMIUM_NASRUN_ETC")
-GOODS_TAB, GOODS_PACKAGE, GOODS_SLOT = 2, 3, 4
-PACKAGE_ID, PACKAGE_CODE = 2, 3
-SCRAP_PACKAGE, SCRAP_ITEM = 2, 3
+# The goods tabs a later good may sell from: the mall's and, to be
+# reported, the second-currency shop's.
+SOLD_TABS = ("MALL_", "PRE_MALL_")
+# A raw textuisystem shard row's key and English columns (#4328).
+TEXT_KEY, TEXT_ENGLISH = 2, 9
 ITEM_ID, ITEM_CODE, CHARACTER_CODE = 1, 2, 2
 MALL_TAB = "MALL_"
 # No degree at or above this is sold while the goods switch is on
@@ -277,6 +285,37 @@ def unlisted_reason(tab, package, later_index, tree):
 
 
 # ================
+# GoodsPass
+#
+# One goods_rows pass: the later tables it lists from, the tree's stock
+# of packages, identities and slots, and what it has listed so far.
+# ================
+@dataclasses.dataclass
+class GoodsPass:
+	tree: object
+	rent_rows: dict
+	item_by_id: dict
+	package_row: dict = dataclasses.field(default_factory=dict)
+	scraps: dict = dataclasses.field(default_factory=lambda: collections.defaultdict(list))
+	prices: dict = dataclasses.field(default_factory=lambda: collections.defaultdict(list))
+	have: set = dataclasses.field(default_factory=set)
+	joinable: set = dataclasses.field(default_factory=set)
+	tree_currencies: dict = dataclasses.field(default_factory=lambda: collections.defaultdict(set))
+	used_ids: set = dataclasses.field(default_factory=set)
+	next_id: int = 0
+	next_slot: collections.Counter = dataclasses.field(default_factory=collections.Counter)
+	rows: dict = dataclasses.field(default_factory=dict)
+	listed: list = dataclasses.field(default_factory=list)
+	unlisted: collections.Counter = dataclasses.field(default_factory=collections.Counter)
+	rent_terms: set = dataclasses.field(default_factory=set)
+	rentals: int = 0
+	staged_rentals: int = 0
+	unstage: set = dataclasses.field(default_factory=set)
+	remapped: dict = dataclasses.field(default_factory=dict)
+	joined: dict = dataclasses.field(default_factory=dict)
+
+
+# ================
 # goods_rows
 #
 # The four tables' rows that list every later good the tree can sell,
@@ -288,123 +327,214 @@ def unlisted_reason(tab, package, later_index, tree):
 # them every rental stays out, as before the rental clock.
 # ================
 def goods_rows(later, tree, rent_rows=None, item_by_id=None):
-	rent_rows = rent_rows or {}
-	item_by_id = item_by_id or {}
-	package_row = {row[PACKAGE_CODE]: row for row in later["refpackageitem.txt"]
-		if row and row[0] == later_tables.SERVICE_ON and len(row) >= 9}
-	scraps = collections.defaultdict(list)
-	for row in later["refscrapofpackageitem.txt"]:
-		if row and row[0] == later_tables.SERVICE_ON and len(row) >= 20:
-			scraps[row[SCRAP_PACKAGE]].append(row)
-	prices = collections.defaultdict(list)
-	for row in later["refpricepolicyofitem.txt"]:
-		if row and row[0] == later_tables.SERVICE_ON and len(row) > mall.MALL_PRICE_AMOUNT and row[3] in MALL_CURRENCIES:
-			prices[row[2]].append(row)
-	current = tree.mall_rows
-	packaged = {row[PACKAGE_CODE] for row in current["refpackageitem.txt"] if len(row) > PACKAGE_CODE}
-	have = packaged | {row[GOODS_PACKAGE] for row in current["refshopgoods.txt"] if len(row) > GOODS_PACKAGE}
-	# A package a gold shop of the tree sells, but no mall tab (the
-	# degree 10-11 Immortal and Astral stones, Alexandria's accessory
-	# goods), joins the mall on its own package: only the goods row and
-	# the mall prices it lacks are added (#4658). A package no shop
-	# lists (the Kangaroo and Pegasus scrolls) is the server's mall
-	# category layout's to sell (commerce/mallcategories.go), never here.
-	in_mall = {row[GOODS_PACKAGE] for row in current["refshopgoods.txt"]
-		if len(row) > GOODS_PACKAGE and row[GOODS_TAB].startswith(MALL_TAB)}
-	in_shop = {row[GOODS_PACKAGE] for row in current["refshopgoods.txt"] if len(row) > GOODS_PACKAGE}
-	joinable = (packaged & in_shop) - in_mall
-	tree_currencies = collections.defaultdict(set)
-	for row in current["refpricepolicyofitem.txt"]:
-		if len(row) > 3:
-			tree_currencies[row[2]].add(row[3])
-	used_ids = {int(row[PACKAGE_ID]) for row in current["refpackageitem.txt"] if len(row) > PACKAGE_ID and row[PACKAGE_ID].isdigit()}
-	next_id = max(used_ids | {int(row[PACKAGE_ID]) for row in package_row.values() if row[PACKAGE_ID].isdigit()}, default=0) + 1
-	next_slot = collections.Counter()
-	for row in current["refshopgoods.txt"]:
-		if len(row) > GOODS_SLOT and row[GOODS_SLOT].isdigit():
-			next_slot[row[GOODS_TAB]] = max(next_slot[row[GOODS_TAB]], int(row[GOODS_SLOT]) + 1)
-	sold = sorted((row for row in later["refshopgoods.txt"] if row and row[0] == later_tables.SERVICE_ON and len(row) > GOODS_SLOT
-		and row[GOODS_TAB].startswith(("MALL_", "PRE_MALL_")) and (row[GOODS_PACKAGE] not in have or row[GOODS_PACKAGE] in joinable)),
-		key=lambda row: (row[GOODS_TAB], int(row[GOODS_SLOT]) if row[GOODS_SLOT].isdigit() else 0))
-	rows = {name: [] for name, _ in mall.MALL_TABLES}
-	rows[RENT_TABLE] = []
-	listed, unlisted = [], collections.Counter()
-	rent_terms, rentals = set(), 0
-	remapped, joined = {}, {}
-	for row in sold:
-		package = row[GOODS_PACKAGE]
-		tab = TAB_REMAP.get(row[GOODS_TAB], row[GOODS_TAB])
-		if tab != row[GOODS_TAB]:
-			remapped[package] = tab
-		if package in listed:
-			continue
-		reason = unlisted_reason(tab, package, (package_row, scraps, prices, rent_rows, item_by_id), tree)
-		if reason is not None:
-			unlisted[reason.split(":")[0]] += 1
-			continue
-		if package in joinable:
-			added = [price for price in prices[package] if price[3] not in tree_currencies[package]]
-			if not added:
-				unlisted["no mall price the package lacks"] += 1
-				continue
-			rows["refpricepolicyofitem.txt"].extend(mall.converted_price(price) for price in added)
-			rows["refshopgoods.txt"].append(mall.goods_row(tab, package, next_slot[tab]))
-			joined[package] = sorted(price[3] for price in added)
-			next_slot[tab] += 1
-			listed.append(package)
-			continue
-		package_id = None
-		if int(package_row[package][PACKAGE_ID]) in used_ids:
-			package_id, next_id = next_id, next_id + 1
-		used_ids.add(int(package_id if package_id is not None else package_row[package][PACKAGE_ID]))
-		mall.copy_later_package(rows, later, mall.LaterPackage(package_row[package], prices[package], tab,
-			next_slot[tab], package_id=package_id))
-		next_slot[tab] += 1
-		listed.append(package)
-		rented = [scrap for scrap in scraps[package]
-			if len(scrap) > SCRAP_RENT and scrap[SCRAP_RENT] not in (NO_RENT, "")]
-		if rented:
-			rentals += 1
-		for scrap in rented:
-			term = scrap[SCRAP_RENT]
-			if term not in rent_terms:
-				rent_terms.add(term)
-				rows[RENT_TABLE].append(built_rent_row(rent_rows[term], scrap[SCRAP_ITEM], tree))
-	# Goods an earlier step already staged (the avatar import lists the
-	# avatars it carries before this step runs) sell through the same
-	# goods table, so their rent rows must ship too: a staged rental
-	# without its row stops the mall load, the runtime shape of the
-	# native refusal. A term the shipped table cannot sell unstages
-	# the good instead (the summary names it for add_goods to strip).
-	staged_rentals, unstage = 0, set()
-	for package in sorted(have):
-		package_scraps = scraps.get(package, [])
-		terms = sorted({row[SCRAP_RENT] for row in package_scraps
-			if len(row) > SCRAP_RENT and row[SCRAP_RENT] not in (NO_RENT, "")})
-		if not terms:
-			continue
-		for term in terms:
-			scrap = next(row for row in package_scraps if len(row) > SCRAP_RENT and row[SCRAP_RENT] == term)
-			reason, rent_row = rent_verdict(term, scrap, rent_rows, item_by_id)
-			if reason is not None:
-				unlisted[reason.split(":")[0]] += 1
-				unstage.add(package)
-				break
-			if term not in rent_terms:
-				rent_terms.add(term)
-				rows[RENT_TABLE].append(built_rent_row(rent_row, scrap[SCRAP_ITEM], tree))
-		else:
-			staged_rentals += 1
-	for tab, slots in next_slot.items():
+	run = GoodsPass(tree, rent_rows or {}, item_by_id or {})
+	read_later_goods(run, later)
+	take_tree_stock(run, tree.mall_rows)
+	run.rows = {name: [] for name, _ in mall.MALL_TABLES}
+	run.rows[RENT_TABLE] = []
+	for row in sold_goods(run, later):
+		list_good(run, later, row)
+	for package in sorted(run.have):
+		ship_staged_rentals(run, package)
+	for tab, slots in run.next_slot.items():
 		if slots > mall.MALL_SLOTS:
 			raise ValueError(f"{tab} would hold {slots} goods; the mall's one-byte slot holds {mall.MALL_SLOTS}")
-	# A carried tab the step must write: one a listed good landed in
-	# that the tree itself does not have.
-	carried = sorted({row[GOODS_TAB] for row in rows["refshopgoods.txt"]} & set(tree.carry_tabs))
-	return rows, {"packages": [package for package in listed if package not in joined], "joined": joined, "listed": len(listed), "rentals": rentals + staged_rentals,
-		"rentTerms": sorted(rent_terms), "unstage": sorted(unstage), "tabs": carried,
-		"remapped": {package: remapped[package] for package in listed if package in remapped},
-		"unlisted": dict(sorted(unlisted.items()))}
+	return run.rows, goods_summary(run)
+
+
+# ================
+# read_later_goods
+#
+# The later client's packages by code, scraps and mall prices by package.
+# ================
+def read_later_goods(run, later):
+	run.package_row = {row[PACKAGE_CODE]: row for row in later["refpackageitem.txt"] if in_service(row, PACKAGE_WIDTH)}
+	for row in later["refscrapofpackageitem.txt"]:
+		if in_service(row, SCRAP_WIDTH):
+			run.scraps[row[SCRAP_PACKAGE]].append(row)
+	for row in later["refpricepolicyofitem.txt"]:
+		if in_service(row, mall.MALL_PRICE_AMOUNT + 1) and row[PRICE_CURRENCY] in MALL_CURRENCIES:
+			run.prices[row[PRICE_PACKAGE]].append(row)
+
+
+# ================
+# take_tree_stock
+#
+# The tree's packages, the ones it can join to the mall, their present
+# currencies, the identities taken and each tab's next free slot. A
+# package a gold shop of the tree sells, but no mall tab (the degree
+# 10-11 Immortal and Astral stones, Alexandria's accessory goods),
+# joins the mall on its own package: only the goods row and the mall
+# prices it lacks are added (#4658). A package no shop lists (the
+# Kangaroo and Pegasus scrolls) is the server's mall category layout's
+# to sell (commerce/mallcategories.go), never here.
+# ================
+def take_tree_stock(run, current):
+	goods = [row for row in current["refshopgoods.txt"] if len(row) > GOODS_PACKAGE]
+	packaged = {row[PACKAGE_CODE] for row in current["refpackageitem.txt"] if len(row) > PACKAGE_CODE}
+	in_shop = {row[GOODS_PACKAGE] for row in goods}
+	in_mall = {row[GOODS_PACKAGE] for row in goods if row[GOODS_TAB].startswith(MALL_TAB)}
+	run.have = packaged | in_shop
+	run.joinable = (packaged & in_shop) - in_mall
+	for row in current["refpricepolicyofitem.txt"]:
+		if len(row) > PRICE_CURRENCY:
+			run.tree_currencies[row[PRICE_PACKAGE]].add(row[PRICE_CURRENCY])
+	run.used_ids = {int(row[PACKAGE_ID]) for row in current["refpackageitem.txt"]
+		if len(row) > PACKAGE_ID and row[PACKAGE_ID].isdigit()}
+	later_ids = {int(row[PACKAGE_ID]) for row in run.package_row.values() if row[PACKAGE_ID].isdigit()}
+	run.next_id = max(run.used_ids | later_ids, default=0) + 1
+	for row in goods:
+		if len(row) > GOODS_SLOT and row[GOODS_SLOT].isdigit():
+			run.next_slot[row[GOODS_TAB]] = max(run.next_slot[row[GOODS_TAB]], int(row[GOODS_SLOT]) + 1)
+
+
+# ================
+# sold_goods
+#
+# The later goods rows in a mall tab whose package the tree lacks or
+# can join, by tab and later slot.
+# ================
+def sold_goods(run, later):
+	sold = [row for row in later["refshopgoods.txt"] if in_service(row, GOODS_SLOT + 1)
+		and row[GOODS_TAB].startswith(SOLD_TABS)
+		and (row[GOODS_PACKAGE] not in run.have or row[GOODS_PACKAGE] in run.joinable)]
+	return sorted(sold, key=lambda row: (row[GOODS_TAB], int(row[GOODS_SLOT]) if row[GOODS_SLOT].isdigit() else 0))
+
+
+# ================
+# list_good
+#
+# One later goods row: listed in its (remapped) tab, joined to a tree
+# package, or counted under the reason it stays out.
+# ================
+def list_good(run, later, row):
+	package = row[GOODS_PACKAGE]
+	tab = TAB_REMAP.get(row[GOODS_TAB], row[GOODS_TAB])
+	if tab != row[GOODS_TAB]:
+		run.remapped[package] = tab
+	if package in run.listed:
+		return
+	tables_of = (run.package_row, run.scraps, run.prices, run.rent_rows, run.item_by_id)
+	reason = unlisted_reason(tab, package, tables_of, run.tree)
+	if reason is not None:
+		run.unlisted[reason.split(":")[0]] += 1
+		return
+	if package in run.joinable:
+		join_good(run, package, tab)
+		return
+	copy_good(run, later, package, tab)
+
+
+# ================
+# join_good
+#
+# A tree package joins the mall: its goods row and the mall prices it
+# lacks, or none when it already has every one.
+# ================
+def join_good(run, package, tab):
+	added = [price for price in run.prices[package] if price[PRICE_CURRENCY] not in run.tree_currencies[package]]
+	if not added:
+		run.unlisted["no mall price the package lacks"] += 1
+		return
+	run.rows["refpricepolicyofitem.txt"].extend(mall.converted_price(price) for price in added)
+	run.rows["refshopgoods.txt"].append(mall.goods_row(tab, package, run.next_slot[tab]))
+	run.joined[package] = sorted(price[PRICE_CURRENCY] for price in added)
+	run.next_slot[tab] += 1
+	run.listed.append(package)
+
+
+# ================
+# copy_good
+#
+# A later package copied into the tree, its identity moved past every
+# identity taken when the tree uses it, with its rental terms' rows.
+# ================
+def copy_good(run, later, package, tab):
+	authored = int(run.package_row[package][PACKAGE_ID])
+	package_id = None
+	if authored in run.used_ids:
+		package_id, run.next_id = run.next_id, run.next_id + 1
+	run.used_ids.add(authored if package_id is None else package_id)
+	mall.copy_later_package(run.rows, later, mall.LaterPackage(run.package_row[package], run.prices[package], tab,
+		run.next_slot[tab], package_id=package_id))
+	run.next_slot[tab] += 1
+	run.listed.append(package)
+	rented = [scrap for scrap in run.scraps[package] if rent_term(scrap)]
+	if rented:
+		run.rentals += 1
+	for scrap in rented:
+		add_rent_row(run, rent_term(scrap), run.rent_rows[rent_term(scrap)], scrap)
+
+
+# ================
+# rent_term
+#
+# A scrap's rental term, or "" for a scrap sold outright.
+# ================
+def rent_term(scrap):
+	if len(scrap) <= SCRAP_RENT or scrap[SCRAP_RENT] == NO_RENT:
+		return ""
+	return scrap[SCRAP_RENT]
+
+
+# ================
+# add_rent_row
+#
+# A rental term's refrentitem row, once per term.
+# ================
+def add_rent_row(run, term, rent_row, scrap):
+	if term in run.rent_terms:
+		return
+	run.rent_terms.add(term)
+	run.rows[RENT_TABLE].append(built_rent_row(rent_row, scrap[SCRAP_ITEM], run.tree))
+
+
+# ================
+# ship_staged_rentals
+#
+# Goods an earlier step already staged (the avatar import lists the
+# avatars it carries before this step runs) sell through the same goods
+# table, so their rent rows must ship too: a staged rental without its
+# row stops the mall load, the runtime shape of the native refusal. A
+# term the shipped table cannot sell unstages the good instead (the
+# summary names it for add_goods to strip); the terms before it keep
+# their rows.
+# ================
+def ship_staged_rentals(run, package):
+	package_scraps = run.scraps.get(package, [])
+	terms = sorted({rent_term(row) for row in package_scraps} - {""})
+	if not terms:
+		return
+	for term in terms:
+		scrap = next(row for row in package_scraps if rent_term(row) == term)
+		reason, rent_row = rent_verdict(term, scrap, run.rent_rows, run.item_by_id)
+		if reason is not None:
+			run.unlisted[reason.split(":")[0]] += 1
+			run.unstage.add(package)
+			return
+		add_rent_row(run, term, rent_row, scrap)
+	run.staged_rentals += 1
+
+
+# ================
+# goods_summary
+#
+# What a pass listed, joined, rented, unstaged and left out; a carried
+# tab is one a listed good landed in that the tree itself does not have.
+# ================
+def goods_summary(run):
+	carried = sorted({row[GOODS_TAB] for row in run.rows["refshopgoods.txt"]} & set(run.tree.carry_tabs))
+	return {
+		"packages": [package for package in run.listed if package not in run.joined],
+		"joined": run.joined,
+		"listed": len(run.listed),
+		"rentals": run.rentals + run.staged_rentals,
+		"rentTerms": sorted(run.rent_terms),
+		"unstage": sorted(run.unstage),
+		"tabs": carried,
+		"remapped": {package: run.remapped[package] for package in run.listed if package in run.remapped},
+		"unlisted": dict(sorted(run.unlisted.items())),
+	}
 
 
 # ================
@@ -435,31 +565,7 @@ def strip_joined(variant, joined):
 def joined_row(name, cells, joined):
 	if name == "refshopgoods.txt":
 		return len(cells) > GOODS_PACKAGE and cells[GOODS_PACKAGE] in joined and cells[GOODS_TAB].startswith(MALL_TAB)
-	return len(cells) > 3 and cells[3] in joined.get(cells[2], ())
-
-
-# ================
-# carried_tab_row
-#
-# The later client's refshoptab row for tab, as the step carries it
-# over (mall_avatar_import.attach_tab_row does the same for the
-# attachment tab): its group, label and identity, the identity moved
-# past the tree's when it is taken. Appended last, it shifts no other
-# tab's index (mallcatalog.go numbers tabs by row order within a
-# shop). Refused when the later client has no such tab either.
-# ================
-def carried_tab_row(current, later, tab):
-	authored = [row for row in later if len(row) > SHOP_TAB_CODE and row[0] == later_tables.SERVICE_ON and row[SHOP_TAB_CODE] == tab]
-	if not authored:
-		raise ValueError(f"the later client has no {tab} tab to carry over")
-	row = list(authored[0])
-	row[1] = mall.NATIVE_SOURCE
-	taken = {int(cells[2]) for cells in current if len(cells) > 2 and cells[2].isdigit()}
-	identity = int(row[2])
-	while identity in taken:
-		identity += 1
-	row[2] = str(identity)
-	return row
+	return len(cells) > PRICE_CURRENCY and cells[PRICE_CURRENCY] in joined.get(cells[PRICE_PACKAGE], ())
 
 
 # ================
@@ -475,12 +581,20 @@ def later_label_texts(source, symbols):
 	if not symbols:
 		return found
 	for shard in source.files(TEXT_TABLE):
-		for row in tables.table_rows(source.file(shard)):
-			if len(row) > 9 and row[2] in symbols and row[2] not in found:
-				found[row[2]] = row[9]
+		found.update(shard_label_texts(tables.table_rows(source.file(shard)), symbols, found))
 		if len(found) == len(symbols):
 			break
 	return found
+
+
+# ================
+# shard_label_texts
+#
+# One textuisystem shard's English for the symbols not yet found.
+# ================
+def shard_label_texts(rows, symbols, found):
+	return {row[TEXT_KEY]: row[TEXT_ENGLISH] for row in reversed(rows)
+		if len(row) > TEXT_ENGLISH and row[TEXT_KEY] in symbols and row[TEXT_KEY] not in found}
 
 
 # ================
@@ -529,8 +643,6 @@ def item_degree(row):
 # build_env.deployed_switch, the profile's one reader.
 # ================
 def goods_off(env=None, server_root=None):
-	if server_root is None:
-		return build_env.deployed_switch(GOODS_OFF_FLAG, env)
 	return build_env.deployed_switch(GOODS_OFF_FLAG, env, server_root)
 
 
@@ -541,7 +653,7 @@ def goods_off(env=None, server_root=None):
 # ================
 def read_tree(read, goods_off=False):
 	mall_rows = {name: tables.table_rows(read.file(name, missing=b"")) for name, _ in mall.MALL_TABLES}
-	tabs = {row[SHOP_TAB_CODE] for row in tables.table_rows(read.file(SHOP_TAB_TABLE, missing=b"")) if len(row) > SHOP_TAB_CODE}
+	tabs = {row[TAB_CODE] for row in tables.table_rows(read.file(SHOP_TAB_TABLE, missing=b"")) if len(row) > TAB_CODE}
 	degrees = {}
 	for row in sharded_rows(read, "itemdata.txt"):
 		degree = item_degree(row)
@@ -621,17 +733,18 @@ def list_goods(variant, later_root, marker):
 		source = later_tables.Archive.media(*archives["Media"])
 		later = {name: source.rows(name, optional=True) for name, _ in mall.MALL_TABLES}
 		rent_rows = {row[RENT_CODE]: row for row in source.rows(RENT_TABLE, optional=True)
-			if row and row[0] == later_tables.SERVICE_ON and len(row) > RENT_CODE}
-		item_by_id = {row[1]: row[2] for row in source.rows("itemdata.txt", optional=True, width=3) if len(row) > 2}
+			if in_service(row, RENT_CODE + 1)}
+		item_by_id = {row[ITEM_ID]: row[ITEM_CODE] for row in source.rows("itemdata.txt", optional=True, width=ITEM_CODE + 1)
+			if len(row) > ITEM_CODE}
 		later_tabs = source.rows(SHOP_TAB_TABLE, optional=True)
 		label_texts = later_label_texts(source,
-			{row[TAB_LABEL] for row in later_tabs if len(row) > TAB_LABEL and row[SHOP_TAB_CODE] in NASRUN_TABS})
+			{row[TAB_LABEL] for row in later_tabs if len(row) > TAB_LABEL and row[TAB_CODE] in NASRUN_TABS})
 	tree = read_tree(read, goods_off())
 	# The Spirit's tabs may be carried when the later client has them
 	# and the tree does not; a tab is written only if a good lands in
 	# it (goods_rows reports those in the summary's tabs).
 	tree.carry_tabs = {code for code in NASRUN_TABS if code not in tree.shop_tabs
-		and any(len(row) > SHOP_TAB_CODE and row[0] == later_tables.SERVICE_ON and row[SHOP_TAB_CODE] == code for row in later_tabs)}
+		and any(in_service(row, TAB_CODE + 1) and row[TAB_CODE] == code for row in later_tabs)}
 	rows, summary = goods_rows(later, tree, rent_rows, item_by_id)
 	if summary.get("unstage"):
 		mall.strip_mall(variant, set(summary["unstage"]))
@@ -644,7 +757,7 @@ def list_goods(variant, later_root, marker):
 			text_tables.append_rows(read.file(RENT_TABLE, missing=b""), rows[RENT_TABLE]))
 	summary["tabLabels"] = carry_tabs(variant, read, summary.get("tabs", []), later_tabs, label_texts)
 	summary.update({"enabled": True, "format": FORMAT, "laterArchiveHashes": identities})
-	write_atomically(marker, (json.dumps(summary, indent=2) + "\n").encode("utf-8"))
+	write_atomically(marker, (json.dumps(summary, indent=MARKER_INDENT) + "\n").encode("utf-8"))
 	return summary
 
 
@@ -661,7 +774,7 @@ def carry_tabs(variant, read, codes, later_tabs, label_texts):
 	current = tables.table_rows(read.file(SHOP_TAB_TABLE, missing=b""))
 	carried = []
 	for code in codes:
-		row = carried_tab_row(current, later_tabs, code)
+		row = mall.carried_tab_row(current, later_tabs, code)
 		carried.append(row)
 		current.append(row)
 	variant.write(variant_tables.text_path(SHOP_TAB_TABLE),

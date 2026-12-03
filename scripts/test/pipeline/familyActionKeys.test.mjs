@@ -41,7 +41,7 @@ async function keyer( t ) {
 		await store.shutdown();
 		await rm( root, { recursive: true, force: true } );
 	} );
-	return spec => keyOf( store, defineAction( spec ), {} );
+	return spec => keyOf( store, defineAction( spec ) );
 }
 
 test("the dungeon-worlds key moves with the admitted sectors", async ( t ) => {

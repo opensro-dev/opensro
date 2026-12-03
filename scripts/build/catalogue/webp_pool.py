@@ -24,6 +24,7 @@ from pathlib import Path
 import PIL
 
 # scripts/ holds the build's shared Python (build_parallelism.py).
+from core import build_env
 from core.build_parallelism import build_jobs
 
 # CHUNK_PAIRS hands each worker this many pairs at a time: small enough to
@@ -123,7 +124,7 @@ def encode_pairs( pairs, encode, settings, cache_dir ):
 	jobs = [ ( encode, cache_dir, key, source, targets ) for key, ( source, targets ) in groups.items() ]
 	if not jobs:
 		return { "written": 0, "cached": 0 }
-	with Pool( min( build_jobs(), len( jobs ) ) ) as pool:
+	with Pool( min( build_jobs(), len( jobs ) ), initializer=build_env.pool_worker ) as pool:
 		hits = pool.map( encode_one, jobs, chunksize=CHUNK_PAIRS )
 	cached = sum( len( job[4] ) for job, hit in zip( jobs, hits ) if hit )
 	return { "written": len( pairs ), "encoded": len( jobs ) - sum( hits ), "cached": cached }

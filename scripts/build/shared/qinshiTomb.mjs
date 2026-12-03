@@ -20,26 +20,19 @@ shard spawned 79 species no shipped pack could draw (#2024).
 */
 
 import { serverSourceRoot } from "../world/paths.mjs";
-import { loadServerOverlayRows, shardSwitchEnabled, shardSwitchPosture } from "./shardSwitch.mjs";
+import { loadServerOverlayRows, shardSwitchEnabled } from "./shardSwitch.mjs";
 
 const QINSHI_TOMB_ENV = "SRO_QINSHI_TOMB";
+// The arena whose encounters need the cave's actors and skills, and the
+// words its Go reader takes.
+const SOOK_ARENA_ENV = "SRO_SOOK_SURVIVAL_ARENA";
+const SOOK_ARENA_ON_WORDS = [ "1", "on", "true" ];
 
 // Mirrors monster.QinShiTombFromEnv: 1, on, true or yes.
 const QINSHI_TOMB_ON_WORDS = [ "1", "on", "true", "yes" ];
 
 // A degree-10 compound branch: heavy_10_aa.bsr, spear_10.bsr.
 const DEGREE_10_BRANCH = /_10(?=(?:_[a-z]+)?\.bsr$)/i;
-
-/*
-================
-qinshiTombShardPosture
-
-SRO_QINSHI_TOMB as the deployment sets it (shardSwitch.mjs).
-================
-*/
-export function qinshiTombShardPosture() {
-	return shardSwitchPosture( QINSHI_TOMB_ENV );
-}
 
 /*
 ================
@@ -58,11 +51,13 @@ export function qinshiTombEnabled() {
 qinshiTombCombatEnabled
 
 Port-only: arena encounters need cave actors and skills, never cave doors.
+The arena follows the shard's deployed posture, as the tomb does: read
+raw, an unset shell left the actors out while the deployed profile ran
+the arena (the #2024 split).
 ================
 */
 export function qinshiTombCombatEnabled() {
-	const arena = (process.env.SRO_SOOK_SURVIVAL_ARENA ?? "").trim().toLowerCase();
-	return qinshiTombEnabled() || [ "1", "true", "on" ].includes( arena );
+	return qinshiTombEnabled() || shardSwitchEnabled( SOOK_ARENA_ENV, SOOK_ARENA_ON_WORDS );
 }
 
 /*

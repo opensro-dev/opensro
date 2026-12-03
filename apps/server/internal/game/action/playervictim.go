@@ -74,11 +74,13 @@ type playerStruck struct {
 	// before is the victim's HP ahead of each impact (a drain's cap).
 	before        []uint32
 	fatal, struck bool
+	hpChanged     bool
+	linkedShare   bool
 	refugeHealed  bool
 	warCombat     domain.GuildWarCombat
 	killer        *enterworld.Character
-	// mpSpent is what dgmp took from MP; mp is the MP it left.
-	mpSpent, mp      uint32
+	// hp is the HP the hit left; mpSpent is what dgmp took from MP and mp what it left.
+	hp, mpSpent, mp  uint32
 	deathEffects     []wire.Frame
 	deathProgression []wire.Frame
 	// withdrawn closes the casts a displacement interrupted.
@@ -166,7 +168,7 @@ landed hits wear its armour and its blocks its shield.
 */
 func (rt *Runtime) strikePlayerInDoor(s playerStrike) playerStruck {
 	c := s.victim
-	out := playerStruck{owner: s.owner, killer: s.killer.player}
+	out := playerStruck{owner: s.owner, killer: s.killer.player, linkedShare: s.linkedShare}
 	if s.killer.monster != nil {
 		out.attacker = s.killer.monster.Gid
 	}
@@ -174,7 +176,8 @@ func (rt *Runtime) strikePlayerInDoor(s playerStrike) playerStruck {
 		out.attacker = enterworld.ObjectIDForCharacter(s.killer.player)
 	}
 	hit := abnormal.HitContext{Attack: s.skill.ReplacementPinned && s.skill.Replacement.MatchesExecutionSelector}
-	_, _, remaining, remainingMP := rt.playerKeeperVitals(s.division, c)
+	_, _, initialHP, remainingMP := rt.playerKeeperVitals(s.division, c)
+	remaining := initialHP
 	redirect := rt.effects.DamageToMPPercent(s.division, c.Name)
 	for _, formula := range s.formulas {
 		hit.Magical = hit.Magical || formula.MagicalDamage != 0
@@ -239,6 +242,8 @@ func (rt *Runtime) strikePlayerInDoor(s playerStrike) playerStruck {
 		}
 	}
 	c.CurrentHP = &remaining
+	out.hp = uint32(remaining)
+	out.hpChanged = remaining != initialHP
 	if out.mpSpent != 0 {
 		c.CurrentMP = &remainingMP
 		out.mp = uint32(remainingMP)
@@ -328,14 +333,25 @@ func (rt *Runtime) playerStruckFrames(division string, victim *enterworld.Charac
 		public = append(public, rt.tailwindDamage(division, victim, struck.attacker, now)...)
 		break
 	}
-	if struck.mpSpent != 0 {
-		// The redirected MP reaches its owner alone, as a combat-sourced 0x3057.
+	gid := enterworld.ObjectIDForCharacter(victim)
+	hpPrivate := struck.hpChanged && !struck.fatal && !struck.linkedShare && !struck.refugeHealed
+	// The reference server's PC vitals publisher sends a changed HP and any
+	// redirected MP to the owner alone, as one combat-sourced 0x3057.
+	switch {
+	case hpPrivate && struck.mpSpent != 0:
 		private = append(private, wire.Frame{Opcode: simulation.OpVitalsUpdate,
-			Payload: simulation.MPRefreshPayload(enterworld.ObjectIDForCharacter(victim), simulation.VitalsSourceCombatDamage, struck.mp)})
+			Payload: simulation.VitalsRefreshWithSourcePayload(gid, simulation.VitalsSourceCombatDamage,
+				simulation.Vitals{CurrentHP: struck.hp, CurrentMP: struck.mp})})
+	case hpPrivate:
+		private = append(private, wire.Frame{Opcode: simulation.OpVitalsUpdate,
+			Payload: simulation.HPRefreshPayload(gid, simulation.VitalsSourceCombatDamage, struck.hp)})
+	case struck.mpSpent != 0:
+		private = append(private, wire.Frame{Opcode: simulation.OpVitalsUpdate,
+			Payload: simulation.MPRefreshPayload(gid, simulation.VitalsSourceCombatDamage, struck.mp)})
 	}
 	if struck.refugeHealed && !struck.fatal {
-		public = append(public, wire.Frame{Opcode: simulation.OpVitalsUpdate, Payload: simulation.HPRefreshPayload(enterworld.ObjectIDForCharacter(victim), simulation.VitalsSourceSkillRecovery, uint32(enterworld.CurrentHP(victim)))})
-		public = append(public, crowVisualFrame(crowVisual{gid: enterworld.ObjectIDForCharacter(victim), kind: crowPlumeVisual, book: 1, at: rt.LiveSpawnFor(division, victim)}))
+		public = append(public, wire.Frame{Opcode: simulation.OpVitalsUpdate, Payload: simulation.HPRefreshPayload(gid, simulation.VitalsSourceSkillRecovery, uint32(enterworld.CurrentHP(victim)))})
+		public = append(public, crowVisualFrame(crowVisual{gid: gid, kind: crowPlumeVisual, book: 1, at: rt.LiveSpawnFor(division, victim)}))
 	}
 	statuses := rt.playerAbnormalPublication(division, victim, struck.owner)
 	public = append(public, statuses.public...)

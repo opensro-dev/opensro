@@ -86,8 +86,6 @@ from core.sro_paths import AVATARS_ARCHIVE_PINS, EXTRACTED_ROOT, REPO_ROOT, V169
 from core import build_env
 
 FLAG = "SRO_PETS"
-# Build-only (the server has no row): unset imports the pets.
-FLAG_DEFAULT = "on"
 # The one pinned archive the avatar pass reads (#3254): the v2.355
 # export's pets ride the same zip and the same sha256 pin, so the build
 # has one optional supply chain, not two.
@@ -159,6 +157,16 @@ MALL_TAB = {
 # lane exists. Fellows need no petdesign entry: they run their native
 # rows, and the report's design-entry need stays attack-only.
 LANE_KINDS = ("pickup", "attack", "transport", "vehicle", "fellow")
+# A skilldata row's identity and codename columns.
+SKILL_ID, SKILL_CODE = 1, 3
+# A later name-text row in the VSRO layout the name merge reads: the
+# later cell each of its cells takes (None leaves it empty), the
+# narrowest later row read, and a row's cells after its service and key.
+NAME_TEXT_CELLS = (0, 1, 2, None, None, 5, 4, 7, 8, 9, None)
+NAME_TEXT_WIDTH = 10
+NAME_TEXT_AFTER_KEY = 2
+# The markers' JSON indent, for a reader comparing two runs.
+MARKER_INDENT = 2
 
 
 # ================
@@ -173,7 +181,7 @@ LANE_KINDS = ("pickup", "attack", "transport", "vehicle", "fellow")
 # (SRO_AVATARS_ZIP) under this same SRO_PETS switch.
 # ================
 def enabled(env=None):
-	return build_env.switch(FLAG, env, FLAG_DEFAULT)
+	return build_env.switch(FLAG, env)
 
 
 # ================
@@ -386,7 +394,7 @@ def stage_pet_skills(client_skills, variant, skill_shard, char_rows, previous_sk
 		variant_tables.remove_shard(variant, SKILL_INDEX, skill_shard)
 		return char_rows, {}
 	native_skills = cap110_monsters.tree_skills(variant, skill_shard)
-	client_skills = [row for row in client_skills if len(row) > 3 and row[1].isdigit()]
+	client_skills = [row for row in client_skills if len(row) > SKILL_CODE and row[SKILL_ID].isdigit()]
 	added, skill_map = cap110_monsters.merge_skills(native_skills, client_skills, needed, previous_skills or {})
 	for row in char_rows:
 		row[characters.NATIVE_DEFAULT_SKILL_AT:characters.NATIVE_DEFAULT_SKILL_END] = [
@@ -395,7 +403,7 @@ def stage_pet_skills(client_skills, variant, skill_shard, char_rows, previous_sk
 		]
 	variant.write(variant_tables.text_path(skill_shard), cap110_monsters.encode_rows(added))
 	variant_tables.list_shard_last(variant, SKILL_INDEX, skill_shard)
-	return char_rows, {row[3]: int(row[1]) for row in added}
+	return char_rows, {row[SKILL_CODE]: int(row[SKILL_ID]) for row in added}
 
 
 def read_marker(output, source):
@@ -527,14 +535,14 @@ def _merge_name_text(variant, char_rows, item_rows, later_text, report):
 	# later_text_row brings a v1.696 17-column row (text id after the
 	# service cell) to the VSRO layout this merge reads, as stage_kinds
 	# does; a VSRO row passes through unchanged.
-	later = [[row[0], row[1], row[2], "", "", row[5], row[4], row[7], row[8], row[9], ""]
+	later = [[row[cell] if cell is not None else "" for cell in NAME_TEXT_CELLS]
 		for row in (later_world_import.later_text_row(row) for row in characters.translation_rows(later_text))
-		if len(row) >= 10]
+		if len(row) >= NAME_TEXT_WIDTH]
 	texts = [row for row in later if row[1] in wanted]
 	later = {row[1]: row for row in reversed(later)}
 	typos = {key: NAME_KEY_TYPOS[key] for key in sorted(wanted - later.keys())
 		if NAME_KEY_TYPOS.get(key) in later}
-	texts += [[later[single][0], key, *later[single][2:]] for key, single in typos.items()]
+	texts += [[later[single][0], key, *later[single][NAME_TEXT_AFTER_KEY:]] for key, single in typos.items()]
 	if texts:
 		variant.write(name_path, characters.append_rows(base, texts))
 	if typos:
@@ -553,10 +561,12 @@ def _merge_name_text(variant, char_rows, item_rows, later_text, report):
 # a player of that tab expects). None when the tab sells nothing.
 # ================
 def tab_price(current, tab):
-	packages = {row[3] for row in current["refshopgoods.txt"] if len(row) > 3 and row[2] == tab}
+	packages = {row[mall.GOODS_PACKAGE] for row in current["refshopgoods.txt"]
+		if len(row) > mall.GOODS_PACKAGE and row[mall.GOODS_TAB] == tab}
 	prices = collections.Counter(
-		row[mall.MALL_PRICE_AMOUNT - 1] for row in current["refpricepolicyofitem.txt"]
-		if len(row) > mall.MALL_PRICE_AMOUNT - 1 and row[2] in packages and row[3] == mall.SILK_CURRENCY
+		row[mall.NATIVE_PRICE_AMOUNT] for row in current["refpricepolicyofitem.txt"]
+		if len(row) > mall.NATIVE_PRICE_AMOUNT and row[mall.PRICE_PACKAGE] in packages
+		and row[mall.PRICE_CURRENCY] == mall.SILK_CURRENCY
 	)
 	return prices.most_common(1)[0][0] if prices else None
 
@@ -598,7 +608,7 @@ def _list_in_mall(variant, item_rows, report, prior, source, native_goods=()):
 	current = mall.without_packages(current, stale)
 	kind_of_scroll = {code: added["kind"] for added in report.get("added", []) for code in added.get("scrolls", [])}
 	kind_of_scroll.update({row[items.CODENAME]: kind for row, kind, _ in native_goods})
-	sold = {row[3] for row in current["refscrapofpackageitem.txt"] if len(row) > 3}
+	sold = {row[mall.SCRAP_ITEM] for row in current["refscrapofpackageitem.txt"] if len(row) > mall.SCRAP_ITEM}
 	# A native kind some scroll of it already sells (the flute's silk copy,
 	# the rabbit's gold one) needs no second listing; only kinds nobody can
 	# get list.
@@ -612,12 +622,12 @@ def _list_in_mall(variant, item_rows, report, prior, source, native_goods=()):
 			item_rows.append(row)
 	slots = collections.defaultdict(lambda: -1)
 	for row in current["refshopgoods.txt"]:
-		if len(row) > 4 and row[4].lstrip("-").isdigit():
-			slots[row[2]] = max(slots[row[2]], int(row[4]))
+		if len(row) > mall.GOODS_SLOT and row[mall.GOODS_SLOT].lstrip("-").isdigit():
+			slots[row[mall.GOODS_TAB]] = max(slots[row[mall.GOODS_TAB]], int(row[mall.GOODS_SLOT]))
 	rows = {name: [] for name, _ in mall.MALL_TABLES}
 	ids = mall_authoring.AuthoredIds(
 		{name: [] for name, _ in mall.MALL_TABLES}, current,
-		{int(row[2]) for row in current["refpackageitem.txt"] if len(row) > 2 and row[2].isdigit()})
+		mall.package_ids(current))
 	packages = []
 	for row in sorted(item_rows, key=lambda row: row[items.CODENAME]):
 		code = row[items.CODENAME]
@@ -634,7 +644,7 @@ def _list_in_mall(variant, item_rows, report, prior, source, native_goods=()):
 		else:
 			slots[tab] += 1
 			package = mall_authoring.author_package(rows, row, ids, price)
-			rows["refshopgoods.txt"].append(["1", mall.NATIVE_SOURCE, tab, package, str(slots[tab])] + ["-1", items.UNUSED] * 4)
+			rows["refshopgoods.txt"].append(mall.goods_row(tab, package, slots[tab]))
 			packages.append(package)
 	for name, _ in mall.MALL_TABLES:
 		if rows[name]:
@@ -711,7 +721,7 @@ def _write_pass(variant, source, char_rows, item_rows, report):
 	lay_shard(variant, ITEM_INDEX, source["item_shard"], sorted(item_rows, key=lambda row: int(row[items.IDENTITY])))
 	report["enabled"] = True
 	report["source"] = source["name"]
-	write_atomically(variant.root / source["report"], (json.dumps(report, indent=2) + "\n").encode("utf-8"))
+	write_atomically(variant.root / source["report"], (json.dumps(report, indent=MARKER_INDENT) + "\n").encode("utf-8"))
 	return report
 
 

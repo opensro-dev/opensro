@@ -158,3 +158,40 @@ func TestSiegeWorldLoginPlacesTheAttackerAtItsCamp(t *testing.T) {
 		t.Fatalf("the attacker logged in to %08x at %+v, want its camp", uint32(world), pose)
 	}
 }
+
+/*
+================
+TestSiegeWorldLoginReplacingALiveSessionPlacesBySide
+
+A lobby login can arrive while the character's previous session is still
+admitted (the link-dead window). Natively the enter-game step always enters
+the PC its lobby entry built, so the new login is placed by side as well;
+the same session admitted again (a socket resume) keeps its spot.
+================
+*/
+func TestSiegeWorldLoginReplacingALiveSessionPlacesBySide(t *testing.T) {
+	rt, c, clock := janganLoginFixture(t)
+	rt.Fortresses.SetPeriod(testDivision, fortress.PeriodWar, true)
+	key := simulation.WorldKey(testDivision, c.Name)
+	saved := rt.liveSpawn(key, c, clock.NowMs())
+	if err := rt.AdmitCharacterSession(testDivision, c.Name, 1); err != nil {
+		t.Fatal(err)
+	}
+	if world, pose := instance.ID(domain.CharacterWorldInstance(c)), rt.liveSpawn(key, c, clock.NowMs()); world.Definition() != 2 || pose != saved {
+		t.Fatalf("a resumed session moved to %08x at %+v", uint32(world), pose)
+	}
+	want, ok := rt.fortressRevival(testDivision, c)
+	if !ok {
+		t.Fatal("no fortress placement during the war")
+	}
+	if err := rt.AdmitCharacterSession(testDivision, c.Name, 2); err != nil {
+		t.Fatal(err)
+	}
+	world, pose := instance.ID(domain.CharacterWorldInstance(c)), rt.liveSpawn(key, c, clock.NowMs())
+	if world != want.world || world != instance.Pack(1, portalWorldLayer) || pose.RegionID != want.spawn.RegionID || pose.X != want.spawn.X {
+		t.Fatalf("the replacing login entered %08x at %+v, want %08x at %+v", uint32(world), pose, uint32(want.world), want.spawn)
+	}
+	if lease, ok := rt.EntryPopulationLease(testDivision, c.Name); !ok || lease.ID != world {
+		t.Fatalf("the membership stayed in %+v", lease)
+	}
+}

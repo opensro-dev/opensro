@@ -42,6 +42,9 @@ from content import later_tables
 from core import game_tree
 from core import shard_switch
 
+# A real later-world switch row the map-world fixture flips: a name with
+# no row is refused where it is read.
+MAP_WORLD_SWITCH = "SRO_SOOK_SURVIVAL_ARENA"
 # The availability file, its header and one sector's bit (JMXVMFO).
 MAPINFO = later_sectors.MAPINFO
 MAPINFO_HEADER = b"JMXVMFO 1000" + bytes(12)
@@ -534,7 +537,7 @@ class MissingExportTest(unittest.TestCase):
 # pin, the Media read and the empty monster pass.
 # ================
 class MapWorldTest(unittest.TestCase):
-	SPEC = later.WorldImport(label="mapworld", flag="SRO_TEST_MAP_WORLD", root_env="SRO_TEST_MAP_ROOT",
+	SPEC = later.WorldImport(label="mapworld", flag=MAP_WORLD_SWITCH, root_env="SRO_V1696_ROOT",
 		character_shard="characterdata_990000.txt", skill_shard="skilldata_990000.txt",
 		marker=".opensro-mapworld.json", pin_file=Path("pins.json"), pin_sentence="test",
 		region_label="Map world", population_files=())
