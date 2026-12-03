@@ -594,7 +594,8 @@ class LinkTests(unittest.TestCase):
 			root = Path(scratch)
 			(root / "native" / "sub").mkdir(parents=True)
 			(root / "native" / "sub" / "a.txt").write_bytes(b"native")
-			variant_files.link_tree(root / "native", root / "variant")
+			(root / "variant" / "sub").mkdir(parents=True)
+			variant_files.link_file(root / "native" / "sub" / "a.txt", root / "variant" / "sub" / "a.txt")
 			variant_files.replace_file(root / "variant" / "sub" / "a.txt", b"changed")
 			self.assertEqual((root / "native" / "sub" / "a.txt").read_bytes(), b"native")
 			self.assertEqual((root / "variant" / "sub" / "a.txt").read_bytes(), b"changed")
@@ -698,10 +699,10 @@ class AddGatesTests(unittest.TestCase):
 # ClearContentTests
 #
 # A rebuild over last release's variant starts from an empty extracted/
-# tree (ops #368 review): link_tree skips a target that exists, so a kept
-# tree would keep a re-extracted native file's old bytes and a dropped
-# file forever. The build state and the generated tree beside it stay,
-# and a native file a link named is untouched.
+# tree (ops #368 review): the steps only add, so a kept tree would keep
+# a re-laid native file's old bytes and a dropped file forever. The build
+# state and the generated tree beside it stay, and a native file a link
+# named is untouched.
 # ================
 class ClearContentTests(unittest.TestCase):
 	def setUp(self):
@@ -724,8 +725,8 @@ class ClearContentTests(unittest.TestCase):
 		(self.variant / ".generated").mkdir()
 		(self.variant / variant.VARIANT_MANIFEST).write_text("{}", encoding="utf-8")
 		out = variant.clear_content(self.variant, self.native)
-		out.mkdir(parents=True)
-		variant_files.link_tree(self.native / "Media_extracted", out / "Media_extracted")
+		(out / "Media_extracted").mkdir(parents=True)
+		variant_files.link_file(self.native_file, out / "Media_extracted" / "a.txt")
 		self.assertEqual((out / "Media_extracted" / "a.txt").read_bytes(), b"new native bytes")
 		self.assertFalse((out / "Media_extracted" / "dropped.txt").exists())
 		self.assertFalse((self.variant / variant.VARIANT_MANIFEST).exists())
@@ -734,8 +735,8 @@ class ClearContentTests(unittest.TestCase):
 
 	def test_clearing_a_linked_tree_leaves_the_native_file(self):
 		out = variant.clear_content(self.variant, self.native)
-		out.mkdir(parents=True)
-		variant_files.link_tree(self.native / "Media_extracted", out / "Media_extracted")
+		(out / "Media_extracted").mkdir(parents=True)
+		variant_files.link_file(self.native_file, out / "Media_extracted" / "a.txt")
 		variant.clear_content(self.variant, self.native)
 		self.assertEqual(self.native_file.read_bytes(), b"new native bytes")
 
@@ -759,8 +760,8 @@ def recorded_step():
 #
 # #5187: the variant root must never lay a finished tree down again
 # because a journal's arguments moved - the build refuses and names
-# the move - and stamped_build refuses outright when the native
-# extraction it would build over is not there.
+# the move - and stamped_build refuses outright when the game root
+# it would build from holds none of the client's archives.
 # ================
 class MovedJournalTests(unittest.TestCase):
 	# ================
@@ -811,13 +812,13 @@ class MovedJournalTests(unittest.TestCase):
 			self.assertEqual(variant_steps.journal_path(variant_root).read_bytes(), journal)
 
 	# ================
-	# test_stamped_build_refuses_a_missing_native_extraction
+	# test_stamped_build_refuses_a_missing_native_archive
 	#
 	# With SRO_GAME_ROOT lost, the game root resolves beside the
-	# checkout and its extracted/ is not there; the build refuses
+	# checkout and its archives are not there; the build refuses
 	# before the stamp is cleared and names the root it resolved.
 	# ================
-	def test_stamped_build_refuses_a_missing_native_extraction(self):
+	def test_stamped_build_refuses_a_missing_native_archive(self):
 		with tempfile.TemporaryDirectory() as temp:
 			root = Path(temp)
 			missing = root / "beside-the-checkout" / "extracted"
@@ -834,7 +835,7 @@ class MovedJournalTests(unittest.TestCase):
 				with self.assertRaises(SystemExit) as raised:
 					variant.stamped_build(args, root / "vsro", root / "stage1", root / "variant")
 			message = str(raised.exception)
-			self.assertIn(str(missing), message)
+			self.assertIn("Media.pk2", message)
 			self.assertIn(str(missing.parent), message)
 			self.assertIn("SRO_GAME_ROOT", message)
 			self.assertEqual(cleared, [])

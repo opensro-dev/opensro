@@ -1,14 +1,13 @@
 """
 ===========================================================================
 
-test_client_preparation.py - the PK2 reader and the client preparation tool
+test_client_preparation.py - the PK2 reader and the client build inputs
 
 Builds small synthetic PK2 archives with the client's directory cipher, so
-the reader (scripts/core/sro_pk2.py) and the extractor
-(scripts/core/prepare_client_resources.py) are tested without game data:
-nested folders, CP949 names with ASCII-only case folding, directory guards,
-path containment, and repair of a damaged extraction. The doctor runs as a
-process against scratch game roots.
+the reader (scripts/core/sro_pk2.py) and the write guard
+(scripts/core/atomic_write.py) are tested without game data: nested
+folders, CP949 names with ASCII-only case folding, directory guards and
+path containment. The doctor runs as a process against scratch game roots.
 
 	py -3 -B -m unittest discover -s scripts/test/python
 
@@ -26,7 +25,6 @@ from unittest import mock
 
 
 from core import atomic_write
-from core import prepare_client_resources as prepare
 from core import sro_pk2
 
 HEADER_BYTES = 256
@@ -206,21 +204,7 @@ class KeptWalkTests(unittest.TestCase):
 		self.assertEqual(list(Path(self.cache).rglob("*.json")), [])
 
 
-class ExtractionTests(unittest.TestCase):
-	def test_extracts_then_repairs_only_damaged_files(self):
-		with tempfile.TemporaryDirectory() as scratch:
-			archive = Path(scratch) / "Sample.pk2"
-			archive.write_bytes(sample_archive())
-			output = Path(scratch) / "Sample_extracted"
-			files, written, _ = prepare.extract_archive(archive, output)
-			self.assertEqual((files, written), (3, 3))
-			self.assertEqual((output / "텍스쳐" / "검.ddj").read_bytes(), b"\x01\x02\x03")
-			self.assertEqual(prepare.extract_archive(archive, output)[1], 0)
-			(output / "Readme.TXT").write_bytes(b"damaged")
-			(output / "nested" / "deep.bin").unlink()
-			self.assertEqual(prepare.extract_archive(archive, output)[1], 2)
-			self.assertEqual((output / "Readme.TXT").read_bytes(), b"hello")
-
+class WriteGuardTests(unittest.TestCase):
 	def test_refuses_names_that_leave_the_output_folder(self):
 		with tempfile.TemporaryDirectory() as scratch:
 			root = Path(scratch)
@@ -231,7 +215,12 @@ class ExtractionTests(unittest.TestCase):
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-EXTRACTED_FOLDERS = ("Media_extracted", "Data_extracted", "Map_extracted", "Particles_extracted", "Music_mp3")
+# The archives the build reads in place (scripts/lib/gameTree.mjs
+# GAME_ARCHIVES, surfaced by scripts/build/shared/clientInputs.mjs) and
+# the folder `pnpm assets prepare` converts Music.pk2 into
+# (scripts/build/world/paths.mjs nativeMusicRoot).
+GAME_ARCHIVE_FILES = ("Media.pk2", "Data.pk2", "Map.pk2", "Particles.pk2")
+MUSIC_FOLDER = "Music_mp3"
 
 
 LATER_SOURCES = ("SRO_VSRO_ROOT", "SRO_V1696_ROOT", "SRO_AVATARS_ZIP")
@@ -245,11 +234,11 @@ def run_doctor(game_root, **later):
 
 
 def complete_root(root):
-	for name in ("SRO_Client.exe", "Particles.pk2"):
+	for name in ("SRO_Client.exe", "Particles.pk2", *GAME_ARCHIVE_FILES):
 		(Path(root) / name).write_bytes(b"x")
-	for folder in EXTRACTED_FOLDERS:
-		(Path(root) / "extracted" / folder).mkdir(parents=True)
-		(Path(root) / "extracted" / folder / "file").write_bytes(b"x")
+	music = Path(root) / "extracted" / MUSIC_FOLDER
+	music.mkdir(parents=True)
+	(music / "track.mp3").write_bytes(b"x")
 
 
 class DoctorTests(unittest.TestCase):
@@ -259,8 +248,9 @@ class DoctorTests(unittest.TestCase):
 		with tempfile.TemporaryDirectory() as root:
 			result = run_doctor(root)
 			self.assertEqual(result.returncode, 1)
-			for name in ("SRO_Client.exe", "Particles.pk2", *EXTRACTED_FOLDERS):
+			for name in ("SRO_Client.exe", "Particles.pk2", *GAME_ARCHIVE_FILES):
 				self.assertIn(name, result.stdout)
+			self.assertIn("holds no converted music", result.stdout)
 
 	def test_a_complete_root_passes_the_build_inputs(self):
 		with tempfile.TemporaryDirectory() as root:
@@ -301,10 +291,10 @@ class DoctorTests(unittest.TestCase):
 			self.assertRegex(result.stdout, r"warn\s+DirectX runtime\s+.*portable mips")
 			self.assertNotRegex(result.stdout, r"FAIL\s+DirectX")
 
-	def test_an_empty_folder_counts_as_missing(self):
+	def test_an_empty_music_folder_counts_as_missing(self):
 		with tempfile.TemporaryDirectory() as root:
-			(Path(root) / "extracted" / "Music_mp3").mkdir(parents=True)
-			self.assertIn("extracted/Music_mp3 is missing or empty", run_doctor(root).stdout)
+			(Path(root) / "extracted" / MUSIC_FOLDER).mkdir(parents=True)
+			self.assertIn("holds no converted music", run_doctor(root).stdout)
 
 
 if __name__ == "__main__":
