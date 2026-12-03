@@ -6,7 +6,7 @@ buildTitleSectorObjectResources.mjs - the shared world object publisher
 Parses one sector's BSR objects (materials, meshes, placements) and
 publishes their textures. DXT power-of-two DDJ sources ship verbatim as
 NTX1 .texture - the authored GPU blocks with a generated mip suffix -
-everything else keeps the converted PNG path.
+everything else publishes its archive image's own surface (.texture).
 
 A published texture names its image source relative to the tree that
 holds it, never as a location: the build root's own name must not reach
@@ -24,6 +24,7 @@ import { probeBlockTextureBytes, publishBlockTextureFile } from "../assets/block
 import { extractedGamePath } from "../../../lib/gameTree.mjs";
 import { dataAssetExists, dataGamePath, loadDataAsset, readDataAssetSync } from "../../shared/jmxAssetIO.mjs";
 import { normalizeAssetPath, publicRoot } from "../paths.mjs";
+import { NATIVE_IMAGE_SUFFIX } from "../../shared/assetPaths.mjs";
 import {
 	BSR_SIGNATURE,
 	parseJmxBmsStaticMesh,
@@ -151,7 +152,7 @@ export async function buildTitleSectorObjectResources( options ) {
 
 	const materialSets = [];
 	const texturePathSet = new Set();
-	/** textureSourcePath -> "dxt1" | "dxt3" | "dxt5" | null (null: stays PNG). */
+	/** textureSourcePath -> "dxt1" | "dxt3" | "dxt5" | null (null: its own surface). */
 	const blockFormats = new Map();
 	const blockFormatFor = async ( textureSourcePath ) => {
 		if ( !blockFormats.has( textureSourcePath ) ) {
@@ -164,10 +165,10 @@ export async function buildTitleSectorObjectResources( options ) {
 		}
 		return blockFormats.get( textureSourcePath );
 	};
-	// Whether the file the copy pass publishes from exists: the block source
-	// for a DXT texture, the converted PNG otherwise (objectTextureSource).
-	// The .ddj alone is not enough: a failed conversion leaves no PNG, the
-	// copy pass skips it, and a record naming it would fail the claim audit.
+	// Whether the image the copy pass publishes from exists: the block
+	// source for a DXT texture, the archive image otherwise
+	// (objectTextureSource); a record naming a missing one would fail the
+	// claim audit.
 	const sourcePresent = new Map();
 	const sourceThereFor = async ( textureSourcePath, blockFormat ) => {
 		if ( !sourcePresent.has( textureSourcePath ) ) {
@@ -227,10 +228,10 @@ export async function buildTitleSectorObjectResources( options ) {
 	is still listed in `lightmapsMissing`, which the dungeon build prints.
 
 	A .ddj the archive does ship is different: retail draws that lightmap,
-	so a converted PNG the build failed to write is a pipeline fault. The
+	so an image the archives lack is a pipeline fault. The
 	record still names no file (a never-written path would fail the claim
 	audit of a reused region), but the source joins texturePathSet, and the
-	copy pass reports the missing PNG in `missing` as it does a material
+	copy pass reports the missing image in `missing` as it does a material
 	texture's. Outdoor, title and character-select builds print nothing
 	from `lightmapsMissing`, so that list alone would hide the fault.
 	================
@@ -250,7 +251,7 @@ export async function buildTitleSectorObjectResources( options ) {
 		}
 		return {
 			sourcePath: source.sourcePath,
-			texturePublicPath: objectTexturePublicPath( area, source.sourcePath, blockFormat ? ".texture" : ".png" ),
+			texturePublicPath: objectTexturePublicPath( area, source.sourcePath, NATIVE_IMAGE_SUFFIX ),
 			uvs: source.uvs
 		};
 	}
@@ -323,14 +324,14 @@ objectTextureSource
 
 The image a material texture comes from: the DDJ's game path for a DXT
 texture (published from the archive's blocks), else its converted name
-("Data_extracted/<path>.png", textures/gameImages.mjs).
+("Data_extracted/<path>.texture", textures/gameImages.mjs).
 ================
 */
 export function objectTextureSource( { textureSourcePath, blockFormat } ) {
 	if ( blockFormat ) {
 		return dataGamePath( textureSourcePath );
 	}
-	return `Data_extracted/${objectTextureImageRelativePath( textureSourcePath, ".png" )}`;
+	return `Data_extracted/${objectTextureImageRelativePath( textureSourcePath, NATIVE_IMAGE_SUFFIX )}`;
 }
 
 /*
@@ -341,9 +342,8 @@ One material texture's published record. The image source is named
 relative to the tree that holds it, never as a location: a published
 asset must not carry the build root's own name, or two builds of the same
 sources into differently named roots differ byte for byte. A block source
-lives in the licensed game tree and keeps its game-relative name; a
-converted PNG lives in the generated tree's intermediate images and is
-named under them.
+keeps its game-relative name; any other image keeps its published-image
+name ("Data_extracted/<path>.texture"). Both publish as .texture.
 ================
 */
 export function objectTextureRecord( options ) {
@@ -352,7 +352,7 @@ export function objectTextureRecord( options ) {
 	return {
 		sourcePath: textureSourcePath,
 		imageSourcePath: blockFormat ? extractedGamePath( source ) : source,
-		imagePublicPath: objectTexturePublicPath( area, textureSourcePath, blockFormat ? ".texture" : ".png" ),
+		imagePublicPath: objectTexturePublicPath( area, textureSourcePath, NATIVE_IMAGE_SUFFIX ),
 		...(blockFormat ? { blockFormat } : {})
 	};
 }
@@ -363,8 +363,7 @@ copyObjectMaterialTextures
 
 Publish each material texture: block sources (probeBlockTextureBytes
 admitted) as one content-addressed NTX1 encode of the authored DDJ, the
-rest as converted PNG copies. The PNG of a block source is NOT published -
-the .texture is the only shipped artifact for it.
+rest as their archive image's own surface (gameImageTexture).
 ================
 */
 async function copyObjectMaterialTextures( options ) {
@@ -418,7 +417,7 @@ materialTexturePublicPath
 
 The public path a material names for its texture, or null when it names
 none or the file it is published from is absent (objectTextureSource: the
-block source, or the converted PNG). A path to a file the
+block source, or the archive image). A path to a file the
 build never writes is a broken reference: a region reused on a later run
 re-claims every path its kept records name (publicationLedger.mjs
 claimKeptOutput), and the claim audit then refuses the whole build. The
@@ -429,7 +428,7 @@ material without a texture name already does (world-material.ts).
 */
 export function materialTexturePublicPath( { area, textureSourcePath, blockFormat, sourceThere } ) {
 	if ( !textureSourcePath || !sourceThere ) return null;
-	return objectTexturePublicPath( area, textureSourcePath, blockFormat ? ".texture" : ".png" );
+	return objectTexturePublicPath( area, textureSourcePath, NATIVE_IMAGE_SUFFIX );
 }
 
 /*

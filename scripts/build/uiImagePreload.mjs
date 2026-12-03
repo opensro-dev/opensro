@@ -16,7 +16,7 @@ import { toPublicPath as toPublicAssetPath } from "./shared/assetPaths.mjs";
 import { listFiles } from "../lib/fsUtils.mjs";
 import { writeJsonIfChanged } from "./shared/jsonOut.mjs";
 import { currentClaims, isClaimed, isPublicationOpen } from "./shared/publicationLedger.mjs";
-import { INTERACTIVE_IMAGE_PATTERN, uiImagePreloadReason } from "./shared/uiImageEligibility.mjs";
+import { INTERACTIVE_IMAGE_PATTERN, UI_IMAGE_SUFFIXES, uiImagePreloadReason } from "./shared/uiImageEligibility.mjs";
 import { compareText } from "./shared/textOrder.mjs";
 
 const publicRoot = CLIENT_PUBLIC_ROOT;
@@ -66,10 +66,10 @@ collectUiPreloadImages
 */
 async function collectUiPreloadImages( root, rootPublic, claimed ) {
 	const current = ( filePath ) => !claimed || isClaimed( toPublicAssetPath( filePath, rootPublic ), claimed );
-	const pngFiles = (await listFiles( root, { extensions: [ ".png" ] } )).filter( current );
-	const inventory = new Set( pngFiles.map( file => toPublicAssetPath( file, rootPublic ).toLowerCase() ) );
+	const imageFiles = (await listFiles( root, { extensions: UI_IMAGE_SUFFIXES } )).filter( current );
+	const inventory = new Set( imageFiles.map( file => toPublicAssetPath( file, rootPublic ).toLowerCase() ) );
 	const images = [];
-	for ( const file of pngFiles ) {
+	for ( const file of imageFiles ) {
 		const publicPath = toPublicAssetPath( file, rootPublic );
 		const reason = uiImagePreloadReason( publicPath, inventory );
 		if ( reason ) images.push( { path: publicPath, bytes: (await stat( file )).size, reason } );
@@ -115,7 +115,7 @@ preloadSortBase
 ================
 */
 function preloadSortBase( publicPath ) {
-	return publicPath.replace( INTERACTIVE_IMAGE_PATTERN, ".png" );
+	return publicPath.replace( INTERACTIVE_IMAGE_PATTERN, "$2" );
 }
 
 /*
@@ -124,7 +124,7 @@ preloadStateOrder
 ================
 */
 function preloadStateOrder( publicPath ) {
-	const match = /_(focus|press|disable)\.png$/i.exec( publicPath );
+	const match = INTERACTIVE_IMAGE_PATTERN.exec( publicPath );
 	if ( !match ) return 0;
 	if ( match[1].toLowerCase() === "focus" ) return 1;
 	if ( match[1].toLowerCase() === "press" ) return 2;

@@ -15,7 +15,8 @@ its on-disk spelling, because the table names it with authored case.
 
 import { readFile } from "node:fs/promises";
 import { writeIntoPublicTree } from "../../shared/publicWrite.mjs";
-import { gameImagePng } from "../../textures/gameImages.mjs";
+import { gameImageTexture } from "../../textures/gameImages.mjs";
+import { NATIVE_IMAGE_SUFFIX } from "../../shared/assetPaths.mjs";
 import { claimPublicFile } from "../../shared/publicationLedger.mjs";
 import path from "node:path";
 import { imagePublicRoot, publicRoot, toHex16 } from "../paths.mjs";
@@ -24,7 +25,6 @@ import { mapWithConcurrency } from "../../shared/asyncUtils.mjs";
 import { decodeJmxText } from "../../shared/jmxBinaryReader.mjs";
 import { writeJsonIfChanged } from "../../shared/jsonOut.mjs";
 import { DUNGEON_INFO_PATH, readDungeonInfoRows } from "./dungeonInfo.mjs";
-import { authoredBlockContainer, probeBlockDdsPayload } from "./blockTextures.mjs";
 import { compareText } from "../../shared/textOrder.mjs";
 import { buildGameTree } from "../../../lib/gameTree.mjs";
 
@@ -34,8 +34,6 @@ const DOF_FOLDER = "Data";
 const DOF_NAME_SEPARATORS = /[\\/]+/;
 
 const MISSION_MINIMAP_SOURCE_DIRECTORIES = [ "minimap", "minimap_d" ];
-// A DDJ wraps its DDS file in a 20-byte JMXVDDJ header.
-const DDJ_HEADER_BYTES = 20;
 const MISSION_DUNGEON_MINIMAP_MANIFEST_FORMAT = "sro-mission-dungeon-minimap-manifest";
 const MISSION_DUNGEON_MINIMAP_MANIFEST_VERSION = 1;
 const MISSION_DUNGEON_MINIMAP_MANIFEST_PUBLIC_PATH = "/assets/data/mission-dungeon-minimap.json";
@@ -52,17 +50,14 @@ export async function copyMissionMinimapTileImages( options = {} ) {
 
 	// Publish only tiles whose target is missing or stale: unconditionally rewriting
 	// all ~3.3k tiles refreshed their mtimes every run, defeating downstream hash
-	// caches. A block-compressed retail DDJ (DXT1, 3326 of 3331) ships its own
-	// blocks as an NTX1 .texture, bit-exact with the PNG the converter decoded
-	// from it and a third of its size; the rest keep the converted PNG.
+	// caches. Every tile ships as an NTX1 .texture: a block-compressed retail
+	// DDJ (DXT1, 3326 of 3331) with its authored blocks, the rest with their
+	// own surface (gameImageTexture).
 	const tree = buildGameTree();
 	await mapWithConcurrency( tiles, 16, async ( tile ) => {
 		// Fresh only when the published bytes are exactly what this code
 		// makes from the archive entry, so a format change republishes.
-		const source = await tree.read( tile.gamePath );
-		const bytes = tile.block ?
-			authoredBlockContainer( source, tile.gamePath ) :
-			await gameImagePng( tile.gamePath, tree );
+		const bytes = gameImageTexture( tile.gamePath, tree );
 		const published = await readFile( tile.targetPath ).catch( () => null );
 		if ( published?.equals( bytes ) ) {
 			claimPublicFile( tile.targetPath );
@@ -93,7 +88,7 @@ export async function retailMinimapArt( tiles, tree = buildGameTree() ) {
 			);
 		}
 	}
-	// A tile ships as .texture or .png; the retail inventory compares bases.
+	// The retail inventory compares names without their file type.
 	const converted = new Map(
 		tiles.map( tile => [ tile.publicPath.replace( /\.[a-z]+$/i, "" ).toLowerCase(), tile ] )
 	);
@@ -113,7 +108,7 @@ export function missionMinimapTilePublicPath( sectorX, sectorY ) {
 }
 
 export function missionDungeonMinimapTilePublicPath( directory, prefix, sectorX, sectorY ) {
-	return `/assets/images/Media_extracted/minimap_d/${directory}/${prefix}_${sectorX}x${sectorY}.png`;
+	return `/assets/images/Media_extracted/minimap_d/${directory}/${prefix}_${sectorX}x${sectorY}${NATIVE_IMAGE_SUFFIX}`;
 }
 
 export function buildMissionMinimapTileGrid( regionId, radius = 1 ) {
@@ -159,7 +154,7 @@ export function buildMissionDungeonMinimapTileGrid( selection, position, radius 
 				sectorY,
 				offsetX,
 				offsetY,
-				fileName: hasTile ? `${selection.prefix}_${key}.png` : undefined,
+				fileName: hasTile ? `${selection.prefix}_${key}${NATIVE_IMAGE_SUFFIX}` : undefined,
 				publicPath: hasTile ?
 					missionDungeonMinimapTilePublicPath( selection.directory, selection.prefix, sectorX, sectorY ) :
 					undefined
@@ -171,7 +166,7 @@ export function buildMissionDungeonMinimapTileGrid( selection, position, radius 
 }
 
 function missionMinimapTileFileName( sectorX, sectorY ) {
-	return `${sectorX}x${sectorY}.png`;
+	return `${sectorX}x${sectorY}${NATIVE_IMAGE_SUFFIX}`;
 }
 
 async function listConvertedMinimapImages( directoryName ) {
@@ -183,10 +178,7 @@ async function listConvertedMinimapImages( directoryName ) {
 		throw new Error( `The archives hold no minimap images under ${folder}` );
 	}
 	return mapWithConcurrency( entries, 32, async ( gamePath ) => {
-		const relativePath = gamePath.slice( folder.length + 1 ).replace( /\.ddj$/i, ".png" );
-		const ddj = await tree.read( gamePath );
-		const block = probeBlockDdsPayload( ddj.subarray( DDJ_HEADER_BYTES ) ) === "dxt1";
-		const publishedPath = block ? relativePath.replace( /\.png$/i, ".texture" ) : relativePath;
+		const relativePath = gamePath.slice( folder.length + 1 ).replace( /\.ddj$/i, NATIVE_IMAGE_SUFFIX );
 		const parsedNormalTile = directoryName === "minimap" ? parseMissionMinimapTileName( relativePath ) : undefined;
 		const parsedDungeonTile = directoryName === "minimap_d" ?
 			parseMissionDungeonMinimapTileName( relativePath ) :
@@ -194,11 +186,10 @@ async function listConvertedMinimapImages( directoryName ) {
 		return {
 			directoryName,
 			gamePath,
-			block,
-			targetPath: path.join( imagePublicRoot, "Media_extracted", directoryName, publishedPath ),
+			targetPath: path.join( imagePublicRoot, "Media_extracted", directoryName, relativePath ),
 			fileName: path.basename( relativePath ),
 			relativePath,
-			publicPath: `${publicDirectory}/${publishedPath}`,
+			publicPath: `${publicDirectory}/${relativePath}`,
 			...parsedNormalTile,
 			...parsedDungeonTile
 		};
@@ -378,7 +369,7 @@ async function readDofLabels( gamePath ) {
 }
 
 function parseMissionMinimapTileName( relativePath ) {
-	const match = relativePath.match( /^(\d+)x(\d+)\.png$/i );
+	const match = relativePath.match( /^(\d+)x(\d+)\.texture$/i );
 	if ( !match ) {
 		return undefined;
 	}
@@ -390,7 +381,7 @@ function parseMissionMinimapTileName( relativePath ) {
 }
 
 function parseMissionDungeonMinimapTileName( relativePath ) {
-	const match = relativePath.match( /^([^/]+)\/(.+)_(-?\d+)x(-?\d+)\.png$/i );
+	const match = relativePath.match( /^([^/]+)\/(.+)_(-?\d+)x(-?\d+)\.texture$/i );
 	if ( !match ) {
 		return undefined;
 	}

@@ -20,6 +20,10 @@ The asset build (scripts) and the asset worker read the same rules here.
 // Where a variant set is published: TEXTURE_VARIANT_ROOT + format + the
 // original path below /assets.
 export const TEXTURE_VARIANT_ROOT = "/assets/texture-variants/";
+// The UI archive's images (icons, windows, minimap, launcher) have no
+// variant: a device without BC decodes them on the CPU (native-texture.ts
+// decodeNativeTextureLevel), so the packs carry no second copy of each.
+const UI_IMAGE_ROOT = "/assets/images/Media_extracted/";
 
 /*
 ================
@@ -81,13 +85,15 @@ export function chooseTextureVariant(
 textureVariantPath
 
 The published path of path's variant, or null for a path that has none
-(only native .texture containers under /assets/ are re-encoded).
+(only native .texture containers under /assets/ are re-encoded, never a
+UI image).
 ================
 */
 export function textureVariantPath( path: string, variant: TextureVariant ): string | null {
 	if ( !path.startsWith( "/assets/" ) || !path.endsWith( ".texture" ) || path.startsWith( TEXTURE_VARIANT_ROOT ) ) {
 		return null;
 	}
+	if ( path.startsWith( UI_IMAGE_ROOT ) ) return null;
 	return TEXTURE_VARIANT_ROOT + variant + path.slice( "/assets".length );
 }
 

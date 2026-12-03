@@ -25,7 +25,7 @@ built-in 32-bit PowerShell/.NET and the 32-bit `d3dx9_39.dll` from
 No C++ compiler or DirectX SDK is needed. The fixed runtime and process bitness
 preserve the existing compressed mip bytes. Missing-runtime errors include the
 installation link. Outputs are rebuilt from the game tree's `Map/sun/lens1..8.ddj`
-into `.generated/intermediate/images/Map_extracted/sun/`.
+and published as `Map_extracted/sun/lens<n>.texture`.
 
 Character base materials, environment reflections and equipment glows share
 `scripts/build/shared/nativeCharacterTextures.mjs`. Before model publication,
@@ -45,7 +45,8 @@ Terrain DDS fallback uses that decoder too.
 For a standalone character publisher after changing retail texture inputs,
 first run `pnpm task assets:step -- buildNativeCharacterTextures`. Both this
 prerequisite and the full build acquire the generated-asset lock. The cache
-lives in `.generated/intermediate/images/native-character/`. A missing or
+lives in the build's `.state/cache/native-character-textures/` (or
+`SRO_SHARED_CACHE_ROOT/native-character`). A missing or
 mismatched entry fails publication rather than silently switching formats.
 An older client cannot consume schema 5 (since #3951 each EasyFX effect program and each BMS
 mesh it draws is its own file under `/assets/effects/programs/` and `/assets/effects/meshes/`,

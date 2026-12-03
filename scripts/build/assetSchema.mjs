@@ -25,8 +25,12 @@ History:
   5  EasyFX effect programs as one file per effect and per BMS mesh under
      /assets/effects/programs/ and /assets/effects/meshes/ (#3951); the
      single effects/programs.json is no longer published
+  6  archive images publish as their NTX containers (.texture), never PNG:
+     every "<Archive>_extracted/<path>.png" from a client archive is now
+     "<path>.texture"; images the build draws (portraits, stitched pages,
+     masks, crests, pet icons, the cursor) stay PNG (#5301, #5302)
 
 ===========================================================================
 */
 
-export const ASSET_SCHEMA = 5;
+export const ASSET_SCHEMA = 6;

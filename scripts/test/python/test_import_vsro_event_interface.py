@@ -45,11 +45,11 @@ class EventInterfaceTest(unittest.TestCase):
 		self.assertEqual(layout["textMargin"], 8)
 		self.assertEqual(layout["text"], "First line\nSecond line")
 		self.assertEqual(
-			layout["picBg"], "/assets/images/Media_extracted/interface/event/test_window.png"
+			layout["picBg"], "/assets/images/Media_extracted/interface/event/test_window.texture"
 		)
 		self.assertEqual(
 			layout["picButton"],
-			"/assets/images/Media_extracted/interface/event/test_close.png",
+			"/assets/images/Media_extracted/interface/event/test_close.texture",
 		)
 		self.assertNotIn("buttonRect", layout)
 

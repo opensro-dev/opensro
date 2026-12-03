@@ -72,7 +72,6 @@ const RULES = [
 
 const REPORT = "a report at the path the operator named, outside any game tree";
 const SCRATCH = "scratch for a child converter, in a temporary folder";
-const ASSET_IMPORT = "an asset-build import writing a catalogue in its own folder, outside the variant's steps";
 
 // Files a rule does not apply to, each with its reason. A new entry is a
 // claim that the file's writes are not game-tree content a variant step
@@ -80,29 +79,7 @@ const ASSET_IMPORT = "an asset-build import writing a catalogue in its own folde
 const EXCEPTIONS = {
 	"scripts/avatars/pack_avatars.py": { "Path.write_text": REPORT },
 	"scripts/variant/pack_content.py": { "Path.write_text": REPORT },
-	"scripts/content/area_music.py": { "Path.write_bytes": SCRATCH },
-	"scripts/vsro/import_v1696_worldmap_guide.py": { "Path.write_text": ASSET_IMPORT },
-	"scripts/vsro/import_vsro_arena_maps.py": {
-		"Path.write_text": ASSET_IMPORT,
-		"a shutil copy or move": ASSET_IMPORT
-	},
-	"scripts/vsro/import_vsro_dungeon_maps.py": {
-		"Path.write_text": ASSET_IMPORT,
-		"a shutil copy or move": ASSET_IMPORT
-	},
-	"scripts/vsro/import_vsro_event_interface.py": {
-		"Path.write_text": ASSET_IMPORT,
-		"a shutil copy or move": ASSET_IMPORT
-	},
-	"scripts/vsro/import_vsro_renewal_mall.py": {
-		"Path.write_text": ASSET_IMPORT,
-		"a shutil copy or move": ASSET_IMPORT
-	},
-	"scripts/vsro/import_vsro_res_layouts.py": { "Path.write_text": ASSET_IMPORT },
-	"scripts/vsro/import_vsro_tomb_minimap.py": {
-		"Path.write_text": ASSET_IMPORT,
-		"a shutil copy or move": ASSET_IMPORT
-	}
+	"scripts/content/area_music.py": { "Path.write_bytes": SCRATCH }
 };
 
 /*

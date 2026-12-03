@@ -6,7 +6,7 @@ objectTextureRecord.test.mjs - a published texture names no build location
 Two builds of the same sources into differently named generated roots must
 publish the same bytes, so a texture's image source is named relative to
 the tree that holds it: the licensed game tree for a block source, the
-archive image's converted name ("Data_extracted/<path>.png") for a
+archive image's converted name ("Data_extracted/<path>.texture") for a
 converted PNG. A material whose texture source is absent names no texture
 at all.
 
@@ -46,8 +46,8 @@ function recordFor( blockFormat = null ) {
 test("a converted image's record names no build location", () => {
 	const record = recordFor();
 
-	assert.equal( record.imageSourcePath, "Data_extracted/prim/mtrl/particle/pokpo1.png" );
-	assert.equal( record.imagePublicPath, "/assets/world/outdoor/object-textures/prim/mtrl/particle/pokpo1.png" );
+	assert.equal( record.imageSourcePath, "Data_extracted/prim/mtrl/particle/pokpo1.texture" );
+	assert.equal( record.imagePublicPath, "/assets/world/outdoor/object-textures/prim/mtrl/particle/pokpo1.texture" );
 });
 
 test("a material whose texture source is absent names no texture", () => {
@@ -71,7 +71,7 @@ test("a material whose texture source is absent names no texture", () => {
 test("a material whose texture source is present names its published file", () => {
 	assert.equal(
 		materialTexturePublicPath( { area: "outdoor", textureSourcePath, blockFormat: null, sourceThere: true } ),
-		"/assets/world/outdoor/object-textures/prim/mtrl/particle/pokpo1.png"
+		"/assets/world/outdoor/object-textures/prim/mtrl/particle/pokpo1.texture"
 	);
 	assert.equal(
 		materialTexturePublicPath( { area: "outdoor", textureSourcePath, blockFormat: "dxt1", sourceThere: true } ),
@@ -86,7 +86,7 @@ test("a material's texture is judged by the file the copy pass publishes from", 
 	const options = { textureSourcePath, extractedRoot };
 	assert.equal(
 		objectTextureSource( { ...options, blockFormat: null } ),
-		"Data_extracted/prim/mtrl/particle/pokpo1.png"
+		"Data_extracted/prim/mtrl/particle/pokpo1.texture"
 	);
 	assert.equal( path.extname( objectTextureSource( { ...options, blockFormat: "dxt5" } ) ), ".ddj" );
 });

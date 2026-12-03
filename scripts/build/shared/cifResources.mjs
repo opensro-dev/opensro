@@ -13,10 +13,10 @@ Split verbatim from resourcePipeline.mjs (2026-07-28).
 // resinfo layout bundles, runtime image allowlists and the image copy pass.
 import { mkdir, open } from "node:fs/promises";
 import { copyIntoPublicTree, writeIntoPublicTree } from "./publicWrite.mjs";
-import { convertedImagePng, gameImageExtent, gameImageSource } from "../textures/gameImages.mjs";
+import { gameImageExtent, gameImageSource, publishedImageTexture } from "../textures/gameImages.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { toPublicImagePath } from "./assetPaths.mjs";
+import { NATIVE_IMAGE_SUFFIX, toPublicImagePath } from "./assetPaths.mjs";
 
 import {
 	exists,
@@ -484,12 +484,12 @@ async function copyItemDataIconImage( ddjPath, copiedImages ) {
 	if ( copiedImages.has( publicPath ) ) {
 		return;
 	}
-	// Output-name collision (a sibling .tga shares the PNG
-	// stem, e.g. icon/item/etc/qsp_all_potion_1_01.{ddj,tga}): the DDJ's PNG
-	// is written as <stem>.ddj.png; publish it under the plain .png name the
-	// icon-column public-path contract expects.
+	// Output-name collision (a sibling .tga shares the stem, e.g.
+	// icon/item/etc/qsp_all_potion_1_01.{ddj,tga}): the DDJ is named
+	// <stem>.ddj.texture; publish it under the plain name the icon-column
+	// public-path contract expects.
 	const relativePublic = publicPath.replace( /^\/assets\/images\//, "" );
-	const collision = await convertedImagePng( relativePublic.replace( /\.png$/i, ".ddj.png" ) );
+	const collision = await publishedImageTexture( collisionName( relativePublic ) );
 	if ( collision ) {
 		await writeIntoPublicTree( path.join( imagePublicRoot, relativePublic ), collision );
 		copiedImages.add( publicPath );
@@ -506,10 +506,10 @@ async function copyItemDataIconImage( ddjPath, copiedImages ) {
 		return;
 	}
 	const substituteRelative = imagePublicPath( substitute ).replace( /^\/assets\/images\//, "" );
-	for ( const name of [ substituteRelative, substituteRelative.replace( /\.png$/i, ".ddj.png" ) ] ) {
-		const png = await convertedImagePng( name );
-		if ( !png ) continue;
-		await writeIntoPublicTree( path.join( imagePublicRoot, relativePublic ), png );
+	for ( const name of [ substituteRelative, collisionName( substituteRelative ) ] ) {
+		const texture = await publishedImageTexture( name );
+		if ( !texture ) continue;
+		await writeIntoPublicTree( path.join( imagePublicRoot, relativePublic ), texture );
 		copiedImages.add( publicPath );
 		return;
 	}
@@ -913,6 +913,18 @@ function parseNumberList( raw ) {
 
 /*
 ================
+collisionName
+
+The name a DDJ publishes under when a TGA/BMP shares its stem:
+<stem>.ddj.texture (textures/gameImages.mjs gameImageSource).
+================
+*/
+function collisionName( relative ) {
+	return `${relative.slice( 0, -NATIVE_IMAGE_SUFFIX.length )}.ddj${NATIVE_IMAGE_SUFFIX}`;
+}
+
+/*
+================
 copyImageReference
 ================
 */
@@ -920,9 +932,9 @@ async function copyImageReference( ddjPath, copiedImages ) {
 	const publicPath = imagePublicPath( ddjPath );
 	const relativePublic = publicPath.replace( /^\/assets\/images\//, "" );
 	if ( copiedImages.has( publicPath ) ) return;
-	const png = await convertedImagePng( relativePublic );
-	if ( !png ) return;
-	await writeIntoPublicTree( path.join( imagePublicRoot, relativePublic ), png );
+	const texture = await publishedImageTexture( relativePublic );
+	if ( !texture ) return;
+	await writeIntoPublicTree( path.join( imagePublicRoot, relativePublic ), texture );
 	copiedImages.add( publicPath );
 }
 
@@ -935,9 +947,9 @@ async function copyRequiredImageReference( ddjPath, copiedImages ) {
 	const publicPath = imagePublicPath( ddjPath );
 	const relativePublic = publicPath.replace( /^\/assets\/images\//, "" );
 	if ( copiedImages.has( publicPath ) ) return;
-	const png = await convertedImagePng( relativePublic );
-	if ( !png ) throw new Error( `Required UI image is in no archive: ${ddjPath} (${publicPath}).` );
-	await writeIntoPublicTree( path.join( imagePublicRoot, relativePublic ), png );
+	const texture = await publishedImageTexture( relativePublic );
+	if ( !texture ) throw new Error( `Required UI image is in no archive: ${ddjPath} (${publicPath}).` );
+	await writeIntoPublicTree( path.join( imagePublicRoot, relativePublic ), texture );
 	copiedImages.add( publicPath );
 }
 

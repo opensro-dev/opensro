@@ -15,7 +15,7 @@ reading the sources again.
 
 What the action does not do is publish the textures the bundles name: a
 block texture is an NTX1 encode with its own content cache
-(blockTextures.mjs) and a converted PNG is a copy, and both write files
+(blockTextures.mjs) and any other image its own surface, and both write files
 whose list is only known once the bundles are built. The action returns
 the texture records, and publishDungeonWorlds publishes them, and the
 water images, on a hit and a miss alike.
@@ -139,7 +139,7 @@ publishTextureRecords
 
 The publish half of copyObjectMaterialTextures, from the records a run
 kept: a block source encodes to its NTX1 container, any other texture
-writes its archive image as PNG. Both skip a target that already holds the bytes.
+writes its archive image's own surface (.texture). Both skip a target that already holds the bytes.
 ================
 */
 async function publishTextureRecords( records, root ) {

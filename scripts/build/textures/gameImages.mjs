@@ -16,38 +16,47 @@ a PNG. Nothing is kept between builds but the published file.
 	.dat/.bmp   Windows BMP, 8/24/32 bits (32-bit ignores the fourth byte,
 	            as Pillow did)
 
-The public names keep today's rule: "<Archive>_extracted/<path>.png" names
+The public names keep today's rule: "<Archive>_extracted/<path>.texture" names
 <path>.tga, .dat or .bmp when one exists (the plain name went to the
-non-DDJ image), else <path>.ddj or .dds; "<stem>.ddj.png" names the DDJ
+non-DDJ image), else <path>.ddj or .dds; "<stem>.ddj.texture" names the DDJ
 whose stem a TGA shares.
 
 ===========================================================================
 */
 import { deflateSync } from "node:zlib";
 import { buildGameTree } from "../../lib/gameTree.mjs";
-import { nativeTextureSurface } from "./nativeTextureSource.mjs";
+import {
+	D3DFMT_A8R8G8B8,
+	D3DFMT_DXT1,
+	D3DFMT_DXT3,
+	D3DFMT_DXT5,
+	ddsPayload,
+	DDS_HEIGHT_OFFSET,
+	DDS_WIDTH_OFFSET,
+	nativeTextureFromImage,
+	nativeTextureSurface
+} from "./nativeTextureSource.mjs";
+import { ntxContainer } from "./textureContainers.mjs";
+import { NATIVE_IMAGE_SUFFIX } from "../shared/assetPaths.mjs";
 import { decodeNativeSurface } from "../../../apps/client-next/src/engine/foundation/assets/native-texture.ts";
 
 const EXTRACTED_SUFFIX = "_extracted";
-const PNG_SUFFIX = ".png";
-const COLLISION_SUFFIX = ".ddj.png";
+// A client image's published name; a DDJ whose stem a TGA/BMP shares
+// keeps its extension ahead of the suffix.
+const COLLISION_SUFFIX = `.ddj${NATIVE_IMAGE_SUFFIX}`;
+// The NTX code of an uncompressed BGRA level (D3DFMT_A8R8G8B8).
 // A plain .png name prefers the non-DDJ image that shares its stem.
 const PLAIN_SOURCES = [ ".tga", ".dat", ".bmp", ".ddj", ".dds" ];
 const BLOCK_SOURCES = [ ".ddj", ".dds" ];
 const CHANNELS = 4;
-// A DDJ wraps its DDS file in a 20-byte JMXVDDJ header; the DDS header's extent.
-const DDJ_MAGIC = "JMXVDDJ ";
-const DDJ_HEADER_BYTES = 20;
-const DDS_HEIGHT_OFFSET = 12;
-const DDS_WIDTH_OFFSET = 16;
 const OPAQUE = 255;
 // The NTX codes nativeTextureSource ships, as the client's format names.
 /** @type {Map<number, import("../../../apps/client-next/src/engine/contracts/texture").NativeTexture["format"]>} */
 const NTX_FORMATS = new Map( [
-	[ 21, "bgra8unorm" ],
-	[ 0x31545844, "bc1-rgba-unorm" ],
-	[ 0x33545844, "bc2-rgba-unorm" ],
-	[ 0x35545844, "bc3-rgba-unorm" ]
+	[ D3DFMT_A8R8G8B8, "bgra8unorm" ],
+	[ D3DFMT_DXT1, "bc1-rgba-unorm" ],
+	[ D3DFMT_DXT3, "bc2-rgba-unorm" ],
+	[ D3DFMT_DXT5, "bc3-rgba-unorm" ]
 ] );
 // PNG: signature, IHDR (8-bit RGBA, no interlace), filter 0 per row.
 const PNG_SIGNATURE = Buffer.from( [ 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a ] );
@@ -256,8 +265,8 @@ export function decodeGameImage( bytes, name ) {
 ================
 gameImageSource
 
-The game path behind a converted-image name ("<Archive>_extracted/<path>.png"
-or ".ddj.png"), or null when the archives hold none.
+The game path behind a published image name ("<Archive>_extracted/<path>.texture"
+or ".ddj.texture"), or null when the archives hold none.
 ================
 */
 export async function gameImageSource( relativePng, tree = buildGameTree() ) {
@@ -269,8 +278,10 @@ export async function gameImageSource( relativePng, tree = buildGameTree() ) {
 	const inner = normalized.slice( slash + 1 );
 	const lower = inner.toLowerCase();
 	const collision = lower.endsWith( COLLISION_SUFFIX );
-	if ( !collision && !lower.endsWith( PNG_SUFFIX ) ) throw Error( `${relativePng} is not a .png name` );
-	const stem = inner.slice( 0, -(collision ? COLLISION_SUFFIX : PNG_SUFFIX).length );
+	if ( !collision && !lower.endsWith( NATIVE_IMAGE_SUFFIX ) ) {
+		throw Error( `${relativePng} is not a ${NATIVE_IMAGE_SUFFIX} name` );
+	}
+	const stem = inner.slice( 0, -(collision ? COLLISION_SUFFIX : NATIVE_IMAGE_SUFFIX).length );
 	for ( const extension of collision ? [ ".ddj" ] : PLAIN_SOURCES ) {
 		const gamePath = `${archive}/${stem}${extension}`;
 		if ( await tree.exists( gamePath ) ) return gamePath;
@@ -280,9 +291,43 @@ export async function gameImageSource( relativePng, tree = buildGameTree() ) {
 
 /*
 ================
+gameImageTexture
+
+A client image as the NTX container the client loads, by game path: a
+DDJ or DDS keeps its own blocks or packed levels (nativeTextureSource),
+a TGA/BMP/DAT becomes one BGRA level. No PNG on the way.
+================
+*/
+export function gameImageTexture( gamePath, tree = buildGameTree() ) {
+	const bytes = tree.read( gamePath );
+	const extension = gamePath.slice( gamePath.lastIndexOf( "." ) ).toLowerCase();
+	if ( BLOCK_SOURCES.includes( extension ) ) return nativeTextureFromImage( bytes, gamePath );
+	const { width, height, rgba } = decodeGameImage( bytes, gamePath );
+	return ntxContainer( width, height, D3DFMT_A8R8G8B8, [ bgraOf( rgba ) ] );
+}
+
+/*
+================
+bgraOf
+
+RGBA pixels as the BGRA bytes an NTX level holds.
+================
+*/
+function bgraOf( rgba ) {
+	const bgra = Buffer.from( rgba );
+	for ( let i = 0; i < bgra.length; i += CHANNELS ) {
+		bgra[i] = rgba[i + 2];
+		bgra[i + 2] = rgba[i];
+	}
+	return bgra;
+}
+
+/*
+================
 gameImagePng
 
-A client image's PNG bytes, by game path.
+A client image's PNG bytes, by game path: for the images the build draws
+from archive data (the water bump, model textures inside a GLB).
 ================
 */
 export async function gameImagePng( gamePath, tree = buildGameTree() ) {
@@ -303,14 +348,15 @@ export function gameImagePngSync( gamePath, tree = buildGameTree() ) {
 
 /*
 ================
-convertedImagePng
+publishedImageTexture
 
-The PNG behind a converted-image name, or null when no archive holds it.
+The container behind a published image name, or null when no archive
+holds it.
 ================
 */
-export async function convertedImagePng( relativePng, tree = buildGameTree() ) {
-	const gamePath = await gameImageSource( relativePng, tree );
-	return gamePath ? gameImagePng( gamePath, tree ) : null;
+export async function publishedImageTexture( relative, tree = buildGameTree() ) {
+	const gamePath = await gameImageSource( relative, tree );
+	return gamePath ? gameImageTexture( gamePath, tree ) : null;
 }
 
 /*
@@ -324,9 +370,7 @@ export function gameImageExtent( gamePath, tree = buildGameTree() ) {
 	const bytes = Buffer.from( tree.read( gamePath ) );
 	const extension = gamePath.slice( gamePath.lastIndexOf( "." ) ).toLowerCase();
 	if ( BLOCK_SOURCES.includes( extension ) ) {
-		const dds = bytes.toString( "latin1", 0, DDJ_MAGIC.length ) === DDJ_MAGIC ?
-			bytes.subarray( DDJ_HEADER_BYTES ) :
-			bytes;
+		const dds = ddsPayload( bytes, gamePath );
 		return { width: dds.readUInt32LE( DDS_WIDTH_OFFSET ), height: dds.readUInt32LE( DDS_HEIGHT_OFFSET ) };
 	}
 	if ( extension === ".tga" ) return { width: bytes.readUInt16LE( 12 ), height: bytes.readUInt16LE( 14 ) };

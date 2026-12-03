@@ -111,10 +111,13 @@ checks) reads the same numbers the client ships.
 // Protocol 27 reads the Battle Arena manager's state word on the 0xB45A
 // select grant (#3910); 26 stays served, except by a shard with the
 // opt-in SRO_BATTLE_ARENA on, which serves only 27.
-export const RELEASE_PROTOCOL = 27;
+// Protocol 28 reads asset schema 6, every archive image as its .texture
+// container (#5301, #5302); 27 and older ask for PNGs that are gone, so
+// they are refused.
+export const RELEASE_PROTOCOL = 28;
 // The public reference file's contract (releaseprotocol.ReferencesContract).
 export const REFERENCES_CONTRACT = 4;
 export const RELEASE_PROTOCOL_HEADER = "X-OpenSRO-Protocol";
 // 426 Upgrade Required: the server speaks another release protocol.
 export const RELEASE_OUTDATED_STATUS = 426;
-export const ASSET_SCHEMA = 5;
+export const ASSET_SCHEMA = 6;
