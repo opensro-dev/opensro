@@ -52,6 +52,16 @@ export const CHECK_TASKS = [
 		args: [ "-B", "scripts/build/generate_compiled_quests.py", "--check" ]
 	} ),
 	commandTask( {
+		name: "check:forgotten-world-quests",
+		description: "Verify the Forgotten World quest catalog against its committed evidence",
+		kind: "check",
+		ci: true,
+		requires: [],
+		timeoutClass: "short",
+		command: "python",
+		args: [ "-B", "scripts/build/generate_forgotten_world_quests.py", "--check" ]
+	} ),
+	commandTask( {
 		name: "check:pet-design",
 		description: "Verify the client's pet design module matches the server's design JSON",
 		kind: "check",
@@ -370,6 +380,7 @@ const sourceTasks = [
 	"check:release",
 	"check:loot-catalog",
 	"check:compiled-quests",
+	"check:forgotten-world-quests",
 	"check:pet-design",
 	"check:client-preparation",
 	"check:pipeline-contracts",
@@ -421,6 +432,7 @@ export const CHECK_PIPELINES = Object.freeze( {
 		{ id: "release", task: "check:release", after: [] },
 		{ id: "loot-catalog", task: "check:loot-catalog", after: [] },
 		{ id: "compiled-quests", task: "check:compiled-quests", after: [] },
+		{ id: "forgotten-world-quests", task: "check:forgotten-world-quests", after: [] },
 		{ id: "pet-design", task: "check:pet-design", after: [] },
 		{ id: "client-preparation", task: "check:client-preparation", after: [] },
 		{ id: "pipeline-contracts", task: "check:pipeline-contracts", after: [] },

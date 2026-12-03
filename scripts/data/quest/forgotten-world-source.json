@@ -1,0 +1,1676 @@
+{
+	"format": "sro-forgotten-world-quests-v1",
+	"dossierSHA256": "a0228211a2c3359d8b5c2bec923b2102d18e76de9669acaf772b5237d1a001df",
+	"questSctSHA256": "bf8d6f31c535281c77c399296205f731ba9a480a3f77854f95c43136d324befc",
+	"refqusetrewardSHA256": "91f66b56d778e7e581bf9481975ae78f70fd8fe39b7202e63a2a4a76630dd79c",
+	"refquestrewarditemsSHA256": "a988c7a74c99e9cf8916ed7fe4925689ca1105dc63dec8aa04528b180c9c35e5",
+	"quests": {
+		"QNO_FW_BA1_001": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_BA1_001"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 90, 71],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_MINISTER"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_MINISTER"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_MINISTER"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetTalismanMissionData", "QUEST", 0, "MISSION_TYPE_TALISMANCOLLECTION", "SN_CON_QNO_FW_BA1_001_1", "NPC_KT_MINISTER", "THEME_GOD_FLAME_BURNING_ABYSS", 1],
+				["InsertQuestMenuStringList", "NPC_KT_MINISTER", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_MINISTER_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_BA1_001_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_BA1_001_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_BA1_001_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_BA1_001_04", "BASIC_MENUSTRING_INVENTORY_FULL", "SN_TALK_QNO_FW_BA1_001_05", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_BA1_001_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_BA1_001_07"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 0, "skillExp": 0, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 1, "checkCountry": true, "items": [{"choice": 0, "item": "ITEM_CH_BLADE_09_C_RARE", "count": 1}, {"choice": 0, "item": "ITEM_CH_BOW_09_C_RARE", "count": 1}, {"choice": 0, "item": "ITEM_CH_SPEAR_09_C_RARE", "count": 1}, {"choice": 0, "item": "ITEM_CH_SWORD_09_C_RARE", "count": 1}, {"choice": 0, "item": "ITEM_CH_TBLADE_09_C_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_AXE_09_C_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_CROSSBOW_09_C_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_DAGGER_09_C_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_DARKSTAFF_09_C_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_HARP_09_C_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_STAFF_09_C_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_SWORD_09_C_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_TSTAFF_09_C_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_TSWORD_09_C_RARE", "count": 1}]}
+		},
+		"QNO_FW_BA1_002": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_BA1_002"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 71, 71],
+				["LuaSetStartMethod", 1, 2, "NPC_EU_GENERAL", "NPC_KT_MINISTER"],
+				["LuaQuestInsertNpc", 2, "NPC_EU_GENERAL", "NPC_KT_MINISTER"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_MINISTER"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetDialLogMissionData", "QUEST", 0, "MISSION_TYPE_DIALOG", "SN_CON_QNO_FW_BA1_002_1", 1, "SN_TALK_QNO_FW_BA1_002_05"],
+				["InsertQuestMenuStringList", "NPC_EU_GENERAL", 5, "BASIC_MENUSTRING_GREETING", "SN_NPC_EU_GENERAL_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_BA1_002_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_BA1_002_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_BA1_002_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_BA1_002_04"],
+				["InsertQuestMenuStringList", "NPC_KT_MINISTER", 2, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_MINISTER_QS", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_BA1_002_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 2600, "skillExp": 500, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_BA1_003": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_BA1_003"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 71, 71],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_MINISTER"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_MINISTER"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_MINISTER"],
+				["LuaInsertDependancyQuests", 1, "QNO_FW_BA1_002"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetCollectionItemMissionData", "QUEST", 0, "MISSION_TYPE_GATHER_ITEM_FROM_MONSTER", "SN_CON_QNO_FW_BA1_003_1", 4, "NPC_KT_MINISTER", 1, 20, "ITEM_QNO_FW_BA1_003_1", "MOB_GOD_FLAME_SALAMANDER_A1", 5, "MOB_GOD_FLAME_SALAMANDER_A2", 5, "MOB_GOD_FLAME_SALAMANDER_A3", 5, "MOB_GOD_FLAME_SALAMANDER_A4", 5],
+				["InsertQuestMenuStringList", "NPC_KT_MINISTER", 7, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_MINISTER_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_BA1_003_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_BA1_003_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_BA1_003_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_BA1_003_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_BA1_003_05", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_BA1_003_06"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 163700, "skillExp": 12500, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_BA1_004": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_BA1_004"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 71, 71],
+				["LuaSetStartMethod", 1, 2, "NPC_KT_MINISTER", "NPC_KT_ACCESSORY"],
+				["LuaQuestInsertNpc", 2, "NPC_KT_MINISTER", "NPC_KT_ACCESSORY"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_ACCESSORY"],
+				["LuaInsertDependancyQuests", 1, "QNO_FW_BA1_003"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetDeliverMissionData", "QUEST", 0, "MISSION_TYPE_DELIVER_ITEM", "SN_CON_QNO_FW_BA1_004_1", "NPC_KT_ACCESSORY", 1, 1, "ITEM_QNO_FW_BA1_004_1", 1, "SN_TALK_QNO_FW_BA1_004_06"],
+				["InsertQuestMenuStringList", "NPC_KT_MINISTER", 6, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_MINISTER_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_BA1_004_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_BA1_004_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_BA1_004_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_BA1_004_04", "BASIC_MENUSTRING_INVENTORY_FULL", "SN_TALK_QNO_FW_BA1_004_05"],
+				["InsertQuestMenuStringList", "NPC_KT_ACCESSORY", 2, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_ACCESSORY_QS", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_BA1_004_06"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 2600, "skillExp": 500, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_BA1_005": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_BA1_005"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 72, 71],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_ACCESSORY"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_ACCESSORY"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_ACCESSORY"],
+				["LuaInsertDependancyQuests", 1, "QNO_FW_BA1_004"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetCollectionItemMissionData", "QUEST", 0, "MISSION_TYPE_GATHER_ITEM_FROM_MONSTER", "SN_CON_QNO_FW_BA1_005_1", 4, "NPC_KT_ACCESSORY", 1, 20, "ITEM_QNO_FW_BA1_005_1", "MOB_GOD_FLAME_ARCHER_A1", 5, "MOB_GOD_FLAME_ARCHER_A2", 5, "MOB_GOD_FLAME_ARCHER_A3", 5, "MOB_GOD_FLAME_ARCHER_A4", 5],
+				["InsertQuestMenuStringList", "NPC_KT_ACCESSORY", 7, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_ACCESSORY_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_BA1_005_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_BA1_005_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_BA1_005_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_BA1_005_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_BA1_005_05", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_BA1_005_06"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 130900, "skillExp": 10000, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_BA1_006": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_BA1_006"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 72, 71],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_ACCESSORY"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_ACCESSORY"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_ACCESSORY"],
+				["LuaInsertDependancyQuests", 1, "QNO_FW_BA1_005"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetCollectionItemMissionData", "QUEST", 0, "MISSION_TYPE_GATHER_ITEM_FROM_MONSTER", "SN_CON_QNO_FW_BA1_006_1", 4, "NPC_KT_ACCESSORY", 1, 20, "ITEM_QNO_FW_BA1_006_1", "MOB_GOD_FLAME_EVIL_A1", 5, "MOB_GOD_FLAME_EVIL_A2", 5, "MOB_GOD_FLAME_EVIL_A3", 5, "MOB_GOD_FLAME_EVIL_A4", 5],
+				["InsertQuestMenuStringList", "NPC_KT_ACCESSORY", 7, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_ACCESSORY_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_BA1_006_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_BA1_006_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_BA1_006_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_BA1_006_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_BA1_006_05", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_BA1_006_06"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 99000, "skillExp": 7500, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_BA1_007": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_BA1_007"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 71, 71],
+				["LuaSetStartMethod", 1, 2, "NPC_KT_ACCESSORY", "NPC_KT_MINISTER"],
+				["LuaQuestInsertNpc", 2, "NPC_KT_ACCESSORY", "NPC_KT_MINISTER"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_MINISTER"],
+				["LuaInsertDependancyQuests", 1, "QNO_FW_BA1_006"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetDeliverMissionData", "QUEST", 0, "MISSION_TYPE_DELIVER_ITEM", "SN_CON_QNO_FW_BA1_007_1", "NPC_KT_MINISTER", 1, 1, "ITEM_QNO_FW_BA1_007_1", 1, "SN_TALK_QNO_FW_BA1_007_06"],
+				["InsertQuestMenuStringList", "NPC_KT_ACCESSORY", 6, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_ACCESSORY_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_BA1_007_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_BA1_007_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_BA1_007_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_BA1_007_04", "BASIC_MENUSTRING_INVENTORY_FULL", "SN_TALK_QNO_FW_BA1_007_05"],
+				["InsertQuestMenuStringList", "NPC_KT_MINISTER", 2, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_MINISTER_QS", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_BA1_007_06"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 2600, "skillExp": 500, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_BA1_008": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_BA1_008"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 73, 71],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_MINISTER"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_MINISTER"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_MINISTER"],
+				["LuaInsertDependancyQuests", 1, "QNO_FW_BA1_007"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetCollectionItemMissionData", "QUEST", 0, "MISSION_TYPE_GATHER_ITEM_FROM_MONSTER", "SN_CON_QNO_FW_BA1_008_1", 4, "NPC_KT_MINISTER", 1, 2, "ITEM_QNO_FW_BA1_008_1", "MOB_GOD_FLAME_ADJUTANT_A1", 20, "MOB_GOD_FLAME_ADJUTANT_A2", 20, "MOB_GOD_FLAME_ADJUTANT_A3", 20, "MOB_GOD_FLAME_ADJUTANT_A4", 20],
+				["InsertQuestMenuStringList", "NPC_KT_MINISTER", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_MINISTER_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_BA1_008_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_BA1_008_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_BA1_008_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_BA1_008_04", "BASIC_MENUSTRING_INVENTORY_FULL", "SN_TALK_QNO_FW_BA1_008_07", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_BA1_008_05", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_BA1_008_06"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 327300, "skillExp": 40000, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 1, "checkCountry": true, "items": [{"choice": 0, "item": "ITEM_CH_BLADE_09_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_CH_BOW_09_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_CH_SPEAR_09_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_CH_SWORD_09_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_CH_TBLADE_09_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_AXE_09_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_CROSSBOW_09_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_DAGGER_09_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_DARKSTAFF_09_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_HARP_09_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_STAFF_09_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_SWORD_09_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_TSTAFF_09_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_TSWORD_09_A_RARE", "count": 1}]}
+		},
+		"QNO_FW_BA1_009": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_BA1_009"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 83, 81],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_MINISTER"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_MINISTER"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_MINISTER"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetMissionData_EX", "QUEST", 0, "MISSION_TYPE_KILL_MONSTER", "SN_CON_QNO_FW_BA1_009_1", 4, "MOB_GOD_FLAME_GIGANTIC_B1", "MOB_GOD_FLAME_GIGANTIC_B2", "MOB_GOD_FLAME_GIGANTIC_B3", "MOB_GOD_FLAME_GIGANTIC_B4", 0, 120, 0, 1],
+				["InsertQuestMenuStringList", "NPC_KT_MINISTER", 7, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_MINISTER_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_BA1_009_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_BA1_009_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_BA1_009_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_BA1_009_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_BA1_009_05", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_BA1_009_06"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 205000, "skillExp": 17500, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_BA1_010": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_BA1_010"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 83, 81],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_MINISTER"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_MINISTER"],
+				["LuaInsertDependancyQuests", 1, "QNO_FW_BA1_009"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_MINISTER"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetMissionData_EX", "QUEST", 0, "MISSION_TYPE_KILL_MONSTER", "SN_CON_QNO_FW_BA1_010_1", 4, "MOB_GOD_FLAME_CRAZY_B1", "MOB_GOD_FLAME_CRAZY_B2", "MOB_GOD_FLAME_CRAZY_B3", "MOB_GOD_FLAME_CRAZY_B4", 0, 100, 0, 1],
+				["InsertQuestMenuStringList", "NPC_KT_MINISTER", 7, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_MINISTER_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_BA1_010_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_BA1_010_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_BA1_010_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_BA1_010_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_BA1_010_05", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_BA1_010_06"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 150000, "skillExp": 12500, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_BA1_011": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_BA1_011"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 83, 81],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_MINISTER"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_MINISTER"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_MINISTER"],
+				["LuaInsertDependancyQuests", 1, "QNO_FW_BA1_010"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetCollectionItemMissionData", "QUEST", 0, "MISSION_TYPE_GATHER_ITEM_FROM_MONSTER", "SN_CON_QNO_FW_BA1_011_1", 4, "NPC_KT_MINISTER", 1, 10, "ITEM_QNO_FW_BA1_011_1", "MOB_GOD_FLAME_WITCH_B1", 10, "MOB_GOD_FLAME_WITCH_B2", 10, "MOB_GOD_FLAME_WITCH_B3", 10, "MOB_GOD_FLAME_WITCH_B4", 10],
+				["InsertQuestMenuStringList", "NPC_KT_MINISTER", 7, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_MINISTER_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_BA1_011_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_BA1_011_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_BA1_011_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_BA1_011_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_BA1_011_05", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_BA1_011_06"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 125000, "skillExp": 10000, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_BA1_012": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_BA1_012"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 83, 81],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_MINISTER"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_MINISTER"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_MINISTER"],
+				["LuaInsertDependancyQuests", 1, "QNO_FW_BA1_011"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetCollectionItemMissionData", "QUEST", 0, "MISSION_TYPE_GATHER_ITEM_FROM_MONSTER", "SN_CON_QNO_FW_BA1_012_1", 4, "NPC_KT_MINISTER", 1, 2, "ITEM_QNO_FW_BA1_012_1", "MOB_GOD_FLAME_CAPTAIN_B1", 50, "MOB_GOD_FLAME_CAPTAIN_B2", 50, "MOB_GOD_FLAME_CAPTAIN_B3", 50, "MOB_GOD_FLAME_CAPTAIN_B4", 50],
+				["InsertQuestMenuStringList", "NPC_KT_MINISTER", 7, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_MINISTER_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_BA1_012_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_BA1_012_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_BA1_012_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_BA1_012_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_BA1_012_05", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_BA1_012_06"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 292500, "skillExp": 40000, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_BA1_013": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_BA1_013"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 83, 81],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_MINISTER"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_MINISTER"],
+				["LuaInsertDependancyQuests", 1, "QNO_FW_BA1_012"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_MINISTER"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetMissionData_EX", "QUEST", 0, "MISSION_TYPE_KILL_MONSTER", "SN_CON_QNO_FW_BA1_013_1", 4, "MOB_GOD_FLAME_COWKING_B1", "MOB_GOD_FLAME_COWKING_B2", "MOB_GOD_FLAME_COWKING_B3", "MOB_GOD_FLAME_COWKING_B4", 0, 1, 0, 1],
+				["InsertQuestMenuStringList", "NPC_KT_MINISTER", 7, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_MINISTER_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_BA1_013_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_BA1_013_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_BA1_013_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_BA1_013_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_BA1_013_05", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_BA1_013_06"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 37840200, "skillExp": 300000, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_BA2_001": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_BA2_001"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 90, 81],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_SOLDIER_EA1"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_SOLDIER_EA1"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_SOLDIER_EA1"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetMissionData_EX", "QUEST", 0, "MISSION_TYPE_KILL_MONSTER", "SN_CON_QNO_FW_BA2_001_1", 44, "MOB_GOD_FLAME_SALAMANDER_B1", "MOB_GOD_FLAME_GIANT_B1", "MOB_GOD_FLAME_GHOST_B1", "MOB_GOD_FLAME_ARCHER_B1", "MOB_GOD_FLAME_EVIL_B1", "MOB_GOD_FLAME_GIGANTIC_B1", "MOB_GOD_FLAME_CRAZY_B1", "MOB_GOD_FLAME_WITCH_B1", "MOB_GOD_FLAME_CAPTAIN_B1", "MOB_GOD_FLAME_ADJUTANT_B1", "MOB_GOD_FLAME_SALAMANDER_B2", "MOB_GOD_FLAME_GIANT_B2", "MOB_GOD_FLAME_GHOST_B2", "MOB_GOD_FLAME_ARCHER_B2", "MOB_GOD_FLAME_EVIL_B2", "MOB_GOD_FLAME_GIGANTIC_B2", "MOB_GOD_FLAME_CRAZY_B2", "MOB_GOD_FLAME_WITCH_B2", "MOB_GOD_FLAME_CAPTAIN_B2", "MOB_GOD_FLAME_ADJUTANT_B2", "MOB_GOD_FLAME_SALAMANDER_B3", "MOB_GOD_FLAME_GIANT_B3", "MOB_GOD_FLAME_GHOST_B3", "MOB_GOD_FLAME_ARCHER_B3", "MOB_GOD_FLAME_EVIL_B3", "MOB_GOD_FLAME_GIGANTIC_B3", "MOB_GOD_FLAME_CRAZY_B3", "MOB_GOD_FLAME_WITCH_B3", "MOB_GOD_FLAME_CAPTAIN_B3", "MOB_GOD_FLAME_ADJUTANT_B3", "MOB_GOD_FLAME_SALAMANDER_B4", "MOB_GOD_FLAME_GIANT_B4", "MOB_GOD_FLAME_GHOST_B4", "MOB_GOD_FLAME_ARCHER_B4", "MOB_GOD_FLAME_EVIL_B4", "MOB_GOD_FLAME_GIGANTIC_B4", "MOB_GOD_FLAME_CRAZY_B4", "MOB_GOD_FLAME_WITCH_B4", "MOB_GOD_FLAME_CAPTAIN_B4", "MOB_GOD_FLAME_ADJUTANT_B4", "MOB_GOD_FLAME_COWKING_B1", "MOB_GOD_FLAME_COWKING_B2", "MOB_GOD_FLAME_COWKING_B3", "MOB_GOD_FLAME_COWKING_B4", 0, 250, 0, 1],
+				["InsertQuestMenuStringList", "NPC_KT_SOLDIER_EA1", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_SOLDIER_EA1_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_BA2_001_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_BA2_001_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_BA2_001_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_BA2_001_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_BA2_001_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_BA2_001_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_BA2_001_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 2082000, "skillExp": 12500, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_BA2_002": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_BA2_002"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 90, 81],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_SOLDIER_EA2"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_SOLDIER_EA2"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_SOLDIER_EA2"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetCollectionItemMissionData", "QUEST", 0, "MISSION_TYPE_GATHER_ITEM_FROM_MONSTER", "SN_CON_QNO_FW_BA2_002_1", 44, "NPC_KT_SOLDIER_EA2", 1, 120, "ITEM_QNO_FW_BA2_002_1", "MOB_GOD_FLAME_SALAMANDER_B1", 50, "MOB_GOD_FLAME_GIANT_B1", 50, "MOB_GOD_FLAME_GHOST_B1", 50, "MOB_GOD_FLAME_ARCHER_B1", 50, "MOB_GOD_FLAME_EVIL_B1", 50, "MOB_GOD_FLAME_GIGANTIC_B1", 50, "MOB_GOD_FLAME_CRAZY_B1", 50, "MOB_GOD_FLAME_WITCH_B1", 50, "MOB_GOD_FLAME_CAPTAIN_B1", 50, "MOB_GOD_FLAME_ADJUTANT_B1", 50, "MOB_GOD_FLAME_SALAMANDER_B2", 50, "MOB_GOD_FLAME_GIANT_B2", 50, "MOB_GOD_FLAME_GHOST_B2", 50, "MOB_GOD_FLAME_ARCHER_B2", 50, "MOB_GOD_FLAME_EVIL_B2", 50, "MOB_GOD_FLAME_GIGANTIC_B2", 50, "MOB_GOD_FLAME_CRAZY_B2", 50, "MOB_GOD_FLAME_WITCH_B2", 50, "MOB_GOD_FLAME_CAPTAIN_B2", 50, "MOB_GOD_FLAME_ADJUTANT_B2", 50, "MOB_GOD_FLAME_SALAMANDER_B3", 50, "MOB_GOD_FLAME_GIANT_B3", 50, "MOB_GOD_FLAME_GHOST_B3", 50, "MOB_GOD_FLAME_ARCHER_B3", 50, "MOB_GOD_FLAME_EVIL_B3", 50, "MOB_GOD_FLAME_GIGANTIC_B3", 50, "MOB_GOD_FLAME_CRAZY_B3", 50, "MOB_GOD_FLAME_WITCH_B3", 50, "MOB_GOD_FLAME_CAPTAIN_B3", 50, "MOB_GOD_FLAME_ADJUTANT_B3", 50, "MOB_GOD_FLAME_SALAMANDER_B4", 50, "MOB_GOD_FLAME_GIANT_B4", 50, "MOB_GOD_FLAME_GHOST_B4", 50, "MOB_GOD_FLAME_ARCHER_B4", 50, "MOB_GOD_FLAME_EVIL_B4", 50, "MOB_GOD_FLAME_GIGANTIC_B4", 50, "MOB_GOD_FLAME_CRAZY_B4", 50, "MOB_GOD_FLAME_WITCH_B4", 50, "MOB_GOD_FLAME_CAPTAIN_B4", 50, "MOB_GOD_FLAME_ADJUTANT_B4", 50, "MOB_GOD_FLAME_COWKING_B1", 50, "MOB_GOD_FLAME_COWKING_B2", 50, "MOB_GOD_FLAME_COWKING_B3", 50, "MOB_GOD_FLAME_COWKING_B4", 50],
+				["InsertQuestMenuStringList", "NPC_KT_SOLDIER_EA2", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_SOLDIER_EA2_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_BA2_002_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_BA2_002_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_BA2_002_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_BA2_002_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_BA2_002_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_BA2_002_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_BA2_002_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 1998000, "skillExp": 12000, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_BA2_003": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_BA2_003"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 71, 71],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_FERRY"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_FERRY"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_FERRY"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetMissionData_EX", "QUEST", 0, "MISSION_TYPE_KILL_MONSTER", "SN_CON_QNO_FW_BA2_003_1", 4, "MOB_GOD_FLAME_SALAMANDER_A1", "MOB_GOD_FLAME_SALAMANDER_A2", "MOB_GOD_FLAME_SALAMANDER_A3", "MOB_GOD_FLAME_SALAMANDER_A4", 0, 25, 0, 1],
+				["InsertQuestMenuStringList", "NPC_KT_FERRY", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_FERRY_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_BA2_003_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_BA2_003_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_BA2_003_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_BA2_003_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_BA2_003_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_BA2_003_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_BA2_003_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 479000, "skillExp": 1300, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_BA2_004": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_BA2_004"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 71, 71],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_SMITH"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_SMITH"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_SMITH"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetMissionData_EX", "QUEST", 0, "MISSION_TYPE_KILL_MONSTER", "SN_CON_QNO_FW_BA2_004_1", 4, "MOB_GOD_FLAME_GIANT_A1", "MOB_GOD_FLAME_GIANT_A2", "MOB_GOD_FLAME_GIANT_A3", "MOB_GOD_FLAME_GIANT_A4", 0, 25, 0, 1],
+				["InsertQuestMenuStringList", "NPC_KT_SMITH", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_SMITH_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_BA2_004_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_BA2_004_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_BA2_004_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_BA2_004_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_BA2_004_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_BA2_004_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_BA2_004_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 479000, "skillExp": 1300, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_BA2_005": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_BA2_005"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 72, 71],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_SOLDIER_WE1"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_SOLDIER_WE1"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_SOLDIER_WE1"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetMissionData_EX", "QUEST", 0, "MISSION_TYPE_KILL_MONSTER", "SN_CON_QNO_FW_BA2_005_1", 4, "MOB_GOD_FLAME_GHOST_A1", "MOB_GOD_FLAME_GHOST_A2", "MOB_GOD_FLAME_GHOST_A3", "MOB_GOD_FLAME_GHOST_A4", 0, 30, 0, 1],
+				["InsertQuestMenuStringList", "NPC_KT_SOLDIER_WE1", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_SOLDIER_WE1_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_BA2_005_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_BA2_005_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_BA2_005_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_BA2_005_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_BA2_005_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_BA2_005_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_BA2_005_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 575000, "skillExp": 1500, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_BA2_006": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_BA2_006"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 72, 72],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_MINISTER"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_MINISTER"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_MINISTER"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetMissionData_EX", "QUEST", 0, "MISSION_TYPE_KILL_MONSTER", "SN_CON_QNO_FW_BA2_006_1", 4, "MOB_GOD_FLAME_ARCHER_A1", "MOB_GOD_FLAME_ARCHER_A2", "MOB_GOD_FLAME_ARCHER_A3", "MOB_GOD_FLAME_ARCHER_A4", 0, 26, 0, 1],
+				["InsertQuestMenuStringList", "NPC_KT_MINISTER", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_MINISTER_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_BA2_006_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_BA2_006_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_BA2_006_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_BA2_006_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_BA2_006_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_BA2_006_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_BA2_006_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 498000, "skillExp": 1300, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_BA2_007": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_BA2_007"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 82, 81],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_WAREHOUSE"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_WAREHOUSE"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_WAREHOUSE"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetMissionData_EX", "QUEST", 0, "MISSION_TYPE_KILL_MONSTER", "SN_CON_QNO_FW_BA2_007_1", 4, "MOB_GOD_FLAME_EVIL_B1", "MOB_GOD_FLAME_EVIL_B2", "MOB_GOD_FLAME_EVIL_B3", "MOB_GOD_FLAME_EVIL_B4", 0, 25, 0, 1],
+				["InsertQuestMenuStringList", "NPC_KT_WAREHOUSE", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_WAREHOUSE_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_BA2_007_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_BA2_007_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_BA2_007_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_BA2_007_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_BA2_007_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_BA2_007_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_BA2_007_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 208000, "skillExp": 1250, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_BA2_008": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_BA2_008"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 82, 81],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_SOLDIER_WE2"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_SOLDIER_WE2"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_SOLDIER_WE2"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetMissionData_EX", "QUEST", 0, "MISSION_TYPE_KILL_MONSTER", "SN_CON_QNO_FW_BA2_008_1", 4, "MOB_GOD_FLAME_GIGANTIC_B1", "MOB_GOD_FLAME_GIGANTIC_B2", "MOB_GOD_FLAME_GIGANTIC_B3", "MOB_GOD_FLAME_GIGANTIC_B4", 0, 40, 0, 1],
+				["InsertQuestMenuStringList", "NPC_KT_SOLDIER_WE2", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_SOLDIER_WE2_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_BA2_008_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_BA2_008_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_BA2_008_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_BA2_008_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_BA2_008_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_BA2_008_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_BA2_008_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 333000, "skillExp": 2000, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_BA2_009": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_BA2_009"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 83, 81],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_HORSE"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_HORSE"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_HORSE"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetMissionData_EX", "QUEST", 0, "MISSION_TYPE_KILL_MONSTER", "SN_CON_QNO_FW_BA2_009_1", 4, "MOB_GOD_FLAME_CRAZY_B1", "MOB_GOD_FLAME_CRAZY_B2", "MOB_GOD_FLAME_CRAZY_B3", "MOB_GOD_FLAME_CRAZY_B4", 0, 30, 0, 1],
+				["InsertQuestMenuStringList", "NPC_KT_HORSE", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_HORSE_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_BA2_009_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_BA2_009_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_BA2_009_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_BA2_009_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_BA2_009_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_BA2_009_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_BA2_009_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 250000, "skillExp": 1500, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_BA2_010": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_BA2_010"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 83, 81],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_DESIGNER"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_DESIGNER"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_DESIGNER"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetMissionData_EX", "QUEST", 0, "MISSION_TYPE_KILL_MONSTER", "SN_CON_QNO_FW_BA2_010_1", 4, "MOB_GOD_FLAME_WITCH_B1", "MOB_GOD_FLAME_WITCH_B2", "MOB_GOD_FLAME_WITCH_B3", "MOB_GOD_FLAME_WITCH_B4", 0, 30, 0, 1],
+				["InsertQuestMenuStringList", "NPC_KT_DESIGNER", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_DESIGNER_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_BA2_010_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_BA2_010_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_BA2_010_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_BA2_010_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_BA2_010_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_BA2_010_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_BA2_010_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 250000, "skillExp": 1500, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_BA2_011": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_BA2_011"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 71, 71],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_ARMOR"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_ARMOR"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_ARMOR"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetCollectionItemMissionData", "QUEST", 0, "MISSION_TYPE_GATHER_ITEM_FROM_MONSTER", "SN_CON_QNO_FW_BA2_011_1", 4, "NPC_KT_ARMOR", 1, 10, "ITEM_QNO_FW_BA2_011_1", "MOB_GOD_FLAME_GIANT_A1", 40, "MOB_GOD_FLAME_GIANT_A2", 40, "MOB_GOD_FLAME_GIANT_A3", 40, "MOB_GOD_FLAME_GIANT_A4", 40],
+				["InsertQuestMenuStringList", "NPC_KT_ARMOR", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_ARMOR_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_BA2_011_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_BA2_011_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_BA2_011_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_BA2_011_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_BA2_011_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_BA2_011_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_BA2_011_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 540000, "skillExp": 1000, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_BA2_012": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_BA2_012"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 73, 71],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_SMITH"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_SMITH"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_SMITH"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetCollectionItemMissionData", "QUEST", 0, "MISSION_TYPE_GATHER_ITEM_FROM_MONSTER", "SN_CON_QNO_FW_BA2_012_1", 4, "NPC_KT_SMITH", 1, 30, "ITEM_QNO_FW_BA2_012_1", "MOB_GOD_FLAME_CRAZY_A1", 100, "MOB_GOD_FLAME_CRAZY_A2", 100, "MOB_GOD_FLAME_CRAZY_A3", 100, "MOB_GOD_FLAME_CRAZY_A4", 100],
+				["InsertQuestMenuStringList", "NPC_KT_SMITH", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_SMITH_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_BA2_012_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_BA2_012_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_BA2_012_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_BA2_012_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_BA2_012_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_BA2_012_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_BA2_012_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 575000, "skillExp": 1500, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_BA2_013": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_BA2_013"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 73, 71],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_DESIGNER"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_DESIGNER"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_DESIGNER"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetCollectionItemMissionData", "QUEST", 0, "MISSION_TYPE_GATHER_ITEM_FROM_MONSTER", "SN_CON_QNO_FW_BA2_013_1", 4, "NPC_KT_DESIGNER", 1, 15, "ITEM_QNO_FW_BA2_013_1", "MOB_GOD_FLAME_WITCH_A1", 50, "MOB_GOD_FLAME_WITCH_A2", 50, "MOB_GOD_FLAME_WITCH_A3", 50, "MOB_GOD_FLAME_WITCH_A4", 50],
+				["InsertQuestMenuStringList", "NPC_KT_DESIGNER", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_DESIGNER_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_BA2_013_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_BA2_013_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_BA2_013_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_BA2_013_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_BA2_013_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_BA2_013_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_BA2_013_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 575000, "skillExp": 1500, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_BA2_014": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_BA2_014"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 82, 81],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_MANAGER"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_MANAGER"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_MANAGER"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetCollectionItemMissionData", "QUEST", 0, "MISSION_TYPE_GATHER_ITEM_FROM_MONSTER", "SN_CON_QNO_FW_BA2_014_1", 4, "NPC_KT_MANAGER", 1, 25, "ITEM_QNO_FW_BA2_014_1", "MOB_GOD_FLAME_EVIL_B1", 100, "MOB_GOD_FLAME_EVIL_B2", 100, "MOB_GOD_FLAME_EVIL_B3", 100, "MOB_GOD_FLAME_EVIL_B4", 100],
+				["InsertQuestMenuStringList", "NPC_KT_MANAGER", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_MANAGER_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_BA2_014_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_BA2_014_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_BA2_014_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_BA2_014_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_BA2_014_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_BA2_014_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_BA2_014_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 208000, "skillExp": 1250, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_GS1_001": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_GS1_001"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 100, 91],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_GUILD"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_GUILD"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_GUILD"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetTalismanMissionData", "QUEST", 0, "MISSION_TYPE_TALISMANCOLLECTION", "SN_CON_QNO_FW_GS1_001_1", "NPC_KT_GUILD", "THEME_GOD_WRECK_GREEN_DEEP_SEE", 1],
+				["InsertQuestMenuStringList", "NPC_KT_GUILD", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_GUILD_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_GS1_001_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_GS1_001_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_GS1_001_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_GS1_001_04", "BASIC_MENUSTRING_INVENTORY_FULL", "SN_TALK_QNO_FW_GS1_001_05", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_GS1_001_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_GS1_001_07"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 0, "skillExp": 0, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 1, "checkCountry": true, "items": [{"choice": 0, "item": "ITEM_CH_BLADE_10_B_RARE", "count": 1}, {"choice": 0, "item": "ITEM_CH_BOW_10_B_RARE", "count": 1}, {"choice": 0, "item": "ITEM_CH_SPEAR_10_B_RARE", "count": 1}, {"choice": 0, "item": "ITEM_CH_SWORD_10_B_RARE", "count": 1}, {"choice": 0, "item": "ITEM_CH_TBLADE_10_B_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_AXE_10_B_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_CROSSBOW_10_B_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_DAGGER_10_B_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_DARKSTAFF_10_B_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_HARP_10_B_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_STAFF_10_B_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_SWORD_10_B_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_TSTAFF_10_B_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_TSWORD_10_B_RARE", "count": 1}]}
+		},
+		"QNO_FW_GS1_002": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_GS1_002"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 91, 91],
+				["LuaSetStartMethod", 1, 2, "NPC_CH_GENARAL", "NPC_KT_MINISTER"],
+				["LuaQuestInsertNpc", 2, "NPC_CH_GENARAL", "NPC_KT_MINISTER"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_MINISTER"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetDialLogMissionData", "QUEST", 0, "MISSION_TYPE_DIALOG", "SN_CON_QNO_FW_GS1_002_1", 1, "SN_TALK_QNO_FW_GS1_002_05"],
+				["InsertQuestMenuStringList", "NPC_CH_GENARAL", 5, "BASIC_MENUSTRING_GREETING", "SN_NPC_CH_GENARAL_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_GS1_002_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_GS1_002_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_GS1_002_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_GS1_002_04"],
+				["InsertQuestMenuStringList", "NPC_KT_MINISTER", 2, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_MINISTER_QS", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_GS1_002_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 157700, "skillExp": 500, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_GS1_003": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_GS1_003"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 91, 91],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_MINISTER"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_MINISTER"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_MINISTER"],
+				["LuaInsertDependancyQuests", 1, "QNO_FW_GS1_002"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetCollectionItemMissionData", "QUEST", 0, "MISSION_TYPE_GATHER_ITEM_FROM_MONSTER", "SN_CON_QNO_FW_GS1_003_1", 4, "NPC_KT_MINISTER", 1, 20, "ITEM_QNO_FW_GS1_003_1", "MOB_GOD_GHOST_SEIREN_A1", 15, "MOB_GOD_GHOST_SEIREN_A2", 15, "MOB_GOD_GHOST_SEIREN_A3", 15, "MOB_GOD_GHOST_SEIREN_A4", 15],
+				["InsertQuestMenuStringList", "NPC_KT_MINISTER", 7, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_MINISTER_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_GS1_003_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_GS1_003_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_GS1_003_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_GS1_003_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_GS1_003_05", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_GS1_003_06"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 1261600, "skillExp": 10000, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_GS1_004": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_GS1_004"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 92, 91],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_MINISTER"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_MINISTER"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_MINISTER"],
+				["LuaInsertDependancyQuests", 1, "QNO_FW_GS1_003"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetCollectionItemMissionData", "QUEST", 0, "MISSION_TYPE_GATHER_ITEM_FROM_MONSTER", "SN_CON_QNO_FW_GS1_004_1", 4, "NPC_KT_MINISTER", 1, 20, "ITEM_QNO_FW_GS1_004_1", "MOB_GOD_GHOST_KINGNIPPER_A1", 15, "MOB_GOD_GHOST_KINGNIPPER_A2", 15, "MOB_GOD_GHOST_KINGNIPPER_A3", 15, "MOB_GOD_GHOST_KINGNIPPER_A4", 15],
+				["InsertQuestMenuStringList", "NPC_KT_MINISTER", 7, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_MINISTER_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_GS1_004_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_GS1_004_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_GS1_004_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_GS1_004_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_GS1_004_05", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_GS1_004_06"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 1261600, "skillExp": 10000, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_GS1_005": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_GS1_005"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 100, 91],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_MINISTER"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_MINISTER"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_MINISTER"],
+				["LuaInsertDependancyQuests", 1, "QNO_FW_GS1_004"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetCollectionItemMissionData", "QUEST", 0, "MISSION_TYPE_GATHER_ITEM_FROM_MONSTER", "SN_CON_QNO_FW_GS1_005_1", 44, "NPC_KT_MINISTER", 1, 100, "ITEM_QNO_FW_GS1_005_1", "MOB_GOD_GHOST_MARAUDER_A1", 10, "MOB_GOD_GHOST_SEIREN_A1", 10, "MOB_GOD_GHOST_KINGNIPPER_A1", 10, "MOB_GOD_GHOST_PIRATE_A1", 10, "MOB_GOD_GHOST_COMMANDER_A1", 10, "MOB_GOD_GHOST_SPECTER_A1", 10, "MOB_GOD_GHOST_WRECK_A1", 10, "MOB_GOD_GHOST_GLUTTONY_A1", 10, "MOB_GOD_GHOST_BEAST_A1", 10, "MOB_GOD_GHOST_CURSE_A1", 10, "MOB_GOD_GHOST_MARAUDER_A2", 10, "MOB_GOD_GHOST_SEIREN_A2", 10, "MOB_GOD_GHOST_KINGNIPPER_A2", 10, "MOB_GOD_GHOST_PIRATE_A2", 10, "MOB_GOD_GHOST_COMMANDER_A2", 10, "MOB_GOD_GHOST_SPECTER_A2", 10, "MOB_GOD_GHOST_WRECK_A2", 10, "MOB_GOD_GHOST_GLUTTONY_A2", 10, "MOB_GOD_GHOST_BEAST_A2", 10, "MOB_GOD_GHOST_CURSE_A2", 10, "MOB_GOD_GHOST_MARAUDER_A3", 10, "MOB_GOD_GHOST_SEIREN_A3", 10, "MOB_GOD_GHOST_KINGNIPPER_A3", 10, "MOB_GOD_GHOST_PIRATE_A3", 10, "MOB_GOD_GHOST_COMMANDER_A3", 10, "MOB_GOD_GHOST_SPECTER_A3", 10, "MOB_GOD_GHOST_WRECK_A3", 10, "MOB_GOD_GHOST_GLUTTONY_A3", 10, "MOB_GOD_GHOST_BEAST_A3", 10, "MOB_GOD_GHOST_CURSE_A3", 10, "MOB_GOD_GHOST_MARAUDER_A4", 10, "MOB_GOD_GHOST_SEIREN_A4", 10, "MOB_GOD_GHOST_KINGNIPPER_A4", 10, "MOB_GOD_GHOST_PIRATE_A4", 10, "MOB_GOD_GHOST_COMMANDER_A4", 10, "MOB_GOD_GHOST_SPECTER_A4", 10, "MOB_GOD_GHOST_WRECK_A4", 10, "MOB_GOD_GHOST_GLUTTONY_A4", 10, "MOB_GOD_GHOST_BEAST_A4", 10, "MOB_GOD_GHOST_CURSE_A4", 10, "MOB_GOD_GHOST_UNDINE_A1", 10, "MOB_GOD_GHOST_UNDINE_A2", 10, "MOB_GOD_GHOST_UNDINE_A3", 10, "MOB_GOD_GHOST_UNDINE_A4", 10],
+				["InsertQuestMenuStringList", "NPC_KT_MINISTER", 7, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_MINISTER_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_GS1_005_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_GS1_005_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_GS1_005_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_GS1_005_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_GS1_005_05", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_GS1_005_06"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 47788160, "skillExp": 300000, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_GS2_001": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_GS2_001"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 100, 91],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_SOLDIER_SO1"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_SOLDIER_SO1"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_SOLDIER_SO1"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetMissionData_EX", "QUEST", 0, "MISSION_TYPE_KILL_MONSTER", "SN_CON_QNO_FW_GS2_001_1", 44, "MOB_GOD_GHOST_MARAUDER_A1", "MOB_GOD_GHOST_SEIREN_A1", "MOB_GOD_GHOST_KINGNIPPER_A1", "MOB_GOD_GHOST_PIRATE_A1", "MOB_GOD_GHOST_COMMANDER_A1", "MOB_GOD_GHOST_SPECTER_A1", "MOB_GOD_GHOST_WRECK_A1", "MOB_GOD_GHOST_GLUTTONY_A1", "MOB_GOD_GHOST_BEAST_A1", "MOB_GOD_GHOST_CURSE_A1", "MOB_GOD_GHOST_MARAUDER_A2", "MOB_GOD_GHOST_SEIREN_A2", "MOB_GOD_GHOST_KINGNIPPER_A2", "MOB_GOD_GHOST_PIRATE_A2", "MOB_GOD_GHOST_COMMANDER_A2", "MOB_GOD_GHOST_SPECTER_A2", "MOB_GOD_GHOST_WRECK_A2", "MOB_GOD_GHOST_GLUTTONY_A2", "MOB_GOD_GHOST_BEAST_A2", "MOB_GOD_GHOST_CURSE_A2", "MOB_GOD_GHOST_MARAUDER_A3", "MOB_GOD_GHOST_SEIREN_A3", "MOB_GOD_GHOST_KINGNIPPER_A3", "MOB_GOD_GHOST_PIRATE_A3", "MOB_GOD_GHOST_COMMANDER_A3", "MOB_GOD_GHOST_SPECTER_A3", "MOB_GOD_GHOST_WRECK_A3", "MOB_GOD_GHOST_GLUTTONY_A3", "MOB_GOD_GHOST_BEAST_A3", "MOB_GOD_GHOST_CURSE_A3", "MOB_GOD_GHOST_MARAUDER_A4", "MOB_GOD_GHOST_SEIREN_A4", "MOB_GOD_GHOST_KINGNIPPER_A4", "MOB_GOD_GHOST_PIRATE_A4", "MOB_GOD_GHOST_COMMANDER_A4", "MOB_GOD_GHOST_SPECTER_A4", "MOB_GOD_GHOST_WRECK_A4", "MOB_GOD_GHOST_GLUTTONY_A4", "MOB_GOD_GHOST_BEAST_A4", "MOB_GOD_GHOST_CURSE_A4", "MOB_GOD_GHOST_UNDINE_A1", "MOB_GOD_GHOST_UNDINE_A2", "MOB_GOD_GHOST_UNDINE_A3", "MOB_GOD_GHOST_UNDINE_A4", 0, 200, 0, 1],
+				["InsertQuestMenuStringList", "NPC_KT_SOLDIER_SO1", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_SOLDIER_SO1_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_GS2_001_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_GS2_001_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_GS2_001_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_GS2_001_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_GS2_001_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_GS2_001_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_GS2_001_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 5150000, "skillExp": 10000, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_GS2_002": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_GS2_002"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 91, 91],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_MANAGER"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_MANAGER"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_MANAGER"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetMissionData_EX", "QUEST", 0, "MISSION_TYPE_KILL_MONSTER", "SN_CON_QNO_FW_GS2_002_1", 4, "MOB_GOD_GHOST_MARAUDER_A1", "MOB_GOD_GHOST_MARAUDER_A2", "MOB_GOD_GHOST_MARAUDER_A3", "MOB_GOD_GHOST_MARAUDER_A4", 0, 35, 0, 1],
+				["InsertQuestMenuStringList", "NPC_KT_MANAGER", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_MANAGER_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_GS2_002_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_GS2_002_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_GS2_002_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_GS2_002_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_GS2_002_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_GS2_002_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_GS2_002_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 901000, "skillExp": 1750, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_GS2_003": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_GS2_003"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 91, 91],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_SPECIAL"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_SPECIAL"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_SPECIAL"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetMissionData_EX", "QUEST", 0, "MISSION_TYPE_KILL_MONSTER", "SN_CON_QNO_FW_GS2_003_1", 4, "MOB_GOD_GHOST_SEIREN_A1", "MOB_GOD_GHOST_SEIREN_A2", "MOB_GOD_GHOST_SEIREN_A3", "MOB_GOD_GHOST_SEIREN_A4", 0, 35, 0, 1],
+				["InsertQuestMenuStringList", "NPC_KT_SPECIAL", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_SPECIAL_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_GS2_003_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_GS2_003_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_GS2_003_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_GS2_003_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_GS2_003_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_GS2_003_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_GS2_003_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 901000, "skillExp": 1750, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_GS2_004": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_GS2_004"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 92, 91],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_SOLDIER_WE1"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_SOLDIER_WE1"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_SOLDIER_WE1"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetMissionData_EX", "QUEST", 0, "MISSION_TYPE_KILL_MONSTER", "SN_CON_QNO_FW_GS2_004_1", 4, "MOB_GOD_GHOST_KINGNIPPER_A1", "MOB_GOD_GHOST_KINGNIPPER_A2", "MOB_GOD_GHOST_KINGNIPPER_A3", "MOB_GOD_GHOST_KINGNIPPER_A4", 0, 30, 0, 1],
+				["InsertQuestMenuStringList", "NPC_KT_SOLDIER_WE1", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_SOLDIER_WE1_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_GS2_004_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_GS2_004_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_GS2_004_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_GS2_004_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_GS2_004_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_GS2_004_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_GS2_004_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 772000, "skillExp": 1500, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_GS2_005": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_GS2_005"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 92, 91],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_WAREHOUSE"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_WAREHOUSE"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_WAREHOUSE"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetMissionData_EX", "QUEST", 0, "MISSION_TYPE_KILL_MONSTER", "SN_CON_QNO_FW_GS2_005_1", 4, "MOB_GOD_GHOST_PIRATE_A1", "MOB_GOD_GHOST_PIRATE_A2", "MOB_GOD_GHOST_PIRATE_A3", "MOB_GOD_GHOST_PIRATE_A4", 0, 14, 0, 1],
+				["InsertQuestMenuStringList", "NPC_KT_WAREHOUSE", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_WAREHOUSE_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_GS2_005_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_GS2_005_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_GS2_005_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_GS2_005_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_GS2_005_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_GS2_005_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_GS2_005_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 360000, "skillExp": 700, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_GS2_006": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_GS2_006"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 92, 91],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_SOLDIER_EA2"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_SOLDIER_EA2"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_SOLDIER_EA2"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetMissionData_EX", "QUEST", 0, "MISSION_TYPE_KILL_MONSTER", "SN_CON_QNO_FW_GS2_006_1", 4, "MOB_GOD_GHOST_COMMANDER_A1", "MOB_GOD_GHOST_COMMANDER_A2", "MOB_GOD_GHOST_COMMANDER_A3", "MOB_GOD_GHOST_COMMANDER_A4", 0, 30, 0, 1],
+				["InsertQuestMenuStringList", "NPC_KT_SOLDIER_EA2", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_SOLDIER_EA2_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_GS2_006_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_GS2_006_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_GS2_006_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_GS2_006_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_GS2_006_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_GS2_006_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_GS2_006_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 772000, "skillExp": 1500, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_GS2_007": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_GS2_007"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 93, 91],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_MINISTER"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_MINISTER"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_MINISTER"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetMissionData_EX", "QUEST", 0, "MISSION_TYPE_KILL_MONSTER", "SN_CON_QNO_FW_GS2_007_1", 4, "MOB_GOD_GHOST_SPECTER_A1", "MOB_GOD_GHOST_SPECTER_A2", "MOB_GOD_GHOST_SPECTER_A3", "MOB_GOD_GHOST_SPECTER_A4", 0, 20, 0, 1],
+				["InsertQuestMenuStringList", "NPC_KT_MINISTER", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_MINISTER_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_GS2_007_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_GS2_007_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_GS2_007_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_GS2_007_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_GS2_007_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_GS2_007_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_GS2_007_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 515000, "skillExp": 1000, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_GS2_008": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_GS2_008"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 93, 91],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_MINISTER"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_MINISTER"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_MINISTER"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetMissionData_EX", "QUEST", 0, "MISSION_TYPE_KILL_MONSTER", "SN_CON_QNO_FW_GS2_008_1", 4, "MOB_GOD_GHOST_WRECK_A1", "MOB_GOD_GHOST_WRECK_A2", "MOB_GOD_GHOST_WRECK_A3", "MOB_GOD_GHOST_WRECK_A4", 0, 20, 0, 1],
+				["InsertQuestMenuStringList", "NPC_KT_MINISTER", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_MINISTER_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_GS2_008_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_GS2_008_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_GS2_008_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_GS2_008_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_GS2_008_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_GS2_008_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_GS2_008_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 515000, "skillExp": 1000, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_GS2_009": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_GS2_009"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 91, 91],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_ACCESSORY"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_ACCESSORY"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_ACCESSORY"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetCollectionItemMissionData", "QUEST", 0, "MISSION_TYPE_GATHER_ITEM_FROM_MONSTER", "SN_CON_QNO_FW_GS2_009_1", 4, "NPC_KT_ACCESSORY", 1, 35, "ITEM_QNO_FW_GS2_009_1", "MOB_GOD_GHOST_MARAUDER_A1", 100, "MOB_GOD_GHOST_MARAUDER_A2", 100, "MOB_GOD_GHOST_MARAUDER_A3", 100, "MOB_GOD_GHOST_MARAUDER_A4", 100],
+				["InsertQuestMenuStringList", "NPC_KT_ACCESSORY", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_ACCESSORY_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_GS2_009_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_GS2_009_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_GS2_009_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_GS2_009_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_GS2_009_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_GS2_009_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_GS2_009_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 901000, "skillExp": 1750, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_GS2_010": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_GS2_010"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 92, 91],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_ARMOR"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_ARMOR"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_ARMOR"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetCollectionItemMissionData", "QUEST", 0, "MISSION_TYPE_GATHER_ITEM_FROM_MONSTER", "SN_CON_QNO_FW_GS2_010_1", 4, "NPC_KT_ARMOR", 1, 30, "ITEM_QNO_FW_GS2_010_1", "MOB_GOD_GHOST_KINGNIPPER_A1", 100, "MOB_GOD_GHOST_KINGNIPPER_A2", 100, "MOB_GOD_GHOST_KINGNIPPER_A3", 100, "MOB_GOD_GHOST_KINGNIPPER_A4", 100],
+				["InsertQuestMenuStringList", "NPC_KT_ARMOR", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_ARMOR_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_GS2_010_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_GS2_010_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_GS2_010_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_GS2_010_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_GS2_010_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_GS2_010_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_GS2_010_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 901000, "skillExp": 1500, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_RB1_001": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RB1_001"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 60, 35],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_DESIGNER"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_DESIGNER"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_DESIGNER"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetTalismanMissionData", "QUEST", 0, "MISSION_TYPE_TALISMANCOLLECTION", "SN_CON_QNO_FW_RB1_001_1", "NPC_KT_DESIGNER", "THEME_GOD_TOGUI_RED_BLOOD", 1],
+				["InsertQuestMenuStringList", "NPC_KT_DESIGNER", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_DESIGNER_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RB1_001_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RB1_001_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RB1_001_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RB1_001_04", "BASIC_MENUSTRING_INVENTORY_FULL", "SN_TALK_QNO_FW_RB1_001_05", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RB1_001_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_RB1_001_07"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 0, "skillExp": 0, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 1, "checkCountry": true, "items": [{"choice": 0, "item": "ITEM_CH_BLADE_08_C_RARE", "count": 1}, {"choice": 0, "item": "ITEM_CH_BOW_08_C_RARE", "count": 1}, {"choice": 0, "item": "ITEM_CH_SPEAR_08_C_RARE", "count": 1}, {"choice": 0, "item": "ITEM_CH_SWORD_08_C_RARE", "count": 1}, {"choice": 0, "item": "ITEM_CH_TBLADE_08_C_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_AXE_08_C_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_CROSSBOW_08_C_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_DAGGER_08_C_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_DARKSTAFF_08_C_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_HARP_08_C_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_STAFF_08_C_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_SWORD_08_C_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_TSTAFF_08_C_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_TSWORD_08_C_RARE", "count": 1}]}
+		},
+		"QNO_FW_RB1_002": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RB1_002"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 35, 35],
+				["LuaSetStartMethod", 1, 2, "NPC_CH_GENARAL", "NPC_KT_MINISTER"],
+				["LuaQuestInsertNpc", 2, "NPC_CH_GENARAL", "NPC_KT_MINISTER"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_MINISTER"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetDialLogMissionData", "QUEST", 0, "MISSION_TYPE_DIALOG", "SN_CON_QNO_FW_RB1_002_1", 1, "SN_TALK_QNO_FW_RB1_002_05"],
+				["InsertQuestMenuStringList", "NPC_CH_GENARAL", 5, "BASIC_MENUSTRING_GREETING", "SN_NPC_CH_GENARAL_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RB1_002_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RB1_002_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RB1_002_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RB1_002_04"],
+				["InsertQuestMenuStringList", "NPC_KT_MINISTER", 2, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_MINISTER_QS", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RB1_002_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 1100, "skillExp": 500, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_RB1_003": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RB1_003"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 35, 35],
+				["LuaSetStartMethod", 1, 2, "NPC_KT_MINISTER", "NPC_KT_DESIGNER"],
+				["LuaQuestInsertNpc", 2, "NPC_KT_MINISTER", "NPC_KT_DESIGNER"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_DESIGNER"],
+				["LuaInsertDependancyQuests", 1, "QNO_FW_RB1_002"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetDeliverMissionData", "QUEST", 0, "MISSION_TYPE_DELIVER_ITEM", "SN_CON_QNO_FW_RB1_003_1", "NPC_KT_DESIGNER", 1, 1, "ITEM_QNO_FW_RB1_003_1", 1, "SN_TALK_QNO_FW_RB1_003_06"],
+				["InsertQuestMenuStringList", "NPC_KT_MINISTER", 6, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_MINISTER_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RB1_003_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RB1_003_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RB1_003_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RB1_003_04", "BASIC_MENUSTRING_INVENTORY_FULL", "SN_TALK_QNO_FW_RB1_003_05"],
+				["InsertQuestMenuStringList", "NPC_KT_DESIGNER", 2, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_DESIGNER_QS", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RB1_003_06"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 1100, "skillExp": 500, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_RB1_004": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RB1_004"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 35, 35],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_DESIGNER"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_DESIGNER"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_DESIGNER"],
+				["LuaInsertDependancyQuests", 1, "QNO_FW_RB1_003"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetCollectionItemMissionData", "QUEST", 0, "MISSION_TYPE_GATHER_ITEM_FROM_MONSTER", "SN_CON_QNO_FW_RB1_004_1", 2, "NPC_KT_DESIGNER", 1, 60, "ITEM_QNO_FW_RB1_004_1", "MOB_GOD_TOGUI_TOGUI_A1", 10, "MOB_GOD_TOGUI_TOGUI_A2", 10],
+				["InsertQuestMenuStringList", "NPC_KT_DESIGNER", 7, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_DESIGNER_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RB1_004_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RB1_004_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RB1_004_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RB1_004_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RB1_004_05", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_RB1_004_06"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 27600, "skillExp": 30000, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_RB1_005": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RB1_005"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 35, 35],
+				["LuaSetStartMethod", 1, 2, "NPC_KT_DESIGNER", "NPC_KT_MINISTER"],
+				["LuaQuestInsertNpc", 2, "NPC_KT_DESIGNER", "NPC_KT_MINISTER"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_MINISTER"],
+				["LuaInsertDependancyQuests", 1, "QNO_FW_RB1_004"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetDialLogMissionData", "QUEST", 0, "MISSION_TYPE_DIALOG", "SN_CON_QNO_FW_RB1_005_1", 1, "SN_TALK_QNO_FW_RB1_005_05"],
+				["InsertQuestMenuStringList", "NPC_KT_DESIGNER", 5, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_DESIGNER_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RB1_005_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RB1_005_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RB1_005_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RB1_005_04"],
+				["InsertQuestMenuStringList", "NPC_KT_MINISTER", 2, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_MINISTER_QS", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RB1_005_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 1100, "skillExp": 500, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_RB1_006": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RB1_006"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 37, 35],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_MINISTER"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_MINISTER"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_MINISTER"],
+				["LuaInsertDependancyQuests", 1, "QNO_FW_RB1_005"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetCollectionItemMissionData", "QUEST", 0, "MISSION_TYPE_GATHER_ITEM_FROM_MONSTER", "SN_CON_QNO_FW_RB1_006_1", 2, "NPC_KT_MINISTER", 1, 80, "ITEM_QNO_FW_RB1_006_1", "MOB_GOD_TOGUI_TOGUIMAGIC_A1", 50, "MOB_GOD_TOGUI_TOGUIMAGIC_A2", 50],
+				["InsertQuestMenuStringList", "NPC_KT_MINISTER", 7, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_MINISTER_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RB1_006_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RB1_006_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RB1_006_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RB1_006_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RB1_006_05", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_RB1_006_06"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 9200, "skillExp": 10000, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_RB1_007": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RB1_007"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 35, 35],
+				["LuaSetStartMethod", 1, 2, "NPC_KT_MINISTER", "NPC_CH_SHAMAN"],
+				["LuaQuestInsertNpc", 2, "NPC_KT_MINISTER", "NPC_CH_SHAMAN"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_CH_SHAMAN"],
+				["LuaInsertDependancyQuests", 1, "QNO_FW_RB1_006"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetDeliverMissionData", "QUEST", 0, "MISSION_TYPE_DELIVER_ITEM", "SN_CON_QNO_FW_RB1_007_1", "NPC_CH_SHAMAN", 1, 1, "ITEM_QNO_FW_RB1_007_1", 1, "SN_TALK_QNO_FW_RB1_007_06"],
+				["InsertQuestMenuStringList", "NPC_KT_MINISTER", 6, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_MINISTER_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RB1_007_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RB1_007_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RB1_007_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RB1_007_04", "BASIC_MENUSTRING_INVENTORY_FULL", "SN_TALK_QNO_FW_RB1_007_05"],
+				["InsertQuestMenuStringList", "NPC_CH_SHAMAN", 2, "BASIC_MENUSTRING_GREETING", "SN_NPC_CH_SHAMAN_QS", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RB1_007_06"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 1100, "skillExp": 500, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_RB1_008": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RB1_008"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 39, 35],
+				["LuaSetStartMethod", 1, 1, "NPC_CH_SHAMAN"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_CH_SHAMAN"],
+				["LuaQuestInsertNpc", 1, "NPC_CH_SHAMAN"],
+				["LuaInsertDependancyQuests", 1, "QNO_FW_RB1_007"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetCollectionItemMissionData", "QUEST", 0, "MISSION_TYPE_GATHER_ITEM_FROM_MONSTER", "SN_CON_QNO_FW_RB1_008_1", 2, "NPC_CH_SHAMAN", 1, 20, "ITEM_QNO_FW_RB1_008_1", "MOB_GOD_TOGUI_TOGUISOLDIER_A1", 15, "MOB_GOD_TOGUI_TOGUISOLDIER_A2", 15],
+				["InsertQuestMenuStringList", "NPC_CH_SHAMAN", 7, "BASIC_MENUSTRING_GREETING", "SN_NPC_CH_SHAMAN_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RB1_008_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RB1_008_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RB1_008_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RB1_008_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RB1_008_05", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_RB1_008_06"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 9200, "skillExp": 10000, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_RB1_009": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RB1_009"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 35, 35],
+				["LuaSetStartMethod", 1, 2, "NPC_CH_SHAMAN", "NPC_KT_MINISTER"],
+				["LuaQuestInsertNpc", 2, "NPC_CH_SHAMAN", "NPC_KT_MINISTER"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_MINISTER"],
+				["LuaInsertDependancyQuests", 1, "QNO_FW_RB1_008"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetDeliverMissionData", "QUEST", 0, "MISSION_TYPE_DELIVER_ITEM", "SN_CON_QNO_FW_RB1_009_1", "NPC_KT_MINISTER", 1, 1, "ITEM_QNO_FW_RB1_009_1", 1, "SN_TALK_QNO_FW_RB1_009_06"],
+				["InsertQuestMenuStringList", "NPC_CH_SHAMAN", 6, "BASIC_MENUSTRING_GREETING", "SN_NPC_CH_SHAMAN_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RB1_009_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RB1_009_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RB1_009_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RB1_009_04", "BASIC_MENUSTRING_INVENTORY_FULL", "SN_TALK_QNO_FW_RB1_009_05"],
+				["InsertQuestMenuStringList", "NPC_KT_MINISTER", 2, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_MINISTER_QS", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RB1_009_06"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 1100, "skillExp": 500, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_RB1_010": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RB1_010"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 39, 35],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_MINISTER"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_MINISTER"],
+				["LuaInsertDependancyQuests", 1, "QNO_FW_RB1_009"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_MINISTER"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetMissionData_EX", "QUEST", 0, "MISSION_TYPE_KILL_MONSTER", "SN_CON_QNO_FW_RB1_010_1", 2, "MOB_GOD_TOGUI_TOGUIDOLL_A1", "MOB_GOD_TOGUI_TOGUIDOLL_A2", 0, 150, 0, 1],
+				["InsertQuestMenuStringList", "NPC_KT_MINISTER", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_MINISTER_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RB1_010_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RB1_010_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RB1_010_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RB1_010_04", "BASIC_MENUSTRING_INVENTORY_FULL", "SN_TALK_QNO_FW_RB1_010_07", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RB1_010_05", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_RB1_010_06"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 3200, "skillExp": 3500, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 1, "checkCountry": true, "items": [{"choice": 0, "item": "ITEM_CH_BLADE_06_B_RARE", "count": 1}, {"choice": 0, "item": "ITEM_CH_BOW_06_B_RARE", "count": 1}, {"choice": 0, "item": "ITEM_CH_SPEAR_06_B_RARE", "count": 1}, {"choice": 0, "item": "ITEM_CH_SWORD_06_B_RARE", "count": 1}, {"choice": 0, "item": "ITEM_CH_TBLADE_06_B_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_AXE_06_B_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_CROSSBOW_06_B_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_DAGGER_06_B_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_DARKSTAFF_06_B_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_HARP_06_B_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_STAFF_06_B_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_SWORD_06_B_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_TSTAFF_06_B_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_TSWORD_06_B_RARE", "count": 1}]}
+		},
+		"QNO_FW_RB1_011": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RB1_011"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 51, 51],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_MINISTER"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_MINISTER"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_MINISTER"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetCollectionItemMissionData", "QUEST", 0, "MISSION_TYPE_GATHER_ITEM_FROM_MONSTER", "SN_CON_QNO_FW_RB1_011_1", 2, "NPC_KT_MINISTER", 1, 100, "ITEM_QNO_FW_RB1_011_1", "MOB_GOD_TOGUI_TOGUIDOLL_B1", 50, "MOB_GOD_TOGUI_TOGUIDOLL_B2", 50],
+				["InsertQuestMenuStringList", "NPC_KT_MINISTER", 7, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_MINISTER_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RB1_011_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RB1_011_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RB1_011_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RB1_011_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RB1_011_05", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_RB1_011_06"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 9620, "skillExp": 3500, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_RB1_012": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RB1_012"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 51, 51],
+				["LuaSetStartMethod", 1, 2, "NPC_KT_MINISTER", "NPC_CH_SHAMAN"],
+				["LuaQuestInsertNpc", 2, "NPC_KT_MINISTER", "NPC_CH_SHAMAN"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_CH_SHAMAN"],
+				["LuaInsertDependancyQuests", 1, "QNO_FW_RB1_011"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetDeliverMissionData", "QUEST", 0, "MISSION_TYPE_DELIVER_ITEM", "SN_CON_QNO_FW_RB1_012_1", "NPC_CH_SHAMAN", 1, 100, "ITEM_QNO_FW_RB1_012_1", 1, "SN_TALK_QNO_FW_RB1_012_06"],
+				["InsertQuestMenuStringList", "NPC_KT_MINISTER", 6, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_MINISTER_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RB1_012_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RB1_012_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RB1_012_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RB1_012_04", "BASIC_MENUSTRING_INVENTORY_FULL", "SN_TALK_QNO_FW_RB1_012_05"],
+				["InsertQuestMenuStringList", "NPC_CH_SHAMAN", 2, "BASIC_MENUSTRING_GREETING", "SN_NPC_CH_SHAMAN_QS", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RB1_012_06"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 8420, "skillExp": 500, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_RB1_013": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RB1_013"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 51, 51],
+				["LuaSetStartMethod", 1, 1, "NPC_CH_SHAMAN"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_CH_SHAMAN"],
+				["LuaQuestInsertNpc", 1, "NPC_CH_SHAMAN"],
+				["LuaInsertDependancyQuests", 1, "QNO_FW_RB1_012"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetCollectionItemMissionData", "QUEST", 0, "MISSION_TYPE_GATHER_ITEM_FROM_MONSTER", "SN_CON_QNO_FW_RB1_013_1", 2, "NPC_CH_SHAMAN", 1, 100, "ITEM_QNO_FW_RB1_013_1", "MOB_GOD_TOGUI_TOGUIMAGIC_B1", 50, "MOB_GOD_TOGUI_TOGUIMAGIC_B2", 50],
+				["InsertQuestMenuStringList", "NPC_CH_SHAMAN", 7, "BASIC_MENUSTRING_GREETING", "SN_NPC_CH_SHAMAN_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RB1_013_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RB1_013_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RB1_013_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RB1_013_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RB1_013_05", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_RB1_013_06"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 27500, "skillExp": 12500, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_RB1_014": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RB1_014"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 52, 51],
+				["LuaSetStartMethod", 1, 1, "NPC_CH_SHAMAN"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_CH_SHAMAN"],
+				["LuaQuestInsertNpc", 1, "NPC_CH_SHAMAN"],
+				["LuaInsertDependancyQuests", 1, "QNO_FW_RB1_013"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetCollectionItemMissionData", "QUEST", 0, "MISSION_TYPE_GATHER_ITEM_FROM_MONSTER", "SN_CON_QNO_FW_RB1_014_1", 2, "NPC_CH_SHAMAN", 1, 100, "ITEM_QNO_FW_RB1_014_1", "MOB_GOD_TOGUI_TOGUISTRONG_B1", 80, "MOB_GOD_TOGUI_TOGUISTRONG_B2", 80],
+				["InsertQuestMenuStringList", "NPC_CH_SHAMAN", 7, "BASIC_MENUSTRING_GREETING", "SN_NPC_CH_SHAMAN_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RB1_014_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RB1_014_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RB1_014_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RB1_014_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RB1_014_05", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_RB1_014_06"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 19200, "skillExp": 7000, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_RB1_015": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RB1_015"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 53, 51],
+				["LuaSetStartMethod", 1, 1, "NPC_CH_SHAMAN"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_CH_SHAMAN"],
+				["LuaQuestInsertNpc", 1, "NPC_CH_SHAMAN"],
+				["LuaInsertDependancyQuests", 1, "QNO_FW_RB1_014"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetCollectionItemMissionData", "QUEST", 0, "MISSION_TYPE_GATHER_ITEM_FROM_MONSTER", "SN_CON_QNO_FW_RB1_015_1", 2, "NPC_CH_SHAMAN", 1, 100, "ITEM_QNO_FW_RB1_015_1", "MOB_GOD_TOGUI_TOGUISOLDIER_B1", 80, "MOB_GOD_TOGUI_TOGUISOLDIER_B2", 80],
+				["InsertQuestMenuStringList", "NPC_CH_SHAMAN", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_CH_SHAMAN_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RB1_015_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RB1_015_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RB1_015_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RB1_015_04", "BASIC_MENUSTRING_INVENTORY_FULL", "SN_TALK_QNO_FW_RB1_015_07", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RB1_015_05", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_RB1_015_06"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 19200, "skillExp": 7000, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 1, "checkCountry": true, "items": [{"choice": 0, "item": "ITEM_CH_BLADE_07_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_CH_BOW_07_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_CH_SPEAR_07_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_CH_SWORD_07_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_CH_TBLADE_07_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_AXE_07_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_CROSSBOW_07_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_DAGGER_07_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_DARKSTAFF_07_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_HARP_07_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_STAFF_07_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_SWORD_07_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_TSTAFF_07_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_TSWORD_07_A_RARE", "count": 1}]}
+		},
+		"QNO_FW_RB1_016": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RB1_016"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 61, 61],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_MINISTER"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_MINISTER"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_MINISTER"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetMissionData_EX", "QUEST", 0, "MISSION_TYPE_KILL_MONSTER", "SN_CON_QNO_FW_RB1_016_1", 2, "MOB_GOD_TOGUI_TOGUI_C1", "MOB_GOD_TOGUI_TOGUI_C2", 0, 500, 0, 1],
+				["InsertQuestMenuStringList", "NPC_KT_MINISTER", 7, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_MINISTER_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RB1_016_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RB1_016_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RB1_016_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RB1_016_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RB1_016_05", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_RB1_016_06"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 50800, "skillExp": 40000, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_RB1_017": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RB1_017"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 61, 61],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_MINISTER"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_MINISTER"],
+				["LuaInsertDependancyQuests", 1, "QNO_FW_RB1_016"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_MINISTER"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetMissionData_EX", "QUEST", 0, "MISSION_TYPE_KILL_MONSTER", "SN_CON_QNO_FW_RB1_017_1", 2, "MOB_GOD_TOGUI_TOGUIBOOM_C1", "MOB_GOD_TOGUI_TOGUIBOOM_C2", 0, 180, 0, 1],
+				["InsertQuestMenuStringList", "NPC_KT_MINISTER", 7, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_MINISTER_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RB1_017_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RB1_017_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RB1_017_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RB1_017_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RB1_017_05", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_RB1_017_06"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 19800, "skillExp": 16000, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_RB1_018": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RB1_018"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 61, 61],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_MINISTER"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_MINISTER"],
+				["LuaInsertDependancyQuests", 1, "QNO_FW_RB1_017"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_MINISTER"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetMissionData_EX", "QUEST", 0, "MISSION_TYPE_KILL_MONSTER", "SN_CON_QNO_FW_RB1_019_1", 2, "MOB_GOD_TOGUI_TOGUIMAGIC_C1", "MOB_GOD_TOGUI_TOGUIMAGIC_C2", 0, 160, 0, 1],
+				["InsertQuestMenuStringList", "NPC_KT_MINISTER", 7, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_MINISTER_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RB1_019_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RB1_019_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RB1_019_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RB1_019_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RB1_019_05", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_RB1_019_06"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 17500, "skillExp": 14000, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_RB1_019": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RB1_019"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 62, 61],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_MINISTER"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_MINISTER"],
+				["LuaInsertDependancyQuests", 1, "QNO_FW_RB1_018"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_MINISTER"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetMissionData_EX", "QUEST", 0, "MISSION_TYPE_KILL_MONSTER", "SN_CON_QNO_FW_RB1_018_1", 2, "MOB_GOD_TOGUI_TOGUISTRONG_C1", "MOB_GOD_TOGUI_TOGUISTRONG_C2", 0, 120, 0, 1],
+				["InsertQuestMenuStringList", "NPC_KT_MINISTER", 7, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_MINISTER_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RB1_018_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RB1_018_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RB1_018_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RB1_018_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RB1_018_05", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_RB1_018_06"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 12250, "skillExp": 10000, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_RB1_020": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RB1_020"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 63, 61],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_MINISTER"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_MINISTER"],
+				["LuaInsertDependancyQuests", 1, "QNO_FW_RB1_019"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_MINISTER"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetMissionData_EX", "QUEST", 0, "MISSION_TYPE_KILL_MONSTER", "SN_CON_QNO_FW_RB1_020_1", 2, "MOB_GOD_TOGUI_TOGUISOLDIER_C1", "MOB_GOD_TOGUI_TOGUISOLDIER_C2", 0, 120, 0, 1],
+				["InsertQuestMenuStringList", "NPC_KT_MINISTER", 7, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_MINISTER_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RB1_020_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RB1_020_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RB1_020_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RB1_020_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RB1_020_05", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_RB1_020_06"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 12250, "skillExp": 10000, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_RB1_021": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RB1_021"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 63, 61],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_MINISTER"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_MINISTER"],
+				["LuaInsertDependancyQuests", 1, "QNO_FW_RB1_020"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_MINISTER"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetMissionDataSize", "QUEST", 2],
+				["LuaSetMissionData_EX", "QUEST", 0, "MISSION_TYPE_KILL_MONSTER", "SN_CON_QNO_FW_RB1_021_1", 2, "MOB_GOD_TOGUI_TOGUIGENERAL_C1", "MOB_GOD_TOGUI_TOGUIGENERAL_C2", 0, 8, 0, 1],
+				["LuaSetMissionData_EX", "QUEST", 1, "MISSION_TYPE_KILL_MONSTER", "SN_CON_QNO_FW_RB1_021_2", 2, "MOB_GOD_TOGUI_TOGUICAPTAIN_C1", "MOB_GOD_TOGUI_TOGUICAPTAIN_C2", 0, 8, 0, 1],
+				["InsertQuestMenuStringList", "NPC_KT_MINISTER", 7, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_MINISTER_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RB1_021_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RB1_021_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RB1_021_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RB1_021_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RB1_021_05", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_RB1_021_06"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 30800, "skillExp": 40000, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_RB1_022": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RB1_022"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 63, 61],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_MINISTER"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_MINISTER"],
+				["LuaInsertDependancyQuests", 1, "QNO_FW_RB1_021"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_MINISTER"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetMissionData_EX", "QUEST", 0, "MISSION_TYPE_KILL_MONSTER", "SN_CON_QNO_FW_RB1_022_1", 2, "MOB_GOD_TOGUI_TOGUIELDER_C1", "MOB_GOD_TOGUI_TOGUIELDER_C2", 0, 1, 0, 1],
+				["InsertQuestMenuStringList", "NPC_KT_MINISTER", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_MINISTER_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RB1_022_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RB1_022_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RB1_022_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RB1_022_04", "BASIC_MENUSTRING_INVENTORY_FULL", "SN_TALK_QNO_FW_RB1_022_07", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RB1_022_05", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_RB1_022_06"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 61600, "skillExp": 50000, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 1, "checkCountry": true, "items": [{"choice": 0, "item": "ITEM_CH_BLADE_08_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_CH_BOW_08_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_CH_SPEAR_08_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_CH_SWORD_08_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_CH_TBLADE_08_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_AXE_08_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_CROSSBOW_08_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_DAGGER_08_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_DARKSTAFF_08_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_HARP_08_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_STAFF_08_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_SWORD_08_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_TSTAFF_08_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_TSWORD_08_A_RARE", "count": 1}]}
+		},
+		"QNO_FW_RB2_001": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RB2_001"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 70, 61],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_SOLDIER_EM1"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_SOLDIER_EM1"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_SOLDIER_EM1"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetMissionData_EX", "QUEST", 0, "MISSION_TYPE_KILL_MONSTER", "SN_CON_QNO_FW_RB2_001_1", 20, "MOB_GOD_TOGUI_TOGUI_C1", "MOB_GOD_TOGUI_TOGUICRAZY_C1", "MOB_GOD_TOGUI_TOGUIBOOM_C1", "MOB_GOD_TOGUI_TOGUIMAGIC_C1", "MOB_GOD_TOGUI_TOGUISTRONG_C1", "MOB_GOD_TOGUI_TOGUISOLDIER_C1", "MOB_GOD_TOGUI_TOGUIDOLL_C1", "MOB_GOD_TOGUI_TOGUIGENERAL_C1", "MOB_GOD_TOGUI_TOGUICAPTAIN_C1", "MOB_GOD_TOGUI_TOGUI_C2", "MOB_GOD_TOGUI_TOGUICRAZY_C2", "MOB_GOD_TOGUI_TOGUIBOOM_C2", "MOB_GOD_TOGUI_TOGUIMAGIC_C2", "MOB_GOD_TOGUI_TOGUISTRONG_C2", "MOB_GOD_TOGUI_TOGUISOLDIER_C2", "MOB_GOD_TOGUI_TOGUIDOLL_C2", "MOB_GOD_TOGUI_TOGUIGENERAL_C2", "MOB_GOD_TOGUI_TOGUICAPTAIN_C2", "MOB_GOD_TOGUI_TOGUIELDER_C1", "MOB_GOD_TOGUI_TOGUIELDER_C2", 0, 350, 0, 1],
+				["InsertQuestMenuStringList", "NPC_KT_SOLDIER_EM1", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_SOLDIER_EM1_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RB2_001_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RB2_001_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RB2_001_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RB2_001_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RB2_001_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_RB2_001_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_RB2_001_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 291600, "skillExp": 17500, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_RB2_002": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RB2_002"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 70, 61],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_SOLDIER_EM2"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_SOLDIER_EM2"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_SOLDIER_EM2"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetCollectionItemMissionData", "QUEST", 0, "MISSION_TYPE_GATHER_ITEM_FROM_MONSTER", "SN_CON_QNO_FW_RB2_002_1", 20, "NPC_KT_SOLDIER_EM2", 1, 100, "ITEM_QNO_FW_RB2_002_1", "MOB_GOD_TOGUI_TOGUI_C1", 30, "MOB_GOD_TOGUI_TOGUICRAZY_C1", 30, "MOB_GOD_TOGUI_TOGUIBOOM_C1", 30, "MOB_GOD_TOGUI_TOGUIMAGIC_C1", 30, "MOB_GOD_TOGUI_TOGUISTRONG_C1", 30, "MOB_GOD_TOGUI_TOGUISOLDIER_C1", 30, "MOB_GOD_TOGUI_TOGUIDOLL_C1", 30, "MOB_GOD_TOGUI_TOGUIGENERAL_C1", 30, "MOB_GOD_TOGUI_TOGUICAPTAIN_C1", 30, "MOB_GOD_TOGUI_TOGUI_C2", 30, "MOB_GOD_TOGUI_TOGUICRAZY_C2", 30, "MOB_GOD_TOGUI_TOGUIBOOM_C2", 30, "MOB_GOD_TOGUI_TOGUIMAGIC_C2", 30, "MOB_GOD_TOGUI_TOGUISTRONG_C2", 30, "MOB_GOD_TOGUI_TOGUISOLDIER_C2", 30, "MOB_GOD_TOGUI_TOGUIDOLL_C2", 30, "MOB_GOD_TOGUI_TOGUIGENERAL_C2", 30, "MOB_GOD_TOGUI_TOGUICAPTAIN_C2", 30, "MOB_GOD_TOGUI_TOGUIELDER_C1", 30, "MOB_GOD_TOGUI_TOGUIELDER_C2", 30],
+				["InsertQuestMenuStringList", "NPC_KT_SOLDIER_EM2", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_SOLDIER_EM2_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RB2_002_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RB2_002_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RB2_002_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RB2_002_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RB2_002_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_RB2_002_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_RB2_002_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 250000, "skillExp": 15000, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_RB2_003": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RB2_003"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 36, 35],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_SOLDIER_EA2"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_SOLDIER_EA2"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_SOLDIER_EA2"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetMissionData_EX", "QUEST", 0, "MISSION_TYPE_KILL_MONSTER", "SN_CON_QNO_FW_RB2_003_1", 2, "MOB_GOD_TOGUI_TOGUI_A1", "MOB_GOD_TOGUI_TOGUI_A2", 0, 140, 0, 1],
+				["InsertQuestMenuStringList", "NPC_KT_SOLDIER_EA2", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_SOLDIER_EA2_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RB2_003_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RB2_003_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RB2_003_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RB2_003_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RB2_003_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_RB2_003_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_RB2_003_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 131000, "skillExp": 7000, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_RB2_004": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RB2_004"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 36, 35],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_MINISTER"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_MINISTER"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_MINISTER"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetMissionData_EX", "QUEST", 0, "MISSION_TYPE_KILL_MONSTER", "SN_CON_QNO_FW_RB2_004_1", 2, "MOB_GOD_TOGUI_TOGUICRAZY_A1", "MOB_GOD_TOGUI_TOGUICRAZY_A2", 0, 40, 0, 1],
+				["InsertQuestMenuStringList", "NPC_KT_MINISTER", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_MINISTER_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RB2_004_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RB2_004_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RB2_004_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RB2_004_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RB2_004_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_RB2_004_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_RB2_004_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 37600, "skillExp": 2000, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_RB2_005": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RB2_005"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 36, 35],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_ACCESSORY"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_ACCESSORY"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_ACCESSORY"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetMissionData_EX", "QUEST", 0, "MISSION_TYPE_KILL_MONSTER", "SN_CON_QNO_FW_RB2_005_1", 2, "MOB_GOD_TOGUI_TOGUIBOOM_A1", "MOB_GOD_TOGUI_TOGUIBOOM_A2", 0, 45, 0, 1],
+				["InsertQuestMenuStringList", "NPC_KT_ACCESSORY", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_ACCESSORY_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RB2_005_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RB2_005_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RB2_005_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RB2_005_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RB2_005_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_RB2_005_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_RB2_005_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 42300, "skillExp": 2250, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_RB2_006": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RB2_006"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 51, 51],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_WAREHOUSE"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_WAREHOUSE"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_WAREHOUSE"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetMissionData_EX", "QUEST", 0, "MISSION_TYPE_KILL_MONSTER", "SN_CON_QNO_FW_RB2_006_1", 2, "MOB_GOD_TOGUI_TOGUIMAGIC_B1", "MOB_GOD_TOGUI_TOGUIMAGIC_B2", 0, 40, 0, 1],
+				["InsertQuestMenuStringList", "NPC_KT_WAREHOUSE", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_WAREHOUSE_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RB2_006_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RB2_006_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RB2_006_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RB2_006_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RB2_006_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_RB2_006_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_RB2_006_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 91000, "skillExp": 2000, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_RB2_007": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RB2_007"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 52, 51],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_SOLDIER_EA1"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_SOLDIER_EA1"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_SOLDIER_EA1"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetMissionData_EX", "QUEST", 0, "MISSION_TYPE_KILL_MONSTER", "SN_CON_QNO_FW_RB2_007_1", 2, "MOB_GOD_TOGUI_TOGUISTRONG_B1", "MOB_GOD_TOGUI_TOGUISTRONG_B2", 0, 30, 0, 1],
+				["InsertQuestMenuStringList", "NPC_KT_SOLDIER_EA1", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_SOLDIER_EA1_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RB2_007_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RB2_007_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RB2_007_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RB2_007_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RB2_007_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_RB2_007_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_RB2_007_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 68300, "skillExp": 1500, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_RB2_008": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RB2_008"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 63, 61],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_SPECIAL"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_SPECIAL"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_SPECIAL"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetMissionData_EX", "QUEST", 0, "MISSION_TYPE_KILL_MONSTER", "SN_CON_QNO_FW_RB2_008_1", 2, "MOB_GOD_TOGUI_TOGUISOLDIER_C1", "MOB_GOD_TOGUI_TOGUISOLDIER_C2", 0, 30, 0, 1],
+				["InsertQuestMenuStringList", "NPC_KT_SPECIAL", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_SPECIAL_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RB2_008_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RB2_008_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RB2_008_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RB2_008_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RB2_008_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_RB2_008_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_RB2_008_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 25000, "skillExp": 1500, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_RB2_009": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RB2_009"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 63, 61],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_SPECIAL"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_SPECIAL"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_SPECIAL"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetMissionData_EX", "QUEST", 0, "MISSION_TYPE_KILL_MONSTER", "SN_CON_QNO_FW_RB2_009_1", 2, "MOB_GOD_TOGUI_TOGUIDOLL_C1", "MOB_GOD_TOGUI_TOGUIDOLL_C2", 0, 40, 0, 1],
+				["InsertQuestMenuStringList", "NPC_KT_SPECIAL", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_SPECIAL_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RB2_009_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RB2_009_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RB2_009_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RB2_009_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RB2_009_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_RB2_009_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_RB2_009_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 33300, "skillExp": 2000, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_RB2_010": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RB2_010"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 63, 61],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_SOLDIER_WE1"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_SOLDIER_WE1"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_SOLDIER_WE1"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetMissionData_EX", "QUEST", 0, "MISSION_TYPE_KILL_MONSTER", "SN_CON_QNO_FW_RB2_010_1", 2, "MOB_GOD_TOGUI_TOGUIGENERAL_C1", "MOB_GOD_TOGUI_TOGUIGENERAL_C2", 0, 2, 0, 1],
+				["InsertQuestMenuStringList", "NPC_KT_SOLDIER_WE1", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_SOLDIER_WE1_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RB2_010_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RB2_010_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RB2_010_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RB2_010_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RB2_010_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_RB2_010_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_RB2_010_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 42000, "skillExp": 2500, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_RB2_011": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RB2_011"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 63, 61],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_SOLDIER_SO2"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_SOLDIER_SO2"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_SOLDIER_SO2"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetMissionData_EX", "QUEST", 0, "MISSION_TYPE_KILL_MONSTER", "SN_CON_QNO_FW_RB2_011_1", 2, "MOB_GOD_TOGUI_TOGUICAPTAIN_C1", "MOB_GOD_TOGUI_TOGUICAPTAIN_C2", 0, 2, 0, 1],
+				["InsertQuestMenuStringList", "NPC_KT_SOLDIER_SO2", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_SOLDIER_SO2_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RB2_011_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RB2_011_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RB2_011_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RB2_011_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RB2_011_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_RB2_011_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_RB2_011_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 42000, "skillExp": 2500, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_RB2_012": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RB2_012"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 36, 35],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_SOLDIER_SO1"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_SOLDIER_SO1"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_SOLDIER_SO1"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetCollectionItemMissionData", "QUEST", 0, "MISSION_TYPE_GATHER_ITEM_FROM_MONSTER", "SN_CON_QNO_FW_RB2_012_1", 2, "NPC_KT_SOLDIER_SO1", 1, 35, "ITEM_QNO_FW_RB2_012_1", "MOB_GOD_TOGUI_TOGUI_A1", 25, "MOB_GOD_TOGUI_TOGUI_A2", 25],
+				["InsertQuestMenuStringList", "NPC_KT_SOLDIER_SO1", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_SOLDIER_SO1_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RB2_012_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RB2_012_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RB2_012_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RB2_012_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RB2_012_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_RB2_012_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_RB2_012_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 113000, "skillExp": 7000, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_RB2_013": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RB2_013"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 36, 35],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_POTION"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_POTION"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_POTION"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetCollectionItemMissionData", "QUEST", 0, "MISSION_TYPE_GATHER_ITEM_FROM_MONSTER", "SN_CON_QNO_FW_RB2_013_1", 2, "NPC_KT_POTION", 1, 40, "ITEM_QNO_FW_RB2_013_1", "MOB_GOD_TOGUI_TOGUIMAGIC_A1", 100, "MOB_GOD_TOGUI_TOGUIMAGIC_A2", 100],
+				["InsertQuestMenuStringList", "NPC_KT_POTION", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_POTION_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RB2_013_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RB2_013_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RB2_013_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RB2_013_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RB2_013_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_RB2_013_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_RB2_013_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 37600, "skillExp": 2000, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_RB2_014": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RB2_014"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 39, 35],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_ARMOR"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_ARMOR"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_ARMOR"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetCollectionItemMissionData", "QUEST", 0, "MISSION_TYPE_GATHER_ITEM_FROM_MONSTER", "SN_CON_QNO_FW_RB2_014_1", 2, "NPC_KT_ARMOR", 1, 40, "ITEM_QNO_FW_RB2_014_1", "MOB_GOD_TOGUI_TOGUIDOLL_A1", 100, "MOB_GOD_TOGUI_TOGUIDOLL_A2", 100],
+				["InsertQuestMenuStringList", "NPC_KT_ARMOR", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_ARMOR_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RB2_014_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RB2_014_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RB2_014_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RB2_014_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RB2_014_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_RB2_014_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_RB2_014_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 37600, "skillExp": 2000, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_RB2_015": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RB2_015"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 51, 51],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_ARMOR"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_ARMOR"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_ARMOR"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetCollectionItemMissionData", "QUEST", 0, "MISSION_TYPE_GATHER_ITEM_FROM_MONSTER", "SN_CON_QNO_FW_RB2_015_1", 2, "NPC_KT_ARMOR", 1, 20, "ITEM_QNO_FW_RB2_015_1", "MOB_GOD_TOGUI_TOGUI_B1", 16, "MOB_GOD_TOGUI_TOGUI_B2", 16],
+				["InsertQuestMenuStringList", "NPC_KT_ARMOR", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_ARMOR_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RB2_015_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RB2_015_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RB2_015_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RB2_015_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RB2_015_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_RB2_015_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_RB2_015_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 273000, "skillExp": 6000, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_RB2_016": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RB2_016"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 52, 51],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_SMITH"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_SMITH"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_SMITH"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetCollectionItemMissionData", "QUEST", 0, "MISSION_TYPE_GATHER_ITEM_FROM_MONSTER", "SN_CON_QNO_FW_RB2_016_1", 2, "NPC_KT_SMITH", 1, 10, "ITEM_QNO_FW_RB2_016_1", "MOB_GOD_TOGUI_TOGUISTRONG_B1", 33, "MOB_GOD_TOGUI_TOGUISTRONG_B2", 33],
+				["InsertQuestMenuStringList", "NPC_KT_SMITH", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_SMITH_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RB2_016_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RB2_016_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RB2_016_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RB2_016_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RB2_016_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_RB2_016_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_RB2_016_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 68300, "skillExp": 1500, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_RB2_017": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RB2_017"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 51, 51],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_MINISTER"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_MINISTER"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_MINISTER"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetCollectionItemMissionData", "QUEST", 0, "MISSION_TYPE_GATHER_ITEM_FROM_MONSTER", "SN_CON_QNO_FW_RB2_017_1", 2, "NPC_KT_MINISTER", 1, 40, "ITEM_QNO_FW_RB2_017_1", "MOB_GOD_TOGUI_TOGUICRAZY_B1", 100, "MOB_GOD_TOGUI_TOGUICRAZY_B2", 100],
+				["InsertQuestMenuStringList", "NPC_KT_MINISTER", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_MINISTER_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RB2_017_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RB2_017_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RB2_017_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RB2_017_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RB2_017_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_RB2_017_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_RB2_017_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 91000, "skillExp": 2000, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_RB2_018": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RB2_018"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 61, 61],
+				["LuaSetStartMethod", 1, 1, "NPC_KT_HORSE"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_KT_HORSE"],
+				["LuaQuestInsertNpc", 1, "NPC_KT_HORSE"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetCollectionItemMissionData", "QUEST", 0, "MISSION_TYPE_GATHER_ITEM_FROM_MONSTER", "SN_CON_QNO_FW_RB2_018_1", 2, "NPC_KT_HORSE", 1, 30, "ITEM_QNO_FW_RB2_018_1", "MOB_GOD_TOGUI_TOGUIBOOM_C1", 100, "MOB_GOD_TOGUI_TOGUIBOOM_C2", 100],
+				["InsertQuestMenuStringList", "NPC_KT_HORSE", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_KT_HORSE_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RB2_018_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RB2_018_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RB2_018_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RB2_018_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RB2_018_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_RB2_018_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_RB2_018_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 37500, "skillExp": 1500, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_RS1_001": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RS1_001"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 110, 101],
+				["LuaSetStartMethod", 1, 1, "NPC_SD_M_AREA_SENMUTE"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_SD_M_AREA_SENMUTE"],
+				["LuaQuestInsertNpc", 1, "NPC_SD_M_AREA_SENMUTE"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetTalismanMissionData", "QUEST", 0, "MISSION_TYPE_TALISMANCOLLECTION", "SN_CON_QNO_FW_RS1_001_1", "NPC_SD_M_AREA_SENMUTE", "THEME_GOD_WRECK_BLAME_SEE", 1],
+				["InsertQuestMenuStringList", "NPC_SD_M_AREA_SENMUTE", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_SD_M_AREA_SENMUTE_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RS1_001_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RS1_001_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RS1_001_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RS1_001_04", "BASIC_MENUSTRING_INVENTORY_FULL", "SN_TALK_QNO_FW_RS1_001_05", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RS1_001_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_RS1_001_07"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 0, "skillExp": 0, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 1, "checkCountry": true, "items": [{"choice": 0, "item": "ITEM_CH_SWORD_11_SET_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_CH_BLADE_11_SET_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_CH_SPEAR_11_SET_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_CH_TBLADE_11_SET_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_CH_BOW_11_SET_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_SWORD_11_SET_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_TSWORD_11_SET_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_AXE_11_SET_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_DAGGER_11_SET_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_CROSSBOW_11_SET_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_TSTAFF_11_SET_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_DARKSTAFF_11_SET_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_STAFF_11_SET_A_RARE", "count": 1}, {"choice": 0, "item": "ITEM_EU_HARP_11_SET_A_RARE", "count": 1}]}
+		},
+		"QNO_FW_RS1_002": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RS1_002"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 101, 101],
+				["LuaSetStartMethod", 1, 2, "NPC_SD_M_AREA_SENMUTE", "NPC_SD_M_AREA_LENENUNE"],
+				["LuaQuestInsertNpc", 2, "NPC_SD_M_AREA_SENMUTE", "NPC_SD_M_AREA_LENENUNE"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_SD_M_AREA_LENENUNE"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetDialLogMissionData", "QUEST", 0, "MISSION_TYPE_DIALOG", "SN_CON_QNO_FW_RS1_002_1", 1, "SN_TALK_QNO_FW_RS1_002_05"],
+				["InsertQuestMenuStringList", "NPC_SD_M_AREA_SENMUTE", 5, "BASIC_MENUSTRING_GREETING", "SN_NPC_SD_M_AREA_SENMUTE_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RS1_002_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RS1_002_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RS1_002_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RS1_002_04"],
+				["InsertQuestMenuStringList", "NPC_SD_M_AREA_LENENUNE", 2, "BASIC_MENUSTRING_GREETING", "SN_NPC_SD_M_AREA_LENENUNE_QS", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RS1_002_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 212000, "skillExp": 0, "skillPoints": 100, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_RS1_003": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RS1_003"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 101, 101],
+				["LuaSetStartMethod", 1, 1, "NPC_SD_M_AREA_LENENUNE"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_SD_M_AREA_LENENUNE"],
+				["LuaQuestInsertNpc", 1, "NPC_SD_M_AREA_LENENUNE"],
+				["LuaInsertDependancyQuests", 1, "QNO_FW_RS1_002"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetCollectionItemMissionData", "QUEST", 0, "MISSION_TYPE_GATHER_ITEM_FROM_MONSTER", "SN_CON_QNO_FW_RS1_003_1", 4, "NPC_SD_M_AREA_LENENUNE", 1, 50, "ITEM_QNO_FW_RS1_003_1", "MOB_GOD_GHOST_SEIREN_B1", 30, "MOB_GOD_GHOST_SEIREN_B2", 30, "MOB_GOD_GHOST_SEIREN_B3", 30, "MOB_GOD_GHOST_SEIREN_B4", 30],
+				["InsertQuestMenuStringList", "NPC_SD_M_AREA_LENENUNE", 7, "BASIC_MENUSTRING_GREETING", "SN_NPC_SD_M_AREA_LENENUNE_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RS1_003_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RS1_003_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RS1_003_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RS1_003_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RS1_003_05", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_RS1_003_06"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 270700, "skillExp": 0, "skillPoints": 500, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_RS1_004": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RS1_004"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 102, 101],
+				["LuaSetStartMethod", 1, 1, "NPC_SD_M_AREA_LENENUNE"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_SD_M_AREA_LENENUNE"],
+				["LuaQuestInsertNpc", 1, "NPC_SD_M_AREA_LENENUNE"],
+				["LuaInsertDependancyQuests", 1, "QNO_FW_RS1_003"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetCollectionItemMissionData", "QUEST", 0, "MISSION_TYPE_GATHER_ITEM_FROM_MONSTER", "SN_CON_QNO_FW_RS1_004_1", 4, "NPC_SD_M_AREA_LENENUNE", 1, 50, "ITEM_QNO_FW_RS1_004_1", "MOB_GOD_GHOST_PIRATE_B1", 30, "MOB_GOD_GHOST_PIRATE_B2", 30, "MOB_GOD_GHOST_PIRATE_B3", 30, "MOB_GOD_GHOST_PIRATE_B4", 30],
+				["InsertQuestMenuStringList", "NPC_SD_M_AREA_LENENUNE", 7, "BASIC_MENUSTRING_GREETING", "SN_NPC_SD_M_AREA_LENENUNE_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RS1_004_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RS1_004_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RS1_004_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RS1_004_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RS1_004_05", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_RS1_004_06"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 270700, "skillExp": 0, "skillPoints": 500, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_RS1_005": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RS1_005"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 102, 101],
+				["LuaSetStartMethod", 1, 1, "NPC_SD_M_AREA_LENENUNE"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_SD_M_AREA_LENENUNE"],
+				["LuaQuestInsertNpc", 1, "NPC_SD_M_AREA_LENENUNE"],
+				["LuaInsertDependancyQuests", 1, "QNO_FW_RS1_004"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetCollectionItemMissionData", "QUEST", 0, "MISSION_TYPE_GATHER_ITEM_FROM_MONSTER", "SN_CON_QNO_FW_RS1_005_1", 4, "NPC_SD_M_AREA_LENENUNE", 1, 50, "ITEM_QNO_FW_RS1_005_1", "MOB_GOD_GHOST_COMMANDER_B1", 30, "MOB_GOD_GHOST_COMMANDER_B2", 30, "MOB_GOD_GHOST_COMMANDER_B3", 30, "MOB_GOD_GHOST_COMMANDER_B4", 30],
+				["InsertQuestMenuStringList", "NPC_SD_M_AREA_LENENUNE", 7, "BASIC_MENUSTRING_GREETING", "SN_NPC_SD_M_AREA_LENENUNE_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RS1_005_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RS1_005_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RS1_005_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RS1_005_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RS1_005_05", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_RS1_005_06"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 270700, "skillExp": 0, "skillPoints": 500, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_RS1_006": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RS1_006"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 103, 101],
+				["LuaSetStartMethod", 1, 1, "NPC_SD_M_AREA_LENENUNE"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_SD_M_AREA_LENENUNE"],
+				["LuaInsertDependancyQuests", 1, "QNO_FW_RS1_005"],
+				["LuaQuestInsertNpc", 1, "NPC_SD_M_AREA_LENENUNE"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetMissionData_EX", "QUEST", 0, "MISSION_TYPE_KILL_MONSTER", "SN_CON_QNO_FW_RS1_006_1", 4, "MOB_GOD_GHOST_UNDINE_B1", "MOB_GOD_GHOST_UNDINE_B2", "MOB_GOD_GHOST_UNDINE_B3", "MOB_GOD_GHOST_UNDINE_B4", 0, 1, 0, 1],
+				["InsertQuestMenuStringList", "NPC_SD_M_AREA_LENENUNE", 7, "BASIC_MENUSTRING_GREETING", "SN_NPC_SD_M_AREA_LENENUNE_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RS1_006_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RS1_006_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RS1_006_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RS1_006_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RS1_006_05", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_RS1_006_06"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 63671500, "skillExp": 0, "skillPoints": 1000, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_RS2_001": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RS2_001"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 110, 101],
+				["LuaSetStartMethod", 1, 1, "NPC_SD_M_AREA_SENMUTE"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_SD_M_AREA_SENMUTE"],
+				["LuaQuestInsertNpc", 1, "NPC_SD_M_AREA_SENMUTE"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetCollectionItemMissionData", "QUEST", 0, "MISSION_TYPE_GATHER_ITEM_FROM_MONSTER", "SN_CON_QNO_FW_RS2_001_1", 44, "NPC_SD_M_AREA_SENMUTE", 1, 200, "ITEM_QNO_FW_RS2_001_1", "MOB_GOD_GHOST_MARAUDER_B1", 100, "MOB_GOD_GHOST_SEIREN_B1", 100, "MOB_GOD_GHOST_KINGNIPPER_B1", 100, "MOB_GOD_GHOST_PIRATE_B1", 100, "MOB_GOD_GHOST_COMMANDER_B1", 100, "MOB_GOD_GHOST_SPECTER_B1", 100, "MOB_GOD_GHOST_WRECK_B1", 100, "MOB_GOD_GHOST_GLUTTONY_B1", 100, "MOB_GOD_GHOST_BEAST_B1", 100, "MOB_GOD_GHOST_CURSE_B1", 100, "MOB_GOD_GHOST_MARAUDER_B2", 100, "MOB_GOD_GHOST_SEIREN_B2", 100, "MOB_GOD_GHOST_KINGNIPPER_B2", 100, "MOB_GOD_GHOST_PIRATE_B2", 100, "MOB_GOD_GHOST_COMMANDER_B2", 100, "MOB_GOD_GHOST_SPECTER_B2", 100, "MOB_GOD_GHOST_WRECK_B2", 100, "MOB_GOD_GHOST_GLUTTONY_B2", 100, "MOB_GOD_GHOST_BEAST_B2", 100, "MOB_GOD_GHOST_CURSE_B2", 100, "MOB_GOD_GHOST_MARAUDER_B3", 100, "MOB_GOD_GHOST_SEIREN_B3", 100, "MOB_GOD_GHOST_KINGNIPPER_B3", 100, "MOB_GOD_GHOST_PIRATE_B3", 100, "MOB_GOD_GHOST_COMMANDER_B3", 100, "MOB_GOD_GHOST_SPECTER_B3", 100, "MOB_GOD_GHOST_WRECK_B3", 100, "MOB_GOD_GHOST_GLUTTONY_B3", 100, "MOB_GOD_GHOST_BEAST_B3", 100, "MOB_GOD_GHOST_CURSE_B3", 100, "MOB_GOD_GHOST_MARAUDER_B4", 100, "MOB_GOD_GHOST_SEIREN_B4", 100, "MOB_GOD_GHOST_KINGNIPPER_B4", 100, "MOB_GOD_GHOST_PIRATE_B4", 100, "MOB_GOD_GHOST_COMMANDER_B4", 100, "MOB_GOD_GHOST_SPECTER_B4", 100, "MOB_GOD_GHOST_WRECK_B4", 100, "MOB_GOD_GHOST_GLUTTONY_B4", 100, "MOB_GOD_GHOST_BEAST_B4", 100, "MOB_GOD_GHOST_CURSE_B4", 100, "MOB_GOD_GHOST_UNDINE_B1", 100, "MOB_GOD_GHOST_UNDINE_B2", 100, "MOB_GOD_GHOST_UNDINE_B3", 100, "MOB_GOD_GHOST_UNDINE_B4", 100],
+				["InsertQuestMenuStringList", "NPC_SD_M_AREA_SENMUTE", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_SD_M_AREA_SENMUTE_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RS2_001_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RS2_001_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RS2_001_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RS2_001_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RS2_001_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_RS2_001_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_RS2_001_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 5260000, "skillExp": 0, "skillPoints": 100, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_RS2_002": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RS2_002"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 103, 101],
+				["LuaSetStartMethod", 1, 1, "NPC_SD_M_AREA_SMITH"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_SD_M_AREA_SMITH"],
+				["LuaQuestInsertNpc", 1, "NPC_SD_M_AREA_SMITH"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetMissionData_EX", "QUEST", 0, "MISSION_TYPE_KILL_MONSTER", "SN_CON_QNO_FW_RS2_002_1", 4, "MOB_GOD_GHOST_CURSE_B1", "MOB_GOD_GHOST_CURSE_B2", "MOB_GOD_GHOST_CURSE_B3", "MOB_GOD_GHOST_CURSE_B4", 0, 1, 0, 1],
+				["InsertQuestMenuStringList", "NPC_SD_M_AREA_SMITH", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_SD_M_AREA_SMITH_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RS2_002_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RS2_002_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RS2_002_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RS2_002_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RS2_002_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_RS2_002_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_RS2_002_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 1316770, "skillExp": 0, "skillPoints": 100, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_RS2_003": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RS2_003"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 103, 101],
+				["LuaSetStartMethod", 1, 1, "NPC_SD_M_AREA_LENENUNE"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_SD_M_AREA_LENENUNE"],
+				["LuaQuestInsertNpc", 1, "NPC_SD_M_AREA_LENENUNE"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetMissionData_EX", "QUEST", 0, "MISSION_TYPE_KILL_MONSTER", "SN_CON_QNO_FW_RS2_003_1", 4, "MOB_GOD_GHOST_GLUTTONY_B1", "MOB_GOD_GHOST_GLUTTONY_B2", "MOB_GOD_GHOST_GLUTTONY_B3", "MOB_GOD_GHOST_GLUTTONY_B4", 0, 1, 0, 1],
+				["InsertQuestMenuStringList", "NPC_SD_M_AREA_LENENUNE", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_SD_M_AREA_LENENUNE_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RS2_003_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RS2_003_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RS2_003_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RS2_003_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RS2_003_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_RS2_003_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_RS2_003_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 1316770, "skillExp": 0, "skillPoints": 100, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_RS2_004": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RS2_004"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 103, 101],
+				["LuaSetStartMethod", 1, 1, "NPC_SD_M_AREA_AHHA"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_SD_M_AREA_AHHA"],
+				["LuaQuestInsertNpc", 1, "NPC_SD_M_AREA_AHHA"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetMissionData_EX", "QUEST", 0, "MISSION_TYPE_KILL_MONSTER", "SN_CON_QNO_FW_RS2_004_1", 4, "MOB_GOD_GHOST_BEAST_B1", "MOB_GOD_GHOST_BEAST_B2", "MOB_GOD_GHOST_BEAST_B3", "MOB_GOD_GHOST_BEAST_B4", 0, 1, 0, 1],
+				["InsertQuestMenuStringList", "NPC_SD_M_AREA_AHHA", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_SD_M_AREA_AHHA_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RS2_004_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RS2_004_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RS2_004_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RS2_004_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RS2_004_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_RS2_004_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_RS2_004_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 1316770, "skillExp": 0, "skillPoints": 100, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_RS2_005": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RS2_005"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 101, 101],
+				["LuaSetStartMethod", 1, 1, "NPC_SD_M_AREA_HUNTER"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_SD_M_AREA_HUNTER"],
+				["LuaQuestInsertNpc", 1, "NPC_SD_M_AREA_HUNTER"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetCollectionItemMissionData", "QUEST", 0, "MISSION_TYPE_GATHER_ITEM_FROM_MONSTER", "SN_CON_QNO_FW_RS2_005_1", 4, "NPC_SD_M_AREA_HUNTER", 1, 35, "ITEM_QNO_FW_RS2_005_1", "MOB_GOD_GHOST_SEIREN_B1", 100, "MOB_GOD_GHOST_SEIREN_B2", 100, "MOB_GOD_GHOST_SEIREN_B3", 100, "MOB_GOD_GHOST_SEIREN_B4", 100],
+				["InsertQuestMenuStringList", "NPC_SD_M_AREA_HUNTER", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_SD_M_AREA_HUNTER_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RS2_005_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RS2_005_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RS2_005_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RS2_005_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RS2_005_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_RS2_005_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_RS2_005_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 921000, "skillExp": 0, "skillPoints": 100, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_RS2_006": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RS2_006"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 102, 101],
+				["LuaSetStartMethod", 1, 1, "NPC_SD_T_AREA_SMITH"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_SD_T_AREA_SMITH"],
+				["LuaQuestInsertNpc", 1, "NPC_SD_T_AREA_SMITH"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetCollectionItemMissionData", "QUEST", 0, "MISSION_TYPE_GATHER_ITEM_FROM_MONSTER", "SN_CON_QNO_FW_RS2_006_1", 4, "NPC_SD_T_AREA_SMITH", 1, 14, "ITEM_QNO_FW_RS2_006_1", "MOB_GOD_GHOST_PIRATE_B1", 100, "MOB_GOD_GHOST_PIRATE_B2", 100, "MOB_GOD_GHOST_PIRATE_B3", 100, "MOB_GOD_GHOST_PIRATE_B4", 100],
+				["InsertQuestMenuStringList", "NPC_SD_T_AREA_SMITH", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_SD_T_AREA_SMITH_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RS2_006_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RS2_006_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RS2_006_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RS2_006_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RS2_006_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_RS2_006_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_RS2_006_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 368000, "skillExp": 0, "skillPoints": 100, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_RS2_007": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RS2_007"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 102, 101],
+				["LuaSetStartMethod", 1, 1, "NPC_SD_M_AREA_SMITH"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_SD_M_AREA_SMITH"],
+				["LuaQuestInsertNpc", 1, "NPC_SD_M_AREA_SMITH"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetCollectionItemMissionData", "QUEST", 0, "MISSION_TYPE_GATHER_ITEM_FROM_MONSTER", "SN_CON_QNO_FW_RS2_007_1", 4, "NPC_SD_M_AREA_SMITH", 1, 30, "ITEM_QNO_FW_RS2_007_1", "MOB_GOD_GHOST_COMMANDER_B1", 100, "MOB_GOD_GHOST_COMMANDER_B2", 100, "MOB_GOD_GHOST_COMMANDER_B3", 100, "MOB_GOD_GHOST_COMMANDER_B4", 100],
+				["InsertQuestMenuStringList", "NPC_SD_M_AREA_SMITH", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_SD_M_AREA_SMITH_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RS2_007_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RS2_007_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RS2_007_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RS2_007_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RS2_007_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_RS2_007_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_RS2_007_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 790000, "skillExp": 0, "skillPoints": 100, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_RS2_008": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RS2_008"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 102, 101],
+				["LuaSetStartMethod", 1, 1, "NPC_SD_M_AREA_SPECIAL"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_SD_M_AREA_SPECIAL"],
+				["LuaQuestInsertNpc", 1, "NPC_SD_M_AREA_SPECIAL"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetCollectionItemMissionData", "QUEST", 0, "MISSION_TYPE_GATHER_ITEM_FROM_MONSTER", "SN_CON_QNO_FW_RS2_008_1", 4, "NPC_SD_M_AREA_SPECIAL", 1, 10, "ITEM_QNO_FW_RS2_008_1", "MOB_GOD_GHOST_COMMANDER_B1", 33, "MOB_GOD_GHOST_COMMANDER_B2", 33, "MOB_GOD_GHOST_COMMANDER_B3", 33, "MOB_GOD_GHOST_COMMANDER_B4", 33],
+				["InsertQuestMenuStringList", "NPC_SD_M_AREA_SPECIAL", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_SD_M_AREA_SPECIAL_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RS2_008_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RS2_008_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RS2_008_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RS2_008_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RS2_008_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_RS2_008_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_RS2_008_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 790000, "skillExp": 0, "skillPoints": 100, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_RS2_009": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RS2_009"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 103, 101],
+				["LuaSetStartMethod", 1, 1, "NPC_SD_M_AREA_MERCHANT"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_SD_M_AREA_MERCHANT"],
+				["LuaQuestInsertNpc", 1, "NPC_SD_M_AREA_MERCHANT"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetCollectionItemMissionData", "QUEST", 0, "MISSION_TYPE_GATHER_ITEM_FROM_MONSTER", "SN_CON_QNO_FW_RS2_009_1", 4, "NPC_SD_M_AREA_MERCHANT", 1, 1, "ITEM_QNO_FW_RS2_009_1", "MOB_GOD_GHOST_SPECTER_B1", 5, "MOB_GOD_GHOST_SPECTER_B2", 5, "MOB_GOD_GHOST_SPECTER_B3", 5, "MOB_GOD_GHOST_SPECTER_B4", 5],
+				["InsertQuestMenuStringList", "NPC_SD_M_AREA_MERCHANT", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_SD_M_AREA_MERCHANT_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RS2_009_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RS2_009_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RS2_009_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RS2_009_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RS2_009_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_RS2_009_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_RS2_009_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 526000, "skillExp": 0, "skillPoints": 100, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		},
+		"QNO_FW_RS2_010": {
+			"calls": [
+				["LuaGetQuestID", "QNO_FW_RS2_010"],
+				["LuaSetStartCodition", 2, "QSC_QUEST", "QSC_LEVEL", 103, 101],
+				["LuaSetStartMethod", 1, 1, "NPC_SD_M_AREA_LENENUNE"],
+				["LuaInsertMissionOrCompleteNpc", "NPC_SD_M_AREA_LENENUNE"],
+				["LuaQuestInsertNpc", 1, "NPC_SD_M_AREA_LENENUNE"],
+				["LuaSetAchievementLimit", 1],
+				["LuaSetDivideType", 5],
+				["LuaSetRealTime"],
+				["LuaSetMissionDataSize", "QUEST", 1],
+				["LuaSetCollectionItemMissionData", "QUEST", 0, "MISSION_TYPE_GATHER_ITEM_FROM_MONSTER", "SN_CON_QNO_FW_RS2_010_1", 4, "NPC_SD_M_AREA_LENENUNE", 1, 10, "ITEM_QNO_FW_RS2_010_1", "MOB_GOD_GHOST_WRECK_B1", 50, "MOB_GOD_GHOST_WRECK_B2", 50, "MOB_GOD_GHOST_WRECK_B3", 50, "MOB_GOD_GHOST_WRECK_B4", 50],
+				["InsertQuestMenuStringList", "NPC_SD_M_AREA_LENENUNE", 8, "BASIC_MENUSTRING_GREETING", "SN_NPC_SD_M_AREA_LENENUNE_QS", "BASIC_MENUSTRING_REQUEST_ACCEPT_QUEST", "SN_TALK_QNO_FW_RS2_010_01", "BASIC_MENUSTRING_AT_ACCEPT", "SN_TALK_QNO_FW_RS2_010_02", "BASIC_MENUSTRING_AT_DENY", "SN_TALK_QNO_FW_RS2_010_03", "BASIC_MENUSTRING_NOT_ACHIEVED", "SN_TALK_QNO_FW_RS2_010_04", "BASIC_MENUSTRING_ACHIEVED", "SN_TALK_QNO_FW_RS2_010_06", "BASIC_MENUSTRING_ACHIEVED_NOW", "SN_TALK_QNO_FW_RS2_010_07", "BASIC_MENUSTRING_COUNT_LIMIT", "SN_TALK_QNO_FW_RS2_010_05"],
+				["LuaSetMissionCompleteNum", 0]
+			],
+			"reward": {"gold": 0, "exp": 526000, "skillExp": 0, "skillPoints": 100, "ap": 0, "hwan": 0, "inventorySlots": 0, "selectionCount": 0, "checkCountry": false, "items": []}
+		}
+	}
+}
