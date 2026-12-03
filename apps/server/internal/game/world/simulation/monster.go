@@ -219,10 +219,15 @@ A fortress structure's row, in CICATStruct_DeserializeSpawnData's order
 its state word (bit 2 the destroyed pose), the shared client 85FB20 object
 block, the client 859D40 name mask and name, and for a headquarters (TID4 5) its
 guild: the id, then the name only when the id is not zero (client 4FA266 reads
-the name behind a nonzero id; the v1.188 siege object writer sends both).
+the name behind a nonzero id; the v1.188 siege object writer sends both). The
+coordinates take the monster row's frame (spawnFrameXZ): the outdoor unsigned
+range outdoors, a cave's signed F32 values indoors (client 852F80 reads the
+three F32 verbatim; 853B20 adds only the region offset, zero in a dungeon).
 ================
 */
 func BuildStructureCreateRow(def MonsterDef, gid uint32, spawn Spawn) []byte {
+	x, z := spawnFrameXZ(spawn)
+
 	w := wire.NewWriter(64)
 	w.U32(def.RefObjID).
 		U32(def.CurrentHP).
@@ -230,9 +235,9 @@ func BuildStructureCreateRow(def MonsterDef, gid uint32, spawn Spawn) []byte {
 		U16(def.StructureState).
 		U32(gid).
 		U16(spawn.RegionID).
-		F32(float32(clampFloat(spawn.X, 0, 0xffff))).
+		F32(float32(x)).
 		F32(float32(spawn.Y)).
-		F32(float32(clampFloat(spawn.Z, 0, 0xffff))).
+		F32(float32(z)).
 		U16(spawn.Angle).
 		U8(0).
 		U8(MonsterSpawnSpeedChannel).
