@@ -2477,7 +2477,7 @@
 				},
 				"panel:Auto Potion": {
 					"reads": 0,
-					"writes": 2
+					"writes": 1
 				},
 				"panel:Battle Arena": {
 					"reads": 0,
@@ -2505,7 +2505,7 @@
 				},
 				"panel:Guild": {
 					"reads": 0,
-					"writes": 4
+					"writes": 3
 				},
 				"panel:Job Honor Rank": {
 					"reads": 0,
@@ -2629,7 +2629,7 @@
 				},
 				"step": {
 					"reads": 3,
-					"writes": 99
+					"writes": 100
 				},
 				"structure": {
 					"reads": 0,
@@ -4654,7 +4654,7 @@
 					"writes": 0
 				},
 				"panel:Auto Potion": {
-					"reads": 4,
+					"reads": 2,
 					"writes": 0
 				},
 				"panel:Battle Arena": {
@@ -4694,7 +4694,7 @@
 					"writes": 0
 				},
 				"panel:Guild": {
-					"reads": 7,
+					"reads": 5,
 					"writes": 0
 				},
 				"panel:Inventory": {
@@ -4790,7 +4790,7 @@
 					"writes": 0
 				},
 				"step": {
-					"reads": 41,
+					"reads": 45,
 					"writes": 0
 				},
 				"submit": {
