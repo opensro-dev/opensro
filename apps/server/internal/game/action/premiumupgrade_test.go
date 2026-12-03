@@ -58,14 +58,11 @@ func premiumUsePayload(slot uint8, ref *enterworld.ItemRef) []byte {
 	return wire.NewWriter(3).U8(slot).U16(ref.TypeFlags()).Payload()
 }
 
-// The shipped grade order, as synthetic tickets.
+// Synthetic tickets spanning the shipped families and durations.
 var (
 	gold1D    = premiumUpgradeTicket(3701, "ITEM_MALL_GOLD_TIME_SERVICE_TICKET_1D", false, 86400, 10800000)
 	gold4W    = premiumUpgradeTicket(3704, "ITEM_MALL_GOLD_TIME_SERVICE_TICKET_4W", false, 2419200, 10800000)
 	gold8W    = premiumUpgradeTicket(3708, "ITEM_MALL_GOLD_TIME_SERVICE_TICKET_8W", false, 4838400, 10800000)
-	gold16W   = premiumUpgradeTicket(3716, "ITEM_MALL_GOLD_TIME_SERVICE_TICKET_16W", false, 9676800, 10800000)
-	goldPlus  = premiumUpgradeTicket(3744, "ITEM_PRE_GOLTAM_4W_PLUS", false, 2419200, 18000000)
-	skill1D   = premiumUpgradeTicket(3721, "ITEM_MALL_SKILL_GOLD_TIME_SERVICE_TICKET_1D", true, 86400, 10800000)
 	skill4W   = premiumUpgradeTicket(3724, "ITEM_MALL_SKILL_GOLD_TIME_SERVICE_TICKET_4W", true, 2419200, 10800000)
 	skillPlus = premiumUpgradeTicket(3745, "ITEM_MALL_SKILL_GOLD_TIME_SERVICE_TICKET_PLUS", true, 86400, 18000000)
 )
