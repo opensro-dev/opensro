@@ -17,6 +17,7 @@ import {
 	type ExtendedQuickslotOptions
 } from "@/engine/foundation/ui/extended-quickslot";
 import { chatBlocks } from "@/engine/foundation/gameplay/chat-blocks";
+import { v1696QuickslotBook, v1696QuickslotRecord } from "@/engine/foundation/ui/v1696-quickslots";
 import {
 	chatHistoryBook,
 	chatHistorySavedBook,
@@ -81,6 +82,7 @@ const UPDATE_NOTICE_TEXT = {
 // release must not loop.
 const RELEASE_RELOAD_KEY = "sro-release-reload-ms";
 const RELEASE_RELOAD_GAP_MS = 60 * 1000;
+const V1696_QUICKSLOT_KEY = "sro:v1696:quickslots:1"; // Port-only, not native (v1.696 interface, #5118): scoped bindings.
 // Maximum right-click travel in CSS pixels before it is a camera drag.
 const PLAYER_MENU_CLICK_SLOP = 4;
 const SECONDARY_MOUSE_BUTTON = 2;
@@ -252,6 +254,20 @@ export function createPlatform(
 			return stored === null ? {} : chatHistoryBook( JSON.parse( stored ) );
 		} catch {
 			return chatHistory;
+		}
+	}
+	/*
+	================
+	storedV1696QuickslotBook
+	================
+	*/
+	function storedV1696QuickslotBook(): ReturnType<typeof v1696QuickslotBook> {
+		// Port-only, not native (v1.696 interface, #5118): corrupt storage restores an empty book.
+		try {
+			const stored = localStorage.getItem( V1696_QUICKSLOT_KEY );
+			return stored === null ? Object.create( null ) : v1696QuickslotBook( JSON.parse( stored ) );
+		} catch {
+			return Object.create( null );
 		}
 	}
 	const preferenceKey = "sro:v1150:game-options:1";
@@ -779,7 +795,10 @@ export function createPlatform(
 		onInput( { kind: "release", timeMs: timeMs() } );
 	}, { signal: lifetime.signal } );
 	const layoutKeys = createLayoutKeys();
+	let altDigitsClaimed = false; // Port-only, not native (v1.696 interface, #5118): second-bar shortcuts.
 	window.addEventListener( "keydown", event => {
+		// Port-only, not native (v1.696 interface, #5118): suppress browser shortcuts while the second bar owns them.
+		if ( altDigitsClaimed && event.altKey && /^Digit[0-9]$/.test( event.code ) ) event.preventDefault();
 		if (
 			/^F([1-9]|1[0-2])$/.test( event.code ) && event.code !== "F5" && event.code !== "F11" &&
 			event.code !== "F12"
@@ -803,7 +822,8 @@ export function createPlatform(
 				code,
 				shift: event.shiftKey,
 				ctrl: event.ctrlKey,
-				space: layoutKeys.held( "Space" )
+				space: layoutKeys.held( "Space" ),
+				...(event.altKey ? { alt: true } : {}) // Port-only, not native (v1.696 interface, #5118): second-bar modifier.
 			} );
 		}
 		if ( !event.repeat ) {
@@ -865,6 +885,15 @@ export function createPlatform(
 	return {
 		displayScale,
 		saveExperimentalOptions,
+		/*
+		================
+		claimAltDigits
+		================
+		*/
+		claimAltDigits( on: boolean ) {
+			// Port-only, not native (v1.696 interface, #5118): reserve Alt digits only while owned.
+			altDigitsClaimed = on;
+		},
 		// Port-only (#3531): the Unique Status window's notify book.
 		uniqueNotifyBook: () => uniqueNotify,
 		/*
@@ -1000,6 +1029,30 @@ export function createPlatform(
 		*/
 		chatHistory( scope: string ) {
 			return storedChatHistoryBook()[scope] ?? [];
+		},
+		/*
+		================
+		v1696Quickslots
+		================
+		*/
+		v1696Quickslots( scope: string ) {
+			// Port-only, not native (v1.696 interface, #5118): read only on demand.
+			return storedV1696QuickslotBook()[scope] ?? null;
+		},
+		/*
+		================
+		saveV1696Quickslots
+		================
+		*/
+		saveV1696Quickslots( scope: string, value: unknown ) {
+			// Port-only, not native (v1.696 interface, #5118): preserve other character scopes.
+			try {
+				const book = storedV1696QuickslotBook();
+				book[scope] = v1696QuickslotRecord( value );
+				localStorage.setItem( V1696_QUICKSLOT_KEY, JSON.stringify( book ) );
+			} catch ( error ) {
+				status.value = "Quickslots could not be saved: " + String( error );
+			}
 		},
 		/*
 		================
