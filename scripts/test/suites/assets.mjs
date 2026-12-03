@@ -23,6 +23,7 @@ export default {
 		"scripts/test/assets/meshCloth.test.mjs",
 		"scripts/test/assets/unboundCharacterVertices.test.mjs",
 		"scripts/test/assets/bsrParticleModifiers.test.mjs",
+		"scripts/test/assets/bsrMeshCollisionFlags.test.mjs",
 		"scripts/test/assets/sceneryBones.test.mjs",
 		"scripts/test/assets/missionPresentationOverlay.test.mjs",
 		"scripts/test/assets/avatarAmbientParticles.test.mjs",
