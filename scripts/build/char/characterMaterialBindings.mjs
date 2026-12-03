@@ -24,17 +24,19 @@ Every GLB the roster references, with its recorded provenance. Walks the
 whole dress section, so a catalog added later is covered without a change
 here, including a variant nested inside a published entry (the port-only
 Moonlit Ash `moonlit` model under its body entry). A referenced GLB without
-provenance, or one GLB recorded with two different sources, is an error.
+provenance is an error. A GLB is named by its bytes, so two native files
+that convert alike publish one GLB (heavy_11_ha.bsr under common/ and
+china/ woman_item): each distinct source set is kept, and the bindings
+require them to agree. Map<glb, sources[]>.
 ================
 */
 export function publishedCharacterAssets( roster ) {
 	const assets = new Map();
 	function record( glb, sources ) {
-		const previous = assets.get( glb );
-		if ( previous && JSON.stringify( previous ) !== JSON.stringify( sources ) ) {
-			throw Error( "Conflicting native sources for " + glb );
-		}
-		assets.set( glb, sources );
+		const known = assets.get( glb ) ?? [];
+		const text = JSON.stringify( sources );
+		if ( known.some( previous => JSON.stringify( previous ) === text ) ) return;
+		assets.set( glb, [ ...known, sources ] );
 	}
 	for ( const model of roster.models ) {
 		if ( typeof model.source !== "string" ) throw Error( "Unbound published model " + model.glb );
@@ -67,7 +69,10 @@ export function publishedCharacterAssets( roster ) {
 characterMaterialBindings
 
 Resolves each published asset's recorded sources to native materials:
-Map<glb, Map<meshKey, { bsrPath, materials, environmentModifiers }>>.
+Map<glb, Map<meshKey, { bsrPath, materials, environmentModifiers }>>. A GLB
+published from more than one source set binds the first; every other set
+must resolve each mesh to the same material flags and modifiers, or the
+one GLB could not honour both and the build is wrong.
 ================
 */
 export async function characterMaterialBindings( roster ) {
@@ -87,12 +92,54 @@ export async function characterMaterialBindings( roster ) {
 		cache.set( key, value );
 		return value;
 	}
-	for ( const [glb, sources] of publishedCharacterAssets( roster ) ) {
+	async function bind( sources ) {
 		const binding = new Map();
 		for ( const [meshKey, source] of Object.entries( sources ) ) binding.set( meshKey, await load( source ) );
+		return binding;
+	}
+	for ( const [glb, sourceSets] of publishedCharacterAssets( roster ) ) {
+		const binding = await bind( sourceSets[0] );
+		for ( const other of sourceSets.slice( 1 ) ) {
+			if ( !sameMaterials( binding, await bind( other ) ) ) {
+				throw Error( "Conflicting native sources for " + glb );
+			}
+		}
 		result.set( glb, binding );
 	}
 	return result;
+}
+
+/*
+================
+sameMaterials
+
+Whether two bindings of one GLB give every mesh the same material flags
+and environment modifiers (the native file paths may differ).
+================
+*/
+export function sameMaterials( left, right ) {
+	if ( left.size !== right.size ) return false;
+	for ( const [meshKey, source] of left ) {
+		const other = right.get( meshKey );
+		if ( !other ) return false;
+		if ( materialText( source ) !== materialText( other ) ) return false;
+	}
+	return true;
+}
+
+/*
+================
+materialText
+
+A binding entry's comparable form: material names and flags, sorted, and
+its modifiers.
+================
+*/
+function materialText( source ) {
+	const materials = [ ...source.materials ]
+		.map( ( [name, material] ) => [ name.toLowerCase(), material.flags ] )
+		.sort( ( a, b ) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0) );
+	return JSON.stringify( [ materials, source.environmentModifiers ] );
 }
 
 /*

@@ -1,8 +1,10 @@
 {
 	"world-hud": {
-		"bytesPerFrame": 31546
+		"bytesPerFrame": 34036,
+		"named": "re-measured on the schema-6 .texture tree (#5390); the old row was the schema-5 PNG tree; attribution #5424"
 	},
 	"world-hud-v1696": {
-		"bytesPerFrame": 39763
+		"bytesPerFrame": 44672,
+		"named": "re-measured on the schema-6 .texture tree (#5390): steady frames publish no semantics, the rise is draw-list churn of art the tree now holds; attribution #5424"
 	}
 }
