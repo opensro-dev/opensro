@@ -28,6 +28,7 @@ filter's item-mall-gender:<sex> (issue #4480).
 import type { UiRect } from "@/engine/contracts/ui";
 import type { MallGender, MallOffer, MallTab } from "@/engine/contracts/item-mall";
 import { mallTitle } from "@/engine/foundation/ui/commerce-tooltip";
+import { nativeImage, nativeImageState } from "@/engine/foundation/assets/native-image-path";
 import { type MallCategoryList, mallTabCaptionLater } from "@/engine/foundation/ui/item-mall-layout";
 import { BONUS_SILK_CAPTION_KEY, EARNED_SILK_CAPTION, silkWalletHelp } from "@/engine/foundation/ui/mall-wallet";
 import {
@@ -56,14 +57,23 @@ import {
 
 type Color = readonly [number, number, number, number];
 
+// The frame op carries a published part prefix (the authored controls'
+// domain), so the outer frame's prefix is cut from its first part's
+// owner URL (the same derivation as ui.ts's MESSAGE_FRAME_TEXTURE).
+const RENEWAL_WINDOW_FRAME_URL = nativeImage( RENEWAL_WINDOW_FRAME + "left_up.ddj" ).slice(
+	0,
+	-"left_up.png".length
+);
+
 /*
 ================
 RenewalMallOp
 
 One draw operation, in screen pixels. "frame" is an eight-part ring
-under prefix; "tile" repeats its picture over rect; "button" and "edit"
-are hit areas as well as pixels; "icon" is an item icon by its catalogue
-name; "doll" is the try-on mannequin.
+under prefix, a published part prefix like the authored controls carry;
+"tile" repeats its picture over rect; "button" and "edit" are hit areas
+as well as pixels; "icon" is an item icon by its catalogue name; "doll"
+is the try-on mannequin.
 ================
 */
 export type RenewalMallOp =
@@ -261,7 +271,7 @@ export function renewalMallView( input: RenewalMallInput ): RenewalMallOp[] {
 	// layout file orders them back to front (it lists the front first).
 	ops.push( {
 		kind: "frame",
-		prefix: RENEWAL_WINDOW_FRAME,
+		prefix: RENEWAL_WINDOW_FRAME_URL,
 		rect: [ ox, oy, RENEWAL_MALL_WIDTH, RENEWAL_MALL_HEIGHT ]
 	} );
 	label(
@@ -297,7 +307,7 @@ export function renewalMallView( input: RenewalMallInput ): RenewalMallOp[] {
 			id: "item-mall-category:" + index,
 			label: "",
 			rect,
-			texture: RENEWAL_ART + (on ? "mall_item_tab_on.png" : "mall_item_tab_off.png"),
+			texture: nativeImageState( RENEWAL_ART + "mall_item_tab.ddj", on ? "_on" : "_off" ),
 			disabled: false,
 			selected: on
 		} );
@@ -349,7 +359,7 @@ export function renewalMallView( input: RenewalMallInput ): RenewalMallOp[] {
 				id: "item-mall-tab:" + index,
 				label: caption,
 				rect,
-				texture: RENEWAL_ART + (on ? "mall_sub_tab_on.png" : "mall_sub_tab_off.png"),
+				texture: nativeImageState( RENEWAL_ART + "mall_sub_tab.ddj", on ? "_on" : "_off" ),
 				disabled: false,
 				selected: on
 			} );
@@ -364,7 +374,7 @@ export function renewalMallView( input: RenewalMallInput ): RenewalMallOp[] {
 				id: "item-mall-tab-scroll:" + Math.max( 0, row.first - 1 ),
 				label: "",
 				rect: at( arrows.prev ),
-				texture: RENEWAL_ART + "mall_page_prev.png",
+				texture: nativeImage( RENEWAL_ART + "mall_page_prev.ddj" ),
 				disabled: row.first === 0,
 				selected: false
 			} );
@@ -373,7 +383,7 @@ export function renewalMallView( input: RenewalMallInput ): RenewalMallOp[] {
 				id: "item-mall-tab-scroll:" + Math.min( browse.tabs.length - row.shown, row.first + 1 ),
 				label: "",
 				rect: at( arrows.next ),
-				texture: RENEWAL_ART + "mall_page_next.png",
+				texture: nativeImage( RENEWAL_ART + "mall_page_next.ddj" ),
 				disabled: row.first + row.shown >= browse.tabs.length,
 				selected: false
 			} );
@@ -399,7 +409,7 @@ export function renewalMallView( input: RenewalMallInput ): RenewalMallOp[] {
 			id: "item-mall-popup:" + index,
 			label: "",
 			rect: card,
-			texture: RENEWAL_ART + (open ? "mall_item_wnd_focus.png" : "mall_item_wnd.png"),
+			texture: nativeImageState( RENEWAL_ART + "mall_item_wnd.ddj", open ? "_focus" : "" ),
 			disabled: input.busy || browse.batchPending,
 			selected: open
 		} );
@@ -448,7 +458,7 @@ export function renewalMallView( input: RenewalMallInput ): RenewalMallOp[] {
 			id: "item-mall-page:" + Math.max( 0, browse.page - 1 ),
 			label: "",
 			rect: at( pager.prev ),
-			texture: RENEWAL_ART + "mall_page_prev.png",
+			texture: nativeImage( RENEWAL_ART + "mall_page_prev.ddj" ),
 			disabled: browse.page === 0,
 			selected: false
 		} );
@@ -458,7 +468,7 @@ export function renewalMallView( input: RenewalMallInput ): RenewalMallOp[] {
 			id: "item-mall-page:" + Math.min( pages - 1, browse.page + 1 ),
 			label: "",
 			rect: at( pager.next ),
-			texture: RENEWAL_ART + "mall_page_next.png",
+			texture: nativeImage( RENEWAL_ART + "mall_page_next.ddj" ),
 			disabled: browse.page >= pages - 1,
 			selected: false
 		} );
@@ -483,7 +493,7 @@ export function renewalMallView( input: RenewalMallInput ): RenewalMallOp[] {
 				id: "item-mall-gender:" + value,
 				label: caption,
 				rect,
-				texture: RENEWAL_ART + (on ? "mall_sub_tab_on.png" : "mall_sub_tab_off.png"),
+				texture: nativeImageState( RENEWAL_ART + "mall_sub_tab.ddj", on ? "_on" : "_off" ),
 				disabled: false,
 				selected: on
 			} );
@@ -625,7 +635,7 @@ export function renewalMallView( input: RenewalMallInput ): RenewalMallOp[] {
 				id,
 				label: copy( key ),
 				rect,
-				texture: RENEWAL_ART + "mall_avata_button.png",
+				texture: nativeImage( RENEWAL_ART + "mall_avata_button.ddj" ),
 				disabled: off || input.busy || browse.batchPending,
 				selected: false
 			} );

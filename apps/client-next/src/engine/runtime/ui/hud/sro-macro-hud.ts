@@ -46,6 +46,7 @@ import {
 	withPotionRowPercent
 } from "@/engine/foundation/gameplay/sro-macro";
 import { macroPotionAdmits, scrubMacroPotion } from "@/engine/foundation/gameplay/sro-macro-potion";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import { macroGearAdmits, scrubMacroGear } from "@/engine/foundation/gameplay/sro-macro-skill";
 import type { UiRect } from "@/engine/contracts/ui";
 
@@ -54,7 +55,7 @@ export const MACRO_ID = "sro-macro:";
 // the under-minimap button's.
 export const MACRO_GUIDE_ID = "sro-macro-icon";
 // OnCreate (0xab8fe0) loads icon\etc\mecro_0.ddj; Media.pk2 has no mecro_1.
-export const MACRO_GUIDE_ICON_PATH = "/assets/images/Media_extracted/icon/etc/mecro_0.png";
+export const MACRO_GUIDE_ICON_PATH = nativeImage( "Media/icon/etc/mecro_0.ddj" );
 // INFERENCE: the ginterface child's screen rect is not read. Without a
 // minimap it keeps the other under-minimap guide icons' spot
 // (CIFQuestInfoGuide 69CCA0: x = width - 0x57, y = 0xB3); the texture is

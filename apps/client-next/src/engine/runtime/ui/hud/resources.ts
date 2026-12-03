@@ -16,6 +16,7 @@ import { decodePortalCatalog, type PortalCatalog } from "@/engine/foundation/gam
 import { decodeTooltipMasteries } from "@/engine/foundation/ui/mastery-tooltip";
 import { masteryCosts } from "@/engine/foundation/gameplay/skill-catalog";
 import { withdrawalGoldPrices } from "@/engine/foundation/gameplay/withdrawal";
+import { nativeImage, nativeImageState } from "@/engine/foundation/assets/native-image-path";
 import { tradeGoldBases } from "@/engine/foundation/gameplay/specialty-deal";
 import { decodeMallNotify, type MallNotify } from "@/engine/foundation/ui/mall-notify";
 import { decodeEventInterface } from "@/engine/foundation/ui/event-interface";
@@ -500,9 +501,9 @@ export function createHudResources(
 					chatRules: (values[layouts.length + 4] as readonly NameRules[])[2]!,
 					skillUi: values[layouts.length + 3] as SkillUi,
 					popupArt: {
-						tab: "/assets/images/Media_extracted/interface/ifcommon/com_tab_on.png",
-						blocked: "/assets/images/Media_extracted/interface/pet/pt_block.png",
-						portrait: "/assets/images/Media_extracted/interface/party/pt_face.png",
+						tab: nativeImage( "Media/interface/ifcommon/com_tab_on.ddj" ),
+						blocked: nativeImage( "Media/interface/pet/pt_block.ddj" ),
+						portrait: nativeImage( "Media/interface/party/pt_face.ddj" ),
 						sockets: {}
 					},
 					warmPaths: [],
@@ -541,8 +542,10 @@ export function createHudResources(
 					Object.values( data.windows.ifequipment! ).filter( node => node.id >= 100 && node.id <= 112 ).map(
 						node => [
 							node.id - 100,
-							"/assets/images/Media_extracted/interface/equipment/equip_slot_" +
-							equipmentSocket( node.id - 100 ) + ".png"
+							nativeImage(
+								"Media/interface/equipment/equip_slot_" +
+									equipmentSocket( node.id - 100 ) + ".ddj"
+							)
 						]
 					)
 				);
@@ -552,25 +555,24 @@ export function createHudResources(
 					popupArt,
 					warmPaths: [
 						...warm,
-						"/assets/images/Media_extracted/icon/icon_disable.png",
-						"/assets/images/Media_extracted/icon/icon_item_broken.png",
-						"/assets/images/Media_extracted/icon/icon_item_warning.png",
+						nativeImage( "Media/icon/icon_disable.ddj" ),
+						nativeImage( "Media/icon/icon_item_broken.ddj" ),
+						nativeImage( "Media/icon/icon_item_warning.ddj" ),
 						...[ "", "_focus", "_press" ].map( state =>
-							"/assets/images/Media_extracted/interface/skill/skl_button_up" + state + ".png"
+							nativeImageState( "Media/interface/skill/skl_button_up.ddj", state )
 						),
 						// The reverse return box's buttons (52F460 types 0x21 and
 						// 0x24); no layout names them, so their states are listed.
 						...[ "", "_focus", "_press" ].map( state =>
-							"/assets/images/Media_extracted/interface/ifcommon/com_return_button" + state + ".png"
+							nativeImageState( "Media/interface/ifcommon/com_return_button.ddj", state )
 						),
 						...[ "h", "v" ].flatMap( axis =>
 							[ "", "_focus", "_press" ].map( state =>
-								"/assets/images/Media_extracted/interface/quick_slot/qsl_" + axis + "close_button" +
-								state + ".png"
+								nativeImageState( "Media/interface/quick_slot/qsl_" + axis + "close_button.ddj", state )
 							)
 						),
-						"/assets/images/Media_extracted/interface/party/pt_hp_disable.png",
-						"/assets/images/Media_extracted/interface/party/pt_mp_disable.png",
+						nativeImage( "Media/interface/party/pt_hp_disable.ddj" ),
+						nativeImage( "Media/interface/party/pt_mp_disable.ddj" ),
 						popupArt.tab,
 						popupArt.blocked,
 						popupArt.portrait,

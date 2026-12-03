@@ -238,7 +238,7 @@ function drawWndFrame( frame: UiFrame, rect: UiRect, stem: string, images: ResLa
 	frame.quads.push(
 		...frameRing(
 			rect,
-			prefix,
+			frameParts().map( part => prefix + part + PNG_SUFFIX ),
 			frameParts().map( part => frame.resources.size( prefix + part + PNG_SUFFIX ) ),
 			frame.full
 		)
@@ -486,7 +486,7 @@ function drawFrameRing( draw: ControlDraw ): boolean {
 		frame.quads.push( { rect: r, color: RES_LAYOUT_WINDOW_BODY, texture: "", uv: FULL_UV, clip: frame.full } );
 	}
 	const sizes = frameParts().map( part => frame.resources.size( prefix + part + PNG_SUFFIX ) );
-	frame.quads.push( ...frameRing( r, prefix, sizes, frame.full ) );
+	frame.quads.push( ...frameRing( r, frameParts().map( part => prefix + part + PNG_SUFFIX ), sizes, frame.full ) );
 	return true;
 }
 

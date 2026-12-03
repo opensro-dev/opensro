@@ -30,36 +30,43 @@ and the foot at its distance from the bottom.
 import type { UiControl, UiQuad, UiRect } from "@/engine/contracts/ui";
 import type { GlyphStyle } from "@/engine/foundation/rendering/ui-glyphs";
 import { frameParts, frameRing } from "@/engine/foundation/ui/frame-ring";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import { normalTile } from "@/engine/foundation/ui/normal-tile";
 
-const IFACE = "/assets/images/Media_extracted/interface/";
+const IFACE = "Media/interface/";
 // The worldmap art folder, beside which the build imports the later
 // client's map art (import_vsro_worldmap_buttons.py).
 export const WMAP = IFACE + "worldmap/";
-export const GLOBE = WMAP + "wmap_big_button_world.png";
-export const PIN_AUTO = WMAP + "wmap_button_automatic.png";
-export const PIN_PASSIVE = WMAP + "wmap_button_passivity.png";
-export const CHECK_ON = IFACE + "ifcommon/com_checkbutton_on.png";
-export const CHECK_OFF = IFACE + "ifcommon/com_checkbutton_off.png";
-const FLOOR_UP = WMAP + "wmap_up_button.png";
-const FLOOR_UP_OFF = WMAP + "wmap_up_button_disable.png";
-const FLOOR_DOWN = WMAP + "wmap_down_button.png";
-const FLOOR_DOWN_OFF = WMAP + "wmap_down_button_disable.png";
-const FOOT_FRAME = WMAP + "wmap_wnd_bottom_frame.png";
-const CORNER = WMAP + "wmap_wnd_corner_02.png";
-const EDGES = [ 1, 2, 3, 4 ].map( n => WMAP + "wmap_window_edge_" + n + ".png" );
-const SIDE_TAB = IFACE + "guide/gd_side_tab.png";
+export const GLOBE = nativeImage( WMAP + "wmap_big_button_world.ddj" );
+export const PIN_AUTO = nativeImage( WMAP + "wmap_button_automatic.ddj" );
+export const PIN_PASSIVE = nativeImage( WMAP + "wmap_button_passivity.ddj" );
+export const CHECK_ON = nativeImage( IFACE + "ifcommon/com_checkbutton_on.ddj" );
+export const CHECK_OFF = nativeImage( IFACE + "ifcommon/com_checkbutton_off.ddj" );
+const FLOOR_UP = nativeImage( WMAP + "wmap_up_button.ddj" );
+const FLOOR_UP_OFF = nativeImage( WMAP + "wmap_up_button_disable.ddj" );
+const FLOOR_DOWN = nativeImage( WMAP + "wmap_down_button.ddj" );
+const FLOOR_DOWN_OFF = nativeImage( WMAP + "wmap_down_button_disable.ddj" );
+const FOOT_FRAME = nativeImage( WMAP + "wmap_wnd_bottom_frame.ddj" );
+const CORNER = nativeImage( WMAP + "wmap_wnd_corner_02.ddj" );
+const EDGES = [ 1, 2, 3, 4 ].map( n => nativeImage( WMAP + "wmap_window_edge_" + n + ".ddj" ) );
+const SIDE_TAB = nativeImage( IFACE + "guide/gd_side_tab.ddj" );
 // The tab's handle points at the way it moves: left (com_side02) to
 // open the guide, right (com_side) to close it, as the Game Guide's.
-const SIDE_CLOSED = IFACE + "ifcommon/com_side02_button.png";
-const SIDE_OPEN = IFACE + "ifcommon/com_side_button.png";
+const SIDE_CLOSED = nativeImage( IFACE + "ifcommon/com_side02_button.ddj" );
+const SIDE_OPEN = nativeImage( IFACE + "ifcommon/com_side_button.ddj" );
 const GUIDE_FRAME = IFACE + "inventory/int_window_";
 const GUIDE_INNER = IFACE + "equipment/equip_window_";
-const GUIDE_TILE = IFACE + "ifcommon/bg_tile/com_bg_tile_b.png";
-const GUIDE_BLACK = IFACE + "ifcommon/bg_tile/com_bg_tile_d.png";
+const GUIDE_TILE = nativeImage( IFACE + "ifcommon/bg_tile/com_bg_tile_b.ddj" );
+const GUIDE_BLACK = nativeImage( IFACE + "ifcommon/bg_tile/com_bg_tile_d.ddj" );
 const GUIDE_TABS = {
-	area: { on: IFACE + "guide/gd_area_tab_on.png", off: IFACE + "guide/gd_area_tab_off.png" },
-	monster: { on: IFACE + "guide/gd_monster_tab_on.png", off: IFACE + "guide/gd_monster_tab_off.png" }
+	area: {
+		on: nativeImage( IFACE + "guide/gd_area_tab_on.ddj" ),
+		off: nativeImage( IFACE + "guide/gd_area_tab_off.ddj" )
+	},
+	monster: {
+		on: nativeImage( IFACE + "guide/gd_monster_tab_on.ddj" ),
+		off: nativeImage( IFACE + "guide/gd_monster_tab_off.ddj" )
+	}
 } as const;
 const WHITE = [ 1, 1, 1, 1 ] as const;
 const BLACK = [ 0, 0, 0, 1 ] as const;
@@ -191,8 +198,8 @@ export const MAP_CHROME_ART: readonly string[] = [
 	SIDE_CLOSED,
 	GUIDE_TILE,
 	GUIDE_BLACK,
-	...frameParts().map( part => GUIDE_FRAME + part + ".png" ),
-	...frameParts().map( part => GUIDE_INNER + part + ".png" ),
+	...frameParts().map( part => nativeImage( GUIDE_FRAME + part + ".ddj" ) ),
+	...frameParts().map( part => nativeImage( GUIDE_INNER + part + ".ddj" ) ),
 	...Object.values( GUIDE_TABS ).flatMap( tab => [ tab.on, tab.off ] )
 ];
 
@@ -597,9 +604,16 @@ export function guidePanel(
 	const at = ( rel: UiRect ): UiRect => [ left + rel[0], top + rel[1], rel[2], rel[3] ];
 	const rect: UiRect = [ left, top, GUIDE_WIDTH, GUIDE_HEIGHT ];
 	const ring = ( prefix: string, r: UiRect ) => {
-		const parts = frameParts().map( part => prefix + part + ".png" );
+		const parts = frameParts().map( part => nativeImage( prefix + part + ".ddj" ) );
 		paint.paths.push( ...parts );
-		paint.quads.push( ...frameRing( r, prefix, parts.map( part => guide.size( part ) ), paint.full ) );
+		paint.quads.push(
+			...frameRing(
+				r,
+				frameParts().map( part => nativeImage( prefix + part + ".ddj" ) ),
+				parts.map( part => guide.size( part ) ),
+				paint.full
+			)
+		);
 	};
 	const tile = ( texture: string, r: UiRect ) => {
 		paint.paths.push( texture );

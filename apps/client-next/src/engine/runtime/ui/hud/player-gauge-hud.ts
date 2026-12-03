@@ -14,6 +14,7 @@ import {
 	type AuthoredControl
 } from "@/engine/foundation/ui/authored-layout";
 import { shieldGauge, shieldGaugeFill } from "@/engine/foundation/ui/shield-gauge";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import { gaugeFill } from "@/engine/foundation/ui/progression-bars";
 import { vitalWarning } from "@/engine/foundation/ui/vital-warning";
 import { playerAbilityValues } from "@/engine/foundation/gameplay/player-stats";
@@ -149,7 +150,7 @@ export function createPlayerGaugeHud( deps: PlayerGaugeHudDeps ) {
 				(game?.progression?.stats?.maxMp ?? local?.maxMp ?? character?.maxMp);
 		if ( current === undefined || max === undefined ) return;
 		const node = p["GDR_PMI_GAUGE_" + vital]!,
-			path = ROOT + "interface/playerminiinfo/pmi_" + vital.toLowerCase() + ".png",
+			path = nativeImage( ROOT + "interface/playerminiinfo/pmi_" + vital.toLowerCase() + ".ddj" ),
 			value = vital === "HP" ? hpGauge : mpGauge;
 		paths.push( path );
 		if ( resources.has( path ) ) {
@@ -307,7 +308,7 @@ export function createPlayerGaugeHud( deps: PlayerGaugeHudDeps ) {
 		const { now, berserkStarted } = view;
 		const { paths, resources } = drawFrame;
 		const animation = berserkHud( now - berserkStarted ),
-			burn = blue( drawFrame, view, ROOT + "interface/playerminiinfo/pmi_jahwan_burn.png" ),
+			burn = blue( drawFrame, view, nativeImage( ROOT + "interface/playerminiinfo/pmi_jahwan_burn.ddj" ) ),
 			size = resources.size( burn );
 		paths.push( burn );
 		for ( let i = 0; i < BERSERK_CIRCLES; i++ ) {
@@ -477,7 +478,7 @@ export function createPlayerGaugeHud( deps: PlayerGaugeHudDeps ) {
 				p.GDR_PMI_RACE_MARK!,
 				px,
 				py,
-				ROOT + "interface/ifcommon/com_kindred_" + (country === 0 ? "china" : "europe") + ".png"
+				nativeImage( ROOT + "interface/ifcommon/com_kindred_" + (country === 0 ? "china" : "europe") + ".ddj" )
 			);
 		}
 		authoredButton(
@@ -492,7 +493,7 @@ export function createPlayerGaugeHud( deps: PlayerGaugeHudDeps ) {
 		// 6B5150: GDR_PMI_PK shows while any PK counter is non-zero.
 		const pkTip = game?.pkStatus && pkStatusTooltip( game.pkStatus, hudCopy );
 		if ( pkTip && p.GDR_PMI_PK ) {
-			authoredImage( drawFrame, p.GDR_PMI_PK, px, py, ROOT + "icon/etc/stwin_pk.png" );
+			authoredImage( drawFrame, p.GDR_PMI_PK, px, py, nativeImage( ROOT + "icon/etc/stwin_pk.ddj" ) );
 			const rect = authoredRect( p.GDR_PMI_PK, px, py );
 			controls.push( { id: "GDR_PMI_PK", kind: "region", label: pkTip, helpText: pkTip, rect } );
 			blocks.push( rect );
@@ -800,8 +801,8 @@ export function createPlayerGaugeHud( deps: PlayerGaugeHudDeps ) {
 				} );
 			}
 			const [px, py] = playerRoot.rect,
-				hpPath = ROOT + "interface/playerminiinfo/pmi_pet_hp.png",
-				hgpPath = ROOT + "interface/playerminiinfo/pmi_pet_hgp.png",
+				hpPath = nativeImage( ROOT + "interface/playerminiinfo/pmi_pet_hp.ddj" ),
+				hgpPath = nativeImage( ROOT + "interface/playerminiinfo/pmi_pet_hgp.ddj" ),
 				facePath = PICTURE_CLIP_PET,
 				icon = iconPath( pet.icon ),
 				protection = shieldGauge(

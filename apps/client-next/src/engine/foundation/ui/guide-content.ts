@@ -11,6 +11,7 @@ layout, and image paths remain within the published interface assets.
 */
 import type { FontAtlas, Glyph } from "@/engine/foundation/rendering/ui-glyphs";
 import { titleText, drawableGlyph } from "@/engine/foundation/rendering/ui-glyphs";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 
 // CIFPML_RebuildLayout (535B8C) seeds the first line state with margin 5.
@@ -185,7 +186,7 @@ export function guideTokens( source: string ): readonly GuideToken[] {
 			if ( image[1]!.includes( ".." ) ) throw Error( "Invalid guide image" );
 			out.push( {
 				kind: "image",
-				path: "/assets/images/Media_extracted/" + image[1]!.replaceAll( "\\", "/" ).replace( /\.ddj$/i, ".png" )
+				path: nativeImage( "Media/" + image[1]!.replaceAll( "\\", "/" ) )
 			} );
 			continue;
 		}

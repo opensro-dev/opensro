@@ -12,7 +12,9 @@ health, difficulty, race, job or grade meaning, or scaling text fonts.
 import type { EntityState } from "@/engine/contracts/world";
 import type { UiRect } from "@/engine/contracts/ui";
 import type { AuthoredControl, AuthoredLayout } from "./authored-layout";
-const root = "/assets/images/Media_extracted/interface/";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
+
+const root = "Media/interface/";
 /*
 ================
 monsterGrade
@@ -151,7 +153,7 @@ export function targetStatus(
  ================
  */
 	const texture = ( node: AuthoredControl, path: string ) =>
-		change( node, { texture: root + path + ".png", uv: [ 0, 0, 1, 1 ] } );
+		change( node, { texture: nativeImage( root + path + ".ddj" ), uv: [ 0, 0, 1, 1 ] } );
 	/*
  ================
  put
@@ -176,7 +178,7 @@ export function targetStatus(
 			entity.name
 		);
 		put( p.GDR_TWSM_LEVEL!, "Lv " + (entity.level ?? 0) );
-		if ( grade ) gradeIcon = root + "targetwindow/tw_icon_" + grade[0] + ".png";
+		if ( grade ) gradeIcon = nativeImage( root + "targetwindow/tw_icon_" + grade[0] + ".ddj" );
 		let title = grade ? copy( grade[1] ) : "";
 		if ( entity.rarityAuxIcon === 1 ) title += copy( "UIIT_STT_PARTYMOB_TARGET" );
 		let icon = p.GDR_TWSM_ICON!, titleNode = p.GDR_TWSM_TEXT_LEV!;
@@ -275,7 +277,7 @@ export function targetStatus(
 	images.unshift( { node: change( frame, { rect: [ 0, 0, width, height ] } ) } );
 	const close = change( roots.GDR_TW_CLOSE!, {
 		rect: [ width - 20, 9, 16, 16 ],
-		texture: laterSkin ? roots.GDR_TW_CLOSE!.texture : root + "ifcommon/com_windowclose.png",
+		texture: laterSkin ? roots.GDR_TW_CLOSE!.texture : nativeImage( root + "ifcommon/com_windowclose.ddj" ),
 		uv: [ 0, 0, 1, 1 ]
 	} );
 	return { width, height, images, texts, close, gradeIcon, ...(remove ? { remove } : {}) };

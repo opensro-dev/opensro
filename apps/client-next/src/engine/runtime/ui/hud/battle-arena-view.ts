@@ -37,6 +37,7 @@ control caption.
 */
 
 import type { UiRect } from "@/engine/contracts/ui";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import {
 	ARENA_GUILD_ROSTER_MAX,
 	ARENA_OUTCOME_DRAW,
@@ -52,12 +53,12 @@ import { textBoxLines } from "@/engine/foundation/ui/text-lines";
 
 type Color = readonly [number, number, number, number];
 
-const ART = "/assets/images/Media_extracted/interface/";
+const ART = "Media/interface/";
 const MESSAGE_FRAME = ART + "messagebox/msgbox2_window_";
 const BLACK_SQUARE = ART + "ifcommon/com_blacksquare_";
-const TILE_B = ART + "ifcommon/bg_tile/com_bg_tile_b.png";
-const TILE_E = ART + "ifcommon/bg_tile/com_bg_tile_e.png";
-const BUTTON = ART + "ifcommon/com_mid_button02.png";
+const TILE_B = nativeImage( ART + "ifcommon/bg_tile/com_bg_tile_b.ddj" );
+const TILE_E = nativeImage( ART + "ifcommon/bg_tile/com_bg_tile_e.ddj" );
+const BUTTON = nativeImage( ART + "ifcommon/com_mid_button02.ddj" );
 // The CNIFBarWnd (.2dt type 15) bars: three pieces, _left, _mid and
 // _right. The headers are com_bar02_; the list rows com_bar01_, and
 // 5844C0 swaps a chosen row to com_bar01select_ (an unchosen one back).
@@ -68,24 +69,24 @@ const BAR_ROW_SELECTED = ART + "ifcommon/com_bar01select_";
 // com_bar01select_ 4 (their _left and _right are 12x24 and 4x24).
 const HEADER_PIECE = 12;
 const ROW_PIECE = 4;
-const HEADER_END = ART + "guild/gil_shape.png";
-const ARROW_RIGHT = ART + "guild/gil_right_arrow.png";
-const ARROW_LEFT = ART + "guild/gil_left_arrow.png";
-const LIST_FRAME = ART + "guild/gil_list_frame.png";
+const HEADER_END = nativeImage( ART + "guild/gil_shape.ddj" );
+const ARROW_RIGHT = nativeImage( ART + "guild/gil_right_arrow.ddj" );
+const ARROW_LEFT = nativeImage( ART + "guild/gil_left_arrow.ddj" );
+const LIST_FRAME = nativeImage( ART + "guild/gil_list_frame.ddj" );
 // The marks by their file names, which are swapped against their art:
 // gil_red_dregon is the blue side's dragon, gil_blue_tiger the red side's
 // tiger.
-const RED_MARK = ART + "guild/gil_red_dregon.png";
-const BLUE_MARK = ART + "guild/gil_blue_tiger.png";
+const RED_MARK = nativeImage( ART + "guild/gil_red_dregon.ddj" );
+const BLUE_MARK = nativeImage( ART + "guild/gil_blue_tiger.ddj" );
 const SMALL_DIGIT = ART + "guild/gil_small_count_";
-const SMALL_COLON = ART + "guild/gil_small_count.png";
+const SMALL_COLON = nativeImage( ART + "guild/gil_small_count.ddj" );
 const LARGE_DIGIT = ART + "guild/gil_count_";
-const LARGE_COLON = ART + "guild/gil_count.png";
-const DRAGON_BADGE = ART + "guild/gil_arena_dragon_team.png";
-const TIGER_BADGE = ART + "guild/gil_arena_tiger_team.png";
-const VERDICT_WIN = ART + "guild/gil_win.png";
-const VERDICT_LOSE = ART + "guild/gil_lose.png";
-const VERDICT_DRAW = ART + "guild/gil_draw.png";
+const LARGE_COLON = nativeImage( ART + "guild/gil_count.ddj" );
+const DRAGON_BADGE = nativeImage( ART + "guild/gil_arena_dragon_team.ddj" );
+const TIGER_BADGE = nativeImage( ART + "guild/gil_arena_tiger_team.ddj" );
+const VERDICT_WIN = nativeImage( ART + "guild/gil_win.ddj" );
+const VERDICT_LOSE = nativeImage( ART + "guild/gil_lose.ddj" );
+const VERDICT_DRAW = nativeImage( ART + "guild/gil_draw.ddj" );
 
 const WHITE: Color = [ 1, 1, 1, 1 ];
 // arena_guilduser_select.2dt controls 20/21: 0xFFFFDE00.
@@ -222,10 +223,10 @@ const ROSTER_SCROLLS = [ [ 256, 106, 136 ], [ 575, 107, 136 ] ] as const;
 // The header bars' right caps above each scroll bar (controls 644, 645).
 const ROSTER_HEADER_ENDS = [ [ 257, 70, 16, 23 ], [ 576, 71, 16, 23 ] ] as const;
 const SCROLL_PIECE = 16;
-const SCROLL_TRACK = ART + "ifcommon/com_scroll_bar.png";
-const SCROLL_THUMB = ART + "ifcommon/com_scroll_button.png";
-const SCROLL_UP = ART + "chattingwnd/chat_arrow_up.png";
-const SCROLL_DOWN = ART + "chattingwnd/chat_arrow_down.png";
+const SCROLL_TRACK = nativeImage( ART + "ifcommon/com_scroll_bar.ddj" );
+const SCROLL_THUMB = nativeImage( ART + "ifcommon/com_scroll_button.ddj" );
+const SCROLL_UP = nativeImage( ART + "chattingwnd/chat_arrow_up.ddj" );
+const SCROLL_DOWN = nativeImage( ART + "chattingwnd/chat_arrow_down.ddj" );
 const ROSTER_SLOT_SIZE = [ 231, 24 ] as const;
 const ROSTER_LEVEL: UiRect = [ 8, 7, 32, 14 ];
 const ROSTER_NAME: UiRect = [ 58, 7, 160, 14 ];
@@ -418,7 +419,7 @@ function at( ox: number, oy: number, r: UiRect ): UiRect {
 ================
 digitOps
 
-A number in digit pictures (prefix + digit + ".png"), its left edge at
+A number in digit pictures (the prefix's digit files), its left edge at
 left, or its right edge there when rightAligned.
 ================
 */
@@ -433,7 +434,7 @@ function digitOps(
 	const left = rightAligned ? edge[0] - digits.length * size[0] : edge[0];
 	return [ ...digits ].map( ( digit, index ) => ({
 		kind: "image" as const,
-		path: prefix + digit + ".png",
+		path: nativeImage( prefix + digit + ".ddj" ),
 		rect: [ left + index * size[0], edge[1], size[0], size[1] ] as UiRect
 	}) );
 }
@@ -518,9 +519,9 @@ export function battleArenaView( input: BattleArenaViewInput ): BattleArenaOp[] 
  */
 	function bar( prefix: string, rect: UiRect ) {
 		const left = prefix === BAR_HEADER ? HEADER_PIECE : ROW_PIECE, right = left;
-		image( prefix + "left.png", [ rect[0], rect[1], left, rect[3] ] );
-		image( prefix + "mid.png", [ rect[0] + left, rect[1], rect[2] - left - right, rect[3] ] );
-		image( prefix + "right.png", [ rect[0] + rect[2] - right, rect[1], right, rect[3] ] );
+		image( nativeImage( prefix + "left.ddj" ), [ rect[0], rect[1], left, rect[3] ] );
+		image( nativeImage( prefix + "mid.ddj" ), [ rect[0] + left, rect[1], rect[2] - left - right, rect[3] ] );
+		image( nativeImage( prefix + "right.ddj" ), [ rect[0] + rect[2] - right, rect[1], right, rect[3] ] );
 	}
 
 	/*

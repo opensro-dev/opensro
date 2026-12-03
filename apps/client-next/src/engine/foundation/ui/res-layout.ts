@@ -18,6 +18,7 @@ and `flags`/`rootWord` pass through raw, uninterpreted (the format
 owner decodes nothing more; see scripts/vsro/res_ui_layout.py).
 ===========================================================================
 */
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 
 // Published texture roots and the identity quad (importer PR #5137).
 export const RES_LAYOUT_IMAGE_ROOT = "/assets/images/Media_extracted/";
@@ -258,7 +259,8 @@ export function resLayoutImagePath( stem: string, images: ResLayoutImages | null
 	const cleaned = stem.toLowerCase().replace( /\.ddj$|\.png$/, "" ).replaceAll( "\\", "/" );
 	if ( !cleaned.startsWith( INTERFACE_STEM_PREFIX ) ) throw Error( "Foreign res layout texture " + stem );
 	const root = images && !images.shared.has( cleaned ) ? images.root : RES_LAYOUT_IMAGE_ROOT;
-	return root + cleaned + PNG_SUFFIX;
+	// The v1.150 set is archive art: the native-image owner spells it.
+	return root === RES_LAYOUT_IMAGE_ROOT ? nativeImage( "Media/" + cleaned + ".ddj" ) : root + cleaned + PNG_SUFFIX;
 }
 
 /*

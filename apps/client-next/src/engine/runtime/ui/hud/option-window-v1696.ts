@@ -10,6 +10,7 @@ window reads them, places the later controls, and owns only its sub-tab.
 */
 import type { UiRect } from "@/engine/contracts/ui";
 import { comboBoxChrome } from "@/engine/foundation/ui/combo-box";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import type { ResLayout, ResLayoutControl } from "@/engine/foundation/ui/res-layout";
 import { resLayoutImagePath } from "@/engine/foundation/ui/res-layout";
 import type { GameOptions } from "@/engine/foundation/gameplay/game-options";
@@ -80,7 +81,7 @@ const ROW_SORT_QUANTUM = 8, VIDEO_LABEL_INSET = 9, VIDEO_LABEL_WIDTH = 141;
 const VIDEO_COMBO_INSET = 159, VIDEO_COMBO_Y = 4, VIDEO_COMBO_WIDTH = 150, VIDEO_COMBO_HEIGHT = 20;
 const SLIDER_THUMB_WIDTH = 16, BUTTON_PRESSED = 2;
 // The existing option slider thumb, shared with the v1.150 window.
-const SLIDER_THUMB_PATH = "/assets/images/Media_extracted/interface/ifcommon/com_scroll_button.png";
+const SLIDER_THUMB_PATH = nativeImage( "Media/interface/ifcommon/com_scroll_button.ddj" );
 
 /*
 ================

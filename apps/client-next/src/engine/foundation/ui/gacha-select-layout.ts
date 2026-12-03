@@ -17,9 +17,25 @@ v1.150 tree.
 ===========================================================================
 */
 import type { AuthoredControl, AuthoredLayout } from "./authored-layout";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
+import { frameParts } from "./frame-ring";
 import type { UiRect } from "@/engine/contracts/ui";
 
-const MEDIA = "/assets/images/Media_extracted/";
+const MEDIA = "Media/";
+
+/*
+================
+frameTexture
+
+A CIFFrame texture field carries a published part prefix, not a file:
+the prefix is cut from the frame's first part owner URL (the same
+derivation as runtime/ui/ui.ts's MESSAGE_FRAME_TEXTURE).
+================
+*/
+function frameTexture( gamePrefix: string ): string {
+	const part = frameParts()[0];
+	return nativeImage( gamePrefix + part + ".ddj" ).slice( 0, -(part.length + ".png".length) );
+}
 const BYTE = 255;
 const ALIGN_LEFT = 0;
 const ALIGN_CENTER = 1;
@@ -91,7 +107,7 @@ ifghacha.txt section GhachaSelect: GDR_GHACHA_SELECT_WND, window 600, a
 export function gachaSelectRoot(): AuthoredControl {
 	return control( "GDR_GHACHA_SELECT_WND", 600, "CIFGhachaSelectWnd", [ 0, 0, 319, 257 ], {
 		client: [ 0, 2, 0, 0 ],
-		texture: MEDIA + "interface/messagebox/msgbox2_window_"
+		texture: frameTexture( MEDIA + "interface/messagebox/msgbox2_window_" )
 	} );
 }
 
@@ -110,7 +126,7 @@ export function gachaSelectLayout(): AuthoredLayout {
 		control( "GDR_GHACHA_SELECT_COMBOBOX1", 41, "CIFComboBox", [ 90, 77, 166, 20 ] ),
 		control( "GDR_GHACHA_SELECT_START_BTN", GACHA_SELECT_START_ID, "CIFButton", [ 116, 222, 76, 24 ], {
 			client: [ 0, 6, 0, 0 ],
-			texture: MEDIA + "interface/ifcommon/com_button.png",
+			texture: nativeImage( "Media/interface/ifcommon/com_button.ddj" ),
 			size: [ 76, 24 ],
 			text: "UIIT_STT_GACHA_GAME_START",
 			color: buttonText(),
@@ -136,14 +152,14 @@ export function gachaSelectLayout(): AuthoredLayout {
 			hAlign: ALIGN_CENTER
 		} ),
 		control( "GDR_GHACHA_SELECT_INNER_BOX", 603, "CIFFrame", [ 14, 43, 291, 171 ], {
-			texture: MEDIA + "interface/option/opt_inner_box_"
+			texture: frameTexture( MEDIA + "interface/option/opt_inner_box_" )
 		} ),
 		control( "GDR_GHACHA_SELECT_TITLE", 602, "CIFStatic", [ 69, 12, 162, 14 ], {
 			text: "UIIT_STT_GACHA_WIN_ITEM_CHOICE",
 			hAlign: ALIGN_CENTER
 		} ),
 		control( "GDR_GHACHA_SELECT_BG", 601, "CIFNormalTile", [ 16, 40, 298, 204 ], {
-			texture: MEDIA + "interface/ifcommon/bg_tile/com_bg_tile_b.png",
+			texture: nativeImage( "Media/interface/ifcommon/bg_tile/com_bg_tile_b.ddj" ),
 			size: [ 128, 128 ]
 		} )
 	].map( node => [ node.name, node ] ) );

@@ -3,8 +3,9 @@ import type {UiQuad,UiRect} from '@/engine/contracts/ui';
 // TL/TR/BR/BL, then 6FA940 consumes left/top/right/bottom. Construction
 // order is the reverse of these texture slots. Authored type 0 = corner 2,
 // edge 3 (6f9d00 / 6f9fe0). Top/bottom rotate vertical strips +90 degrees.
-export function stretchRing(r:UiRect,prefix:string,size:(p:string)=>readonly[number,number]|undefined,clip:UiRect){
- const names=['left_up','right_up','right_down','left_down','left_side','left_side','right_side','right_side'],paths=names.map(n=>prefix+n+'.png'),s=paths.map(size),quads:UiQuad[]=[];
+export function stretchRingParts(){return ['left_up','right_up','right_down','left_down','left_side','left_side','right_side','right_side'] as const;}
+export function stretchRing(r:UiRect,paths:readonly string[],size:(p:string)=>readonly[number,number]|undefined,clip:UiRect){
+ const s=paths.map(size),quads:UiQuad[]=[];
  if(s.some(v=>!v))return {paths,quads};
  const [x,y,w,h]=r,a=s[0]!,b=s[1]!,c=s[2]!,d=s[3]!,left=s[4]!,right=s[6]!;
  // Authored children dispatch bounds changes through C0428C slot A0 to

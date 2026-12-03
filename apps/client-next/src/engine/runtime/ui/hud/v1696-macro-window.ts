@@ -16,6 +16,7 @@ window and moves each onto the potion page control's position).
 */
 import type { UiRect } from "@/engine/contracts/ui";
 import { guideTokens } from "@/engine/foundation/ui/guide-content";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import {
 	MACRO_HUNT,
 	MACRO_POTION,
@@ -95,7 +96,7 @@ const PET_ORPHANS = [
 // 19 CNIFSlideCtrl over re_selectbar), the figure box 47 and number 50.
 const ROW_CHECK = 22, ROW_ITEM = 17, ROW_CAPTION_ID = 46, PET_HUNGRY_CAPTION_ID = 47, ROW_SLIDER = 23, ROW_NUMBER = 50;
 // The slider's thumb is the v1.150 port's com_scroll_button art.
-const SLIDER_THUMB = "/assets/images/Media_extracted/interface/ifcommon/com_scroll_button.png";
+const SLIDER_THUMB = nativeImage( "Media/interface/ifcommon/com_scroll_button.ddj" );
 const SLIDER_INSET = 20, THUMB_SIZE = 16;
 
 /*

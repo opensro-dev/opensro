@@ -206,7 +206,14 @@ export function createUnderMenuBarV1696( deps: UnderBarHudDeps ) {
 		const rect = controlRect( layout, node, origin ), prefix = resLayoutFramePrefix( node.frame, layout.images );
 		const paths = frameParts().map( part => prefix + part + ".png" );
 		frame.paths.push( ...paths );
-		frame.quads.push( ...frameRing( rect, prefix, paths.map( path => frame.resources.size( path ) ), frame.full ) );
+		frame.quads.push(
+			...frameRing(
+				rect,
+				frameParts().map( part => prefix + part + ".png" ),
+				paths.map( path => frame.resources.size( path ) ),
+				frame.full
+			)
+		);
 		frame.blocks.push( rect );
 		for ( const id of [ MENU_TILE, ...MENU_SEPARATORS ] ) {
 			const element = child( layout, node, id );

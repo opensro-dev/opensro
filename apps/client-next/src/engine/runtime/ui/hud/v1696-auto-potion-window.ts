@@ -15,6 +15,7 @@ has no companion page, so the companion tab stays with the v1.150 window.
 */
 import type { UiRect } from "@/engine/contracts/ui";
 import { autoPotionEntry, type AutoPotionDraft } from "@/engine/foundation/gameplay/auto-potion";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import type { UiFrame } from "../frame/frame-contract";
 import type { ResLayoutWindow } from "../res-layout/res-layout";
 import type { V1696Windows } from "./v1696-windows";
@@ -54,7 +55,7 @@ const DELAY_CHECK = "16/25", DELAY_VALUE = "16/51", DELAY_UP = "16/78", DELAY_DO
 const POTION_SAVE = "30", POTION_CANCEL = "31", POTION_TABS = [ "48", "49" ] as const;
 // The slider's thumb is the v1.150 port's com_scroll_button art, at the
 // same 20 pixel inset its step controls sit.
-const SLIDER_THUMB = "/assets/images/Media_extracted/interface/ifcommon/com_scroll_button.png";
+const SLIDER_THUMB = nativeImage( "Media/interface/ifcommon/com_scroll_button.ddj" );
 const SLIDER_INSET = 20, THUMB_SIZE = 16;
 
 /*

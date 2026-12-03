@@ -18,14 +18,15 @@ and an open stall closes for modification without asking.
 ===========================================================================
 */
 import { INSERT_MESSAGE_GEOMETRY } from "@/engine/foundation/ui/insert-message-box";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import type { StallCommand, StallLine, StallListing, StallState } from "@/engine/foundation/gameplay/stall";
 import type { ChatLine } from "@/engine/contracts/gameplay";
 import type { StallNetworkCategory } from "@/engine/foundation/ui/stall-network-categories";
 
 // CIFStallSlot_UpdateContents 0x5B0500 and Clear 0x5B06F0 select these backplates.
 export const STALL_SLOT_IMAGES = {
-	occupied: "/assets/images/Media_extracted/interface/stall/stl_slot_02.png",
-	empty: "/assets/images/Media_extracted/interface/stall/stl_slot_05.png"
+	occupied: nativeImage( "Media/interface/stall/stl_slot_02.ddj" ),
+	empty: nativeImage( "Media/interface/stall/stl_slot_05.ddj" )
 } as const;
 
 // CIFStall_SetTradingState uses byte alpha 128 for a visitor's closed stall.
@@ -41,7 +42,7 @@ The resource file's unpadded icon name is replaced before the window paints.
 */
 export function stallTradingPresentation( owner: boolean, open: boolean ) {
 	return {
-		icon: "/assets/images/Media_extracted/interface/stall/stl_condition_icon_" + (open ? "01" : "02") + ".png",
+		icon: nativeImage( "Media/interface/stall/stl_condition_icon_" + (open ? "01" : "02") + ".ddj" ),
 		status: open ? "UIIT_STT_TRADING_NOW" : "UIIT_STT_STALL_MODIFYING",
 		toggle: open ? "UIIT_STT_END_STALL" : "UIIT_STT_START_STALL",
 		canModify: owner && !open,

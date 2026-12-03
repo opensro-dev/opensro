@@ -24,8 +24,9 @@ return HUD.
 import type { UiControl, UiQuad, UiRect } from "@/engine/contracts/ui";
 import { REVERSE_MAP_FLOOR, REVERSE_MAP_POINT } from "@/engine/foundation/gameplay/reverse-return-map";
 import { REVERSE_MAP_MARKER } from "@/engine/foundation/ui/world-map";
+import { nativeImage, nativeImageState } from "@/engine/foundation/assets/native-image-path";
 
-const RETURN_ICON = "/assets/images/Media_extracted/interface/worldmap/map/xy_returnicon";
+const RETURN_ICON = "Media/interface/worldmap/map/xy_returnicon.ddj";
 const RETURN_ICON_SIZE = 32;
 // The normal face is a 64 x 32 strip whose left half the button draws
 // (its quad's u runs 0 to 0.5, sub_e57d50); hover and press are 32 x 32.
@@ -35,7 +36,7 @@ const WHITE = [ 1, 1, 1, 1 ] as const;
 // The floor menu (v1.188 0x631d60 and 0x6973a5): each entry is a 155 x 22
 // map_return button; the first sits 1 px into the popup, which the map
 // moves to the flag icon's bottom-left corner plus 4 px down.
-const MENU_ENTRY = "/assets/images/Media_extracted/interface/worldmap/map/map_return";
+const MENU_ENTRY = "Media/interface/worldmap/map/map_return.ddj";
 const MENU_ENTRY_WIDTH = 155;
 const MENU_ENTRY_HEIGHT = 22;
 const MENU_FIRST_ENTRY_Y = 1;
@@ -111,8 +112,13 @@ export function reverseMapButtons( input: ReverseMapButtons ): ReverseMapLayer &
 } {
 	const images: UiQuad[] = [], hits: UiControl[] = [], labels: { value: string; rect: UiRect; }[] = [];
 	const menu: ReverseMapLayer = { images: [], hits: [], labels: [] };
-	const paths = [ RETURN_ICON + ".png", RETURN_ICON + "_focus.png", MENU_ENTRY + ".png", MENU_ENTRY + "_focus.png" ];
-	const art = input.has( RETURN_ICON + ".png" );
+	const paths = [
+		nativeImage( RETURN_ICON ),
+		nativeImageState( RETURN_ICON, "_focus" ),
+		nativeImage( MENU_ENTRY ),
+		nativeImageState( MENU_ENTRY, "_focus" )
+	];
+	const art = input.has( nativeImage( RETURN_ICON ) );
 	let menuAnchor: UiRect | null = null;
 	for ( const { point, rect: placed } of input.points ) {
 		const id = REVERSE_MAP_POINT + point.id;
@@ -127,14 +133,20 @@ export function reverseMapButtons( input: ReverseMapButtons ): ReverseMapLayer &
 		if ( input.menu && point.group === input.menu.group ) menuAnchor = rect;
 		const hit = clipRect( rect, input.clip );
 		if ( !art ) {
-			images.push( { rect, texture: REVERSE_MAP_MARKER, uv: FULL_UV, color: WHITE, clip: input.clip } );
+			images.push( {
+				rect,
+				texture: nativeImage( REVERSE_MAP_MARKER ),
+				uv: FULL_UV,
+				color: WHITE,
+				clip: input.clip
+			} );
 			if ( hit ) hits.push( { id, label: point.name, rect: hit, kind: "button" } );
 			continue;
 		}
-		const focus = input.hover === id && input.has( RETURN_ICON + "_focus.png" );
+		const focus = input.hover === id && input.has( nativeImageState( RETURN_ICON, "_focus" ) );
 		images.push( {
 			rect,
-			texture: RETURN_ICON + (focus ? "_focus.png" : ".png"),
+			texture: nativeImageState( RETURN_ICON, focus ? "_focus" : "" ),
 			uv: focus ? FULL_UV : RETURN_ICON_STRIP,
 			color: WHITE,
 			clip: input.clip
@@ -143,7 +155,7 @@ export function reverseMapButtons( input: ReverseMapButtons ): ReverseMapLayer &
 	}
 	if ( input.menu && menuAnchor ) {
 		const anchor: UiRect = menuAnchor;
-		const entryArt = input.has( MENU_ENTRY + ".png" );
+		const entryArt = input.has( nativeImage( MENU_ENTRY ) );
 		input.menu.floors.forEach( ( floor, index ) => {
 			const id = REVERSE_MAP_FLOOR + floor.id;
 			const rect: UiRect = [
@@ -157,7 +169,10 @@ export function reverseMapButtons( input: ReverseMapButtons ): ReverseMapLayer &
 				entryArt ?
 					{
 						rect,
-						texture: MENU_ENTRY + (focus && input.has( MENU_ENTRY + "_focus.png" ) ? "_focus.png" : ".png"),
+						texture: nativeImageState(
+							MENU_ENTRY,
+							focus && input.has( nativeImageState( MENU_ENTRY, "_focus" ) ) ? "_focus" : ""
+						),
 						uv: FULL_UV,
 						color: WHITE,
 						clip: input.screen

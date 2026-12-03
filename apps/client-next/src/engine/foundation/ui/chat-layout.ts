@@ -16,6 +16,7 @@ import type { ChatLine } from "@/engine/contracts/gameplay";
 import type { UiQuad, UiRect, UiControl } from "@/engine/contracts/ui";
 import type { AuthoredLayout } from "./authored-layout";
 import { chatScrollbar } from "./chat-scrollbar";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import { textLines } from "./text-lines";
 import { CHAT_TAB_LINES, chatTabShows } from "@/engine/foundation/gameplay/chat-tabs";
 import { type NoticeRowLink, noticeWrappedLinks, projectSpans } from "@/engine/foundation/gameplay/notice-links";
@@ -389,7 +390,7 @@ button
 			keys.forEach( ( key, i ) => {
 				const label = key === null ? "Event" : copy( key );
 				const r: UiRect = [ 45 + i * tabPitch, y, tabPitch + 1, 20 ];
-				image( "/assets/images/Media_extracted/interface/chattingwnd/chat_tab.png", r );
+				image( nativeImage( "Media/interface/chattingwnd/chat_tab.ddj" ), r );
 				const caption: UiRect = [ r[0] + 5, r[1] + 4, Math.max( 0, r[2] - 5 ), 14 ];
 				quads.push(
 					...text(

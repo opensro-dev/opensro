@@ -16,6 +16,7 @@ import type { InventoryItem } from "@/engine/contracts/gameplay";
 import type { MarketDestination, MarketRow, MarketState } from "@/engine/contracts/market";
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import { marketAmount, marketCurrencyText } from "@/engine/foundation/gameplay/market";
+import { nativeImageState } from "@/engine/foundation/assets/native-image-path";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
 import { marketBusy, marketWriting, type MarketHudState } from "./market-hud";
 
@@ -26,7 +27,7 @@ export const MARGIN = 14;
 // The left column: the listings.
 export const LEFT_WIDTH = 680;
 // The native interface art the window draws, and its sizes.
-export const IFCOMMON = "/assets/images/Media_extracted/interface/ifcommon/";
+export const IFCOMMON = "Media/interface/ifcommon/";
 export const ARROW_SIZE = 16;
 export const ARROW_INSET = 6;
 export const CHECK_SIZE = 16;
@@ -343,7 +344,7 @@ export function pagerButton(
 		x + width - ARROW_INSET - ARROW_SIZE;
 	pen.frameDraw.image( pen.frame, {
 		r: [ arrowX, y + (BUTTON_HEIGHT - ARROW_SIZE) / 2, ARROW_SIZE, ARROW_SIZE ],
-		path: IFCOMMON + `com_${side}_arrow${disabled ? "_disable" : ""}.png`
+		path: nativeImageState( IFCOMMON + `com_${side}_arrow.ddj`, disabled ? "_disable" : "" )
 	} );
 	if ( !caption ) return;
 	// The caption centres in what the arrow leaves.
@@ -363,7 +364,7 @@ and its caption, the whole line one control.
 export function choice( pen: Pen, id: string, caption: string, r: UiRect, on: boolean ) {
 	pen.frameDraw.image( pen.frame, {
 		r: [ r[0], r[1] + (r[3] - CHECK_SIZE) / 2, CHECK_SIZE, CHECK_SIZE ],
-		path: IFCOMMON + `com_checkbutton_${on ? "on" : "off"}.png`
+		path: nativeImageState( IFCOMMON + "com_checkbutton.ddj", on ? "_on" : "_off" )
 	} );
 	pen.text( caption, [ r[0] + CHECK_SIZE + 4, r[1], r[2] - CHECK_SIZE - 4, r[3] ], on ? pen.frame.white : DIM );
 	pen.frame.controls.push( { id, label: caption, kind: "button", rect: r, selected: on } );

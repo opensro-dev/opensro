@@ -11,6 +11,7 @@ credentials belong to ui.ts.
 ===========================================================================
 */
 import { catalogMessage } from "@/engine/foundation/ui/catalog-message";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import { renameCancelledText } from "@/engine/foundation/gameplay/name-change";
 import { deletionWindowMs } from "./deletion-window";
 import type { AssetOwner } from "@/engine/contracts/assets";
@@ -177,8 +178,8 @@ export function createTitleUi(
 					}
 				}
 				paths.push(
-					"/assets/images/Media_extracted/interface/outer/server_select.png",
-					"/assets/images/Media_extracted/interface/outer/server_rollover.png"
+					nativeImage( "Media/interface/outer/server_select.ddj" ),
+					nativeImage( "Media/interface/outer/server_rollover.ddj" )
 				);
 			}
 			const scale = h / 1200,
@@ -894,8 +895,10 @@ export function createTitleUi(
 								id = "server:" + server.id;
 							if ( input.draft === server.id || input.hover === id ) {
 								image(
-									"/assets/images/Media_extracted/interface/outer/server_" +
-										(input.draft === server.id ? "select" : "rollover") + ".png",
+									nativeImage(
+										"Media/interface/outer/server_" +
+											(input.draft === server.id ? "select" : "rollover") + ".ddj"
+									),
 									rect,
 									a
 								);

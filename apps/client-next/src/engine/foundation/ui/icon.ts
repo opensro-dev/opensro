@@ -14,7 +14,8 @@ rereading its characters.
 ===========================================================================
 */
 
-const ICON_ROOT = "/assets/images/Media_extracted/icon/";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
+
 // Distinct icon names are bounded by the client data; the cap only guards
 // against unbounded metadata, after which resolution starts over.
 const MAX_REMEMBERED_ICONS = 8192;
@@ -31,7 +32,7 @@ export function iconPath( value: string | undefined ): string | null {
 		!/^[a-z0-9_/-]+\.ddj$/.test( path ) || path.startsWith( "/" ) ||
 		path.split( "/" ).some( part => !part || part === ".." )
 	) return null;
-	return ICON_ROOT + path.slice( 0, -4 ) + ".png";
+	return nativeImage( "Media/icon/" + path );
 }
 
 /*

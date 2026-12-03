@@ -33,6 +33,7 @@ that finds its region full of possibly live drops is dropped and counted
 ===========================================================================
 */
 import { initialThunder, advanceThunder } from "@/engine/foundation/rendering/thunder";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import type { SoundEvent } from "@/engine/contracts/audio";
 import type { WeatherOptions } from "@/engine/foundation/gameplay/weather";
 import { advanceWeatherAmount, initialWeatherAmount } from "@/engine/foundation/gameplay/weather";
@@ -190,7 +191,7 @@ export function createWeather( random?: PresentationRandom, sound?: ( event: Sou
 	const queued: Omit<WeatherStep, "matrix">[] = [];
 	const record = new Uint32Array( PARTICLE_WORDS ), recordFloats = new Float32Array( record.buffer );
 	const corners = new Float32Array( 12 );
-	const path = ( region: number ) => "/assets/images/Map_extracted/weather/" + REGION_TEXTURE[region] + ".png";
+	const path = ( region: number ) => nativeImage( "Map/weather/" + REGION_TEXTURE[region] + ".dds" );
 	function eventSound( active: boolean ) {
 		sound?.( {
 			id: "weather-event-rain",
