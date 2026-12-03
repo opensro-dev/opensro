@@ -13,9 +13,11 @@ never sees, and a release would ship last time's data for it.
 So every script under scripts/ that spawns `go` is listed here with its
 role: an exporter whose output the data key hashes, or a program outside
 the data build. A new one fails this gate until it is listed, and a data
-build use must first join serverDataKey.mjs. The scan reads the source
-for a spawn whose program is the literal "go", the form every caller
-uses (goEnvironment.mjs supplies only flags and env).
+build use must first join serverDataKey.mjs. The scan reads a script's
+code, its comments removed (codeOf), for a spawn whose program is the
+literal "go", the form every caller uses (goEnvironment.mjs supplies only
+flags and env). A comment that quotes such a spawn, as this header did,
+runs nothing.
 
 ===========================================================================
 */
@@ -32,8 +34,12 @@ const SOURCE_PATTERN = /\.(mjs|cjs|js|py)$/;
 const TEST_PATTERN = /^scripts\/test\/|\.test\.mjs$/;
 
 // A spawn whose program is the literal "go": a JS spawn or exec call, or a
-// Python argv list (subprocess.run([ "go", ...)).
+// Python argv list whose first word is go.
 const GO_SPAWN = /(?:spawnSync|spawn|execFileSync|execFile|execSync)\(\s*["'`]go["'`\s]|\[\s*["']go["']\s*,/;
+
+// Comments: a JS block comment, and a whole-line JS or Python comment.
+const BLOCK_COMMENT = /\/\*[\s\S]*?\*\//g;
+const LINE_COMMENT = /^\s*(?:\/\/|#).*$/gm;
 
 // Every script that runs Go, and why the data key is right about it.
 const GO_RUNNERS = new Map( [
@@ -48,15 +54,29 @@ const GO_RUNNERS = new Map( [
 
 /*
 ================
+codeOf
+
+A script's text without its comments: block comments (JS) and whole-line
+comments (JS and Python). A Python file has no block comments, so only
+its line comments go.
+================
+*/
+export function codeOf( file, text ) {
+	const code = file.endsWith( ".py" ) ? text : text.replace( BLOCK_COMMENT, "" );
+	return code.replace( LINE_COMMENT, "" );
+}
+
+/*
+================
 goRunners
 
-The tracked scripts whose source spawns go.
+The tracked scripts whose code spawns go.
 ================
 */
 export function goRunners( root = repositoryRoot ) {
 	const files = execFileSync( "git", [ "-C", root, "ls-files", "scripts" ], { encoding: "utf8" } ).split( "\n" );
 	return files.filter( ( file ) => SOURCE_PATTERN.test( file ) && !TEST_PATTERN.test( file ) )
-		.filter( ( file ) => GO_SPAWN.test( readFileSync( path.join( root, file ), "utf8" ) ) );
+		.filter( ( file ) => GO_SPAWN.test( codeOf( file, readFileSync( path.join( root, file ), "utf8" ) ) ) );
 }
 
 /*

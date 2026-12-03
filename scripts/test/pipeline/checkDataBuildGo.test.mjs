@@ -48,6 +48,16 @@ test("a script that spawns go is found, in JS and in Python, and a test is not",
 	assert.deepEqual( goRunners( root ).sort(), [ "scripts/build/a.mjs", "scripts/build/b.py" ] );
 });
 
+test("a spawn quoted in a comment runs nothing; the code beside it still counts", ( t ) => {
+	const root = scratchRepository( t, {
+		"scripts/checks/gate.mjs": '/*\nPython argv list (subprocess.run([ "go", ...))\n*/\nconst x = 1;\n',
+		"scripts/build/line.mjs": '// spawnSync( "go", [ "run" ] );\nspawnSync( "node", [ "a.mjs" ] );\n',
+		"scripts/build/note.py": '# subprocess.run(["go", "build"])\nprint("no go")\n',
+		"scripts/build/real.mjs": '/* banner */\nspawnSync( "go", [ "run", "./cmd/tools/x" ] );\n'
+	} );
+	assert.deepEqual( goRunners( root ), [ "scripts/build/real.mjs" ] );
+});
+
 test("an unlisted runner and a stale row both fail; a listed runner passes", () => {
 	const listed = new Map( [ [ "scripts/build/a.mjs", "data export" ], [ "scripts/build/gone.mjs", "old" ] ] );
 	assert.deepEqual( unlistedRunners( [ "scripts/build/a.mjs", "scripts/build/new.mjs" ], listed ), [
