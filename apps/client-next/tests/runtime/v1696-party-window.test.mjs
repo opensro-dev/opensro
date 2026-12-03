@@ -97,7 +97,20 @@ for ( const [width, height] of [ [ 1024, 768 ], [ 1920, 1080 ] ] ) {
 					),
 					"appoint is drawn disabled without an action"
 				);
-				assert.ok( !quads.some( q => q.texture.endsWith( "/pt_tabicon_uni.png" ) ) );
+				// The union tab shows dimmed, with no control: union party is not ported.
+				assert.ok( quads.some( q =>
+					q.texture.endsWith( "/pt_tabicon_uni.texture" ) && q.color[3] === .5 &&
+					q.rect[0] === x - 28 && q.rect[1] === y + 125
+				) );
+				// The member row sits on its CNIFBarWnd (slot child 312, com_bar01).
+				for ( const piece of [ "left", "mid", "right" ] ) {
+					assert.ok(
+						quads.some( q =>
+							q.texture.endsWith( "/com_bar01_" + piece + ".texture" ) && q.rect[1] === y + 106
+						),
+						piece
+					);
+				}
 				assert.ok( quads.some( q =>
 					q.portraitGid === f.state.gameplay.localGid &&
 					q.rect[0] === x + 23 && q.rect[1] === y + 71

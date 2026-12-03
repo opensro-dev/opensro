@@ -14,6 +14,8 @@ import type { SocialState, PartyMember } from "@/engine/foundation/gameplay/soci
 import type { AuthoredControl } from "@/engine/foundation/ui/authored-layout";
 import { panelCloseId } from "@/engine/foundation/ui/panels";
 import {
+	resLayoutBarParts,
+	resLayoutBarRects,
 	resLayoutFramePrefix,
 	resLayoutImagePath,
 	resLayoutUvRect,
@@ -34,6 +36,10 @@ const WINDOW_DRAG_ID = "window-drag:party-v1696";
 const CAPTION_X = 10, CAPTION_Y = 7, CAPTION_HEIGHT = 18, CLOSE_RIGHT = 26, CLOSE_TOP = 10;
 const DRAG_RIGHT = 30, DRAG_HEIGHT = 30;
 const RACE_STEM = "interface/ifcommon/com_kindred_";
+// Slot child 312 is the member row's CNIFBarWnd (com_bar01_mid).
+const SLOT_BAR = "312";
+// The union tab (control 4) shows dimmed: union party is not ported.
+const UNION_TAB = "4", UNION_TINT = [ 1, 1, 1, .5 ] as const;
 
 /*
 ================
@@ -196,6 +202,30 @@ export function createPartyWindowV1696( deps: {
 
 	/*
 	================
+	bar
+
+	CNIFBarWnd: its left, middle and right pieces (0x538330), as the
+	layout runtime draws them.
+	================
+	*/
+	function bar( paint: PartyPaint, key: string ) {
+		const { frame } = paint,
+			control = paint.input.layout.controls[key]!,
+			parts = resLayoutBarParts( control.texture, paint.input.layout.images );
+		if ( !parts ) return image( paint, key );
+		frame.paths.push( ...parts );
+		const rects = resLayoutBarRects(
+			partyRect( paint, key ),
+			frame.resources.size( parts[0] )?.[0] ?? 0,
+			frame.resources.size( parts[2] )?.[0] ?? 0
+		);
+		for ( let i = 0; i < parts.length; i++ ) {
+			if ( frame.resources.has( parts[i]! ) ) rect( frame, rects[i]!, frame.white, parts[i]! );
+		}
+	}
+
+	/*
+	================
 	race
 	================
 	*/
@@ -257,6 +287,7 @@ export function createPartyWindowV1696( deps: {
 	*/
 	function drawMember( paint: PartyPaint, member: PartyMember, index: number ) {
 		const key = "711/" + (FIRST_SLOT + index) + "/";
+		bar( paint, key + SLOT_BAR );
 		paint.input.memberPortrait( member.id, partyRect( paint, key + "302" ) );
 		race( paint, key + "301", member.country );
 		image( paint, key + "303" );
@@ -343,6 +374,8 @@ export function createPartyWindowV1696( deps: {
 		// The selected party tab has no action; union party is not ported.
 		const tab = partyNode( input.layout.controls["3"]!, input.layout.images );
 		authoredImage( frame, tab, paint.ox, paint.oy, imageFace( tab.texture, "_press" ) );
+		const union = partyNode( input.layout.controls[UNION_TAB]!, input.layout.images );
+		authoredImage( frame, union, paint.ox, paint.oy, union.texture, 1, UNION_TINT );
 		frame.blocks.push( partyRect( paint, "2" ) );
 		chrome( paint, "711", "CIFFrame" );
 		chrome( paint, "711/106", "CIFNormalTile" );
