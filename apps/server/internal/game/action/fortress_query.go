@@ -60,7 +60,7 @@ func (rt *Runtime) fortressServiceQuery(division string, c *enterworld.Character
 		return rt.fortressStructureUpgrade(division, c, request)
 	}
 	if request.Action == siege.ActionGate {
-		return rt.fortressGatePulley(division, npc, request)
+		return rt.fortressGatePulley(division, c, npc, request)
 	}
 	if request.Action >= siege.ActionSmithQuery && request.Action <= siege.ActionTrainerCollect {
 		return rt.fortressProductionService(division, c, request)

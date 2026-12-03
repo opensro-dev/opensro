@@ -7382,7 +7382,7 @@
 					"writes": 0
 				},
 				"npc": {
-					"reads": 29,
+					"reads": 30,
 					"writes": 0
 				},
 				"openShopSale": {
@@ -11053,6 +11053,12 @@
 			"fn": "activate",
 			"kind": "prefix",
 			"ordinal": 1,
+			"pattern": "npc-gate-pulley:"
+		},
+		{
+			"fn": "activate",
+			"kind": "prefix",
+			"ordinal": 1,
 			"pattern": "npc-gate-row:"
 		},
 		{
@@ -12901,7 +12907,7 @@
 	"source": "src/engine/runtime/ui/ui.ts",
 	"summary": {
 		"fields": 286,
-		"routes": 873,
+		"routes": 874,
 		"sharedFields": 231
 	}
 }
