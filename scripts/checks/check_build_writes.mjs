@@ -60,12 +60,11 @@ const REPORT = "a report, trace or marker outside the built trees";
 // Files a rule does not apply to, each with its reason.
 const EXCEPTIONS = {
 	"scripts/lib/chromeTraceCapture.mjs": { writeFile: REPORT },
-	// A child's settings reads, appended line by line to the sink its
-	// parent made in a mkdtemp folder (childHearing), read and removed there.
-	"scripts/lib/heardSettings.mjs": { appendFile: SCRATCH },
 	"scripts/lib/probeFailureCapture.mjs": { writeFile: REPORT },
 	"scripts/lib/rebuildLock.mjs": { writeFile: STAGED },
-	"scripts/lib/runTemp.mjs": { writeFile: REPORT },
+	// The run's scratch owner: its record, and the one scratch append
+	// (appendScratchLine, a sink in a folder runScratchFolder made).
+	"scripts/lib/runTemp.mjs": { writeFile: REPORT, appendFile: SCRATCH },
 	"scripts/build/artifacts/generatedArtifactArchive.mjs": { writeFile: EXCLUSIVE, copyFile: EXCLUSIVE },
 	"scripts/build/catalogue/buildCatalogue.mjs": {
 		writeFile: "the catalogue's output folder, removed before the run, and its encoders' job lists"

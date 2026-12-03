@@ -49,6 +49,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -74,6 +75,11 @@ BUILD_ROWS = REPO_ROOT / "scripts" / "data" / "build-settings.json"
 
 # The file a hearing parent's children append their reads to.
 HEARD_ENV = "SRO_SETTINGS_HEARD"
+# The sink's layout, heardSettings.mjs's: a run scratch folder of this
+# prefix (runTemp.mjs, which sweeps the shape after a killed run) holding
+# this file (SINK_PREFIX, HEARD_FILE).
+HEARD_FOLDER_PREFIX = "sro-heard-"
+HEARD_FILE = "heard.txt"
 SETTINGS_FORMAT = "sro-build-settings"
 SETTINGS_VERSION = 1
 # The command line that prints this environment's document (main).
@@ -319,10 +325,10 @@ def describe(document):
 def start_hearing():
 	if _heard["reads"] is not None:
 		raise RuntimeError("build_env is hearing a step already")
-	handle, sink = tempfile.mkstemp(prefix="sro-heard-", suffix=".txt")
-	os.close(handle)
-	_heard.update({"reads": {}, "sink": sink})
-	os.environ[HEARD_ENV] = sink
+	sink = Path(tempfile.mkdtemp(prefix=HEARD_FOLDER_PREFIX)) / HEARD_FILE
+	sink.touch()
+	_heard.update({"reads": {}, "sink": str(sink)})
+	os.environ[HEARD_ENV] = str(sink)
 
 
 def stop_hearing():
@@ -333,7 +339,7 @@ def stop_hearing():
 		return reads
 	for read, reader in sink_reads(sink):
 		reads.setdefault(read, CHILD_READER + reader)
-	os.unlink(sink)
+	shutil.rmtree(Path(sink).parent, ignore_errors=True)
 	return reads
 
 

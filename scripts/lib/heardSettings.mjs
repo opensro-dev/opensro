@@ -16,10 +16,10 @@ through pythonRun.mjs, so the read scope can hear without importing it.
 
 ===========================================================================
 */
-import { appendFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import os from "node:os";
+import { readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { noteSettingRead } from "../build/graph/reads.mjs";
+import { appendScratchLine, runScratchFolder } from "./runTemp.mjs";
 
 // The file a hearing parent's children append their reads to, and one
 // line of it: "<kind> <name>" TAB "<reader>" (build_env.HEARD_ENV,
@@ -42,7 +42,7 @@ in the sink of a hearing parent when this process is its child.
 export function hearSetting( read ) {
 	noteSettingRead( read );
 	const sink = process.env[HEARD_ENV];
-	if ( sink ) appendFileSync( sink, `${read}${HEARD_SEPARATOR}${NODE_READER}\n` );
+	if ( sink ) appendScratchLine( sink, `${read}${HEARD_SEPARATOR}${NODE_READER}` );
 }
 
 /*
@@ -55,7 +55,7 @@ child made here, then removes the sink.
 ================
 */
 export function childHearing() {
-	const folder = mkdtempSync( path.join( os.tmpdir(), SINK_PREFIX ) );
+	const folder = runScratchFolder( SINK_PREFIX );
 	const sink = path.join( folder, HEARD_FILE );
 	return {
 		env: { [HEARD_ENV]: sink },

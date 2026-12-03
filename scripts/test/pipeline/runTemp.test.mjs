@@ -20,7 +20,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { RUN_TEMP_ENV, sweepRunTemp } from "../../lib/runTemp.mjs";
+import { appendScratchLine, RUN_TEMP_ENV, runScratchFolder, sweepRunTemp } from "../../lib/runTemp.mjs";
 
 const RUN_TEMP_MODULE = pathToFileURL(
 	path.join( path.dirname( fileURLToPath( import.meta.url ) ), "..", "..", "lib", "runTemp.mjs" )
@@ -152,4 +152,24 @@ test("the sweep takes week-old mkdtemp leftovers and nothing of another shape", 
 	for ( const kept of [ young, handMade, sevenCharacters, notOurs ] ) {
 		assert.ok( fs.existsSync( kept ), `${path.basename( kept )} is kept` );
 	}
+});
+
+test("a scratch folder takes the swept shape and its sink appends line by line", () => {
+	const folder = runScratchFolder( "sro-heard-" );
+	try {
+		assert.match( path.basename( folder ), /^sro-heard-[A-Za-z0-9]{6}$/ );
+		const sink = path.join( folder, "heard.txt" );
+		appendScratchLine( sink, "flag SRO_A\tnode" );
+		appendScratchLine( sink, "flag SRO_B\tnode" );
+		assert.equal( fs.readFileSync( sink, "utf8" ), "flag SRO_A\tnode\nflag SRO_B\tnode\n" );
+	} finally {
+		fs.rmSync( folder, { recursive: true, force: true } );
+	}
+});
+
+test("a scratch append outside a run scratch folder, or a prefix the sweep cannot see, is refused", () => {
+	assert.throws( () => runScratchFolder( "heard-" ), /not an sro-<words>- prefix/ );
+	const outside = path.join( os.tmpdir(), "not-scratch", "heard.txt" );
+	assert.throws( () => appendScratchLine( outside, "flag SRO_A\tnode" ), /not in a run scratch folder/ );
+	assert.equal( fs.existsSync( outside ), false );
 });
