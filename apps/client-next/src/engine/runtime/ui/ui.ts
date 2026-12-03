@@ -11297,7 +11297,10 @@ export function createUi( ports: UiPorts ) {
 						const key = Number( event.code.slice( 5 ) ) || 10;
 						// Port-only, not native (v1.696 interface, #5118): Alt digits address the second bar.
 						const altSlot = event.alt ? extendedQuickslotHud.altSlot( key ) : null;
-						if ( altSlot !== null ) { activate( "hotbar:" + altSlot ); return; }
+						if ( altSlot !== null ) {
+							activate( "hotbar:" + altSlot );
+							return;
+						}
 						activate(
 							"hotbar:" +
 								(event.space ?

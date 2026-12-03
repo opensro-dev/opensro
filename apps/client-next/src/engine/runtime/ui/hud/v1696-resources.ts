@@ -177,8 +177,16 @@ function decodeCompletion( loads: V1696Loads, i: number, raw: unknown ) {
 	const name = V1696_HUD_LAYOUTS[i - FIRST_LAYOUT_SLOT]!;
 	loads.layouts[name] = decodeAuthoredLayout( raw, v1696WindowSections( name ) );
 	// Port-only, not native (v1.696 interface, #5118): admit each alternate bar section separately.
-	if ( name === "ifextquickslot" ) loads.extended = [ "Type1", "Type2", "Type3", "Type4", "Option" ].map( section => decodeAuthoredLayout( raw, [ section ] ) );
-	if ( name === "ifextquickslotsecond" ) loads.extendedSecond = [ "SecondType1", "SecondType2", "SecondType3", "SecondType4" ].map( section => decodeAuthoredLayout( raw, [ section ] ) );
+	if ( name === "ifextquickslot" ) {
+		loads.extended = [ "Type1", "Type2", "Type3", "Type4", "Option" ].map( section =>
+			decodeAuthoredLayout( raw, [ section ] )
+		);
+	}
+	if ( name === "ifextquickslotsecond" ) {
+		loads.extendedSecond = [ "SecondType1", "SecondType2", "SecondType3", "SecondType4" ].map( section =>
+			decodeAuthoredLayout( raw, [ section ] )
+		);
+	}
 }
 /*
 ================
