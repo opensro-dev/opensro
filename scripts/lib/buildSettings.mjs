@@ -51,6 +51,10 @@ const SERVER_FILES = [
 	path.join( "config", "shard-settings.json" ),
 	path.join( "internal", "config", "shardsettings", "shardsettings.go" )
 ];
+// The build-only table (build_env.BUILD_ROWS), read from this checkout.
+const BUILD_ROWS = fileURLToPath( new URL( "../data/build-settings.json", import.meta.url ) );
+// The stamp of an absent file a resolution reads (build_env.file_stamp).
+const ABSENT_STAMP = "absent";
 const SWITCH_ON = [ "1", "on", "true" ];
 const SWITCH_OFF = [ "0", "off", "false" ];
 
@@ -75,21 +79,33 @@ export function buildSettings( env = process.env ) {
 ================
 environmentKey
 
-The SRO_* values of env and the server files' sizes and times as one
-digest: what a resolution depends on. A fixture that rewrites its
-registry in place resolves again, as the posture memo before it did.
+The SRO_* values of env and the sizes and times of the files a
+resolution reads (the server's profile and registry, the build-only
+table) as one digest, as build_env.document_key keys them. A fixture
+that rewrites its registry in place resolves again; an absent file is
+stamped absent, and the resolver says what it lacks.
 ================
 */
 function environmentKey( env ) {
 	const hash = createHash( "sha256" );
-	for ( const file of SERVER_FILES ) {
-		const stat = statSync( path.join( serverSourceRoot(), file ) );
-		hash.update( `${file}\0${stat.size}\0${stat.mtimeMs}\n` );
-	}
+	const files = [ ...SERVER_FILES.map( file => path.join( serverSourceRoot(), file ) ), BUILD_ROWS ];
+	for ( const file of files ) hash.update( `${file}\0${fileStamp( file )}\n` );
 	for ( const name of Object.keys( env ).filter( name => name.startsWith( SETTING_PREFIX ) ).sort() ) {
 		hash.update( `${name}\0${env[name]}\n` );
 	}
 	return hash.digest( "hex" );
+}
+
+/*
+================
+fileStamp
+
+One file's size and time, or ABSENT_STAMP.
+================
+*/
+function fileStamp( file ) {
+	const stat = statSync( file, { throwIfNoEntry: false } );
+	return stat ? `${stat.size}\0${stat.mtimeMs}` : ABSENT_STAMP;
 }
 
 /*
