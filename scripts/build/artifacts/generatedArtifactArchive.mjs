@@ -246,26 +246,27 @@ async function archivedEntries( archiveRoot ) {
 	for ( const day of days ) {
 		const names = await filesystem.readdir( path.join( archiveRoot, day ), { recursive: true } );
 		entries.push(
-			...await Promise.all( names.map( name => archivedEntry( path.join( archiveRoot, day, name ) ) ) )
+			...(await Promise.all( names.map( name => archivedEntry( path.join( archiveRoot, day, name ) ) ) )).flat()
 		);
 	}
-	return entries.filter( Boolean );
+	return entries;
 }
 
 /*
 ================
 archivedEntry
 
-One archived file and its record as an entry, or null for a record, a
-folder or a file that went away.
+One archived file and its record as a list of one entry, or an empty
+list for a record, a folder or a file that went away, so the caller
+flattens the lists.
 ================
 */
 async function archivedEntry( file ) {
-	if ( file.endsWith( RECORD_SUFFIX ) ) return null;
+	if ( file.endsWith( RECORD_SUFFIX ) ) return [];
 	const fileStat = await filesystem.stat( file ).catch( () => null );
-	if ( !fileStat?.isFile() ) return null;
+	if ( !fileStat?.isFile() ) return [];
 	const recordStat = await filesystem.stat( `${file}${RECORD_SUFFIX}` ).catch( () => null );
-	return { file, bytes: fileStat.size + (recordStat?.size ?? 0), mtimeMs: fileStat.mtimeMs };
+	return [ { file, bytes: fileStat.size + (recordStat?.size ?? 0), mtimeMs: fileStat.mtimeMs } ];
 }
 
 /*
