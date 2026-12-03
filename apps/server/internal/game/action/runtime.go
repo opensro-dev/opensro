@@ -444,9 +444,6 @@ type Runtime struct {
 	// stored row each live gid answers to. Guarded by fortressPersistMu,
 	// with the structures' saved rows it is written beside.
 	siegeObjects map[siegeObjectKey]domain.FortressSiegeObjectRecord
-	// siegeRestored marks the divisions whose stored guards the startup
-	// rebuild has stood back up. Guarded by fortressPersistMu.
-	siegeRestored map[string]bool
 
 	// GachaCatalog is the strict gachaitemset/gachanpcmap authority: the
 	// v1.150 tables, or the v1.696 ones under EnvMagicPopV1696. The
