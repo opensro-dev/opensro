@@ -15,10 +15,9 @@ import { createHash } from "node:crypto";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
 import { holdProbeRuntime } from "./helpers/hold-runtime.mjs";
-import { join } from "node:path";
-import { dataExtractedRoot } from "../../../../scripts/build/world/paths.mjs";
+import { buildGameTree } from "../../../../scripts/lib/gameTree.mjs";
 import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
-import { readFile, mkdir, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 
 test( "published movement, Manyang and Jangan ambience WAVs decode intact through the production asset owner", {
 	timeout: 90000
@@ -44,7 +43,7 @@ test( "published movement, Manyang and Jangan ambience WAVs decode intact throug
 	const hashes = {};
 	for ( const path of paths ) {
 		hashes[path] = createHash( "sha256" ).update(
-			await readFile( join( dataExtractedRoot, path.split( "/sfx/" )[1] ) )
+			buildGameTree().read( `Data/${path.split( "/sfx/" )[1]}` )
 		).digest( "hex" );
 	}
 	const { browser, page } = await launchProbeBrowser();

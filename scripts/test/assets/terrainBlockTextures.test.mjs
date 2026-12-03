@@ -26,7 +26,7 @@ const {
 	authoredBlockContainer,
 	blockTextureCachePath,
 	probeBlockDdsPayload,
-	probeBlockTextureFile,
+	probeBlockTextureBytes,
 	publishBlockTextureFile,
 	writeAuthoredBlockContainer
 } = await import( "../../build/world/assets/blockTextures.mjs" );
@@ -95,28 +95,14 @@ function fixtureDdj( options = {} ) {
 	return ddj;
 }
 
-test("the probe admits power-of-two DXT DDJs and bare DDS payloads, nothing else", async () => {
-	const dir = await mkdtemp( path.join( os.tmpdir(), "sro-block-probe-" ) );
-	try {
-		const admitted = path.join( dir, "tile.ddj" );
-		await writeFile( admitted, fixtureDdj() );
-		assert.equal( await probeBlockTextureFile( admitted ), "dxt1" );
-		// A second read answers from the memo with the same verdict.
-		assert.equal( await probeBlockTextureFile( admitted ), "dxt1" );
-
-		const bare = path.join( dir, "sector.dds" );
-		await writeFile( bare, fixtureDds() );
-		assert.equal( await probeBlockTextureFile( bare ), "dxt1" );
-
-		const nonPot = path.join( dir, "nonpot.dds" );
-		await writeFile( nonPot, fixtureDds( { width: 5, height: 4 } ) );
-		assert.equal( await probeBlockTextureFile( nonPot ), null );
-
-		const missing = path.join( dir, "absent.ddj" );
-		assert.equal( await probeBlockTextureFile( missing ), null );
-	} finally {
-		await rm( dir, { recursive: true, force: true } );
-	}
+test("the probe admits power-of-two DXT DDJs and bare DDS payloads, nothing else", () => {
+	assert.equal( probeBlockTextureBytes( fixtureDdj() ), "dxt1" );
+	// A second probe of the same bytes answers with the same verdict.
+	assert.equal( probeBlockTextureBytes( fixtureDdj() ), "dxt1" );
+	assert.equal( probeBlockTextureBytes( fixtureDds() ), "dxt1" );
+	assert.equal( probeBlockTextureBytes( fixtureDds( { width: 5, height: 4 } ) ), null );
+	// No bytes at all (the old probe's missing file) admits nothing.
+	assert.equal( probeBlockTextureBytes( Buffer.alloc( 0 ) ), null );
 	assert.equal( probeBlockDdsPayload( fixtureDds() ), "dxt1" );
 	assert.equal( probeBlockDdsPayload( fixtureDds( { width: 5, height: 5 } ) ), null );
 	assert.equal( probeBlockDdsPayload( fixtureDds( { width: 16384 } ) ), null );
@@ -126,11 +112,15 @@ test("the probe admits power-of-two DXT DDJs and bare DDS payloads, nothing else
 
 test("the python lane keeps the authored base block and serves repeats from the cache", async () => {
 	const dir = await mkdtemp( path.join( os.tmpdir(), "sro-block-publish-" ) );
+	let restoreTree;
 	try {
-		const source = path.join( dir, "tile.ddj" );
-		await writeFile( source, fixtureDdj() );
+		await mkdir( path.join( dir, "Map_extracted", "tile2d" ), { recursive: true } );
+		await writeFile( path.join( dir, "Map_extracted", "tile2d", "tile.ddj" ), fixtureDdj() );
+		// The publisher reads the game tree: this fixture's extracted tree,
+		// files laid as its only overlay.
+		restoreTree = installGameTree( dir, EXTRACTED_LAYOUT );
 		const first = path.join( dir, "out", "tile.texture" );
-		await publishBlockTextureFile( source, first );
+		await publishBlockTextureFile( "Map/tile2d/tile.ddj", first );
 		const container = await readFile( first );
 		assert.equal( container.readUInt32LE( 0 ), 0x3158544e );
 		assert.equal( container.readUInt32LE( 4 ), 4 );
@@ -144,9 +134,10 @@ test("the python lane keeps the authored base block and serves repeats from the 
 		);
 
 		const second = path.join( dir, "out2", "tile.texture" );
-		await publishBlockTextureFile( source, second );
+		await publishBlockTextureFile( "Map/tile2d/tile.ddj", second );
 		assert.ok( (await readFile( second )).equals( container ) );
 	} finally {
+		restoreTree?.();
 		await rm( dir, { recursive: true, force: true } );
 	}
 });
@@ -605,16 +596,18 @@ here the same way the publisher does.
 test("a corrupt cache entry is rejected instead of published", async () => {
 	const extracted = await mkdtemp( path.join( os.tmpdir(), "sro-block-corrupt-" ) );
 	const ddjName = "zzz_test_tile_05.ddj";
+	let restoreTree;
 	try {
 		await mkdir( path.join( extracted, "Map_extracted", "tile2d" ), { recursive: true } );
 		// A distinct payload keeps this test's cache key private: corrupting a
 		// shared key would poison every later fixture run.
 		const source = fixtureDdj( { fill: 0x4b } );
 		await writeFile( path.join( extracted, "Map_extracted", "tile2d", ddjName ), source );
+		restoreTree = installGameTree( extracted, EXTRACTED_LAYOUT );
 
 		// Publish once so the cache entry exists, then corrupt it in place.
 		const first = path.join( extracted, "out", "tile.texture" );
-		await publishBlockTextureFile( path.join( extracted, "Map_extracted", "tile2d", ddjName ), first );
+		await publishBlockTextureFile( `Map/tile2d/${ddjName}`, first );
 		const generator = sha256Hex(
 			await readFile(
 				path.join( import.meta.dirname, "..", "..", "build", "native_texture_mips.py" )
@@ -626,10 +619,11 @@ test("a corrupt cache entry is rejected instead of published", async () => {
 
 		const second = path.join( extracted, "out2", "tile.texture" );
 		await assert.rejects(
-			() => publishBlockTextureFile( path.join( extracted, "Map_extracted", "tile2d", ddjName ), second ),
+			() => publishBlockTextureFile( `Map/tile2d/${ddjName}`, second ),
 			/Invalid block container/
 		);
 	} finally {
+		restoreTree?.();
 		await rm( extracted, { recursive: true, force: true } );
 	}
 });
@@ -783,20 +777,23 @@ character textures).
 test("a source with its full mip chain is remapped without a cache entry", async () => {
 	const extracted = await mkdtemp( path.join( os.tmpdir(), "sro-block-full-chain-" ) );
 	const cacheRoot = path.join( generatedRoot, "intermediate", "block-texture-cache" );
+	let restoreTree;
 	try {
 		await mkdir( path.join( extracted, "Map_extracted", "tile2d" ), { recursive: true } );
 		// 4x4 DXT1 with all three levels (4x4, 2x2, 1x1).
 		const source = fixtureDdj( { levels: 3, fill: 0x6d } );
-		const sourcePath = path.join( extracted, "Map_extracted", "tile2d", "zzz_test_tile_08.ddj" );
-		await writeFile( sourcePath, source );
+		const gamePath = "Map/tile2d/zzz_test_tile_08.ddj";
+		await writeFile( path.join( extracted, "Map_extracted", "tile2d", "zzz_test_tile_08.ddj" ), source );
+		restoreTree = installGameTree( extracted, EXTRACTED_LAYOUT );
 		const before = await readdir( cacheRoot ).catch( () => [] );
 
 		const target = path.join( extracted, "out", "tile.texture" );
-		await publishBlockTextureFile( sourcePath, target );
+		await publishBlockTextureFile( gamePath, target );
 
-		assert.ok( (await readFile( target )).equals( authoredBlockContainer( source, sourcePath ) ) );
+		assert.ok( (await readFile( target )).equals( authoredBlockContainer( source, gamePath ) ) );
 		assert.deepEqual( await readdir( cacheRoot ).catch( () => [] ), before, "no cache entry was written" );
 	} finally {
+		restoreTree?.();
 		await rm( extracted, { recursive: true, force: true } );
 	}
 });
@@ -816,12 +813,14 @@ test("old encoder generations are pruned and a loose current entry is adopted", 
 	const ddjName = "zzz_test_tile_07.ddj";
 	const cacheRoot = path.join( generatedRoot, "intermediate", "block-texture-cache" );
 	const old = new Date( Date.now() - 30 * 24 * 60 * 60 * 1000 );
+	let restoreTree;
 	try {
 		await mkdir( path.join( extracted, "Map_extracted", "tile2d" ), { recursive: true } );
 		const source = fixtureDdj( { fill: 0x5c } );
 		const sourcePath = path.join( extracted, "Map_extracted", "tile2d", ddjName );
 		await writeFile( sourcePath, source );
-		await publishBlockTextureFile( sourcePath, path.join( extracted, "out", "tile.texture" ) );
+		restoreTree = installGameTree( extracted, EXTRACTED_LAYOUT );
+		await publishBlockTextureFile( `Map/tile2d/${ddjName}`, path.join( extracted, "out", "tile.texture" ) );
 		const generator = sha256Hex(
 			await readFile( path.join( import.meta.dirname, "..", "..", "build", "native_texture_mips.py" ) )
 		);
@@ -843,7 +842,7 @@ test("old encoder generations are pruned and a loose current entry is adopted", 
 
 		// An encode would leave the loose file behind; adoption moves it.
 		assert.ok( encoded.length > 0 );
-		await publishBlockTextureFile( sourcePath, path.join( extracted, "out2", "tile.texture" ) );
+		await publishBlockTextureFile( `Map/tile2d/${ddjName}`, path.join( extracted, "out2", "tile.texture" ) );
 
 		assert.equal( await exists( cached ), true, "the loose entry moved into its generation" );
 		assert.equal( await exists( loose ), false );
@@ -851,6 +850,7 @@ test("old encoder generations are pruned and a loose current entry is adopted", 
 		assert.equal( await exists( staleLoose ), false, "an idle loose entry is pruned" );
 		assert.equal( await exists( recentFolder ), true, "a recent generation is kept" );
 	} finally {
+		restoreTree?.();
 		await rm( extracted, { recursive: true, force: true } );
 	}
 });

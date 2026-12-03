@@ -18,7 +18,7 @@ import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { gunzipSync } from "node:zlib";
 import { verifyOutdoorPayloadContracts } from "../helpers/outdoorRegionPayloadCheck.mjs";
-import { dataExtractedRoot } from "../../build/world/paths.mjs";
+import { buildGameTree } from "../../lib/gameTree.mjs";
 import {
 	OUTDOOR_WORLD_INDEX_PUBLIC_PATH,
 	OUTDOOR_WORLD_OBJECT_INDEX_PUBLIC_PATH,
@@ -100,9 +100,7 @@ test("routing publication writes the loose index alone; its pack member is deriv
 });
 
 test("global outdoor discovery exactly matches the native mapinfo availability bitmap", async () => {
-	const mapInfo = await readFile(
-		path.join( dataExtractedRoot, "navmesh", "mapinfo.mfo" )
-	);
+	const mapInfo = buildGameTree().read( "Data/navmesh/mapinfo.mfo" );
 	assert.equal( mapInfo.subarray( 0, 12 ).toString( "ascii" ), "JMXVMFO 1000" );
 
 	const width = mapInfo.readUInt16LE( 12 );

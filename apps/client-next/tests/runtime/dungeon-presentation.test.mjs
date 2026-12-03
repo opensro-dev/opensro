@@ -15,11 +15,22 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { join } from "node:path";
-import { dataExtractedRoot } from "../../../../scripts/build/world/paths.mjs";
+import { buildGameTree } from "../../../../scripts/lib/gameTree.mjs";
 import { readDofPresentation } from "../../../../scripts/build/world/assets/buildDungeonResources.mjs";
 import { dungeonWaterVertices, resolveDungeonWater } from "../../../../scripts/build/world/assets/dungeonWater.mjs";
 import { parseJmxResourceBsr, parseJmxBmsStaticMesh } from "../../../../scripts/build/world/objects/formats.mjs";
 import { EXPANDED_BUILD, NATIVE_ONLY } from "../helpers/expanded-build.mjs";
+
+/*
+================
+fileName
+
+The file name of a game path: the game tree lists paths, not folder entries.
+================
+*/
+function fileName( gamePath ) {
+	return gamePath.slice( gamePath.lastIndexOf( "/" ) + 1 );
+}
 
 test("dungeon water fan follows shared-face order and the provider keeps the last tint", async () => {
 	const mesh = { positions: [ 0, 0, 0, 10, 0, 0, 10, 0, 20, 0, 0, 20 ], indices: [ 0, 1, 2, 0, 2, 3 ] };
@@ -58,16 +69,16 @@ test("dungeon water fan follows shared-face order and the provider keeps the las
 });
 
 test( "all shipped water objects resolve their real BSR/BMS provider geometry", { timeout: 30000 }, async () => {
-	const read = path => fs.readFileSync( join( dataExtractedRoot, path.replaceAll( "\\", "/" ).toLowerCase() ) );
+	const read = path => buildGameTree().read( `Data/${path.replaceAll( "\\", "/" )}` );
 	let count = 0, blocks = 0;
 	for ( const dir of [ "china", "wchina" ] ) {
 		for (
-			const name of fs.readdirSync( join( dataExtractedRoot, "dungeon", dir ) ).filter( n =>
+			const name of buildGameTree().files( `Data/dungeon/${dir}` ).map( fileName ).filter( n =>
 				n.endsWith( ".dof" ) && n !== "dunhwang_cv1.dof"
 			)
 		) {
 			const projection = readDofPresentation(
-				fs.readFileSync( join( dataExtractedRoot, "dungeon", dir, name ) ),
+				buildGameTree().read( `Data/dungeon/${dir}/${name}` ),
 				name
 			);
 			const surfaces = await resolveDungeonWater(
@@ -95,12 +106,12 @@ test( "all twelve well-formed retail DOFs retain exact water ownership, transfor
 	let count = 0, water = 0;
 	for ( const dir of [ "china", "wchina" ] ) {
 		for (
-			const name of fs.readdirSync( join( dataExtractedRoot, "dungeon", dir ) ).filter( n =>
+			const name of buildGameTree().files( `Data/dungeon/${dir}` ).map( fileName ).filter( n =>
 				n.endsWith( ".dof" )
 			)
 		) {
-			const file = join( dataExtractedRoot, "dungeon", dir, name ),
-				bytes = fs.readFileSync( file );
+			const file = `Data/dungeon/${dir}/${name}`,
+				bytes = buildGameTree().read( file );
 			if ( name === "dunhwang_cv1.dof" ) {
 				assert.throws( () => readDofPresentation( bytes, file ) );
 				continue;
