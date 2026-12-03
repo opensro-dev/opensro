@@ -1,20 +1,23 @@
 """
 ===========================================================================
 
-test_client_preparation.py - the PK2 reader and the client preparation tool
+test_client_preparation.py - the PK2 reader and the music preparation
 
 Builds small synthetic PK2 archives with the client's directory cipher, so
-the reader (scripts/core/sro_pk2.py) and the extractor
-(scripts/core/prepare_client_resources.py) are tested without game data:
-nested folders, CP949 names with ASCII-only case folding, directory guards,
-path containment, and repair of a damaged extraction. The doctor runs as a
-process against scratch game roots.
+the reader (scripts/core/sro_pk2.py) and the one preparation the build
+still makes (scripts/core/prepare_client_music.py: Music.pk2's OGG tracks
+as MP3, recorded in .opensro-music.json) are tested without game data:
+nested folders, CP949 names with ASCII-only case folding, directory guards
+and path containment. The doctor runs as a process against scratch game
+roots. ArchiveBuilder and sample_archive are shared with the importer
+suites through pk2_fixture.py: keep them still.
 
 	py -3 -B -m unittest discover -s scripts/test/python
 
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import json
 import os
 import struct
 import subprocess
@@ -26,7 +29,7 @@ from unittest import mock
 
 
 from core import atomic_write
-from core import prepare_client_resources as prepare
+from core import prepare_client_music as music
 from core import sro_pk2
 
 HEADER_BYTES = 256
@@ -206,21 +209,71 @@ class KeptWalkTests(unittest.TestCase):
 		self.assertEqual(list(Path(self.cache).rglob("*.json")), [])
 
 
-class ExtractionTests(unittest.TestCase):
-	def test_extracts_then_repairs_only_damaged_files(self):
-		with tempfile.TemporaryDirectory() as scratch:
-			archive = Path(scratch) / "Sample.pk2"
-			archive.write_bytes(sample_archive())
-			output = Path(scratch) / "Sample_extracted"
-			files, written, _ = prepare.extract_archive(archive, output)
-			self.assertEqual((files, written), (3, 3))
-			self.assertEqual((output / "텍스쳐" / "검.ddj").read_bytes(), b"\x01\x02\x03")
-			self.assertEqual(prepare.extract_archive(archive, output)[1], 0)
-			(output / "Readme.TXT").write_bytes(b"damaged")
-			(output / "nested" / "deep.bin").unlink()
-			self.assertEqual(prepare.extract_archive(archive, output)[1], 2)
-			self.assertEqual((output / "Readme.TXT").read_bytes(), b"hello")
+def music_archive():
+	"""Music.pk2 shape: two ASCII OGG tracks, a CP949-named one, a non-track."""
+	builder = ArchiveBuilder()
+	root = builder.folder([])
+	one = builder.add_payload(b"ogg-one")
+	two = builder.add_payload(b"ogg-two")
+	korean = builder.add_payload(b"ogg-korean")
+	note = builder.add_payload(b"not music")
+	builder.blocks[root] = [
+		(sro_pk2.ENTRY_FILE, b"one.ogg", *one),
+		(sro_pk2.ENTRY_FILE, b"two.OGG", *two),
+		(sro_pk2.ENTRY_FILE, "음악.ogg".encode("cp949"), *korean),
+		(sro_pk2.ENTRY_FILE, b"notes.txt", *note),
+	]
+	return builder.build()
 
+
+def fake_convert(ffmpeg, stored, entry_name, target, scratch):
+	"""The encoder seam, without ffmpeg: the MP3 is its source, named."""
+	target.parent.mkdir(parents=True, exist_ok=True)
+	target.write_bytes(b"mp3:" + stored)
+
+
+class MusicTests(unittest.TestCase):
+	"""prepare_client_music: only ASCII OGG tracks convert, and a kept track converts once."""
+
+	def prepare(self, scratch):
+		archive = Path(scratch) / music.MUSIC_ARCHIVE
+		archive.write_bytes(music_archive())
+		output = Path(scratch) / "Music_mp3"
+		with mock.patch.object(music, "ffmpeg_version", return_value="stub 1.0"), \
+			mock.patch.object(music, "convert_track", side_effect=fake_convert):
+			record, converted = music.prepare_music(archive, output, "stub-ffmpeg")
+		# main() persists the record; the kept-track rule reads it back.
+		output.mkdir(parents=True, exist_ok=True)
+		(output / music.RECORD_NAME).write_text(json.dumps(record), encoding="utf-8")
+		return archive, output, (record, converted)
+
+	def test_converts_only_ascii_ogg_tracks_and_records_them(self):
+		with tempfile.TemporaryDirectory() as scratch:
+			archive, output, (record, converted) = self.prepare(scratch)
+			self.assertEqual(converted, 2)
+			self.assertEqual(sorted(record["tracks"]), ["one.mp3", "two.mp3"])
+			self.assertEqual(record["format"], music.RECORD_FORMAT)
+			self.assertEqual(record["archive"], music.MUSIC_ARCHIVE)
+			self.assertEqual((output / "one.mp3").read_bytes(), b"mp3:ogg-one")
+			self.assertFalse((output / "음악.mp3").exists())
+
+	def test_a_kept_track_converts_once_and_a_tampered_one_again(self):
+		with tempfile.TemporaryDirectory() as scratch:
+			archive, output, _ = self.prepare(scratch)
+			with mock.patch.object(music, "ffmpeg_version", return_value="stub 1.0"), \
+				mock.patch.object(music, "convert_track", side_effect=fake_convert):
+				self.assertEqual(music.prepare_music(archive, output, "stub-ffmpeg")[1], 0)
+				(output / "one.mp3").write_bytes(b"tampered")
+				self.assertEqual(music.prepare_music(archive, output, "stub-ffmpeg")[1], 1)
+
+	def test_a_foreign_record_keeps_no_track(self):
+		with tempfile.TemporaryDirectory() as scratch:
+			output = Path(scratch)
+			(output / music.RECORD_NAME).write_text('{"format": "other", "tracks": {}}', encoding="utf-8")
+			self.assertEqual(music.read_record(output), {})
+
+
+class SafeTargetTests(unittest.TestCase):
 	def test_refuses_names_that_leave_the_output_folder(self):
 		with tempfile.TemporaryDirectory() as scratch:
 			root = Path(scratch)
@@ -231,7 +284,9 @@ class ExtractionTests(unittest.TestCase):
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-EXTRACTED_FOLDERS = ("Media_extracted", "Data_extracted", "Map_extracted", "Particles_extracted", "Music_mp3")
+# What the build reads in the game root (clientInputs.mjs): the client
+# files and the four archives in place, plus the converted music folder.
+CLIENT_FILES = ("SRO_Client.exe", "Particles.pk2", "Media.pk2", "Data.pk2", "Map.pk2")
 
 
 LATER_SOURCES = ("SRO_VSRO_ROOT", "SRO_V1696_ROOT", "SRO_AVATARS_ZIP")
@@ -245,11 +300,11 @@ def run_doctor(game_root, **later):
 
 
 def complete_root(root):
-	for name in ("SRO_Client.exe", "Particles.pk2"):
+	for name in CLIENT_FILES:
 		(Path(root) / name).write_bytes(b"x")
-	for folder in EXTRACTED_FOLDERS:
-		(Path(root) / "extracted" / folder).mkdir(parents=True)
-		(Path(root) / "extracted" / folder / "file").write_bytes(b"x")
+	music_folder = Path(root) / "extracted" / "Music_mp3"
+	music_folder.mkdir(parents=True)
+	(music_folder / "track.mp3").write_bytes(b"x")
 
 
 class DoctorTests(unittest.TestCase):
@@ -259,7 +314,7 @@ class DoctorTests(unittest.TestCase):
 		with tempfile.TemporaryDirectory() as root:
 			result = run_doctor(root)
 			self.assertEqual(result.returncode, 1)
-			for name in ("SRO_Client.exe", "Particles.pk2", *EXTRACTED_FOLDERS):
+			for name in (*CLIENT_FILES, "Music_mp3"):
 				self.assertIn(name, result.stdout)
 
 	def test_a_complete_root_passes_the_build_inputs(self):
@@ -301,10 +356,19 @@ class DoctorTests(unittest.TestCase):
 			self.assertRegex(result.stdout, r"warn\s+DirectX runtime\s+.*portable mips")
 			self.assertNotRegex(result.stdout, r"FAIL\s+DirectX")
 
-	def test_an_empty_folder_counts_as_missing(self):
+	def test_an_empty_music_folder_counts_as_missing(self):
 		with tempfile.TemporaryDirectory() as root:
 			(Path(root) / "extracted" / "Music_mp3").mkdir(parents=True)
-			self.assertIn("extracted/Music_mp3 is missing or empty", run_doctor(root).stdout)
+			self.assertIn("holds no converted music", run_doctor(root).stdout)
+
+	def test_a_leftover_extraction_record_fails_and_names_it(self):
+		with tempfile.TemporaryDirectory() as root:
+			complete_root(root)
+			record = Path(root) / "extracted" / ".opensro-preparation.json"
+			record.write_text("{}", encoding="utf-8")
+			result = run_doctor(root)
+			self.assertEqual(result.returncode, 1)
+			self.assertIn("left over from the retired extraction", result.stdout)
 
 
 if __name__ == "__main__":

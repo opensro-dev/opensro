@@ -5,9 +5,8 @@ content_imports.py - which content imports a game-data tree carries (test suppor
 
 The Python twin of the marker rule scripts/lib/expandedBuild.mjs owns
 (CONTENT_IMPORTS): a content import is an extracted/.opensro-<name>.json
-marker other than .opensro-preparation.json. An importer writes its
-marker while its SRO_* switch is on and reaps it when off, so the
-markers name exactly what the tree carries.
+marker. An importer writes its marker while its SRO_* switch is on and
+reaps it when off, so the markers name exactly what the tree carries.
 
 A test that pins the native tree calls require_native_tree: on a tree
 with imports it skips naming them, and fails under
@@ -25,7 +24,6 @@ from pathlib import Path
 from core.sro_paths import EXTRACTED_ROOT
 
 MARKER = re.compile(r"^\.opensro-(.+)\.json$")
-PREPARATION_MARKER = ".opensro-preparation.json"
 REQUIRE_ENV = "SRO_REQUIRE_GAME_DATA"
 
 
@@ -46,11 +44,11 @@ def content_imports(root):
 # ================
 # marker_name
 #
-# The content import one entry of extracted/ marks, or None: the
-# preparation marker and anything that is not a marker file mark none.
+# The content import one entry of extracted/ marks, or None: anything
+# that is not a marker file marks none.
 # ================
 def marker_name(entry):
-	if not entry.is_file() or entry.name == PREPARATION_MARKER:
+	if not entry.is_file():
 		return None
 	match = MARKER.match(entry.name)
 	return match.group(1) if match else None
