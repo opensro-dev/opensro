@@ -490,14 +490,6 @@ def copy_icon_files(native, output, rows, report, later_icon):
 		report["missingIcons"] = absent
 
 
-def _manifest_with(output, manifest_name, shard):
-	manifest = safe_target(Path(output) / TEXT_ROOT, manifest_name)
-	rows = tables.table_rows(manifest.read_bytes()) if manifest.exists() else []
-	if not any(row and row[0].lower() == shard for row in rows):
-		rows.append([shard])
-	write_atomically(manifest, _encode(rows))
-
-
 # ================
 # _merge_name_text
 #
@@ -691,7 +683,7 @@ def _write_pass(output, source, char_rows, item_rows, report):
 	text_root = Path(output) / TEXT_ROOT
 	if char_rows:
 		write_atomically(safe_target(text_root, source["char_shard"]), _encode(sorted(char_rows, key=lambda row: int(row[characters.ID_COLUMN]))))
-		_manifest_with(output, "characterdata.txt", source["char_shard"])
+		cap110_monsters.list_shard(text_root, "characterdata.txt", source["char_shard"])
 	else:
 		# No shard file, so no manifest line either: a listed but
 		# missing shard fails the table assembly that reads it.
@@ -700,7 +692,7 @@ def _write_pass(output, source, char_rows, item_rows, report):
 		_drop_skill_shard(text_root, source["skill_shard"])
 	if item_rows:
 		write_atomically(safe_target(text_root, source["item_shard"]), _encode(sorted(item_rows, key=lambda row: int(row[items.IDENTITY]))))
-		_manifest_with(output, "itemdata.txt", source["item_shard"])
+		cap110_monsters.list_shard(text_root, "itemdata.txt", source["item_shard"])
 	else:
 		cap110_monsters.unlist_shard(text_root, "itemdata.txt", source["item_shard"])
 		(text_root / source["item_shard"]).unlink(missing_ok=True)

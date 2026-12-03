@@ -17,6 +17,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import sys
 import tempfile
 import unittest
@@ -266,6 +267,13 @@ class ArchiveTests(unittest.TestCase):
 		return entries
 
 	def _run(self, zip_path, pin_path, native, output, env=None):
+		# The build lays the native textdata into the variant output before
+		# any importer runs; the import lists its shards in that index
+		# (list_shard refuses a tree without one, #4848). A kept tree is
+		# already staged and stands as the last run left it.
+		staged = output / importer.TEXT_ROOT
+		if not staged.exists():
+			shutil.copytree(native / importer.TEXT_ROOT, staged)
 		if env is None:
 			env = {build_env.AVATARS_ZIP_ENV: str(zip_path)}
 		with unittest.mock.patch.object(importer, "AVATARS_PIN_FILE", pin_path), \
@@ -469,6 +477,11 @@ class ArchiveTests(unittest.TestCase):
 			self._tree(native, *native_wolf())
 			text_root = output / importer.TEXT_ROOT
 			text_root.mkdir(parents=True)
+			# The staged native index the build lays down first (#4848).
+			(text_root / "characterdata_5000.txt").write_bytes(importer._encode(native_wolf()[0]))
+			(text_root / "characterdata.txt").write_bytes(importer._encode([["characterdata_5000.txt"]]))
+			(text_root / "itemdata_5000.txt").write_bytes(importer._encode(native_wolf()[1]))
+			(text_root / "itemdata.txt").write_bytes(importer._encode([["itemdata_5000.txt"]]))
 			# An earlier import already placed identity 9001 in the tree.
 			(text_root / "characterdata_7777.txt").write_bytes(importer._encode([char_row("COS_P_CAT", 9001)]))
 			zip_path, pin_path = self._archive(base, self._entries(
@@ -617,6 +630,23 @@ class ArchiveTests(unittest.TestCase):
 			name_rows = importer.characters.translation_rows((output / importer.TEXT_ROOT / "textdataname.txt").read_bytes())
 			english = {row[1]: row[8] for row in name_rows if len(row) > 8}
 			self.assertEqual((english.get("SN_COS_P_DOG"), english.get("SN_ITEM_PET_DOG")), ("Dog", "Dog scroll"))
+
+	def test_a_tree_without_the_index_refuses_the_pass(self):
+		# Since #4848 the shard line goes through list_shard: a fresh
+		# one-line index would hide every native shard, so an output the
+		# build never staged stops the pass instead of being created.
+		with tempfile.TemporaryDirectory() as folder:
+			base = Path(folder)
+			native, output = base / "native", base / "out"
+			self._tree(native, *native_wolf())
+			output.mkdir()
+			zip_path, pin_path = self._archive(base, self._entries(
+				[char_row("COS_P_DOG", 9001)], [scroll("ITEM_PET_DOG", 9002, "COS_P_DOG")]))
+			env = {build_env.AVATARS_ZIP_ENV: str(zip_path)}
+			with unittest.mock.patch.object(importer, "AVATARS_PIN_FILE", pin_path), \
+					unittest.mock.patch.dict(os.environ, env, clear=True):
+				with self.assertRaises(SystemExit):
+					importer.add_archive_pets(native, output)
 
 	def test_a_pass_that_selects_nothing_drops_its_manifest_lines(self):
 		with tempfile.TemporaryDirectory() as folder:
