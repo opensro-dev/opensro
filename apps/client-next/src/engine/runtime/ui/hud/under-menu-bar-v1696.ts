@@ -39,7 +39,6 @@ const COLLECTION_ROW = 104; // nifundermenubar_title.2dt
 const FIRST_EXP = 20; // 0xe3626b
 const EXP_COUNT = 10; // 0xe3626b
 const SP_GAUGE = 5; // 0xe363f1
-const PET_STRIP = 16; // nifundermenubar_title.2dt
 const MENU_BUTTON = 4; // nifundermenubar_title.2dt
 const MENU_SEPARATORS = [ 70, 79, 98 ] as const; // nifundermenubar_title.2dt
 const WHITE = [ 1, 1, 1, 1 ] as const;
@@ -263,7 +262,9 @@ export function createUnderMenuBarV1696( deps: UnderBarHudDeps ) {
 		const segments = expSegments( percent );
 		paintImage( frame, root, [ origin[0], origin[1], BAR_WIDTH, BAR_HEIGHT ] );
 		frame.blocks.push( [ origin[0], origin[1], BAR_WIDTH, BAR_HEIGHT ] );
-		for ( const id of [ 2, 3, PET_STRIP ] ) {
+		// The pet strip (id 16) stays unpainted: what the native bar fills it
+		// with is untraced, and an empty strip reads as a broken window.
+		for ( const id of [ 2, 3 ] ) {
 			const node = child( layout, root, id );
 			if ( node ) paintImage( frame, node, controlRect( layout, node, origin ) );
 		}
