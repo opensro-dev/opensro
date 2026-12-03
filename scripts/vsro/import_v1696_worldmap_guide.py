@@ -39,12 +39,11 @@ import argparse
 import json
 import mmap
 import struct
-from pathlib import Path
 
 from PIL import Image
 
 from content import alexandria_npcs as characters
-from core.native_texture import ddj_payload, write_png
+from core.native_texture import TEXTURE_SUFFIX, ddj_payload, write_texture
 from vsro.v1696_media import Archive, english_text, publish_if_changed, verify_media
 from core.sro_paths import PUBLIC_ROOT
 from core import build_env
@@ -327,9 +326,9 @@ def publish_masks(archive, monsters):
 
 def publish_art(archive):
 	for name in ART:
-		target = IMAGES / f"{name}.png"
+		target = IMAGES / f"{name}{TEXTURE_SUFFIX}"
 		payload = ddj_payload(archive.read(f"interface/{name}.ddj"))
-		write_png(target, payload)
+		write_texture(target, payload)
 
 
 #============================================================================

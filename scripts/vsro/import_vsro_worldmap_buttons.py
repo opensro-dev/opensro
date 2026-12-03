@@ -22,7 +22,7 @@ import argparse
 from pathlib import Path
 
 from core import sro_pk2
-from core.native_texture import ddj_payload, write_png
+from core.native_texture import TEXTURE_SUFFIX, ddj_payload, write_texture
 from vsro.import_vsro_alexandria import verify_vsro_archive
 from vsro.import_vsro_tomb_minimap import entry_name
 from core.sro_paths import PUBLIC_ROOT
@@ -98,7 +98,7 @@ def main():
 		entry = ARCHIVE_ROOT + name + ".ddj"
 		if entry not in entries:
 			raise SystemExit(f"The pinned archive has no {entry}; the button set is incomplete.")
-		target = images / f"{name}.png"
+		target = images / f"{name}{TEXTURE_SUFFIX}"
 		target.parent.mkdir(parents=True, exist_ok=True)
-		write_png(target, ddj_payload(sro_pk2.payload(data, entries[entry])))
+		write_texture(target, ddj_payload(sro_pk2.payload(data, entries[entry])))
 	print(f"{len(BUTTONS)} world map image(s) imported")

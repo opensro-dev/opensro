@@ -28,7 +28,7 @@ from pathlib import Path
 
 from vsro import res_ui_layout
 from core import sro_pk2
-from core.native_texture import ddj_payload, write_png
+from core.native_texture import TEXTURE_SUFFIX, ddj_payload, write_texture
 from vsro.import_vsro_alexandria import verify_vsro_archive
 from vsro.import_vsro_tomb_minimap import entry_name
 from core.sro_paths import PUBLIC_ROOT
@@ -122,11 +122,11 @@ def art_entries(names, textures, frames):
 public_image
 
 The public path of one archive image: the v1.150 extraction's layout,
-with the .ddj published as .png.
+with the .ddj published as .texture.
 ================
 """
 def public_image(entry):
-	return f"{IMAGE_ROOT}/{entry[:-len('.ddj')]}.png"
+	return f"{IMAGE_ROOT}/{entry[:-len('.ddj')]}{TEXTURE_SUFFIX}"
 
 
 """
@@ -177,7 +177,7 @@ def main():
 		if target.exists() and "/" + public_image(entry) not in ours:
 			continue
 		target.parent.mkdir(parents=True, exist_ok=True)
-		write_png(target, ddj_payload(sro_pk2.payload(data, entries[entry])))
+		write_texture(target, ddj_payload(sro_pk2.payload(data, entries[entry])))
 		published.append("/" + public_image(entry))
 	index = {"layouts": list(LAYOUTS), "published": published}
 	index_path.write_text(json.dumps(index, indent="\t") + "\n", encoding="utf-8")

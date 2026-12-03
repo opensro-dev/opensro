@@ -16,9 +16,9 @@ a PNG. Nothing is kept between builds but the published file.
 	.dat/.bmp   Windows BMP, 8/24/32 bits (32-bit ignores the fourth byte,
 	            as Pillow did)
 
-The public names keep today's rule: "<Archive>_extracted/<path>.png" names
+The public names keep today's rule: "<Archive>_extracted/<path>.texture" names
 <path>.tga, .dat or .bmp when one exists (the plain name went to the
-non-DDJ image), else <path>.ddj or .dds; "<stem>.ddj.png" names the DDJ
+non-DDJ image), else <path>.ddj or .dds; "<stem>.ddj.texture" names the DDJ
 whose stem a TGA shares.
 
 ===========================================================================

@@ -28,6 +28,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { imagePackGroup, isImageAsset } from "../assetPackOwnership.mjs";
 import { uiImagePreloadReason } from "../shared/uiImageEligibility.mjs";
+import { NATIVE_IMAGE_SUFFIX } from "../shared/assetPaths.mjs";
 import { buildSkillStageModelAssets } from "../char/buildSkillStageModelAssets.mjs";
 import { publishEntityBsrModifiers } from "../char/publishEntityBsrModifiers.mjs";
 import { buildQuestDataAsset } from "../data/buildQuestDataAsset.mjs";
@@ -419,23 +420,23 @@ function mixedUiImageGroup( file, index, files = [] ) {
 ================
 produceOverlays
 
-Each folder contributes only the files its selector keeps. A <stem>.ddj.png
+Each folder contributes only the files its selector keeps. A <stem>.ddj.texture
 collision is published under its plain name.
 ================
 */
 async function produceOverlays() {
 	const folders = [
-		{ folder: "/assets/images/Media_extracted/icon/", keep: file => file === "buf_effect.png" },
+		{ folder: "/assets/images/Media_extracted/icon/", keep: file => file === "buf_effect.texture" },
 		{ folder: "/assets/images/Media_extracted/icon/stateodd/", keep: () => true },
 		{
 			// The Academy cumulated buff's board icons (6E1470 kinds 7 and 8),
 			// named in code and owned by no item or skill record.
 			folder: "/assets/images/Media_extracted/icon/skill/etc/",
-			keep: file => file === "tc_amends_buff.png" || file === "tc_reserve_buff.png"
+			keep: file => file === "tc_amends_buff.texture" || file === "tc_reserve_buff.texture"
 		},
 		{
 			folder: "/assets/images/Media_extracted/icon/etc/",
-			keep: file => file.startsWith( "mark_" ) || file === "fort_jangan.png"
+			keep: file => file.startsWith( "mark_" ) || file === "fort_jangan.texture"
 		},
 		{
 			folder: "/assets/images/Media_extracted/interface/ifcommon/",
@@ -448,7 +449,7 @@ async function produceOverlays() {
 			folder: "/assets/images/Media_extracted/interface/game/",
 			keep: file =>
 				file.startsWith( "gacha_roll" ) || file.startsWith( "ga_effect_sucess" ) ||
-				(file.startsWith( "ga_effect_" ) && file !== "ga_effect_01.png")
+				(file.startsWith( "ga_effect_" ) && file !== "ga_effect_01.texture")
 		}
 	];
 	const files = [];
@@ -640,11 +641,9 @@ export const LOOSE_FAMILIES = {
 		packFolder: "quick-status",
 		async produce() {
 			const files = [];
-			for ( const kind of [ "hp", "mp" ] ) {
-				files.push(
-					await publishConvertedImage( `/assets/images/Media_extracted/interface/ifcommon/quick_${kind}.png` )
-				);
-			}
+			files.push(
+				...await publishImages( [ "interface/ifcommon/quick_hp.ddj", "interface/ifcommon/quick_mp.ddj" ] )
+			);
 			const sound = await buildAlarmSoundResource();
 			return {
 				files: [ ...files, sound ],
@@ -970,7 +969,7 @@ async function nativeWindowImages( family ) {
 		const stem = path.basename( gamePath, path.extname( gamePath ) );
 		if ( family === "icon" && !NATIVE_WINDOW_ICONS.includes( stem ) ) continue;
 		const publicPath = `/assets/images/Media_extracted/${
-			gamePath.slice( "Media/".length ).replace( /\.ddj$/i, ".png" )
+			gamePath.slice( "Media/".length ).replace( /\.ddj$/i, NATIVE_IMAGE_SUFFIX )
 		}`;
 		const dynamic = NATIVE_WINDOW_DYNAMIC_FAMILIES.includes( family ) ||
 			stem.startsWith( NATIVE_WINDOW_DYNAMIC_PREFIX );

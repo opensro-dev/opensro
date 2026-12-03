@@ -18,12 +18,10 @@ No retail art is committed to Git.
 import argparse
 import json
 import re
-import shutil
-import tempfile
 from pathlib import Path
 
 from core import sro_pk2
-from core.native_texture import ddj_payload, write_png
+from core.native_texture import TEXTURE_SUFFIX, write_texture
 from vsro.import_vsro_alexandria import decode_table, verify_vsro_archive
 from core.sro_paths import PUBLIC_ROOT
 
@@ -87,10 +85,10 @@ def _slash(path):
 
 
 def image_public_path(ddj_path):
-	"""The published PNG path of a DDJ under Media_extracted."""
+	"""The published .texture path of a DDJ under Media_extracted."""
 	name = _slash(ddj_path)
 	if name.endswith(".ddj"):
-		name = name[:-4] + ".png"
+		name = name[:-4] + TEXTURE_SUFFIX
 	return IMAGE_PUBLIC_ROOT + name
 
 
@@ -146,38 +144,34 @@ def main():
 	layouts = {}
 	images_written = 0
 	images_root = PUBLIC_ROOT / "assets" / "images" / "Media_extracted"
-	with tempfile.TemporaryDirectory(prefix="sro-event-interface-") as scratch:
-		for key, file_name in LAYOUT_FILES.items():
-			entry = entries.get((EVENT_DIRECTORY + file_name).lower())
-			if entry is None:
-				raise SystemExit(f"the later client has no {file_name}")
-			text = decode_table(sro_pk2.payload(data, entry))
-			fields = parse_fields(text)
-			layouts[key] = parse_event_layout(text)
-			if key != "pcroom":
-				# The winter window's art is the native mayevent set, which
-				# the asset pipeline already publishes from v1.150.
+	for key, file_name in LAYOUT_FILES.items():
+		entry = entries.get((EVENT_DIRECTORY + file_name).lower())
+		if entry is None:
+			raise SystemExit(f"the later client has no {file_name}")
+		text = decode_table(sro_pk2.payload(data, entry))
+		fields = parse_fields(text)
+		layouts[key] = parse_event_layout(text)
+		if key != "pcroom":
+			# The winter window's art is the native mayevent set, which
+			# the asset pipeline already publishes from v1.150.
+			continue
+		bg_ddj = fields.get("PicBG")
+		button_ddj = fields.get("PicButton")
+		if not bg_ddj or not button_ddj:
+			raise SystemExit("pcroom_event_interface.txt names no pictures")
+		names = [bg_ddj] + _button_variants(button_ddj)
+		for name in names:
+			art = entries.get(_slash(name))
+			if art is None:
+				if name == names[0] or name == names[1]:
+					raise SystemExit(f"the later client has no {name}")
 				continue
-			bg_ddj = fields.get("PicBG")
-			button_ddj = fields.get("PicButton")
-			if not bg_ddj or not button_ddj:
-				raise SystemExit("pcroom_event_interface.txt names no pictures")
-			names = [bg_ddj] + _button_variants(button_ddj)
-			for name in names:
-				art = entries.get(_slash(name))
-				if art is None:
-					if name == names[0] or name == names[1]:
-						raise SystemExit(f"the later client has no {name}")
-					continue
-				target = Path(scratch) / Path(_slash(name)).name
-				target = target.with_suffix(".png")
-				write_png(target, ddj_payload(sro_pk2.payload(data, art)))
-				destination = images_root / Path(
-					image_public_path(name)[len(IMAGE_PUBLIC_ROOT):]
-				)
-				destination.parent.mkdir(parents=True, exist_ok=True)
-				shutil.move(str(target), destination)
-				images_written += 1
+			destination = images_root / Path(
+				image_public_path(name)[len(IMAGE_PUBLIC_ROOT):]
+			)
+			destination.parent.mkdir(parents=True, exist_ok=True)
+			write_texture(destination, sro_pk2.payload(data, art), name)
+			images_written += 1
 	catalog = PUBLIC_ROOT / "assets" / "data" / CATALOG_NAME
 	catalog.write_text(
 		json.dumps({

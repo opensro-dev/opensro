@@ -83,25 +83,20 @@ const EXCEPTIONS = {
 	"scripts/content/area_music.py": { "Path.write_bytes": SCRATCH },
 	"scripts/vsro/import_v1696_worldmap_guide.py": { "Path.write_text": ASSET_IMPORT },
 	"scripts/vsro/import_vsro_arena_maps.py": {
-		"Path.write_text": ASSET_IMPORT,
-		"a shutil copy or move": ASSET_IMPORT
+		"Path.write_text": ASSET_IMPORT
 	},
 	"scripts/vsro/import_vsro_dungeon_maps.py": {
-		"Path.write_text": ASSET_IMPORT,
-		"a shutil copy or move": ASSET_IMPORT
+		"Path.write_text": ASSET_IMPORT
 	},
 	"scripts/vsro/import_vsro_event_interface.py": {
-		"Path.write_text": ASSET_IMPORT,
-		"a shutil copy or move": ASSET_IMPORT
+		"Path.write_text": ASSET_IMPORT
 	},
 	"scripts/vsro/import_vsro_renewal_mall.py": {
-		"Path.write_text": ASSET_IMPORT,
-		"a shutil copy or move": ASSET_IMPORT
+		"Path.write_text": ASSET_IMPORT
 	},
 	"scripts/vsro/import_vsro_res_layouts.py": { "Path.write_text": ASSET_IMPORT },
 	"scripts/vsro/import_vsro_tomb_minimap.py": {
-		"Path.write_text": ASSET_IMPORT,
-		"a shutil copy or move": ASSET_IMPORT
+		"Path.write_text": ASSET_IMPORT
 	}
 };
 

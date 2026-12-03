@@ -114,7 +114,7 @@ export function missionMinimapTilePublicPath( sectorX, sectorY ) {
 }
 
 export function missionDungeonMinimapTilePublicPath( directory, prefix, sectorX, sectorY ) {
-	return `/assets/images/Media_extracted/minimap_d/${directory}/${prefix}_${sectorX}x${sectorY}.png`;
+	return `/assets/images/Media_extracted/minimap_d/${directory}/${prefix}_${sectorX}x${sectorY}${NATIVE_IMAGE_SUFFIX}`;
 }
 
 export function buildMissionMinimapTileGrid( regionId, radius = 1 ) {
@@ -160,7 +160,7 @@ export function buildMissionDungeonMinimapTileGrid( selection, position, radius 
 				sectorY,
 				offsetX,
 				offsetY,
-				fileName: hasTile ? `${selection.prefix}_${key}.png` : undefined,
+				fileName: hasTile ? `${selection.prefix}_${key}${NATIVE_IMAGE_SUFFIX}` : undefined,
 				publicPath: hasTile ?
 					missionDungeonMinimapTilePublicPath( selection.directory, selection.prefix, sectorX, sectorY ) :
 					undefined
@@ -172,7 +172,7 @@ export function buildMissionDungeonMinimapTileGrid( selection, position, radius 
 }
 
 function missionMinimapTileFileName( sectorX, sectorY ) {
-	return `${sectorX}x${sectorY}.png`;
+	return `${sectorX}x${sectorY}${NATIVE_IMAGE_SUFFIX}`;
 }
 
 async function listConvertedMinimapImages( directoryName ) {
@@ -184,10 +184,9 @@ async function listConvertedMinimapImages( directoryName ) {
 		throw new Error( `The archives hold no minimap images under ${folder}` );
 	}
 	return mapWithConcurrency( entries, 32, async ( gamePath ) => {
-		const relativePath = gamePath.slice( folder.length + 1 ).replace( /\.ddj$/i, ".png" );
+		const relativePath = gamePath.slice( folder.length + 1 ).replace( /\.ddj$/i, NATIVE_IMAGE_SUFFIX );
 		const ddj = await tree.read( gamePath );
 		const block = probeBlockDdsPayload( ddj.subarray( DDJ_HEADER_BYTES ) ) === "dxt1";
-		const publishedPath = relativePath.replace( /\.png$/i, NATIVE_IMAGE_SUFFIX );
 		const parsedNormalTile = directoryName === "minimap" ? parseMissionMinimapTileName( relativePath ) : undefined;
 		const parsedDungeonTile = directoryName === "minimap_d" ?
 			parseMissionDungeonMinimapTileName( relativePath ) :
@@ -196,10 +195,10 @@ async function listConvertedMinimapImages( directoryName ) {
 			directoryName,
 			gamePath,
 			block,
-			targetPath: path.join( imagePublicRoot, "Media_extracted", directoryName, publishedPath ),
+			targetPath: path.join( imagePublicRoot, "Media_extracted", directoryName, relativePath ),
 			fileName: path.basename( relativePath ),
 			relativePath,
-			publicPath: `${publicDirectory}/${publishedPath}`,
+			publicPath: `${publicDirectory}/${relativePath}`,
 			...parsedNormalTile,
 			...parsedDungeonTile
 		};
@@ -379,7 +378,7 @@ async function readDofLabels( gamePath ) {
 }
 
 function parseMissionMinimapTileName( relativePath ) {
-	const match = relativePath.match( /^(\d+)x(\d+)\.png$/i );
+	const match = relativePath.match( /^(\d+)x(\d+)\.texture$/i );
 	if ( !match ) {
 		return undefined;
 	}
@@ -391,7 +390,7 @@ function parseMissionMinimapTileName( relativePath ) {
 }
 
 function parseMissionDungeonMinimapTileName( relativePath ) {
-	const match = relativePath.match( /^([^/]+)\/(.+)_(-?\d+)x(-?\d+)\.png$/i );
+	const match = relativePath.match( /^([^/]+)\/(.+)_(-?\d+)x(-?\d+)\.texture$/i );
 	if ( !match ) {
 		return undefined;
 	}

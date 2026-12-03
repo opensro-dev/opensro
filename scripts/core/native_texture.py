@@ -50,6 +50,8 @@ DDSD_PITCH = 0x8
 DDPF_ALPHAPIXELS = 0x1
 DDPF_FOURCC = 0x4
 # NTX: magic "NTX1", then width, height, format code, level count.
+# The published file type of an archive image (assetPaths.mjs NATIVE_IMAGE_SUFFIX).
+TEXTURE_SUFFIX = ".texture"
 NTX_MAGIC = 0x3158544E
 NTX_HEADER = struct.Struct("<5I")
 # The NTX format codes: D3DFMT values, as native-texture.ts reads them.
@@ -260,32 +262,30 @@ def from_image(data, name="image"):
 
 
 # ================
-# png_bytes
+# decoded_image
 #
-# A client DDJ or DDS image as PNG bytes, for the pages the build still
-# ships as PNG. Packed layouts take this module's expansion (the retail
-# bit replication); block layouts decode through Pillow, with DXT2 read as
-# the BC2 blocks it ships as (the client shows it unpremultiplied).
+# A client DDJ or DDS image as a Pillow image, for the pages the build
+# draws itself from archive art (stitched dungeon pages). Packed layouts
+# take this module's expansion (the retail bit replication); block layouts
+# decode through Pillow, with DXT2 read as the BC2 blocks it ships as.
 # ================
-def png_bytes(data, name="image"):
+def decoded_image(data, name="image"):
 	width, height, code, levels = surface(data, name)
 	if code == D3DFMT_A8R8G8B8:
-		image = Image.frombytes("RGBA", (width, height), levels[0], "raw", "BGRA")
-	else:
-		dds = bytearray(ddj_payload(data, name))
-		if struct.unpack_from("<I", dds, DDS_FOURCC_OFFSET)[0] == D3DFMT_DXT2:
-			struct.pack_into("<I", dds, DDS_FOURCC_OFFSET, D3DFMT_DXT3)
-		image = Image.open(BytesIO(bytes(dds)))
-	encoded = BytesIO()
-	image.save(encoded, "PNG")
-	return encoded.getvalue()
+		return Image.frombytes("RGBA", (width, height), levels[0], "raw", "BGRA")
+	dds = bytearray(ddj_payload(data, name))
+	if struct.unpack_from("<I", dds, DDS_FOURCC_OFFSET)[0] == D3DFMT_DXT2:
+		struct.pack_into("<I", dds, DDS_FOURCC_OFFSET, D3DFMT_DXT3)
+	with Image.open(BytesIO(bytes(dds))) as image:
+		image.load()
+		return image.copy()
 
 
 # ================
-# write_png
+# write_texture
 #
-# Lay a client image as PNG through the one writer, which leaves an
-# unchanged file alone.
+# Lay a client image as its NTX container through the one writer, which
+# leaves an unchanged file alone.
 # ================
-def write_png(target, data, name="image"):
-	write_atomically(Path(target), png_bytes(data, name))
+def write_texture(target, data, name="image"):
+	write_atomically(Path(target), from_image(data, name))

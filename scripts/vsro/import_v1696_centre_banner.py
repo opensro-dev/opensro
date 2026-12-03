@@ -7,7 +7,7 @@ The later client shows a reinforcement success in its centre banner,
 the violet com_center plate family under interface\\ifcommon, where
 v1.150 has neither the banner nor the art. This importer reads the
 operator's pinned v1.696 Media.pk2 (SRO_V1696_ROOT, pins in
-v1696_archive_pins.json) and publishes the three PNGs beside the
+v1696_archive_pins.json) and publishes the three .texture files beside the
 v1.150 notice plates. No retail art is committed.
 
 ===========================================================================
@@ -17,7 +17,7 @@ import mmap
 from pathlib import Path
 
 from core import sro_pk2
-from core.native_texture import write_png
+from core.native_texture import TEXTURE_SUFFIX, write_texture
 from vsro.import_vsro_alexandria import archive_index
 from core.sro_paths import PUBLIC_ROOT
 from vsro.v1696_media import verify_media
@@ -51,8 +51,8 @@ def publish( root ):
 					entry = index.get( source.lower() )
 				if entry is None:
 					raise SystemExit( f"Media.pk2 has no {source}" )
-				target = target_dir / (Path( source ).stem + ".png")
-				write_png( target, sro_pk2.payload( data, entry ), source )
+				target = target_dir / (Path( source ).stem + TEXTURE_SUFFIX)
+				write_texture( target, sro_pk2.payload( data, entry ), source )
 				print( f"centre banner: /{PUBLIC_DIRECTORY}/{target.name}" )
 		finally:
 			data.close()
