@@ -44,7 +44,7 @@ cannot name in another worktree could not be checked there.
 */
 import path from "node:path";
 import { sha256Hex } from "../shared/hash.mjs";
-import { GAME_READ, SETTING_READ } from "./reads.mjs";
+import { GAME_READ, SETTING_READ, TOOLCHAIN_READ } from "./reads.mjs";
 
 const ACTION_KEY_FORMAT = "sro-action-key";
 // v2: inputs by relative name, code closures, params. v1 also keyed the
@@ -57,6 +57,8 @@ export const MISSING_DIGEST = "missing";
 export const GAME_ROOT = "game";
 // The root a discovered setting read is recorded under (discoveredName).
 export const SETTING_ROOT = "setting";
+// The root a discovered toolchain read is recorded under (discoveredName).
+export const TOOLCHAIN_ROOT = "toolchain";
 
 /*
 ================
@@ -122,12 +124,14 @@ A discovered read as [root, relative name], or null when it lies outside
 every root of the action. A game read (reads.mjs GAME_READ) is
 [GAME_ROOT, its canonical game path] in every action: the game tree is
 every step's to read, by entry. A setting read is [SETTING_ROOT, the
-read] the same way: every step may read the build's settings.
+read] the same way: every step may read the build's settings. A toolchain
+read is [TOOLCHAIN_ROOT, its modules]: every Python child runs under one.
 ================
 */
 export function discoveredName( action, file ) {
 	if ( file.startsWith( GAME_READ ) ) return [ GAME_ROOT, file.slice( GAME_READ.length ) ];
 	if ( file.startsWith( SETTING_READ ) ) return [ SETTING_ROOT, file.slice( SETTING_READ.length ) ];
+	if ( file.startsWith( TOOLCHAIN_READ ) ) return [ TOOLCHAIN_ROOT, file.slice( TOOLCHAIN_READ.length ) ];
 	const absolute = path.resolve( file );
 	for ( const [root, folder] of Object.entries( action.discoverRoots ?? {} ) ) {
 		const relative = path.relative( folder, absolute );

@@ -22,7 +22,8 @@ import { createHash } from "node:crypto";
 import { readdir, stat } from "node:fs/promises";
 import { MISSING_DIGEST } from "./action.mjs";
 import { gameReadDigest } from "../../lib/gameTree.mjs";
-import { GAME_READ, LISTED, SETTING_READ } from "./reads.mjs";
+import { GAME_READ, LISTED, SETTING_READ, TOOLCHAIN_READ } from "./reads.mjs";
+import { pythonToolchain } from "../shared/pythonRun.mjs";
 import { readAnswer } from "../../lib/buildSettings.mjs";
 import { mapWithConcurrency } from "../shared/asyncUtils.mjs";
 
@@ -30,6 +31,8 @@ import { mapWithConcurrency } from "../shared/asyncUtils.mjs";
 const STAT_CONCURRENCY = 64;
 // A read path that names a directory rather than a file.
 export const DIRECTORY_DIGEST = "dir";
+// Between the module names of a toolchain read (reads.mjs TOOLCHAIN_READ).
+export const TOOLCHAIN_SEPARATOR = ",";
 
 /*
 ================
@@ -43,6 +46,7 @@ what the build's game tree holds under its name.
 */
 export async function readDigest( entry, hashCache ) {
 	if ( entry.startsWith( SETTING_READ ) ) return settingReadDigest( entry.slice( SETTING_READ.length ) );
+	if ( entry.startsWith( TOOLCHAIN_READ ) ) return toolchainReadDigest( entry.slice( TOOLCHAIN_READ.length ) );
 	if ( entry.startsWith( GAME_READ ) ) {
 		return gameReadDigest(
 			entry.slice( GAME_READ.length ),
@@ -61,6 +65,21 @@ export async function readDigest( entry, hashCache ) {
 		if ( error?.code === "ENOENT" || error?.code === "ENOTDIR" ) return MISSING_DIGEST;
 		throw error;
 	}
+}
+
+/*
+================
+toolchainReadDigest
+
+What a toolchain read ("PIL,fontTools") keys by: the interpreter's and
+those modules' versions as this machine has them now (pythonRun.mjs
+pythonToolchain, probed once per process). An empty list keys the
+interpreter alone.
+================
+*/
+export async function toolchainReadDigest( modules, probe = pythonToolchain ) {
+	const versions = await probe( modules ? modules.split( TOOLCHAIN_SEPARATOR ) : [] );
+	return createHash( "sha256" ).update( versions ).digest( "hex" );
 }
 
 /*
