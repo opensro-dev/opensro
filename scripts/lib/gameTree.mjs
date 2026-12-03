@@ -85,6 +85,23 @@ export function splitGamePath( gamePath, { folder = false } = {} ) {
 
 /*
 ================
+extractedGamePath
+
+A game path spelled as the extracted tree lays it ("extracted/Map_
+extracted/106/129.m"): how published bundles have always named their
+sources (paths.mjs toGameRelative of the laid file). The spelling is
+synthesized, never resolved on disk, so a bundle built from the
+archives names its sources exactly as one built from the extraction
+did, until the extracted spelling itself retires (#5204 lane H).
+================
+*/
+export function extractedGamePath( gamePath ) {
+	const { archive, inner } = splitGamePath( gamePath );
+	return `extracted/${EXTRACTED_LAYOUT( archive )}/${inner}`;
+}
+
+/*
+================
 canonicalGamePath
 
 The name a game path is noted and recorded under: the archive as
@@ -160,7 +177,7 @@ time a path asks for it. close() releases the archives.
 ================
 */
 /**
- * @param {{ archiveRoot?: string, overlays?: Array<string | { root: string, folderOf: ( archive: string ) => string }> }} [options]
+ * @param {{ archiveRoot?: string | null, overlays?: Array<string | { root: string, folderOf: ( archive: string ) => string }> }} [options]
  */
 export function createGameTree( { archiveRoot = gameRoot, overlays = [] } = {} ) {
 	const tree = { archiveRoot, overlays: overlays.map( overlayOf ), archives: new Map(), digests: new Map() };
@@ -170,6 +187,14 @@ export function createGameTree( { archiveRoot = gameRoot, overlays = [] } = {} )
 		files: folder =>
 			noted( LISTED + canonicalGamePath( folder, { folder: true } ), () => treeFiles( tree, folder ) ),
 		digest: ( gamePath, hashFile = hashFileNow ) => treeDigest( tree, gamePath, hashFile ),
+		// The layers' homes: the archive root (null when the tree has
+		// none) and each overlay's root, in read order. A caller that
+		// must name the tree on disk (a lock, an unmoved reader handed
+		// a root) takes them from here, never from a path of its own.
+		roots: () => ({
+			archiveRoot: tree.archiveRoot,
+			overlayRoots: tree.overlays.map( ( overlay ) => overlay.root )
+		}),
 		close: () => closeTree( tree )
 	};
 }
@@ -274,9 +299,16 @@ async function treeDigest( tree, gamePath, hashFile ) {
 /*
 ================
 treeArchive
+
+A tree with no archive root (archiveRoot null, a test's overlay-only
+tree) opens no archive: every archive answers empty.
 ================
 */
+// The empty archive a null archive root reads as.
+const NO_ARCHIVE = Object.freeze( { path: "<no archive root>", files: new Map() } );
+
 function treeArchive( tree, name ) {
+	if ( !tree.archiveRoot ) return NO_ARCHIVE;
 	let archive = tree.archives.get( name );
 	if ( !archive ) {
 		archive = untracked( () => openArchive( path.join( tree.archiveRoot, `${name}${ARCHIVE_SUFFIX}` ) ) );

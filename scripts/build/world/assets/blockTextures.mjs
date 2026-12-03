@@ -139,6 +139,28 @@ export async function probeBlockTextureFile( absolutePath ) {
 
 /*
 ================
+probeBlockTextureBytes
+
+probeBlockTextureFile's verdict on bytes already read (a game tree
+read): the same "JMXVDDJ " + DDS shape, no disk. Too short for the
+fourCC field is simply not a block file.
+================
+*/
+export function probeBlockTextureBytes( bytes ) {
+	// The file probe reads into a zero-filled header buffer, so a short
+	// file's missing tail reads as zeros and fails the shape checks the
+	// same way here.
+	const header = Buffer.alloc( DDS_HEADER_BYTES );
+	Buffer.from( bytes.buffer, bytes.byteOffset, bytes.byteLength )
+		.copy( header, 0, 0, DDS_HEADER_BYTES );
+	if ( bytes.byteLength < FOURCC_CODE_OFFSET + 4 ) return null;
+	return header.toString( "latin1", 0, 8 ) === "JMXVDDJ " ?
+		blockFormatOfDdsHeader( header.subarray( DDJ_HEADER_SIZE ) ) :
+		blockFormatOfDdsHeader( header );
+}
+
+/*
+================
 probeBlockDdsPayload
 
 The bare DDS payload a MAPT terrain sector embeds (no DDJ wrapper).
