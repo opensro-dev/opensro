@@ -62,8 +62,8 @@ async function laneFixture( t ) {
 	await writeFile( output, "{}" );
 	await writeFile( module, "export const step = 1;\n" );
 	const logs = [];
-	const memo = ( upstream = { data: { extracted: "a" }, startup: "s" } ) =>
-		createLaneMemo( { upstream, publicRoot, memoRoot, log: line => logs.push( line ) } );
+	const memo = ( upstream = { data: { extracted: "a" }, startup: "s" }, options = {} ) =>
+		createLaneMemo( { upstream, publicRoot, memoRoot, log: line => logs.push( line ), ...options } );
 	beginPublication( "lane-memo-test", { complete: false } );
 	t.after( async () => {
 		abandonPublication();
@@ -486,4 +486,37 @@ test("a lane that starts a child process reruns for any setting, never for a var
 	await memo().lane( "lane", inputs, produceOpaque( counter ) );
 	assert.equal( counter.runs, 2, "the child may have read any setting" );
 	assert.match( runLine( logs ), /settings changed/ );
+});
+
+/*
+================
+a reads-only memo records only the runs its scope saw whole
+
+The outdoor pass (outdoorBuildRun.mjs) has no upstream roots to key a run
+on whose reads it could not see: an opaque run is not recorded and takes
+the old record with it, and the next run its scope saw whole records and
+then replays.
+================
+*/
+test("a reads-only memo records only the runs its scope saw whole", async t => {
+	const { memo, module, logs, memoRoot } = await laneFixture( t );
+	const inputs = { seeds: seedsOf( module ) };
+	const readsOnly = () => memo( {}, { readsOnly: true } );
+	const record = path.join( memoRoot, "lane.json" );
+	const counter = { runs: 0 };
+
+	await readsOnly().lane( "lane", inputs, produceOpaque( counter ) );
+	assert.equal( existsSync( record ), false, "an opaque run is not recorded" );
+	assert.match( logs.at( -1 ), /not recorded \(it started a child process/ );
+
+	await readsOnly().lane( "lane", inputs, produce( counter ) );
+	assert.equal( counter.runs, 2, "with no record the lane runs" );
+	assert.equal( existsSync( record ), true, "a run its scope saw whole is recorded" );
+	await readsOnly().lane( "lane", inputs, produce( counter ) );
+	assert.equal( counter.runs, 2, "and replays while it holds" );
+
+	await writeFile( module, "export const step = 2;\n" );
+	await readsOnly().lane( "lane", inputs, produceOpaque( counter ) );
+	assert.equal( counter.runs, 3 );
+	assert.equal( existsSync( record ), false, "an opaque run removes the record it could not renew" );
 });

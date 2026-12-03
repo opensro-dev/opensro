@@ -23,6 +23,8 @@ import { outdoorBuildReport, parseOutdoorArguments, runOutdoorBuild } from "./wo
 import { beginPublication, commitPublication } from "./shared/publicationLedger.mjs";
 import { withGeneratedAssetsLock } from "../lib/rebuildLock.mjs";
 import { assertClientInputs } from "./shared/clientInputs.mjs";
+import { createLaneMemo } from "./shared/laneMemo.mjs";
+import { resourceBuildPosture } from "./shared/resourceBuildPosture.mjs";
 
 // process.argv holds node and this script before any argument.
 const OWN_ARGUMENTS = 2;
@@ -46,8 +48,25 @@ global index is published only when every discovered bundle exists.`;
 const STEPS = Object.freeze( {
 	build: buildOutdoorWorldRegionResources,
 	beginPublication,
-	commitPublication
+	commitPublication,
+	createMemo
 } );
+
+/*
+================
+createMemo
+
+The pass memo (outdoorBuildRun.mjs) under the resource build's posture:
+SRO_LANE_MEMO=0 runs the pass unrecorded, SRO_FORCE_RESOURCE_BUILD=1 runs
+it. The pass keys only on what it read (readsOnly), so it takes no
+upstream roots.
+================
+*/
+function createMemo( { force } ) {
+	const posture = resourceBuildPosture( process.env, false );
+	if ( !posture.laneMemo ) return null;
+	return createLaneMemo( { upstream: {}, force: force || posture.laneMemo.force, readsOnly: true } );
+}
 
 /*
 ================
