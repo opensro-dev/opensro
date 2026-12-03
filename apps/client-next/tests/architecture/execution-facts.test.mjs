@@ -302,16 +302,18 @@ test("idle keys leave the store, and facts with them unless shared", ( t ) => {
 
 /*
 ================
-idle strays leave the store
+unknown root entries and idle temporary files leave the store
 
-A store from before version 4 kept flat <key>.json files at its root, and
-a writer that dies leaves its temporary file. Neither is a key or a facts
-entry, so only this rule removes them: once idle past the retention, like
-an unused key. A fresh one stays (a write in flight, or a store an older
-checkout still reads), and the keys and facts are untouched.
+A store from before version 4 kept flat <key>.json files at its root. No
+reader reads the root (readStored reads keys/ and facts/), so an unknown
+root entry is dead on arrival and goes at once, fresh or not; an older
+checkout sharing the store sees a cache miss, never wrong facts. A
+writer's temporary file is different: a fresh one may be a write in
+flight or a running extraction's request, so temporary files go only
+once idle past the retention, like an unused key (#5067).
 ================
 */
-test("idle strays leave the store", ( t ) => {
+test("unknown root entries and idle temporary files leave the store", ( t ) => {
 	const store = scratchStore( t );
 	const facts = { file: "src/a.ts", pad: "live" };
 	writeStored( store, "live", facts );
@@ -319,11 +321,37 @@ test("idle strays leave the store", ( t ) => {
 	fs.mkdirSync( path.join( store, "old-dir" ) );
 	for ( const name of strays.filter( name => name !== "old-dir" ) ) fs.writeFileSync( path.join( store, name ), "x" );
 	fs.writeFileSync( path.join( store, "fresh.json" ), "x" );
+	fs.writeFileSync( path.join( store, "keys", "live.789.tmp" ), "x" );
 	const when = new Date( Date.now() - PAST_RETENTION_MS );
 	for ( const name of strays ) fs.utimesSync( path.join( store, name ), when, when );
 	pruneStore( store, new Set( [ "live" ] ) );
-	assert.deepEqual( fs.readdirSync( store ).sort(), [ "facts", "fresh.json", "keys" ] );
-	assert.deepEqual( storedKeys( store ), [ "live" ] );
+	assert.deepEqual( fs.readdirSync( store ).sort(), [ "facts", "keys" ] );
+	assert.deepEqual( fs.readdirSync( path.join( store, "keys" ) ).sort(), [ "live", "live.789.tmp" ] );
 	assert.deepEqual( readStored( store, "live", "src/a.ts" ), facts );
 	assert.equal( fs.readdirSync( path.join( store, "facts" ) ).length, 1 );
+});
+
+/*
+================
+kept temporary files count against the byte budget
+
+A temporary file that stays (a write in flight) still occupies the
+store, so the budget counts it: here the two facts alone fit the budget,
+the facts plus the temporary do not, and the least recently used key
+goes (#5067).
+================
+*/
+test("kept temporary files count against the byte budget", ( t ) => {
+	const store = scratchStore( t );
+	writeStored( store, "used", { file: "src/u.ts", pad: "x".repeat( 100 ) } );
+	writeStored( store, "extra", { file: "src/e.ts", pad: "x".repeat( 100 ) } );
+	age( store, HOUR_MS, "extra" );
+	const factsBytes = fs.readdirSync( path.join( store, "facts" ) )
+		.reduce( ( sum, name ) => sum + fs.statSync( path.join( store, "facts", name ) ).size, 0 );
+	const stray = path.join( store, "request-1.tmp" );
+	fs.writeFileSync( stray, "x".repeat( 50 ) );
+	pruneStore( store, new Set( [ "used" ] ), factsBytes + 49 );
+	assert.deepEqual( storedKeys( store ), [ "used" ] );
+	assert.equal( fs.readdirSync( path.join( store, "facts" ) ).length, 1 );
+	assert.ok( fs.existsSync( stray ), "the fresh temporary itself stays" );
 });
