@@ -61,6 +61,8 @@ const MISSING_DIGEST = "missing";
 
 /** @type {ReturnType<typeof createGameTree> | null} */
 let buildTree = null;
+// Whether useBuildGameTree put a caller's tree in place of the default.
+let buildTreeSwapped = false;
 
 // The overlay's folder for an archive's files (a variant's own, the imports).
 export const EXTRACTED_LAYOUT = archive => `${archive}_extracted`;
@@ -234,7 +236,20 @@ tree with its overlays.
 export function useBuildGameTree( tree ) {
 	const previous = buildTree;
 	buildTree = tree;
+	buildTreeSwapped = tree !== null;
 	return previous;
+}
+
+/*
+================
+buildGameTreeSwapped
+
+Whether a caller swapped the build's tree in (useBuildGameTree): a worker
+thread builds only the default tree, so such a build stays on one thread.
+================
+*/
+export function buildGameTreeSwapped() {
+	return buildTreeSwapped;
 }
 
 /*

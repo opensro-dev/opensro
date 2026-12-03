@@ -20,22 +20,22 @@ const { nativeImage, nativeImageState } = await import(
 test("an archive image is its archive's extracted tree with a .png", () => {
 	assert.equal(
 		nativeImage( "Media/interface/frame/foo.ddj" ),
-		"/assets/images/Media_extracted/interface/frame/foo.png"
+		"/assets/images/Media_extracted/interface/frame/foo.texture"
 	);
 	assert.equal(
 		nativeImage( "Map/weather/weather_01.dds" ),
-		"/assets/images/Map_extracted/weather/weather_01.png"
+		"/assets/images/Map_extracted/weather/weather_01.texture"
 	);
 });
 
 test("the caller's spelling survives: case and extension-less stems", () => {
 	assert.equal(
 		nativeImage( "Media/interface/ifcommon/com_Tab" ),
-		"/assets/images/Media_extracted/interface/ifcommon/com_Tab.png"
+		"/assets/images/Media_extracted/interface/ifcommon/com_Tab.texture"
 	);
 	assert.equal(
 		nativeImage( "Media/interface/v1.696/foo.ddj" ),
-		"/assets/images/Media_extracted/interface/v1.696/foo.png"
+		"/assets/images/Media_extracted/interface/v1.696/foo.texture"
 	);
 });
 
@@ -44,10 +44,10 @@ test("a state face inserts before the extension", () => {
 	assert.equal( nativeImageState( base, "" ), nativeImage( base ) );
 	assert.equal(
 		nativeImageState( base, "_focus" ),
-		"/assets/images/Media_extracted/interface/ifcommon/com_button_focus.png"
+		"/assets/images/Media_extracted/interface/ifcommon/com_button_focus.texture"
 	);
 	assert.equal(
 		nativeImageState( base, "_disable" ),
-		"/assets/images/Media_extracted/interface/ifcommon/com_button_disable.png"
+		"/assets/images/Media_extracted/interface/ifcommon/com_button_disable.texture"
 	);
 });

@@ -12,7 +12,7 @@ test('live GPU help follows native hover targets, state changes and popup retire
   await bootPlayableSession(page,'asd2');
   if(await page.locator('[data-ui-id="rebirth-point"]').count()){await page.locator('[data-ui-id="rebirth-point"]').click();await page.locator('[data-ui-id="rebirth-point"]').waitFor({state:'detached',timeout:30000});}
   const open=async(key,panel)=>{await page.keyboard.press(key);await page.waitForFunction(panel=>__tooltipOwner.stats().panel===panel&&!__tooltipSemantics?.loadingVisible&&__tooltipOwner.stats().pending===0&&__tooltipOwner.stats().windowMissing.length===0,panel,{timeout:45000});assert.deepEqual(await page.evaluate(()=>__tooltipOwner.stats().failed),[]);};
-  const hover=async id=>{await page.locator('[data-ui-id="'+id+'"]').hover();await page.waitForFunction(id=>__tooltipHover===id&&__tooltipScene?.quads.some(q=>q.texture.endsWith('com_tooltip_corner.png')),id,{timeout:10000});await page.screenshot({path:directory+'/'+id.replaceAll(':','-')+'.png'});stages.push({id,stats:await page.evaluate(()=>__tooltipOwner.stats())});};
+  const hover=async id=>{await page.locator('[data-ui-id="'+id+'"]').hover();await page.waitForFunction(id=>__tooltipHover===id&&__tooltipScene?.quads.some(q=>q.texture.endsWith('com_tooltip_corner.texture')),id,{timeout:10000});await page.screenshot({path:directory+'/'+id.replaceAll(':','-')+'.png'});stages.push({id,stats:await page.evaluate(()=>__tooltipOwner.stats())});};
   await open('KeyI','Inventory');await hover('equipment-view');await hover('select-window:Skills');
   const itemId=await page.evaluate(()=>__tooltipSemantics.controls.find(c=>c.id.startsWith('slot:')&&c.draggable)?.id);assert.ok(itemId,'scratch character owns an item to inspect');await hover(itemId);
   await open('KeyS','Skills');
@@ -21,9 +21,9 @@ test('live GPU help follows native hover targets, state changes and popup retire
   const masteryId=await page.evaluate(()=>__tooltipSemantics.controls.find(c=>c.id.startsWith('mastery-info:'))?.id);assert.ok(masteryId);await hover(masteryId);
   const groupIds=await page.evaluate(()=>__tooltipSemantics.controls.filter(c=>c.id.startsWith('skill-group:')).map(c=>c.id));assert.ok(groupIds.length);for(const id of groupIds)await hover(id);
   const skillId=await page.evaluate(()=>__tooltipSemantics.controls.find(c=>/^skill:\d+$/.test(c.id))?.id);assert.ok(skillId);await hover(skillId);
-  await page.keyboard.press('Escape');await page.waitForFunction(()=>!__tooltipScene.quads.some(q=>q.texture.endsWith('com_tooltip_corner.png')));
+  await page.keyboard.press('Escape');await page.waitForFunction(()=>!__tooltipScene.quads.some(q=>q.texture.endsWith('com_tooltip_corner.texture')));
   await open('KeyA','Actions');await hover('action:1000');await hover('action:1001');
-  await page.mouse.move(5,5);await page.waitForFunction(()=>!__tooltipScene.quads.some(q=>q.texture.endsWith('com_tooltip_corner.png')));
+  await page.mouse.move(5,5);await page.waitForFunction(()=>!__tooltipScene.quads.some(q=>q.texture.endsWith('com_tooltip_corner.texture')));
   assert.deepEqual(errors,[]);
  }finally{await writeFile(directory+'/incident.json',JSON.stringify({stages,errors},null,2));await browser.close();}
 });

@@ -19,9 +19,9 @@ test('party matching paints all twelve empty retail bars without inventing selec
    globalThis.matchingFixture={state,commands,get scene(){return scene;},get semantics(){return semantics;},draw(){const next=ui.step(state,performance.now());if(next){semantics=next;platform.presentUi(next);}renderer.frame({width:1200,height:900});},dispose(){ui.dispose();platform.dispose();assets.dispose();renderer.dispose();}};
    matchingFixture.draw();ui.event({kind:'activate',id:'open-window:Party Matching'});
   });
-  await page.waitForFunction(()=>{matchingFixture.draw();return matchingFixture.scene?.quads.filter(q=>q.texture.endsWith('com_bar01_left.png')).length===12;});
+  await page.waitForFunction(()=>{matchingFixture.draw();return matchingFixture.scene?.quads.filter(q=>q.texture.endsWith('com_bar01_left.texture')).length===12;});
   await page.waitForFunction(()=>{matchingFixture.draw();const cover=document.getElementById('startup-loading');return !cover||getComputedStyle(cover).opacity==='0';});
-  const result=await page.evaluate(()=>({rows:matchingFixture.scene.quads.filter(q=>q.texture.endsWith('com_bar01_left.png')).map(q=>q.rect),selectable:matchingFixture.semantics.controls.filter(c=>c.id.startsWith('party-match-row:')).length}));
+  const result=await page.evaluate(()=>({rows:matchingFixture.scene.quads.filter(q=>q.texture.endsWith('com_bar01_left.texture')).map(q=>q.rect),selectable:matchingFixture.semantics.controls.filter(c=>c.id.startsWith('party-match-row:')).length}));
   assert.equal(result.selectable,0);assert.equal(new Set(result.rows.map(r=>r[1])).size,12);
   await mkdir('temp/artifacts/matching-empty',{recursive:true});await page.screenshot({path:'temp/artifacts/matching-empty/party.png'});
   for(const job of [1,2,3,4]){
@@ -41,7 +41,7 @@ test('party matching paints all twelve empty retail bars without inventing selec
   await page.screenshot({path:'temp/artifacts/matching-empty/auto.png'});
   await page.keyboard.press('Escape');await page.evaluate(()=>{matchingFixture.state.gameplay.partyMatching.request={a:11,b:42,primary:257,secondary:273,flags:4,member:{id:77,name:'Peer',level:30,model:1907,region:25000},expires:performance.now()+10000};matchingFixture.draw();});
   await page.waitForFunction(()=>{matchingFixture.draw();return matchingFixture.semantics.controls.some(c=>c.id==='party-answer:1');});
-  await page.waitForFunction(()=>{matchingFixture.draw();return ['mastery_sword.png','mastery_cold.png'].every(name=>matchingFixture.scene.quads.some(q=>q.texture.endsWith(name)));});
+  await page.waitForFunction(()=>{matchingFixture.draw();return ['mastery_sword.texture','mastery_cold.texture'].every(name=>matchingFixture.scene.quads.some(q=>q.texture.endsWith(name)));});
   await page.screenshot({path:'temp/artifacts/matching-empty/join-request.png'});
   await page.locator('[data-ui-id="party-answer:1"]').click();assert.deepEqual(await page.evaluate(()=>matchingFixture.commands.at(-1).command),{kind:'party-match-answer',a:11,b:42,answer:1});
   await page.evaluate(()=>matchingFixture.dispose());

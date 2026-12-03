@@ -119,7 +119,10 @@ export function uiFixture(
 				try {
 					const bytes = published[path] ?? readServedBytes( path );
 					// A native .texture is container bytes the UI decodes itself (#414).
-					if ( path.endsWith( ".json" ) || path.endsWith( ".txt" ) || path.endsWith( ".texture" ) ) {
+					if ( path.endsWith( ".texture" ) ) {
+						// The path rides along so a test's hold can keep the image back.
+						pending.set( id, { path, servedBytes: bytes } );
+					} else if ( path.endsWith( ".json" ) || path.endsWith( ".txt" ) ) {
 						pending.set( id, published[path] ? bytes : { servedBytes: bytes } );
 					} else if ( path.endsWith( ".png" ) ) {
 						pending.set( id, {
@@ -140,7 +143,9 @@ export function uiFixture(
 					// A file the tree lacks answers as the asset owner does for
 					// a path the manifest lacks: absent, never pending (#3407).
 					if ( path.endsWith( ".json" ) ) pending.set( id, { absent: true } );
-					else if ( path.endsWith( ".png" ) ) pending.set( id, { path, absent: true } );
+					else if ( path.endsWith( ".png" ) || path.endsWith( ".texture" ) ) {
+						pending.set( id, { path, absent: true } );
+					}
 				}
 				return id;
 			},

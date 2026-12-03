@@ -41,7 +41,7 @@ test('mission loading hides overlays; acknowledged chat draws a caret and timed 
   assert.ok(result.loading.length);assert.ok(result.loading.every(s=>s.anchors===0&&!s.academy));
   assert.ok(result.sounds.includes('SND_QUEST'));assert.ok(result.played.some(p=>p.endsWith('/questopen.wav')));assert.equal(result.lines.filter(l=>l.text==='Retail chat check').length,1);
   assert.ok(result.anchors.some(q=>q.texture.includes('font')&&q.rect[1]>=-20),'name glyphs must be projected with the player');
-  const beginner=result.anchors.find(q=>q.texture.endsWith('/icon_rudiment.png'));
+  const beginner=result.anchors.find(q=>q.texture.endsWith('/icon_rudiment.texture'));
   assert.ok(beginner,'scratch character must retain its beginner decoration');
   const nameBoard=result.anchors.find(q=>q.characterAnchor===beginner.characterAnchor&&q.texture===''&&q.rect[1]>-20);
   assert.ok(nameBoard);assert.ok(Math.abs(beginner.rect[1]+8-(nameBoard.rect[1]+nameBoard.rect[3]/2))<2,'beginner icon and name share one row');assert.ok(beginner.rect[0]+16<nameBoard.rect[0]);

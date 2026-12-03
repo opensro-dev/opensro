@@ -157,12 +157,12 @@ test(
 			assert.deepEqual( box, { x: 400, y: 229, width: 380, height: 25 } );
 			const retained = await page.evaluate( () => {
 				chromeFixture.holdAssets = true;
-				const before = chromeFixture.scene.quads.filter( q => q.texture.endsWith( "gd_paper.png" ) );
+				const before = chromeFixture.scene.quads.filter( q => q.texture.endsWith( "gd_paper.texture" ) );
 				chromeFixture.ui.event( { kind: "activate", id: "guide-sidebar" } );
 				for ( let i = 0; i < 10; i++ ) chromeFixture.draw();
 				return {
 					before,
-					after: chromeFixture.scene.quads.filter( q => q.texture.endsWith( "gd_paper.png" ) ),
+					after: chromeFixture.scene.quads.filter( q => q.texture.endsWith( "gd_paper.texture" ) ),
 					present: !!document.querySelector( '[data-ui-id="guide-drag"]' )
 				};
 			} );

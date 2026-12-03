@@ -518,7 +518,7 @@ test("the rule and formation windows draw every scroll bar and header cap their 
 				(op.kind === "image" || op.kind === "button") && (op.path ?? op.texture).endsWith( name )
 			)
 				.map( op => op.rect.slice( 0, 2 ).join( "," ) );
-		return { tracks: rects( "com_scroll_bar.png" ), caps: rects( "gil_shape.png" ) };
+		return { tracks: rects( "com_scroll_bar.texture" ), caps: rects( "gil_shape.texture" ) };
 	};
 	// arena_guilduser_select: scrolls 6 and 7, caps 644 and 645.
 	assert.deepEqual( pieces(), { tracks: [ "256,106", "575,107" ], caps: [ "257,70", "576,71" ] } );
@@ -544,13 +544,13 @@ test("the rule window: native size, one row per rule the mask opens, the confirm
 		assert.ok( texts().includes( caption ), caption );
 	}
 	// All seven slot bars draw, none chosen, and no description yet.
-	assert.equal( images( view() ).filter( name => name === "com_bar01_mid.png" ).length, 7 );
+	assert.equal( images( view() ).filter( name => name === "com_bar01_mid.texture" ).length, 7 );
 	assert.ok( !texts().some( value => value.startsWith( "Earn points" ) ) );
 	hud.askConfirm();
 	assert.equal( battleArenaConfirmLine( { state: hud.state(), copy } ), null );
 	hud.selectRule( arena.ARENA_RULE_SCORE );
-	assert.deepEqual( images( view() ).filter( name => name === "com_bar01select_mid.png" ), [
-		"com_bar01select_mid.png"
+	assert.deepEqual( images( view() ).filter( name => name === "com_bar01select_mid.texture" ), [
+		"com_bar01select_mid.texture"
 	] );
 	hud.askConfirm();
 	assert.equal(
@@ -575,12 +575,12 @@ test("the result window draws the verdict picture, the final scores and the rewa
 	assert.ok( texts.includes( "Skill exp : 2500" ) );
 	// The dragon side's (second) score left of the ":", the first right.
 	assert.deepEqual( images( ops ).filter( name => name.startsWith( "gil_count" ) ), [
-		"gil_count_3.png",
-		"gil_count.png",
-		"gil_count_1.png",
-		"gil_count_2.png"
+		"gil_count_3.texture",
+		"gil_count.texture",
+		"gil_count_1.texture",
+		"gil_count_2.texture"
 	] );
-	assert.ok( images( ops ).includes( "gil_win.png" ) );
+	assert.ok( images( ops ).includes( "gil_win.texture" ) );
 });
 
 test("the score HUD: digits beside the team marks under the minimap; the rank list unless Flag", () => {
@@ -595,31 +595,31 @@ test("the score HUD: digits beside the team marks under the minimap; the rank li
 	hud.reconcile( feed( arena.ARENA_RULE_SCORE ) );
 	const ops = battleArenaHudOps( { screenWidth: 1024, state: hud.state() } );
 	assert.deepEqual( images( ops ).slice( 0, 6 ), [
-		"gil_small_count_4.png",
-		"gil_small_count_0.png",
-		"gil_red_dregon.png",
-		"gil_small_count.png",
-		"gil_blue_tiger.png",
-		"gil_small_count_9.png"
+		"gil_small_count_4.texture",
+		"gil_small_count_0.texture",
+		"gil_red_dregon.texture",
+		"gil_small_count.texture",
+		"gil_blue_tiger.texture",
+		"gil_small_count_9.texture"
 	] );
-	const colon = ops.find( op => op.kind === "image" && op.path.endsWith( "gil_small_count.png" ) );
+	const colon = ops.find( op => op.kind === "image" && op.path.endsWith( "gil_small_count.texture" ) );
 	assert.deepEqual( colon.rect, [ 1024 - 262 + 119, 258 - 2, 12, 24 ] );
-	assert.ok( images( ops ).includes( "gil_list_frame.png" ) );
+	assert.ok( images( ops ).includes( "gil_list_frame.texture" ) );
 	const later = battleArenaHudOps( { screenWidth: 1024, state: hud.state(), v1696: true } );
 	const strip = later.find( op =>
-		op.kind === "image" && op.path.endsWith( "gil_list_frame.png" ) && op.rect[1] === 288 + 145
+		op.kind === "image" && op.path.endsWith( "gil_list_frame.texture" ) && op.rect[1] === 288 + 145
 	);
 	assert.deepEqual( strip?.rect, [ 1024 - 262, 288 + 145, 252, 32 ] );
 	assert.deepEqual( later.filter( op => op !== strip ), ops );
 	// Team 1 draws the red dragon in its rank row (58308B).
-	assert.deepEqual( images( ops ).slice( -2 ), [ "gil_red_dregon.png", "gil_blue_tiger.png" ] );
+	assert.deepEqual( images( ops ).slice( -2 ), [ "gil_red_dregon.texture", "gil_blue_tiger.texture" ] );
 	hud.reconcile( feed( arena.ARENA_RULE_FLAG ) );
 	assert.ok(
-		!images( battleArenaHudOps( { screenWidth: 1024, state: hud.state() } ) ).includes( "gil_list_frame.png" )
+		!images( battleArenaHudOps( { screenWidth: 1024, state: hud.state() } ) ).includes( "gil_list_frame.texture" )
 	);
 	assert.ok(
 		!images( battleArenaHudOps( { screenWidth: 1024, state: hud.state(), v1696: true } ) ).includes(
-			"gil_list_frame.png"
+			"gil_list_frame.texture"
 		)
 	);
 	hud.reconcile( null );
@@ -775,8 +775,9 @@ test("the arena buttons show their focus face under the cursor and their press f
 	const ops = battleArenaView( { origin: [ 0, 0 ], state: hud.state(), copy, measure: fixedMeasure, members: [] } );
 	const apply = ops.find( op => op.kind === "button" && op.id === "battle-arena-apply" );
 	const base = apply.texture;
-	assert.match( base, /com_mid_button02\.png$/ );
-	const focus = base.replace( /\.png$/, "_focus.png" ), press = base.replace( /\.png$/, "_press.png" );
+	assert.match( base, /com_mid_button02\.texture$/ );
+	const focus = base.replace( /\.texture$/, "_focus.texture" ),
+		press = base.replace( /\.texture$/, "_press.texture" );
 	assert.equal( battleArenaButtonTexture( apply, null, null ), base );
 	assert.equal( battleArenaButtonTexture( apply, "battle-arena-apply", null ), focus );
 	assert.equal( battleArenaButtonTexture( apply, "battle-arena-apply", "battle-arena-apply" ), press );
@@ -817,11 +818,11 @@ test("the score HUD's numbers meet their marks as the number controls place them
 	);
 	// Control 10 (mode 0) ends its number at its x, 78; 14 (mode 1)
 	// starts at its x, 174; both at the controls' top.
-	assert.deepEqual( rects["gil_small_count_4.png"], [ ox + 78 - 24, top, 12, 24 ] );
-	assert.deepEqual( rects["gil_small_count_0.png"], [ ox + 78 - 12, top, 12, 24 ] );
-	assert.deepEqual( rects["gil_small_count_9.png"], [ ox + 174, top, 12, 24 ] );
-	assert.deepEqual( rects["gil_red_dregon.png"], [ ox + 90, top, 19, 19 ] );
-	assert.deepEqual( rects["gil_blue_tiger.png"], [ ox + 142, top, 19, 19 ] );
+	assert.deepEqual( rects["gil_small_count_4.texture"], [ ox + 78 - 24, top, 12, 24 ] );
+	assert.deepEqual( rects["gil_small_count_0.texture"], [ ox + 78 - 12, top, 12, 24 ] );
+	assert.deepEqual( rects["gil_small_count_9.texture"], [ ox + 174, top, 12, 24 ] );
+	assert.deepEqual( rects["gil_red_dregon.texture"], [ ox + 90, top, 19, 19 ] );
+	assert.deepEqual( rects["gil_blue_tiger.texture"], [ ox + 142, top, 19, 19 ] );
 });
 
 test('the rank rows print the place as "%d.", centre the points, and stop at the first pointless entry', () => {
@@ -842,7 +843,7 @@ test('the rank rows print the place as "%d.", centre the points, and stop at the
 	assert.deepEqual( texts.map( op => op.value ), [ "1.", "Ana", "18" ] );
 	assert.equal( texts.find( op => op.value === "18" ).hAlign, 1 );
 	assert.equal( texts.find( op => op.value === "Ana" ).hAlign, 0 );
-	const mark = ops.filter( op => op.kind === "image" && op.path.endsWith( "gil_red_dregon.png" ) ).pop();
+	const mark = ops.filter( op => op.kind === "image" && op.path.endsWith( "gil_red_dregon.texture" ) ).pop();
 	assert.deepEqual( mark.rect, [ 1024 - 262 + 24, 288 + 5 + 1, 19, 19 ] );
 });
 
@@ -864,11 +865,11 @@ test("the result window's pictures fill their controls, its losing score ends at
 	} );
 	const ops = battleArenaView( { origin: [ 0, 0 ], state: hud.state(), copy, measure: fixedMeasure, members: [] } );
 	const rect = name => ops.find( op => op.kind === "image" && op.path.endsWith( "/" + name ) ).rect;
-	assert.deepEqual( rect( "gil_arena_dragon_team.png" ), [ 98, 57, 34, 34 ] );
-	assert.deepEqual( rect( "gil_arena_tiger_team.png" ), [ 388, 57, 34, 34 ] );
-	assert.deepEqual( rect( "gil_win.png" ), [ 173, 54, 181, 40 ] );
-	assert.deepEqual( rect( "gil_count_3.png" ), [ 241 - 21, 110, 21, 31 ] );
-	assert.deepEqual( rect( "gil_count_1.png" ), [ 274, 110, 21, 31 ] );
+	assert.deepEqual( rect( "gil_arena_dragon_team.texture" ), [ 98, 57, 34, 34 ] );
+	assert.deepEqual( rect( "gil_arena_tiger_team.texture" ), [ 388, 57, 34, 34 ] );
+	assert.deepEqual( rect( "gil_win.texture" ), [ 173, 54, 181, 40 ] );
+	assert.deepEqual( rect( "gil_count_3.texture" ), [ 241 - 21, 110, 21, 31 ] );
+	assert.deepEqual( rect( "gil_count_1.texture" ), [ 274, 110, 21, 31 ] );
 	for ( const value of [ "Arena Coin : 7", "Skill exp : 2500" ] ) {
 		assert.equal( ops.find( op => op.kind === "text" && op.value === value ).hAlign, 1, value );
 	}

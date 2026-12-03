@@ -174,8 +174,8 @@ test("a wider overview box adds the tile columns and rows it names", () => {
 		path.includes( "map_world_" )
 	);
 	assert.equal( tiles.length, 33 * 11 );
-	assert.ok( tiles.some( path => path.endsWith( "map_world_46x113.png" ) ) );
-	assert.ok( tiles.some( path => path.endsWith( "map_world_174x73.png" ) ) );
+	assert.ok( tiles.some( path => path.endsWith( "map_world_46x113.texture" ) ) );
+	assert.ok( tiles.some( path => path.endsWith( "map_world_174x73.texture" ) ) );
 	// A box that is not a whole number of tiles is ignored.
 	const ragged = [ ...MAPINFO_NATIVE_ROW0 ];
 	ragged[10] = "47";
@@ -235,7 +235,7 @@ test("minimap and full-map arrows face movement across all quadrants and sector 
 		assert.ok( Math.abs( Math.sin( rotation ) + dz / length ) < 0.0001, `vertical ${dx},${dz}` );
 		const pose = { ...from, angle },
 			arrow = worldMapQuads( pose, 0, [ 0, 0, 512, 512 ], [ 0, 0 ] ).find( q =>
-				q.texture.endsWith( "/mm_sign_character.png" )
+				q.texture.endsWith( "/mm_sign_character.texture" )
 			);
 		assert.ok( arrow, "full map admits the player arrow" );
 		assert.equal( arrow.rotation, rotation );

@@ -75,6 +75,9 @@ const BYTE_CODE_SAMPLE_OBJECTS = 8;
 // that is not there (contentDigestOfFileSet).
 const LISTING_PREFIX = "list:";
 const MISSING_DIGEST = "missing";
+// A recorded read that names a folder now (a record from before the extracted
+// tree was retired): its digest is this marker, so the record is stale and rebuilds.
+const DIRECTORY_DIGEST = "directory";
 // The object catalogue's game path; the stores digest it and parse it
 // through the game tree.
 const OBJECT_INFO_GAME_PATH = "Map/object.ifo";
@@ -167,6 +170,7 @@ Absence is a digestible fact; a permission or I/O failure is not
 */
 async function digestOrMissing( file ) {
 	return outdoorFileDigest( file ).catch( ( error ) => {
+		if ( error.code === "EISDIR" ) return DIRECTORY_DIGEST;
 		if ( error.code !== "ENOENT" ) throw error;
 		return MISSING_DIGEST;
 	} );

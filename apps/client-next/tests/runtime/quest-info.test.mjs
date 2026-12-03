@@ -146,10 +146,10 @@ test("the icon shows on a gain with matches, the window replaces it, and closing
 	// A gain to a level that opens quests shows the icon.
 	info.observe( 10, 0, [], catalog, 16 );
 	assert.equal( info.iconVisible(), true );
-	assert.equal( info.iconPath().endsWith( "qstinfoic_1.png" ), true );
+	assert.equal( info.iconPath().endsWith( "qstinfoic_1.texture" ), true );
 	// The blink phase flips with the clock while the icon shows.
 	info.observe( 10, 0, [], catalog, 500 );
-	assert.equal( info.iconPath().endsWith( "qstinfoic_2.png" ), true );
+	assert.equal( info.iconPath().endsWith( "qstinfoic_2.texture" ), true );
 	// Click: window open, icon hidden, rows kept.
 	info.openWindow();
 	assert.equal( info.windowOpen(), true );
@@ -267,7 +267,7 @@ test("the armed quest icon paints in the topmost group, after the minimap plate"
 	assert.ok( scene, "the level gain never armed the quest icon" );
 	const quads = scene.quads,
 		iconIndex = quads.findIndex( q => q.texture?.includes( "qstinfoic_" ) ),
-		plateIndex = quads.findIndex( q => q.texture?.endsWith( "/minimap/mm_window.png" ) );
+		plateIndex = quads.findIndex( q => q.texture?.endsWith( "/minimap/mm_window.texture" ) );
 	assert.ok( plateIndex >= 0, "the minimap plate is not in the frame" );
 	assert.ok( iconIndex > plateIndex, "the quest icon paints under the minimap plate" );
 	const covered = quads.slice( iconIndex + 1 ).find( q => q.texture && q.texture !== fontAtlas.image );
@@ -349,7 +349,7 @@ test("the open quest info window draws its main frame and the row dividers", () 
 			ringBottom = Math.max( ...ring.map( q => q.rect[1] + q.rect[3] ) );
 		assert.deepEqual( [ ringLeft, ringTop, ringRight, ringBottom ], [ left, top, left + width, top + height ] );
 		const rows = Math.round( (height - 0x8e) / 0x63 ) + 1,
-			dividers = drawn.quads.filter( q => q.texture?.endsWith( "/bg_tile/com_bg_tile_a.png" ) );
+			dividers = drawn.quads.filter( q => q.texture?.endsWith( "/bg_tile/com_bg_tile_a.texture" ) );
 		assert.equal( new Set( dividers.map( q => q.rect[1] ) ).size, rows - 1 );
 	} finally {
 		f.dispose();

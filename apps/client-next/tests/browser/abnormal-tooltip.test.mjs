@@ -89,7 +89,7 @@ test( "local Burn power and Stun grade render through native status help", { tim
 						renderer: renderer.phase(),
 						controls: semantics?.controls.map( control => control.id ) ?? [],
 						corners: scene?.quads.filter( quad =>
-							quad.texture.endsWith( "com_tooltip_corner.png" )
+							quad.texture.endsWith( "com_tooltip_corner.texture" )
 						).length ?? 0
 					};
 				},

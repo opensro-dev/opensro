@@ -57,7 +57,7 @@ test("a rostered transport carries the five-star mark above its stack", () => {
 	const game = { localGid: 1, social: emptySocial( "Me" ), vitals: [], caravanStars: [ transport.gid ] };
 	const layout = layoutFor( transport, game );
 	assert.ok( layout.caravanMark, "the mark is set" );
-	assert.match( layout.caravanMark.path, /com_star\.png$/ );
+	assert.match( layout.caravanMark.path, /com_star\.texture$/ );
 	assert.deepEqual( layout.caravanMark.tint, tradeStarTint( 5 ) );
 	// The owner row rides at -20; the stars sit one row above it, and
 	// speech rises above the stars.
@@ -166,13 +166,13 @@ test("the production UI paints five stars over a rostered transport only", () =>
 		fixture.ui.step( state, 50 );
 		fixture.ui.step( state, 100 );
 		const stars = fixture.scenes.at( -1 ).quads.filter( q =>
-			q.characterAnchor === 9 && q.texture.endsWith( "com_star.png" )
+			q.characterAnchor === 9 && q.texture.endsWith( "com_star.texture" )
 		);
 		assert.equal( stars.length, 5 );
 		assert.ok( stars.every( q => q.color.every( ( c, i ) => c === tradeStarTint( 5 )[i] ) ) );
 		fixture.ui.step( { ...state, gameplay: { ...state.gameplay, caravanStars: [] } }, 150 );
 		assert.equal(
-			fixture.scenes.at( -1 ).quads.filter( q => q.texture.endsWith( "com_star.png" ) ).length,
+			fixture.scenes.at( -1 ).quads.filter( q => q.texture.endsWith( "com_star.texture" ) ).length,
 			0,
 			"an empty roster paints no stars"
 		);

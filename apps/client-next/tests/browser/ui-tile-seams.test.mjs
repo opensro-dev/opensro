@@ -208,16 +208,17 @@ test( "the job alias window's frame and background leave no gap between them", {
 			load
 			================
 			*/
+			const { publishedBitmap } = await import( "/tests/browser/published-bitmap.mjs" );
 			async function load( path ) {
-				const bitmap = await createImageBitmap( await (await fetch( path )).blob() );
+				const bitmap = await publishedBitmap( path );
 				sizes[path] = [ bitmap.width, bitmap.height ];
 				ui.texture( path, bitmap );
 			}
 			// ginterface GDR_JOB_ALIAS: the msgbox2 frame, 297 wide, and the
 			// ifjobalias background tile at 16,40 (124 tall to modify an alias).
 			const FRAME = "/assets/images/Media_extracted/interface/messagebox/msgbox2_window_";
-			const TILE = "/assets/images/Media_extracted/interface/ifcommon/bg_tile/com_bg_tile_b.png";
-			for ( const part of frameParts() ) await load( FRAME + part + ".png" );
+			const TILE = "/assets/images/Media_extracted/interface/ifcommon/bg_tile/com_bg_tile_b.texture";
+			for ( const part of frameParts() ) await load( FRAME + part + ".texture" );
 			await load( TILE );
 			const WIDTH = 384, HEIGHT = 256, stride = WIDTH * 4;
 			const color = device.createTexture( {
@@ -286,7 +287,7 @@ test( "the job alias window's frame and background leave no gap between them", {
 						...frameRing(
 							[ ox, oy, 297, 180 ],
 							FRAME,
-							frameParts().map( part => sizes[FRAME + part + ".png"] ),
+							frameParts().map( part => sizes[FRAME + part + ".texture"] ),
 							screen
 						),
 						...normalTile( [ ox + 16, oy + 40, 265, 124 ], TILE, sizes[TILE], screen )

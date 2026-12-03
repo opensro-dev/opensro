@@ -16,7 +16,12 @@ import { decodePortalCatalog, type PortalCatalog } from "@/engine/foundation/gam
 import { decodeTooltipMasteries } from "@/engine/foundation/ui/mastery-tooltip";
 import { masteryCosts } from "@/engine/foundation/gameplay/skill-catalog";
 import { withdrawalGoldPrices } from "@/engine/foundation/gameplay/withdrawal";
-import { imageFace, nativeImage, nativeImageState } from "@/engine/foundation/assets/native-image-path";
+import {
+	imageFace,
+	isNativeImageUrl,
+	nativeImage,
+	nativeImageState
+} from "@/engine/foundation/assets/native-image-path";
 import { tradeGoldBases } from "@/engine/foundation/gameplay/specialty-deal";
 import { decodeMallNotify, type MallNotify } from "@/engine/foundation/ui/mall-notify";
 import { decodeEventInterface } from "@/engine/foundation/ui/event-interface";
@@ -379,8 +384,7 @@ export function createHudResources(
 									) {
 										if (
 											typeof entry?.publicPath !== "string" ||
-											!entry.publicPath.startsWith( "/assets/images/" ) ||
-											!entry.publicPath.endsWith( ".png" )
+											!isNativeImageUrl( entry.publicPath )
 										) throw Error( "Invalid HUD image catalogue" );
 										warm.add( entry.publicPath );
 									}

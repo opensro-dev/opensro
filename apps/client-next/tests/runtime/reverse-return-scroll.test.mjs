@@ -119,7 +119,7 @@ function buttonArt( f, result, id ) {
 	const quad = f.scenes.at( -1 ).quads.find( q =>
 		q.rect.join( "," ) === rect && q.texture?.includes( "/interface/ifcommon/com_return_button" )
 	);
-	return quad ? defined( /com_return_button(_focus|_press)?\.png/.exec( quad.texture ) )[1] ?? "" : null;
+	return quad ? defined( /com_return_button(_focus|_press)?\.texture/.exec( quad.texture ) )[1] ?? "" : null;
 }
 
 test("the box stacks its return buttons; the one under the pointer shows its focus art", () => {

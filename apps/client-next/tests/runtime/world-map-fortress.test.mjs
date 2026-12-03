@@ -151,7 +151,7 @@ test("the fortress icon opens the Jangan fortress page, captioned by its object 
 test("the fortress page is drawable but never picked by position", () => {
 	const page = worldMapPages().find( row => row.id === 1001 );
 	assert.ok( page );
-	assert.ok( worldMapImagePaths().some( path => path.endsWith( "map_fort_jangan.png" ) ) );
+	assert.ok( worldMapImagePaths().some( path => path.endsWith( "map_fort_jangan.texture" ) ) );
 	// Inside the fortress's own regions (69..74 x 71..67) the window keeps
 	// its position pick to the towns, as 5758D0 probes towns 1..5.
 	assert.equal( worldMapPageAt( { regionId: 70 * 256 + 71, x: 900, y: 0, z: 900, angle: 0 } ), 0 );
@@ -170,7 +170,7 @@ test("the Bandit fortress icon opens the Bandit fortress page, captioned by its 
 		assert.equal( frame().caption, "Regional map - Bandit Fortress" );
 		const page = worldMapPages().find( row => row.id === 1002 );
 		assert.ok( page );
-		assert.ok( worldMapImagePaths().some( path => path.endsWith( "map_fort_bijuckdan.png" ) ) );
+		assert.ok( worldMapImagePaths().some( path => path.endsWith( "map_fort_bijuckdan.texture" ) ) );
 	} finally {
 		hud.dispose();
 	}

@@ -50,9 +50,11 @@ export interface TargetMenuDeps {
 	draw: ReturnType<typeof createHudDraw>;
 	skin: { v1696(): boolean; text( key: string, fallback: string ): string; };
 	layouts: {
-		request( set: ResLayoutSet, name: string ): void;
+		request( set: ResLayoutSet, name: string, setImages?: ResLayoutImages ): void;
 		take( set: ResLayoutSet, name: string ): ResLayout | null;
 	};
+	// The v1.696 images with the index's shared stems; null until it decodes.
+	images(): ResLayoutImages | null;
 	route( id: string ): void;
 	runAction( id: number ): void;
 	sendGameplay( command: GameplayCommand ): void;
@@ -211,7 +213,9 @@ export function createTargetMenuHud( deps: TargetMenuDeps ) {
 			return;
 		}
 		if ( !followTarget( view ) || !state ) return;
-		deps.layouts.request( "res-ui-v1696", "targetmenu" );
+		const images = deps.images();
+		if ( !images ) return;
+		deps.layouts.request( "res-ui-v1696", "targetmenu", images );
 		// Do not expose actions until the selected target has caught up with the click.
 		if ( state.pending ) return;
 		const layout = deps.layouts.take( "res-ui-v1696", "targetmenu" );

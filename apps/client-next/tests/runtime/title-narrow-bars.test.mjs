@@ -95,7 +95,8 @@ bars
  */
 function bars( quads ) {
 	return quads.filter( q =>
-		q.texture.endsWith( "blackbar_up_europe.png" ) || q.texture.endsWith( "blackbar_down_copyright_europe.png" )
+		q.texture.endsWith( "blackbar_up_europe.texture" ) ||
+		q.texture.endsWith( "blackbar_down_copyright_europe.texture" )
 	);
 }
 

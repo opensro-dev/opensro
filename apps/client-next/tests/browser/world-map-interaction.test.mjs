@@ -96,7 +96,7 @@ test( "world map follows retail AUTO/MANUAL click, centre and drag rules", { tim
 				}
 				throw Error( texture + " did not settle" );
 			}
-			const jangan = () => scene.quads.find( q => q.texture.endsWith( "map_jangan.png" ) )?.rect.slice();
+			const jangan = () => scene.quads.find( q => q.texture.endsWith( "map_jangan.texture" ) )?.rect.slice();
 			const world = () => scene.quads.find( q => q.texture.includes( "/map_world_" ) )?.rect.slice();
 			const follow = () => semantics.controls.find( c => c.id === "map-pin" )?.label;
 			const labelLayers = () => {
@@ -137,7 +137,7 @@ test( "world map follows retail AUTO/MANUAL click, centre and drag rules", { tim
 				const icon = semantics.controls.find( c => c.id === "map-town:1" ).rect, townBefore = clicks;
 				ui.event( { kind: "drag", id: "map-town:1", dx: 1, dy: 0 } );
 				ui.event( { kind: "drag-end", id: "map-town:1", x: icon[0] + icon[2] / 2, y: icon[1] + icon[3] / 2 } );
-				await settle( "map_jangan.png" );
+				await settle( "map_jangan.texture" );
 				const opened = jangan(), townClicks = clicks - townBefore, manualLabel = follow();
 				const pan = semantics.controls.find( c => c.id === "map-pan" );
 				// While in MANUAL mode, walking does not move the town view.
@@ -185,7 +185,7 @@ test( "world map follows retail AUTO/MANUAL click, centre and drag rules", { tim
 				await settle();
 				const rearmed = follow();
 				state.gameplay.pose = { ...field, regionId: 93 * 256 + 135 };
-				await settle( "map_khotan.png" );
+				await settle( "map_khotan.texture" );
 				ui.event( { kind: "activate", id: "map-pin" } );
 				ui.event( { kind: "activate", id: "map-world" } );
 				await settle( "/map_world_" );

@@ -95,7 +95,9 @@ test("every published NPC model passes the production character decoder", () => 
 });
 
 test("packed NPC models match their published authority and pass the production decoder", () => {
-	const packed = new Set( readPackManifestSync().assets.map( asset => asset.path ) );
+	// A model with another's bytes is packed as an alias of it (assetPackAliases.mjs).
+	const index = readPackManifestSync();
+	const packed = new Set( [ ...index.assets, ...(index.aliases ?? []) ].map( asset => asset.path ) );
 	const manifest = joinedNpcManifest( readPublishedAssetJsonSync( "/assets/npc/manifest.json" ) );
 	const decoder = createModelDecoder();
 	for ( const resource of new Set( Object.values( manifest.models ).map( model => model.glb ) ) ) {
@@ -172,6 +174,11 @@ test("every catalog attachment is packed once and accepted by the production dec
 	const decoder = createModelDecoder();
 	const owners = new Map();
 	for ( const asset of index.assets ) owners.set( asset.path, [ ...(owners.get( asset.path ) ?? []), asset ] );
+	// An alias serves its member's bytes: it is owned once, by that row.
+	const rows = new Map( index.assets.map( asset => [ asset.path, asset ] ) );
+	for ( const alias of index.aliases ?? [] ) {
+		owners.set( alias.path, [ ...(owners.get( alias.path ) ?? []), rows.get( alias.of ) ] );
+	}
 	const avatarBodies = Object.values( roster.dress.equipment )
 		.filter( row => row.avatarSlot !== undefined )
 		.flatMap( row => Object.values( row.bodies ).filter( Boolean ) );

@@ -2748,6 +2748,7 @@ export function createUi( ports: UiPorts ) {
 		draw: hudDraw,
 		skin,
 		layouts: resLayoutResources,
+		images: () => v1696Resources.images(),
 		route: id => activate( id ),
 		runAction: id => executeAction( id ),
 		sendGameplay,
@@ -16611,7 +16612,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				}
 				if ( panel === "Party" && hudData ) {
 					// Port-only, not native (v1.696 interface, #5118): load the party layout only while open.
-					if ( !compact && interfaceSkin.v1696() ) resLayoutResources.request( "res-ui-v1696", "union" );
+					// With the index's shared stems (#5148): a layout requested before them
+					// resolves shared art to the v1.696 root, which does not publish it.
+					const partyImages = v1696Resources.images();
+					if ( !compact && interfaceSkin.v1696() && partyImages ) {
+						resLayoutResources.request( "res-ui-v1696", "union", partyImages );
+					}
 					const laterParty = !compact && interfaceSkin.v1696() ?
 						resLayoutResources.take( "res-ui-v1696", "union" ) :
 						null;

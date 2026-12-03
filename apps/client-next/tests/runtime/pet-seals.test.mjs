@@ -42,7 +42,7 @@ test("all seals keep the pet footer, scale whites and use yellow rare headings a
 		assert.equal( rows.at( -1 )?.value, "Pet" );
 		assert.ok(
 			itemSlotOverlays( item, [ 0, 0, 32, 32 ], 0, 0 ).some( overlay =>
-				overlay.path.endsWith( "icon_edge_rare.png" )
+				overlay.path.endsWith( "icon_edge_rare.texture" )
 			)
 		);
 	}

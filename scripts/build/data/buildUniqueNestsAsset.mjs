@@ -79,7 +79,7 @@ export function exportServerUniqueNests( textdataDir = retailTextdataDir(), env 
 	if ( result.error || result.status !== 0 ) {
 		throw Error(
 			`[unique-nests] export failed (go run ./cmd/tools/sro-evidence unique-nests in ${serverRoot}): ` +
-				`${result.error ?? ""} ${result.stderr ?? ""}`.trim()
+				`status ${result.status} signal ${result.signal} ${result.error ?? ""} ${result.stderr ?? ""}`.trim()
 		);
 	}
 	return JSON.parse( result.stdout );

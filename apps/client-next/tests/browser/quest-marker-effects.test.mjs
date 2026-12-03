@@ -40,7 +40,7 @@ test('all native quest marker families publish visible GPU geometry and retire o
      questMarkers=[{refId:7,flags:2,valueA:state,optional:101}];
      const deadline=performance.now()+15000;let actors;
      do{actors=step(state);if(actors.length>=2)break;if(performance.now()>deadline)throw Error('Quest marker admission deadline '+state);await new Promise(requestAnimationFrame);}while(true);
-     const frame=await sample(state+.2);images['state-'+state]=frame.png;
+     const frame=await sample(state+.2);images['state-'+state]=frame.texture;
      samples.push({state,actors:frame.actors,changed:frame.pixels.reduce((n,v,i)=>n+Number(v!==removed.pixels[i]),0),models:actors.map(a=>a.model)});
     }
     questMarkers=[];const cleared=await sample(5);images.cleared=cleared.png;

@@ -22,7 +22,7 @@ const { decodeUniqueNests, UNIQUE_NESTS_PATH } = await import(
 );
 
 // The unique nest sign URL the #5302 owner spells from its game path.
-const UNIQUE_NEST_SIGN_URL = "/assets/images/Media_extracted/interface/minimap/mm_sign_unique.png";
+const UNIQUE_NEST_SIGN_URL = "/assets/images/Media_extracted/interface/minimap/mm_sign_unique.texture";
 
 // Jangan town (page 1): sector 168 x 97 sits inside its authored bounds.
 const JANGAN_REGION = 97 * 256 + 168;

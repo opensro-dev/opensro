@@ -157,7 +157,7 @@ test( "Mangyang impacts reach renderer and retain authoritative critical flags",
 				if (
 					criticalCast && sample.effects.some( p => /hit_3_critical/.test( p ) ) && !report.criticalScreenshot
 				) {
-					await page.screenshot( { path: out + "/critical.png" } );
+					await page.screenshot( { path: out + "/critical.texture" } );
 					report.criticalScreenshot = true;
 				}
 				if (

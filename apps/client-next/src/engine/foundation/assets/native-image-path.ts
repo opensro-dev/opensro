@@ -6,11 +6,12 @@ native-image-path.ts - the one owner of archive image URLs
 Every image the client requests out of a game archive (a texture in
 Media.pk2, a weather texture in Map.pk2, ...) is spelled here: the
 caller names the game file and this module alone knows the published
-URL root and extension. Today the build publishes each archive image as
-/assets/images/<Archive>_extracted/<inner>.png; the later .texture flip
-(#5302) changes only this file. Images the build draws itself (cursors,
-crests, portraits, stitched dungeon pages, world-map masks) are not
-archive images and stay with their owners.
+URL root and extension. The build publishes each archive image as
+/assets/images/<Archive>_extracted/<inner>.texture (the native NTX
+container, asset schema 6; the #5302 flip changed only this file).
+Images the build draws itself (cursors, crests, portraits, stitched
+dungeon pages, world-map masks) are not archive images and stay with
+their owners.
 
 ===========================================================================
 */
@@ -22,9 +23,15 @@ const IMAGE_URL_ROOT = "/assets/images/";
 // tree (Media -> Media_extracted), from the extracted layout the build
 // publishes.
 const EXTRACTED_SUFFIX = "_extracted";
-// The extension an archive image is served under today. The .texture
-// flip (#5302, later part) changes only this constant.
-const IMAGE_EXTENSION = ".png";
+// The extension an archive image is published under: the native
+// container (header + the archive's own blocks), asset schema 6.
+const IMAGE_EXTENSION = ".texture";
+// The few images under an archive root the build publishes as PNG: the
+// boot art index.html and loading.css draw before any script runs (a
+// browser draws only web images there; scripts/build/shared/bootImages.mjs)
+// and port-only art that has no archive source (cifResources.mjs
+// PORT_GUIDE_IMAGES).
+const PNG_IMAGE_EXTENSION = ".png";
 // The extensions a caller's game path or a published URL may end in:
 // the archive's own (.ddj, .dds) and the published forms (.png, .texture).
 // Only these are dropped, so a dotted file name keeps its dots.
@@ -75,7 +82,7 @@ function imageStem( gamePath: string ): string {
 nativeImage
 
 nativeImage( "Media/interface/frame/foo.ddj" ) is
-"/assets/images/Media_extracted/interface/frame/foo.png".
+"/assets/images/Media_extracted/interface/frame/foo.texture".
 ================
 */
 export function nativeImage( gamePath: string ): string {
@@ -162,9 +169,33 @@ export function archiveImageRoot( archive: string ): string {
 nativeImageName
 
 An archive image's name inside its folder as published (an effect's
-"x.ddj" texture key -> "x.png").
+"x.ddj" texture key -> "x.texture").
 ================
 */
 export function nativeImageName( gameName: string ): string {
 	return gameName.replace( /\.ddj$/i, IMAGE_EXTENSION );
+}
+
+/*
+================
+isNativeImageUrl
+
+Whether url names a published archive image (a catalogue row's check).
+================
+*/
+export function isNativeImageUrl( url: string ): boolean {
+	return url.startsWith( IMAGE_URL_ROOT ) && url.endsWith( IMAGE_EXTENSION );
+}
+
+/*
+================
+pngImage
+
+The PNG URL of a game path the build publishes as PNG: boot art
+(bootAssetUrls) and port-only art. Every other archive image is a
+native container (nativeImage).
+================
+*/
+export function pngImage( gamePath: string ): string {
+	return imageStem( gamePath ) + PNG_IMAGE_EXTENSION;
 }

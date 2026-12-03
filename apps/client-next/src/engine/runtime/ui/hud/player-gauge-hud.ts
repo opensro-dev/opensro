@@ -14,7 +14,7 @@ import {
 	type AuthoredControl
 } from "@/engine/foundation/ui/authored-layout";
 import { shieldGauge, shieldGaugeFill } from "@/engine/foundation/ui/shield-gauge";
-import { nativeImage } from "@/engine/foundation/assets/native-image-path";
+import { nativeImage, nativeImageFile } from "@/engine/foundation/assets/native-image-path";
 import { gaugeFill } from "@/engine/foundation/ui/progression-bars";
 import { vitalWarning } from "@/engine/foundation/ui/vital-warning";
 import { playerAbilityValues } from "@/engine/foundation/gameplay/player-stats";
@@ -71,8 +71,8 @@ const BERSERK_APPEARANCE_INDEX = 2;
 const PET_SHIELD_INSET = 5;
 // EntityState job codes, mapped to the later client's two emblem images (0xb39af0).
 const JOB_TRADER = 1, JOB_THIEF = 2, JOB_HUNTER = 3;
-const JOB_HUNTER_ART = RES_LAYOUT_V1696_IMAGE_ROOT + "interface/ifcommon/com_job_hunter_icon.png";
-const JOB_THIEF_ART = RES_LAYOUT_V1696_IMAGE_ROOT + "interface/ifcommon/com_job_teaf_icon.png";
+const JOB_HUNTER_ART = nativeImageFile( RES_LAYOUT_V1696_IMAGE_ROOT + "interface/ifcommon/com_job_hunter_icon" );
+const JOB_THIEF_ART = nativeImageFile( RES_LAYOUT_V1696_IMAGE_ROOT + "interface/ifcommon/com_job_teaf_icon" );
 
 /*
 ================

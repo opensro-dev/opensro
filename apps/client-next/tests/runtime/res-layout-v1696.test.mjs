@@ -65,7 +65,7 @@ test("v2 underbar decodes and draws at its anchored origin", () => {
 	window.draw( frame, 112, 700 );
 	assert.ok(
 		frame.quads.some( q =>
-			q.texture === "/assets/images/v1696/interface/underbar/ub_new_mainbar2.png" &&
+			q.texture === "/assets/images/v1696/interface/underbar/ub_new_mainbar2.texture" &&
 			q.rect.join() === "112,700,800,68"
 		)
 	);
@@ -81,32 +81,32 @@ test("geometry helpers clip and resolve art", () => {
 	}
 	assert.equal(
 		model.resLayoutImagePath( "interface/a.ddj", V1696_IMAGES ),
-		"/assets/images/v1696/interface/a.png"
+		"/assets/images/v1696/interface/a.texture"
 	);
 	assert.equal(
 		model.resLayoutFramePrefix( "interface/frame_", V1696_IMAGES ),
 		"/assets/images/v1696/interface/frame_"
 	);
 	assert.deepEqual( model.resLayoutFrameParts( "interface/frame_", V1696_IMAGES ), [
-		"/assets/images/v1696/interface/frame_left_up.png",
-		"/assets/images/v1696/interface/frame_right_up.png",
-		"/assets/images/v1696/interface/frame_right_down.png",
-		"/assets/images/v1696/interface/frame_left_down.png",
-		"/assets/images/v1696/interface/frame_left_side.png",
-		"/assets/images/v1696/interface/frame_mid_up.png",
-		"/assets/images/v1696/interface/frame_right_side.png",
-		"/assets/images/v1696/interface/frame_mid_down.png"
+		"/assets/images/v1696/interface/frame_left_up.texture",
+		"/assets/images/v1696/interface/frame_right_up.texture",
+		"/assets/images/v1696/interface/frame_right_down.texture",
+		"/assets/images/v1696/interface/frame_left_down.texture",
+		"/assets/images/v1696/interface/frame_left_side.texture",
+		"/assets/images/v1696/interface/frame_mid_up.texture",
+		"/assets/images/v1696/interface/frame_right_side.texture",
+		"/assets/images/v1696/interface/frame_mid_down.texture"
 	] );
 	assert.deepEqual( model.resLayoutGaugeQuad( [ 0, 0, 10, 2 ], .5, null )?.uv, [ 0, 0, .5, 1 ] );
 	assert.equal( model.resLayoutBarParts( "interface/a" ), null );
 	assert.equal(
 		model.resLayoutBarParts( "interface/a_mid.ddj" )?.[0],
-		"/assets/images/Media_extracted/interface/a_left.png"
+		"/assets/images/Media_extracted/interface/a_left.texture"
 	);
 	assert.deepEqual( model.resLayoutBarRects( [ 0, 0, 10, 2 ], 3, 4 )[1], [ 3, 0, 3, 2 ] );
 	assert.equal(
 		model.resLayoutAnimationFramePath( "interface/a", 1 ),
-		"/assets/images/Media_extracted/interface/a01.png"
+		"/assets/images/Media_extracted/interface/a01.texture"
 	);
 	assert.equal( model.resLayoutAnimationFramePath( "interface/a", 0 ), "" );
 	for ( const frame of [ NaN, Infinity, -Infinity ] ) {
@@ -174,18 +174,18 @@ test("later control types select their art and resolve keyed text", () => {
 	window.draw( frame, 0, 0 );
 	for (
 		const path of [
-			"/assets/images/v1696/interface/bar_left.png",
-			"/assets/images/v1696/interface/bar_mid.png",
-			"/assets/images/v1696/interface/bar_right.png",
-			"/assets/images/v1696/interface/frame_left_up.png",
-			"/assets/images/v1696/interface/anim03.png",
-			"/assets/images/v1696/interface/radio_on.png",
-			"/assets/images/v1696/interface/button_focus.png"
+			"/assets/images/v1696/interface/bar_left.texture",
+			"/assets/images/v1696/interface/bar_mid.texture",
+			"/assets/images/v1696/interface/bar_right.texture",
+			"/assets/images/v1696/interface/frame_left_up.texture",
+			"/assets/images/v1696/interface/anim03.texture",
+			"/assets/images/v1696/interface/radio_on.texture",
+			"/assets/images/v1696/interface/button_focus.texture"
 		]
 	) assert.ok( frame.paths.includes( path ), path );
 	assert.ok(
 		frame.quads.some( q =>
-			q.texture === "/assets/images/v1696/interface/tab_on.png" && q.uv.join() === "0.2,0.1,0.8,0.9"
+			q.texture === "/assets/images/v1696/interface/tab_on.texture" && q.uv.join() === "0.2,0.1,0.8,0.9"
 		)
 	);
 	assert.deepEqual( labels, [ "translated" ] );
@@ -208,7 +208,7 @@ function fixtureFrame() {
 		white: [ 1, 1, 1, 1 ],
 		resources: {
 			has: () => true,
-			size: path => path === "/assets/images/v1696/interface/bar_left.png" ? [ 3, 10 ] : [ 5, 10 ]
+			size: path => path === "/assets/images/v1696/interface/bar_left.texture" ? [ 3, 10 ] : [ 5, 10 ]
 		},
 		text: {
 			quads: value => {
@@ -254,7 +254,8 @@ test("all EXP gauges start empty", () => {
 	const { frame } = fixtureFrame();
 	createResLayoutWindow( layout ).draw( frame, 112, 700 );
 	assert.equal(
-		frame.quads.filter( q => q.texture === "/assets/images/v1696/interface/underbar/ub_new_exp_bar.png" ).length,
+		frame.quads.filter( q => q.texture === "/assets/images/v1696/interface/underbar/ub_new_exp_bar.texture" )
+			.length,
 		0
 	);
 });
@@ -272,7 +273,7 @@ test("a bar sizes its end pieces from their resident art", () => {
 	createResLayoutWindow( layout ).draw( frame, 10, 20 );
 	assert.deepEqual(
 		[ "left", "mid", "right" ].map( part =>
-			frame.quads.find( q => q.texture === `/assets/images/v1696/interface/bar_${part}.png` )?.rect
+			frame.quads.find( q => q.texture === `/assets/images/v1696/interface/bar_${part}.texture` )?.rect
 		),
 		[
 			[ 10, 20, 3, 10 ],
@@ -297,22 +298,25 @@ test("v1 layouts use the legacy image root", () => {
 	assert.equal( layout.images, null );
 	const { frame } = fixtureFrame();
 	createResLayoutWindow( layout ).draw( frame, 0, 0 );
-	assert.ok( frame.paths.includes( "/assets/images/Media_extracted/interface/underbar/ub_new_mainbar2.png" ) );
+	assert.ok( frame.paths.includes( "/assets/images/Media_extracted/interface/underbar/ub_new_mainbar2.texture" ) );
 });
 
 test("a stem the v1.696 set shares with v1.150 reads the v1.150 file", () => {
-	assert.equal( model.resLayoutImagePath( "interface/same.ddj", SHARED_IMAGES ), V1150_ROOT + "interface/same.png" );
+	assert.equal(
+		model.resLayoutImagePath( "interface/same.ddj", SHARED_IMAGES ),
+		V1150_ROOT + "interface/same.texture"
+	);
 	assert.equal(
 		model.resLayoutImagePath( "interface/changed.ddj", SHARED_IMAGES ),
-		"/assets/images/v1696/interface/changed.png"
+		"/assets/images/v1696/interface/changed.texture"
 	);
 	assert.equal( model.resLayoutFramePrefix( "interface/frame_", SHARED_IMAGES ), V1150_ROOT + "interface/frame_" );
 	assert.equal(
 		model.resLayoutFrameParts( "interface/frame_", SHARED_IMAGES )[0],
-		V1150_ROOT + "interface/frame_left_up.png"
+		V1150_ROOT + "interface/frame_left_up.texture"
 	);
 	// A v1.150 layout has no images: every stem is a v1.150 path.
-	assert.equal( model.resLayoutImagePath( "interface/same.ddj", null ), V1150_ROOT + "interface/same.png" );
+	assert.equal( model.resLayoutImagePath( "interface/same.ddj", null ), V1150_ROOT + "interface/same.texture" );
 });
 
 test("only the v1.696 set shares, and only interface stems", () => {

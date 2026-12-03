@@ -18,6 +18,8 @@ import { imagePublicRoot } from "../paths.mjs";
 
 // The bump map retail derives the reflection DuDv from (0x87E020).
 const WATER_BUMP_SOURCE = "Map/skybox/waterbump3.ddj";
+// The reflection bump the build draws from it: a PNG (drawn, not archive art).
+const WATER_BUMP_PUBLIC_PATH = "/assets/images/Map_extracted/water/reflection-bump.png";
 
 /*
 ================
@@ -26,7 +28,7 @@ resolveWaterTextures
 */
 export function resolveWaterTextures() {
 	return {
-		reflectionBumpPublicPath: waterImagePublicPath( "reflection-bump.ddj" ),
+		reflectionBumpPublicPath: WATER_BUMP_PUBLIC_PATH,
 		normalFramePublicPaths: Array.from(
 			{ length: WATER_NORMAL_FRAME_COUNT },
 			( _, index ) => waterImagePublicPath( `water1${String( index + 1 ).padStart( 2, "0" )}.ddj` )
@@ -42,7 +44,7 @@ copyReferencedWaterImages
 ================
 */
 export async function copyReferencedWaterImages( waterTextures ) {
-	const bumpTarget = path.join( imagePublicRoot, "Map_extracted", "water", "reflection-bump.png" );
+	const bumpTarget = path.join( imagePublicRoot, WATER_BUMP_PUBLIC_PATH.slice( "/assets/images/".length ) );
 	await mkdir( path.dirname( bumpTarget ), { recursive: true } );
 	// The script reads the bump source's PNG on stdin; the game tree noted the read.
 	await runDeclaredPython(

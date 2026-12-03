@@ -428,7 +428,7 @@ test("matching filter frames paint above the enclosing background and retain nat
 		let background = -1;
 		for ( const [index, quad] of quads.entries() ) {
 			if (
-				quad.texture.endsWith( "/com_bg_tile_b.png" ) &&
+				quad.texture.endsWith( "/com_bg_tile_b.texture" ) &&
 				quad.rect[0] <= name.rect[0] && quad.rect[1] <= name.rect[1] &&
 				quad.rect[0] + quad.rect[2] > name.rect[0] &&
 				quad.rect[1] + quad.rect[3] > name.rect[1]
@@ -520,17 +520,17 @@ test("party-monster mark is published beside its owner and removed when the spaw
 	};
 	try {
 		f.setEntities( [ local, monster ] );
-		const mark = f.scene()?.quads.find( q => q.texture.endsWith( "/europe_partymob.png" ) );
+		const mark = f.scene()?.quads.find( q => q.texture.endsWith( "/europe_partymob.texture" ) );
 		assert.ok( mark, "the native auxiliary flag admits the generated icon resource" );
 		assert.equal( mark.characterAnchor, monster.gid );
 		assert.deepEqual( mark.rect.slice( 2 ), [ 16, 16 ] );
 		f.setEntities( [ local, { ...monster, rarityAuxIcon: 0 } ] );
-		assert.equal( f.scene()?.quads.some( q => q.texture.endsWith( "/europe_partymob.png" ) ), false );
+		assert.equal( f.scene()?.quads.some( q => q.texture.endsWith( "/europe_partymob.texture" ) ), false );
 		// Natively the icon pass (85F5FD) outlives the 300-unit name range. Owner's
 		// call: an icon never shows alone, so beyond the range both show.
 		f.setEntities( [ local, { ...monster, x: 400 } ] );
 		const far = f.scene()?.quads ?? [];
-		assert.equal( far.some( q => q.texture.endsWith( "/europe_partymob.png" ) ), true );
+		assert.equal( far.some( q => q.texture.endsWith( "/europe_partymob.texture" ) ), true );
 		assert.ok(
 			far.some( q => q.characterAnchor === monster.gid && q.texture === "" ),
 			"the far party monster's name board is drawn with its mark"
@@ -593,7 +593,7 @@ call to the animated overlay owner.
 */
 test("SOX bag and equipped icons publish advancing sparkle quads and stop when closed", () => {
 	const f = createFixture();
-	const sparkle = "/assets/images/Media_extracted/icon/item/etc/icon_edge_rare.png";
+	const sparkle = "/assets/images/Media_extracted/icon/item/etc/icon_edge_rare.texture";
 	try {
 		f.setGame( {
 			inventorySlotCount: 45,
@@ -631,7 +631,7 @@ test("SOX bag and equipped icons publish advancing sparkle quads and stop when c
 
 test("merchant offers and buyback use their item instances for rare sparkle", () => {
 	const f = createFixture();
-	const sparkle = "/assets/images/Media_extracted/icon/item/etc/icon_edge_rare.png";
+	const sparkle = "/assets/images/Media_extracted/icon/item/etc/icon_edge_rare.texture";
 	const bow = {
 		slot: 13,
 		refObjId: 4161,

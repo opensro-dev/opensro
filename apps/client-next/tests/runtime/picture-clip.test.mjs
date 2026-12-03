@@ -15,7 +15,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { uiFixture } from "../helpers/ui-fixture.mjs";
 
-const PLAYER_FACE = "/assets/images/Media_extracted/interface/playerminiinfo/pmi_face.png";
+const PLAYER_FACE = "/assets/images/Media_extracted/interface/playerminiinfo/pmi_face.texture";
 
 test("the player mini info portrait is masked by pmi_face over its own rect", () => {
 	const f = uiFixture();

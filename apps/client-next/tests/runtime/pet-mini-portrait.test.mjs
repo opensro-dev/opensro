@@ -43,8 +43,8 @@ test("a summoned wolf's mini window draws its icon over the face disc", () => {
 		let semantics = null;
 		for ( let i = 0; i < 60; i++ ) semantics = f.ui.step( f.state, 1000 + i * 50 ) ?? semantics;
 		const quads = [ ...f.scenes ].reverse().find( scene => scene?.quads )?.quads ?? [];
-		const face = quads.findIndex( q => q.texture.endsWith( "/playerminiinfo/pmi_pet_face.png" ) );
-		const icon = quads.findIndex( q => q.texture.endsWith( "/icon/cos/cos_p_wolf_01.png" ) );
+		const face = quads.findIndex( q => q.texture.endsWith( "/playerminiinfo/pmi_pet_face.texture" ) );
+		const icon = quads.findIndex( q => q.texture.endsWith( "/icon/cos/cos_p_wolf_01.texture" ) );
 		assert.ok( face >= 0, "the face disc is drawn" );
 		assert.ok( icon >= 0, "the wolf's icon is drawn" );
 		assert.ok( icon > face, "the icon sits over the opaque face disc, not under it" );

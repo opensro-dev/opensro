@@ -276,17 +276,17 @@ test("window draw: the frame rings and the background tile name their authored a
 			"mid_down"
 		]
 	) {
-		const partPath = `/assets/images/Media_extracted/interface/frame/mframe_wnd_${part}.png`;
+		const partPath = `/assets/images/Media_extracted/interface/frame/mframe_wnd_${part}.texture`;
 		assert.ok( textures.includes( partPath ), `the frame ring draws ${partPath}` );
 		assert.ok( frame.paths.includes( partPath ), `the frame ring loads ${partPath}` );
 	}
 	assert.ok( textures.some( texture => texture.includes( "equip_window_" ) ), "the inner plate ring draws" );
 	assert.ok(
-		textures.includes( "/assets/images/Media_extracted/interface/ifcommon/bg_tile/com_bg_tile_a.png" ),
+		textures.includes( "/assets/images/Media_extracted/interface/ifcommon/bg_tile/com_bg_tile_a.texture" ),
 		"the background tile draws its authored art"
 	);
 	assert.ok(
-		textures.includes( "/assets/images/Media_extracted/interface/quest/qst_sub_window.png" ),
+		textures.includes( "/assets/images/Media_extracted/interface/quest/qst_sub_window.texture" ),
 		"the slot rows still draw"
 	);
 	assert.ok( textures.every( texture => !/\.png.+/.test( texture ) ), "no quad names a path past its .png" );
