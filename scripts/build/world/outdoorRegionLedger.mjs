@@ -65,7 +65,7 @@ import {
 import { publishedFile } from "./io.mjs";
 import { parseJmxMapObjectPlacementO2 } from "./jmx/index.mjs";
 import { WORLD_LAYER_TABLE } from "./maploader/worldLayers.mjs";
-import { extractedRoot, generatedRoot, publicRoot } from "./paths.mjs";
+import { extractedRoot, generatedRoot, publicRoot, rebuildRoot } from "./paths.mjs";
 import { preparationRecordPath } from "../shared/clientInputs.mjs";
 import { variantStampPath } from "../shared/treeIdentity.mjs";
 
@@ -84,8 +84,10 @@ const OUTDOOR_SCHEMA_VERSION = 1;
 // and nothing else of the pass: its records, claims, locks, archives and
 // logging change without rebuilding a region. A function that decides a
 // byte of a bundle, a mesh file, an index or a record's derived fields
-// belongs to one of these, or is named here.
-const OUTDOOR_BYTE_CODE = [
+// belongs to one of these, or is named here. OUTDOOR_BYTE_CODE_STOPS below
+// names the reached modules that decide no such byte; the reach stops at
+// them instead.
+export const OUTDOOR_BYTE_CODE = [
 	// A region: its bundle and published bytes, and the tiles and public
 	// paths its record keeps of them.
 	{
@@ -114,6 +116,90 @@ const OUTDOOR_BYTE_CODE = [
 		]
 	},
 	{ file: "objects/buildTitleSectorObjectResources.mjs", names: [ "buildTitleSectorObjectResources" ] }
+];
+
+// The modules the byte-code reach stops at: reached code names each of
+// them, but none can change a byte of a region bundle, a mesh file, an
+// index or a record's derived fields, so the walk neither keys nor
+// follows them (codeStamp.mjs exportsCodeHash). Until now the reach ran
+// into the read tracker, the path resolvers and the Python launcher, and
+// the builder hash moved three times in 85c1f959d..6a83c0652 on commits
+// that changed no bundle byte - each move rebuilt all 3,865 regions
+// (#5204 item 5). This list is a claim like OUTDOOR_BYTE_CODE itself: a
+// module that learns to decide a byte leaves it, and the drift test
+// holds every entry to a real file with its reason. Adding a stop moves
+// the builder hash once.
+export const OUTDOOR_BYTE_CODE_STOPS = [
+	// What a step read, where the trees live, and how the Python helpers
+	// start: observations, locations and launches.
+	{
+		file: "scripts/build/graph/reads.mjs",
+		reason: "records what a step read for the action store; it observes the build"
+	},
+	{
+		file: "scripts/lib/generatedRoot.mjs",
+		reason: "where the generated tree lives; a bundle names public paths, never a root"
+	},
+	{
+		file: "scripts/lib/stateLayout.mjs",
+		reason: "where a tree's .state entries live; state locations, not output bytes"
+	},
+	{
+		file: "scripts/build/shared/clientInputs.mjs",
+		reason: "names a prepared root's archives, folders and record path; it gates the build"
+	},
+	{
+		file: "scripts/build/shared/pythonRun.mjs",
+		reason: "starts the Python helpers; a helper's own file is keyed as Python"
+	},
+	{
+		file: "scripts/build/shared/declaredPython.mjs",
+		reason: "names a Python child's reads for the tracker; the child's code is keyed itself"
+	},
+	// The identity machinery itself: it computes this hash.
+	{
+		file: "scripts/build/shared/codeStamp.mjs",
+		reason: "computes this hash; identity machinery, not bundle code"
+	},
+	// Putting a caller's bytes into the tree, and the bookkeeping about
+	// them: claims, ledgers and state files.
+	{
+		file: "scripts/build/shared/atomicPublish.mjs",
+		reason: "replaces a public file whole from a temp file; the bytes are its caller's"
+	},
+	{
+		file: "scripts/build/shared/publicWrite.mjs",
+		reason: "writes or keeps a caller's bytes in the public tree and claims them"
+	},
+	{
+		file: "scripts/build/shared/publicationLedger.mjs",
+		reason: "records which owner produced each public asset; bookkeeping about outputs"
+	},
+	{
+		file: "scripts/build/shared/namedPathsLedger.mjs",
+		reason: "caches the paths a JSON output names for the claim audit; it audits outputs"
+	},
+	{
+		file: "scripts/build/shared/stateFile.mjs",
+		reason: "writes the stamp and state files; no output byte passes through it"
+	},
+	// Caches and scheduling: memoized answers and run orders, not bytes.
+	{
+		file: "scripts/build/shared/fileHashCache.mjs",
+		reason: "answers a file's sha256 from a size-and-mtime memo; the digest is the file's own"
+	},
+	{
+		file: "scripts/build/shared/cacheRetention.mjs",
+		reason: "drops cache entries no build used lately; availability, not bytes"
+	},
+	{
+		file: "scripts/build/shared/buildParallelism.mjs",
+		reason: "how many jobs run at once; outputs never depend on it"
+	},
+	{
+		file: "scripts/build/shared/asyncUtils.mjs",
+		reason: "runs workers over items; results keep input order, so no byte depends on it"
+	}
 ];
 
 // Open stores by records root: one connection a process and root.
@@ -1104,13 +1190,17 @@ nothing.
 
 Until 2026-12-02 it was the code closure of the whole builder program,
 so a change to anything the pass reached rebuilt every region: a fix to
-the claim audit's path walker cost 2,123 regions (#5087).
+the claim audit's path walker cost 2,123 regions (#5087). The reach now
+also stops at OUTDOOR_BYTE_CODE_STOPS; naming them moved this hash once
+(#5204 item 5).
 ================
 */
 export async function outdoorBuilderHash( extractedRootPath ) {
 	const directory = path.dirname( fileURLToPath( import.meta.url ) );
 	const byteCode = await exportsCodeHash(
-		OUTDOOR_BYTE_CODE.map( ( { file, names } ) => ({ file: path.join( directory, file ), names }) )
+		OUTDOOR_BYTE_CODE.map( ( { file, names } ) => ({ file: path.join( directory, file ), names }) ),
+		rebuildRoot,
+		OUTDOOR_BYTE_CODE_STOPS.map( ( { file } ) => path.join( rebuildRoot, file ) )
 	);
 	const layerTable = await readFile( path.join( extractedRootPath, "Map_extracted", WORLD_LAYER_TABLE ) ).catch(
 		( error ) => {

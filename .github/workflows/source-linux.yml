@@ -162,6 +162,9 @@ jobs:
       - name: Compiled quests
         if: ${{ !cancelled() }}
         run: node scripts/tasks/task.mjs check:compiled-quests
+      - name: Forgotten World quests
+        if: ${{ !cancelled() }}
+        run: node scripts/tasks/task.mjs check:forgotten-world-quests
       - name: Loot catalog
         if: ${{ !cancelled() }}
         run: node scripts/tasks/task.mjs check:loot-catalog

@@ -121,3 +121,46 @@ count, +0x19 monsters, +0x149 count. Deliver: +0x19 (byte) the number of
 items, +0x42 their codenames and +0x1A their quantities (stride 4, the pairs
 9208D0 grants), +0xC0 the hand-over line, +0xC4 the not-yet-delivered line.
 Dialog: +0x1E the line.
+
+## Forgotten World quests (#4933)
+
+The 98 `QNO_FW_*` quests are Lua chunks in the v1.188 `Quest.sct`, not
+classes. `forgotten-world-source.json` keeps each chunk's calls in bytecode
+order, from the decoded script (`research/investigations/quest/quest-bytecode-dossier.json`),
+plus each quest's reward rows, read from the v1.188 `SR_GameRefData` by the
+same reader as `sql-rewards-source.json`. The rows are the v1.188 shard's, not
+ISRO-R's: the two shards' Forgotten World reward weapons differ. Every input
+is pinned by its sha256.
+
+`generate_forgotten_world_quests.py` compiles the snapshot into
+`apps/server/internal/game/quest/.generated/forgotten_world_quests.json`.
+Every quest it does not project, and why, goes to
+`forgotten_world_quests_audit.json`, which lists:
+
+- the four talisman quests, authored in `forgotten_world_collection_quests.go`;
+- 15 RS quests that pay skill points directly, which `QuestSpec` cannot carry yet.
+
+`pnpm task check:forgotten-world-quests` checks the regeneration byte for byte.
+
+```text
+node scripts/tasks/task.mjs python scripts/build/import_forgotten_world_quest_evidence.py --dossier <quest-bytecode-dossier.json> --sql <v1.188 SR_GameRefData>
+node scripts/tasks/task.mjs python scripts/build/generate_forgotten_world_quests.py
+node scripts/tasks/task.mjs python scripts/build/generate_forgotten_world_quests.py --check
+```
+
+The calls are read the way the server's Lua bindings store them
+(`QuestLua_RegisterNativeBindings` 8706B0):
+
+- **`LuaSetStartCodition`** (869F90): the marker level goes to quest +0x23 and the
+  minimum level to condition table 0xC2 +0x4 (the minimum level comes last).
+- **Kill, `LuaSetMissionData_EX`** (86B710): the first of its three trailing values
+  becomes the kill count at mission +0x149.
+- **Gather, `LuaSetCollectionItemMissionData`** (86BF20): each monster's float is
+  copied unchanged into the drop percent at +0x14D by `QuestScript_BuildMissions`
+  (929660). That is the same field as the compiled gathers above.
+- **Delivery, `LuaSetDeliverMissionData`** (86AB00): the end NPC, (count, item)
+  pairs, and the hand-over line.
+
+The 52 `LuaSetRealTime` quests are daily in the original. Until the calendar-day
+reset lands (#4933 slice 3), they keep their achievement limit of 1 for good.
+That interim rule is not native.
