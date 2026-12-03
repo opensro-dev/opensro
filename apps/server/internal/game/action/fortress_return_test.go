@@ -182,3 +182,49 @@ func TestFortressReturnHolderPrecedesTheSuit(t *testing.T) {
 		t.Fatalf("a dressed occupier answered %+v", out.Frames)
 	}
 }
+
+/*
+================
+TestFortressReturnFollowsTheTemporaryHolder
+
+The reference server's return test reads the fortress's temporary
+holder while one is set, else its owner (#5400): during the war, after
+guild 88 broke Jangan's stone, a member of 88 returns there and a
+member of the displaced owner 77 is refused 7; once the war ends and
+settles the fortress, the new owner returns.
+================
+*/
+func TestFortressReturnFollowsTheTemporaryHolder(t *testing.T) {
+	rt, c, _ := fortressFixtureWithClock(t, testFieldFortGate)
+	rt.PushCharacterFrames = func(_, _ string, _ []wire.Frame) {}
+	rt.PushDivisionPeerFrames = func(_, _ string, _ []wire.Frame) {}
+	occupyJangan(t, rt, c)
+	var jangan uint32
+	for _, record := range rt.Fortresses.Records(testDivision) {
+		if record.CodeName == "FORTRESS_JANGAN" {
+			jangan = record.ID
+		}
+	}
+	attacker := int64(88)
+	rt.Fortresses.BeginWar(testDivision, jangan, false)
+	if !rt.Fortresses.Capture(testDivision, jangan, attacker, rt.Now().UnixMilli()) {
+		t.Fatal("the capture did not take")
+	}
+	request := []byte{1, 0, 0, 0}
+	out := rt.HandleFortressReturn(testDivision, c, request)
+	if len(out.Frames) != 1 || string(out.Frames[0].Payload) != string([]byte{2, fortressReturnNoFortress}) {
+		t.Fatalf("the displaced owner answered %+v", out.Frames)
+	}
+	c.GuildID = &attacker
+	if out = rt.HandleFortressReturn(testDivision, c, request); len(out.Frames) != 0 {
+		t.Fatalf("the temporary holder was refused: %+v", out.Frames)
+	}
+	if *c.World.Spawn.RegionID != 17735 {
+		t.Fatalf("the temporary holder returned to %+v", c.World)
+	}
+	c.FortressReturnUntilMs = 0
+	rt.Fortresses.FinishWar(testDivision, jangan)
+	if out = rt.HandleFortressReturn(testDivision, c, request); len(out.Frames) != 0 {
+		t.Fatalf("the settled owner was refused: %+v", out.Frames)
+	}
+}

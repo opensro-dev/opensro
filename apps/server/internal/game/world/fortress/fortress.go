@@ -529,17 +529,30 @@ until the war's end settles the fortress (#5396).
 ================
 */
 func (a *Authority) GuildHoldsFortress(divisionID string, guildID int64) bool {
+	_, ok := a.HeldFortress(divisionID, guildID)
+	return ok
+}
+
+/*
+================
+HeldFortress
+
+The fortress a guild holds (Record.Holder), if any: the one GuildHoldsFortress
+tests, by id, for the return to fortress (#5400).
+================
+*/
+func (a *Authority) HeldFortress(divisionID string, guildID int64) (uint32, bool) {
 	if a == nil || guildID == 0 {
-		return false
+		return 0, false
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	for _, record := range a.divisionLocked(divisionID).records {
+	for id, record := range a.divisionLocked(divisionID).records {
 		if record.Holder() == guildID {
-			return true
+			return id, true
 		}
 	}
-	return false
+	return 0, false
 }
 
 /*
