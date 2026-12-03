@@ -41,7 +41,7 @@ const {
 	terrainTileReferencesCurrent,
 	terrainTileTexturePublicPath
 } = await import( "../../build/world/assets/copyTerrainTileImages.mjs" );
-const { publicRoot, imageSourceRoot } = await import( "../../build/world/paths.mjs" );
+const { publicRoot } = await import( "../../build/world/paths.mjs" );
 const { exists } = await import( "../../build/world/io.mjs" );
 const { publicPathToFile } = await import( "../../build/shared/assetPaths.mjs" );
 const { sha256Hex } = await import( "../../build/shared/hash.mjs" );
@@ -67,7 +67,8 @@ bare DDS embedded in MAPT sectors).
 ================
 */
 function fixtureDds( { width = 4, height = 4, fourcc = DXT1, levels = 1, fill = 0x39 } = {} ) {
-	const blockBytes = (fourcc === DXT1 ? 8 : 16) * levels;
+	// Whole 4x4 blocks per level: a 5x5 surface holds 2x2 of them.
+	const blockBytes = (fourcc === DXT1 ? 8 : 16) * Math.ceil( width / 4 ) * Math.ceil( height / 4 ) * levels;
 	const dds = Buffer.alloc( DDS_HEADER + blockBytes, 0 );
 	dds.write( "DDS ", 0, "ascii" );
 	dds.writeUInt32LE( 124, 4 );
@@ -478,16 +479,14 @@ test("referenced tiles split between block containers and converted PNG copies",
 		assert.ok( await exists( published ) );
 		assert.equal( await exists( published.replace( /\.texture$/, ".png" ) ), true );
 
-		// A non-block tile (non-power-of-two) keeps the converted PNG path and
-		// publishes the staging copy unchanged.
+		// A non-block tile (non-power-of-two) keeps the converted PNG path;
+		// the publisher converts the DDJ itself (textures/gameImages.mjs),
+		// so what lands is that image's PNG, not a staged copy.
 		const pngName = "zzz_test_tile_02.ddj";
 		await writeFile(
 			path.join( extracted, "Map_extracted", "tile2d", pngName ),
 			fixtureDdj( { width: 5, height: 5 } )
 		);
-		const staging = path.join( imageSourceRoot, "Map_extracted", "tile2d", "zzz_test_tile_02.png" );
-		await mkdir( path.dirname( staging ), { recursive: true } );
-		await writeFile( staging, Buffer.from( "converted-png" ) );
 		// Laid after the tree indexed the folder: a fresh tree sees it.
 		restoreTree();
 		restoreTree = installGameTree( extracted, EXTRACTED_LAYOUT );
@@ -497,7 +496,7 @@ test("referenced tiles split between block containers and converted PNG copies",
 		assert.equal( pngResolved[0].imagePublicPath, terrainTileImagePublicPath( pngName ) );
 		await copyReferencedTerrainTileImages( pngResolved );
 		const publishedPng = publicPathToFile( terrainTileImagePublicPath( pngName ), publicRoot );
-		assert.ok( (await readFile( publishedPng )).equals( Buffer.from( "converted-png" ) ) );
+		assert.equal( (await readFile( publishedPng )).subarray( 0, 4 ).toString( "hex" ), "89504e47" );
 	} finally {
 		restoreTree?.();
 		await rm( extracted, { recursive: true, force: true } );
@@ -562,9 +561,6 @@ test("a cached bundle's tile references migrate while preserving compatibility",
 			path.join( extracted, "Map_extracted", "tile2d", pngName ),
 			fixtureDdj( { width: 5, height: 5 } )
 		);
-		const staging = path.join( imageSourceRoot, "Map_extracted", "tile2d", "zzz_test_tile_04.png" );
-		await mkdir( path.dirname( staging ), { recursive: true } );
-		await writeFile( staging, Buffer.from( "converted-png" ) );
 		const stale = {
 			terrainTextures: {
 				tileCatalog: {
@@ -586,7 +582,7 @@ test("a cached bundle's tile references migrate while preserving compatibility",
 		);
 		await copyReferencedTerrainTileImages( stale.terrainTextures.tileCatalog.referencedTiles );
 		const publishedPng = publicPathToFile( terrainTileImagePublicPath( pngName ), publicRoot );
-		assert.ok( (await readFile( publishedPng )).equals( Buffer.from( "converted-png" ) ) );
+		assert.equal( (await readFile( publishedPng )).subarray( 0, 4 ).toString( "hex" ), "89504e47" );
 
 		// An up-to-date bundle migrates nothing.
 		assert.equal( await migrateCachedTerrainTileReferences( bundle ), false );

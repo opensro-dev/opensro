@@ -195,7 +195,7 @@ test("flare publication retains native mip resources and the shared original sun
 });
 
 import { extractedRoot, normalizeAssetPath } from "../../../../scripts/build/world/paths.mjs";
-import { convertedImageExists } from "../../../../scripts/build/shared/convertedImages.mjs";
+import { gameImageSource } from "../../../../scripts/build/textures/gameImages.mjs";
 import { collectDungeonParticleReferences } from "../../../../scripts/build/effects/buildEffectPrograms.mjs";
 import {
 	parseJmxVisualEffect,
@@ -505,8 +505,9 @@ test(
 			for ( const tex of collectJmxEffectTexturePaths( parsed ) ) {
 				const png = normalizeAssetPath( tex ).replace( /\.ddj$/i, ".png" );
 				textures[png] = `/assets/images/Particles_extracted/${png}`;
-				// The PNG is published from its archive entry (#5364): the archive must hold it.
-				assert.ok( await convertedImageExists( `Particles_extracted/${png}` ), png );
+				// The publisher converts the archive image behind the name
+				// (textures/gameImages.mjs): it must resolve in the tree.
+				assert.ok( await gameImageSource( `Particles_extracted/${png}` ), png );
 			}
 		}
 		const catalogBytes = new TextEncoder().encode(
