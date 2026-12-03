@@ -54,6 +54,8 @@ import {
 import { extractedRoot, generatedRoot } from "../../build/world/paths.mjs";
 
 const ZERO_PLACEMENT_COUNT = 4;
+// The publication ledger's owner of the outdoor plane (outdoorBuildRun.mjs).
+const OUTDOOR_OWNER = "outdoor-world";
 // The object-bearing fixture sector: few placements of few kinds, so its
 // resource closure stays small.
 const PLACEMENTS_AT_MOST = 8;
@@ -418,7 +420,7 @@ MODE=build-kill makes the builder kill its own process after the
 first built region, mid-action.
 ================
 */
-function driverSource( builderUrl ) {
+function driverSource( { builderUrl, ledgerUrl, runUrl } ) {
 	return `
 import fs from "node:fs";
 import path from "node:path";
@@ -513,10 +515,22 @@ const { DatabaseSync, StatementSync } = await import("node:sqlite");
 	}
 }
 const builder = await import(${JSON.stringify( builderUrl )});
+const ledger = await import(${JSON.stringify( ledgerUrl )});
+const outdoorRun = await import(${JSON.stringify( runUrl )});
 const cfg = JSON.parse(process.env.FIXTURE_CONFIG);
 let killed = false;
 const builtIds = [];
-const result = await builder.buildOutdoorWorldRegionResources({
+// The outdoor entry's own run (outdoorBuildRun.mjs): a vouched publication
+// opened in the fixture's ledger (SRO_GENERATED_ROOT), the builder, the
+// commit. The image pass is the fixture's already converted images.
+const steps = {
+	convertImages: async () => ({ status: 0 }),
+	build: (options) => builder.buildOutdoorWorldRegionResources(options),
+	beginPublication: ledger.beginPublication,
+	commitPublication: ledger.commitPublication
+};
+const result = await outdoorRun.runOutdoorBuild({
+	regionIds: [],
 	extractedRoot: cfg.extracted,
 	gameRoot: cfg.gameRoot,
 	recordsRoot: cfg.recordsRoot,
@@ -535,7 +549,7 @@ const result = await builder.buildOutdoorWorldRegionResources({
 			process.kill(process.pid, "SIGKILL");
 		}
 	}
-});
+}, steps);
 console.log("RESULT " + JSON.stringify({
 	built: result.built, reused: result.reused, restored: result.restored, builtIds,
 	published: result.published,
@@ -632,6 +646,45 @@ async function hashedBundles( sectors, bundlePathFor ) {
 
 /*
 ================
+buildModuleUrl
+
+A build module's file URL, for the driver to import.
+================
+*/
+function buildModuleUrl( ...parts ) {
+	return pathToFileURL( path.join( WORLD_DIR, "..", "..", "build", ...parts ) ).href;
+}
+
+/*
+================
+claimedBundle
+
+A region's bundle as the ledger claims it: the public path of the file
+the builder publishes (outdoorRegionBundleFile), not its .json name.
+================
+*/
+function claimedBundle( fixture, regionId ) {
+	const file = outdoorRegionBundleFile( regionId, fixture.publicRoot );
+	return "/" + path.relative( fixture.publicRoot, file ).split( path.sep ).join( "/" );
+}
+
+/*
+================
+ledgerState
+
+The fixture ledger's word on the outdoor owner: whether its unfinished
+marker stands, and the public paths its committed record claims.
+================
+*/
+async function ledgerState( fixture ) {
+	const root = path.join( fixture.generated, "publication-ledger" );
+	const dirty = await exists( path.join( root, `${OUTDOOR_OWNER}.dirty` ) );
+	const text = await readFile( path.join( root, `${OUTDOOR_OWNER}.json` ), "utf8" ).catch( () => null );
+	return { dirty, claims: text === null ? [] : JSON.parse( text ).files ?? [] };
+}
+
+/*
+================
 removeFixture
 
 Removes a test's fixture tree, unless SRO_E2E_KEEP asks to look at it.
@@ -673,7 +726,14 @@ test("the actual builder over a representative fixture: warm reuse, one change, 
 	const builderUrl = pathToFileURL(
 		path.join( WORLD_DIR, "..", "..", "build", "world", "buildOutdoorWorldRegionResources.mjs" )
 	).href;
-	await writeFile( driverPath, driverSource( builderUrl ) );
+	await writeFile(
+		driverPath,
+		driverSource( {
+			builderUrl,
+			ledgerUrl: buildModuleUrl( "shared", "publicationLedger.mjs" ),
+			runUrl: buildModuleUrl( "world", "outdoorBuildRun.mjs" )
+		} )
+	);
 	const sectors = entries.map( ( entry ) => entry.sector );
 	const bundlePathFor = ( sector ) => outdoorRegionBundleFile( sector.id, fixture.publicRoot );
 	const bundleHashes = () => hashedBundles( sectors, bundlePathFor );
@@ -753,8 +813,18 @@ test("the actual builder over a representative fixture: warm reuse, one change, 
 	}
 	const { killedAtRegion } = await runAction( driverPath, fixture, "build-kill", report, { JOBS: "1" } );
 	assert.ok( killTargets.includes( killedAtRegion ), `the kill landed on unchanged region ${killedAtRegion}` );
+	assert.equal( (await ledgerState( fixture )).dirty, true, "the killed run left the ledger's unfinished marker" );
+	// The resume goes through the same vouched publication: the ledger
+	// takes the regions the killed run finished on their builder records,
+	// so the commit is not refused and nothing is forced to rebuild.
 	const recovered = await runAction( driverPath, fixture, "interruption-recovery", report );
 	assert.equal( recovered.published, true );
+	const committed = await ledgerState( fixture );
+	assert.equal( committed.dirty, false, "the resumed run committed the publication" );
+	assert.ok(
+		committed.claims.includes( claimedBundle( fixture, killedAtRegion ) ),
+		"the region the killed run finished is claimed by the committed record"
+	);
 	assert.deepEqual(
 		[ ...recovered.builtIds ].sort(),
 		killTargets.filter( ( id ) => id !== killedAtRegion ).sort(),

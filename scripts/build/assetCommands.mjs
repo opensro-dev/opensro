@@ -65,9 +65,9 @@ import {
 	claimPublicPaths,
 	commitPublication,
 	currentClaims,
-	indexClaimReport,
 	isClaimed
 } from "./shared/publicationLedger.mjs";
+import { indexClaimReport } from "./shared/publicationAudit.mjs";
 import { compareText } from "./shared/textOrder.mjs";
 import { collectWorldMapImageReferences } from "./shared/worldMapImageReferences.mjs";
 import { patchAssetPackGroupFromLooseFiles } from "./sparseAssetPackGroupRefresh.mjs";
@@ -77,6 +77,8 @@ import { copyMissionMinimapTileImages } from "./world/assets/copyMissionMinimapT
 
 const MIB = 1048576;
 const GIB = 2 ** 30;
+// The exit code of a command the caller typed wrong (UsageError).
+const EXIT_USAGE = 2;
 
 // The compressed twin the packs carry for a JSON (jsonCompression).
 const COMPRESSED_TWIN = ".gz";
@@ -784,13 +786,21 @@ export async function runAssetCommand( name, args ) {
 	if ( command.after ) await command.after( result );
 }
 
+/*
+================
+reportUsage
+
+A usage error is the caller's: its message and the usage exit code, no
+stack. Anything else is this tool's own failure and is thrown on.
+================
+*/
+function reportUsage( error ) {
+	if ( !(error instanceof UsageError) ) throw error;
+	console.error( error.message );
+	process.exitCode = EXIT_USAGE;
+}
+
 if ( isMainScript( import.meta.url ) ) {
 	const [name, ...args] = process.argv.slice( 2 );
-	try {
-		await runAssetCommand( name, args );
-	} catch ( error ) {
-		if ( !(error instanceof UsageError) ) throw error;
-		console.error( error.message );
-		process.exitCode = 2;
-	}
+	await runAssetCommand( name, args ).catch( reportUsage );
 }
