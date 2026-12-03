@@ -204,6 +204,7 @@
     "src/engine/runtime/simulation/worker/session/world/gameplay/training/training.ts": "src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts",
     "src/engine/runtime/ui/title/deletion-window.ts": "src/engine/runtime/ui/title/title.ts",
     "src/engine/runtime/ui/title/resources.ts": "src/engine/runtime/ui/title/title.ts",
+    "src/engine/runtime/ui/title/later-title.ts": "src/engine/runtime/ui/title/title.ts",
     "src/engine/runtime/frontend/dialog/dialog.ts": "src/engine/runtime/frontend/frontend.ts",
     "src/engine/runtime/frontend/creation/creation.ts": "src/engine/runtime/frontend/frontend.ts",
     "src/engine/runtime/characters/orbs/orbs.ts": "src/engine/runtime/characters/characters.ts",

@@ -10,7 +10,6 @@ credentials belong to ui.ts.
 
 ===========================================================================
 */
-import { resLayoutImagePath, RES_LAYOUT_V1696_IMAGE_ROOT } from "@/engine/foundation/ui/res-layout";
 import { catalogMessage } from "@/engine/foundation/ui/catalog-message";
 import { renameCancelledText } from "@/engine/foundation/gameplay/name-change";
 import { deletionWindowMs } from "./deletion-window";
@@ -20,6 +19,7 @@ import type { FrontendSnapshot } from "@/engine/contracts/frontend";
 import type { ServerRecord, CharacterRecord } from "@/engine/contracts/session";
 import { createTitleResources } from "./resources";
 import { drawCreation } from "./creation";
+import * as v1696Title from "./later-title";
 import { titleText, titleTextBox, titleColoredText } from "@/engine/foundation/rendering/ui-glyphs";
 import { fitUiGroup } from "@/engine/foundation/ui/layout";
 import { buttonAccess, buttonTextColor } from "@/engine/foundation/ui/button-state";
@@ -36,21 +36,6 @@ const SCREEN_BAR_WIDTH = 1600;
 // Port-only: on a narrow screen the version sits this far above the bottom,
 // on the project credit's row, clear of the copyright line.
 const NARROW_VERSION_BOTTOM = 45;
-// The port's inferred right margin and vertical offset for the later lobby panel.
-const LOBBY_INFO_RIGHT_MARGIN = 43, LOBBY_INFO_TOP_OFFSET = 41;
-const LOBBY_INFO_TEXT_KEYS = [ "1", "2", "3", "4", "5", "6", "7" ] as const;
-// Port-only, not native (v1.696 interface, #5118): controls with no port feature.
-const LATER_HIDDEN = new Set( [
-	"GDR_EDIT_MAIL",
-	"GDR_BTN_CHANNEL_JOYMAX",
-	"GDR_BTN_CHANNEL_TWO",
-	"GDR_STA_CHANNEL_TITLE",
-	"GDR_STA_LOCATED",
-	"GDR_STA_COUNTRY",
-	"GDR_STA_SIGNALLIGHT",
-	"GDR_BTN_JOB",
-	"GDR_STA_LASTLOGIN"
-] );
 /*
 ================
 createTitleUi
@@ -82,8 +67,7 @@ export function createTitleUi(
 		================
 		*/
 		message( value: string ) {
-			const data = resources.data();
-			return (later() ? data?.later?.text[value] : undefined) ?? data?.text[value] ?? value;
+			return v1696Title.titleText( later(), resources.data(), value ) ?? value;
 		},
 		/*
 		================
@@ -91,8 +75,7 @@ export function createTitleUi(
 		================
 		*/
 		catalog( key: string ) {
-			const data = resources.data();
-			return (later() ? data?.later?.text[key] : undefined) ?? data?.text[key] ?? "";
+			return v1696Title.titleText( later(), resources.data(), key ) ?? "";
 		},
 		render(
 			state: FrontendSnapshot,
@@ -110,29 +93,8 @@ export function createTitleUi(
 		) {
 			// Port-only, not native (v1.696 interface, #5118): admit later metadata only during rendering.
 			resources.step( true, later() );
-			const original = resources.data(),
-				selectedLater = later() &&
-						![
-							"create-arrival",
-							"create",
-							"create-return",
-							"race-zoom",
-							"loading-race",
-							"loading-create",
-							"customize",
-							"create-exit"
-						].includes( state.phase ) ?
-					original?.later :
-					undefined,
-				data = original && selectedLater ?
-					{
-						...original,
-						nodes: selectedLater.nodes,
-						dockNodes: selectedLater.dockNodes,
-						dockSections: selectedLater.dockSections,
-						text: selectedLater.text
-					} :
-					original,
+			const selectedLater = v1696Title.laterTitle( later(), state.phase, resources.data() ),
+				data = v1696Title.laterTitleData( resources.data(), selectedLater ),
 				raceTable = [ "create-arrival", "create", "create-return", "race-zoom", "loading-race" ].includes(
 					state.phase
 				),
@@ -188,7 +150,7 @@ export function createTitleUi(
 					)
 				) {
 					for ( const node of section.nodes ) {
-						if ( node.ddj && !(selectedLater && LATER_HIDDEN.has( node.name )) ) {
+						if ( node.ddj && !(selectedLater && v1696Title.LATER_HIDDEN.has( node.name )) ) {
 							paths.push( node.ddj.publicPath );
 							if ( node.name.startsWith( "GDR_BTN_" ) ) {
 								paths.push(
@@ -205,7 +167,7 @@ export function createTitleUi(
 			if ( data && !dock && !raceTable && !custom ) {
 				paths.push( data.font.image );
 				for ( const [name, n] of Object.entries( data.nodes ) ) {
-					if ( !n.ddj || (selectedLater && LATER_HIDDEN.has( name )) ) continue;
+					if ( !n.ddj || (selectedLater && v1696Title.LATER_HIDDEN.has( name )) ) continue;
 					paths.push( n.ddj.publicPath );
 					if ( name.startsWith( "GDR_BTN_" ) && name !== "GDR_BTN_THUMB" ) {
 						paths.push(
@@ -294,42 +256,6 @@ export function createTitleUi(
 							color[3] * alpha
 						], { fontIndex: style?.fontIndex, hAlign, vAlign: style?.vAlign, overflow } )
 					);
-				}
-			}
-			/*
-			================
-			drawLaterCharacterInfo
-
-			CNIFLobbyCharInfo is loaded at 0xea17c0. Placement is inferred:
-			the later client's placement has not been traced.
-			================
-			*/
-			function drawLaterCharacterInfo( character: CharacterRecord ) {
-				if ( !selectedLater || !data ) return;
-				const records = selectedLater.charInfo.controls,
-					root = records.find( node => node.key === String( selectedLater.charInfo.root ) );
-				if ( !root ) return;
-				const x = w - LOBBY_INFO_RIGHT_MARGIN - root.rect[2],
-					y = top + LOBBY_INFO_TOP_OFFSET,
-					values: Record<string, string> = {
-						"1": character.name,
-						"3": String( character.level ),
-						"5": String( character.skillPoints ?? 0 ),
-						"7": character.experiencePercent === undefined ?
-							"—" :
-							character.experiencePercent.toFixed( 2 ) + "%"
-					};
-				image( resLayoutImagePath( root.texture, RES_LAYOUT_V1696_IMAGE_ROOT ), [
-					x,
-					y,
-					root.rect[2],
-					root.rect[3]
-				] );
-				for ( const node of records ) {
-					if ( !LOBBY_INFO_TEXT_KEYS.some( key => key === node.key ) ) continue;
-					const r = node.rect,
-						area: UiRect = [ x + r[0] - root.rect[0], y + r[1] - root.rect[1], r[2], r[3] ];
-					text( values[node.key] ?? data.text[node.textKey] ?? "", area );
 				}
 			}
 			/*
@@ -586,7 +512,10 @@ export function createTitleUi(
 					const q = quads.length, c = controls.length, parent: UiRect = [ w - 271, top + 41, 228, 140 ];
 					// Port-only, not native (v1.696 interface, #5118): draw the later lobby panel.
 					if ( selectedLater ) {
-						drawLaterCharacterInfo( chosen );
+						v1696Title.drawLaterCharacterInfo(
+							{ image, text, data, later: selectedLater, w, top },
+							chosen
+						);
 					} else {
 						picture( "GDR_STA_CHARINFO", parent );
 						const values: Record<string, string> = {
@@ -841,9 +770,7 @@ export function createTitleUi(
 							172 * scale
 						], mainAlpha );
 						// Port-only, not native (v1.696 interface, #5118): the later box uses its authored size.
-						const loginWidth = selectedLater ? nodes!.GDR_STA_LOGINWINDOW!.rect.width : 288,
-							loginHeight = selectedLater ? nodes!.GDR_STA_LOGINWINDOW!.rect.height : 140,
-							login: UiRect = [ cx - loginWidth / 2, cy + 6, loginWidth, loginHeight ];
+						const login = v1696Title.loginBox( selectedLater, nodes!.GDR_STA_LOGINWINDOW!, cx, cy );
 						picture( "GDR_STA_LOGINWINDOW", login, mainAlpha );
 						for ( const name of [ "GDR_STATIC1", "GDR_STATIC2", "GDR_STATIC3" ] ) {
 							const n = nodes![name]!;
@@ -956,14 +883,7 @@ export function createTitleUi(
 					}
 					if ( listAlpha > 0 ) {
 						// Port-only, not native (v1.696 interface, #5118): the later list uses its authored size.
-						const serverWidth = selectedLater ? nodes!.GDR_STA_SERVERWINDOW!.rect.width : 240,
-							serverHeight = selectedLater ? nodes!.GDR_STA_SERVERWINDOW!.rect.height : 340,
-							box: UiRect = [
-								Math.max( 0, cx - serverWidth / 2 ),
-								Math.max( 0, cy - 175 ),
-								serverWidth,
-								serverHeight
-							],
+						const box = v1696Title.serverBox( selectedLater, nodes!.GDR_STA_SERVERWINDOW!, cx, cy ),
 							list = local( "GDR_LIST_SERVER", box ),
 							a = alpha * listAlpha;
 						const firstQuad = quads.length, firstControl = controls.length;
@@ -1035,8 +955,7 @@ export function createTitleUi(
 							20,
 							20
 						], a );
-						// Port-only, not native (v1.696 interface, #5118): centring under the wider box is inferred.
-						const buttonShift = selectedLater ? (serverWidth - 240) / 2 : 0;
+						const buttonShift = v1696Title.serverButtonShift( box );
 						button(
 							"GDR_BTN_SACCEPT",
 							"native:server-accept",

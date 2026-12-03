@@ -11,15 +11,34 @@ world entry so completed metadata cannot retain shared asset slots.
 import type { AssetOwner } from "@/engine/contracts/assets";
 import type { FontAtlas } from "@/engine/foundation/rendering/ui-glyphs";
 import { decodeUiFont } from "@/engine/foundation/rendering/ui-glyphs";
-import type { TitleLayout } from "./internal/title-contract";
+import { RES_LAYOUT_V1696_IMAGE_ROOT, resLayoutImages } from "@/engine/foundation/ui/res-layout";
+import type { ResLayoutImages } from "@/engine/foundation/ui/res-layout";
+import type { TitleLater, TitleLayout } from "./internal/title-contract";
 const TITLE_RESOURCE_BYTES = 4 << 20;
 // Port-only, not native (v1.696 interface, #5118): demand the later title assets separately.
 const LATER_PATHS = [
 	"/assets/cif/layouts-v1696/pstitle.json",
 	"/assets/cif/layouts-v1696/pscharacterselect.json",
 	"/assets/data/v1696-text/textuisystem.json",
-	"/assets/data/res-ui-v1696/niflobbycharinfo.json"
+	"/assets/data/res-ui-v1696/niflobbycharinfo.json",
+	"/assets/data/res-ui-v1696/index.json"
 ];
+// The slot of the v1.696 index, which names the stems shared with v1.150 (#5148).
+const LATER_INDEX_SLOT = 10;
+/*
+================
+decodeLaterImages
+
+The v1.696 image set, each stem the index shares with v1.150 resolving to
+the v1.150 file. An index without the list (a build before it) shares none.
+================
+*/
+function decodeLaterImages( raw: unknown ): ResLayoutImages {
+	if ( !raw || typeof raw !== "object" || Array.isArray( raw ) ) throw Error( "Invalid index" );
+	const shared = (raw as { shared?: unknown; }).shared ?? [];
+	if ( !Array.isArray( shared ) ) throw Error( "Invalid index shared list" );
+	return resLayoutImages( RES_LAYOUT_V1696_IMAGE_ROOT, shared as string[] );
+}
 /*
 ================
 createTitleResources
@@ -67,7 +86,11 @@ export function createTitleResources(
 					const value: unknown = JSON.parse(
 						new TextDecoder( "utf-8", { fatal: true } ).decode( result.buffer )
 					);
-					values[index] = index === 1 ? decodeUiFont( value ) : value;
+					values[index] = index === 1 ?
+						decodeUiFont( value ) :
+						index === LATER_INDEX_SLOT ?
+						decodeLaterImages( value ) :
+						value;
 				} catch ( reason ) {
 					if ( index >= paths.length ) laterFailed = true;
 					else error = String( reason );
@@ -96,6 +119,7 @@ export function createTitleResources(
 					...(values[8] as Record<string, string>)
 				};
 			}
+			const laterReady = !laterFailed && values[6] && values[7] && values[9] && values[LATER_INDEX_SLOT];
 			return values[0] && values[1] && values[2] && values[3] ?
 				{
 					creation: [ values[4], values[5] ] as (TitleLayout | undefined)[],
@@ -105,22 +129,15 @@ export function createTitleResources(
 					font: values[1] as FontAtlas,
 					text: (values[2] as { entries: Record<string, string>; }).entries,
 					// Port-only, not native (v1.696 interface, #5118): publish only a complete later set.
-					later: !laterFailed && laterText && values[6] && values[7] && values[9] ?
+					later: laterReady && laterText ?
 						{
 							nodes: (values[6] as TitleLayout).controlsByName,
 							dockNodes: (values[7] as TitleLayout).controlsByName,
 							dockSections: (values[7] as TitleLayout).sections,
 							text: laterText,
-							charInfo: values[9] as {
-								root: string;
-								controls: {
-									key: string;
-									rect: readonly [number, number, number, number];
-									texture: string;
-									textKey: string;
-								}[];
-							}
-						} :
+							charInfo: values[9] as TitleLater["charInfo"],
+							images: values[LATER_INDEX_SLOT] as ResLayoutImages
+						} satisfies TitleLater :
 						undefined
 				} :
 				null;

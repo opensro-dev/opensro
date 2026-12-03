@@ -3114,6 +3114,11 @@
 			"functions": ["callback:createTitleUi:2"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/title/later-title.ts",
+			"provider": "src/engine/runtime/ui/title/title.ts",
+			"functions": ["image", "text"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
 			"provider": "src/engine/runtime/ui/hud/reverse-party-v1696.ts",
 			"functions": ["createReversePartyV1696Views", "view", "draw"]
