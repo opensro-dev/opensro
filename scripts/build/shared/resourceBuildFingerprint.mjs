@@ -8,7 +8,8 @@ writes, so a no-op rebuild can be skipped outright instead of re-verifying
 ~100k files through the full pipeline (~100s even when nothing changed).
 
 The fingerprint is (path, size, mtimeMs) over:
-- <game root>/extracted            every Media_extracted input the build parses
+- <game root>/extracted            the overlay laid over the archives
+- the client's .pk2 archives        every native input the build parses
 - <rebuild>/.generated/intermediate's image conversion (images/ and its
   manifest, discovery and failure files) feeding the copy steps
 - <rebuild>/scripts/build (+entry) the pipeline code itself, plus every file

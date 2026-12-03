@@ -14,7 +14,7 @@ column (the LAST .bsr field of the row; equipment rows carry the
 world/equip .bsr right before it). Gold heaps are the drop_ch_money_*
 tiers, equipment shares drop_ch_equip, etc items drop_ch_bag - so the
 whole itemdata resolves to a few dozen distinct models. All are baked;
-files missing from Data_extracted are skipped loudly.
+files missing from the game tree's Data archive are skipped loudly.
 
 The idle clip (stateId-0, the model's single .ban - coin shimmer etc.) is
 exported as the "stand" glTF animation, matching the native
@@ -120,7 +120,7 @@ export async function buildDropModelAssets() {
 		}
 		if ( !dataAssetExists( bsrPath ) ) {
 			absent += 1;
-			console.warn( `[itemdrop] SKIP ${gamePath} (not in Data_extracted)` );
+			console.warn( `[itemdrop] SKIP ${gamePath} (not in the game tree)` );
 			continue;
 		}
 		const { publicPath, diskPath } = output;

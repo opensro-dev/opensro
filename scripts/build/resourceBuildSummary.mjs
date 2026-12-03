@@ -134,40 +134,40 @@ export function formatResourceBuildSummary( results ) {
 			`(${npcVatAssets.skipped} skipped, ${npcVatAssets.failed} failed, ${npcVatAssets.assetCount} indexed), ` +
 			(skillEffectRecords.written ?
 				`published ${skillEffectRecords.records} skill effect record(s), ` :
-				`skipped skill effect records (no Media_extracted source), `) +
+				`skipped skill effect records (no textdata in the game tree), `) +
 			(effectPrograms.written ?
 				`published ${effectPrograms.effects} EasyFX program(s) / ${effectPrograms.meshes} effect mesh(es), ` :
 				`skipped EasyFX programs (no extracted source), `) +
 			(levelData.written ?
 				`published ${levelData.records} level-data row(s), ` :
-				`skipped level data (no Media_extracted source), `) +
+				`skipped level data (no textdata in the game tree), `) +
 			(actionWndData.written ?
 				`published ${actionWndData.records} action-record row(s), ` :
-				`skipped action-record rows (no Media_extracted source), `) +
+				`skipped action-record rows (no textdata in the game tree), `) +
 			(teleportData.written ?
 				`published ${teleportData.teleportRows} teleport + ${teleportData.linkRows} teleport-link row(s), ` :
-				`skipped teleport data (no Media_extracted source), `) +
+				`skipped teleport data (no textdata in the game tree), `) +
 			(skillMasteryData.written ?
 				`published ${skillMasteryData.masteryRows} mastery + ${skillMasteryData.groupRows} skill-group row(s), ` :
-				`skipped skill-mastery rows (no Media_extracted source), `) +
+				`skipped skill-mastery rows (no textdata in the game tree), `) +
 			(skillData.written ?
 				`published ${skillData.rows} projected skilldata row(s), ` :
-				`skipped skilldata rows (no Media_extracted source), `) +
+				`skipped skilldata rows (no textdata in the game tree), `) +
 			(questData.written ?
 				`published ${questData.rows} projected questdata row(s), ` :
-				`skipped questdata rows (no Media_extracted source), `) +
+				`skipped questdata rows (no textdata in the game tree), `) +
 			(characterDataCountry.written ?
 				`published ${characterDataCountry.rows} chardata country row(s), ` :
-				`skipped chardata country rows (no Media_extracted source), `) +
+				`skipped chardata country rows (no textdata in the game tree), `) +
 			(ginterfaceSections.written ?
 				`published ${ginterfaceSections.sections} ginterface window section(s), ` :
-				`skipped ginterface window sections (no Media_extracted source), `) +
+				`skipped ginterface window sections (no textdata in the game tree), `) +
 			(siegeFortressData.written ?
 				`published ${siegeFortressData.rows} siege-fortress emblem row(s), ` :
-				`skipped siege-fortress emblem rows (no Media_extracted source), `) +
+				`skipped siege-fortress emblem rows (no textdata in the game tree), `) +
 			(nameFilter.written ?
 				`published the ${nameFilter.bytes}-byte name filter, ` :
-				`skipped the name filter (no Media_extracted source), `) +
+				`skipped the name filter (no textdata in the game tree), `) +
 			`indexed ${packGroups.titleCrowdVat.length} title-crowd VAT files for packs, ` +
 			`indexed ${packGroups.gameImages.length} non-UI game images for packs, ` +
 			`indexed ${packGroups.compressedJson.length} gzip-primary JSON files + ${packGroups.rawJson.length} raw JSON files for packs, ` +
