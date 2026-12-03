@@ -216,7 +216,7 @@ test( "the job alias window's frame and background leave no gap between them", {
 			// ginterface GDR_JOB_ALIAS: the msgbox2 frame, 297 wide, and the
 			// ifjobalias background tile at 16,40 (124 tall to modify an alias).
 			const FRAME = "/assets/images/Media_extracted/interface/messagebox/msgbox2_window_";
-			const TILE = "/assets/images/Media_extracted/interface/ifcommon/bg_tile/com_bg_tile_b.png";
+			const TILE = "/assets/images/Media_extracted/interface/ifcommon/bg_tile/com_bg_tile_b.texture";
 			for ( const part of frameParts() ) await load( FRAME + part + ".png" );
 			await load( TILE );
 			const WIDTH = 384, HEIGHT = 256, stride = WIDTH * 4;

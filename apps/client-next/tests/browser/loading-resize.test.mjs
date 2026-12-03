@@ -50,7 +50,7 @@ test(
 							loadingScreenQuads(
 								width,
 								height,
-								"/assets/images/Media_extracted/interface/loading/loading_charactercustom_europe.png",
+								"/assets/images/Media_extracted/interface/loading/loading_charactercustom_europe.texture",
 								.75
 							) :
 							travelLoadingQuads( width, height, { mode, region: 0x61a8, revision: 1 }, 1, .75 );

@@ -24,7 +24,7 @@ const REVERSE_SCROLL = 3 << 2 | 3 << 5 | 3 << 7 | 3 << 11;
 const UI_RETURN_PATH = "/assets/data/res-ui-v1696/ui_return.json";
 // The later window's header bar art (record 4), which the window paints
 // itself: the layout runtime draws a static's text alone.
-const HEADER_BAR_PATH = "/assets/images/v1696/interface/ifcommon/com_return_combar_title.png";
+const HEADER_BAR_PATH = "/assets/images/v1696/interface/ifcommon/com_return_combar_title.texture";
 // The later window's own geometry (ui_return.2dt): the move button of slot
 // 16 at 635,259 44x20, of slot 17 at 635,291, and the cancel (7) at
 // 455,493 76x24 - all relative to the root at 262,179.

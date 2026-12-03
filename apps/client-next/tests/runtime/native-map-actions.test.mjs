@@ -85,7 +85,7 @@ test("world map admits native town and fortress icons and clips town click areas
 test("world map paints in 57FE60 order and projects every marker like the player arrow", () => {
 	const icons = decodeMapIcons( asset( "data/worldmap-localinfo.json" ) ).filter( i => i.page === 1 );
 	const p = { regionId: 97 * 256 + 168, x: 960, y: 0, z: 960, angle: 0 }, clip = [ 0, 0, 640, 384 ];
-	const sign = "/assets/images/Media_extracted/interface/worldmap/wmap_sign_party.png";
+	const sign = "/assets/images/Media_extracted/interface/worldmap/wmap_sign_party.texture";
 	const q = worldMapPresentation( p, 1, clip, [ 0, 0 ], p, [], icons, [ {
 		regionId: p.regionId,
 		x: p.x,
@@ -101,7 +101,7 @@ test("world map paints in 57FE60 order and projects every marker like the player
 	);
 	assert.equal(
 		defined( q.markers.at( -1 ) ).texture,
-		"/assets/images/Media_extracted/interface/minimap/mm_sign_character.png"
+		"/assets/images/Media_extracted/interface/minimap/mm_sign_character.texture"
 	);
 	// A marker standing exactly where the player stands must land on the arrow:
 	// 57B1C0/57B550/57CE80 reuse the 575660 projection verbatim.

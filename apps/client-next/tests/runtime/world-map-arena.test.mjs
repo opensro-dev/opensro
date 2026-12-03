@@ -279,7 +279,7 @@ test("the Forgotten World catalogue decodes pages 13-15 with captions, icons and
 	assert.deepEqual( forgotten.icons.map( icon => [ icon.id, icon.page ] ), [ [ 99100, 15 ] ] );
 	assert.equal(
 		forgotten.icons[0]?.path,
-		"/assets/images/Media_extracted/interface/worldmap/dungeon/map_world_iconwf.png"
+		"/assets/images/Media_extracted/interface/worldmap/dungeon/map_world_iconwf.texture"
 	);
 	assert.deepEqual( forgotten.labels.map( label => [ label.page, label.text, label.x, label.y ] ), [
 		[ 15, "Camp 1", 411, 291 ]

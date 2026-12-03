@@ -10,15 +10,15 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readServedBytes, uiFixture } from "../helpers/ui-fixture.mjs";
 
-const HUNTER = "/assets/images/v1696/interface/ifcommon/com_job_hunter_icon.png";
-const THIEF = "/assets/images/v1696/interface/ifcommon/com_job_teaf_icon.png";
+const HUNTER = "/assets/images/v1696/interface/ifcommon/com_job_hunter_icon.texture";
+const THIEF = "/assets/images/v1696/interface/ifcommon/com_job_teaf_icon.texture";
 const WOLF = 6106;
 
 for ( const [width, height] of [ [ 1024, 768 ], [ 1920, 1080 ] ] ) {
 	for ( const on of [ false, true ] ) {
 		test(`player and pet gauges at ${width}x${height}, later skin ${on}`, () => {
 			// The shared built data may predate the importer's code-placed emblem list.
-			const png = readServedBytes( "/assets/images/v1696/interface/minimap/mm_sign_character.png" );
+			const png = readServedBytes( "/assets/images/v1696/interface/minimap/mm_sign_character.texture" );
 			const f = uiFixture(
 				undefined,
 				undefined,

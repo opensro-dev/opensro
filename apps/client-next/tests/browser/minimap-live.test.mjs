@@ -44,7 +44,7 @@ test('authenticated minimap and production GPU marker passes use retail assets',
   assert.ok(edge.tiles.some(p=>p.endsWith('/77x110.png')));assert.ok(!edge.tiles.some(p=>p.endsWith('/77x111.png')));assert.equal(edge.stats.error,null);
   await page.screenshot({path:dir+'/retail-art-edge.png'});
   // Exercise the visible diagnostic with an explicit upstream failure, separate from absent retail art.
-  const detail='Asset request failed: /assets/images/Media_extracted/minimap/77x110.png: HTTP 503';
+  const detail='Asset request failed: /assets/images/Media_extracted/minimap/77x110.texture: HTTP 503';
   await page.evaluate(async detail=>{const f=__minimap;f.state.resourceError=detail;for(let i=0;i<30;i++){const semantics=f.ui.step({...f.state},performance.now());if(semantics)f.errorSemantics=semantics;f.renderer.frame({width:1600,height:900});await new Promise(requestAnimationFrame);}},detail);
   assert.equal(await page.evaluate(()=>__minimap.errorSemantics.loadingError),detail);
   await page.screenshot({path:dir+'/visible-resource-error.png'});

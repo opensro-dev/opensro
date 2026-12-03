@@ -95,7 +95,7 @@ test("HUD metadata disposal cancels each owned request and cannot publish late r
 test("new published popup resources prepare automatically without a runtime filename list", () => {
 	const jobs = new Map();
 	let serial = 0;
-	const future = "/assets/images/Media_extracted/interface/new-published-control.png";
+	const future = "/assets/images/Media_extracted/interface/new-published-control.texture";
 	const hud = createHudResources( {
 		available: () => 4 - jobs.size,
 		/*
@@ -178,7 +178,7 @@ test("normal-tile projection covers its interior exactly without scaling source 
 
 test("party popup uses native runtime positions and natural option artwork with client insets", () => {
 	const png = readPublishedAssetBytesSync(
-		"/assets/images/Media_extracted/interface/messagebox/msgbox_blackbox.png"
+		"/assets/images/Media_extracted/interface/messagebox/msgbox_blackbox.texture"
 	);
 	const size = [ png.readUInt32BE( 16 ), png.readUInt32BE( 20 ) ], p = partyProposalLayout( 1200, 900, size );
 	assert.deepEqual( p.frame, [ 450, 362, 300, 176 ] );

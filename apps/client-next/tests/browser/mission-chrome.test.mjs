@@ -43,7 +43,7 @@ test('mission shared chrome uses resident retail artwork and bitmap text',{timeo
   const pixels=await page.evaluate(async({rect,screenshot})=>{
    const load=async path=>createImageBitmap(await(await fetch(path)).blob());
    const atlas=await(await fetch('/assets/fonts/native-ui-font-atlas.json')).json(),font=atlas.fonts['0'];
-   const [skin,mask,capture]=await Promise.all([load('/assets/images/Media_extracted/interface/ifcommon/com_button.png'),load(atlas.image),load('data:image/png;base64,'+screenshot)]);
+   const [skin,mask,capture]=await Promise.all([load('/assets/images/Media_extracted/interface/ifcommon/com_button.texture'),load(atlas.image),load('data:image/png;base64,'+screenshot)]);
    const expected=new OffscreenCanvas(rect.width,rect.height),ctx=expected.getContext('2d');ctx.drawImage(skin,0,0,rect.width,rect.height);
    const glyphCanvas=new OffscreenCanvas(rect.width,rect.height),gctx=glyphCanvas.getContext('2d'),glyphs=Array.from('Sign out',c=>font.glyphs[c.codePointAt(0)]);
    let x=Math.floor((rect.width-glyphs.reduce((n,g)=>n+g.advanceX,0))/2);const baseline=Math.floor((24-font.recordHeight-5)/2)+font.ascent;
@@ -77,7 +77,7 @@ test('mission shared chrome uses resident retail artwork and bitmap text',{timeo
   const proposalCapture=(await page.screenshot()).toString('base64');
   const tilePixels=await page.evaluate(async capture=>{
    const load=async url=>createImageBitmap(await(await fetch(url)).blob());
-   const [tile,screen]=await Promise.all([load('/assets/images/Media_extracted/interface/ifcommon/bg_tile/com_bg_tile_b.png'),load('data:image/png;base64,'+capture)]);
+   const [tile,screen]=await Promise.all([load('/assets/images/Media_extracted/interface/ifcommon/bg_tile/com_bg_tile_b.texture'),load('data:image/png;base64,'+capture)]);
    const canvas=new OffscreenCanvas(1200,900),ctx=canvas.getContext('2d');ctx.drawImage(screen,0,0);
    const actual=ctx.getImageData(470,444,260,8).data;
    const source=new OffscreenCanvas(128,128),s=source.getContext('2d');s.drawImage(tile,0,0);const expected=s.getImageData(0,0,128,128).data;
@@ -171,7 +171,7 @@ test('mission shared chrome uses resident retail artwork and bitmap text',{timeo
   }
   const maskCheck=await page.evaluate(async()=>{
    const load=async path=>createImageBitmap(await(await fetch(path)).blob());
-   const mask=await load('/assets/images/Media_extracted/interface/minimap/mm_alpha.png');
+   const mask=await load('/assets/images/Media_extracted/interface/minimap/mm_alpha.texture');
    chromeFixture.renderer.setUiTexture('mask-oracle',mask);
    chromeFixture.renderer.setUiTexture('cutoff-oracle',new ImageData(Uint8ClampedArray.of(255,0,0,127,255,0,0,128),2,1));
    chromeFixture.renderer.setUiTexture('turn-oracle',new ImageData(Uint8ClampedArray.of(255,0,0,255,0,255,0,255,0,0,255,255,255,255,0,255),2,2));

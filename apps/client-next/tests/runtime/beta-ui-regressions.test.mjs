@@ -593,7 +593,7 @@ call to the animated overlay owner.
 */
 test("SOX bag and equipped icons publish advancing sparkle quads and stop when closed", () => {
 	const f = createFixture();
-	const sparkle = "/assets/images/Media_extracted/icon/item/etc/icon_edge_rare.png";
+	const sparkle = "/assets/images/Media_extracted/icon/item/etc/icon_edge_rare.texture";
 	try {
 		f.setGame( {
 			inventorySlotCount: 45,
@@ -631,7 +631,7 @@ test("SOX bag and equipped icons publish advancing sparkle quads and stop when c
 
 test("merchant offers and buyback use their item instances for rare sparkle", () => {
 	const f = createFixture();
-	const sparkle = "/assets/images/Media_extracted/icon/item/etc/icon_edge_rare.png";
+	const sparkle = "/assets/images/Media_extracted/icon/item/etc/icon_edge_rare.texture";
 	const bow = {
 		slot: 13,
 		refObjId: 4161,

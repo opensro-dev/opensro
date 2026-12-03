@@ -21,9 +21,9 @@ const { POPUP_LIST_HOVER_BAR, POPUP_LIST_HOVER_TEXT, POPUP_LIST_PRESSED_TEXT, po
 );
 
 const ICON_ROOT = "/assets/images/Media_extracted/interface/stall/";
-const ITEM_ICON = "/assets/images/Media_extracted/icon/item/etc/hp_potion_01.png";
-const PRICE_BACKGROUND = "/assets/images/Media_extracted/interface/messagebox/msgbox_iteminfo.png";
-const CHAT_BACKGROUND = "/assets/images/Media_extracted/interface/ifcommon/bg_tile/com_bg_tile_e.png";
+const ITEM_ICON = "/assets/images/Media_extracted/icon/item/etc/hp_potion_01.texture";
+const PRICE_BACKGROUND = "/assets/images/Media_extracted/interface/messagebox/msgbox_iteminfo.texture";
+const CHAT_BACKGROUND = "/assets/images/Media_extracted/interface/ifcommon/bg_tile/com_bg_tile_e.texture";
 // Chat module interiors and ifstall display inside its 12px frame, relative to the stall.
 const STALL_INTERIORS = [
 	{ name: "message", rect: [ 34, 369, 281, 86 ] },

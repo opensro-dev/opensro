@@ -561,7 +561,7 @@ test("all outdoor region grids request only retail artwork, including every edge
 		/path/
 	);
 	assert.throws(
-		() => minimapArt( { ...catalog, tilePaths: [ "/assets/images/Media_extracted/minimap/../bad.png" ] } ),
+		() => minimapArt( { ...catalog, tilePaths: [ "/assets/images/Media_extracted/minimap/../bad.texture" ] } ),
 		/path/
 	);
 	// One tile cannot ship as both a texture and a PNG.
@@ -570,7 +570,7 @@ test("all outdoor region grids request only retail artwork, including every edge
 			minimapArt( {
 				...catalog,
 				tilePaths: [
-					"/assets/images/Media_extracted/minimap/1x1.png",
+					"/assets/images/Media_extracted/minimap/1x1.texture",
 					"/assets/images/Media_extracted/minimap/1x1.texture"
 				]
 			} ),

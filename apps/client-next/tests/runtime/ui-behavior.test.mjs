@@ -330,8 +330,8 @@ transient fault on an icon still retries.
 */
 test("an absent slot icon draws icon_default and an absent image settles blank", () => {
 	const f = assetFixture();
-	const icon = "/assets/images/Media_extracted/icon/item/etc/archemy_reinforce_recipe_a.png";
-	const art = "/assets/images/Media_extracted/interface/missing.png";
+	const icon = "/assets/images/Media_extracted/icon/item/etc/archemy_reinforce_recipe_a.texture";
+	const art = "/assets/images/Media_extracted/interface/missing.texture";
 	const paths = [ icon, art ];
 	f.resources.step( paths, 0 );
 	f.results.set( 1, { kind: "error", error: "Asset absent from published manifest", absent: true } );
@@ -339,7 +339,7 @@ test("an absent slot icon draws icon_default and an absent image settles blank",
 	f.resources.step( paths, 1 );
 	assert.equal( f.resources.error(), null, "absence never blocks the interface" );
 	assert.deepEqual( f.resources.stats().failed, [] );
-	assert.equal( f.requests.at( -1 ), "https://fixture.invalid/assets/images/Media_extracted/icon/icon_default.png" );
+	assert.equal( f.requests.at( -1 ), "https://fixture.invalid/assets/images/Media_extracted/icon/icon_default.texture" );
 	assert.equal( f.requests.length, 3, "the blank image is never requested again" );
 	const image = { width: 32, height: 32 };
 	f.results.set( 3, { kind: "image", image } );
@@ -6055,7 +6055,7 @@ test("world admission failures publish a visible native retry dialog and clear a
 });
 
 test("a UI image still retrying in world keeps the game on screen and draws once it arrives (#2444)", () => {
-	const icon = "/assets/images/Media_extracted/interface/targetwindow/tw_icon_giant.png";
+	const icon = "/assets/images/Media_extracted/interface/targetwindow/tw_icon_giant.texture";
 	const published = {};
 	const f = uiFixture( undefined, undefined, undefined, undefined, undefined, undefined, undefined, {}, published );
 	try {

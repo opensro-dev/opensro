@@ -539,11 +539,11 @@ test("the dungeon page draws the atlas globe and pin and demands both (issue #32
 	assert.equal( view.quads.some( quad => quad.texture.endsWith( "wmap_big_button_world.png" ) ), true );
 	assert.equal( view.quads.some( quad => quad.texture.endsWith( "wmap_button_passivity.png" ) ), true );
 	assert.equal(
-		view.paths.includes( "/assets/images/Media_extracted/interface/worldmap/wmap_big_button_world.png" ),
+		view.paths.includes( "/assets/images/Media_extracted/interface/worldmap/wmap_big_button_world.texture" ),
 		true
 	);
 	assert.equal(
-		view.paths.includes( "/assets/images/Media_extracted/interface/worldmap/wmap_button_passivity.png" ),
+		view.paths.includes( "/assets/images/Media_extracted/interface/worldmap/wmap_button_passivity.texture" ),
 		true
 	);
 	hud.dispose();

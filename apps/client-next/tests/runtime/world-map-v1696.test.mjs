@@ -20,7 +20,7 @@ import { defined } from "../helpers/defined.mjs";
 import { uiFixture } from "../helpers/ui-fixture.mjs";
 
 // The one chrome piece the renewal republishes (map-chrome.ts).
-const BIGFRAME_PATH = "/assets/images/v1696/interface/worldmap/wmap_wnd_bottom_bigframe.png";
+const BIGFRAME_PATH = "/assets/images/v1696/interface/worldmap/wmap_wnd_bottom_bigframe.texture";
 // The window-relative places of the follow pin in both skins, and the
 // monster level filter's own rect, which both skins keep and whose place
 // names the window's origin.

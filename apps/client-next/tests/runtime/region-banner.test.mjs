@@ -71,7 +71,7 @@ test("native detail coordinates and font indices survive viewport resizing", () 
 });
 
 test("native region decoration shares text opacity, precedes glyphs and centers after resize", () => {
-	const art = { texture: "/assets/images/Media_extracted/interface/game/area_deco.png", uv: [ 0, 0, 1, 1 ] };
+	const art = { texture: "/assets/images/Media_extracted/interface/game/area_deco.texture", uv: [ 0, 0, 1, 1 ] };
 	for ( const width of [ 800, 1200, 1920 ] ) {
 		const quads = regionBannerQuads( regionBannerText( 3, codes, zones ), .5, width, 900, () => [], 23, art );
 		assert.deepEqual( quads, [ {

@@ -89,7 +89,7 @@ test('GPU retail quickslot bars support native layouts, real skill dragging, too
    const atlas=quickslotCooldownQuads([{skill:3,group:0,startedAtMs:1000,durationMs:5000}],3,0,3500,r,clip)[0];
    f.renderer.setUi({revision:999999,width:1600,height:900,quads:[{rect:r,clip,uv:[0,0,1,1],texture:'',color:[40/255,80/255,120/255,1]},atlas]});f.renderer.frame({width:1600,height:900});
    const image=await createImageBitmap(document.querySelector('canvas')),actual=new OffscreenCanvas(32,32),a=actual.getContext('2d');a.drawImage(image,0,0);image.close();
-   const bitmap=await createImageBitmap(await (await fetch('/assets/images/Media_extracted/interface/skill/skill_delay.png')).blob()),reference=new OffscreenCanvas(32,32),b=reference.getContext('2d');b.fillStyle='rgb(40,80,120)';b.fillRect(0,0,32,32);
+   const bitmap=await createImageBitmap(await (await fetch('/assets/images/Media_extracted/interface/skill/skill_delay.texture')).blob()),reference=new OffscreenCanvas(32,32),b=reference.getContext('2d');b.fillStyle='rgb(40,80,120)';b.fillRect(0,0,32,32);
    // Frozen native half-time selector: trunc(239 - .5*239) = 119,
    // column 7, row 7. The shipped 256px atlas is magnified into a 32px slot.
    b.drawImage(bitmap,112,112,16,16,0,0,32,32);bitmap.close();const actualBytes=a.getImageData(0,0,32,32).data,expected=b.getImageData(0,0,32,32).data;let max=0,differing=0;
