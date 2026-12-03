@@ -13,6 +13,8 @@ import { constantNativeNotice } from "./native-notice";
 import type { SystemNotice } from "./system-notices";
 import type { CosRecord, GameplayCommand, InventoryItem } from "@/engine/contracts/gameplay";
 import { isSkinChangeScroll, skinChangeTail, type SkinChoice } from "./skin-change";
+import { siegeManualTail } from "./siege-manual";
+import { siegeGroundKind, siegeGroundTail } from "./siege-tablet";
 import { REVERSE_RETURN_LAST_DEATH, REVERSE_RETURN_LAST_RECALL } from "./count-job";
 import { REVERSE_RETURN_MAP, reverseMapTail } from "./reverse-return-map";
 import {
@@ -62,6 +64,18 @@ export interface CosItemUseContext {
 	};
 	// The weapon switch scroll's picked kind (port-only, weapon-switch.ts).
 	readonly weaponKind?: number;
+	// A siege manual's clicked preview (siege-manual.ts): the fortress and
+	// event zone its use carries.
+	readonly siegeTarget?: { readonly fortress: number; readonly zone: number; };
+	// A fortress tablet's or guard scroll's clicked ground point
+	// (siege-tablet.ts): the fortress its use names and the point picked.
+	readonly siegePoint?: {
+		readonly fortress: number;
+		readonly region: number;
+		readonly x: number;
+		readonly y: number;
+		readonly z: number;
+	};
 }
 
 /*
@@ -161,12 +175,31 @@ export function cosItemUseTail(
 		}
 		return Uint8Array.of( choice );
 	}
+	// 696F8A, TID4 8: a siege manual carries its clicked preview's
+	// {fortress, zone}; without a pick it never sends.
+	if ( group === 3 && subtype === 8 ) {
+		if ( !context?.siegeTarget ) throw Error( "Pick a site for the siege manual" );
+		return siegeManualTail( context.siegeTarget.fortress, context.siegeTarget.zone );
+	}
+	// 696EE8 / 696E46, TID4 6, 7 and 9: a fortress tablet, guard scroll or
+	// flag carries its clicked ground point (siege-tablet.ts owns which
+	// items those are); without a pick it never sends.
+	if ( siegeGroundKind( flags ) ) {
+		if ( !context?.siegePoint ) throw Error( "Pick a point for the fortress item" );
+		const point = context.siegePoint;
+		return siegeGroundTail( point.fortress, point.region, point.x, point.y, point.z );
+	}
 	if ( isSkinChangeScroll( flags ) ) {
 		if ( !context?.skin ) throw Error( "Choose a skin in the change window" );
 		return skinChangeTail( context.skin );
 	}
-	if ( group === 1 && subtype === 10 ) {
-		// 697036 / 67A5B0 append the target window's GID, including zero.
+	// The repair kit 3/3/1/10 (client 697071) and the fortress shock bomb
+	// 3/3/6/2 (client 697011..697042: CItemData_IsEtcGroup6, which also
+	// wants bit 1 clear, then TID4 2) take the same tail. Other TID3 6
+	// items, such as the firework 3/3/6/1, send none.
+	if ( group === 1 && subtype === 10 || (flags & 2) === 0 && group === 6 && subtype === 2 ) {
+		// 697036 / 67A5B0 append the target window's GID, including zero:
+		// no notice, no cursor, no refusal for an empty target.
 		const tail = new Uint8Array( 4 );
 		new DataView( tail.buffer ).setUint32( 0, context?.targetGid ?? 0, true );
 		return tail;

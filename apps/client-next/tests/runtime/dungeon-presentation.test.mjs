@@ -147,17 +147,19 @@ test( "all twelve well-formed retail DOFs retain exact water ownership, transfor
 							} ]
 					),
 					// The publisher renames the oracle's channels: color0/1/2
-					// are diffuse/ambient/specular, the first scalar is the
-					// exported range, and (float2, float1) the (constant,
-					// linear) attenuation pair (buildDungeonResources.mjs).
+					// are diffuse/ambient/specular, the range is the client's
+					// constant 99999 (not an authored scalar), and the oracle's
+					// three trailing scalars are the (constant, linear) pair
+					// and the separate quadratic term (buildDungeonResources.mjs).
 					lights: block.lights.map( ( light ) => ({
 						name: light.name,
 						position: light.position,
 						diffuse: light.color0,
 						ambient: light.color1,
 						specular: light.color2,
-						range: light.attenuation,
-						attenuation: [ light.float2, light.float1 ]
+						range: 99999,
+						attenuation: [ light.attenuation, light.float1 ],
+						attenuationQuadratic: light.float2
 					}) ),
 					connectedBlocks: block.connectedBlocks,
 					visibleBlocks: block.visibleBlocks
@@ -193,13 +195,13 @@ test("flare publication retains native mip resources and the shared original sun
 });
 
 import { extractedRoot, imageSourceRoot, normalizeAssetPath } from "../../../../scripts/build/world/paths.mjs";
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { collectDungeonParticleReferences } from "../../../../scripts/build/effects/buildEffectPrograms.mjs";
 import {
 	parseJmxVisualEffect,
 	collectJmxEffectTexturePaths
 } from "../../../../scripts/build/effects/parseJmxVisualEffect.mjs";
 import { createCatalogEffects } from "../helpers/effect-programs.mjs";
+import { readPublishedAssetBytesSync, readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 
 const { createWorldDecoder } = await import(
 	sourceFileUrl( "src/engine/runtime/assets/worker/world/world.ts" ).href
@@ -266,7 +268,7 @@ unchanged 60 s cap.
 */
 async function loadDungeonFixture() {
 	const manifestBytes = new Uint8Array(
-		fs.readFileSync( CLIENT_PUBLIC_ROOT + "/assets/world/dungeon/dungeon-resources.json" )
+		readPublishedAssetBytesSync( "/assets/world/dungeon/dungeon-resources.json" )
 	);
 	const manifest = JSON.parse( Buffer.from( manifestBytes ).toString( "utf8" ) );
 	const bundles = new Map();
@@ -274,13 +276,8 @@ async function loadDungeonFixture() {
 		const region = entry.sectorId;
 		bundles.set(
 			region,
-			JSON.parse(
-				fs.readFileSync(
-					`${CLIENT_PUBLIC_ROOT}/assets/world/dungeon/regions/0x${
-						region.toString( 16 ).padStart( 4, "0" )
-					}.json`,
-					"utf8"
-				)
+			readPublishedAssetJsonSync(
+				`/assets/world/dungeon/regions/0x${region.toString( 16 ).padStart( 4, "0" )}.json`
 			)
 		);
 	}

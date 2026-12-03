@@ -11,7 +11,7 @@ curve. The other 193 (the temple and event bosses, Roc, the Tomb general,
 the trade transports) carry their own values, higher or lower, in 19
 distinct shapes, and nothing in the client row predicts them (#4803).
 
-This tool writes scripts/later_element_resists.json (beside
+This tool writes scripts/data/later_element_resists.json (beside
 alexandria_npcs.py, which reads it): those rows, keyed by codename, with
 the six values in the v1.150 column order and the SHA-256 of each input.
 The build reads only that snapshot, never the database export or the
@@ -30,10 +30,9 @@ import json
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import alexandria_npcs as npcs  # noqa: E402
-import later_tables  # noqa: E402
+from content import alexandria_npcs as npcs
+from content import later_tables
 
 OUTPUT = npcs.CARRIED_RESISTS
 FORMAT = npcs.CARRIED_RESISTS_FORMAT
@@ -139,7 +138,3 @@ def main(argv=None):
 	args.output.write_text(snapshot_text(sources, rows), encoding="utf-8", newline="\n")
 	print(f"{len(rows)} rows -> {args.output}")
 	return 0
-
-
-if __name__ == "__main__":
-	sys.exit(main())

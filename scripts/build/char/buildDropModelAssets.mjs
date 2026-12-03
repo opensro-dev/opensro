@@ -25,7 +25,7 @@ Output:
 .generated/client-public/assets/itemdrop/manifest.json
 (models keyed by "item/etc/drop_ch_bag.bsr"-style normalized paths)
 
-Textures: .ddj under res/item are converted by scripts/convert_images.py;
+Textures: .ddj under res/item are converted by scripts/core/convert_images.py;
 reuse --skip-textures when they're in.
 
 ===========================================================================
@@ -37,7 +37,6 @@ import path from "node:path";
 import { compileBsrVisualToGlb } from "./compileBsrVisual.mjs";
 import { dataAssetPathOnDisk } from "../shared/jmxAssetIO.mjs";
 import { convertTextureTrees } from "../shared/convertImagesRunner.mjs";
-import { isMainScript } from "../shared/fsUtils.mjs";
 import { listTextDataShardNamesSync, readTextDataLinesSync, splitTextDataRow } from "../shared/textDataIo.mjs";
 
 export { assembleStaticBsrModel, compileBsrVisualToGlb } from "./compileBsrVisual.mjs";
@@ -47,7 +46,7 @@ import {
 	readPreviousResourceGlbPaths,
 	resourceGlbOutput
 } from "./resourceGlbOutput.mjs";
-import { gameRoot, publicAssetsRoot, retailTextdataRoot } from "../world/paths.mjs";
+import { publicAssetsRoot, retailTextdataRoot } from "../world/paths.mjs";
 import { PORT_PET_DROP_MODEL } from "../shared/portItemRows.mjs";
 import { createPetLootCollar, petLootDropModifiers } from "./petLootCollar.mjs";
 
@@ -196,8 +195,4 @@ export async function buildDropModelAssets( { skipTextures = false } = {} ) {
 		removed: removed.length,
 		manifestPath
 	};
-}
-
-if ( isMainScript( import.meta.url ) ) {
-	await buildDropModelAssets( { skipTextures: process.argv.includes( "--skip-textures" ) } );
 }

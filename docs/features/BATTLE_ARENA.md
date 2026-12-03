@@ -13,13 +13,13 @@ store and the client windows, all behind the same switch.
 | --- | --- | --- |
 | `SRO_BATTLE_ARENA` | Build, server and client | The arena regions: terrain, navmesh, minimap tiles and region codes; the server's matches, store and notices; the client follows the server's switch (world entry), with no option of its own |
 
-The build reads the later client from `SRO_V1696_ROOT` (checked against `scripts/v1696_archive_pins.json`).
+The build reads the later client from `SRO_V1696_ROOT` (checked against `scripts/data/v1696_archive_pins.json`).
 
 ## What is imported
 
-`scripts/build_alexandria_variant.py` runs `scripts/battle_arena_import.py` as one of the later layers
-(`scripts/variant_later_layers.py`), after the Colosseum. Behind the switch, the later-world engine
-(`scripts/later_world_import.py`) merges the regions' terrain remapped onto the merged tile catalog, their object
+`scripts/variant/build_alexandria_variant.py` runs `scripts/content/battle_arena_import.py` as one of the later layers
+(`scripts/variant/variant_later_layers.py`), after the Colosseum. Behind the switch, the later-world engine
+(`scripts/content/later_world_import.py`) merges the regions' terrain remapped onto the merged tile catalog, their object
 catalog, navmesh and minimap tiles, the region code rows, and every Data file the native tree lacks.
 
 | Region code | Regions | Worlds |
@@ -40,7 +40,7 @@ These are native findings and port choices:
 - **No GNGWC hall.** `RN_ARENA_GNGWC` is not imported: the v1.696 Map.pk2 carries none of its terrain.
 - **No job war.** `RN_ARENA_JOB_WAR` is the Styria Clash layer's (`docs/features/STYRIA_CLASH.md`).
 - **NPC kinds as rows.** The client draws an object only from a characterdata row it holds, so the layer stages the
-  arena's NPC kinds into `characterdata_360000.txt` (`scripts/later_npc_kinds.py`): the exchanger, the six pole
+  arena's NPC kinds into `characterdata_360000.txt` (`scripts/content/later_npc_kinds.py`): the exchanger, the six pole
   shapes and the dropped flag (v1.696 characterdata 26783-26791), at identities the build allocates beside every
   other shard, with their names and the exchanger's `npcchat` row. A codename the tree already holds keeps its
   row: the VSRO import authors `NPC_BATTLE_ARENA_MANAGER` (24642) and places it at one of the six later-client
@@ -154,7 +154,7 @@ and its unit `UIIT_STT_UNIT` (VSRO 7C1E10), as it names the honor point with `UI
 
 | Part | Where |
 | --- | --- |
-| The coin item (`ITEM_ETC_ARENA_COIN`, v1.696 27465), the store goods' items a tree lacks, the store captions | `scripts/battle_arena_items_import.py`, shard `itemdata_360000.txt` |
+| The coin item (`ITEM_ETC_ARENA_COIN`, v1.696 27465), the store goods' items a tree lacks, the store captions | `scripts/content/battle_arena_items_import.py`, shard `itemdata_360000.txt` |
 | What the store lists | `arenaStoreListing`, `apps/server/internal/game/item/commerce/arenastore.go` |
 | The two tabs (ids above every authored tab: +101 Chinese, +102 European) | `apps/server/internal/game/world/battlearena/store.go` |
 | Payment | `apps/server/internal/game/action/arenastore.go` |
@@ -386,7 +386,7 @@ characterdata 26783-26789) are staged rows the runtime resolves by codename, as 
 
 The client windows follow the later client's own arena UI, read from the VSRO client (`sro_client.exe`, sha256
 58b9da3a) and its Media.pk2; the v1.696 Media.pk2 carries the same five layouts (`arena_game_rank.2dt` there gains
-rows only). `scripts/import_vsro_res_layouts.py` publishes the layouts to `assets/data/res-ui/` and the art the window
+rows only). `scripts/vsro/import_vsro_res_layouts.py` publishes the layouts to `assets/data/res-ui/` and the art the window
 code names; the client (`apps/client-next/src/engine/runtime/ui/hud/battle-arena-view.ts`) draws the records' rects
 as named constants. The client has no option of its own: the server's `SRO_BATTLE_ARENA` reaches it in the world-entry
 blob (`battleArena`), and only a shard running the arena gets the manager's rows, the windows and the coin store.
@@ -404,7 +404,7 @@ blob (`battleArena`), and only a shard running the arena gets the manager's rows
 | Notices | The 0x34D2 lines print as system messages (89F860 / 89C940); the region banner on entry is the map's own `RN_ARENA_*_01/_02` zone name | Unchanged |
 | Match clock | A scheduled match's times come from its mode define's `_Schedule` row (900 s in the v1.188 shard database): the shard manager sends the five-minute alarm at the define's start, the one-minute alarm at +240 s, starts the game at +300 s and sets the play time to the define's end less that start (600,000 ms; its 1,200,000 ms default times only a match no define times). The game server begins 15,000 ms after the arm and counts its match clock from there (the state's now clock is now - arm - 15,000). The shard manager stops revivals when less than 25 s of the define remain (code 0x12), ends the play when less than 15 s remain (code 9, the verdict) and closes at the define's end (code 5) | The port armed, began 10 s later, played 1,200,000 ms and closed 10 s after the verdict. Now: the begin 15 s after the arm with 600,000 ms, the verdict 585 s after the arm, the close at 600 s (`battlearena.StartCountdownMs`, `PlayMs`, `EndPlayBeforeMs`, `EvacuateAfterMs`). The plate still counts from the begin, so it shows about 30 s at the verdict, as natively. The revivals stop when less than 25 s of the define remain (`battlearena.StopRevivalBeforeMs`; see the revival notice row) |
 | Revival notice | `{0xFF, 0xF1}` ("You will now be moved to the starting point of the Battle Arena in %d sec(s)", client 89D08F with a fixed 10) answers a dead fighter's revival request in an arena world. The v1.188 server's rebirth request (`CGObjPC_HandleRebirthRequest` 50FEE0) first fires the world event 0x1d (510022); the arena world's handler (5EEA70) consumes it (returns 3, so the handler returns with no reply and no town or present-point revival) for anyone in an arena world. The match (669BD0 -> 662680) queues a fighter of the match not yet queued at GetTickCount() + 0x2710 (662720) and sends {0xFF, 0xF1}; a fighter already queued, or anyone who is not a fighter of the match, gets nothing. The queue (`BattleArena_ProcessScheduledResurrections` 662A20) runs only while the manager's stop flag +0x110 is clear (662A46); a due entry whose object is gone (logged out) or who is no longer dead (vf 0xF8 != 2) is dropped, else the fighter revives in place, gets full HP and MP (no 40 percent factor), and is teleported to their side's gate (662380, team 0 the A gate, team 1 the B gate) in the arena's layer. The shard manager sends code 0x12 once less than 25 s of the define remain (SR_ShardManager 67867C `cmp edi, 0x19` -> 66FB80, "BattleArena: Stop Resurrect %d"); the game server only sets +0x110 (66794E) and relays nothing to the client. Code 2 (participation open) and the close (code 5, 668BF0) clear it; the close destroys the arena with the dead still in it. It is not the end guidance | **Native.** `battlearena_revival.go`: the request in an arena world is consumed; a fighter is queued once with {0xFF, 0xF1}, revived 10 s later (`ReviveAfterMs`) at their gate with full HP/MP through the camp revival, never once less than 25 s of the define remain; the close evacuates the dead as they lie. A logout drops the queue entry (the native object is gone; a relog makes a new one). Inference: the request queues whatever the requester's life (the test ahead of it reads as the player-object check); the tick drops a live one |
-| Music | `effectenvsnd.txt` names `Battlearena_1.ogg` for the arena areas | The converted track was published as `Battlearena_1.mp3` while the client asks for the folded `battlearena_1.mp3`; `scripts/area_music.py` now publishes folded names (the same held for `Egypt_*`, `ARABIA_*` and every other area track it converted) |
+| Music | `effectenvsnd.txt` names `Battlearena_1.ogg` for the arena areas | The converted track was published as `Battlearena_1.mp3` while the client asks for the folded `battlearena_1.mp3`; `scripts/content/area_music.py` now publishes folded names (the same held for `Egypt_*`, `ARABIA_*` and every other area track it converted) |
 
 Team sides: the score and result windows draw side 1's (blue) score on the left beside `gil_red_dregon` and side 0's
 (red) on the right beside `gil_blue_tiger` (584F30), and the rank rows draw team 1 with `gil_red_dregon`, while the

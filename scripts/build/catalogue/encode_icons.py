@@ -15,7 +15,7 @@ import io, json, sys
 
 from PIL import Image
 
-from webp_pool import encode_pairs
+from build.catalogue.webp_pool import encode_pairs
 
 # ICON_SETTINGS names the encode for the cache: a change here re-encodes.
 ICON_SETTINGS = "icon lossless method=4"
@@ -39,6 +39,3 @@ def main():
 		pairs = json.load( listing )
 	cache = sys.argv[2] if len( sys.argv ) > 2 else None
 	print( json.dumps( encode_pairs( pairs, encode_icon, ICON_SETTINGS, cache ) ) )
-
-if __name__ == "__main__":
-	main()

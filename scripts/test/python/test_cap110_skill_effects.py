@@ -8,15 +8,15 @@ precedence, the service-column offset and the unknown-animation-state refusal.
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
-import later_fixtures  # noqa: E402
-import later_tables  # noqa: E402
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import later_fixtures
+from content import later_tables
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-import cap110_skill_effects as effects  # noqa: E402
+from cap110 import cap110_skill_effects as effects
 
 NATIVE = (
 	"#section\tskillaniset2\t\t\t\r\n"
@@ -208,6 +208,56 @@ class StageTests(unittest.TestCase):
 
 			effects.reap_later_effects(root, marker)
 			self.assertEqual(path.read_bytes().decode("utf-16"), TREE)
+
+	# ================
+	# test_a_staged_kind_outside_the_info_prefixes_gets_its_row
+	#
+	# #5136: a kind a staged skill summons is staged (it stands in
+	# refs) but no info prefix claims it - Jupiter's skills summon the
+	# MOB_GOD_FLAME_* kinds while its prefixes name MOB_JUPITER_ kinds,
+	# so with the temple off no pass wrote their characterinfo rows.
+	# The staged kind's row joins anyway, and a rerun keeps it.
+	# ================
+	def test_a_staged_kind_outside_the_info_prefixes_gets_its_row(self):
+		with tempfile.TemporaryDirectory() as temp:
+			root = Path(temp)
+			path = root / effects.SKILL_EFFECT_TABLE
+			path.write_bytes(b"\xff\xfe" + TREE.encode("utf-16-le"))
+			nothing_claimed = lambda code: False
+			marker = effects.stage_later_effects(
+				effects.LaterEffects(root, LATER_TEXT, set(), nothing_claimed, {"MOB_NEW"}, {}))
+			self.assertEqual(marker["characterInfo"], ["MOB_NEW"])
+			text = path.read_bytes().decode("utf-16")
+			self.assertEqual(len([line for line in text.split("\r\n") if line.startswith("MOB_NEW")]), 1)
+
+			rerun = effects.stage_later_effects(
+				effects.LaterEffects(root, LATER_TEXT, set(), nothing_claimed, {"MOB_NEW"}, marker))
+			self.assertEqual(rerun["characterInfo"], ["MOB_NEW"])
+			text = path.read_bytes().decode("utf-16")
+			self.assertEqual(len([line for line in text.split("\r\n") if line.startswith("MOB_NEW")]), 1)
+
+	# ================
+	# test_a_claimed_row_another_layer_wrote_stays_that_layers
+	#
+	# Layer A stages MOB_NEW and writes its row; layer B claims MOB_NEW
+	# by prefix without staging it. B's marker must not list the row, or
+	# B's reap (its off path) deletes a row A still holds (#5134 review).
+	# ================
+	def test_a_claimed_row_another_layer_wrote_stays_that_layers(self):
+		with tempfile.TemporaryDirectory() as temp:
+			root = Path(temp)
+			path = root / effects.SKILL_EFFECT_TABLE
+			path.write_bytes(b"\xff\xfe" + TREE.encode("utf-16-le"))
+			nothing_claimed = lambda code: False
+			first = effects.stage_later_effects(
+				effects.LaterEffects(root, LATER_TEXT, set(), nothing_claimed, {"MOB_NEW"}, {}))
+			self.assertEqual(first["characterInfo"], ["MOB_NEW"])
+			claims_new = lambda code: code == "MOB_NEW"
+			second = effects.stage_later_effects(
+				effects.LaterEffects(root, LATER_TEXT, set(), claims_new, set(), {}))
+			self.assertEqual(second["characterInfo"], [])
+			text = path.read_bytes().decode("utf-16")
+			self.assertEqual(len([line for line in text.split("\r\n") if line.startswith("MOB_NEW")]), 1)
 
 	# ================
 	# test_the_native_placeholder_of_a_staged_base_stays

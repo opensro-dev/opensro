@@ -10,6 +10,7 @@ package action
 
 import (
 	"bytes"
+	"opensro.online/server/internal/testsupport/clientdata"
 	"testing"
 
 	"opensro.online/server/internal/domain"
@@ -62,8 +63,9 @@ func dismantle(rt *Runtime, c *enterworld.Character, action uint8, target, fortr
 ================
 TestFortressDismissRefusesWithoutASummonedObject
 
-The native dismissal: no summoned siege object stands in the port yet (#483), so any
-target, a structure included, answers 0x282A.
+The native dismissal: the target is a structure, not a summoned siege
+object, so it answers 0x282A. A standing object's dismissal lives in
+fortress_siege_objects_test.go.
 ================
 */
 func TestFortressDismissRefusesWithoutASummonedObject(t *testing.T) {
@@ -86,6 +88,7 @@ leave the zone empty.
 ================
 */
 func TestFortressDemolitionVacatesTheZone(t *testing.T) {
+	clientdata.RequireNativeGameData(t)
 	rt, c, store, jangan, clock := dismantleFixture(t, 8)
 	tower, stone := structureByRef(t, rt, 19536), structureByRef(t, rt, 19553)
 	refused := func(code uint8) []byte { return []byte{siege.ActionDemolish, 2, code} }
@@ -150,6 +153,7 @@ points, rather than being skipped as a mismatch.
 ================
 */
 func TestStoredOccupantReplacesTheNestDefault(t *testing.T) {
+	clientdata.RequireNativeGameData(t)
 	rt, _, store, jangan, clock := dismantleFixture(t, fortressRoleCommander)
 	store.rows[85] = domain.FortressStructureRecord{FortressID: jangan, EventStructID: 85, RefObjID: 19553, HP: 400}
 	rt.advanceFortressStructures(clock.NowMs())

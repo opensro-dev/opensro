@@ -23,6 +23,97 @@
 //      and the likely holder (the Windows Font Cache Service for font files).
 
 import { spawn } from "node:child_process";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { runDeclared } from "../graph/reads.mjs";
+import { PYTHON_BUILD_MODULES } from "./clientInputs.mjs";
+
+// scripts/, the root the scripts tree's Python imports from (#5038): a root
+// module by name, a subfolder one by package (from build import x).
+const SCRIPTS_ROOT = fileURLToPath( new URL( "../../", import.meta.url ) );
+
+/*
+================
+pythonEnvironment
+
+The environment every Python the build starts runs in: the caller's, with
+scripts/ first on PYTHONPATH, so a script in any folder imports the tree
+by package (its own folder is all Python adds by itself).
+A launcher that spawns Python without runPython passes this as its env.
+================
+*/
+export function pythonEnvironment( env = process.env ) {
+	const rest = env.PYTHONPATH ? [ env.PYTHONPATH ] : [];
+	return { ...env, PYTHONPATH: [ SCRIPTS_ROOT, ...rest ].join( path.delimiter ) };
+}
+
+// The one runner of scripts/ Python programs (core/run.py): the modules
+// carry no __main__ block; it imports one by package and calls its main().
+const SCRIPT_RUNNER = path.join( SCRIPTS_ROOT, "core", "run.py" );
+// Prints "python <version>" and "<module> <version>" for each named module,
+// one per line; a module without __version__ prints its absence as "-".
+const TOOLCHAIN_PROBE = [
+	"import importlib, sys",
+	"print('python', sys.version.split()[0])",
+	"for name in sys.argv[1:]:",
+	"    module = importlib.import_module(name)",
+	"    print(name, getattr(module, '__version__', getattr(module, 'version', '-')))"
+].join( "\n" );
+// The modules the resource build imports (clientInputs.mjs).
+// The repository root, where the probe runs (core/ is importable from scripts/).
+const REPOSITORY_ROOT = path.join( SCRIPTS_ROOT, ".." );
+const BUILD_MODULES = PYTHON_BUILD_MODULES.filter( entry => entry.build ).map( entry => entry.module );
+// Interpreter options that take the next argument as their value.
+const OPTIONS_WITH_VALUE = new Set( [ "-X", "-W", "-Q" ] );
+// Interpreter options after which the rest is code or a module, not a script.
+const OPTIONS_ENDING_SCRIPT = new Set( [ "-c", "-m", "-" ] );
+// scripts/ folders that hold no programs (unittest runs the Python tests).
+const NOT_PROGRAMS = [ path.join( SCRIPTS_ROOT, "test" ) + path.sep ];
+
+/*
+================
+scriptsProgram
+
+Whether a script argument names a module under scripts/: an absolute
+path inside it, or a repository-relative "scripts/..." path (the form the
+launchers and tasks write, run from the repository root).
+================
+*/
+function scriptsProgram( script ) {
+	if ( !script.endsWith( ".py" ) ) return false;
+	let absolute = null;
+	if ( path.isAbsolute( script ) ) absolute = path.resolve( script );
+	else if ( /^scripts[\\/]/.test( script ) ) absolute = path.join( SCRIPTS_ROOT, script.slice( "scripts/".length ) );
+	if ( absolute === null || !absolute.startsWith( SCRIPTS_ROOT ) ) return false;
+	if ( absolute === SCRIPT_RUNNER ) return false;
+	return !NOT_PROGRAMS.some( folder => absolute.startsWith( folder ) );
+}
+
+/*
+================
+pythonScriptArgs
+
+The interpreter arguments with core/run.py in front of a scripts/ module
+named as the script: every launcher keeps naming the script by its path
+(the code keys read those literals), and the runner calls its main().
+Interpreter options before the script stay before the runner; -c and -m
+payloads and scripts outside scripts/ pass unchanged.
+================
+*/
+export function pythonScriptArgs( pythonArgs ) {
+	for ( let index = 0; index < pythonArgs.length; index++ ) {
+		const argument = String( pythonArgs[index] );
+		if ( OPTIONS_ENDING_SCRIPT.has( argument ) ) return [ ...pythonArgs ];
+		if ( OPTIONS_WITH_VALUE.has( argument ) ) {
+			index++;
+			continue;
+		}
+		if ( argument.startsWith( "-" ) ) continue;
+		if ( !scriptsProgram( argument ) ) return [ ...pythonArgs ];
+		return [ ...pythonArgs.slice( 0, index ), SCRIPT_RUNNER, ...pythonArgs.slice( index ) ];
+	}
+	return [ ...pythonArgs ];
+}
 
 /**
  * One finished interpreter attempt, successful or not. Never rejects; the
@@ -199,14 +290,47 @@ export function pythonExecutable() {
 	return { command: first.command, args: first.args };
 }
 
+/*
+================
+spawnPythonScript
+
+Starts one scripts/ program with the first interpreter, its output on this
+process's console, and resolves { status } (null when it could not start).
+The program runs through core/run.py (pythonAttempts), which imports the
+scripts/ tree by package, so the environment always carries scripts/ on
+PYTHONPATH (pythonEnvironment) over whatever env the caller passes: a
+caller's own env once dropped it and failed the image conversion with
+"No module named 'core'".
+================
+*/
+export function spawnPythonScript( script, args = [], env = process.env ) {
+	return new Promise( ( resolve ) => {
+		const [{ command, args: pythonArgs }] = pythonAttempts( [ script, ...args ] );
+		const child = spawn( command, pythonArgs, {
+			stdio: "inherit",
+			windowsHide: true,
+			env: pythonEnvironment( env )
+		} );
+		let settled = false;
+		const settle = ( status ) => {
+			if ( settled ) return;
+			settled = true;
+			resolve( { status } );
+		};
+		child.on( "error", () => settle( null ) );
+		child.on( "close", ( code ) => settle( code ) );
+	} );
+}
+
 /**
  * Interpreter candidates in order: SRO_PYTHON when set, then `py -3` and
  * `python` on Windows, or `python3` and `python` elsewhere (macOS and Linux
  * ship no `py` launcher).
- * @param {string[]} pythonArgs
+ * @param {string[]} requestedArgs the interpreter arguments; a scripts/ program in them runs through core/run.py (pythonScriptArgs)
  * @returns {{ label: string, command: string, args: string[] }[]}
  */
-export function pythonAttempts( pythonArgs ) {
+export function pythonAttempts( requestedArgs ) {
+	const pythonArgs = pythonScriptArgs( requestedArgs );
 	const attempts = [];
 	if ( process.env.SRO_PYTHON ) {
 		attempts.push( { label: "SRO_PYTHON", command: process.env.SRO_PYTHON, args: [ ...pythonArgs ] } );
@@ -269,7 +393,7 @@ export async function runPython( pythonArgs, options ) {
  */
 function runPythonAttempt( command, args, cwd ) {
 	return new Promise( ( resolve ) => {
-		const child = spawn( command, args, { cwd, windowsHide: true } );
+		const child = spawn( command, args, { cwd, windowsHide: true, env: pythonEnvironment() } );
 		let stdout = "";
 		let stderr = "";
 		let settled = false;
@@ -353,7 +477,7 @@ function formatEnvironmentFailure( task, context, failures ) {
 		lines.push(
 			"A Python 3 interpreter is present but a required module is not importable from it - " +
 				"do NOT reinstall Python; install the build dependencies instead:",
-			"  py -3 -m pip install -r scripts/requirements.txt"
+			"  py -3 -m pip install -r scripts/config/requirements.txt"
 		);
 	} else {
 		lines.push(
@@ -384,4 +508,36 @@ function trimOutputTail( output ) {
 		return trimmed;
 	}
 	return `[... ${trimmed.length - STDERR_TAIL_LIMIT} chars trimmed ...]\n${trimmed.slice( -STDERR_TAIL_LIMIT )}`;
+}
+
+/*
+================
+pythonToolchain
+
+The interpreter and the named modules' versions as one string
+("python 3.12.10; PIL 12.3.0"), probed once per process for each module
+list; modules defaults to every module the resource build imports
+(clientInputs.mjs PYTHON_BUILD_MODULES). The one owner of the probe: the
+graph store mixes the default into the code hash of every Python
+closure, and the font and cursor actions carry their own list as a key
+param. A Python step's output can move with Pillow or fontTools while
+no file moves, and the build checks only that they import, not their
+versions. The probe reads nothing a build scope tracks, so it runs
+declared with no reads and leaves the enclosing lane complete
+(graph/reads.mjs).
+================
+*/
+const toolchains = new Map();
+export function pythonToolchain( modules = BUILD_MODULES ) {
+	const key = modules.join( "," );
+	if ( !toolchains.has( key ) ) {
+		const probe = runDeclared( () =>
+			runPython( [ "-c", TOOLCHAIN_PROBE, ...modules ], {
+				task: `Read the ${[ "python", ...modules ].join( ", " )} versions for the build's action keys`,
+				cwd: REPOSITORY_ROOT
+			} )
+		);
+		toolchains.set( key, probe.then( ( { stdout } ) => stdout.trim().split( /\r?\n/ ).join( "; " ) ) );
+	}
+	return toolchains.get( key );
 }

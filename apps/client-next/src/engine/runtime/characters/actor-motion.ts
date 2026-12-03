@@ -41,6 +41,7 @@ import type {
 } from "./internal/presentation-contract";
 import { createActorAdvance } from "./actor-advance";
 import { STALL_TITLE_MODE } from "@/engine/foundation/gameplay/interaction-approach";
+import { jobWarStrideRate } from "@/engine/foundation/gameplay/jobwar";
 
 const STALL_ACTION_MASK = 0x8000;
 const STALL_MOTION = 80;
@@ -366,6 +367,10 @@ export function createActorMotion( owner: ActorOwner ) {
 		if ( poseFrozen && (mask & 0x200) ) commands.push( { kind: "leave", state: 9 } );
 		if ( overrideChanged && state.actionMask !== undefined ) commands.push( { kind: "refresh" } );
 		const refresh = transitionActionStates( mask, moving, commands );
+		// Port-only (SRO_JOB_WAR): a caravan's cycles follow its speed and
+		// its drawn scale, so its feet keep to the ground (jobWarStrideRate).
+		const strideRate = ( role: string ) =>
+			role === "run" || role === "walk" ? jobWarStrideRate( entity, role === "run" ) : 1;
 		const entryRate = movementEntryRate(
 			renderPose,
 			nativePose,
@@ -542,7 +547,12 @@ export function createActorMotion( owner: ActorOwner ) {
 				if ( url ) steady = false;
 			}
 		}
-		if ( baseRole !== "stand" || state.clip !== clip ) steady = false;
+		// The role is read from stamped inputs alone (entity, stance,
+		// poseMoving, weapon set); while the clip it selects holds, a walk,
+		// run, sit or death loop advances only its locomotion clock, which
+		// reuse takes again at the frame's time. A clip change is the
+		// state change (started, below) and stays unsteady.
+		if ( state.clip !== clip ) steady = false;
 		if ( state.clip !== clip ) {
 			state.clip = clip;
 			state.started = seconds;
@@ -671,7 +681,7 @@ export function createActorMotion( owner: ActorOwner ) {
 							role === "run" ?
 							.1 :
 							.2;
-						state.locomotion.rate = effect.state === 9 ? entryRate : 1;
+						state.locomotion.rate = (effect.state === 9 ? entryRate : 1) * strideRate( role );
 					}
 				}
 			}
@@ -685,7 +695,7 @@ export function createActorMotion( owner: ActorOwner ) {
 		if ( !waiting && previousLocomotion?.clip === "" ) state.locomotion.enter = .2;
 		if ( previousLocomotion !== state.locomotion ) {
 			if ( stallClip && clip === stallClip ) state.locomotion.enter = .2;
-			state.locomotion.rate = baseRole === "run" || baseRole === "walk" ? entryRate : 1;
+			state.locomotion.rate = baseRole === "run" || baseRole === "walk" ? entryRate * strideRate( baseRole ) : 1;
 			// 777F60 mounts and 85E930 dismounts with PlayAnimation(0,0,0,0,1,1):
 			// no blend, so the rider snaps into and out of the ride pose.
 			if ( (previousLocomotion?.clip === "ride") !== (clip === "ride") ) {

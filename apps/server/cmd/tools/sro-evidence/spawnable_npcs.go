@@ -1,6 +1,15 @@
-// The spawnable-npcs subcommand prints the mission server's data-authored NPC
-// object-list roster as JSON. Asset builders consume this command instead of
-// maintaining a separate roster.
+/*
+===========================================================================
+
+spawnable_npcs.go - the NPC asset roster the model bake consumes
+
+The spawnable-npcs subcommand prints the mission server's data-authored NPC
+object-list roster as JSON. Asset builders consume this command instead of
+maintaining a separate roster, so a kind the server can stand but this
+export omits is drawn by no client: every kind must be named here.
+
+===========================================================================
+*/
 package main
 
 import (
@@ -9,14 +18,41 @@ import (
 	"os"
 
 	"opensro.online/server/internal/game/progression"
+	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
+)
+
+/*
+================
+npcRosterRef
+
+One roster entry: the identity a spawn's RefObjID binds to, and the
+codename the bake keys its model on.
+================
+*/
+// Where a roster reference comes from. Only placed references are the
+// authored town roster; the others are port-only additions whose number
+// follows the season tables and the switches in force.
+const (
+	rosterKindPlaced          = "placed"
+	rosterKindSeasonalLook    = "seasonal-look"
+	rosterKindArena           = "arena-kind"
+	rosterKindTempleAttendant = "temple-attendant"
 )
 
 type npcRosterRef struct {
 	RefObjID uint32 `json:"refObjId"`
 	Codename string `json:"codename"`
+	Kind     string `json:"kind"`
 }
 
+/*
+================
+npcRosterOutput
+
+The command's wire shape.
+================
+*/
 type npcRosterOutput struct {
 	Format      string         `json:"format"`
 	Source      string         `json:"source"`
@@ -25,15 +61,53 @@ type npcRosterOutput struct {
 	Refs        []npcRosterRef `json:"refs"`
 }
 
+/*
+================
+runSpawnableNPCs
+
+Resolves the roster and prints it as indented JSON.
+================
+*/
 func runSpawnableNPCs(args []string) error {
 	dir, err := resolveEvidenceTextdataDir("spawnable-npcs", args)
 	if err != nil {
 		return fmt.Errorf("textdata: %w", err)
 	}
+	refs, err := spawnableNpcRefs(dir)
+	if err != nil {
+		return err
+	}
+	output := npcRosterOutput{
+		Format:      "sro-spawnable-npc-roster",
+		Source:      "simulation.LoadNpcWorldRoster: unique RefObj types from enabled npcpos.txt positions joined with the native NPC TID gate and characterdata, then the seasonal look references (simulation.LoadNpcLookRef), then the arena kinds the switches in force stand (simulation.LoadArenaKinds), then the Forgotten World attendants (simulation.LoadTempleAttendants)",
+		TextdataDir: dir,
+		Count:       len(refs),
+		Refs:        refs,
+	}
 
+	encoder := json.NewEncoder(os.Stdout)
+	encoder.SetIndent("", "  ")
+	if err := encoder.Encode(output); err != nil {
+		return fmt.Errorf("encode: %w", err)
+	}
+	return nil
+}
+
+/*
+================
+spawnableNpcRefs
+
+Every reference the bake must carry, de-duplicated by RefObjID in
+first-seen order: the placed types, then the seasonal look references,
+then the arena kinds the switches in force stand, then the Forgotten
+World attendants. A switch whose kind the tables lack refuses here, as
+the GameWorld boot does, so a missing model never passes silently.
+================
+*/
+func spawnableNpcRefs(dir string) ([]npcRosterRef, error) {
 	roster := simulation.LoadNpcWorldRoster(dir)
 	if len(roster) == 0 {
-		return fmt.Errorf("npc roster: no enabled NPC positions resolved under %s", dir)
+		return nil, fmt.Errorf("npc roster: no enabled NPC positions resolved under %s", dir)
 	}
 	refs := make([]npcRosterRef, 0, len(roster))
 	seenRefObjIDs := make(map[uint32]struct{}, len(roster))
@@ -49,6 +123,7 @@ func runSpawnableNPCs(args []string) error {
 		refs = append(refs, npcRosterRef{
 			RefObjID: npc.RefObjID,
 			Codename: npc.Codename,
+			Kind:     rosterKindPlaced,
 		})
 	}
 	// Port-only, not native: the seasonal looks a placed NPC may wear
@@ -64,7 +139,7 @@ func runSpawnableNPCs(args []string) error {
 			continue
 		}
 		seenRefObjIDs[look.RefObjID] = struct{}{}
-		refs = append(refs, npcRosterRef{RefObjID: look.RefObjID, Codename: look.Codename})
+		refs = append(refs, npcRosterRef{RefObjID: look.RefObjID, Codename: look.Codename, Kind: rosterKindSeasonalLook})
 	}
 	// Port-only, not native: the arena kinds the switches in force stand
 	// (the Styria treasure box, the Battle Arena's poles and dropped
@@ -73,27 +148,29 @@ func runSpawnableNPCs(args []string) error {
 	// as the GameWorld boot does (simulation.LoadArenaKinds).
 	arenaKinds, err := simulation.LoadArenaKinds(dir)
 	if err != nil {
-		return fmt.Errorf("arena kinds: %w", err)
+		return nil, fmt.Errorf("arena kinds: %w", err)
 	}
 	for _, def := range arenaKinds.Defs() {
 		if _, duplicate := seenRefObjIDs[def.RefObjID]; duplicate {
 			continue
 		}
 		seenRefObjIDs[def.RefObjID] = struct{}{}
-		refs = append(refs, npcRosterRef{RefObjID: def.RefObjID, Codename: def.Codename})
+		refs = append(refs, npcRosterRef{RefObjID: def.RefObjID, Codename: def.Codename, Kind: rosterKindArena})
 	}
-	output := npcRosterOutput{
-		Format:      "sro-spawnable-npc-roster",
-		Source:      "simulation.LoadNpcWorldRoster: unique RefObj types from enabled npcpos.txt positions joined with the native NPC TID gate and characterdata, then the seasonal look references (simulation.LoadNpcLookRef), then the arena kinds the switches in force stand (simulation.LoadArenaKinds)",
-		TextdataDir: dir,
-		Count:       len(refs),
-		Refs:        refs,
+	// Port-only to v1.150, behind SRO_FORGOTTEN_WORLD_ENTRY: the attendants
+	// stand only in their worlds' layers (WorldNpc), never in npcpos, yet
+	// each needs its model baked. A load error refuses here as the GameWorld
+	// boot does (simulation.LoadTempleAttendants).
+	attendants, err := simulation.LoadTempleAttendants(dir, monster.ForgottenWorldEntryEnabled())
+	if err != nil {
+		return nil, fmt.Errorf("temple attendants: %w", err)
 	}
-
-	encoder := json.NewEncoder(os.Stdout)
-	encoder.SetIndent("", "  ")
-	if err := encoder.Encode(output); err != nil {
-		return fmt.Errorf("encode: %w", err)
+	for _, def := range simulation.TempleAttendantKinds(attendants) {
+		if _, duplicate := seenRefObjIDs[def.RefObjID]; duplicate {
+			continue
+		}
+		seenRefObjIDs[def.RefObjID] = struct{}{}
+		refs = append(refs, npcRosterRef{RefObjID: def.RefObjID, Codename: def.Codename, Kind: rosterKindTempleAttendant})
 	}
-	return nil
+	return refs, nil
 }

@@ -54,9 +54,7 @@ import { openStore } from "../graph/store.mjs";
 import { claimPublicFile } from "../shared/publicationLedger.mjs";
 import { writeJsonIfChangedSync } from "../shared/jsonOut.mjs";
 import { convertTextureTrees } from "../shared/convertImagesRunner.mjs";
-import { isMainScript } from "../shared/fsUtils.mjs";
 import { quatMultiply, quatRotateVector } from "../shared/math3d.mjs";
-import { refreshPrecompressedSidecars } from "../generatedManifestSidecars.mjs";
 import { gameRoot, modelReadRoots, publicAssetsRoot, retailTextdataRoot } from "../world/paths.mjs";
 
 const MODULE_FILE = fileURLToPath( import.meta.url );
@@ -298,6 +296,9 @@ export function rosterModelAction( model, attachedMotionRequests = defaultAttach
 	return {
 		name: rosterActionName( model ),
 		outputRoot: publicAssets,
+		// Written whole inside its run, never rewritten after: the store and
+		// the tree share one copy (graph/store.mjs).
+		link: true,
 		outputs: rosterModelFiles( model ).map( file =>
 			path.relative( publicAssets, file ).split( path.sep ).join( "/" )
 		),
@@ -450,7 +451,6 @@ export async function buildRoster( options = {} ) {
 	manifest.dress.equipment = await buildEquipmentVisuals( manifest.dress );
 	fs.mkdirSync( path.dirname( manifestPath ), { recursive: true } );
 	writeJsonIfChangedSync( manifestPath, manifest );
-	await refreshPrecompressedSidecars( [ manifestPath ], { onlyWhenStale: true } );
 	const removed = retireUnpublishedRosterOutputs( manifest );
 	if ( removed.length ) console.log( `[roster] retired ${removed.length} unpublished GLB output(s)` );
 	console.log(
@@ -458,11 +458,4 @@ export async function buildRoster( options = {} ) {
 			`manifest -> ${path.relative( gameRoot, manifestPath )}`
 	);
 	return { built, stored, modelCount: models.length, missing, manifestPath, removed: removed.length };
-}
-
-if ( isMainScript( import.meta.url ) ) {
-	const args = process.argv.slice( 2 );
-	await buildRoster( {
-		skipTextures: args.includes( "--skip-textures" )
-	} );
 }

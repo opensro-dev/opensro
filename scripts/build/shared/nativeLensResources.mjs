@@ -16,8 +16,6 @@ import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { extractedRoot, imageSourceRoot } from "../world/paths.mjs";
 import { publishFileFromTemp } from "./atomicPublish.mjs";
-import { isMainScript } from "./fsUtils.mjs";
-import { withGeneratedAssetsLock } from "../../rebuildLock.mjs";
 import { runMipGenerator, selectMipGenerator } from "./nativeMipGenerator.mjs";
 
 const LENS_COUNT = 8;
@@ -113,8 +111,4 @@ export function buildNativeLensResources() {
 		throw error;
 	} );
 	return buildPromise;
-}
-
-if ( isMainScript( import.meta.url ) ) {
-	await withGeneratedAssetsLock( "native lens resources", buildNativeLensResources );
 }

@@ -12,17 +12,16 @@ published, and its close button hides it.
 */
 import "../helpers/native-source-loader.mjs";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
 import { test } from "node:test";
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { uiFixture } from "../helpers/ui-fixture.mjs";
 import { defined } from "../helpers/defined.mjs";
+import { publishedAssetExistsSync } from "../../../../scripts/lib/publishedAsset.mjs";
 const { SERVER_EVENT_ART } = await import( "../../src/engine/runtime/ui/hud/server-event-hud.ts" );
 
 const GAUGE = { id: 30001, count: 59, goal: 118 };
 
 test("the production UI draws the gauge a mission sends and closes it", t => {
-	const published = existsSync( CLIENT_PUBLIC_ROOT + SERVER_EVENT_ART + "wind.png" );
+	const published = publishedAssetExistsSync( SERVER_EVENT_ART + "wind.png" );
 	const f = uiFixture();
 	t.after( () => f.dispose() );
 	let now = 0, view;

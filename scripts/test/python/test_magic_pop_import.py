@@ -13,21 +13,22 @@ Off (or no v1.696 client) reaps every output and leaves the tree as the
 earlier steps wrote it.
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import json
-import os
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-import cap110_item_import as shared  # noqa: E402
-import cap110_items as items  # noqa: E402
-import jupiter_import as jupiter  # noqa: E402
-import magic_pop_import as pop  # noqa: E402
-import mall_avatar_import as avatars  # noqa: E402
-import sro_pk2  # noqa: E402
-from test_nasrun_import import archive_bytes, utf16  # noqa: E402
+from cap110 import cap110_item_import as shared
+from cap110 import cap110_items as items
+from core import pin_file
+from content import jupiter_import as jupiter
+from content import magic_pop_import as pop
+from avatars import mall_avatar_import as avatars
+from core import sro_pk2
+from test_nasrun_import import archive_bytes, utf16
+from core import build_env
 
 # Native ids the output tree holds (v1.150 rows) and the later ids of the
 # fixture's v1.696 rows; the import must never keep a later id.
@@ -319,7 +320,7 @@ class MagicPopImportTest(unittest.TestCase):
 			return [{"archive": "Data", "path": path, "source": "later", "sha256": "x"}]
 
 		with mock.patch.object(avatars, "open_archives", open_archives), \
-				mock.patch.object(jupiter, "require_v1696_pin", lambda root, names: None), \
+				mock.patch.object(pin_file, "require_pinned_archives", lambda *args: None), \
 				mock.patch.object(shared, "copy_asset_closure", copy_asset_closure), \
 				mock.patch.object(shared, "copy_resource_closure", copy_resource_closure):
 			return pop.add_magic_pop(native, output, later, env=env)
@@ -342,7 +343,7 @@ class MagicPopImportTest(unittest.TestCase):
 	def test_default_is_on(self):
 		self.assertTrue(pop.flag_enabled({}))
 		self.assertTrue(pop.flag_enabled({pop.FLAG: "on"}))
-		for value in ("0", "off", "false", "no", " OFF "):
+		for value in ("0", "off", "false", " OFF "):
 			self.assertFalse(pop.flag_enabled({pop.FLAG: value}))
 
 	# ================
@@ -552,7 +553,7 @@ class MagicPopImportTest(unittest.TestCase):
 	# test_off_reaps_every_output
 	# ================
 	def test_off_reaps_every_output(self):
-		for env in ({pop.FLAG: "off"}, {pop.ROOT_ENV: ""}):
+		for env in ({pop.FLAG: "off"}, {build_env.V1696_ROOT_ENV: ""}):
 			with tempfile.TemporaryDirectory() as root:
 				later, native, output, text_root = self.fixture(Path(root))
 				summary = self.run_import(later, native, output, {})

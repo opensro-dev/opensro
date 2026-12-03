@@ -10,7 +10,18 @@ SRO_PYTHON always comes first; Windows keeps the py launcher, other hosts
 */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { pythonAttempts, pythonExecutable } from "../../build/shared/pythonRun.mjs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+	pythonAttempts,
+	pythonEnvironment,
+	pythonExecutable,
+	runPython,
+	spawnPythonScript
+} from "../../build/shared/pythonRun.mjs";
+
+const SCRIPTS_ROOT = fileURLToPath( new URL( "../../", import.meta.url ) );
 
 /*
 ================
@@ -81,4 +92,27 @@ test("a plain python task command resolves per platform", async () => {
 		withEnvironment( "darwin", "/venv/bin/python", () => resolveProcessCommand( "python", [ "x.py" ] ) ),
 		{ executable: "/venv/bin/python", args: [ "x.py" ] }
 	);
+});
+
+test("pythonEnvironment puts scripts/ first and keeps the caller's PYTHONPATH after it", () => {
+	const kept = pythonEnvironment( { PYTHONPATH: "/elsewhere", OTHER: "1" } );
+	assert.deepEqual( kept.PYTHONPATH.split( path.delimiter ), [ SCRIPTS_ROOT, "/elsewhere" ] );
+	assert.equal( kept.OTHER, "1" );
+	assert.equal( pythonEnvironment( {} ).PYTHONPATH, SCRIPTS_ROOT );
+});
+
+// #5038: a Python run from any folder imports the scripts tree by package,
+// and the package is scripts/build, not a same-named folder elsewhere.
+test("a Python run imports the scripts packages from scripts/", async () => {
+	const probe = "from core import pin_file; import build; print(build.__file__)";
+	const result = await runPython( [ "-c", probe ], { task: "import model probe", cwd: os.tmpdir() } );
+	assert.equal( path.resolve( result.stdout.trim() ), path.join( SCRIPTS_ROOT, "build", "__init__.py" ) );
+});
+
+test("a scripts/ program started with a caller's env still imports the scripts packages", async () => {
+	// build_skill_ui.py --help parses its arguments and exits before any read
+	// or write; through core/run.py it imports core.sro_paths first.
+	const program = path.join( SCRIPTS_ROOT, "build", "build_skill_ui.py" );
+	const result = await spawnPythonScript( program, [ "--help" ], { ...process.env, PYTHONPATH: "" } );
+	assert.equal( result.status, 0 );
 });

@@ -12,12 +12,12 @@ be absolute, as on the Node side.
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import tempfile
 import unittest
 from pathlib import Path
 
-import sro_paths  # noqa: E402
+from core import sro_paths
 
 
 class SharedCachePathTests(unittest.TestCase):

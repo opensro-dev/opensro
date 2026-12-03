@@ -16,13 +16,18 @@ award skips - a second character of the account, a kill past the level
 band, a GM-spawned or arena kill - cannot roll either. Nothing is
 saved: each roll is independent, there is no cap, and a winner whose
 bag cannot hold the prize keeps neither (planInventoryGrant refuses a
-full bag as for quest rewards). Off, the default, is native.
+full bag as for quest rewards). One skip is not silent: a present
+contributor past the level band is told the lucky drop did not roll
+for them (#4828; the owner kept the band and asked for the notice).
+Off, the default, is native.
 
 ===========================================================================
 */
 package action
 
 import (
+	"fmt"
+
 	log "github.com/sirupsen/logrus"
 
 	"opensro.online/server/internal/game/enterworld"
@@ -32,7 +37,7 @@ import (
 	"opensro.online/server/internal/game/world/simulation"
 )
 
-// The prizes, the rows scripts/nasrun_import.py stages: the plain
+// The prizes, the rows scripts/content/nasrun_import.py stages: the plain
 // A grade Spirits the token shop sells in both sexes, and Sabakun's
 // jewel. Inferred: the owner's table names "the Spirit" as one prize,
 // and the six A rows share one price, so the drop grants the plain row
@@ -51,6 +56,11 @@ const (
 	nasrunJewelDropNotice  = "Lucky drop: Sabakun's Jewel is in your bag."
 )
 
+// nasrunBandNotice tells a present contributor past the level band why
+// no lucky drop rolled for them (#4828); the band it names is
+// nasrun.TokenLevelBand.
+const nasrunBandNotice = "You are more than %d levels above this unique, so its lucky drop did not roll for you."
+
 /*
 ================
 payNasrunLuckyDropsInsideDoor
@@ -58,7 +68,8 @@ payNasrunLuckyDropsInsideDoor
 Rolls each eligible contributor's lucky drops for a fatal unique hit
 and grants what was won: the winner's grant frames and notice on the
 reply, the others' as recipient frames. Same door, same roster and
-same exclusions as payNasrunTokensInsideDoor.
+same exclusions as payNasrunTokensInsideDoor. A present contributor
+the band leaves out gets the band notice instead of a roll (#4828).
 ================
 */
 func (rt *Runtime) payNasrunLuckyDropsInsideDoor(division string, actor *enterworld.Character, roster rewardRoster, impact simulation.MonsterDamageResult, at simulation.Spawn, arena bool, now int64) ([]wire.Frame, []RecipientFrames) {
@@ -72,7 +83,16 @@ func (rt *Runtime) payNasrunLuckyDropsInsideDoor(division string, actor *enterwo
 	roll := dropRoller{rt}
 	var actorFrames []wire.Frame
 	var others []RecipientFrames
-	for _, earner := range rt.nasrunTokenEarners(division, roster, impact, at, now) {
+	earners, bandSkipped := rt.nasrunTokenEarners(division, roster, impact, at, now)
+	for _, skipped := range bandSkipped {
+		frame := sookBanner(fmt.Sprintf(nasrunBandNotice, nasrun.TokenLevelBand))
+		if skipped.character == actor {
+			actorFrames = append(actorFrames, frame)
+		} else {
+			others = append(others, RecipientFrames{CharacterID: skipped.character.ID, Frames: []wire.Frame{frame}})
+		}
+	}
+	for _, earner := range earners {
 		c := earner.character
 		var grant []inventory.ItemAmount
 		var notices []string

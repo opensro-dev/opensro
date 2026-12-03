@@ -10,7 +10,8 @@ a malformed or repeated row, and the sha256 pins.
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+from core import pin_file
 import hashlib
 import sys
 import tempfile
@@ -18,7 +19,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import import_vsro_optional_teleport as importer  # noqa: E402
+from vsro import import_vsro_optional_teleport as importer
 
 
 # ================
@@ -92,7 +93,7 @@ class PinTests(unittest.TestCase):
 
 class MainPinTests(unittest.TestCase):
 	def setUp(self):
-		importer.stage1._verified_archives.clear()
+		pin_file.forget_verified_archives()
 		self.root = tempfile.TemporaryDirectory()
 		self.addCleanup(self.root.cleanup)
 		self.vsro = Path(self.root.name)
@@ -104,7 +105,7 @@ class MainPinTests(unittest.TestCase):
 
 	def test_main_refuses_a_client_that_is_not_the_pinned_one(self):
 		(self.vsro / "Media.pk2").write_bytes(b"some other client")
-		with self.assertRaisesRegex(SystemExit, "does not match the pinned"):
+		with self.assertRaisesRegex(SystemExit, "does not match its pin"):
 			self.run_main()
 
 	def test_main_refuses_a_missing_archive(self):

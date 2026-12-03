@@ -70,7 +70,7 @@ The main checkout for a checkout root: the checkout itself, or the one a
 linked git worktree's .git file names ("gitdir: <main>/.git/worktrees/<name>";
 a main checkout's .git is a directory). The built trees live there, so a
 worktree reads them with no environment. scripts/lib/generatedRoot.mjs and
-scripts/sro_paths.py hold the same rule.
+scripts/core/sro_paths.py hold the same rule.
 ==================
 */
 func MainCheckoutRoot(checkout string) (string, error) {
@@ -127,7 +127,7 @@ or a junction, broken or not - unless that tree's override is set (lookup
 reads the environment). The main checkout's trees are the only ones any
 tool reads and builds, so a second one is a stale tree waiting to be used.
 Empty for the main checkout. scripts/lib/generatedRoot.mjs and
-scripts/sro_paths.py hold the same rule.
+scripts/core/sro_paths.py hold the same rule.
 ==================
 */
 func WorktreeCopies(checkout, main string, lookup func(string) string) ([]string, error) {

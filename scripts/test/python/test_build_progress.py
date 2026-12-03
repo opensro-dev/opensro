@@ -10,13 +10,15 @@ marks each step, even one that raises.
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import contextlib
 import io
+from pathlib import Path
+import tempfile
 import threading
 import unittest
 
-import build_progress
+from core import build_progress
 
 
 class BuildProgressTest(unittest.TestCase):
@@ -83,13 +85,18 @@ class BuildProgressTest(unittest.TestCase):
 	# heartbeat after a failure never names a step that is not running.
 	# ================
 	def test_runner_marks_a_step_that_raises(self):
-		import variant_steps
+		from variant import variant_steps
 
 		seen = []
 
 		class Failing(variant_steps.Runner):
 			def __init__(self):
 				self.steps = [{"name": "broken"}]
+				# The step's deadline watch names its diagnostics folder by
+				# the variant; with no deadline set it never writes there.
+				self.variant = Path(tempfile.gettempdir())
+				self.budget = build_progress.Budget(None)
+				self.profile = self.stop_after = None
 
 			def settle_step(self, index):
 				seen.append(build_progress.position_line())

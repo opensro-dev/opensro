@@ -13,6 +13,7 @@ operator's goods (the elixirs at 1,000,000, the degree 9 stones).
 package main
 
 import (
+	"opensro.online/server/internal/testsupport/clientdata"
 	"testing"
 
 	"opensro.online/server/internal/catalogue"
@@ -54,6 +55,7 @@ grocer's degree 9 STR stone at 2,000,000.
 */
 func TestPublishedShopsAreTheShardsShops(t *testing.T) {
 	tier.Long(t, "the published shops are the shard's shipped shops")
+	clientdata.RequireNativeGameData(t)
 	dir := gamedatatest.TextdataDir(t)
 	items := enterworld.NewTextdataItems(dir)
 	priced := map[string]uint64{

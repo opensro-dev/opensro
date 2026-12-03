@@ -76,6 +76,10 @@ const (
 	itemUseExpansion
 	itemUseTempleHole
 	itemUseSummonFlower
+	itemUseCollectionBook
+	itemUseSiegeManual
+	itemUseSiegeTablet
+	itemUseShockBomb
 )
 
 /*
@@ -108,6 +112,14 @@ func admittedItemUseFamily(ref *enterworld.ItemRef) itemUseFamily {
 	// Hole handler (forgotten-world-entry-v1188.md claim 4.1).
 	if ref.TypeIDs == templeHoleTypeIDs && monster.ForgottenWorldEntryEnabled() {
 		return itemUseTempleHole
+	}
+	// The Collection Book's talismans (3/3/12/5) are ordinary item uses
+	// (forgotten-world-collection-book-v1188.md, section 1): the server
+	// reads the theme and slot from the item's codename, never from the
+	// request. The v1.188 book ships behind SRO_CAP110_TEMPLE; v1.150 has
+	// no book.
+	if ref.TypeIDs == collectionBookTypeIDs && monster.TempleEnabled() {
+		return itemUseCollectionBook
 	}
 	if ref.TypeIDs == [4]int64{3, 3, 12, 1} {
 		return itemUseMercenary
@@ -193,9 +205,22 @@ func admittedItemUseFamily(ref *enterworld.ItemRef) itemUseFamily {
 	}
 	// Native family 6: a firework only needs a living user; its whole effect
 	// is the item visual every use publishes. Type 4 = 2 is the fortress shock
-	// bomb, a siege item.
+	// bomb, a siege item (shock_bomb.go).
 	if ref.TypeIDs == [4]int64{3, 3, 6, 1} {
 		return itemUseFirework
+	}
+	if ref.TypeIDs == shockBombTypeIDs {
+		return itemUseShockBomb
+	}
+	// The barricade and camp manuals: the server's expendable case for
+	// TID4 8, its siege summon check (siege_manual.go).
+	if ref.TypeIDs == siegeManualTypeIDs {
+		return itemUseSiegeManual
+	}
+	// The fortress tablets, guard scrolls and flags: the server's
+	// expendable cases for TID4 6, 7 and 9 (siege_tablet.go).
+	if ref.TypeIDs == siegeTabletTypeIDs || ref.TypeIDs == siegeGuardTypeIDs || ref.TypeIDs == siegeFlagTypeIDs {
+		return itemUseSiegeTablet
 	}
 	// The reverse return scroll (reversereturn.go), spent from the bag.
 	if ref.TypeIDs == [4]int64{3, 3, 3, 3} {

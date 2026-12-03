@@ -42,6 +42,9 @@ its own override (SRO_SERVER_GAME_DATA_ROOT, apps/server/AGENTS.md).
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { stateRootOf, statePath } from "./stateLayout.mjs";
+
+export { migrateStateRoot, STATE_ENTRIES, STATE_ROLES, stateRootOf, statePath } from "./stateLayout.mjs";
 
 export const GENERATED_ROOT_ENV = "SRO_GENERATED_ROOT";
 
@@ -53,7 +56,7 @@ resolveMainCheckout
 
 The main checkout: checkout itself, or the one a linked worktree's .git file
 names ("gitdir: <main>/.git/worktrees/<name>"; a main checkout's .git is a
-directory). The Python twin is scripts/sro_paths.py, the Go one
+directory). The Python twin is scripts/core/sro_paths.py, the Go one
 config.MainCheckoutRoot.
 ================
 */
@@ -155,7 +158,7 @@ generated-assets lock already lives.
 ================
 */
 export function resolveBuildStateRoot( generatedRoot = GENERATED_ROOT ) {
-	return path.join( path.dirname( generatedRoot ), ".state" );
+	return stateRootOf( path.dirname( generatedRoot ) );
 }
 
 export const BUILD_STATE_ROOT = resolveBuildStateRoot();
@@ -181,6 +184,10 @@ export function resolveSharedCacheRoot( env = process.env ) {
 }
 
 export const SHARED_CACHE_ROOT = resolveSharedCacheRoot();
+// The content caches named so far (sharedCachePath), as folded roots.
+const contentCacheRoots = new Set();
+// process.platform where two spellings name one folder.
+const WINDOWS = "win32";
 
 /*
 ================
@@ -194,7 +201,45 @@ key.
 ================
 */
 export function sharedCachePath( name, treeLocal, sharedRoot = SHARED_CACHE_ROOT ) {
-	return sharedRoot ? path.join( sharedRoot, name ) : treeLocal;
+	const root = sharedRoot ? path.join( sharedRoot, name ) : treeLocal;
+	contentCacheRoots.add( foldedPath( root ) );
+	return root;
+}
+
+/*
+================
+insideContentCache
+
+Whether file lies in a content cache this process has named
+(sharedCachePath). A build step's read tracker asks (build/graph/
+reads.mjs): what such a cache holds is decided by the key it is named
+by, and the step derived that key from its real inputs, so the cache's
+own files tell the step nothing more. Recorded as inputs they tied a
+lane's record to where the cache sits and to its pruning: 12,649 of two
+lanes' recorded reads were action store objects by absolute path
+(2026-12-02), so moving the store out of a staging, or pruning an
+object by age, would have run both lanes again (#5087).
+================
+*/
+export function insideContentCache( file ) {
+	const folded = foldedPath( file );
+	for ( const root of contentCacheRoots ) {
+		if ( folded === root || folded.startsWith( root + path.sep ) ) return true;
+	}
+	return false;
+}
+
+/*
+================
+foldedPath
+
+An absolute path as two spellings of one folder compare equal: lower
+case on Windows.
+================
+*/
+function foldedPath( file ) {
+	const resolved = path.resolve( file );
+	return process.platform === WINDOWS ? resolved.toLowerCase() : resolved;
 }
 
 /*
@@ -202,11 +247,37 @@ export function sharedCachePath( name, treeLocal, sharedRoot = SHARED_CACHE_ROOT
 buildStatePath
 
 A path inside the build state beside the generated root: the reuse caches
-that describe this tree. sro_paths.py build_state_path is the Python twin.
+that describe this tree. The first part names a state-layout.json entry,
+which places it in its role folder (stateLayout.mjs). sro_paths.py
+build_state_path is the Python twin.
 ================
 */
-export function buildStatePath( ...parts ) {
-	return path.join( BUILD_STATE_ROOT, ...parts );
+export function buildStatePath( name, ...rest ) {
+	return statePath( BUILD_STATE_ROOT, name, ...rest );
+}
+
+/*
+================
+checkoutStatePath
+
+An entry of one checkout's own .state (its locks, its gate logs), not the
+build state beside the generated tree.
+================
+*/
+export function checkoutStatePath( checkout, name, ...rest ) {
+	return statePath( stateRootOf( checkout ), name, ...rest );
+}
+
+/*
+================
+mainStatePath
+
+An entry of the main checkout's .state, which every worktree shares (the
+check stamps, the client caches, revtool's data).
+================
+*/
+export function mainStatePath( checkout, name, ...rest ) {
+	return checkoutStatePath( resolveMainCheckout( checkout ), name, ...rest );
 }
 
 /*

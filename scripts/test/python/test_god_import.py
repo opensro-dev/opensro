@@ -8,9 +8,10 @@ authored levels, into the one cap110-temple.txt the server reads; the
 switch off reaps exactly what the marker enrolled.
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
-import later_fixtures  # noqa: E402
-import later_tables  # noqa: E402
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+from core import pin_file
+import later_fixtures
+from content import later_tables
 import hashlib
 import json
 import os
@@ -20,9 +21,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import god_import as god  # noqa: E402
-import god_rewards  # noqa: E402
-import later_world_import as later  # noqa: E402
+from cap110 import cap110_skill_effects as effects
+from content import god_import as god
+from content import god_rewards
+from content import jupiter_import as jupiter
+from content import later_world_import as later
 
 CONTROLS = {
 	"ID": 1, "ObjectID": 2, "AIQoS": 0, "MaxStamina": 150, "StaminaVariance": 50,
@@ -37,6 +40,12 @@ WORLDS = {str(world): {"CodeName": f"GROUP_GOD_{world}", "Type": 0, "Regions": [
 	for world in god.ALL_WORLDS}
 ON = {"SRO_CAP110_TEMPLE": "on", "SRO_CAP110_MONSTERS": "on"}
 OFF = {"SRO_CAP110_TEMPLE": "", "SRO_CAP110_MONSTERS": ""}
+# Three passes over one tree: a clean one, the rerun that dropped a
+# claimed kind's characterinfo row, and the one that wrote it back.
+GOD_PASSES = 3
+# A Flame kind Jupiter stages too, and its released identity (#5133).
+STANDING_FLAME = "MOB_GOD_FLAME_KIND"
+STANDING_FLAME_ID = "50573"
 
 
 # ================
@@ -97,11 +106,21 @@ def nest(nest_id, code, world, region=24929, spawn_type=0):
 
 
 # ================
+# characterinfo_codes
+#
+# The codenames the tree's skilleffect.txt carries a characterinfo row for.
+# ================
+def characterinfo_codes(text_root):
+	text = effects.tables.decode_table((text_root / effects.SKILL_EFFECT_TABLE).read_bytes())
+	return effects.characterinfo_codenames(text)
+
+
+# ================
 # GodImportTest
 # ================
 class GodImportTest(unittest.TestCase):
 	def setUp(self):
-		god._verified_archives.clear()
+		pin_file.forget_verified_archives()
 
 	# ================
 	# fixture
@@ -259,7 +278,7 @@ class GodImportTest(unittest.TestCase):
 			nest(3, "MOB_GOD_GHOST_KIND", 77, spawn_type=1)]
 		with tempfile.TemporaryDirectory() as root:
 			v1696, native, output, source, text_root, pins = self.fixture(Path(root), rows)
-			with mock.patch.object(god, "archive_pins", return_value=pins):
+			with pin_file.stand_in_pins(pin_file.V1696.pin_file, pins):
 				with mock.patch.dict(os.environ, ON):
 					summary = god.add_monsters(v1696, native, output, source)
 			self.assertEqual(sorted(summary["areas"]), ["flame", "togui", "wreck"])
@@ -281,13 +300,78 @@ class GodImportTest(unittest.TestCase):
 			self.assertEqual(converted[1], "103")
 
 	# ================
+	# test_a_kind_jupiter_staged_stays_on_its_row
+	#
+	# Jupiter runs before this layer and stages the kinds its skills
+	# summon (#5041), three of which Flame Mountain's nests place. The
+	# layer refused them as already standing, which failed every build
+	# with both layers on at the later-god step. The kind stays on
+	# Jupiter's row, and the population still places it.
+	# ================
+	def test_a_kind_jupiter_staged_stays_on_its_row(self):
+		with tempfile.TemporaryDirectory() as root:
+			v1696, native, output, source, text_root, pins = self.standing_flame_fixture(Path(root))
+			summary = self.god_pass(v1696, native, output, source, pins)
+			self.assertEqual(summary["nests"], 2)
+			population = json.loads((text_root / god.POPULATION_FILE).read_text(encoding="utf-8"))
+			self.assertEqual([row["Codename"] for row in population["Rows"]], ["MOB_GOD_TOGUI_KIND", "MOB_GOD_FLAME_KIND"])
+			shard = (text_root / god.CHARACTER_SHARD).read_bytes().decode("utf-16")
+			self.assertIn("MOB_GOD_TOGUI_KIND", shard)
+			self.assertNotIn("MOB_GOD_FLAME_KIND", shard)
+			held = (text_root / jupiter.CHARACTER_SHARD).read_bytes().decode("utf-16")
+			self.assertIn("50573\tMOB_GOD_FLAME_KIND", held)
+
+	# ================
+	# test_a_claimed_standing_kind_keeps_its_characterinfo_row
+	#
+	# The pass writes the characterinfo row of every kind its prefixes
+	# claim, a Flame kind Jupiter stages too. A rerun counted a row as its
+	# own only for kinds it staged, so the row was stale on the second
+	# pass, dropped, and back on the third. Reachable by a direct caller
+	# or a --reuse of a tree whose step journal was lost; the step runner
+	# rolls a stale step back before it reruns.
+	# ================
+	def test_a_claimed_standing_kind_keeps_its_characterinfo_row(self):
+		with tempfile.TemporaryDirectory() as root:
+			v1696, native, output, source, text_root, pins = self.standing_flame_fixture(Path(root))
+			for run in range(1, GOD_PASSES + 1):
+				summary = self.god_pass(v1696, native, output, source, pins)
+				self.assertIn(STANDING_FLAME, characterinfo_codes(text_root), f"pass {run}")
+				self.assertIn(STANDING_FLAME, summary["characterInfo"], f"pass {run}")
+
+	# ================
+	# standing_flame_fixture
+	#
+	# The GOD fixture with a Togui and a Flame nest, and the Flame kind
+	# already standing on Jupiter's shard (#5133).
+	# ================
+	def standing_flame_fixture(self, root):
+		rows = [nest(1, "MOB_GOD_TOGUI_KIND", 63), nest(2, STANDING_FLAME, 69)]
+		native_char, standing = ["0"] * 104, ["0"] * 120
+		native_char[1], native_char[2] = "100", "MOB_NATIVE"
+		standing[0], standing[1], standing[2] = "1", STANDING_FLAME_ID, STANDING_FLAME
+		v1696, native, output, source, text_root, pins = self.fixture(root, rows)
+		later_fixtures.write_sharded(text_root, "characterdata.txt", {
+			"characterdata_5000.txt": [native_char], jupiter.CHARACTER_SHARD: [standing]})
+		return v1696, native, output, source, text_root, pins
+
+	# ================
+	# god_pass
+	#
+	# One GOD import with both switches on, under the fixture's pins.
+	# ================
+	def god_pass(self, v1696, native, output, source, pins):
+		with pin_file.stand_in_pins(pin_file.V1696.pin_file, pins), mock.patch.dict(os.environ, ON):
+			return god.add_monsters(v1696, native, output, source)
+
+	# ================
 	# test_temple_without_its_pairing_refuses
 	# ================
 	def test_temple_without_its_pairing_refuses(self):
 		rows = [nest(1, "MOB_GOD_TOGUI_KIND", 63)]
 		with tempfile.TemporaryDirectory() as root:
 			v1696, native, output, source, text_root, pins = self.fixture(Path(root), rows)
-			with mock.patch.object(god, "archive_pins", return_value=pins):
+			with pin_file.stand_in_pins(pin_file.V1696.pin_file, pins):
 				with mock.patch.dict(os.environ, {"SRO_CAP110_TEMPLE": "on", "SRO_CAP110_MONSTERS": ""}):
 					with self.assertRaisesRegex(ValueError, "SRO_CAP110_TEMPLE requires SRO_CAP110_MONSTERS"):
 						god.add_monsters(v1696, native, output, source)
@@ -300,7 +384,7 @@ class GodImportTest(unittest.TestCase):
 		rows = [nest(1, "MOB_GOD_TOGUI_KIND", 63)]
 		with tempfile.TemporaryDirectory() as root:
 			v1696, native, output, source, text_root, pins = self.fixture(Path(root), rows)
-			with mock.patch.object(god, "archive_pins", return_value=pins):
+			with pin_file.stand_in_pins(pin_file.V1696.pin_file, pins):
 				with mock.patch.dict(os.environ, ON):
 					god.add_monsters(v1696, native, output, source)
 				with mock.patch.dict(os.environ, OFF):
@@ -372,7 +456,7 @@ class GodImportTest(unittest.TestCase):
 		extra = [later_row("NPC_INS_TOGUI_01", "UIO_OBJ_NPC_INS_TOGUI_01", 0)]
 		with tempfile.TemporaryDirectory() as root:
 			v1696, native, output, source, text_root, pins = self.fixture(Path(root), rows, extra)
-			with mock.patch.object(god, "archive_pins", return_value=pins):
+			with pin_file.stand_in_pins(pin_file.V1696.pin_file, pins):
 				with mock.patch.dict(os.environ, ON):
 					summary = god.add_monsters(v1696, native, output, source)
 			self.assertEqual(summary["npcRows"], 1)
@@ -388,10 +472,50 @@ class GodImportTest(unittest.TestCase):
 		rows = [nest(1, "MOB_GOD_TOGUI_KIND", 63), nest(2, "MOB_GOD_TOGUI_GHOST", 63)]
 		with tempfile.TemporaryDirectory() as root:
 			v1696, native, output, source, text_root, pins = self.fixture(Path(root), rows)
-			with mock.patch.object(god, "archive_pins", return_value=pins):
+			with pin_file.stand_in_pins(pin_file.V1696.pin_file, pins):
 				with mock.patch.dict(os.environ, ON):
 					with self.assertRaises(ValueError):
 						god.add_monsters(v1696, native, output, source)
+
+	# ================
+	# test_trigger_summons_stage_with_the_entry_switch
+	#
+	# A kind only a trigger summons stands in no nest. With the entry
+	# switch on it joins its world's family and its row is staged (the
+	# server refuses the trigger file without it); off, it stays out.
+	# ================
+	def test_trigger_summons_stage_with_the_entry_switch(self):
+		rows = [nest(1, "MOB_GOD_GHOST_KIND", 77)]
+		summoned = later_row("MOB_GOD_GHOST_SUMMONED", "UIO_OBJ_MOB_GOD_GHOST_SUMMONED", 95)
+		source = {"worlds": {"77": [{"actions": [
+			{"kind": "NOTICE"}, {"kind": god.TRIGGER_SUMMON, "codeName": "MOB_GOD_GHOST_SUMMONED"}]}]}}
+		for entry, staged in (("on", True), ("", False)):
+			with self.subTest(entry=entry), tempfile.TemporaryDirectory() as root:
+				base = Path(root)
+				v1696, native, output, export, text_root, pins = self.fixture(base, rows, [summoned])
+				trigger_source = base / "triggers.json"
+				trigger_source.write_text(json.dumps(source), encoding="utf-8")
+				with pin_file.stand_in_pins(pin_file.V1696.pin_file, pins), \
+						mock.patch.object(god, "TRIGGER_SOURCE", trigger_source), \
+						mock.patch.dict(os.environ, {**ON, god.ENTRY_FLAG: entry}):
+					god.add_monsters(v1696, native, output, export)
+				shard = (text_root / god.CHARACTER_SHARD).read_bytes().decode("utf-16")
+				self.assertEqual("MOB_GOD_GHOST_SUMMONED" in shard, staged)
+				self.assertIn("MOB_GOD_GHOST_KIND", shard)
+
+	# ================
+	# test_summoned_claims_read_the_shipped_triggers
+	#
+	# The shipped trigger evidence summons the Shipwreck's eight curse
+	# ghosts, one per world 77-84; a trigger in a world outside the GOD
+	# bands is refused.
+	# ================
+	def test_summoned_claims_read_the_shipped_triggers(self):
+		self.assertEqual(god.summoned_claims(), {"wreck": {
+			f"MOB_GOD_GHOST_CURSE_{tier}{step}" for tier in "AB" for step in "1234"}})
+		stray = {"worlds": {"1": [{"actions": [{"kind": god.TRIGGER_SUMMON, "codeName": "MOB_X"}]}]}}
+		with self.assertRaisesRegex(ValueError, "not a GOD world"):
+			god.summoned_claims(stray)
 
 
 # ================
@@ -505,7 +629,7 @@ class FlameInteriorDataPassTest(unittest.TestCase):
 
 	def test_the_data_pass_copies_the_interior_and_enrols_it(self):
 		from test_later_world_import import pk2  # the suite's archive builder
-		import skytemple_import
+		from content import skytemple_import
 		textdata = later.tables.TEXTDATA
 		catalog = b'JMXV2DTI1001\r\n1\r\n00000 0x00000000 "ok" "native.ddj"\r\n'
 		with tempfile.TemporaryDirectory() as temp:

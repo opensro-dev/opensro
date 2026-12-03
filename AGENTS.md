@@ -118,10 +118,19 @@ Structure the code the way id did:
 - Explicit lifecycles: `Init` / `Shutdown` / `Frame` (or `Tick`) style entry
   points, owned by one module, called in a visible order.
 - One module owns each piece of state; others go through its functions.
-- Named constants for every magic number (`MAX_GENTITIES`, `maxTurnDeltaRad`).
+- Named constants for every magic number (`MAX_GENTITIES`, `maxTurnDeltaRad`):
+  masks, flags, type words, offsets, timings, sizes and limits. They sit in
+  one block at the top of the file, after the imports and before the first
+  type or function, each with a short comment and its native evidence. A
+  bare literal in a function body is limited to 0, 1, -1 and the like, where
+  the number means nothing beyond itself.
 - Few parameters. More than about four, or a list of optional callbacks,
   becomes one plain struct/object.
 - Straight-line code over clever code. Early returns over nesting.
+- At most two levels of nesting inside a function body: a loop holding an
+  `if` is the limit. Deeper code becomes an early return, a `continue`, or a
+  helper with its own banner. A closure's body counts from the enclosing
+  function.
 - Short native provenance: cite an address as evidence in a comment, name the
   value in a constant, keep long disassembly trails in `../research`.
 
@@ -150,7 +159,7 @@ Never minify or join statements to satisfy a gate. The JS/TS layout is
 enforced: `pnpm task check:format` fails on any unformatted file that is not
 in the shrinking ledger `scripts/checks/format-baseline.txt`. After changing a
 listed file, run `pnpm exec dprint fmt <path>`, then
-`node scripts/checks/check_formatting.mjs --update` to drop it from the ledger.
+`pnpm task check:format -- --update` to drop it from the ledger.
 
 ### Text encoding
 
@@ -170,6 +179,11 @@ is mechanical (reverse it and reproduce the old hash) before re-freezing.
 
 ## Architecture
 
+- A PR that retires a step, script or profile names every guarantee it
+  provided and the gate that holds each one now. e4c11c187 (#408) retired
+  the compact release profile for its unused zstd copies and silently took
+  its other job, dropping the loose duplicates of the packs, with it; the
+  build then grew to 11 GB beside a 2 GB download (#5005).
 - Fix contracts end to end. No heuristics, dev-only flags, response rewriting
   or header forging to make something appear to work. localhost, LAN/HTTPS
   and cloud run one code path.
@@ -180,9 +194,15 @@ is mechanical (reverse it and reproduce the old hash) before re-freezing.
 - Generated output belongs in `.generated/` or `.state/`, not in the source
   tree.
 - One owner says where `.generated/` is: `scripts/lib/generatedRoot.mjs`
-  (Python: `scripts/sro_paths.py`; Go tests: `clientdata.ClientPublicRoot`).
+  (Python: `scripts/core/sro_paths.py`; Go tests: `clientdata.ClientPublicRoot`).
   Never build a `.generated/...` path yourself; `check:generated-root`
   refuses it.
+- A `.state/` folder has five role folders: `cache`, `ledgers`, `locks`,
+  `logs`, `re`. Each entry is listed once in `scripts/lib/state-layout.json`
+  and named through `statePath` / `buildStatePath` / `checkoutStatePath`
+  (`scripts/lib/stateLayout.mjs`; Python `state_layout.py`). A new cache or
+  log gets a row there; an unlisted name throws, and a hand-built `.state`
+  path fails `check:generated-root`.
 
 ## Worktrees
 
@@ -229,12 +249,41 @@ package store, never through a link:
   removing a worktree, list its reparse points and unlink any that leave it.
 - Only the resolvers read `SRO_GENERATED_ROOT`, `SRO_SERVER_GAME_DATA_ROOT`,
   `SRO_GAME_ROOT` and `SRO_SHARED_CACHE_ROOT` (`scripts/lib/generatedRoot.mjs`,
-  `scripts/build/world/paths.mjs`, `scripts/sro_paths.py`,
+  `scripts/build/world/paths.mjs`, `scripts/core/sro_paths.py`,
   `internal/testsupport/clientdata`, `internal/gamedata`); every other tool asks
   them. `check:generated-root` refuses a direct read, as it refuses a
   hand-built `.generated` path, and code that assumes the tree sits inside
   the checkout (a relative path or containment check against the checkout)
   breaks the moment a worktree shares it.
+
+## Disk
+
+Every bulky thing has one place, and a task leaves nothing outside its
+worktree. On 2026-12-01 one workstation held 226 GB for this project in
+eleven folders nothing measured: three release stagings of 30 to 50 GB,
+three copies of one input client, and scratch folders made by hand at
+drive roots. The built game is under 5 GB.
+
+- Build output goes where the resolvers put it (the Worktrees rules
+  above). Never copy a `.generated`, a staging or a build cache to get a
+  second one: point the tool at the one that exists.
+- A release or a rehearsal builds in the one staging the release tool
+  names, and the tool refuses a second. Between releases, what the build
+  keeps stays under 5 GB: its packages and step manifests, never a whole
+  staging kept for the next release (#4337). A benchmark that must not
+  touch it asks that tool for a throwaway copy, which carries an expiry.
+- Scratch goes in the session's temp directory or the worktree's ignored
+  `temp/`. Never create a folder at a drive root or beside the checkout:
+  nothing measures those and nothing removes them.
+- The original clients and archives are read where the owner keeps them.
+  Never copy or extract one again for a task: ask the path resolver
+  (`scripts/core/sro_paths.py`, `scripts/lib/generatedRoot.mjs`).
+- A tool that creates a folder outside a worktree records it where the
+  disk pass reads, with what it is and when it may go. A free-form
+  `--out` or `--cache` path with no such record is a defect to fix, not
+  a convention to follow.
+- Before a task ends, remove what it created outside its worktree, or
+  name each such folder and its size in the hand-off.
 
 ## Untrusted inputs
 
@@ -281,8 +330,8 @@ The agent bus refuses them for Cursor agents.
 Speed: the gates run concurrently, and the two heavy ones (the Go server
 gate and the client check) are skipped when nothing they read changed since
 one of their recent passes (`scripts/checks/run_if_changed.mjs`; stamps live
-in the main checkout's ignored `.state/check-stamps/`, and the client test
-cache in its `.state/client-test-cache/`, both shared by every worktree, so a
+in the main checkout's ignored `.state/cache/check-stamps/`, and the client test
+cache in its `.state/cache/client-test-cache/`, both shared by every worktree, so a
 fresh worktree starts warm). A skipped gate prints "up to date".
 Set `SRO_CHECK_FORCE=1` to run everything regardless; CI and fresh clones
 have no stamps and always run everything.

@@ -274,9 +274,21 @@ func TestLoadDefinitionsAgainstShippedMedia(t *testing.T) {
 	}
 	catalog := NewCatalog(dir)
 	// 224 shipped rows; the cap-110 build (SRO_CAP110_QUESTS) adds the 52 Blue
-	// Berserk quests (scripts/cap110_quest_tables.py).
-	if _, expansion := catalog.QuestByCodename("QNO_SD_HW_018"); catalog.Len() != 224 && !(expansion && catalog.Len() == 224+52) {
-		t.Fatalf("shipped questdata rows = %d, want 224 (276 with the cap-110 quests)", catalog.Len())
+	// Berserk quests (scripts/cap110/cap110_quest_tables.py), and the temple build
+	// (SRO_CAP110_TEMPLE) the Collection Book quests its own skips leave in
+	// (scripts/content/temple_quest_tables.py): GS1 and RS1 need SRO_CAP110_ITEMS and
+	// RS1 also SRO_ALEXANDRIA, so a valid build carries two, three or four.
+	rows := 224
+	if _, expansion := catalog.QuestByCodename("QNO_SD_HW_018"); expansion {
+		rows += 52
+	}
+	for _, code := range []string{"QNO_FW_RB1_001", "QNO_FW_BA1_001", "QNO_FW_GS1_001", "QNO_FW_RS1_001"} {
+		if _, present := catalog.QuestByCodename(code); present {
+			rows++
+		}
+	}
+	if catalog.Len() != rows {
+		t.Fatalf("shipped questdata rows = %d, want %d", catalog.Len(), rows)
 	}
 	defs, err := LoadDefinitions(catalog, enterworld.NewTextdataItems(dir))
 	if err != nil {

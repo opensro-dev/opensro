@@ -11,15 +11,18 @@ its loose gzip authority byte for byte.
 ===========================================================================
 */
 
-import { CLIENT_PUBLIC_ROOT } from "../../lib/generatedRoot.mjs";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, open, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
-import { ASSET_PACK_MAGIC, decodeStoredMember, storedLength } from "../../build/shared/packFormat.mjs";
+import {
+	readPackedAssetBytesSync,
+	readPackManifestSync,
+	readPublishedAssetBytesSync
+} from "../../lib/publishedAsset.mjs";
 import {
 	collectAssetPackGroups,
 	OUTDOOR_WORLD_PACK_TARGET_BYTES,
@@ -55,7 +58,7 @@ function groupFiles( groups, name ) {
 // when its world lane produced an outdoor group, and each caller supplies its
 // ui-preload image list and minimap tile list.
 //
-// scripts/refresh_outdoor_asset_packs.mjs is deliberately outside this contract:
+// assetCommands.mjs outdoor is deliberately outside this contract:
 // it is an incremental refresh that rebuilds only game-data/game-images/
 // outdoor-world, takes their membership and load modes from the previous pack
 // manifest rather than a fresh sweep, and merges into the manifest the full
@@ -100,6 +103,12 @@ const FIXTURE_FILES = [
 	"assets/images/Particles_extracted/textures/spark.png",
 	"assets/world/constantinople/object-textures/wall.texture",
 	"assets/texture-variants/astc/world/constantinople/object-textures/wall.texture",
+	// The off-by-default v1.696 interface option's roots (#5148).
+	"assets/images/v1696/interface/frame/tile.png",
+	"assets/data/res-ui-v1696/index.json",
+	"assets/cif/layouts-v1696/ginterface.json",
+	"assets/cif/layouts-v1696/ginterface.json.gz",
+	"assets/data/v1696-text/textuisystem.json",
 	"assets/char/vat/crowd.bin",
 	"assets/char/vat/crowd.json",
 	"assets/npc/vat/npc.bin",
@@ -123,6 +132,15 @@ const FIXTURE_FILES = [
 ];
 
 const UI_PRELOAD_PATHS = [ "/assets/ui/preload.png" ];
+// The v1.696 group: its image, then its JSON named by its raw source
+// (a retired .json.gz twin beside it is never an input), and nothing of
+// it in game-images or game-data.
+const V1696_INTERFACE_PATHS = [
+	"/assets/images/v1696/interface/frame/tile.png",
+	"/assets/cif/layouts-v1696/ginterface.json",
+	"/assets/data/res-ui-v1696/index.json",
+	"/assets/data/v1696-text/textuisystem.json"
+];
 const MINIMAP_TILE_PATHS = [ "/assets/images/minimap/tile0.png" ];
 
 let fixtureRoot;
@@ -166,15 +184,16 @@ function expectedGroups( { outdoorFiles } ) {
 			load: "lazy",
 			files: [ "/assets/texture-variants/astc/world/constantinople/object-textures/wall.texture" ]
 		},
+		{ name: "v1696-interface", load: "lazy", files: V1696_INTERFACE_PATHS },
 		{
 			name: "game-data",
 			load: "startup",
-			files: [ "/assets/data/table.json.gz", "/assets/data/loose.json", "/assets/anim/clip.ban" ]
+			files: [ "/assets/data/loose.json", "/assets/data/table.json", "/assets/anim/clip.ban" ]
 		},
 		{
 			name: "developer-labs",
 			load: "manual",
-			files: [ "/assets/npc/animation-catalog.json.gz" ]
+			files: [ "/assets/npc/animation-catalog.json" ]
 		},
 		{ name: "game-audio", load: "manual", files: [ "/assets/audio/theme.mp3" ] },
 		{
@@ -209,12 +228,13 @@ test("the shared collector resolves the canonical group set and sweep exclusions
 	} );
 
 	// Pins the group names, load modes, per-group target bytes and every exclusion:
-	// VAT/lab json out of game-data, .json.gz sources out of the raw sweep, the
+	// VAT/lab json out of game-data, retired .json.gz twins out of everything
+	// (raw JSON packs as the derivation source), the
 	// loose web manifest and its sidecars out of everything, outdoor out of the
 	// generic groups, pack artifacts invisible everywhere.
 	assert.deepEqual(
 		collected.groups,
-		expectedGroups( { outdoorFiles: [ "/assets/world/outdoor/region.json.gz", "/assets/world/outdoor/tex.dds" ] } )
+		expectedGroups( { outdoorFiles: [ "/assets/world/outdoor/region.json", "/assets/world/outdoor/tex.dds" ] } )
 	);
 });
 
@@ -233,44 +253,25 @@ test("a skipped outdoor lane empties the outdoor group without leaking outdoor f
 	assert.deepEqual( collected.groups, expectedGroups( { outdoorFiles: [] } ) );
 });
 
-test("the packed mission boot catalog is byte-identical to its current loose gzip authority", async ( t ) => {
-	const publicRoot = CLIENT_PUBLIC_ROOT;
+test("the packed mission boot catalog is byte-identical to its current loose gzip authority", () => {
 	const assetPath = "/assets/data/ginterface-sections.json.gz";
-	const index = JSON.parse(
-		await readFile( path.join( publicRoot, "assets/packs/manifest.json" ), "utf8" )
-	);
-	const asset = index.assets.find( ( candidate ) => candidate.path === assetPath );
+	const asset = readPackManifestSync().assets.find( ( candidate ) => candidate.path === assetPath );
 	assert.ok( asset, `${assetPath} must be packed in the startup game-data group` );
 
-	const looseBytes = await readFile( path.join( publicRoot, assetPath.slice( 1 ) ) ).catch( ( error ) => {
-		if ( error?.code === "ENOENT" ) return undefined;
-		throw error;
-	} );
-	assert.ok( looseBytes, `loose authority ${assetPath} is missing; run pnpm assets build full` );
-	const packPath = path.join( publicRoot, asset.packPath.slice( 1 ) );
-	const pack = await open( packPath, "r" );
-	try {
-		const prefix = Buffer.alloc( 12 );
-		await pack.read( prefix, 0, prefix.length, 0 );
-		assert.equal( prefix.subarray( 0, 8 ).toString( "ascii" ), ASSET_PACK_MAGIC );
-		const dataStart = 12 + prefix.readUInt32LE( 8 );
-		const stored = Buffer.alloc( storedLength( asset ) );
-		await pack.read( stored, 0, stored.length, dataStart + asset.offset );
-		const packedBytes = decodeStoredMember( stored, asset );
-
-		assert.deepEqual(
-			packedBytes,
-			looseBytes,
-			"the pack must be rebuilt after the generated catalog or it hides current loose bytes"
-		);
-		const catalog = JSON.parse( gunzipSync( packedBytes ).toString( "utf8" ) );
-		assert.ok(
-			catalog.resinfoSections?.["resinfo\\ifnotify.txt"]?.Create?.length > 0,
-			"the packed mission authority must contain CIFNotify's synchronous Create section"
-		);
-	} finally {
-		await pack.close();
-	}
+	// The reader prefers a loose file while the build keeps one; the packed
+	// read verifies the pack's identity and returns the member alone. Once the
+	// loose copy is gone (#5005) both are the member and agree by construction.
+	const packedBytes = readPackedAssetBytesSync( assetPath );
+	assert.deepEqual(
+		packedBytes,
+		readPublishedAssetBytesSync( assetPath ),
+		"the pack must be rebuilt after the generated catalog or it hides current loose bytes"
+	);
+	const catalog = JSON.parse( gunzipSync( packedBytes ).toString( "utf8" ) );
+	assert.ok(
+		catalog.resinfoSections?.["resinfo\\ifnotify.txt"]?.Create?.length > 0,
+		"the packed mission authority must contain CIFNotify's synchronous Create section"
+	);
 });
 
 test("native mip texture containers survive canonical image and outdoor pack collection", async () => {

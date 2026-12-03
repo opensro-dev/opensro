@@ -10,7 +10,10 @@ versus empty values because bootstrap uses absence to identify unseeded data.
 */
 package domain
 
-import "reflect"
+import (
+	"reflect"
+	"slices"
+)
 
 /*
 ================
@@ -326,6 +329,7 @@ func cloneCharacterFilteredFrom(source *Character, rows cloneRows, previous *Cha
 	clone.LevelReachedAt = stagedChild(source.LevelReachedAt, previousChild.LevelReachedAt, cloneMapValue)
 	clone.ItemGroupCooldowns = stagedChild(source.ItemGroupCooldowns, previousChild.ItemGroupCooldowns, cloneMapValue)
 	clone.InstanceGroupCooldowns = stagedChild(source.InstanceGroupCooldowns, previousChild.InstanceGroupCooldowns, cloneMapValue)
+	clone.CollectionBook = stagedChild(source.CollectionBook, previousChild.CollectionBook, cloneMapValue)
 	clone.TimedSkillJobs = stagedChild(source.TimedSkillJobs, previousChild.TimedSkillJobs, cloneSlice)
 	if rows == rowsEquipment {
 		clone.AvatarInventory = nil
@@ -344,11 +348,14 @@ func cloneCharacterFilteredFrom(source *Character, rows cloneRows, previous *Cha
 	clone.CompletedQuestIds = stagedChild(source.CompletedQuestIds, previousChild.CompletedQuestIds, cloneSlice)
 	clone.EndedQuestIds = stagedChild(source.EndedQuestIds, previousChild.EndedQuestIds, cloneSlice)
 	clone.QuestCompletionCounts = stagedChild(source.QuestCompletionCounts, previousChild.QuestCompletionCounts, cloneMapValue)
+	clone.DailyCompletionDays = stagedChild(source.DailyCompletionDays, previousChild.DailyCompletionDays, cloneMapValue)
 	clone.ActiveQuests = stagedChild(source.ActiveQuests, previousChild.ActiveQuests, cloneActiveQuests)
 	clone.QuestSupplies = stagedChild(source.QuestSupplies, previousChild.QuestSupplies, cloneMapValue)
 	clone.TrackedQuests = stagedChild(source.TrackedQuests, previousChild.TrackedQuests, cloneTrackedQuests)
 	clone.EnterEventGroupIds = stagedChild(source.EnterEventGroupIds, previousChild.EnterEventGroupIds, cloneSlice)
 	clone.BlockedWhisperers = stagedChild(source.BlockedWhisperers, previousChild.BlockedWhisperers, cloneSlice)
+	clone.JobWarPaid = stagedChild(source.JobWarPaid, previousChild.JobWarPaid, cloneJobWarPaid)
+	clone.JobKept = stagedChild(source.JobKept, previousChild.JobKept, cloneKeptJobs)
 	clone.Friends = stagedChild(source.Friends, previousChild.Friends, cloneSlice)
 	pinCloneActiveSeat(&clone, source)
 
@@ -509,6 +516,37 @@ func cloneLinkedStorage(source *COSContainer) *COSContainer {
 
 /*
 ================
+inventoryRowEqual
+
+One inventory row against another, in compiled code: exactly what
+reflect.DeepEqual answers for the two rows, without the walk. Every
+scalar field reads with ==, which is DeepEqual's own comparison for
+them, and MagicOptions keeps DeepEqual's nil-versus-empty rule. A row
+carrying a summoned creature or a linked storage on either side takes
+DeepEqual itself: those children are whole records of their own and
+are rare (a pet scroll, an open storage).
+
+TestStagedInventoryRowEqualityAgreesWithDeepEqual holds this against
+DeepEqual field by field, so a field added to InventoryRow and
+forgotten here fails a test, never a save. The staged clone's row
+share ran on DeepEqual alone; on a quiet record that walk was most
+of the clone's cost under the store's write lock (#5140).
+================
+*/
+func inventoryRowEqual(a, b *InventoryRow) bool {
+	if a.Summon != nil || b.Summon != nil || a.LinkedStorage != nil || b.LinkedStorage != nil {
+		return reflect.DeepEqual(*a, *b)
+	}
+	return a.RecordID == b.RecordID && a.Slot == b.Slot && a.RefObjID == b.RefObjID &&
+		a.TypeFlags == b.TypeFlags && a.Plus == b.Plus && a.Durability == b.Durability &&
+		a.StackCount == b.StackCount && a.Data == b.Data && a.ForgeBound == b.ForgeBound &&
+		a.EarnedBought == b.EarnedBought && a.RentExpiresUnix == b.RentExpiresUnix &&
+		a.TradeOwner == b.TradeOwner && a.Codename == b.Codename && a.VarianceBits == b.VarianceBits &&
+		(a.MagicOptions == nil) == (b.MagicOptions == nil) && slices.Equal(a.MagicOptions, b.MagicOptions)
+}
+
+/*
+================
 stagedInventoryRows
 
 The staged copy's inventory, shared row by row with the previous staged
@@ -538,7 +576,7 @@ func stagedInventoryRows(source, previous []InventoryRow) []InventoryRow {
 	clone := make([]InventoryRow, len(source))
 	shared := len(source) == len(previous)
 	for index := range source {
-		if index < len(previous) && reflect.DeepEqual(source[index], previous[index]) {
+		if index < len(previous) && inventoryRowEqual(&source[index], &previous[index]) {
 			clone[index] = previous[index]
 			continue
 		}

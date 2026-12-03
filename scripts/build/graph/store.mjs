@@ -23,8 +23,12 @@ Materialization copies by default. A hard link is faster, but a tool that
 later writes an output in place through the link would rewrite the stored
 object, and every other path linked to it, without a trace; read-only
 objects do not help on Windows, where they make the tools' own rm fail.
-An action whose outputs are only ever replaced whole (rename, rm then
-write) asks for links (action.link). Either way a target that already
+An action whose outputs are only ever replaced whole asks for links
+(action.link): runGraph removes every declared output before a run, so
+the run itself always writes new files, and the action vouches that no
+later step writes its outputs in place. A linked action stores each
+output once for the store and the tree together; until 2026-12-02 only
+the images did, and every other action's outputs were held twice (#5087). Either way a target that already
 holds the recorded bytes is left alone, and an object whose size or time
 moved since it was stored (an in-place write through a link) is not
 trusted: the record is dropped and the action runs again.
@@ -32,12 +36,14 @@ trusted: the record is dropped and the action runs again.
 ===========================================================================
 */
 import { constants } from "node:fs";
-import { copyFile, link, mkdir, rename, rm, stat } from "node:fs/promises";
+import { copyFile, link, mkdir, readdir, rename, rm, stat, utimes } from "node:fs/promises";
 import path from "node:path";
 import { buildStatePath, sharedCachePath } from "../../lib/generatedRoot.mjs";
-import { codeHash } from "../shared/codeStamp.mjs";
+import { isIdle } from "../shared/cacheRetention.mjs";
+import { codeClosure, codeHash } from "../shared/codeStamp.mjs";
+import { pythonToolchain } from "../shared/pythonRun.mjs";
 import { openFileHashCache } from "../shared/fileHashCache.mjs";
-import { sha256File } from "../shared/hash.mjs";
+import { sha256File, sha256Hex } from "../shared/hash.mjs";
 import { readJsonOrUndefined } from "../shared/jsonOut.mjs";
 import { writeStateJson } from "../shared/stateFile.mjs";
 import { actionKey, discoveredName, MISSING_DIGEST, outputPath } from "./action.mjs";
@@ -48,7 +54,20 @@ export const RECORD_VERSION = 1;
 // (generatedRoot.mjs sharedCachePath).
 export const DEFAULT_STORE_ROOT = sharedCachePath( "actions", buildStatePath( "actions" ) );
 const FAN_OUT_CHARS = 2;
+const DAY_MS = 24 * 60 * 60 * 1000;
 const HASH_CACHE_NAME = "file-hash-cache.json";
+// When the store was last swept (pruneActionStoreDaily), beside its records.
+const PRUNE_STAMP_NAME = "last-prune.json";
+// A sweep at most once a day (#5204 item 8): a hit marks its record used
+// only once a day (markRecordUsed) and an entry goes after
+// CACHE_MAX_IDLE_MS, so sweeping daily lets an entry live at most a day
+// past the retention period. Every build swept, reading every record and
+// object to drop what had crossed the bound since the last one: 77 s on
+// the hub's 39,809 records and 28,425 objects, dropping nothing.
+const PRUNE_INTERVAL_MS = DAY_MS;
+// A code closure holding one of these runs under the installed Python
+// toolchain, which joins its hash (pythonToolchain).
+const PYTHON_SOURCE = ".py";
 
 /*
 ================
@@ -58,14 +77,19 @@ Init for the cache. root defaults to the shared build state; hashCache
 defaults to a file hash cache of the store's own (tests pass theirs). Not
 the asset build's: a cache saves whole, so two owners of one file in one
 build would each drop the other's entries. Call shutdown() once the build
-is done: it saves the hash cache.
+is done: it saves the hash cache. codeHashOf and codeFilesOf replace the
+code closure's hash and files, toolchainOf the Python toolchain line
+(tests); a store given only codeHashOf names each entry as its own one
+file and has no toolchain.
 ================
 */
 export async function openStore( options = {} ) {
 	const root = path.resolve( options.root ?? DEFAULT_STORE_ROOT );
 	const hashCache = options.hashCache ?? (await openFileHashCache( path.join( root, HASH_CACHE_NAME ) ));
 	const codeHashOf = options.codeHashOf ?? codeHash;
-	const codeHashes = new Map();
+	const codeFilesOf = options.codeFilesOf ?? (options.codeHashOf ? entry => [ entry ] : codeClosure);
+	const toolchainOf = options.toolchainOf ?? (options.codeHashOf ? async () => "" : pythonToolchain);
+	const codeHashes = new Map(), codeFiles = new Map();
 	const store = {
 		root,
 		async hashFile( absolutePath ) {
@@ -78,14 +102,37 @@ export async function openStore( options = {} ) {
 		},
 		codeHash( entry ) {
 			// One closure walk per entry per build, however many actions share it.
-			if ( !codeHashes.has( entry ) ) codeHashes.set( entry, codeHashOf( entry ) );
+			if ( !codeHashes.has( entry ) ) {
+				codeHashes.set( entry, toolchainHash( store, entry, { codeHashOf, toolchainOf } ) );
+			}
 			return codeHashes.get( entry );
+		},
+		codeFiles( entry ) {
+			// The files that hash covers: what an action's run may read (graph.mjs).
+			if ( !codeFiles.has( entry ) ) codeFiles.set( entry, codeFilesOf( entry ) );
+			return codeFiles.get( entry );
 		},
 		async shutdown() {
 			await hashCache.save();
 		}
 	};
 	return store;
+}
+
+/*
+================
+toolchainHash
+
+The entry's code hash; for a closure holding Python, the hash of that
+and the installed toolchain, so a Pillow upgrade reruns exactly the
+actions that run Python (#5204).
+================
+*/
+async function toolchainHash( store, entry, { codeHashOf, toolchainOf } ) {
+	const code = await codeHashOf( entry );
+	const files = await store.codeFiles( entry );
+	if ( !files.some( file => file.endsWith( PYTHON_SOURCE ) ) ) return code;
+	return sha256Hex( `${code}\n${await toolchainOf()}` );
 }
 
 /*
@@ -139,7 +186,150 @@ export async function readRecord( store, key, action ) {
 	if ( record.discovered !== undefined && !(await discoveredReadsHold( store, action, record.discovered )) ) {
 		return undefined;
 	}
+	await markRecordUsed( store, key );
 	return record;
+}
+
+/*
+================
+markRecordUsed
+
+A hit marks its record used (the record file's mtime) for pruneActionStore,
+at most once a day so a warm build writes almost nothing. Only the record:
+an object's mtime is part of what a record vouches (readRecord), and a
+linked object's mtime is the published file's too.
+================
+*/
+async function markRecordUsed( store, key, now = Date.now() ) {
+	const file = recordPath( store, key );
+	const info = await statOrUndefined( file );
+	if ( !info || now - info.mtimeMs < DAY_MS ) return;
+	await utimes( file, new Date( now ), new Date( now ) ).catch( () => {} );
+}
+
+/*
+================
+pruneActionStore
+
+The store's retention (cacheRetention.mjs), run once at the end of a full
+build. A record no build has hit for CACHE_MAX_IDLE_MS goes; then every object no remaining record names goes
+once idle itself (the idle age spares an object another build stored a
+moment ago and is about to record). Until 2026-12-02 neither ever left:
+every action of every build stayed, whatever replaced it (#5087).
+Returns { records, objects, bytes } removed.
+================
+*/
+export async function pruneActionStore( store, now = Date.now() ) {
+	const swept = { records: 0, objects: 0, bytes: 0 };
+	const named = new Set();
+	for ( const file of await filesBelow( path.join( store.root, "records" ) ) ) {
+		const info = await statOrUndefined( file );
+		if ( !info ) continue;
+		if ( isIdle( info.mtimeMs, now ) ) {
+			await rm( file, { force: true } );
+			swept.records += 1;
+			continue;
+		}
+		// A file that does not parse and is not idle yet is a write in
+		// progress (stateFile.mjs temp name): left for a later sweep.
+		const record = file.endsWith( ".json" ) ? await readJsonOrUndefined( file ) : undefined;
+		if ( record?.format !== RECORD_FORMAT || !Array.isArray( record.outputs ) ) continue;
+		for ( const output of record.outputs ) named.add( output.sha256 );
+	}
+	for ( const file of await filesBelow( path.join( store.root, "objects" ) ) ) {
+		if ( named.has( path.basename( file ) ) ) continue;
+		const info = await statOrUndefined( file );
+		if ( !info || !isIdle( info.mtimeMs, now ) ) continue;
+		await rm( file, { force: true } );
+		swept.objects += 1;
+		swept.bytes += info.size;
+	}
+	return swept;
+}
+
+/*
+================
+sinceLastSweep
+
+How long ago the store was last swept, from its stamp: Infinity when there
+is none, it does not read, or it lies in the future (a clock that moved
+back), so any doubt sweeps.
+================
+*/
+async function sinceLastSweep( store, now ) {
+	const stamp = await readJsonOrUndefined( path.join( store.root, PRUNE_STAMP_NAME ) );
+	const at = stamp?.at;
+	if ( typeof at !== "number" || at > now ) return Infinity;
+	return now - at;
+}
+
+/*
+================
+pruneActionStoreDaily
+
+pruneActionStore unless the store was swept within PRUNE_INTERVAL_MS. A
+sweep that finishes stamps the store; one that throws leaves the stamp
+as it was, so the next build sweeps. Returns pruneActionStore's counts,
+plus sinceLastSweepMs when it skipped.
+================
+*/
+export async function pruneActionStoreDaily( store, now = Date.now() ) {
+	const since = await sinceLastSweep( store, now );
+	if ( since < PRUNE_INTERVAL_MS ) return { records: 0, objects: 0, bytes: 0, sinceLastSweepMs: since };
+	const swept = await pruneActionStore( store, now );
+	await writeStateJson( path.join( store.root, PRUNE_STAMP_NAME ), { at: now } );
+	return swept;
+}
+
+/*
+================
+pruneSharedActionStore
+
+pruneActionStoreDaily over the shared store, opened and shut here: the
+full build's last step (resourceBuild.mjs), once every pass has read it.
+Either line says what happened, a skip included.
+================
+*/
+export async function pruneSharedActionStore() {
+	const store = await openStore();
+	try {
+		const swept = await pruneActionStoreDaily( store );
+		console.log( sweepLine( swept ) );
+		return swept;
+	} finally {
+		await store.shutdown();
+	}
+}
+
+/*
+================
+sweepLine
+================
+*/
+function sweepLine( swept ) {
+	if ( swept.sinceLastSweepMs !== undefined ) {
+		const hours = (swept.sinceLastSweepMs / 3600000).toFixed( 1 );
+		return `build caches: action store not swept: swept ${hours} h ago, once a day is enough (#5204)`;
+	}
+	return `build caches: action store dropped ${swept.records} record(s) and ${swept.objects} object(s) ` +
+		`(${(swept.bytes / 1048576).toFixed( 1 )} MB)`;
+}
+
+/*
+================
+filesBelow
+
+The files one fan-out level below root (records/<kk>/*, objects/<ss>/*).
+================
+*/
+async function filesBelow( root ) {
+	const files = [];
+	for ( const fan of await readdir( root ).catch( () => [] ) ) {
+		for ( const name of await readdir( path.join( root, fan ) ).catch( () => [] ) ) {
+			files.push( path.join( root, fan, name ) );
+		}
+	}
+	return files;
 }
 
 /*
@@ -265,7 +455,13 @@ async function putObject( store, file, sha256, wantLink ) {
 		// rewrites it, and recording it as it stands would carry the damage
 		// into a fresh record (#3652 review). The hash cache answers from the
 		// stat while nothing moved; a moved object is re-read.
-		if ( (await store.hashFile( target )) === sha256 ) return existing;
+		if ( (await store.hashFile( target )) === sha256 ) {
+			// A rerun (a miss whose bytes the store already holds) wrote a
+			// new file: a linking action's output becomes the object, or the
+			// tree keeps a second copy for good (628 MB after one full rerun).
+			if ( wantLink && !(await sameFile( file, target )) ) await replaceWithLink( target, file );
+			return existing;
+		}
 		await rm( target, { force: true } );
 	}
 	await mkdir( path.dirname( target ), { recursive: true } );
@@ -318,7 +514,12 @@ export async function materialize( store, action, record, outputRoot = action.ou
 	let placed = 0;
 	for ( const output of record.outputs ) {
 		const target = outputPath( action, output.name, outputRoot );
-		if ( (await store.hashFile( target )) === output.sha256 ) continue;
+		// A target holding the bytes stays, unless the action links and the
+		// target is a copy: it is then replaced by the link, so a tree laid
+		// down before the action linked stops holding a second copy.
+		if ( (await store.hashFile( target )) === output.sha256 ) {
+			if ( !action.link || (await sameFile( target, objectPath( store, output.sha256 ) )) ) continue;
+		}
 		await mkdir( path.dirname( target ), { recursive: true } );
 		const temporary = `${target}.${process.pid}.${Math.random().toString( 16 ).slice( 2 )}.tmp`;
 		try {
@@ -335,13 +536,53 @@ export async function materialize( store, action, record, outputRoot = action.ou
 
 /*
 ================
-placeObject
+replaceWithLink
 
-A hard link when the action asked for one and the volume allows it, else
-a copy (a clone where the filesystem supports one).
+Puts a hard link to object at file, by a temp name renamed over it, so a
+reader of file never sees it missing or torn. The object is only linked,
+never opened for writing, so its mtime (readRecord's trust check) stays.
+A volume that refuses the link leaves file as it was.
 ================
 */
-async function placeObject( object, target, wantLink ) {
+async function replaceWithLink( object, file ) {
+	const temporary = `${file}.${process.pid}.${Math.random().toString( 16 ).slice( 2 )}.tmp`;
+	try {
+		await link( object, temporary );
+		await rename( temporary, file );
+	} catch ( error ) {
+		if ( ![ "EXDEV", "EPERM", "ENOTSUP", "EMLINK", "EACCES", "EBUSY" ].includes( error?.code ) ) throw error;
+	} finally {
+		await rm( temporary, { force: true } );
+	}
+}
+
+/*
+================
+sameFile
+
+Whether two paths name one file (a hard link), by volume and file id.
+BigInt stats: an NTFS file id does not fit a double.
+================
+*/
+async function sameFile( one, other ) {
+	const [a, b] = await Promise.all( [
+		stat( one, { bigint: true } ).catch( () => null ),
+		stat( other, { bigint: true } ).catch( () => null )
+	] );
+	return Boolean( a && b && a.dev === b.dev && a.ino === b.ino );
+}
+
+/*
+================
+placeObject
+
+A hard link when the caller asked for one and the volume allows it, else
+a copy (a clone where the filesystem supports one). The target must not
+exist; callers place under a temp name and rename it over the real one,
+so no writer ever changes a linked file in place.
+================
+*/
+export async function placeObject( object, target, wantLink ) {
 	if ( wantLink ) {
 		try {
 			await link( object, target );

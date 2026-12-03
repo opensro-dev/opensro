@@ -45,6 +45,8 @@ var characterSectionFields = [][]string{
 	{"Level", "MaxLevel", "Experience", "ExperiencePercent", "SkillPoints", "StatPoints", "Strength", "Intellect", "Gold", "LevelReachedAt"},
 	// cooldowns: the ticking timers.
 	{"InstanceGroupCooldowns", "ItemGroupCooldowns", "OffensiveSkillCooldowns", "SharedSkillCooldowns", "SkillActionRecoveryUntilMs", "ItemUseCooldowns", "ItemCureCooldowns", "PetPotionCooldowns", "RavenRefugeReadyAtMs", "TimedSkillJobs", "FortressReturnUntilMs", "MercenarySummonUntilMs", "CampDisbandedAtMs"},
+	// collections: the later content's per-character book state.
+	{"CollectionBook"},
 	// companions: summoned and captured creatures and their skills.
 	{"ActiveCOS", "Mercenaries", "PetSkillWindows", "ParamJobs", "CompositeJobs"},
 	// inventory: bags, avatar bag and stall dressing.
@@ -155,82 +157,4 @@ func characterChanged(current, committed *domain.Character) bool {
 		}
 	}
 	return false
-}
-
-/*
-================
-equalPersistedValues
-
-Deep equality over plain persisted data, walked with reflect.Value so
-no field value is boxed. Kinds outside the plain-data set (a future
-func or channel field) report unequal: the caller encodes, which is
-the safe direction, and never a comparison panic.
-================
-*/
-func equalPersistedValues(a, b reflect.Value) bool {
-	if a.Type() != b.Type() {
-		return false
-	}
-	switch a.Kind() {
-	case reflect.Pointer:
-		if a.IsNil() || b.IsNil() {
-			return a.IsNil() == b.IsNil()
-		}
-		return equalPersistedValues(a.Elem(), b.Elem())
-	case reflect.Struct:
-		for i := 0; i < a.NumField(); i++ {
-			if !equalPersistedValues(a.Field(i), b.Field(i)) {
-				return false
-			}
-		}
-		return true
-	case reflect.Slice, reflect.Array:
-		if a.Len() != b.Len() {
-			return false
-		}
-		if a.Kind() == reflect.Slice && a.IsNil() != b.IsNil() {
-			// A nil slice and an empty one can encode differently
-			// (no omitempty), so they are not value-equal here; when
-			// they do encode the same, the digest gate still skips
-			// the write and the caller refreshes its copy.
-			return false
-		}
-		for i := 0; i < a.Len(); i++ {
-			if !equalPersistedValues(a.Index(i), b.Index(i)) {
-				return false
-			}
-		}
-		return true
-	case reflect.Map:
-		if a.Len() != b.Len() || a.IsNil() != b.IsNil() {
-			return false
-		}
-		iter := a.MapRange()
-		for iter.Next() {
-			other := b.MapIndex(iter.Key())
-			if !other.IsValid() || !equalPersistedValues(iter.Value(), other) {
-				return false
-			}
-		}
-		return true
-	case reflect.String:
-		return a.String() == b.String()
-	case reflect.Bool:
-		return a.Bool() == b.Bool()
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		return a.Int() == b.Int()
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
-		return a.Uint() == b.Uint()
-	case reflect.Float32, reflect.Float64:
-		// NaN compares unequal to itself: an encode follows, the
-		// safe direction (reflect.DeepEqual agrees).
-		return a.Float() == b.Float()
-	case reflect.Interface:
-		if a.IsNil() || b.IsNil() {
-			return a.IsNil() == b.IsNil()
-		}
-		return equalPersistedValues(a.Elem(), b.Elem())
-	default:
-		return false
-	}
 }

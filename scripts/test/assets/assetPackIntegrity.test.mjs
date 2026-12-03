@@ -64,6 +64,23 @@ test("integrity check hash cache confirms, never masks, and stays escapable", as
 	assert.match( structural.output, /MIME type/ );
 	await writeFile( manifestPath, manifestBackup, "utf8" );
 
+	// An alias is served by its member's bytes, so one naming no member row
+	// would serve nothing: the gate refuses it, warm cache or not (#5038).
+	const aliased = JSON.parse( manifestBackup );
+	const member = aliased.assets[0];
+	// An index with aliases is the alias format (indexAliasFields).
+	aliased.version = 3;
+	aliased.aliases = [ { path: "/assets/images/x.png", of: member.path, group: member.group } ];
+	await writeFile( manifestPath, JSON.stringify( aliased ), "utf8" );
+	const goodAlias = await runIntegrityCheck( manifestPath, cachePath );
+	assert.equal( goodAlias.code, 0, goodAlias.output );
+	aliased.aliases[0].of = "/assets/images/missing.png";
+	await writeFile( manifestPath, JSON.stringify( aliased ), "utf8" );
+	const badAlias = await runIntegrityCheck( manifestPath, cachePath );
+	assert.notEqual( badAlias.code, 0, "an alias of no member must fail" );
+	assert.match( badAlias.output, /no member row/ );
+	await writeFile( manifestPath, manifestBackup, "utf8" );
+
 	// Corruption with a fresh mtime: the stat key misses, bytes are re-hashed, caught.
 	const original = await readFile( packPath );
 	await writeFile( packPath, flipByteInDataRegion( original ) );
@@ -165,42 +182,49 @@ test("sparse group refresh patches one pack without dropping absent loose assets
 	}
 });
 
-test("authoritative group reconciliation replaces stale packed JSON sidecars", async ( t ) => {
+test("authoritative group reconciliation replaces a stale packed JSON member from its raw source", async ( t ) => {
 	const tempRoot = await mkdtemp( path.join( os.tmpdir(), "sro-pack-authority-refresh-" ) );
 	t.after( () => rm( tempRoot, { recursive: true, force: true } ) );
 
 	const publicRoot = path.join( tempRoot, "public" );
 	const logicalPath = path.join( publicRoot, "assets", "world", "test", "world-regions-0001.json" );
 	const packedPublicPath = "/assets/world/test/world-regions-0001.json.gz";
-	const packedPath = `${logicalPath}.gz`;
 	await mkdir( path.dirname( logicalPath ), { recursive: true } );
-	await writeFile( logicalPath, JSON.stringify( { format: "sro-world-region-index", version: 1 } ) );
-	await writeFile( packedPath, gzipSync( await readFile( logicalPath ) ) );
+	// Over the packer's derivation floor (PACKED_JSON_MIN_BYTES), so the
+	// raw file packs as its derived .json.gz member.
+	const regionIndex = ( version ) =>
+		JSON.stringify( { format: "sro-world-region-index", version, pad: "x".repeat( 2048 ) } );
+	await writeFile( logicalPath, regionIndex( 1 ) );
 
 	const cold = await buildAssetPacks( {
 		publicRoot,
 		outputRoot: path.join( publicRoot, "assets", "packs" ),
 		hashCachePath: path.join( tempRoot, "build-hash-cache.json" ),
-		groups: [ { name: "game-data", load: "startup", files: [ packedPublicPath ] } ]
+		jsonMemberCacheRoot: path.join( tempRoot, "build-json-member-cache" ),
+		groups: [ { name: "game-data", load: "startup", files: [ "/assets/world/test/world-regions-0001.json" ] } ]
 	} );
 	const previous = JSON.parse( await readFile( cold.outputPath, "utf8" ) );
 	const oldSha256 = previous.assets[0].sha256;
-	await writeFile( logicalPath, JSON.stringify( { format: "sro-world-region-index", version: 2 } ) );
+	await writeFile( logicalPath, regionIndex( 2 ) );
 
 	const reconciled = await reconcileAssetPackGroupFromLooseAuthority( {
 		publicRoot,
 		outputRoot: path.join( publicRoot, "assets", "packs", "reconciled" ),
 		previousIndex: previous,
 		groupName: "game-data",
-		hashCachePath: path.join( tempRoot, "reconcile-hash-cache.json" )
+		hashCachePath: path.join( tempRoot, "reconcile-hash-cache.json" ),
+		jsonMemberCacheRoot: path.join( tempRoot, "reconcile-json-member-cache" )
 	} );
 
 	assert.equal( reconciled.authorityFileCount, 1 );
 	assert.equal( reconciled.jsonAuthorityCount, 1 );
-	assert.equal( reconciled.refreshedJsonSidecarCount, 1 );
 	assert.equal( reconciled.builtPackCount, 1 );
 	assert.notEqual( reconciled.assets[0].sha256, oldSha256 );
-	assert.equal( JSON.parse( gunzipSync( await readFile( packedPath ) ).toString( "utf8" ) ).version, 2 );
+	// The raw file is the only loose form: no .json.gz is ever written.
+	await assert.rejects(
+		stat( `${logicalPath}.gz` ),
+		( error ) => error instanceof Error && "code" in error && error.code === "ENOENT"
+	);
 	assert.equal( await readPackedJsonVersion( publicRoot, reconciled, packedPublicPath ), 2 );
 });
 

@@ -24,6 +24,7 @@ import { itemTooltipMagic } from "./item-tooltip-magic";
 import { tooltipDescription } from "./tooltip-description";
 import { itemTooltipStats } from "./item-tooltip-stats";
 import { itemTooltipRecovery } from "./item-tooltip-recovery";
+import { itemTooltipHole, type HoleCooldowns } from "./item-tooltip-hole";
 import { itemTooltipStone } from "./item-tooltip-stone";
 import { itemTooltipSetName } from "./item-tooltip-set";
 import type { EquipmentSet } from "../gameplay/equipment-sets";
@@ -76,6 +77,9 @@ export function itemTooltip(
 		// Port-only (Experimental "Set bonus on item tooltips"): the shard's published sets and the
 		// character's equipment, which together decide the set block.
 		readonly sets?: { readonly groups: readonly EquipmentSet[]; readonly equipment: readonly InventoryItem[]; };
+		// The session's live item-cooldown rows on their simulation clock:
+		// the Hole block's reuse line reads its remaining time from them.
+		readonly cooldowns?: HoleCooldowns;
 	}
 ): readonly TooltipRow[] {
 	if ( item.name === undefined ) return [];
@@ -122,7 +126,7 @@ export function itemTooltip(
 	// like the name. Native appends it after the requirements; the
 	// under-heading place is the Experimental sealUnderHeading row (#2496).
 	// Port-only, not native: no native sealed item lacks a class; the winter
-	// event's Alchemy Lucky Potion (scripts/winter_event_import.py) is sealed
+	// event's Alchemy Lucky Potion (scripts/content/winter_event_import.py) is sealed
 	// without one, and says "Sealed" (no client text names it) in place of
 	// a Star/Moon/Sun tier.
 	const sealValue = !rare ?
@@ -225,6 +229,7 @@ export function itemTooltip(
 		rows.push( ...itemTooltipStats( item, text ) );
 	}
 	rows.push( ...itemTooltipRecovery( item, text ) );
+	rows.push( ...itemTooltipHole( item, text, viewer?.cooldowns ) );
 	const requirements: TooltipRow[] = [];
 	/*
 	================

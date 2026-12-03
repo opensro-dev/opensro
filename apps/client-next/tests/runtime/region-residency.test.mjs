@@ -13,7 +13,7 @@ regions it adds are uploaded and only the regions it drops are released.
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CULL_COMMANDS } from "../helpers/cull-commands.mjs";
+import { geometryFake } from "../helpers/geometry-commands.mjs";
 
 const { createWorldRenderer } = await import( "../../src/engine/runtime/renderer/world/world.ts" );
 const { createWorldResidency } = await import( "../../src/engine/runtime/renderer/world/residency.ts" );
@@ -138,8 +138,7 @@ Geometry and image commands that record uploads and releases.
 */
 function devices() {
 	const uploads = [], releases = [], written = [];
-	/** @type {any} Records calls; the renderer reads only these commands. */
-	const geometry = {
+	const geometry = geometryFake( {
 		/*
 		================
 		upload
@@ -158,10 +157,6 @@ function devices() {
 		release( draw ) {
 			releases.push( draw );
 		},
-		updateInstances: draw => draw,
-		updateIndices() {},
-		...CULL_COMMANDS,
-		updatePositions() {},
 		/*
 		================
 		streamVertices
@@ -172,7 +167,7 @@ function devices() {
 		streamVertices( draw, base, vertices ) {
 			written.push( vertices );
 		}
-	};
+	} );
 	/** @type {any} */
 	const textures = { upload: () => ({}), release() {} };
 	return { geometry, textures, uploads, releases, written };
@@ -386,8 +381,7 @@ test("a terrain layer merges member indices at their slots and survives growth",
 	const scene = { originRegion: ANCHOR, groups: [] };
 	const layers = createTerrainLayers();
 	const draws = [], writes = [], indices = new Map(), ranges = new Map();
-	/** @type {any} */
-	const geometry = {
+	const geometry = geometryFake( {
 		/*
 		================
 		upload
@@ -437,10 +431,8 @@ test("a terrain layer merges member indices at their slots and survives growth",
 			const pairs = [];
 			for ( let i = 0; i < count; i++ ) pairs.push( [ table[i * 8 + 4], table[i * 8 + 5] ] );
 			ranges.set( draw, pairs );
-		},
-		cullDraw() {},
-		updatePositions() {}
-	};
+		}
+	} );
 	const a = layerMember( 600, 1 ), b = layerMember( 600, 2 );
 	/** @type {any} */
 	const first = layers.admit( geometry, scene, a, undefined );
@@ -477,8 +469,7 @@ test("a complete scene reserves each terrain layer once across incremental admis
 	/** @type {any} */
 	const scene = { originRegion: ANCHOR, groups };
 	const layers = createTerrainLayers(), uploads = [], writes = [], releases = [];
-	/** @type {any} */
-	const geometry = {
+	const geometry = geometryFake( {
 		upload( data ) {
 			const draw = { capacity: data.positions.length / 3 };
 			uploads.push( draw );
@@ -487,9 +478,8 @@ test("a complete scene reserves each terrain layer once across incremental admis
 		streamVertices( draw, base, vertices ) {
 			writes.push( { draw, base, value: vertices[0] } );
 		},
-		...CULL_COMMANDS,
 		release: draw => releases.push( draw )
-	};
+	} );
 	for ( let recovery = 0; recovery < 2; recovery++ ) {
 		for ( const group of groups ) layers.admit( geometry, scene, group, undefined );
 		assert.equal( uploads.length, recovery + 1 );
@@ -511,17 +501,14 @@ test("a layer shrinks when the large regions it held move out of view", async ()
 	/** @type {any} */
 	const scene = { originRegion: ANCHOR, groups: [] };
 	const layers = createTerrainLayers(), uploads = [], releases = [];
-	/** @type {any} */
-	const geometry = {
+	const geometry = geometryFake( {
 		upload( data ) {
 			const draw = { capacity: data.positions.length / 3 };
 			uploads.push( draw );
 			return draw;
 		},
-		streamVertices() {},
-		...CULL_COMMANDS,
 		release: draw => releases.push( draw )
-	};
+	} );
 	// Nine large regions, then the camera walks on through small ones: each
 	// crossing adds three members and drops the three it left behind.
 	const live = [];

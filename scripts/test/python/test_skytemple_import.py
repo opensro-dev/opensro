@@ -3,9 +3,9 @@
 test_skytemple_import.py - the Sky Temple import's admission and build rules.
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
-import later_tables
-import later_fixtures  # noqa: E402
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+from content import later_tables
+import later_fixtures
 import json
 import os
 import struct
@@ -14,10 +14,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import import_vsro_alexandria as tables
-import skytemple_gates as gates
-import skytemple_import as sky
-import sro_pk2
+from vsro import import_vsro_alexandria as tables
+from content import skytemple_gates as gates
+from content import skytemple_import as sky
+from core import sro_pk2
 
 
 # ================

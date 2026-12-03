@@ -5,6 +5,9 @@
 - **review** A skipped check is not a pass. Read every comment and review before merging.
 - **review** A review opens with its verdict, then has five sections: blast radius (search every caller), native trace,
   edge cases, unimplemented branches, and what ran. Say what actually ran, and quote failures.
+- **review** The code a PR touches meets the id Software style in [AGENTS.md](../../AGENTS.md): banners, named
+  constants in one block at the top of the file, and at most two levels of nesting in a function. A reviewer pushes
+  the fix or names each place.
 - **review** Never force-push a PR branch. Merge `main` into it.
 - **review** Contributor code from a fork is read first. It runs in CI, and runs locally only from a reviewed commit on
   a branch of this repository. Check whether a PR comes from a fork before running anything.

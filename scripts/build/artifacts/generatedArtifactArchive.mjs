@@ -6,6 +6,17 @@ generatedArtifactArchive.mjs - preserve superseded publication files
 Stage an exclusive archive copy before removing a live file. Worktrees and
 shared generated assets may reside on different volumes.
 
+The archive is a safety net, not a store: everything in it can be built
+again. A day's folder goes once it is older than the build caches'
+retention (pruneGeneratedArtifactArchive), or one worktree's archive of
+superseded packs grows by every build it runs (1.7 GB in one day,
+2026-12-02, #5087).
+
+It sits in the build state beside the shared generated tree
+(buildStatePath), not in the checkout that ran the build: every worktree
+retires files of the one shared tree, so one archive and one prune serve
+them all, and a worktree never keeps its own copy of shared packs.
+
 ===========================================================================
 */
 import * as filesystem from "node:fs/promises";
@@ -13,10 +24,15 @@ import { constants } from "node:fs";
 import { createHash, randomBytes } from "node:crypto";
 import path from "node:path";
 import { rebuildRoot } from "../world/paths.mjs";
+import { buildStatePath } from "../../lib/generatedRoot.mjs";
+import { removeIdleEntries } from "../shared/cacheRetention.mjs";
 
-const DEFAULT_ARCHIVE_ROOT = path.join( rebuildRoot, "temp", "archives", "generated-artifacts" );
+// One archive for every checkout that shares the generated tree.
+export const DEFAULT_ARCHIVE_ROOT = buildStatePath( "generated-artifacts-archive" );
 const VERIFY_CHUNK_BYTES = 1024 * 1024;
 const STAGING_NAME_BYTES = 6;
+// A day's folder, as archiveGeneratedArtifact names it.
+const ARCHIVE_DAY_FOLDER = /^\d{4}-\d{2}-\d{2}$/;
 
 /*
 ================
@@ -181,5 +197,24 @@ async function pathExists( filename, files ) {
 	return files.stat( filename ).then( () => true, error => {
 		if ( error.code === "ENOENT" ) return false;
 		throw error;
+	} );
+}
+
+/*
+================
+pruneGeneratedArtifactArchive
+
+Removes the archive's day folders that have been idle past the build
+caches' retention (cacheRetention.mjs: a day's folder is written only on
+its day, so its mtime is the last archive made into it). Only folders
+named as a day are looked at; anything else under the root is someone
+else's. Returns the removed folder names.
+================
+*/
+export async function pruneGeneratedArtifactArchive( options = {} ) {
+	const archiveRoot = path.resolve( options.archiveRoot ?? DEFAULT_ARCHIVE_ROOT );
+	return removeIdleEntries( archiveRoot, {
+		accept: name => ARCHIVE_DAY_FOLDER.test( name ),
+		now: options.now
 	} );
 }

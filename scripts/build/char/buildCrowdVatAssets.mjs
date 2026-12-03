@@ -1,9 +1,17 @@
-// Build-time VAT payloads for repeated crowd actors.
-//
-// The browser runtime still imports the GLB for geometry/materials, but it no longer
-// samples every animation frame and creates VAT data during the title loading screen.
-// This builder imports the already-exported GLB under Babylon's NullEngine and serializes
-// the same skeleton matrix texture bytes the runtime would otherwise bake.
+/*
+===========================================================================
+
+buildCrowdVatAssets.mjs - build-time VAT payloads for repeated crowd actors
+
+Build-time VAT payloads for repeated crowd actors.
+
+The browser runtime still imports the GLB for geometry/materials, but it no longer
+samples every animation frame and creates VAT data during the title loading screen.
+This builder imports the already-exported GLB under Babylon's NullEngine and serializes
+the same skeleton matrix texture bytes the runtime would otherwise bake.
+
+===========================================================================
+*/
 
 import { CLIENT_PUBLIC_ROOT } from "../../lib/generatedRoot.mjs";
 import "@babylonjs/loaders/glTF/index.js";
@@ -16,14 +24,10 @@ import { Logger } from "@babylonjs/core/Misc/logger.js";
 import fs from "node:fs";
 import { normalizePublicPath, publicPathToFile } from "../shared/assetPaths.mjs";
 import { sha256Hex } from "../shared/hash.mjs";
-import { isMainScript } from "../shared/fsUtils.mjs";
 import { readJsonOrNullSync } from "../shared/jsonOut.mjs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { runVatPipeline } from "./vatPipeline.mjs";
 
-const scriptDir = path.dirname( fileURLToPath( import.meta.url ) );
-const rebuildRoot = path.resolve( scriptDir, "..", "..", ".." );
 const publicRoot = CLIENT_PUBLIC_ROOT;
 const rosterPath = path.join( publicRoot, "assets", "char", "roster.json" );
 
@@ -68,6 +72,11 @@ const f32Scratch = new Float32Array( 1 );
 const u32Scratch = new Uint32Array( f32Scratch.buffer );
 const F16_MAX_FINITE_BITS = 0x7bff; // 65504
 
+/*
+================
+float32ToFloat16Bits
+================
+*/
 export function float32ToFloat16Bits( value ) {
 	f32Scratch[0] = value;
 	const bits = u32Scratch[0];
@@ -109,6 +118,11 @@ export function float32ToFloat16Bits( value ) {
 	return sign | half;
 }
 
+/*
+================
+float16BitsToFloat32
+================
+*/
 export function float16BitsToFloat32( bits ) {
 	const sign = (bits & 0x8000) !== 0 ? -1 : 1;
 	const exponent = (bits >>> 10) & 0x1f;
@@ -122,10 +136,16 @@ export function float16BitsToFloat32( bits ) {
 	return sign * (1 + mantissa / 1024) * 2 ** (exponent - 15);
 }
 
-// Convert a sampled float32 VAT payload to half floats and measure the
-// round-trip damage. A non-finite source value (never expected from a bake)
-// forces maxAbsError to Infinity, which selects the precision-preserving
-// float32 path instead of silently shipping a clamped texel.
+/*
+================
+convertVatFloat32ToFloat16
+
+Convert a sampled float32 VAT payload to half floats and measure the
+round-trip damage. A non-finite source value (never expected from a bake)
+forces maxAbsError to Infinity, which selects the precision-preserving
+float32 path instead of silently shipping a clamped texel.
+================
+*/
 export function convertVatFloat32ToFloat16( data ) {
 	const half = new Uint16Array( data.length );
 	let maxAbsError = 0;
@@ -145,10 +165,20 @@ export function convertVatFloat32ToFloat16( data ) {
 
 export { normalizePublicPath };
 
+/*
+================
+publicPathToDisk
+================
+*/
 export function publicPathToDisk( publicPath ) {
 	return publicPathToFile( publicPath, publicRoot );
 }
 
+/*
+================
+vatPublicPathsForGlb
+================
+*/
 function vatPublicPathsForGlb( glbPublicPath ) {
 	const normalized = normalizePublicPath( glbPublicPath );
 	const rel = (normalized.startsWith( "/assets/char/" ) ?
@@ -160,6 +190,11 @@ function vatPublicPathsForGlb( glbPublicPath ) {
 	};
 }
 
+/*
+================
+clipMeta
+================
+*/
 function clipMeta( group, frameCap ) {
 	const from = Math.floor( group.from );
 	const to = Math.ceil( group.to );
@@ -177,8 +212,14 @@ function clipMeta( group, frameCap ) {
 	};
 }
 
-// Per-model precision report shared by both bakers: prints the max-abs-error
-// census line and warns loudly at the thresholds above.
+/*
+================
+reportVatPrecision
+
+Per-model precision report shared by both bakers: prints the max-abs-error
+census line and warns loudly at the thresholds above.
+================
+*/
 export function reportVatPrecision( logTag, label, baked ) {
 	const errorText = baked.f16MaxAbsError.toExponential( 2 );
 	if ( baked.componentType === "float32" ) {
@@ -194,10 +235,20 @@ export function reportVatPrecision( logTag, label, baked ) {
 	}
 }
 
+/*
+================
+createVatPrecisionCensus
+================
+*/
 export function createVatPrecisionCensus() {
 	return { baked: 0, maxAbsError: 0, warned: [], float32Assets: [] };
 }
 
+/*
+================
+recordVatPrecision
+================
+*/
 export function recordVatPrecision( census, label, baked ) {
 	census.baked += 1;
 	if ( baked.f16MaxAbsError > census.maxAbsError ) {
@@ -210,6 +261,11 @@ export function recordVatPrecision( census, label, baked ) {
 	}
 }
 
+/*
+================
+formatVatPrecisionCensus
+================
+*/
 export function formatVatPrecisionCensus( census ) {
 	if ( census.baked === 0 ) {
 		return "no models rebaked";
@@ -221,10 +277,20 @@ export function formatVatPrecisionCensus( census ) {
 	);
 }
 
+/*
+================
+readExistingManifest
+================
+*/
 export function readExistingManifest( filePath ) {
 	return readJsonOrNullSync( filePath );
 }
 
+/*
+================
+isExistingVatFresh
+================
+*/
 export function isExistingVatFresh( manifest, binPath, details, settings = CROWD_VAT_SETTINGS ) {
 	if ( !manifest || !fs.existsSync( binPath ) ) return false;
 	return (
@@ -239,6 +305,11 @@ export function isExistingVatFresh( manifest, binPath, details, settings = CROWD
 	);
 }
 
+/*
+================
+importGlbIntoNullScene
+================
+*/
 async function importGlbIntoNullScene( glbBytes ) {
 	const engine = new NullEngine( { renderWidth: 64, renderHeight: 64, textureSize: 64 } );
 	const scene = new Scene( engine );
@@ -252,6 +323,11 @@ async function importGlbIntoNullScene( glbBytes ) {
 	}
 }
 
+/*
+================
+bakeVatFromGlb
+================
+*/
 export async function bakeVatFromGlb( { glbBytes, glbPublicPath, glbSha256 }, settings = CROWD_VAT_SETTINGS ) {
 	const { engine, result } = await importGlbIntoNullScene( glbBytes );
 	try {
@@ -423,6 +499,11 @@ export async function bakeVatFromGlb( { glbBytes, glbPublicPath, glbSha256 }, se
 	}
 }
 
+/*
+================
+buildCrowdVatAssets
+================
+*/
 export async function buildCrowdVatAssets( options = {} ) {
 	const inputRosterPath = options.rosterPath ?? rosterPath;
 	const result = await runVatPipeline( {
@@ -460,8 +541,7 @@ export async function buildCrowdVatAssets( options = {} ) {
 				standFrameCap: CROWD_VAT_STAND_FRAME_CAP,
 				clipRoles: CROWD_VAT_CLIP_ROLES
 			};
-		},
-		refreshSidecars: true
+		}
 	} );
 	if ( result.failed > 0 ) {
 		throw new Error( `[crowd-vat] ${result.failed} required crowd VAT asset(s) failed to build` );
@@ -474,12 +554,4 @@ export async function buildCrowdVatAssets( options = {} ) {
 		precision: result.precision,
 		assetCount: result.assetCount
 	};
-}
-
-if ( isMainScript( import.meta.url ) ) {
-	const result = await buildCrowdVatAssets();
-	console.log(
-		`[crowd-vat] built ${result.built}, reused ${result.reused}, failed ${result.failed}, indexed ${result.assetCount}`
-	);
-	console.log( `[crowd-vat] precision census: ${formatVatPrecisionCensus( result.precision )}` );
 }

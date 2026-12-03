@@ -79,7 +79,7 @@ test("a new citation fails the ratchet and a reworded file asks for --update", (
 	const raised = evaluateCitationRatchet( new Map( [ [ "apps/server/a.go", 3 ] ] ), baseline, exists );
 	assert.match( raised.problems.join( "\n" ), /exceed their server-citations-baseline\.txt count/ );
 	const reworded = evaluateCitationRatchet( new Map( [ [ "apps/server/a.go", 1 ] ] ), baseline, exists );
-	assert.match( reworded.problems.join( "\n" ), /check_server_citations\.mjs --update/ );
+	assert.match( reworded.problems.join( "\n" ), /check:server-citations -- --update/ );
 	const updated = evaluateCitationRatchet( new Map(), baseline, exists, true );
 	assert.deepEqual( updated.problems, [] );
 	assert.equal( updated.removedCount, 1 );

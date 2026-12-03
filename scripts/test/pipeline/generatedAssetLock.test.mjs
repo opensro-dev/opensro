@@ -19,7 +19,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { isDeletePendingClaimError } from "../../rebuildLock.mjs";
+import { isDeletePendingClaimError } from "../../lib/rebuildLock.mjs";
 import { pythonAttempts } from "../../build/shared/pythonRun.mjs";
 
 const SCRIPTS_ROOT = fileURLToPath( new URL( "../../", import.meta.url ) );
@@ -31,17 +31,23 @@ const EXPIRED_CLAIM_AGE_MS = 60000;
 const DELAYED_ENTRY_MS = 6000;
 // The caller's generated-root override would point every child at the real tree.
 const LOCK_ENV = [ "SRO_REBUILD_LOCK_NAME", "SRO_REBUILD_LOCK_TOKEN", "SRO_REBUILD_LOCK_DIR", "SRO_GENERATED_ROOT" ];
-// The lock owners and the generated-root owners they resolve the tree through.
+// The lock owners, the generated-root owners they resolve the tree through,
+// and the run-temp owner rebuildLock.mjs opens a run with.
 const LOCK_SOURCES = [
-	"rebuildLock.mjs",
-	"rebuildLockCli.mjs",
-	"rebuild_lock.py",
-	"sro_paths.py",
-	"checkout_root.py",
-	"lib/generatedRoot.mjs"
+	"lib/rebuildLock.mjs",
+	"lib/rebuildLockCli.mjs",
+	"core/__init__.py",
+	"core/rebuild_lock.py",
+	"core/sro_paths.py",
+	"core/checkout_root.py",
+	"core/state_layout.py",
+	"lib/generatedRoot.mjs",
+	"lib/runTemp.mjs",
+	"lib/stateLayout.mjs",
+	"lib/state-layout.json"
 ];
 const NODE_DRIVER = `
-const { withGeneratedAssetsLock } = await import('./scripts/rebuildLock.mjs');
+const { withGeneratedAssetsLock } = await import('./scripts/lib/rebuildLock.mjs');
 console.log('TRYING');
 await withGeneratedAssetsLock('test reader or publisher', async () => {
   console.log('ENTERED PID=' + process.pid);
@@ -112,7 +118,7 @@ import { register } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 register( pathToFileURL( path.join( process.cwd(), "scripts", "mutexRaceHook.mjs" ) ) );
-const { withGeneratedAssetsLock } = await import('./scripts/rebuildLock.mjs');
+const { withGeneratedAssetsLock } = await import('./scripts/lib/rebuildLock.mjs');
 await withGeneratedAssetsLock('mutex race regression', async () => {
   console.log('ENTERED');
 }, { mode: 'write' });
@@ -120,7 +126,7 @@ await withGeneratedAssetsLock('mutex race regression', async () => {
 const PYTHON_DRIVER = `
 import os, sys
 sys.path.insert(0, 'scripts')
-from rebuild_lock import generated_assets_lock
+from core.rebuild_lock import generated_assets_lock
 print('TRYING', flush=True)
 with generated_assets_lock('test reader or publisher', mode=os.environ.get('MODE', 'write')):
     print('ENTERED PID=%d' % os.getpid(), flush=True)
@@ -162,8 +168,8 @@ async function fixture( t ) {
 	const separate = path.join( root, "separate" );
 	const redirected = path.join( root, "redirected" );
 	for ( const checkout of [ owner, alias, separate, redirected ] ) {
-		await mkdir( path.join( checkout, "scripts", "lib" ), { recursive: true } );
 		for ( const name of LOCK_SOURCES ) {
+			await mkdir( path.dirname( path.join( checkout, "scripts", name ) ), { recursive: true } );
 			await copyFile( path.join( SCRIPTS_ROOT, name ), path.join( checkout, "scripts", name ) );
 		}
 	}
@@ -671,7 +677,7 @@ test("the command-line entry prints status and runs a command under a read hold"
 	for ( const key of LOCK_ENV ) delete env[key];
 	const cli = ( args ) =>
 		new Promise( ( resolve, reject ) => {
-			const child = spawn( process.execPath, [ path.join( f.owner, "scripts/rebuildLock.mjs" ), ...args ], {
+			const child = spawn( process.execPath, [ path.join( f.owner, "scripts/lib/rebuildLock.mjs" ), ...args ], {
 				cwd: f.owner,
 				env,
 				windowsHide: true

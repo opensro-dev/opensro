@@ -12,22 +12,22 @@ damage scroll takes the later overlap word while the import runs and
 gets its own back on the off path (#4690).
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
-import later_fixtures  # noqa: E402
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import later_fixtures
 import json
-import os
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-import cap110_item_import as shared  # noqa: E402
-import cap110_items as items  # noqa: E402
-import jupiter_import as jupiter  # noqa: E402
-import later_mall_items as mall_items  # noqa: E402
-import mall_avatar_import as avatars  # noqa: E402
-import sro_pk2  # noqa: E402
-from test_nasrun_import import archive_bytes, utf16  # noqa: E402
+from cap110 import cap110_item_import as shared
+from cap110 import cap110_items as items
+from core import pin_file
+from content import jupiter_import as jupiter
+from content import later_mall_items as mall_items
+from avatars import mall_avatar_import as avatars
+from core import sro_pk2
+from test_nasrun_import import archive_bytes, utf16
 
 NATIVE_ID = 5000
 ITEM_CODES = [code for code, _ in mall_items.ITEMS]
@@ -175,7 +175,7 @@ class LaterMallItemsTest(unittest.TestCase):
 			return records
 
 		with mock.patch.object(avatars, "open_archives", open_archives), \
-				mock.patch.object(jupiter, "require_v1696_pin", lambda root_arg, names: None), \
+				mock.patch.object(pin_file, "require_pinned_archives", lambda *args: None), \
 				mock.patch.object(shared, "copy_asset_closure", copy_asset_closure), \
 				mock.patch.object(shared, "copy_resource_closure", copy_resource_closure):
 			return mall_items.add_later_mall_items(native, output, later if root == "named" else None,

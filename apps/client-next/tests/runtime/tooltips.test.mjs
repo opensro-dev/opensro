@@ -9,7 +9,6 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { EXPANDED_BUILD } from "../helpers/expanded-build.mjs";
 import "../helpers/native-source-loader.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
@@ -30,7 +29,11 @@ import { completeEnglishTextProjection } from "../../../../scripts/build/shared/
 import { assertItemNameCoverage } from "../../../../scripts/build/shared/itemNameCoverage.mjs";
 import { PORT_ITEM_TEXT } from "../../../../scripts/build/shared/portItemRows.mjs";
 import nameCompletions from "../../../../scripts/build/shared/itemNameCompletions.json" with { type: "json" };
-import { readPublishedAssetJsonSync, readPackedAssetBytesSync } from "../../../../scripts/lib/publishedAsset.mjs";
+import {
+	readPackedAssetBytesSync,
+	readPublishedAssetJsonSync,
+	readPublishedAssetTextSync
+} from "../../../../scripts/lib/publishedAsset.mjs";
 import { defined } from "../helpers/defined.mjs";
 import { NATIVE_ONLY } from "../helpers/expanded-build.mjs";
 /*
@@ -46,11 +49,11 @@ const { skillParameterFormatters } = await load( "src/engine/foundation/ui/skill
 const { skillTooltip } = await load( "src/engine/foundation/ui/skill-tooltip.ts" );
 const { itemTooltipStats } = await load( "src/engine/foundation/ui/item-tooltip-stats.ts" );
 const { tooltipBubble } = await load( "src/engine/foundation/ui/helper-bubble.ts" );
-const source = JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/data/skillData.json", "utf8" ) );
+const source = readPublishedAssetJsonSync( "/assets/data/skillData.json" );
 const catalog = decodeTooltipSkills( source );
 const strings = {
-	...JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/text/textuisystem.en.json", "utf8" ) ).entries,
-	...JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/text/textdataname.en.json", "utf8" ) ).entries
+	...JSON.parse( readPublishedAssetTextSync( "/assets/text/textuisystem.en.json" ) ).entries,
+	...JSON.parse( readPublishedAssetTextSync( "/assets/text/textdataname.en.json" ) ).entries
 };
 const text = s => strings[s] ?? "";
 test( "published native catalogue admits every skill and rejects shifted columns", NATIVE_ONLY, () => {
@@ -557,10 +560,12 @@ test( "item localization is shared by published descriptions and server inventor
 	assertSameBytes( again, projected, "rebuilding must be idempotent" );
 	const before = source.toString( "utf16le" ).split( /\r\n?/ ),
 		after = projected.toString( "utf16le" ).split( /\r\n?/ );
-	// 17 retail-absent names plus every pet gear name and tooltip.
+	// 21 retail-absent names plus every pet gear name and tooltip: the 17
+	// native completions and the four Hwan time items of the Blue Berserk
+	// system (SN_ITEM_ETC_INCREASE_HWAN_TIME_01..04, #3869).
 	assert.equal(
 		after.length - before.length,
-		17 + PORT_ITEMS.length * 2,
+		21 + PORT_ITEMS.length * 2,
 		"only the absent name records are appended"
 	);
 	let changed = 0;
@@ -582,13 +587,11 @@ test( "item localization is shared by published descriptions and server inventor
 	assert.equal( official.unrelated, "" );
 	const rawName = Object.fromEntries( after.map( r => r.split( "\t" ) ).map( r => [ r[1], r[8] ] ) );
 	const published = readPublishedAssetJsonSync(
-		"/assets/text/textdataname.en.json",
-		CLIENT_PUBLIC_ROOT
+		"/assets/text/textdataname.en.json"
 	).entries;
 	const packed = JSON.parse(
 		readPackedAssetBytesSync(
-			"/assets/text/textdataname.en.json",
-			CLIENT_PUBLIC_ROOT
+			"/assets/text/textdataname.en.json"
 		).toString( "utf8" )
 	).entries;
 	for ( const [key, value] of Object.entries( ITEM_TEXT_COMPLETIONS ) ) {
@@ -598,8 +601,9 @@ test( "item localization is shared by published descriptions and server inventor
 	}
 	assert.deepEqual( assertItemNameCoverage( retailTextdataRoot, published ), {
 		activeItems: 8439,
-		// Retail titles plus every ordinary/sealed pet gear name.
-		itemTitles: 7394 + PORT_ITEMS.length
+		// Retail titles, the four Hwan time items (#3869), and every
+		// ordinary/sealed pet gear name.
+		itemTitles: 7394 + 4 + PORT_ITEMS.length
 	} );
 	const broken = { ...published, SN_ITEM_ETC_DETECT_01: "-" };
 	assert.throws( () => assertItemNameCoverage( retailTextdataRoot, broken ), /SN_ITEM_ETC_DETECT_01/ );

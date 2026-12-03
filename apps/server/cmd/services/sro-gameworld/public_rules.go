@@ -28,6 +28,7 @@ import (
 	"opensro.online/server/internal/game/companion"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/gmcommand"
+	"opensro.online/server/internal/game/honor"
 	"opensro.online/server/internal/game/item/alchemy"
 	"opensro.online/server/internal/game/item/commerce"
 	"opensro.online/server/internal/game/item/loot"
@@ -119,6 +120,13 @@ var unlistedSettings = map[string]string{
 	// way).
 	"SRO_WEBTRANSPORT_PUBLIC":      "operator transport serving switch, not a gameplay rule",
 	"SRO_WEBTRANSPORT_COMPRESSION": "operator transport encoding switch, not a gameplay rule",
+	// The Activity Honor's numbers: the SRO_ACTIVITY_HONOR rule states the
+	// system; its schedule, threshold and award amounts are the
+	// operator's tuning of it.
+	"SRO_ACTIVITY_HONOR_MIN_POINTS":       "Activity Honor ranking threshold, tuning of the SRO_ACTIVITY_HONOR rule",
+	"SRO_ACTIVITY_HONOR_EVALUATION_HOURS": "Activity Honor evaluation interval, tuning of the SRO_ACTIVITY_HONOR rule",
+	"SRO_ACTIVITY_HONOR_WEEK_DAYS":        "Activity Honor week length, tuning of the SRO_ACTIVITY_HONOR rule",
+	"SRO_ACTIVITY_HONOR_REWARDS":          "Activity Honor award amounts, tuning of the SRO_ACTIVITY_HONOR rule",
 	// Build-time inputs (#1745): the variant build's import tools read
 	// them when the server data is built; the GameWorld reads neither,
 	// so there is no running rule for the page to state.
@@ -237,10 +245,10 @@ func publicRules(items *action.Runtime) publicstats.RulesResponse {
 				Now: fmt.Sprintf("AI traders, hunters and thieves use the three-town highway. Nearby Hunters can escort recruiting Traders for gold, staying close for nearly the whole run, with at most %d paid deliveries per Hunter per UTC day; hiring an AI agent costs %s gold.",
 					caravanai.MaxPaidEscortsPerDay, caravanai.GoldText(caravanCfg.HireFeeGold)),
 				Why: "Populates the trade roads with optional job encounters."},
-			{Flag: progression.EnvLevelCap, On: levelCap == progression.ExpansionLevelCap,
+			{Flag: progression.EnvLevelCap, On: levelCap == progression.Degree10LevelCap || levelCap == progression.ExpansionLevelCap,
 				Native: "The character level cap is 90.",
-				Now:    "The character level cap is 110, using the installed v1.150 experience curve.",
-				Why:    "Optional progression for the Alexandria expansion."},
+				Now:    fmt.Sprintf("The character level cap is %d, using the installed v1.150 experience curve.", levelCap),
+				Why:    "Optional progression past the native cap."},
 			{Flag: monster.EnvCap110Monsters, On: monster.Cap110Enabled(),
 				Native: "The v1.150 monster population and equipment drop catalog.",
 				Now:    "Alexandria field monsters at levels 100-110 and database equipment drops through level 110.",
@@ -263,7 +271,7 @@ func publicRules(items *action.Runtime) publicstats.RulesResponse {
 				Why:    "Endgame dungeon for the optional cap-110 expansion."},
 			{Flag: monster.EnvCap110Temple, On: monster.TempleEnabled(),
 				Native: "There is no Forgotten World.",
-				Now:    "Forgotten World's instanced worlds (Togui Village, Flame Mountain and the Shipwreck) and their monsters are loaded on the server. They have no entrance unless the Forgotten World entry rule is also on.",
+				Now:    "Forgotten World's instanced worlds (Togui Village, Flame Mountain and the Shipwreck) and their monsters are loaded on the server, and the talismans register into the Collection Book. They have no entrance unless the Forgotten World entry rule is also on.",
 				Why:    "Instanced group hunting for the optional cap-110 expansion."},
 			{Flag: monster.EnvForgottenWorldEntry, On: monster.ForgottenWorldEntryEnabled(),
 				Native: "There is no way into Forgotten World.",
@@ -406,25 +414,29 @@ func publicRules(items *action.Runtime) publicstats.RulesResponse {
 				Native: "Degree-9 Seal of Sun gear almost never drops from monsters.",
 				Now:    fmt.Sprintf("It drops from monsters of level 76 to 90 at up to %d times its original chance, but never wider than the Moon class, so a Sun stays about twice as rare as a Moon.", progression.SunRateFromEnv().MassMultiplier()),
 				Why:    "Owner-approved for the beta so the top seal enters the economy from hunting; shops never sell it, and the original chance returns with one setting."},
+			{Flag: progression.EnvSunCurveFix, On: progression.SunCurveFixFromEnv(),
+				Native: "Degree-8 Seal of Sun gear is rarer than degree-9: a level-71 monster's Sun expects more kills than a level-88 one's.",
+				Now:    "The degree-8 Sun class is widened to the degree-9 class's effective width, so a field Sun expects the same kills at either degree.",
+				Why:    "Owner-approved so no degree's Sun is harder than the top degree's; the original rows return with one setting."},
 			{Flag: progression.EnvUniqueGapExempt, On: progression.UniqueRulesFromEnv().GapExempt,
 				Native: "A monster's drops thin out once you are more than six levels above it and stop entirely far above it, uniques included.",
 				Now:    "A unique's drops ignore the level gap: a level-90 hunter loots Tiger Girl as fully as a level-20 one.",
 				Why:    "Owner-approved for the beta, so capped hunters can still hunt the low-level uniques; the original returns with one setting."},
 			{Flag: progression.EnvUniquePopTicket, On: progression.UniqueRulesFromEnv().PopTicket,
 				Native: "A unique's assigned rewards are rolled per kill, and the level-gap rule can refuse every one of them.",
-				Now:    "Every unique kill leaves exactly one Magic Pop ticket.",
+				Now:    "Every unique kill leaves exactly two Magic Pop tickets.",
 				Why:    "Owner-approved for the beta, so every unique kill pays its ticket; the original returns with one setting."},
 			{Flag: progression.EnvUniqueMaxLevelLoot, On: progression.UniqueRulesFromEnv().MaxLevelLoot,
 				Native: "A unique's equipment is rolled from the table of the unique's own level.",
-				Now:    "A unique within ten levels of the highest installed loot level rolls its equipment from that level: degree 9 with the native catalog, degree 11 with the cap-110 catalog installed. Every other unique keeps its own level's table.",
-				Why:    "Opt-in beta tuning, so the endgame uniques pay the endgame table; off keeps the native equipment table for every unique."},
+				Now:    "Every unique's equipment rolls at the level cap's degree: degree 9 at cap 90, 10 at cap 100, 11 at cap 110, whatever the unique's own level, and its ordinary pieces take the top strength tier.",
+				Why:    "Opt-in beta tuning, so every unique pays the cap's table; off keeps the native equipment table for every unique."},
 			{Flag: loot.EnvHighLevelSeals, On: loot.HighLevelSealsEnabled(),
 				Native: "Monsters above level 94 never drop sealed (SoX) equipment: no rare row exists past level 94.",
 				Now:    "Monsters of level 95-110 can drop a Seal of Star item of the degree their level drops, at the level-94 rate (about 0.27% of equipment drops).",
 				Why:    "Opt-in tuning so the endgame field has a seal roll; off keeps the native table."},
 			{Flag: progression.EnvUniqueSealDrops, On: progression.UniqueRulesFromEnv().SealDrops,
 				Native: "A unique drops sealed (SoX) equipment only from its ordinary rare roll, without a guaranteed seal reward.",
-				Now:    "Every unique kill leaves one Seal of Star of the top degree and one Seal of Moon on a kill in ten. No Seal of Sun is guaranteed; it drops only from the ordinary rare roll.",
+				Now:    "Every unique kill leaves one Seal of Star of the top degree and a Seal of Moon on a kill in five. A Seal of Sun drops at the unique's own chance: Tiger Girl and Cerberus 1%, Captain Ivy and Uruchi 5%, Isyutaru 8%, Lord Yarkan 10%, Demon Shaitan 15%, the White Viper 50% and the Black Viper 25% (STR and INT copies alike); other uniques guarantee no Sun.",
 				Why:    "Opt-in beta tuning to reward competition for uniques; off keeps ordinary rare rolls without a guaranteed seal reward."},
 			{Flag: monster.EnvStrIntUniques, On: monster.StrIntUniquesEnabled(),
 				Native: "Each field unique spawns once per species: one Tiger Girl, one Cerberus, one Uruchi, and so on.",
@@ -759,6 +771,10 @@ func publicRules(items *action.Runtime) publicstats.RulesResponse {
 				Native: "Magic Pop's six weapon prizes are the degree 7-8 Seal of Star weapons, and the losing pool carries no Hwan scroll.",
 				Now:    "The six weapons pay their degree-9 Star (Seal of Star) step at 30 in 10000 each, and a losing ticket can draw a Hwan scroll at 300 in 10000. Applies only while the v1.696 Magic POP is off.",
 				Why:    "Owner-approved for the beta so a ticket can pay a Star weapon; the retail pool returns with one setting."},
+			{Flag: action.EnvMagicPopSealChances, On: action.MagicPopSealChancesActive(),
+				Native: "A Magic Pop seal prize wins at its table chance: at degree 9, 30 in 10000 for Star, 20 for Moon and 10 for Sun.",
+				Now:    "A picked Seal of Star wins 50 in 100, a Seal of Moon 10 in 100 and a Seal of Sun 5 in 100, at every degree. Every other prize keeps its table chance, and a lost roll pays the same consolation as before.",
+				Why:    "Owner-approved so the tickets uniques leave pay seals to players who play; the table chances return with one setting."},
 			{Flag: action.EnvTraderCargoDrop, On: action.TraderCargoDropFromEnv(),
 				Native: "A trader killed while riding a transport, or logging out with one, takes the goods with it; only the transport's own death drops them.",
 				Now: "A trader killed while riding drops the goods around the transport. Logging out outside a town kills a loaded transport where it stands and drops " +
@@ -795,6 +811,10 @@ func publicRules(items *action.Runtime) publicstats.RulesResponse {
 				Native: "Jobs have only their native ranking; nothing scores honor.",
 				Now:    "A trader's sale scores honor points from its profit and a thief's sale at the thieves' merchant scores more, up to 250 a run and 1000 a day per account, shared by all its characters. Every day at 05:00 server time the last 7 days are ranked per job: #1 is King, the top 10% Gold and the top 30% Silver.",
 				Why:    "Owner-approved spec (#3530), so job play has a standing of its own that alts and bots cannot buy."},
+			{Flag: honor.EnvEnabled, On: honor.Enabled(os.Getenv(honor.EnvEnabled)),
+				Native: "Honor points come only from Academy graduations; the storage keeper's Honor Ranking ranks Academies and its buffs go to their masters.",
+				Now:    "Honor System Rework: activities award honor points to a weekly score and a permanent balance. The Honor Ranking shows the week's characters; at 00:00 and 12:00 UTC its top 50 receive the honor buffs, and every Monday 00:00 UTC the week starts over. The balance never resets and buys at the Honor Shop. Graduations no longer give honor.",
+				Why:    "Owner-approved (2026-11-30): Academy graduation was farmed with throwaway characters; honor now rewards play, and the weekly race starts fresh."},
 			{Flag: action.EnvAttendance, On: action.AttendanceFromEnv(),
 				Native: "There is no attendance calendar; logging in on consecutive days earns nothing.",
 				Now:    "Each character keeps a monthly attendance calendar. A day runs from 04:00 to 04:00 server time, and a new month starts empty.",

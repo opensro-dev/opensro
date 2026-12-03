@@ -8,6 +8,7 @@ ui.ts hands the title renderer each frame.
 
 ===========================================================================
 */
+import type { ResLayoutImages } from "@/engine/foundation/ui/res-layout";
 export interface TitleNode {
 	id: number;
 	name: string;
@@ -23,6 +24,24 @@ export interface TitleNode {
 export interface TitleLayout {
 	controlsByName: Record<string, TitleNode>;
 	sections: { name: string; nodes: TitleNode[]; }[];
+}
+// Port-only, not native (v1.696 interface, #5118): the later title set, published only complete.
+export interface TitleLater {
+	nodes: Record<string, TitleNode>;
+	dockNodes: Record<string, TitleNode>;
+	dockSections: TitleLayout["sections"];
+	text: Record<string, string>;
+	// The CNIFLobbyCharInfo layout (niflobbycharinfo.2dt).
+	charInfo: {
+		root: string;
+		controls: {
+			key: string;
+			rect: readonly [number, number, number, number];
+			texture: string;
+			textKey: string;
+		}[];
+	};
+	images: ResLayoutImages;
 }
 export interface TitleInteraction {
 	hover: string | null;

@@ -10,12 +10,13 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { defined } from "../helpers/defined.mjs";
+import { geometryFake } from "../helpers/geometry-commands.mjs";
+import { readPublishedAssetBytesSync } from "../../../../scripts/lib/publishedAsset.mjs";
 const { effectScript } = await import( "../../src/engine/foundation/animation/effect-script.ts" );
 const { stepMaterial, stageEffectScale, stepHwanScale } = await import(
 	"../../src/engine/foundation/animation/effect-material.ts"
@@ -169,7 +170,7 @@ test("resource-less material stages replace one model register; destroying an ol
 });
 test("all seven published material stages and the HWAN state effect admit with native scale modes", () => {
 	const catalog = createEffectDecoder().decode(
-		readFileSync( CLIENT_PUBLIC_ROOT + "/assets/skill/effectRecords.json" )
+		readPublishedAssetBytesSync( "/assets/skill/effectRecords.json" )
 	);
 	for ( const skill of [ 10268, 10269, 10270, 10271, 10272, 10275 ] ) {
 		const f = fixture( catalog );
@@ -329,7 +330,7 @@ test("GPU actor snapshots isolate tints and retire tint batches; absolute EFP si
 			} ]
 		};
 	owner.model( "body", model, [] );
-	const gpu = {
+	const gpu = geometryFake( {
 		upload( data ) {
 			return { material: data.material, instances: data.instances.slice() };
 		},
@@ -337,10 +338,8 @@ test("GPU actor snapshots isolate tints and retire tint batches; absolute EFP si
 			draw.instances = value.slice();
 			draw.appearance = appearance?.slice();
 			return draw;
-		},
-		updateBones() {},
-		release() {}
-	};
+		}
+	} );
 	const a = { gid: 1, model: "body", pose, scale: 3, time: 0, clip: "", loop: false, materialTint: [ .5, .25, 1 ] },
 		b = { ...a, gid: 2, materialTint: undefined },
 		effect = {

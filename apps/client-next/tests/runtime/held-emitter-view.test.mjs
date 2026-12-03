@@ -14,6 +14,7 @@ clock: no particle drawn while hidden, no catch-up after.
 ===========================================================================
 */
 import "../helpers/native-source-loader.mjs";
+import { geometryFake } from "../helpers/geometry-commands.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -86,7 +87,7 @@ function renderer() {
 	const owner = createCharacters(), reference = createParticleReference();
 	owner.model( "effect", EFFECT, [] );
 	owner.model( "body", BODY, [] );
-	const gpu = {
+	const gpu = geometryFake( {
 		upload( g ) {
 			return { particles: false, instances: [ ...g.instances ] };
 		},
@@ -100,9 +101,8 @@ function renderer() {
 		presentParticles( d, particles ) {
 			d.particles = true;
 			d.instances = [ ...reference.present( d, particles ).matrices ];
-		},
-		updateBones() {}
-	};
+		}
+	} );
 	return {
 		owner,
 		/*

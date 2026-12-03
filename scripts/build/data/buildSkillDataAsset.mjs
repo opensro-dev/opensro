@@ -91,9 +91,7 @@ import { expandCharacterInfoCodenames, resolveCharacterInfoRows } from "../share
 
 import fs from "node:fs";
 import path from "node:path";
-import { refreshPrecompressedSidecars } from "../generatedManifestSidecars.mjs";
 import { exportDataAsset } from "../shared/dataAssetExport.mjs";
-import { isMainScript } from "../shared/fsUtils.mjs";
 import { readTextDataLinesSync, readTextDataRowsSync, splitTextDataRow } from "../shared/textDataIo.mjs";
 import { readSkillEffectSourceText } from "../char/parseSkillEffect.mjs";
 import { loadQinShiTombSkillRows, qinshiTombCombatEnabled } from "../shared/qinshiTomb.mjs";
@@ -363,8 +361,6 @@ export async function buildSkillDataAsset() {
 	];
 	const outPath = outPaths[0];
 
-	await refreshPrecompressedSidecars( outPaths, { onlyWhenStale: true } );
-
 	console.log(
 		`[skilldata] wrote ${rows.length} canonical skill rows, ${skillAudioRows.length} skill audio identities, ${characterActionEffectRows.length} client character action-effect rows and ${references.size} appearance references (${shardPaths.length} shards) -> ${
 			outPaths.map( ( p ) => path.relative( publicRoot, p ) ).join( ", " )
@@ -379,8 +375,4 @@ export async function buildSkillDataAsset() {
 	};
 }
 
-// Run directly (node scripts/build/data/buildSkillDataAsset.mjs) or via the
-// resource build aggregator.
-if ( isMainScript( import.meta.url ) ) {
-	await buildSkillDataAsset();
-}
+// The resource build runs it; alone: pnpm task assets:step -- buildSkillDataAsset

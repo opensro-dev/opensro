@@ -3,14 +3,14 @@
 
 warm-cache.test.mjs - the shared cache warms a fresh checkout, keyed by content
 
-tools/warm-cache.mjs copies tsc buildinfos and execution graphs between a
-checkout's temp/cache and the shared .state store, so a fresh worktree
-skips the cold type-check a sibling already paid for (issue #2907). Pinned
-here: a publish then a seed restores byte-identical caches, seeding never
-overwrites a file the checkout already has, and a checkout whose inputs
-differ (another content key) gets no buildinfo. A shared cache can only
-ever change speed, never a verdict: tsc revalidates its buildinfo, and
-the execution graph is looked up by its own input hash.
+tools/warm-cache.mjs copies tsc buildinfos between a checkout's
+temp/cache and the shared .state store, so a fresh worktree skips the cold
+type-check a sibling already paid for (issue #2907). Pinned here: a publish
+then a seed restores byte-identical caches, seeding never overwrites a file
+the checkout already has, a checkout whose inputs differ gets the nearest
+buildinfo, and no checkout is given a copy of an execution graph (those
+live only in the shared store, execution/flow.mjs). A shared cache can only
+ever change speed, never a verdict: tsc revalidates its buildinfo.
 
 ===========================================================================
 */
@@ -49,6 +49,7 @@ function writeCaches( base, marker ) {
 	fs.mkdirSync( tsc, { recursive: true } );
 	fs.mkdirSync( graphs, { recursive: true } );
 	fs.writeFileSync( path.join( tsc, "client.tsbuildinfo" ), `buildinfo-${marker}` );
+	// A graph where checkouts kept one before 2026-12-02: never shared now.
 	fs.writeFileSync( path.join( graphs, "graphkey.json" ), `{"graph":"${marker}"}` );
 }
 
@@ -78,7 +79,7 @@ test("publish then seed restores the caches byte for byte", ( t ) => {
 	makeCheckout( b, "same" );
 	writeCaches( a, "paid" );
 
-	assert.ok( publishWarmCaches( a, store ) >= 2, "publish copies the buildinfo and the graph" );
+	assert.ok( publishWarmCaches( a, store ) >= 1, "publish copies the buildinfo" );
 	const key = warmCacheKey( a );
 	assert.equal(
 		fs.readFileSync( path.join( store, "tsc", key, "client.tsbuildinfo" ), "utf8" ),
@@ -86,14 +87,16 @@ test("publish then seed restores the caches byte for byte", ( t ) => {
 		"the store holds the buildinfo under the content key"
 	);
 
-	assert.ok( seedWarmCaches( b, store ) >= 2, "seed copies both caches into the fresh checkout" );
+	assert.ok( seedWarmCaches( b, store ) >= 1, "seed copies the buildinfo into the fresh checkout" );
 	assert.equal(
 		fs.readFileSync( path.join( b, "temp", "cache", "tsc", "client.tsbuildinfo" ), "utf8" ),
 		"buildinfo-paid"
 	);
 	assert.equal(
-		fs.readFileSync( path.join( b, "temp", "cache", "execution-flow", "graphkey.json" ), "utf8" ),
-		'{"graph":"paid"}'
+		fs.existsSync( path.join( store, "execution-flow", "graphkey.json" ) ) ||
+			fs.existsSync( path.join( b, "temp", "cache", "execution-flow" ) ),
+		false,
+		"a checkout's old graph folder is neither published nor seeded"
 	);
 });
 

@@ -13,18 +13,18 @@ refuse `SRO_CAP110_TEMPLE` without `SRO_CAP110_MONSTERS`.
 
 | Switch | Where | Effect |
 | --- | --- | --- |
-| `SRO_CAP110_TEMPLE` | Build and server | Forgotten World's worlds (the GOD temple worlds): their kinds, `cap110-temple.txt`, and their regions' terrain. No entrance on its own. Needs `SRO_CAP110_MONSTERS` |
+| `SRO_CAP110_TEMPLE` | Build and server | Forgotten World's worlds (the GOD temple worlds): their kinds, `cap110-temple.txt`, their regions' terrain, the talismans' Collection Book and its four theme-reward quests. No entrance on its own. Needs `SRO_CAP110_MONSTERS` |
 | `SRO_CAP110_MONSTERS` | Build and server | The cap-110 monster template the temple kinds join |
-| `SRO_FORGOTTEN_WORLD_ENTRY` | Build and server | The v1.188 way into Forgotten World, its in-world triggers, gates, notices and attendant NPCs; off by default, requires `SRO_CAP110_TEMPLE` |
+| `SRO_FORGOTTEN_WORLD_ENTRY` | Build and server | The v1.188 way into Forgotten World, its in-world triggers, gates, notices and attendant NPCs, and its quests' 47 items; off by default, requires `SRO_CAP110_TEMPLE` |
 
-The build reads the later client from `SRO_V1696_ROOT` (checked against `scripts/v1696_archive_pins.json`) and
+The build reads the later client from `SRO_V1696_ROOT` (checked against `scripts/data/v1696_archive_pins.json`) and
 the population from the export folder `SRO_GOD_DATABASE` names. The export
 (`research/investigations/later-sources-3247`, `extract_god_population.py`) records the shard backup it was
 extracted from; an export made from another backup is refused before anything is staged.
 
 ## What is imported
 
-`scripts/build_alexandria_variant.py` runs `scripts/god_import.py` after the Jupiter merge. Behind the temple
+`scripts/variant/build_alexandria_variant.py` runs `scripts/content/god_import.py` after the Jupiter merge. Behind the temple
 switch: the kinds the population names converted into `characterdata_190000.txt` / `skilldata_190000.txt`, the
 population written as `cap110-temple.txt` (the file the server's temple loader already reads), and the worlds'
 regions merged from the same client - terrain remapped onto the merged tile catalog, navmesh and availability
@@ -37,6 +37,21 @@ bits, minimap tiles, and every Data file the native tree lacks.
 | Monsters | 272 kinds: 72 `MOB_GOD_TOGUI_` (levels 36-68), 104 `MOB_GOD_FLAME_` (71-89), 96 `MOB_GOD_GHOST_` (91-109) |
 | Placements | 1,616 nests: 696 Togui, 552 Flame Mountain, 368 Shipwreck; 512 carry the database's second spawn kind |
 | Worlds | The 22 `INS_GOD_*` bands as already registered (instanced, 50 layers, 4 or 8 residents a layer); this import changes no registration |
+
+## Maps (minimap and M window)
+
+The worlds' field minimap (Togui's and the Shipwreck's sector tiles) was already merged by the GOD import's
+minimap pass; only the radar's dungeon floor and the M window's regional pages come from the later client's
+own tables.
+
+| World | Minimap | M window |
+| --- | --- | --- |
+| Flame Mountain (region `0x8012`) | 210 tiles, `minimap_d/flame_dungeon/flame_dungeon01_{x}x{y}.ddj`; `import_vsro_tomb_minimap.py` publishes them into `later-dungeon-minimap.json` | `worldmap_mapinfo.txt` Dungeonmap row 2019 (14 x 16 tiles, `interface\worldmap\dungeon\map_world_mountain_`), with 4 labels and 2 signs from `worldmap_localinfo.txt`; `import_vsro_dungeon_maps.py` publishes `later-dungeon-map.json` |
+| Togui Village, the Shipwreck ("Green Sea") | already merged field tiles, nothing imported | `worldmap_mapinfo.txt` WLocalmap rows 13-15 (kind 1, `map_ship_in`, `map_ship_out`, `map_togui`), captioned `UIIT_STT_GOD_WRECK`/`UIIT_STT_GOD_TOGUI`, with 8 labels and 5 signs from `worldmap_localinfo.txt`; `import_vsro_arena_maps.py` publishes `later-forgotten-world-map.json` |
+
+The three importers run only when the asset build has the pinned later client (`SRO_VSRO_ROOT`); no retail art
+or table is committed. The M window adds the Forgotten World's pages by the player's position, and the Battle
+Arena's (port-only, #3910) only while the shard runs it.
 
 ## Decisions recorded
 
@@ -174,9 +189,15 @@ Inferences and port choices (the finding marks them; each is recorded in code):
 - **Delays.** A delayed action runs on the layer's tick. If the layer closed first, the action is dropped.
 - **Targets.** `TARGET_PLAYER_ALL` is every resident, `EVENT_USER` the kill's killer or the entering
   character, `RANDOM` one random resident.
-- **Gates.** A gate starts closed. The port opens and closes its state and sends `0x351E`; it does not
-  block movement, as the fortress gates do not yet (#4894). The browser client hides an
-  opened gate rather than inventing an open animation.
+- **Gates.** A gate starts closed. The port opens and closes its state and sends `0x351E`; a shut gate now
+  stops a mover at its doorway and an open one lets it through (`movement/event_zone_gate.go`,
+  `action/gate_blocking.go`, #4894), as the fortress gates do. The Shipwreck gates' doorways are named in
+  the room meshes (`..._r<yaw>`: the zone codename plus the gate's yaw) and now stop a mover while shut,
+  whether or not the gate is in view. Flame Mountain's doorways are named the same way and sit in its
+  dungeon; the dungeon walk asks the gate rule at each cell crossing (`movement/dungeon_walk.go`), so a
+  shut big gate stops a mover there too. Only the three big gates have doorway cells in the shipped
+  meshes; no cell carries a small gate's name, so the small gates do not block, natively either.
+  The browser client hides an opened gate rather than inventing an open animation.
 - **`LOAD_MONSTER`.** `NUM_INPUT_1` is the spawn rarity (the low nibble: 0 normal, 1 champion, 6 elite);
   every shipped row holds its named monster's own rarity. The rarity applies the native HP multiplier
   (x2 for 1, x4 for 6), picks the champion tactics list, and decides the blocked-point rule: a blocked
@@ -223,7 +244,7 @@ claim 1 records the check. The pinned retail v1.188 shard assigns 52
 | `MOB_GOD_GHOST_UNDINE_*` | 16 | `WRECK_A`/`WRECK_B` talismans (8 each), `ITEM_SHIELD_11_SET_A_RARE_DROPGROUP` (2) and `ITEM_WEAPON_11_SET_B_RARE_DROPGROUP` (16) |
 
 `scripts/build/import_god_rewards.py` reads that hash-pinned shard into
-`scripts/data/god/rewards-source.json`, in the Roc's source format. `scripts/god_rewards.py` joins it
+`scripts/data/god/rewards-source.json`, in the Roc's source format. `scripts/content/god_rewards.py` joins it
 at build time to the items the variant installs and writes `god-rewards.txt`, which
 `loot.InitGod` reads at startup behind `SRO_CAP110_TEMPLE` (the entry switch requires
 `SRO_CAP110_MONSTERS`). A group keeps its installed members at the authored weights; a rule whose
@@ -231,12 +252,17 @@ group keeps none waits and is listed in the build summary, and with nothing kept
 
 The degree-11 members come from `SRO_CAP110_ITEMS`: the Shipwreck boss's four shield and four
 weapon rules (8 of the 52) join wherever those 18 pieces are installed. The 32 `ITEM_TALISMAN_*`
-members are TypeID 3/3/12/5, a kind v1.150 never had; `scripts/temple_talisman_import.py` stages them
+members are TypeID 3/3/12/5, a kind v1.150 never had; `scripts/content/temple_talisman_import.py` stages them
 while `SRO_CAP110_TEMPLE` is on ([Talismans](#talismans-4898)), so their four groups keep their
 members: all 52 rules join where the degree-11 pieces are installed too, and the 44 talisman rules
 join on their own otherwise. The 22 `ENVY_DROP` Hole fixed rows are the entry chain's (#4879) and are
 not carried twice. The `MOB_GOD_*` kinds still roll the ordinary category passes like any monster;
 the overlay adds only their authored assigned rules, so nothing doubles up.
+
+The server rolls each assigned rule once per kill: one chance for the whole batch, so a level-4 box
+drops four talismans at the rule's ratio or none. The beta drop rate's extra assigned rounds skip
+talisman rules, because extra rounds would multiply the Collection Book's rate (port-only, not
+native; `forgotten-world-talisman-drop-rate-v1188.md`, play test 2026-12-01).
 
 ## Talismans (#4898)
 
@@ -246,16 +272,154 @@ The 32 raw talismans are native rows: four themed sets of eight (`TOGUI`, `FLAME
 writes for all of them. They are staged from the pinned v1.696 client, whose 32 rows are the VSRO
 1.188 client's own apart from the numeric id and the Korean name cell; neither is read here.
 
-`scripts/temple_talisman_import.py` runs as a later layer before `god` (`variant_later_layers.py`),
+`scripts/content/temple_talisman_import.py` runs as a later layer before `god` (`variant_later_layers.py`),
 because the rewards join reads the installed items: with the talismans not yet in the tree their
 four drop groups would keep no member and their 44 rules would wait. The layer rides
 `SRO_CAP110_TEMPLE`, keeps the identities in `.opensro-temple-talismans.json` so a rebuild never
 moves an item, and writes `itemdata_190005.txt`, the shard it owns alone. A switch off reaps exactly
-what the marker records.
+what the marker records, including the book's data file, texts and art.
 
-Registering a talisman in the Collection Book (its themes, its stories and the theme reward) is the
-next slice (#4898, slice 2). Until then using a talisman is refused by the server's existing
-unsupported-family path, so the items exist to be dropped and kept, not used.
+## Collection Book (#4898)
+
+The Collection Book is the v1.188 book the talismans register into: four themes of eight
+(`THEME_GOD_TOGUI_RED_BLOOD`, `THEME_GOD_FLAME_BURNING_ABYSS`, `THEME_GOD_WRECK_GREEN_DEEP_SEE`,
+`THEME_GOD_WRECK_BLAME_SEE`), each complete at eight. The themes, the 32 slots and every name,
+description and story string are the client's own `collectionbook_theme.txt`,
+`collectionbook_item.txt` and `textdata_object.txt` rows; the evidence is
+`research/findings/forgotten-world-collection-book-v1188.md`.
+
+**Registering.** Using a talisman is an ordinary item use: the request names the bag slot and the
+type word, and the server finds the theme and the slot from the item's codename - a client never
+sends a theme or slot. The item is consumed one at a time; a codename the book does not name is
+refused with error 2, and a talisman already registered is refused with error `0x1818` and kept.
+There is no casting time and no removal, so a registration is permanent.
+
+**Confirm, then register (port choice 2).** Using a talisman opens the client's confirmation box
+("Do you want to register talisman into your collection?"). Yes sends the ordinary item use; a
+success shows the record-finished message and `0x1818` shows the record-error message. The native
+confirm text exists; the exact native client branch was not traced, so this ordering is the port's
+choice.
+
+**Storage (schema 63).** Each character carries a top-level `collectionBook` map of theme ID to a
+slot bitmask (bit `slot-1`), persisted with the character record. Schema 63 is additive: an older
+record has no book, and the offline upgrade rewrites no record. The book survives a relog.
+
+**The snapshot frame (port choice 3).** The book is native to v1.188: it rides the player serialization
+at login. The port's bootstrap is its own, so the shard sends the book as the port's own server-to-client
+frame (wire `0x3FD4`) once at enter-world and again after every registration: a theme count, then each
+non-empty theme's ID and mask, sorted by theme. It is sent only while the switch is on. No protocol
+version moved for it: a client that predates the opcode drops the unknown frame, and no older behaviour
+changes.
+
+**The window.** The underbar system menu gains a "Collection book" entry with the book icon, shown
+only on a shard running the book. The window lists the four themes, the selected theme's eight big
+icons (a registered slot's big icon, an unregistered one on the archive's own "?" card), the theme
+description and "n/8"; a registered slot opens its story page. The three window layouts and their
+code-set art are imported from the pinned VSRO client by `scripts/vsro/import_vsro_res_layouts.py`;
+`scripts/content/temple_talisman_import.py` publishes the book's own data file and the 32 big icons and
+underbar icon from the pinned v1.696 client.
+
+**The switch.** Everything - the rows, the texts, the captions, the icons, the catalogue, the item
+family, the frame and the menu entry - rides `SRO_CAP110_TEMPLE` (port choice 5). Off is today's
+game exactly: the talismans do not exist and nothing is admitted, sent or shown.
+
+**Port choices.**
+
+1. **Book only.** No reward quest inside the book's own slice; the predicates
+   they read stand as Go functions in `internal/game/collectionbook`. The
+   four theme-reward quests are "Collection Book quests (#4933)" below.
+2. **Confirm, then register.** The confirmation box, then the ordinary item use (see above).
+3. **State on the wire.** The book rides the port's own snapshot frame, sent at enter-world and
+   after each registration, because the port's bootstrap is its own.
+4. **Opening the window.** A system-menu entry with the book icon, only where the book is on.
+5. **One switch.** `SRO_CAP110_TEMPLE` covers the whole feature.
+
+Not in this PR: a casting bar and any removal of registrations.
+
+## Collection Book quests (#4933)
+
+The v1.188 server's four theme-reward quests are a one-time quest each, given and taken back by one
+town NPC: finish the NPC's Collection Book theme (all eight talismans registered) and pick one of
+fourteen weapons of the theme's degree. They are Lua chunks in the v1.188 `Quest.sct`, never compiled
+classes; the evidence is `research/findings/forgotten-world-collection-quests-v1188.md`.
+
+| Quest | Giver = turn-in | Theme | Min level | Reward family |
+| --- | --- | --- | --- | --- |
+| `QNO_FW_RB1_001` | `NPC_KT_DESIGNER` | `THEME_GOD_TOGUI_RED_BLOOD` | 35 | `ITEM_<race>_<weapon>_08_C_RARE` |
+| `QNO_FW_BA1_001` | `NPC_KT_MINISTER` | `THEME_GOD_FLAME_BURNING_ABYSS` | 71 | `..._09_C_RARE` |
+| `QNO_FW_GS1_001` | `NPC_KT_GUILD` | `THEME_GOD_WRECK_GREEN_DEEP_SEE` | 91 | `..._10_B_RARE` |
+| `QNO_FW_RS1_001` | `NPC_SD_M_AREA_SENMUTE` | `THEME_GOD_WRECK_BLAME_SEE` | 101 | `..._11_SET_A_RARE` |
+
+**Offer.** Level ≥ the quest's minimum, with no upper bound, and no prerequisite quest, race, job,
+gender or item. One completion only (`LuaSetAchievementLimit(1)`, no daily reset): a finished quest
+is never offered again.
+
+**Objective.** The v1.188 talisman mission (mission type 13): done when the theme's registered count
+equals its `CompleteNum` (8). It is ticked by the registration, not at the NPC: every successful
+talisman use runs the book's registration and then the quest lane's inventory updater in the same
+item-use transaction, so the book bit, the spent talisman and the quest progress commit together, and
+the eighth registration carries the quest's achieved-now line (`_07`). A theme finished before the
+quest was accepted (or before a relog) stands complete as soon as the quest is taken or the entry
+section is built. The turn-in consumes nothing: the talismans stay registered.
+
+**Reward.** The choose-one window (`SelectionCnt 1`, `IsCheckCountry 1`): fourteen weapons, five
+Chinese (`BLADE`, `BOW`, `SPEAR`, `SWORD`, `TBLADE`) and nine European (`AXE`, `CROSSBOW`, `DAGGER`,
+`DARKSTAFF`, `HARP`, `STAFF`, `SWORD`, `TSTAFF`, `TSWORD`), one item each, and no gold or exp. The
+other race's weapons are not offered, and a forged pick of one is refused. A full bag answers `_05`
+and leaves the quest achieved and unpaid.
+
+**The switch and the skips.** Everything rides `SRO_CAP110_TEMPLE` through the build:
+`scripts/content/temple_quest_tables.py` imports the quest rows, the contents rows, the game-guide rows and
+the quest strings (with each giver's conversation opener), and the server admits a quest only when
+its row stands. Off, the tool removes exactly what the marker records and restores the text it
+replaced, so the server admits no Collection Book quest. A quest whose giver or rewards the build
+does not carry is left out whole: `QNO_FW_RS1_001` needs `SRO_ALEXANDRIA` (Senmute), and
+`QNO_FW_GS1_001` and `QNO_FW_RS1_001` need `SRO_CAP110_ITEMS` (the degree 10/11 weapons).
+
+## Forgotten World quests (#4933)
+
+The v1.188 server's Forgotten World has 98 `QNO_FW_*` quests, all Lua chunks in its `Quest.sct`.
+The census comes from the decoded script (`investigations/quest/quest-bytecode-dossier.json`,
+sha256 `bf8d6f31...`), whose 98 chunks match the vSRO 1.188 shard's 98 `_RefQuest` rows:
+
+- 42 kill missions, 41 gather-from-monster missions, 6 deliveries, 5 dialogs and the 4 talisman
+  missions above;
+- 35 quests require an earlier one;
+- 52 call `LuaSetRealTime`, the daily quests.
+
+**Items (slice 1).** The gather and delivery missions name 47 quest items (`ITEM_QNO_FW_*`,
+TypeID 3/3/9/0), exactly the shard's 47 rows. `scripts/content/temple_quest_items_import.py` stages
+them while `SRO_FORGOTTEN_WORLD_ENTRY` is on: the shared later-items pass, its own shard
+`itemdata_380001.txt`, identities kept in `.opensro-temple-quest-items.json`. The pinned v1.696 rows
+equal the VSRO 1.188 client's apart from the numeric id and the Korean name, the two cells the pass
+replaces. 28 of their 39 icons are v1.150 files; the other 11 come with the shared asset closure.
+The entry switch without the temple switch is refused before any archive opens, with the one error
+every entry layer shares (`god_import.require_entry_pairing`).
+
+**Quests (slice 2).** `scripts/build/generate_forgotten_world_quests.py` compiles the committed
+snapshot `scripts/data/quest/forgotten-world-source.json` (each chunk's calls and its v1.188 reward
+rows) into the server's table `apps/server/internal/game/quest/.generated/forgotten_world_quests.json`
+(`check:forgotten-world-quests`, `scripts/data/quest/README.md`). The table holds 79 of the other 94:
+
+- 37 kill, 31 gather (the monster drops at the script's percent), 6 delivery, 4 talk, and
+  `QNO_FW_RB1_021`'s two parallel kills;
+- four pay a choose-one degree 6 to 9 rare weapon (`RB1_010`, `RB1_015`, `RB1_022`, `BA1_008`),
+  all native v1.150 items; every giver is a native Hotan, Chinese or European NPC.
+
+The 15 RS quests whose v1.188 rows pay skill points directly wait in its audit
+(`forgotten_world_quests_audit.json`): the port's quest spec has no direct skill-point reward yet.
+
+`temple_quest_tables.py` imports the client rows of every quest in that table, read from the table
+itself, beside the four above. Those rows also need `SRO_FORGOTTEN_WORLD_ENTRY`, because their quest
+items come from slice 1. A quest the server cannot run gets no row, so no guide article lists a quest
+no NPC offers. The server loads a spec only where its row stands, so the switch decides both sides
+at once. Read against the VSRO 1.188 client and the v1.150 tables, all 83 rows exist, no quest id
+collides, and the four region headers 210000-240000 head every article.
+
+The 52 daily quests (`LuaSetRealTime`) reset at the first offer on a new real calendar day
+(#4933 slice 3): the server's daily owner zeroes the completion count, and a daily spent for
+today answers at its NPC with the quest's count-limit line. 42 of the 52 are in the projected
+table; the rest follow when they leave the audit.
 
 ## Attendants (#4891)
 

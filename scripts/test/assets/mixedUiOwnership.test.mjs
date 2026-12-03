@@ -77,8 +77,11 @@ async function publishFixture() {
 		[ STATE, "native-ui" ],
 		[ EXISTING, "game-images" ]
 	] );
-	assert.equal( after.assets.length, files.length );
-	assert.deepEqual( new Map( after.assets.map( row => [ row.path, row.group ] ) ), expected );
+	// The fixture images are all empty, so one member per group serves them
+	// and the rest are aliases (assetPackAliases.mjs); each names its group.
+	const served = [ ...after.assets, ...(after.aliases ?? []) ];
+	assert.equal( served.length, files.length );
+	assert.deepEqual( new Map( served.map( row => [ row.path, row.group ] ) ), expected );
 	assert.deepEqual(
 		after.assets.find( row => row.path === EXISTING ),
 		before.assets.find( row => row.path === EXISTING )

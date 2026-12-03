@@ -13,14 +13,14 @@ it reads as itself, and what it refuses (#4761).
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import tempfile
 import unittest
 from pathlib import Path
 
-import alexandria_npcs as characters
-import import_vsro_alexandria as stage1
-import later_tables
+from content import alexandria_npcs as characters
+from vsro import import_vsro_alexandria as stage1
+from content import later_tables
 from test_later_world_import import pk2
 
 

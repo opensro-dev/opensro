@@ -11,7 +11,8 @@ not refuse them: each main runs against an empty VSRO root and returns.
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+from core import pin_file
 import contextlib
 import io
 import os
@@ -21,22 +22,22 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import cap110_blue_berserk  # noqa: E402
-import cap110_item_import  # noqa: E402
-import cap110_monsters  # noqa: E402
-import cap110_quest_items  # noqa: E402
-import cap110_quest_monsters  # noqa: E402
-import cap110_quest_tables  # noqa: E402
-import cap110_rewards  # noqa: E402
-import cap110_skill_import  # noqa: E402
-import import_vsro_alexandria  # noqa: E402
+from cap110 import cap110_blue_berserk
+from cap110 import cap110_item_import
+from cap110 import cap110_monsters
+from cap110 import cap110_quest_items
+from cap110 import cap110_quest_monsters
+from cap110 import cap110_quest_tables
+from cap110 import cap110_rewards
+from cap110 import cap110_skill_import
+from vsro import import_vsro_alexandria
 
 FLAGS = ("SRO_CAP110_MONSTERS", "SRO_CAP110_ITEMS", "SRO_CAP110_SKILLS", "SRO_PHARAOH_TOMB", "SRO_LEVEL_CAP", "SRO_CAP110_QUESTS")
 
 
 class FlagOffMainTests(unittest.TestCase):
 	def setUp(self):
-		import_vsro_alexandria._verified_archives.clear()
+		pin_file.forget_verified_archives()
 		self.root = tempfile.TemporaryDirectory()
 		base = Path(self.root.name)
 		self.vsro, self.native = base / "vsro", base / "native"

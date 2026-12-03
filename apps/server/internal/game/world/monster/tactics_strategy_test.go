@@ -18,8 +18,8 @@ The reference server's tactics reset copies AggressType to +0x168 and, for
 type 2, replaces it with rand()%100 >= AggressData; acquisition then runs
 for 0 and 3 only (its two target-acquisition queries). The population
 evidence carries type 0 as Aggressive, which holds
-while every shipped row is type 0 or 1. A row of type 2 or 3 needs the
-per-activation roll first.
+while every shipped row is type 0 or 1. SightAggressive carries the
+per-activation rule for the type 2 and 3 rows the later content adds.
 ================
 */
 func TestShippedTacticsUseOnlyFixedAggression(t *testing.T) {

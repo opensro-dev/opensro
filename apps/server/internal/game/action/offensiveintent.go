@@ -23,11 +23,25 @@ weapon and approach admission. Their release producers remain separate.
 ================
 */
 func (rt *Runtime) resolveOffensiveSkill(c *enterworld.Character, id uint32) (enterworld.SkillRow, combat.Loadout, string) {
+	return rt.resolveItemOffensiveSkill(c, id, false)
+}
+
+/*
+================
+resolveItemOffensiveSkill
+
+resolveOffensiveSkill for a cast an item started (itemSkill): the
+reference server's item use begins the item's own skill, which the
+user never learned (the fortress shock bomb, shock_bomb.go), so only
+the learned test is waived; weapon and shape admission still hold.
+================
+*/
+func (rt *Runtime) resolveItemOffensiveSkill(c *enterworld.Character, id uint32, itemSkill bool) (enterworld.SkillRow, combat.Loadout, string) {
 	if c == nil || !enterworld.CharacterAlive(c) || rt.deps.SkillData() == nil {
 		return enterworld.SkillRow{}, combat.Loadout{}, "offensive-skill-unavailable"
 	}
 	skill, known := rt.deps.SkillData().SkillByID(id)
-	if !enterworld.SkillLearned(c, id) && (!known || !enterworld.SkillUsable(c, skill)) {
+	if !itemSkill && !enterworld.SkillLearned(c, id) && (!known || !enterworld.SkillUsable(c, skill)) {
 		return enterworld.SkillRow{}, combat.Loadout{}, "offensive-skill-unavailable"
 	}
 	sequence, immediate := enterworld.OffensiveSequence(rt.deps.SkillData(), id)
@@ -82,10 +96,23 @@ Retain the target through approach; release revalidates authority and costs.
 ================
 */
 func (rt *Runtime) beginOffensiveSkill(division string, c, snapshot *enterworld.Character, cast wire.SkillAction, doors characterDoors) OpResult {
+	return rt.beginOffensiveIntent(division, c, snapshot, cast, doors, false)
+}
+
+/*
+================
+beginOffensiveIntent
+
+beginOffensiveSkill's body. itemSkill marks the intent as an item's
+cast (resolveItemOffensiveSkill): only that intent, while it stays the
+character's current one, may release the unlearned skill.
+================
+*/
+func (rt *Runtime) beginOffensiveIntent(division string, c, snapshot *enterworld.Character, cast wire.SkillAction, doors characterDoors, itemSkill bool) OpResult {
 	if c == nil {
 		return OpResult{}
 	}
-	skill, loadout, refusal := rt.resolveOffensiveSkill(snapshot, cast.ActionId)
+	skill, loadout, refusal := rt.resolveItemOffensiveSkill(snapshot, cast.ActionId, itemSkill)
 	if refusal != "" {
 		return rt.offensiveAdmissionRefusal(refusal)
 	}
@@ -114,7 +141,7 @@ func (rt *Runtime) beginOffensiveSkill(division string, c, snapshot *enterworld.
 		}
 	}
 	reach := rt.playerActionReach(division, snapshot, skill, loadout)
-	intent := basicAttackIntent{DivisionID: division, CharacterName: c.Name, TargetGid: cast.TargetGid, SkillID: skill.ID, ActionReach: reach, SingleCast: true}
+	intent := basicAttackIntent{DivisionID: division, CharacterName: c.Name, TargetGid: cast.TargetGid, SkillID: skill.ID, ActionReach: reach, SingleCast: true, ItemSkill: itemSkill}
 	rt.setCombatIntent(intent)
 	return rt.advanceBasicAttackIntent(c, intent, now, doors)
 }
@@ -142,4 +169,18 @@ func (rt *Runtime) offensiveAdmissionRefusal(reason string) OpResult {
 	}
 	result.DiagnosticRefusal = reason
 	return result
+}
+
+/*
+================
+itemSkillCast
+
+Whether the character's current combat intent is an item's single cast
+of skillID (beginOffensiveIntent): the release admits that unlearned
+skill for it alone. Any new command replaces the intent and ends this.
+================
+*/
+func (rt *Runtime) itemSkillCast(division, name string, skillID uint32) bool {
+	intent, ok := rt.combatIntentFor(division, name)
+	return ok && intent.ItemSkill && intent.SingleCast && intent.ComboRootID == 0 && intent.SkillID == skillID
 }

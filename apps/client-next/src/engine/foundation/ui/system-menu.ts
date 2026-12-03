@@ -9,6 +9,9 @@ Port-only entries (the Event Calendar's, #3532; the Unique Status window's,
 #3531; the Consignment Market's, #3529; the Job Honor Rank window's, #3530;
 the Attendance Calendar's, #3255) add their rows below that while their Experimental rows are on, in the same
 art; with none on, the menu is exactly the native-plus-Experimental one.
+The Collection Book's row (#4898, a v1.188 port, not a port-only feature)
+stands in the same place whenever the shard runs the book: its own icon
+rides the row, and with the shard's switch off no row exists.
 
 ===========================================================================
 */
@@ -22,6 +25,7 @@ export const UNIQUE_STATUS_MENU_ID = 17;
 export const MARKET_MENU_ID = 18;
 export const JOB_HONOR_MENU_ID = 19;
 export const ATTENDANCE_CALENDAR_MENU_ID = 20;
+export const COLLECTION_BOOK_MENU_ID = 21;
 const ROW_HEIGHT = 34;
 
 /*

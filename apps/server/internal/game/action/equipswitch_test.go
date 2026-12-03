@@ -64,7 +64,7 @@ func TestEquipSwitchDonorIsNoScroll(t *testing.T) {
 }
 
 // switchScrollDonors names the shipped row each switch scroll's item
-// copies (scripts/switch_scroll_import.py), for the shipped-data tests.
+// copies (scripts/content/switch_scroll_import.py), for the shipped-data tests.
 var switchScrollDonors = map[commerce.EquipSwitchKind]string{
 	commerce.SwitchWeapon:    "ITEM_MALL_REINFORCE_WEAPON_INC_2_SCROLL",
 	commerce.SwitchArmor:     "ITEM_MALL_REINFORCE_ARMOR_INC_1_SCROLL",

@@ -14,6 +14,7 @@ reference data.
 package commerce
 
 import (
+	"opensro.online/server/internal/testsupport/clientdata"
 	"slices"
 	"strings"
 	"testing"
@@ -121,6 +122,7 @@ stands.
 */
 func TestMallCategoriesOn(t *testing.T) {
 	tier.Long(t, "the later mall's category layout loads over the shipped mall")
+	clientdata.RequireNativeGameData(t)
 	t.Setenv(nasrun.Env, "")
 	dir := gamedatatest.TextdataDir(t)
 	items := enterworld.NewTextdataItems(dir)
@@ -284,6 +286,7 @@ one, byte for byte in its tabs and offers.
 */
 func TestMallCategoriesOffIsTheShippedMall(t *testing.T) {
 	tier.Long(t, "categories off is the shipped mall")
+	clientdata.RequireNativeGameData(t)
 	dir := gamedatatest.TextdataDir(t)
 	catalog, err := LoadMall(dir, nil, false, nil)
 	if err != nil {
@@ -316,6 +319,7 @@ every package keeps one listing and the basket quotes it once.
 */
 func TestMallCategoriesWithExtraGoods(t *testing.T) {
 	tier.Long(t, "extra goods and categories together keep one listing per package")
+	clientdata.RequireNativeGameData(t)
 	dir := gamedatatest.TextdataDir(t)
 	goods, err := ParseMallExtraGoods("on")
 	if err != nil {
@@ -368,6 +372,7 @@ fix this refused the boot with "already has package data".
 */
 func TestMallCategoriesKeepAPackageTheDataAlreadySells(t *testing.T) {
 	tier.Long(t, "a layout good the data already sells keeps the data's package")
+	clientdata.RequireNativeGameData(t)
 	const snowmanPackage, dataSilk = "PACKAGE_ITEM_COS_P_WINTER_SNOWMAN_SCROLL", 77
 	dir := gamedatatest.TextdataDir(t)
 	shipped := enterworld.NewTextdataItems(dir)
@@ -481,6 +486,7 @@ hot, and its quote resolves.
 */
 func TestMallCategoriesListOnlyImportedSwitchers(t *testing.T) {
 	tier.Long(t, "the model switchers list only when the import authored them")
+	clientdata.RequireNativeGameData(t)
 	dir := gamedatatest.TextdataDir(t)
 	shipped := enterworld.NewTextdataItems(dir)
 	base, ok := shipped.ItemRefByCodename("ITEM_ETC_ARCHEMY_RONDO_02")

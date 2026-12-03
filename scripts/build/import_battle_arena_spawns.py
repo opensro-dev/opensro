@@ -35,7 +35,7 @@ import argparse
 import struct
 from pathlib import Path
 
-from loot_sql_pages import Backup, variable_fields
+from build.loot_sql_pages import Backup, variable_fields
 
 DATA = Path(__file__).resolve().parents[2] / "apps" / "server" / "internal" / "game" / "world" / "battlearena" / "data"
 OUTPUT = DATA / "score_spawns.tsv"
@@ -126,7 +126,3 @@ def main():
 	args = parser.parse_args()
 	write_table(OUTPUT, HEADER, read_spawns(args.vsro))
 	write_table(POLES_OUTPUT, POLE_HEADER, read_poles(args.vsro))
-
-
-if __name__ == "__main__":
-	main()

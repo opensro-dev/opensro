@@ -10,12 +10,12 @@ The rendered file is one title per line, sorted by id.
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import tempfile
 import unittest
 from pathlib import Path
 
-import title_import as titles  # noqa: E402
+from content import title_import as titles
 
 REF_TEXT = "\n".join([
 	"2\tTITLE_NORMAL_INVESTMENT_TRADE_03\t0\tSN_TITLE_NORMAL_INVESTMENT_TRADE_03\t0\t0\tNULL\tNULL",

@@ -11,7 +11,7 @@ beside it.
 - Workflow: Validate Linux source, run
   [42485001013](https://github.com/opensro-dev/opensro/actions/runs/42485001013)
   at main commit `c2992818206e8e04c9f165ce0504109cd173a852` (2026-11-08).
-- Job: client-source (128744867907), `node apps/client-next/tools/check.mjs
+- Job: client-source (128744867907), `node apps/client-next/tools/check/run.mjs
   --source` on ubuntu-latest, 4 cores.
 - Result: PASS, 7 gates in 128.0 s of wall time.
 
@@ -89,7 +89,7 @@ typechecks, the lane measured above) and `--source=runtime`
 in `tests/runtime/asset-backed-tests.json`, which
 `tools/list-asset-backed-tests.mjs` derives from the test cache's records).
 The full `pnpm --filter @sro/client-next check` adds the gates that need the
-retail asset build (`verify:ui-action-census`, the asset audits, the
+retail asset build (the asset audits, the
 asset-backed runtime files), so no CI run at main measures them; their cost
 lives on licensed asset workspaces. The slowest-30 table above is the
 client-source lane's 27 files, whole, as measured before the split.

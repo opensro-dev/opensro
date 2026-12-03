@@ -173,3 +173,37 @@ test("a computed import( ) or an eval( ) reaches its module whole; one in a comm
 	const after = await keysOf( { "shared.mjs": commented["shared.mjs"] + "\nexport const MORE = 1;" } );
 	assert.equal( after["shared.mjs"], before["shared.mjs"] );
 });
+
+/*
+================
+an entry that only re-exports keys what it re-exports
+
+A lane's key entries are modules, reached whole; a barrel among them
+(resourceBuild.mjs's LANE_MODULES named world/index.mjs, all export *)
+declares nothing itself. Its key must still cover the code it relays: on
+main it left every relayed builder out, so an edit to one replayed a stale
+lane record.
+================
+*/
+test("an entry that only re-exports keys what it re-exports, named or star", async () => {
+	for ( const barrel of [ 'export { relayed } from "./relay.mjs";', 'export * from "./relay.mjs";' ] ) {
+		const entryIsBarrel = { "entry.mjs": barrel };
+		const base = await keysOf( entryIsBarrel );
+		assert.ok( base["relay.mjs"], `${barrel}: the relayed module is keyed` );
+		const changed = await keysOf( {
+			...entryIsBarrel,
+			"relay.mjs": BASE["relay.mjs"].replace( "return 3", "return 4" )
+		} );
+		assert.notEqual( changed["relay.mjs"], base["relay.mjs"], barrel );
+	}
+});
+
+test("a namespace import of a barrel keys the modules it relays", async () => {
+	const namespace = {
+		"entry.mjs": 'import * as relays from "./barrel.mjs";\nconsole.log( relays.relayed() );'
+	};
+	const base = await keysOf( namespace );
+	assert.ok( base["relay.mjs"] );
+	const changed = await keysOf( { ...namespace, "relay.mjs": BASE["relay.mjs"].replace( "return 3", "return 4" ) } );
+	assert.notEqual( changed["relay.mjs"], base["relay.mjs"] );
+});

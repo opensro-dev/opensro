@@ -13,12 +13,11 @@ Loads the shipped modules through the shared native loader.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
-import { readFileSync } from "node:fs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readPublishedAssetBytesSync, readPublishedAssetTextSync } from "../../../../scripts/lib/publishedAsset.mjs";
 
 const { createCharacterEffects } = await import(
 	sourceFileUrl( "src/engine/runtime/characters/effects/effects.ts" ).href
@@ -281,9 +280,9 @@ test("an entity-attached follow visual rides the presented pose", () => {
 
 test("the hawk's mechanical holder stays on the logical pose", () => {
 	const catalog = createEffectDecoder().decode(
-		readFileSync( CLIENT_PUBLIC_ROOT + "/assets/skill/effectRecords.json" )
+		readPublishedAssetBytesSync( "/assets/skill/effectRecords.json" )
 	);
-	const manifest = readFileSync( CLIENT_PUBLIC_ROOT + "/assets/skillfx/manifest.json", "utf8" );
+	const manifest = readPublishedAssetTextSync( "/assets/skillfx/manifest.json" );
 	let serial = 0;
 	const jobs = new Map();
 	const effects = createCharacterEffects(

@@ -13,22 +13,23 @@ added. A miscast row refuses.
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import os
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-import battle_arena_items_import as arena_items  # noqa: E402
-import cap110_item_import as shared  # noqa: E402
-import cap110_items as items  # noqa: E402
-import jupiter_import as jupiter  # noqa: E402
-import later_items_import  # noqa: E402
-import mall_avatar_import as avatars  # noqa: E402
-import sro_pk2  # noqa: E402
-from test_nasrun_import import archive_bytes, utf16  # noqa: E402
-from test_styria_items_import import later_row, text_row  # noqa: E402
+from core import pin_file
+from content import battle_arena_items_import as arena_items
+from cap110 import cap110_item_import as shared
+from cap110 import cap110_items as items
+from content import jupiter_import as jupiter
+from content import later_items_import
+from avatars import mall_avatar_import as avatars
+from core import sro_pk2
+from test_nasrun_import import archive_bytes, utf16
+from test_styria_items_import import later_row, text_row
 
 ON = {arena_items.FLAG: "on"}
 OFF = {arena_items.FLAG: ""}
@@ -125,7 +126,7 @@ class BattleArenaItemsImportTest(unittest.TestCase):
 
 		with mock.patch.dict(os.environ, env), \
 				mock.patch.object(avatars, "open_archives", open_archives), \
-				mock.patch.object(jupiter, "require_v1696_pin", lambda root, names: None), \
+				mock.patch.object(pin_file, "require_pinned_archives", lambda *args: None), \
 				mock.patch.object(shared, "copy_asset_closure", copy_asset_closure):
 			return arena_items.add_battle_arena_items(native, output, later)
 

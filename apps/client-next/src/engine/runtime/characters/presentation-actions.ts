@@ -385,19 +385,27 @@ export function createPresentationActions() {
 							return definition ? { clip, definition } : undefined;
 						} )
 					);
+					if ( loading ) continue;
+					// 8DF480 runs the stage's commands whatever 8E7150 returned:
+					// a state the body lacks (the Western Guardian has no ATTACK5)
+					// plays no motion, but the cast's stage effects still fire.
+					// The phase becomes motionless, as an empty table does.
 					if ( alternatives.some( table => table.some( phase => phase === undefined ) ) ) {
+						// The native motion catalogue (anim/manifest.json) can land
+						// after the first casts: until it does, ask again next frame.
+						if ( !published.animationStates.size ) continue;
 						recordDegradation(
 							output,
 							"presentation-action-timeline",
 							`Missing action phase timeline ${resource.codename} (skill ${cast.skill})`
 						);
-						continue;
 					}
-					if ( loading ) continue;
 					// 8E0440 stores the low byte of rand(); 8E06E0 shares it
 					// across READY/WAIT/SHOT, reducing by each authored count.
 					const choice = random.range( 0, 32768 ) & 255;
-					const phases = alternatives.map( table => table.length ? table[choice % table.length]! : null );
+					const phases = alternatives.map( table =>
+						table.length ? table[choice % table.length] ?? null : null
+					);
 					// Port-only Wolf Savage Rend and Blood Hunt: the book emote arrives with
 					// this cast, so the bite plays the authored pet-rend clip on attack1's
 					// timing (foundation/animation/bear-roar.ts withWolfRend).

@@ -12,14 +12,14 @@ adds nothing, and without the band items no alchemy is stocked.
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import sys
 import unittest
 from pathlib import Path
 
-import alexandria_shop_d10 as d10  # noqa: E402
-import alexandria_shop_supplies as supplies  # noqa: E402
-from import_vsro_alexandria import table_rows  # noqa: E402
+from content import alexandria_shop_d10 as d10
+from content import alexandria_shop_supplies as supplies
+from vsro.import_vsro_alexandria import table_rows
 
 
 def utf16(rows):

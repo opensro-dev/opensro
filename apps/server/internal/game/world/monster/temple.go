@@ -5,7 +5,7 @@ temple.go - optional temple band population (the 22 instanced worlds).
 
 Port-only, not native. SRO_CAP110_TEMPLE is off by default and requires
 SRO_CAP110_MONSTERS: the import writes cap110-temple.txt only on that
-pairing (scripts/cap110_monsters.py), and AppendTemple refuses the same
+pairing (scripts/cap110/cap110_monsters.py), and AppendTemple refuses the same
 pairing at load. Off never reads the temple file; the native game has
 no temple, so off is the native state.
 
@@ -41,6 +41,12 @@ import (
 const EnvCap110Temple = "SRO_CAP110_TEMPLE"
 const templePopulationFile = "cap110-temple.txt"
 
+// templeEnvyPrefix names the Forgotten World pillar's Envy kinds. Both the
+// ENVY and ENVY_DROP families carry it and neither has a tactics row of its
+// own, so the spawner falls back to their original reference - read as that
+// fallback by inference (forgotten-world-envy-aggression-v1188.md claim 2).
+const templeEnvyPrefix = "MOB_GOD_PILLAR_ENVY"
+
 // Port-only, not native: the temple family's level window, the client
 // table bound the import already sanity-checked (cap110_monsters.py).
 const (
@@ -75,8 +81,9 @@ AppendTemple
 Off never reads the optional file. On fails before startup when the
 cap-110 expansion is off - the requires refusal comes first, before
 any temple data is read - or when the temple data is absent or
-malformed. Registering the band worlds with the world catalogue is
-the boot composition's job (enterworld), beside this call.
+malformed, including a pillar or a pillar summon without its row.
+Registering the band worlds with the world catalogue is the boot
+composition's job (enterworld), beside this call.
 ================
 */
 func AppendTemple(template Template, textdataDir string, enabled bool) (Template, error) {
@@ -126,6 +133,11 @@ func AppendTemple(template Template, textdataDir string, enabled bool) (Template
 			return Template{}, fmt.Errorf("temple entry missing pillar %s", code)
 		}
 	}
+	summons, err := resolveTempleSummonControls(template, controls)
+	if err != nil {
+		return Template{}, err
+	}
+	template.TempleSummonControls = summons
 	defs, err := temple.LoadDefinitions(filepath.Join(textdataDir, "temple-triggers.json"))
 	if err != nil {
 		return Template{}, err
@@ -135,6 +147,40 @@ func AppendTemple(template Template, textdataDir string, enabled bool) (Template
 	}
 	template.TempleTriggers = defs
 	return template, nil
+}
+
+/*
+================
+resolveTempleSummonControls
+
+The pillar's Envy kinds take the default tactics the native spawner reads for
+them: their own row when the shard has one, otherwise the row of their
+original reference. That second key is inferred: the native lookup's fallback
+matches no other row and the Envy does spawn natively, so it is read as the
+original reference (forgotten-world-envy-aggression-v1188.md claim 2). A
+staged kind with neither row would spawn passive, so it stops boot by name,
+as a missing pillar row does above.
+================
+*/
+func resolveTempleSummonControls(template Template, controls map[string]TacticsControls) (map[uint32]TacticsControls, error) {
+	var summons map[uint32]TacticsControls
+	for id, ref := range template.Refs {
+		if !strings.HasPrefix(ref.Codename, templeEnvyPrefix) {
+			continue
+		}
+		row, exists := controls[ref.Codename]
+		if !exists {
+			row, exists = controls[ref.OriginalCodename]
+		}
+		if !exists || row.ID == 0 {
+			return nil, fmt.Errorf("temple entry missing tactics for %s", ref.Codename)
+		}
+		if summons == nil {
+			summons = make(map[uint32]TacticsControls)
+		}
+		summons[id] = row
+	}
+	return summons, nil
 }
 
 /*

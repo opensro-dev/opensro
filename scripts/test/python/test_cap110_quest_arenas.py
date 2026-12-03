@@ -9,11 +9,11 @@ into the Alexandria import.
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import unittest
 
-import cap110_quest_arenas as arenas  # noqa: E402
-import import_vsro_alexandria as stage1  # noqa: E402
+from cap110 import cap110_quest_arenas as arenas
+from vsro import import_vsro_alexandria as stage1
 
 
 # ================
@@ -44,8 +44,9 @@ class QuestArenasTest(unittest.TestCase):
 	#
 	# The arenas read the one switch (cap110_quest_monsters): "yes" turns neither the quests nor the arenas on.
 	# ================
-	def test_a_value_the_quest_switch_does_not_accept_seeds_nothing(self):
-		self.assertEqual(arenas.arena_seeds({"SRO_CAP110_QUESTS": "yes", "SRO_LEVEL_CAP": "110"}), set())
+	def test_a_value_the_quest_switch_does_not_accept_stops_the_build(self):
+		with self.assertRaisesRegex(ValueError, "SRO_CAP110_QUESTS"):
+			arenas.arena_seeds({"SRO_CAP110_QUESTS": "yes", "SRO_LEVEL_CAP": "110"})
 
 	# ================
 	# test_an_isolated_arena_joins_the_import_only_as_a_seed

@@ -12,8 +12,8 @@ each text; a switch off reaps exactly what the import added. A
 missing or miscast row, or a codename already in the tree, refuses.
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
-import later_fixtures  # noqa: E402
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import later_fixtures
 import json
 import os
 import tempfile
@@ -21,13 +21,14 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import cap110_item_import as shared  # noqa: E402
-import cap110_items as items  # noqa: E402
-import jupiter_import as jupiter  # noqa: E402
-import mall_avatar_import as avatars  # noqa: E402
-import styria_items_import as styria_items  # noqa: E402
-import sro_pk2  # noqa: E402
-from test_nasrun_import import archive_bytes, utf16  # noqa: E402
+from cap110 import cap110_item_import as shared
+from cap110 import cap110_items as items
+from core import pin_file
+from content import jupiter_import as jupiter
+from avatars import mall_avatar_import as avatars
+from content import styria_items_import as styria_items
+from core import sro_pk2
+from test_nasrun_import import archive_bytes, utf16
 
 ON = {"SRO_STYRIA_CLASH": "on"}
 OFF = {"SRO_STYRIA_CLASH": ""}
@@ -134,7 +135,7 @@ class StyriaItemsImportTest(unittest.TestCase):
 
 		with mock.patch.dict(os.environ, env), \
 				mock.patch.object(avatars, "open_archives", open_archives), \
-				mock.patch.object(jupiter, "require_v1696_pin", lambda root, names: None), \
+				mock.patch.object(pin_file, "require_pinned_archives", lambda *args: None), \
 				mock.patch.object(shared, "copy_asset_closure", copy_asset_closure):
 			return styria_items.add_styria_items(native, output, later)
 

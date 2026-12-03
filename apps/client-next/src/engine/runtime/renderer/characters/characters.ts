@@ -241,6 +241,7 @@ export function fillRowPointLights(
 		lights[at + 8] = light.diffuse[0]!;
 		lights[at + 9] = light.diffuse[1]!;
 		lights[at + 10] = light.diffuse[2]!;
+		lights[at + 11] = light.attenuationQuadratic ?? 0;
 	}
 	return lights.subarray( 0, needed );
 }
@@ -1594,7 +1595,9 @@ the next full prepare pass, so this may run between frames.
 					particleRandom.index,
 					plan.particleGraph,
 					// The program header scale (graphHolderTransform) as its length unit.
-					model.nodes[0]!.scale[0]!
+					model.nodes[0]!.scale[0]!,
+					// A trailed aura's emissions keep their birth position (#4754).
+					actor.trail
 				) :
 				undefined;
 			history = {

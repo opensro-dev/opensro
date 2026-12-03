@@ -10,10 +10,15 @@ script that Python file runs. Prose in
 comments is ignored, and a Python name the stamp cannot resolve is an error
 rather than a silent gap.
 
+exportsCodeHash keys a cache by the functions its bytes come from: the
+pass around them (its records, claims and the Python only it names) may
+change without moving the hash, and anything those functions reach moves
+it.
+
 ===========================================================================
 */
 import assert from "node:assert/strict";
-import { appendFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -21,9 +26,16 @@ import { pathToFileURL } from "node:url";
 
 const temporaryRoot = await mkdtemp( path.join( os.tmpdir(), "sro-code-stamp-" ) );
 process.env.SRO_GENERATED_ROOT = path.join( temporaryRoot, "generated" );
-const { codeClosure, codeHash, invalidateStamp, moduleClosure, stampIsCurrent, writeStamp } = await import(
-	"../../build/shared/codeStamp.mjs"
-);
+const {
+	codeClosure,
+	codeHash,
+	exportsCodeHash,
+	exportsReach,
+	invalidateStamp,
+	moduleClosure,
+	stampIsCurrent,
+	writeStamp
+} = await import( "../../build/shared/codeStamp.mjs" );
 
 test.after( () => rm( temporaryRoot, { recursive: true, force: true } ) );
 
@@ -207,4 +219,166 @@ test("a run under other code drops the old stamp before it writes", async () => 
 	await invalidateStamp( "mixed" );
 	assert.equal( await stampIsCurrent( "mixed", "revision-a" ), false );
 	await invalidateStamp( "mixed" );
+});
+
+/*
+================
+writeByteCodeRepository
+
+A builder as the outdoor one is shaped: a pass that calls a pure
+generate() and then records and claims what it made. generate reaches a
+codec and names an encoder script; the pass alone reaches the ledger and
+names an extraction script; both import from one shared module on one
+import line.
+================
+*/
+async function writeByteCodeRepository( root ) {
+	const files = {
+		"scripts/build/pass.mjs": [
+			'import { encode } from "./codec.mjs";',
+			'import { record } from "./ledger.mjs";',
+			'import { format, place } from "./shared.mjs";',
+			"export function generate( input ) {",
+			"\treturn encode( format( input ) );",
+			"}",
+			"export function run( input ) {",
+			'\tconst extract = "extract.py";',
+			"\treturn record( place( generate( input ) ), extract );",
+			"}"
+		].join( "\n" ),
+		"scripts/build/codec.mjs": [
+			'const ENCODER = new URL( "encoder.py", import.meta.url );',
+			"export function encode( text ) {",
+			"\treturn [ ENCODER, text ];",
+			"}"
+		].join( "\n" ),
+		"scripts/build/ledger.mjs": "export function record( bytes, by ) {\n\treturn [ bytes, by ];\n}\n",
+		"scripts/build/shared.mjs": [
+			"export function format( input ) {",
+			"\treturn String( input );",
+			"}",
+			"export function place( bytes ) {",
+			"\treturn bytes;",
+			"}"
+		].join( "\n" ),
+		"scripts/build/encoder.py": "LEVEL = 1\n",
+		"scripts/build/extract.py": "ROOT = 1\n"
+	};
+	for ( const [name, text] of Object.entries( files ) ) {
+		await mkdir( path.dirname( path.join( root, name ) ), { recursive: true } );
+		await writeFile( path.join( root, name ), text );
+	}
+	const seeds = [ { file: path.join( root, "scripts/build/pass.mjs" ), names: [ "generate" ] } ];
+	const edit = async ( name, from, to ) => {
+		const file = path.join( root, name );
+		const text = await readFile( file, "utf8" );
+		assert.ok( text.includes( from ), `${name} holds ${from}` );
+		await writeFile( file, text.replace( from, to ) );
+	};
+	return { seeds, edit, hash: () => exportsCodeHash( seeds, root ) };
+}
+
+test("a hash of named exports stands while the pass around them changes", async () => {
+	const { edit, hash } = await writeByteCodeRepository( path.join( temporaryRoot, "byte-code-pass" ) );
+	const before = await hash();
+	// The pass's own body, the ledger it writes, a function it alone takes
+	// from the import line generate shares, and the Python only it names.
+	await edit( "scripts/build/pass.mjs", "return record(", "void 0;\n\treturn record(" );
+	await edit( "scripts/build/ledger.mjs", "return [ bytes, by ]", "return [ by, bytes ]" );
+	await edit( "scripts/build/shared.mjs", "return bytes;", "return bytes ?? null;" );
+	await edit( "scripts/build/extract.py", "ROOT = 1", "ROOT = 2" );
+	assert.equal( await hash(), before );
+});
+
+test("a hash of named exports moves with anything they reach", async () => {
+	const root = path.join( temporaryRoot, "byte-code-reach" );
+	for (
+		const [name, from, to] of [
+			[ "scripts/build/pass.mjs", "encode( format( input ) )", "encode( format( input ) + 1 )" ],
+			[ "scripts/build/codec.mjs", "[ ENCODER, text ]", "[ text, ENCODER ]" ],
+			[ "scripts/build/shared.mjs", "String( input )", "`${input}`" ],
+			// Python a reached function names counts by its bytes.
+			[ "scripts/build/encoder.py", "LEVEL = 1", "LEVEL = 2" ]
+		]
+	) {
+		const { edit, hash } = await writeByteCodeRepository( path.join( root, path.basename( name ) ) );
+		const before = await hash();
+		await edit( name, from, to );
+		assert.notEqual( await hash(), before, name );
+	}
+});
+
+test("a seed naming an export its file does not have is refused", async () => {
+	const { seeds } = await writeByteCodeRepository( path.join( temporaryRoot, "byte-code-seed" ) );
+	await assert.rejects(
+		exportsCodeHash( [ { file: seeds[0].file, names: [ "generated" ] } ], path.dirname( seeds[0].file ) ),
+		/does not export generated/
+	);
+});
+
+/*
+================
+writeStoppedByteCodeRepository
+
+A byte-code repository whose seed reaches a launcher too: generate
+reaches codec.mjs (it forms the bytes) and launch.mjs (the plumbing
+that starts a helper), and launch.mjs alone imports launchpad.mjs, so a
+reach that stops at launch.mjs leaves both behind.
+================
+*/
+async function writeStoppedByteCodeRepository( root ) {
+	const files = {
+		"scripts/build/pass.mjs": [
+			'import { encode } from "./codec.mjs";',
+			'import { launch } from "./launch.mjs";',
+			"export function generate( input ) {",
+			"\treturn encode( launch( input ) );",
+			"}"
+		].join( "\n" ),
+		"scripts/build/codec.mjs": "export function encode( text ) {\n\treturn text;\n}\n",
+		"scripts/build/launch.mjs": [
+			'import { stamp } from "./launchpad.mjs";',
+			"export function launch( text ) {",
+			"\treturn stamp( text );",
+			"}"
+		].join( "\n" ),
+		"scripts/build/launchpad.mjs": "export function stamp( text ) {\n\treturn text;\n}\n"
+	};
+	for ( const [name, text] of Object.entries( files ) ) {
+		await mkdir( path.dirname( path.join( root, name ) ), { recursive: true } );
+		await writeFile( path.join( root, name ), text );
+	}
+	const seeds = [ { file: path.join( root, "scripts/build/pass.mjs" ), names: [ "generate" ] } ];
+	const edit = async ( name, from, to ) => {
+		const file = path.join( root, name );
+		const text = await readFile( file, "utf8" );
+		assert.ok( text.includes( from ), `${name} holds ${from}` );
+		await writeFile( file, text.replace( from, to ) );
+	};
+	return { seeds, edit, launchFile: path.join( root, "scripts/build/launch.mjs" ) };
+}
+
+test("a stopped module leaves an exports hash standing, a byte module moves it", async () => {
+	const root = path.join( temporaryRoot, "byte-code-stops" );
+	const { seeds, edit, launchFile } = await writeStoppedByteCodeRepository( root );
+	const unstopped = () => exportsCodeHash( seeds, root );
+	const stopped = () => exportsCodeHash( seeds, root, [ launchFile ] );
+	const before = await unstopped();
+	const stoppedBefore = await stopped();
+	// The stop itself re-keys once: the plumbing leaves the hashed set.
+	assert.notEqual( stoppedBefore, before );
+	const reached = await exportsReach( seeds, root, [ launchFile ] );
+	assert.ok( reached.some( ( file ) => file.endsWith( "codec.mjs" ) ) );
+	assert.ok( !reached.some( ( file ) => file.endsWith( "launch.mjs" ) || file.endsWith( "launchpad.mjs" ) ) );
+	// A body edit inside the stopped module: keyed without the stop,
+	// inert with it.
+	await edit( "scripts/build/launch.mjs", "return stamp( text );", "return stamp( String( text ) );" );
+	assert.notEqual( await unstopped(), before );
+	assert.equal( await stopped(), stoppedBefore );
+	// What only the stopped module names leaves with it.
+	await edit( "scripts/build/launchpad.mjs", "return text;", "return String( text );" );
+	assert.equal( await stopped(), stoppedBefore );
+	// A module that forms the bytes still moves it.
+	await edit( "scripts/build/codec.mjs", "return text;", "return String( text );" );
+	assert.notEqual( await stopped(), stoppedBefore );
 });

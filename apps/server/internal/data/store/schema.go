@@ -225,7 +225,30 @@ func isVersionMismatch(err error) bool {
 // contents; the offline upgrade rewrites no record.
 // Version 62 adds optional top-level instanceGroupCooldowns (v1.188 Forgotten
 // World entry): the offline upgrade preserves every existing record.
-const CurrentVersion = 62
+// Version 63 adds optional top-level collectionBook (the v1.188 Collection
+// Book, #4898: theme ID -> registered-slot bitmask, a v1.188 port behind
+// SRO_CAP110_TEMPLE; research/findings/forgotten-world-collection-book-v1188.md);
+// the offline upgrade preserves every existing record.
+// Version 64 adds the optional per-character Job War paid keys
+// (jobWarPaid, port-only, SRO_JOB_WAR, game/action/jobwar.go): the keys
+// of the event payouts already credited, written in the credit's own
+// door. Characters saved earlier carry none and have been paid nothing;
+// the offline upgrade rewrites no record. The same version carries the
+// optional jobKept (the jobs withdrawn from under the Job War, kept for
+// the return to their league, game/action/job.go).
+// Version 65 changes no record: layout 18 adds the empty honor_balances,
+// honor_ledger, honor_evaluations, honor_evaluation_runs,
+// honor_week_archive and honor_state
+// tables of Activity Honor (port-only, SRO_ACTIVITY_HONOR). A character
+// without a balance row has earned no Activity Honor; the Academy's native honor
+// points stay on the camp member rows. The offline upgrade rewrites no
+// record.
+// Version 66 adds optional top-level dailyCompletionDays (the real
+// calendar day of a daily quest's last completion, #4933 slice 3): a
+// character saved earlier carries none, which reads as a past day, so
+// its daily quests reset at the next offer. The offline upgrade
+// preserves every existing record.
+const CurrentVersion = 66
 
 /*
 ================
@@ -277,45 +300,49 @@ var storeSteps = map[int]storeStep{
 	22: {true, "optional community site fields; layout 9 adds unique_kills", 5, 9},
 	23: {true, "optional publicGearHidden", 5, 9},
 	24: {true, "optional mostWanted", 5, 9},
-	25: {true, "no record change; layout 10 adds economy_ledger", 5, 17},
-	26: {true, "optional guild foundedAtMs", 5, 17},
-	27: {true, "optional training-camp honor fields and campDisbandedAtMs", 5, 17},
-	28: {true, "optional companion training and treeVersion", 5, 17},
-	29: {true, "optional world.instanceReturn", 5, 17},
-	30: {true, "optional fortress structure madeAtMs", 10, 17},
-	31: {true, "optional pet cast capacity, charges and recharge period", 10, 17},
-	32: {true, "optional breakNotice", 10, 17},
-	33: {true, "optional name-change scroll state; layout 11 adds name_reservations", 11, 17},
-	34: {true, "optional per-character Halloween box count", 11, 17},
-	35: {true, "optional mostWanted.expiresAtMs", 11, 17},
-	36: {false, "the Halloween count moves to the account plane: the character count becomes a seed, so an older binary would count against it", 11, 17},
-	37: {true, "optional time-online record", 11, 17},
-	38: {true, "optional Academy cumulated-buff fields on camp members", 11, 17},
-	39: {true, "no record change; layout 12 adds silk_history", 12, 17},
-	40: {true, "optional mostWanted.nextDecayAtMs and item forgeBound; expiresAtMs stays as an unread seed", 12, 17},
-	41: {true, "optional account gourdCount", 12, 17},
-	42: {true, "optional arena entry markers and reward chest", 12, 17},
-	43: {false, "the survival arena count moves to the account plane: the character count becomes a seed, so an older binary would count against it", 12, 17},
-	// 44 to 61 are no longer the current schema: each low end is the
+	25: {true, "no record change; layout 10 adds economy_ledger", 5, 19},
+	26: {true, "optional guild foundedAtMs", 5, 19},
+	27: {true, "optional training-camp honor fields and campDisbandedAtMs", 5, 19},
+	28: {true, "optional companion training and treeVersion", 5, 19},
+	29: {true, "optional world.instanceReturn", 5, 19},
+	30: {true, "optional fortress structure madeAtMs", 10, 19},
+	31: {true, "optional pet cast capacity, charges and recharge period", 10, 19},
+	32: {true, "optional breakNotice", 10, 19},
+	33: {true, "optional name-change scroll state; layout 11 adds name_reservations", 11, 19},
+	34: {true, "optional per-character Halloween box count", 11, 19},
+	35: {true, "optional mostWanted.expiresAtMs", 11, 19},
+	36: {false, "the Halloween count moves to the account plane: the character count becomes a seed, so an older binary would count against it", 11, 19},
+	37: {true, "optional time-online record", 11, 19},
+	38: {true, "optional Academy cumulated-buff fields on camp members", 11, 19},
+	39: {true, "no record change; layout 12 adds silk_history", 12, 19},
+	40: {true, "optional mostWanted.nextDecayAtMs and item forgeBound; expiresAtMs stays as an unread seed", 12, 19},
+	41: {true, "optional account gourdCount", 12, 19},
+	42: {true, "optional arena entry markers and reward chest", 12, 19},
+	43: {false, "the survival arena count moves to the account plane: the character count becomes a seed, so an older binary would count against it", 12, 19},
+	// 44 to 65 are no longer the current schema: each low end is the
 	// layout it ran at, and its high end follows the current layout
 	// (layouts 25 and up always end at the current one). The current
-	// schema (62) takes the wide low end so role repair can run on a
+	// schema (66) takes the wide low end so role repair can run on a
 	// store at any older layout (upgrade_tables_test.go).
-	44: {true, "optional top-level ravenRefugeReadyAtMs recovery deadline", 12, 17},
-	45: {true, "no record change; layout 13 adds trade_history", 13, 17},
-	46: {true, "optional per-character Nasrun token balance and daily count", 13, 17},
-	47: {true, "no record change; layout 14 adds the AI caravan tables", 14, 17},
-	48: {true, "optional per-character SRO Macro settings", 14, 17},
-	49: {true, "optional per-character titleId (later-native titles, #3502)", 14, 17},
-	50: {true, "optional per-item earnedBought (#4133); layout 15 adds the earned-silk wallet and silk-history split tables", 15, 17},
-	51: {true, "optional per-character plusFailOptOut (failed-reinforcement announcement opt-out, #3682)", 15, 17},
-	54: {false, "optional per-item rentExpiresUnix (native _RentItemInfo, #4240)", 15, 17},
-	55: {true, "optional per-character reverseUserPoint (reverse return scroll saved location, #3903)", 15, 17},
-	58: {false, "optional per-character inventoryAdditionUsed and account expansionUses (later capacity addition items, #4240); the warehouse count nests in the guild record", 15, 17},
-	59: {true, "no record change; layout 16 adds beta_silk_progress (the hourly silk clock, #4429)", 16, 17},
-	60: {true, "no record change; layout 17 adds caravan_escort_days (the AI caravan daily escort cap, #3704 slice 5)", 17, 17},
-	61: {true, "optional top-level Magic Cube linked storage (cubeStorages / storageCubeStorages / linkedStorage, #3906)", 17, 17},
-	62: {true, "optional top-level instanceGroupCooldowns (Forgotten World re-entry)", 5, 17},
+	44: {true, "optional top-level ravenRefugeReadyAtMs recovery deadline", 12, 19},
+	45: {true, "no record change; layout 13 adds trade_history", 13, 19},
+	46: {true, "optional per-character Nasrun token balance and daily count", 13, 19},
+	47: {true, "no record change; layout 14 adds the AI caravan tables", 14, 19},
+	48: {true, "optional per-character SRO Macro settings", 14, 19},
+	49: {true, "optional per-character titleId (later-native titles, #3502)", 14, 19},
+	50: {true, "optional per-item earnedBought (#4133); layout 15 adds the earned-silk wallet and silk-history split tables", 15, 19},
+	51: {true, "optional per-character plusFailOptOut (failed-reinforcement announcement opt-out, #3682)", 15, 19},
+	54: {false, "optional per-item rentExpiresUnix (native _RentItemInfo, #4240)", 15, 19},
+	55: {true, "optional per-character reverseUserPoint (reverse return scroll saved location, #3903)", 15, 19},
+	58: {false, "optional per-character inventoryAdditionUsed and account expansionUses (later capacity addition items, #4240); the warehouse count nests in the guild record", 15, 19},
+	59: {true, "no record change; layout 16 adds beta_silk_progress (the hourly silk clock, #4429)", 16, 19},
+	60: {true, "no record change; layout 17 adds caravan_escort_days (the AI caravan daily escort cap, #3704 slice 5)", 17, 19},
+	61: {true, "optional top-level Magic Cube linked storage (cubeStorages / storageCubeStorages / linkedStorage, #3906)", 17, 19},
+	62: {true, "optional top-level instanceGroupCooldowns (Forgotten World re-entry)", 17, 19},
+	63: {true, "optional top-level collectionBook (Forgotten World Collection Book)", 17, 19},
+	64: {true, "optional per-character jobWarPaid (port-only, SRO_JOB_WAR)", 17, 19},
+	65: {true, "no record change; layout 18 adds Activity Honor balance, ledger, evaluation, week-archive and state tables (port-only, SRO_ACTIVITY_HONOR)", 18, 19},
+	66: {true, "optional top-level dailyCompletionDays (daily quest reset, #4933)", 5, 19},
 }
 
 /*

@@ -52,8 +52,14 @@ const (
 	// shutdown log line names the budget and warns when the tail goes
 	// over it.
 	shutdownBudget = 30 * time.Second
-	// bootFillLimit bounds how long admission waits for the population's boot
-	// fill (about 13 s for the full world); past it players are admitted.
+	// bootFillSpan is the world time the boot fill covers before the ticker
+	// starts (fillBeforeTicking). The shipped world settles after 47 s of it
+	// (the live restart of 2026-11-30 waited 46.2 s; the cave-window world
+	// test settles at 47.2 s), and running it takes about half a second.
+	bootFillSpan = 60 * time.Second
+	// bootFillLimit bounds how long admission waits for a fill the span did
+	// not settle, which then goes on under the ticker; past it players are
+	// admitted.
 	bootFillLimit = 60 * time.Second
 
 	envAgentURL        = "SRO_AGENT_URL"
@@ -464,6 +470,8 @@ func newGameWorldApplication(
 	application.ticker.Commit = tickCommit(authority.store)
 	configureReadiness(ts, authority.store, application.readiness, application.ticker)
 	gameplay.installFollowFixture(authority.agentAPI, application.ticker)
+	// Port-only, not native (SRO_JOB_WAR): the Job War's tick (jobwar_tick.go).
+	gameplay.installJobWarTick(application.ticker)
 	authority.agentAPI.InstallPassiveCriticalFixture(gameplay.passiveCriticalReader())
 	installMonsterQuery(authority.agentAPI, gameplay.deps.MonsterState, ownedShard.ID)
 	installObservatory(authority.agentAPI, gameplay.deps.MonsterState, ts.Hub, authority.store, ownedShard.ID)
@@ -538,17 +546,47 @@ func configuredAgentURL() (string, error) {
 
 /*
 ================
+fillBeforeTicking
+
+Fills the world before its first tick: the population passes of the
+bootFillSpan that ends now, run back to back on a driven clock
+(simulation.RunBootFill). Until 2026-12 those passes ran on the ticker
+and admission waited for them in real time, 46 s of every restart's
+downtime for about half a second of work. now is the wall clock the
+ticker is about to start at.
+================
+*/
+func (application *gameWorldApplication) fillBeforeTicking(now time.Time) {
+	population := application.population
+	if population == nil {
+		return
+	}
+	passes := population.RunBootFill(now.UnixMilli(), bootFillSpan, simulation.DefaultTickInterval)
+	log.Infof(
+		"boot: population filled in %s (%d passes over %s of world time, settled=%t)",
+		time.Since(now).Round(time.Millisecond),
+		passes,
+		bootFillSpan,
+		population.PopulationSettled(application.shardID),
+	)
+}
+
+/*
+================
 admit
 
 Opens readiness once the monster population's boot fill has settled. The
 first population passes place every nest's monsters (tens of thousands of
-spawns, each with ground placement), and those ticks run for hundreds of
-milliseconds. Readiness gates admission-token minting and readyz, so no
-new session starts into those ticks; the transport listener is already up
-because it also answers the liveness check. INFERENCE: the native
-GameServer finishes loading its worlds before it accepts clients; this is
-the port's equivalent boundary. bootFillLimit is liveness only, well under
-the job's healthy_deadline: a fill that never settles opens with a warning.
+spawns, each with ground placement); fillBeforeTicking runs them before
+the first tick, so admission normally finds the world settled at its
+first look. A fill the span did not settle goes on under the ticker in
+ticks that run for hundreds of milliseconds, and readiness, which gates
+admission-token minting and readyz, keeps new sessions out of those; the
+transport listener is already up because it also answers the liveness
+check. INFERENCE: the native GameServer finishes loading its worlds before
+it accepts clients; this is the port's equivalent boundary. bootFillLimit
+is liveness only, well under the job's healthy_deadline: a fill that never
+settles opens with a warning.
 ================
 */
 func (application *gameWorldApplication) admit(ctx context.Context) error {
@@ -664,6 +702,10 @@ func (application *gameWorldApplication) Run(ctx context.Context) error {
 		return nil
 	})
 	group.Go(func() error {
+		// The fill is the ticker's first work, in its goroutine: nothing
+		// else advances the world, and the lease reporter above is already
+		// renewing beside it.
+		application.fillBeforeTicking(time.Now())
 		application.ticker.Run(groupContext)
 		return nil
 	})

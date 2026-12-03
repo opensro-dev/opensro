@@ -3,18 +3,16 @@
 
 script_paths.py - the one owner of the Python test tree's import path
 
-Every test module here imports the scripts it tests by bare name
-(cap110_monsters, generate_loot_catalog, ...). Those live in scripts/,
-scripts/build, scripts/build/catalogue and scripts/analysis, which
-`unittest discover -s scripts/test/python` does not put on sys.path: it
-adds only this folder.
+Every test module here imports the scripts it tests as the scripts tree
+does (#5038), by package (from cap110 import cap110_monsters, from build
+import generate_loot_catalog). Each resolves from scripts/, which `unittest discover -s scripts/test/python` does not put on
+sys.path: it adds only this folder.
 
 Each module used to insert its own folder. #3410: six modules inserted
 none and imported only because a sibling, run earlier in the full
 discovery, had done it for them; run alone they failed at import. Now
 every test module starts with `import script_paths` and this file is the
-one list. No module name repeats across these folders, so their order
-does not change what imports. It also clears the published character pin
+one place. It also clears the published character pin
 for the test process (see below).
 
 ===========================================================================
@@ -29,8 +27,5 @@ from pathlib import Path
 os.environ["SRO_PUBLISHED_IDENTITIES"] = ""
 
 SCRIPTS = Path(__file__).resolve().parents[2]
-FOLDERS = (SCRIPTS, SCRIPTS / "build", SCRIPTS / "build" / "catalogue", SCRIPTS / "analysis")
-
-for folder in FOLDERS:
-	if str(folder) not in sys.path:
-		sys.path.insert(0, str(folder))
+if str(SCRIPTS) not in sys.path:
+	sys.path.insert(0, str(SCRIPTS))

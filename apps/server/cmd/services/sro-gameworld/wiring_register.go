@@ -245,6 +245,7 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 		log.Infof("caravan: a fixed ambush per star replaces the rolled count (%s)", caravan.EnvStarAmbush)
 	}
 	game.items.TransportFollow = action.TransportFollowFromEnv()
+	game.items.JobChangeCooldownOff = action.JobChangeCooldownOffFromEnv()
 	if game.items.TransportFollow {
 		log.Infof("cos: a dismounted trade transport follows its trader (%s)", action.EnvTransportFollow)
 	}
@@ -317,6 +318,13 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	// Port-only, not native, beta balance (owner 2026-10-20): the degree-9
 	// Sun class of the rare table widens by the rate. The event rule still
 	// wins over it - Sun then drops nothing, which must not be silent.
+	// Port-only, not native (owner 2026-12-01): the degree-8 Sun class of
+	// the rare table widens to the degree-9 class's effective width, so a
+	// field Sun is no harder at degree 8 than at degree 9.
+	game.items.SunCurveFix = progression.SunCurveFixFromEnv()
+	if game.items.SunCurveFix {
+		log.Infof("loot: degree-8 Seal of Sun drops level with degree 9 (%s)", progression.EnvSunCurveFix)
+	}
 	game.items.SunRate = progression.SunRateFromEnv()
 	if game.items.SunRate.Active() {
 		log.Infof("loot: degree-9 Seal of Sun drops at class mass up to x%d on levels 76-90, capped at the Moon class (#1605 P1) (%s=%d)", game.items.SunRate.MassMultiplier(), progression.EnvSunDropRate, game.items.SunRate.Rate())
@@ -503,7 +511,10 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	// optional port: a missing method would silently fall back to the
 	// saved row, so the build pins it).
 	var _ gmcommand.LivePositions = game.items
-	gmcommand.Register(hub, game.deps, game.presence, gmLaneOwner{Runtime: game.items, desk: game.gmModeration})
+	// Port-only, not native (SRO_JOB_WAR): /jobwar rides /LOADMONSTER of
+	// the Behemoth (jobwar_gm.go), and the map sign's teleport.
+	gmcommand.Register(hub, game.deps, game.presence, game.jobWarGMPort(gmLaneOwner{Runtime: game.items, desk: game.gmModeration, honor: gmHonor{engine: game.honorEngine, deps: game.deps}}))
+	game.registerJobWarTeleport(hub)
 	game.matches.Register(hub)
 	game.parties.Register(hub)
 	guild.Register(hub, game.deps, game.presence, game.items, game.unions)
@@ -524,9 +535,9 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 			game.items.PushDivisionPeerFrames(divisionID, character.Name, result.Broadcast)
 		}
 	}
-	game.mentorInvites.SyncMasterHonorBuffs = game.items.SyncTrainingCampHonorBuffs
-	game.items.HonorPoints = game.mentorInvites.HonorPoints
-	game.items.SpendHonorPoints = game.mentorInvites.SpendHonorPoints
+	// The shop's honor, the ranking window and the honor buffs read the
+	// one honor source this boot runs (wiring_honor.go).
+	game.installHonorSource()
 	game.mentorInvites.Register(hub)
 	return nil
 }

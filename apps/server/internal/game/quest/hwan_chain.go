@@ -9,7 +9,7 @@ character level 95 (QNO_{CH,EU}_HWAN_1_x) and chain 2 at level 100
 Hunter Associate Gwakwi, Priest Jeonghye) and the Europeans (General Ratchel,
 Sunset Witch, Hunter Associate Adria; the Priest is shared). Mechanics come from
 the 1.188-era game data: the steps, items, counts and rolls; the quest rows,
-texts and items from the later client (scripts/cap110_quest_tables.py).
+texts and items from the later client (scripts/cap110/cap110_quest_tables.py).
 
 	_1_1 / _2_1   the trial in a private arena (hwan_trial.go)
 	_1_2 / _2_2   talk to the Exorcist / Witch

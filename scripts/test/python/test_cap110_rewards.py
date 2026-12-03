@@ -3,15 +3,16 @@
 test_cap110_rewards.py - the monsters' database rewards and their items.
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import json
 from pathlib import Path
 import tempfile
 import unittest
 
-import cap110_items as items
-import cap110_monsters as monsters
-import cap110_rewards as rewards
+from cap110 import cap110_items as items
+from cap110 import cap110_monsters as monsters
+from cap110 import cap110_rewards as rewards
+from vsro import import_vsro_alexandria as tables
 
 
 # ================
@@ -207,6 +208,23 @@ class RewardsTest(unittest.TestCase):
 			self.assertFalse((text_root / rewards.OUTPUT_SHARD).exists())
 			marker = json.loads((output / rewards.MARKER).read_text(encoding="utf-8"))
 			self.assertEqual(marker["source"], "client")
+
+	# ================
+	# test_switch_off_drops_the_shard_and_its_index_line
+	#
+	# The index is read back: a listed but missing shard stops every
+	# later read of the tree, so the line must go with the file (#4848).
+	# ================
+	def test_switch_off_drops_the_shard_and_its_index_line(self):
+		with tempfile.TemporaryDirectory() as root:
+			text_root = Path(root)
+			(text_root / "itemdata.txt").write_bytes(
+				monsters.encode_rows([["itemdata_5000.txt"], [rewards.OUTPUT_SHARD]]))
+			(text_root / rewards.OUTPUT_SHARD).write_bytes(b"rows")
+			rewards.remove_owned(text_root, {})
+			self.assertFalse((text_root / rewards.OUTPUT_SHARD).exists())
+			self.assertEqual(tables.table_rows((text_root / "itemdata.txt").read_bytes()),
+				[["itemdata_5000.txt"]])
 
 	# ================
 	# test_client_only_rewards_refuse_without_a_population

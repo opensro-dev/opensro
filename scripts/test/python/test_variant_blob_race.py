@@ -18,7 +18,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import variant_blobs
+from variant import variant_blobs
 
 
 class BlobRaceTest(unittest.TestCase):

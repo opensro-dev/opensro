@@ -12,14 +12,14 @@ changes nothing, and switching off after on gives the off tables back.
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import unittest
 
-import alexandria_shop_d10 as d10
-import cap110_items as items
-import honor_items as honor
-import honor_shops as shops
-import import_vsro_alexandria as tables
+from content import alexandria_shop_d10 as d10
+from cap110 import cap110_items as items
+from content import honor_items as honor
+from content import honor_shops as shops
+from vsro import import_vsro_alexandria as tables
 
 GROUP = "STORE_KT_HONOR_GROUP1"
 WEAPONS, STONES, EUROPE = "STORE_KT_HONOR_TAB1", "STORE_KT_HONOR_TAB2", "STORE_KT_HONOR_TAB3"

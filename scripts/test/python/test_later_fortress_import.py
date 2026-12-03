@@ -16,21 +16,25 @@ leaves them again.
 ===========================================================================
 """
 
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
-import later_tables  # noqa: E402
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+from content import later_tables
 import dataclasses
+import later_fixtures
 import re
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-import bandit_fortress_import as bandit  # noqa: E402
-import constantinople_import as constantinople  # noqa: E402
-import hotan_fortress_import as hotan  # noqa: E402
-import later_fortress_import as fortress  # noqa: E402
-import cap110_monsters as monsters  # noqa: E402
-import import_vsro_alexandria as tables  # noqa: E402
+from test_hunting2_import import archive_bytes
+from test_skytemple_import import region_navmesh
+
+from content import bandit_fortress_import as bandit
+from content import constantinople_import as constantinople
+from content import hotan_fortress_import as hotan
+from content import later_fortress_import as fortress
+from cap110 import cap110_monsters as monsters
+from vsro import import_vsro_alexandria as tables
 
 SPECS = (constantinople.SPEC, bandit.SPEC, hotan.SPEC)
 
@@ -310,6 +314,129 @@ class ShippedClosureTest(unittest.TestCase):
 		result = {"files": ["Data_extracted/res/new.bsr"], "missingFiles": [], "unparsedFiles": ["res/new.bsr"]}
 		with self.assertRaisesRegex(ValueError, "cannot parse: res/new.bsr"):
 			self.run_closure(result, output_files=["res/new.bsr"])
+
+
+# ================
+# pk2_bytes
+#
+# A scratch PK2 of {archive path: bytes}; hunting2's archive_bytes
+# only builds the textdata tree, the map and data archives need their
+# own folders.
+# ================
+def pk2_bytes(files):
+	from test_client_preparation import ArchiveBuilder
+	builder = ArchiveBuilder()
+	root = builder.folder([])
+	blocks, entries = {"": root}, {"": []}
+	for path in files:
+		parts = path.split("/")
+		for depth in range(1, len(parts)):
+			key = "/".join(parts[:depth])
+			if key not in blocks:
+				blocks[key] = builder.folder([])
+				entries[key] = []
+				entries["/".join(parts[:depth - 1])].append(
+					(1, parts[depth - 1].encode("ascii"), blocks[key], 0))
+	for path, raw in files.items():
+		parts = path.split("/")
+		entries["/".join(parts[:-1])].append((2, parts[-1].encode("ascii"), *builder.add_payload(raw)))
+	for key, block in blocks.items():
+		builder.blocks[block] = entries[key]
+	return builder.build()
+
+
+class AddFortressTest(unittest.TestCase):
+	"""
+	================
+	AddFortressTest
+
+	#4848: the engine's own list_shard write went unread - the
+	Constantinople suite drives its wrapper spec, never add_fortress
+	with a spec of the test's own. A one-region fortress goes on and
+	the characterdata index reads back naming the new shard.
+	================
+	"""
+
+	def test_an_add_lists_the_character_shard_in_the_index(self):
+		spec = fortress.FortressSpec(
+			label="test fortress", source_label="test", flag=None,
+			marker=".opensro-test-fortress.json",
+			character_shard="characterdata_320000.txt",
+			portonly_ifo="objectstring.test.portonly.ifo",
+			region_code="RN_TEST", fortress_code="FORTRESS_TEST",
+			name_symbol="SN_FORTRESS_TEST", world="INS_TEST",
+			expected_regions=1, expected_zones=1,
+			open_archive=tables.open_archive,
+			verify_archives=lambda root: None,
+			default_root=lambda: Path("."),
+			object_texts=fortress.vsro_object_texts)
+		structure = ["0"] * 104
+		structure[0], structure[1], structure[2] = "1", "23000", "BLDG_TEST_GATE"
+		structure[5] = "SN_BLDG_TEST_GATE"
+		native_row = ["0"] * 120
+		native_row[0], native_row[1], native_row[2] = "1", "100", "MOB_NATIVE"
+		native_row[5] = "SN_MOB_NATIVE"
+		text = fortress.TEXT_ROOT
+		with tempfile.TemporaryDirectory() as folder:
+			base = Path(folder)
+			native, output, source = base / "native", base / "out", base / "src"
+			native.mkdir()
+			source.mkdir()
+			media = later_fixtures.sharded("characterdata.txt",
+				{"characterdata_6000.txt": [structure]})
+			media.update({
+				"regioncode.txt": later_fixtures.utf16([["1", "4660", "RN_TEST", ""]]),
+				"eventzonedata.txt": later_fixtures.utf16(
+					[["1", "7", "ZONE_TEST", "0", "0", "0", "0", "0", "0", "BLDG_TEST_GATE", "INS_TEST"]]),
+				"npcpos.txt": later_fixtures.utf16([]),
+				"siegefortress.txt": later_fixtures.utf16([["1", "1", "FORTRESS_TEST"]]),
+				"textdataname.txt": later_fixtures.utf16([["textdata_object.txt"]]),
+				"textdata_object.txt": later_fixtures.utf16([
+					["1", "SN_FORTRESS_TEST", "kr", "", "", "", "", "", "Test fortress", ""],
+					["1", "SN_BLDG_TEST_GATE", "kr", "", "", "", "", "", "Test gate", ""]]),
+			})
+			media.update(later_fixtures.sharded("textzonename.txt", {"textzonename_6000.txt": [
+				["1", "99", "4660"] + ["0"] * 14]}))
+			(source / "Media.pk2").write_bytes(archive_bytes(media))
+			(source / "Map.pk2").write_bytes(pk2_bytes({
+				"18/52.m": tables.MAPM_SIGNATURE + bytes(tables.MAP_BLOCKS * tables.MAPM_BLOCK_BYTES),
+				"18/52.o": b"o", "18/52.o2": b"JMXVMAPO1001" + bytes(36 * 4 * 2), "18/52.t": b"t",
+				"tile2d.ifo": 'sig\n1\n00000 0 "nature" "tex.ddj"\n'.encode("cp949"),
+				"object.ifo": "sig\n0\n".encode("cp949"),
+				"tile2d/tex.ddj": b"texture"}))
+			(source / "Data.pk2").write_bytes(pk2_bytes({
+				"navmesh/nv_1234.nvm": region_navmesh(),
+				"navmesh/objectstring.ifo": (
+					'JMXVOBJI1000\n1\n0x00000000 0x00000000 52 18 0x00000000 '
+					'0x00000000 0x00000000 0x00000000 "ZONE_TEST"\n').encode("latin1")}))
+			(source / "Particles.pk2").write_bytes(pk2_bytes({}))
+			text_root = output / text
+			text_root.mkdir(parents=True)
+			later_fixtures.write_sharded(text_root, "characterdata.txt",
+				{"characterdata_5000.txt": [native_row]})
+			for name, rows in (
+					("eventzonedata.txt", []), ("siegefortress.txt", []), ("regioncode.txt", []),
+					("textzonename.txt", []), ("npcpos.txt", [])):
+				(text_root / name).write_bytes(later_fixtures.utf16(rows))
+			(text_root / "textdataname.txt").write_bytes(later_fixtures.utf16(
+				[["1", "SN_NATIVE", "x", "", "", "Native", "", "", "", "", ""]]))
+			(output / "Map_extracted").mkdir(parents=True)
+			(output / "Map_extracted" / "tile2d.ifo").write_bytes(
+				'sig\n1\n00000 0 "nature" "tex.ddj"\n'.encode("cp949"))
+			(output / "Map_extracted" / "object.ifo").write_bytes(
+				'sig\n1\n00777 0 "res\\native\\other.bsr"\n'.encode("cp949"))
+			(output / "Data_extracted" / "navmesh").mkdir(parents=True)
+			(output / "Data_extracted" / "navmesh" / "mapinfo.mfo").write_bytes(
+				b"JMXVMFO 1000" + bytes(4108))
+			closure = lambda seeds, archives, native_root, out: {
+				"files": [], "missingSounds": [], "missingEffects": []}
+			summary = fortress.add_fortress(spec, native, output, source=source, closure=closure)
+			self.assertTrue(summary["enabled"])
+			names = [row[0].lower() for row in tables.table_rows(
+				(text_root / "characterdata.txt").read_bytes()) if row]
+			self.assertEqual(names, ["characterdata_5000.txt", "characterdata_320000.txt"])
+			shard = tables.table_rows((text_root / "characterdata_320000.txt").read_bytes())
+			self.assertEqual([row[2] for row in shard], ["BLDG_TEST_GATE"])
 
 
 if __name__ == "__main__":

@@ -98,7 +98,9 @@ export interface FortressState {
 	readonly staffFlags?: number;
 	readonly staffFortress?: number;
 	readonly worldId: number;
-	readonly worlds: readonly { id: number; code: string; }[];
+	// gameworlddata rows: the id, the war name a fortress row matches and
+	// the world codename its event zones name (eventzonedata).
+	readonly worlds: readonly { id: number; code: string; world?: string; }[];
 	readonly fortresses: readonly FortressRow[];
 	// The smith's and trainer's producible items (fortress-production.ts).
 	readonly forge?: readonly FortressForgeItem[];
@@ -155,7 +157,7 @@ fortressBootstrap
 export function fortressBootstrap( value: unknown ): FortressState {
 	const b = value as {
 		localPlayerEntry?: { fortressWorld?: number; };
-		gameWorldData?: { gameWorldId: number; warName: string; }[];
+		gameWorldData?: { gameWorldId: number; codeName?: string; warName: string; }[];
 		siegeFortressData?: {
 			fortressId: number;
 			codeName: string;
@@ -168,7 +170,7 @@ export function fortressBootstrap( value: unknown ): FortressState {
 		}[];
 		siegeStructureUpgrades?: { ref: number; targets: number[]; }[];
 	};
-	const worlds = (b.gameWorldData ?? []).map( r => ({ id: r.gameWorldId, code: r.warName }) ),
+	const worlds = (b.gameWorldData ?? []).map( r => ({ id: r.gameWorldId, code: r.warName, world: r.codeName }) ),
 		fortresses = (b.siegeFortressData ?? []).map( r => ({
 			id: r.fortressId,
 			code: r.codeName,
@@ -503,12 +505,26 @@ export function fortressCaptureNotice(
 
 /*
 ================
+localFortress
+
+CICPlayer_GetFortressWarParticipationRecord (8645E0): the player's packed
+world (+0x18E4) names its gameworlddata row, whose war name is a fortress.
+The fortress id and the world codename, or undefined outside one.
+================
+*/
+export function localFortress( state: FortressState ): { readonly id: number; readonly world?: string; } | undefined {
+	const world = state.worlds.find( r => r.id === (state.worldId & 65535) ),
+		id = state.fortresses.find( r => r.code === world?.code )?.id;
+	return id === undefined ? undefined : { id, world: world?.world };
+}
+
+/*
+================
 fortressActive
 ================
 */
 export function fortressActive( state: FortressState ): boolean {
-	const code = state.worlds.find( r => r.id === (state.worldId & 65535) )?.code,
-		id = state.fortresses.find( r => r.code === code )?.id;
+	const id = localFortress( state )?.id;
 	return id !== undefined && ((state.wars.find( r => r.id === id )?.flags ?? 0) & 1) !== 0;
 }
 

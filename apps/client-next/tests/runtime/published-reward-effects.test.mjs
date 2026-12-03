@@ -9,15 +9,14 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
 import { createCatalogEffects } from "../helpers/effect-programs.mjs";
 import { readEffectCatalogSync } from "../../../../scripts/lib/effectCatalog.mjs";
+import { publishedAssetExistsSync } from "../../../../scripts/lib/publishedAsset.mjs";
 
-const published = readEffectCatalogSync( CLIENT_PUBLIC_ROOT );
+const published = readEffectCatalogSync();
 for (
 	const path of [
 		"system/system_levelup.efp",
@@ -33,6 +32,6 @@ for (
 		const decoder = createCatalogEffects(), { model, imagePaths } = decoder.decode( published, path );
 		assert.ok( model.primitives.length > 0 );
 		assert.ok( model.clips.some( c => c.duration > 0 ) );
-		for ( const image of imagePaths ) assert.ok( existsSync( CLIENT_PUBLIC_ROOT + image ), image );
+		for ( const image of imagePaths ) assert.ok( publishedAssetExistsSync( image ), image );
 	} );
 }

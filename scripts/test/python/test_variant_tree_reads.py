@@ -7,23 +7,25 @@ variant_steps keys a step by what it read of the tree in front of it
 (variant_tree_reads.py), not by every earlier effect: a step that never
 read a changed file replays, while a step that read it, listed its
 directory, or tested whether it exists reruns. A step that starts a
-process keeps the chain key, and a journal written before reads were
-recorded replays unchanged.
+process keeps the chain key unless the call declares the child's reads,
+and a journal written before reads were recorded replays unchanged.
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import contextlib
 import io
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-import state_document
-import variant_steps
-import variant_tree_reads
+from core import child_outputs
+from core import state_document
+from variant import variant_steps
+from variant import variant_tree_reads
 from test_variant_steps import run_build
 
 
@@ -160,6 +162,61 @@ class TreeReads(unittest.TestCase):
 		(self.source / "s.txt").write_bytes(b"two")
 		self.build(("spawner", spawner, ()))
 		self.assertEqual(self.counters["spawner"], 2)
+
+	# ================
+	# test_a_declared_child_is_keyed_by_its_reads_and_code
+	#
+	# A child that declares its tree reads (child_outputs.read_only(reads=))
+	# no longer chains the step to every earlier change: it replays while
+	# what it declared stays, and reruns when a declared file moves.
+	# r-3e603747c reran 20 opaque steps, about 700 s, after one early
+	# change (#4337).
+	# ================
+	def test_a_declared_child_is_keyed_by_its_reads(self):
+		def stdin_child():
+			self.count("stdin")
+			with child_outputs.read_only(reads=()):
+				subprocess.run([sys.executable, "-c", "pass"], check=True)
+			self.tree("stdin.txt").write_bytes(b"s")
+			return {}
+
+		def file_child():
+			self.count("file")
+			with child_outputs.read_only(reads=(self.tree("a.txt"),)):
+				subprocess.run([sys.executable, "-c", "pass"], check=True)
+			self.tree("file.txt").write_bytes(b"f")
+			return {}
+
+		steps = (("stdin", stdin_child, ()), ("file", file_child, ()))
+		self.build(*steps)
+		(self.source / "s.txt").write_bytes(b"two")
+		self.build(*steps)
+		# a.txt moved: the child that declared it reruns, the stdin one
+		# replays.
+		self.assertEqual(self.counters, {"writer": 2, "stdin": 1, "file": 2})
+
+	# ================
+	# test_a_read_only_library_leaves_reads_known
+	#
+	# kernel32 (ctypes' own import, the lock's liveness probe) reads no
+	# tree file: loading it must not make the step opaque, as it made
+	# items opaque in r-3e603747c.
+	# ================
+	def test_a_read_only_library_leaves_reads_known(self):
+		recorder = variant_tree_reads.Recorder(self.variant, "extracted")
+		recorder.audit("ctypes.dlopen", ("kernel32",))
+		self.assertIsNone(recorder.opaque)
+		recorder.audit("ctypes.dlopen", ("someother",))
+		# A package on the read-only list leaves reads known; any other
+		# installed package does not.
+		root = variant_tree_reads.PACKAGE_CODE[0]
+		clean = variant_tree_reads.Recorder(self.variant, "extracted")
+		clean.ran_code([os.path.join(root, "Crypto", "Cipher", "_mode_ecb.py")])
+		self.assertIsNone(clean.opaque)
+		clean.ran_code([os.path.join(root, "PIL", "Image.py")])
+		self.assertTrue(clean.opaque.startswith("ran installed package code"))
+		# The reason names the build code that made the call.
+		self.assertRegex(recorder.opaque, r"^ran ctypes\.dlopen at test_variant_tree_reads\.py:\d+$")
 
 	# ================
 	# test_a_journal_without_tree_reads_replays

@@ -9,10 +9,10 @@ as [r,g,b,a] 0..1; picture_names must expand a frame into its eight
 parts and a button into its state faces; layout_strings must take the
 English column and only the keys asked for.
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import unittest
 
-from import_vsro_renewal_mall import (
+from vsro.import_vsro_renewal_mall import (
 	layout_strings,
 	parse_sections,
 	picture_names,

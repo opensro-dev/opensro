@@ -4,8 +4,8 @@
 itemuse_finish.go - what settles after the item-use door closes
 
 Some uses cannot finish inside the session door: the name change, the
-crest delete, the warehouse growth, the guild recall and the reverse
-party move commit store or guild work that must never nest inside it,
+crest delete, the warehouse growth, the guild recall, the reverse
+party move and the siege manuals commit store or guild work that must never nest inside it,
 so their door arms only admit and queue (itemuse.go). This file owns
 the settlement that runs once the door has closed: the committed use's
 own tail (the revival rebind, then the success visual) and one finish
@@ -18,6 +18,8 @@ outside-door commit lands; a refusal there leaves the item in the bag.
 package action
 
 import (
+	"math"
+
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/wire"
@@ -64,6 +66,17 @@ type itemUseFinishes struct {
 	// standing point is judged and the cast started after this door
 	// closes (reverseuser.go).
 	reverseParty *reversePartyMove
+	// A siege manual the closure admitted: the fortress and guild
+	// checks judge, the manual is spent and the structure raised after
+	// this door closes (siege_manual.go).
+	siegeManual *siegeManualUse
+	// A fortress tablet the closure admitted: the war, guild and spot
+	// checks judge, the tablet is spent and its monster raised after
+	// this door closes (siege_tablet.go).
+	siegeTablet *siegeTabletUse
+	// A shock bomb the closure admitted: judged, cast and spent after
+	// this door closes (shock_bomb.go).
+	shockBomb *shockBombUse
 }
 
 /*
@@ -97,6 +110,15 @@ func (rt *Runtime) settleItemUseFinishes(divisionID string, character *enterworl
 	}
 	if finishes.reverseParty != nil {
 		rt.finishReversePartyMove(divisionID, character, request, finishes.used, finishes.reverseParty, result)
+	}
+	if finishes.siegeManual != nil {
+		rt.finishSiegeManualUse(divisionID, character, request, finishes.used, finishes.siegeManual, result)
+	}
+	if finishes.siegeTablet != nil {
+		rt.finishSiegeTabletUse(divisionID, character, request, finishes.used, finishes.siegeTablet, result)
+	}
+	if finishes.shockBomb != nil {
+		rt.finishShockBombUse(divisionID, character, request, finishes.used, finishes.shockBomb, result)
 	}
 }
 
@@ -136,4 +158,62 @@ func (rt *Runtime) publishItemUseVisual(character *enterworld.Character, ref *en
 		Payload: wire.NewWriter(8).U32(target).U32(ref.RefObjID).Payload()}
 	result.Frames = append(result.Frames[:at+1], append([]wire.Frame{reference, visual}, result.Frames[at+1:]...)...)
 	result.Broadcast = append(result.Broadcast, reference, visual)
+}
+
+/*
+================
+spendQueuedItemUse
+
+Spend one unit of a queued use's row once its outside-door judgement
+holds, start the item's COOLTIME group, and answer the 0xB5BD success.
+False when the row left the slot in between, which leaves the result
+alone for the caller to refuse.
+================
+*/
+func (rt *Runtime) spendQueuedItemUse(character *enterworld.Character, request wire.ItemUseRequest, ref *enterworld.ItemRef, reason string, nowMs int64, result *OpResult) bool {
+	return rt.deps.Update(character, reason, func() bool {
+		rowIndex := -1
+		for index := range character.MissionInventory {
+			if character.MissionInventory[index].Slot == int64(request.Slot) &&
+				character.MissionInventory[index].Codename == ref.Codename {
+				rowIndex = index
+				break
+			}
+		}
+		if rowIndex < 0 {
+			return false
+		}
+		remaining := rt.consumeItemUseRow(character, rowIndex)
+		// The v1.188 use handler arms the group only once a use succeeded.
+		if group, cooltimeMs, has := nativeItemCooltime(ref); has {
+			if character.ItemGroupCooldowns == nil {
+				character.ItemGroupCooldowns = map[uint32]int64{}
+			}
+			character.ItemGroupCooldowns[group] = nowMs + cooltimeMs
+		}
+		*result = OpResult{Frames: []wire.Frame{
+			{Opcode: wire.OpItemUseResponse,
+				Payload: wire.EncodeItemUseSuccess(request.Slot, remaining, request.TypeWord)},
+		}}
+		result.Frames = append(result.Frames, rt.updateQuestInventory(character)...)
+		return true
+	})
+}
+
+/*
+================
+nativeItemCooltime
+
+The item's COOLTIME group and length wherever its row declares it: the
+v1.188 server's item reader scans every parameter for the declaration,
+as the client does (enterworld/itemrefs.go), and its use handler gates
+only a non-zero length. False when the row declares none.
+================
+*/
+func nativeItemCooltime(ref *enterworld.ItemRef) (uint32, int64, bool) {
+	duration := ref.NativeFields.Get("useCooldownDuration528")
+	if duration <= 0 || math.IsNaN(duration) || math.Trunc(duration) != duration || duration > math.MaxInt32 {
+		return 0, 0, false
+	}
+	return uint32(ref.NativeFields.Get("useCooldownGroup524")), int64(duration), true
 }

@@ -57,7 +57,7 @@ func BuildPool(refs []monster.MonsterRef) Pool {
 		if ref.VariantOf != "" {
 			continue
 		}
-		if ref.TrainingDummy || ref.Structure || ref.MaxHP == 0 || ref.ModelPath == "" || ref.DefaultSkillIDs == ([10]uint32{}) || !ref.CombatPinned || !ref.RewardActionPinned || ref.ExpToGive == 0 || ref.RunSpeed <= 0 || monster.TradeNpcMonster(ref) {
+		if ref.Scripted() || ref.Structure || ref.MaxHP == 0 || ref.ModelPath == "" || ref.DefaultSkillIDs == ([10]uint32{}) || !ref.CombatPinned || !ref.RewardActionPinned || ref.ExpToGive == 0 || ref.RunSpeed <= 0 || monster.TradeNpcMonster(ref) {
 			continue
 		}
 		if ref.MonsterType == 0 {

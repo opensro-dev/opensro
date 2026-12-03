@@ -11,6 +11,7 @@ package action
 import (
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/caravan"
+	"opensro.online/server/internal/game/honor"
 	"opensro.online/server/internal/game/world/battlearena"
 	"opensro.online/server/internal/game/world/calendar"
 	"sync"
@@ -156,6 +157,9 @@ type Runtime struct {
 	// instead of tethering it (port-only, SRO_TRANSPORT_FOLLOW; false is
 	// native, transportfollow.go).
 	TransportFollow bool
+	// JobChangeCooldownOff lifts the Job War's 30-minute rejoin wait
+	// (SRO_JOB_CHANGE_COOLDOWN=off, test worlds; jobwar_jobchange.go).
+	JobChangeCooldownOff bool
 	// TransportFollowTether keeps the 100 m tether on a following
 	// transport (port-only, SRO_TRANSPORT_FOLLOW_TETHER; acts only with
 	// TransportFollow on, transportfollow.go).
@@ -377,9 +381,15 @@ type Runtime struct {
 	// gatePulleys maps a gate pulley's RefObjID to its gate's event zone
 	// (ConfigurePortals, fortress_gates.go).
 	gatePulleys map[uint32]uint32
+	// gateZones holds every event zone's id and type (eventzonedata
+	// Param1), the doorway rule's data (gate_blocking.go).
+	gateZones map[string]gateZone
 	// structureUpgrades is the siege structure upgrade table by codename
 	// (ConfigurePortals, fortress_upgrade.go).
 	structureUpgrades structureUpgradeTable
+	// siegeSummons is what each fortress's siege items may summon
+	// (ConfigurePortals, siege_tablet.go).
+	siegeSummons siegeSummonTable
 	// Fortresses is the fortress occupation and war-mode authority
 	// (ConfigurePortals installs it from siegefortress.txt).
 	Fortresses *fortress.Authority
@@ -421,6 +431,17 @@ type Runtime struct {
 	// fortressRoster times the structure rosters (fortress_roster.go).
 	fortressRosterMu sync.Mutex
 	fortressRoster   fortressRosterClock
+	// fortressCamps owns which guild placed each standing camp
+	// (siege_manual.go).
+	fortressCamps fortressCampLedger
+	// siegeObjects is the stored-row registry of the summoned siege
+	// objects standing in the world (fortress_siege_objects.go): which
+	// stored row each live gid answers to. Guarded by fortressPersistMu,
+	// with the structures' saved rows it is written beside.
+	siegeObjects map[siegeObjectKey]domain.FortressSiegeObjectRecord
+	// siegeRestored marks the divisions whose stored guards the startup
+	// rebuild has stood back up. Guarded by fortressPersistMu.
+	siegeRestored map[string]bool
 
 	// GachaCatalog is the strict gachaitemset/gachanpcmap authority: the
 	// v1.150 tables, or the v1.696 ones under EnvMagicPopV1696. The
@@ -623,6 +644,11 @@ type Runtime struct {
 	// not native, beta balance; owner 2026-10-20). The zero value is off.
 	SunRate progression.SunRate
 
+	// SunCurveFix widens the degree-8 Sun class of the rare table to the
+	// degree-9 class's effective width (port-only, not native; owner
+	// 2026-12-01). The zero value is off.
+	SunCurveFix bool
+
 	// ElixirDrops keeps every elixir out of monster drops (port-only, not
 	// native, beta balance; owner 2026-10-13). The zero value is native.
 	ElixirDrops progression.ElixirDrops
@@ -696,6 +722,12 @@ type Runtime struct {
 	// Nil is the secure roll; never the caravan's domain, whose draws
 	// are the native bandits' and fall where they fall natively.
 	JobHonorRoll combat.Roll32767
+
+	// JobWar is the Job War event's hooks (jobwar.go; port-only, not
+	// native, SRO_JOB_WAR). Nil, the default, is the event off: every
+	// seam is a no-op and native behaviour is byte-identical. The
+	// composition root installs the event's hooks only when it is on.
+	JobWar JobWarHooks
 
 	// SunDrops counts Sun drops for the #2538 measurement cycle
 	// (sundrops.go; port-only, not native, count-only). Nil, the
@@ -849,6 +881,16 @@ type Runtime struct {
 	HalloweenHelmetSeal progression.HalloweenHelmetSeal
 	// UniqueRules: the unique reward switches (progression/uniquerules.go; port-only, not native). Zero is native.
 	UniqueRules progression.UniqueRules
+	// LevelCap is the shard's SRO_LEVEL_CAP (90, 100 or 110) as read by
+	// progression.LevelCapFromEnv. With SRO_UNIQUE_MAX_LEVEL_LOOT on, it
+	// decides the degree a unique's equipment rolls at (monsterloot.go,
+	// uniqueDropTableLevel). The zero value is the native 90.
+	LevelCap int64
+	// UniqueCapDropLevel resolves the installed catalogue's level-cap drop
+	// level (loot.UniqueCapDropLevel). nil means that function. Production
+	// never sets it; a test injects a stub when the process carries no
+	// cap-110 class row, so no package state is swapped.
+	UniqueCapDropLevel func(levelCap uint8) uint8
 
 	// PetExpPace is the closed-beta growth multiplier for an attack pet's
 	// EXP gain, read at the owner's level (progression GrowthRates.ExpPace,
@@ -1183,13 +1225,43 @@ type Runtime struct {
 	// (the reference server's Training Camp member record, [member+0x34]+0x54). Nil reports 0.
 	HonorPoints func(divisionID string, c *enterworld.Character) uint32
 
-	// SpendHonorPoints deducts cost from Training Camp honor points and broadcasts
-	// 0x3AC5 status 5 flag 3 (as the reference server's shop payment commit does).
+	// SpendHonorPointsInDoor debits cost Training Camp honor points from
+	// inside the purchase's own door and reports the new balance and the
+	// camp's members; the door's commit lands the debit with the goods.
 	// Nil refuses honor deductions.
-	SpendHonorPoints func(divisionID string, c *enterworld.Character, cost uint32) bool
+	SpendHonorPointsInDoor func(divisionID string, c *enterworld.Character, cost uint32) (uint32, []domain.TrainingCampMemberRecord, bool)
+
+	// NotifyHonorPointsSpent broadcasts a committed honor debit
+	// (0x3AC5 status 5 flag 3, as the reference server's shop payment does) to the
+	// buyer's camp members. Nil skips the notice.
+	NotifyHonorPointsSpent func(divisionID string, c *enterworld.Character, remaining uint32, members []domain.TrainingCampMemberRecord)
+
+	// HonorWallet is the Activity Honor currency (port-only, not native:
+	// SRO_ACTIVITY_HONOR, game/honor): set, an honor purchase checks and debits
+	// it inside the purchase's own door, so the payment and the goods
+	// commit together, and SpendHonorPointsInDoor is not called. Nil (the
+	// native default) debits the Academy member row inside the same door.
+	HonorWallet honor.Wallet
+
+	// HonorBuffRank is the Activity Honor buff entitlement (port-only,
+	// SRO_ACTIVITY_HONOR): set, every scene that goes live (a login, each
+	// teleport) reconciles the character's honor buffs against it, so a
+	// grant revoked by an evaluation cannot outlive the next arrival. Nil
+	// (the native default) adds no reconcile.
+	HonorBuffRank func(division string, charID int64) uint8
+
+	// HonorAwards is the Activity Honor engine's award door (port-only,
+	// SRO_ACTIVITY_HONOR; game/honor): an activity's honor reward is
+	// credited through it, once per (source, reference, character). Nil
+	// (the switch off, the native default) credits no activity honor.
+	HonorAwards HonorAwarder
+
+	// jobWarGoodsLifetime is the ground life of the Job War caravan's
+	// goods, in nanoseconds (sweep.go SetJobWarGoodsLifetime; 0: native).
+	jobWarGoodsLifetime atomic.Int64
 
 	// honorMu serializes shop purchases against HonorPoints + SettleTrade +
-	// SpendHonorPoints so concurrent 0x7034 requests cannot double-spend a
+	// the in-door honor debit so concurrent 0x7034 requests cannot double-spend a
 	// mentor's honor balance across the store door boundary. Always acquired
 	// outside store.mu.
 	honorMu sync.Mutex
@@ -1309,6 +1381,9 @@ type Runtime struct {
 	// partySummons holds the unanswered party summon invitations, one
 	// per summoned party member (party_summon.go).
 	partySummons partySummonBook
+	// templeRecalls holds the unanswered Forgotten World recall prompts,
+	// one per invited party member (temple_attendant.go).
+	templeRecalls templeRecallBook
 	// InstanceEventSink receives instanced-world lifecycle events for
 	// the quest handler registry (instance_events.go); the composition
 	// root points it at the quest runtime's dispatch.
@@ -1381,4 +1456,17 @@ func NewRuntime(deps Dependencies, monsters *simulation.MonsterState) *Runtime {
 	rt.FlagWarMatchStart = rt.startFlagWarMatch
 
 	return rt
+}
+
+/*
+================
+HonorAwarder
+
+What an activity needs of the Activity Honor engine (honor.Engine): one
+award, refused as a duplicate when its (source, reference, character)
+was already credited.
+================
+*/
+type HonorAwarder interface {
+	Award(a honor.Award) (honor.AwardResult, error)
 }

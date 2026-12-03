@@ -1,5 +1,5 @@
 # Node-side test files that still have type errors under tsconfig.tests.json.
-# This ledger only shrinks: fix a file, then run `node tools/verify-test-types.mjs --update`.
+# This ledger only shrinks: fix a file, then run `node tools/check/verify-test-types.mjs --update`.
 tests/architecture/dev-updates.test.mjs
 tests/architecture/execution.test.mjs
 tests/architecture/frame-barriers.test.mjs
@@ -88,8 +88,6 @@ tests/browser/mob-death-motion-live.test.mjs
 tests/browser/monster-wander-spread-live.test.mjs
 tests/browser/movement-cadence.test.mjs
 tests/browser/movement-snap-live.test.mjs
-tests/browser/native-filtered-alpha.test.mjs
-tests/browser/native-flares.test.mjs
 tests/browser/native-menu-windows.test.mjs
 tests/browser/native-service-windows.test.mjs
 tests/browser/nested-particle-motion.test.mjs
@@ -177,7 +175,6 @@ tests/runtime/character-shadows.test.mjs
 tests/runtime/character-state-plan.test.mjs
 tests/runtime/chat-presentation.test.mjs
 tests/runtime/clock-backlog.test.mjs
-tests/runtime/combat-followup.test.mjs
 tests/runtime/combat-presentation.test.mjs
 tests/runtime/combat-results.test.mjs
 tests/runtime/combat-stance.test.mjs
@@ -185,7 +182,6 @@ tests/runtime/crests-war-buffs.test.mjs
 tests/runtime/damage-visuals.test.mjs
 tests/runtime/effect-billboard.test.mjs
 tests/runtime/effect-material.test.mjs
-tests/runtime/effect-script.test.mjs
 tests/runtime/effective-hp.test.mjs
 tests/runtime/entity-material.test.mjs
 tests/runtime/entry-consumers.test.mjs

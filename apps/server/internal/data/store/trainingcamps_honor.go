@@ -192,8 +192,12 @@ func (door storeCampDoor) completeGraduationLocked(
 	// Only an apprentice's graduation awards anything (and raises the
 	// camp's graduate count): an assistant's gives nothing.
 	awards := graduate.Kind == 2
+	// Port-only (SRO_ACTIVITY_HONOR): with Activity Honor on, a graduation no
+	// longer accrues Academy honor or evaluation points (FreezeCampHonor);
+	// the graduate count and the EXP reward stay native.
+	pointsAward := awards && joinLevel <= campHonorAwardMaxJoinLevel && !s.campHonorFrozen
 	var mentorReward, subMentorReward uint32
-	if awards && joinLevel <= campHonorAwardMaxJoinLevel {
+	if pointsAward {
 		mentorReward = uint32(campGraduationLevel - joinLevel)
 		subMentorReward = mentorReward / 10
 	}
@@ -225,7 +229,7 @@ func (door storeCampDoor) completeGraduationLocked(
 		next = append(next, member)
 	}
 
-	if awards && joinLevel <= campHonorAwardMaxJoinLevel {
+	if pointsAward {
 		evalDeltas := [5]int32{-3, -1, 1, 3, 5}
 		camp.EvaluationPoints += evalDeltas[satisfaction]
 		camp.LatestEvaluationAtMs = nowMs
@@ -252,6 +256,22 @@ func (door storeCampDoor) completeGraduationLocked(
 		RankChanges:   rankChanges,
 		AwardedExp:    voluntary && graduate.Kind == 2,
 	}
+}
+
+/*
+================
+FreezeCampHonor
+
+Port-only, not native (SRO_ACTIVITY_HONOR): from now on graduations accrue no
+Academy honor or evaluation points. Called once at boot, before any
+door, by the wiring that turns Activity Honor on; the stored points stay
+as they are (the native mode reads them again when the switch is off).
+================
+*/
+func (s *Store) FreezeCampHonor() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.campHonorFrozen = true
 }
 
 /*
@@ -298,28 +318,12 @@ func (door storeCampDoor) qualifiedHonorCampsLocked(divisionID string) []domain.
 ================
 honorTierRankForIndex
 
-Retail stored procedure _TRAINING_CAMP_UPDATEHONORRANK (at byte offset
-0x53FB099 of the SRO_VT_SHARD.bak dump, a database offset, not a binary
-address) and the reference server's camp honor-buff engagement:
-  - Rankings 1..5   (index 0..4)   = Rank 1 (King: Crown + Gold + Silver + Copper buffs)
-  - Rankings 6..15  (index 5..14)  = Rank 2 (Gold: Gold + Silver + Copper buffs)
-  - Rankings 16..30 (index 15..29) = Rank 3 (Silver: Silver + Copper buffs)
-  - Rankings 31..50 (index 30..49) = Rank 4 (Bronze: Copper buff)
-
+The native tier cuts (domain.HonorTierForIndex), shared with the
+port-only Activity Honor so both modes rank alike.
 ================
 */
 func honorTierRankForIndex(index int) uint8 {
-	ranking := index + 1
-	switch {
-	case ranking <= 5:
-		return 1
-	case ranking <= 15:
-		return 2
-	case ranking <= 30:
-		return 3
-	default:
-		return 4
-	}
+	return domain.HonorTierForIndex(index)
 }
 
 /*
@@ -464,6 +468,39 @@ func (door storeCampDoor) SpendHonorPoints(divisionID string, charID int64, cost
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	remaining, members, ok := door.spendHonorPointsLocked(divisionID, charID, cost)
+	if ok && cost > 0 {
+		campID, _ := door.campOfCharacterLocked(divisionID, charID)
+		s.commitLocked(fmt.Sprintf("training-camp-spend-honor %s/%d char=%d cost=%d", divisionID, campID, charID, cost))
+	}
+	return remaining, members, ok
+}
+
+/*
+================
+SpendHonorPointsInDoor
+
+SpendHonorPoints for a caller already inside a store door: the debit
+lands under the caller's lock and the caller's commit persists it, so
+a shop's honor payment and its goods commit together or not at all.
+================
+*/
+func (door storeCampDoor) SpendHonorPointsInDoor(divisionID string, charID int64, cost uint32) (uint32, []domain.TrainingCampMemberRecord, bool) {
+	return door.spendHonorPointsLocked(divisionID, charID, cost)
+}
+
+/*
+================
+spendHonorPointsLocked
+
+The debit itself, under the store lock the caller holds: false (and
+nothing changed) when the character is in no camp or the camp row
+cannot cover the cost.
+================
+*/
+func (door storeCampDoor) spendHonorPointsLocked(divisionID string, charID int64, cost uint32) (uint32, []domain.TrainingCampMemberRecord, bool) {
+	s := door.s
+
 	campID, joined := door.campOfCharacterLocked(divisionID, charID)
 	if !joined {
 		return 0, nil, false
@@ -488,7 +525,6 @@ func (door storeCampDoor) SpendHonorPoints(divisionID string, charID int64, cost
 	next[memberIdx].HonorPoints -= cost
 	s.campMembers[divisionID][campID] = next
 	s.changes.camps[campKey{division: divisionID, campID: campID}] = true
-	s.commitLocked(fmt.Sprintf("training-camp-spend-honor %s/%d char=%d cost=%d", divisionID, campID, charID, cost))
 
 	return next[memberIdx].HonorPoints, cloneCampMembers(next), true
 }

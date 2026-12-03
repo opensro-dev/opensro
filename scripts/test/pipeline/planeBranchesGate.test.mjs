@@ -61,7 +61,7 @@ test("evaluatePlaneRatchet refuses a new branch and a raised count, and asks to 
 	assert.match( raised.problems.join( "\n" ), /exceed their plane-branches-baseline\.txt count/ );
 
 	const migrated = evaluatePlaneRatchet( new Map(), baseline, () => true );
-	assert.match( migrated.problems.join( "\n" ), /check_plane_branches\.mjs --update/ );
+	assert.match( migrated.problems.join( "\n" ), /check:plane-branches -- --update/ );
 	const updated = evaluatePlaneRatchet( new Map(), baseline, () => true, true );
 	assert.deepEqual( updated.problems, [] );
 	assert.equal( updated.nextBaseline.size, 0 );

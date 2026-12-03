@@ -50,7 +50,7 @@ owner.
 ## The guards
 
 - The guards (`MOB_TQ_TREASURE_GUARD`, `_CLON`) have no v1.150 characterdata row. The build stages them from the
-  v1.188 client behind the same switch (`scripts/tomb_box_import.py`, their own 350000 shard band), so a switch-on
+  v1.188 client behind the same switch (`scripts/content/tomb_box_import.py`, their own 350000 shard band), so a switch-on
   build hands the guard outcome its monsters; the answer text stays `_03` either way.
 
 ## Native claims

@@ -6,15 +6,15 @@ packPublicTree.mjs - the ordered pack tail of every full pack build
 The full resource build and the standalone repack both end the same way,
 and each step reads what the one before it published:
 
-  1. refresh the JSON sidecars: packs hold the .json.gz bytes, so a stale
-     sidecar packed now would hide a newer loose file;
+  1. minify the published JSON: the packs derive each .json.gz member
+     from these bytes, so nothing packs an unminified or stale copy;
   2. collect the pack groups (assetPackGroups.mjs owns the one group list);
   3. build the packs;
   4. verify every pack the index names exists;
-  5. retire precompressed sidecars nothing produces - the full build only:
+  5. retire precompressed sidecars nothing owns - the full build only:
      a partial build produces some families, so absence proves nothing;
   6. build the web manifest;
-  7. refresh the sidecars the regenerated manifests just aged out of.
+  7. minify again: step 6 regenerated manifest JSON after step 1 ran.
 
 The steps are a plain struct so tests run this exact sequence with
 recording stubs instead of reading an entry script's source.
@@ -28,7 +28,7 @@ import { requireRuntimeTextAssets } from "./assetPackOwnership.mjs";
 import { buildAssetPacks, DEFAULT_ASSET_PACK_TARGET_BYTES } from "./assetPacks.mjs";
 import { optimizePublicJsonAssets } from "./jsonAssetCompression.mjs";
 import { retireUnownedSidecars } from "./precompressedSidecars.mjs";
-import { auditClaims } from "./shared/publicationLedger.mjs";
+import { auditClaims } from "./shared/publicationAudit.mjs";
 import { buildWebAssetManifest } from "./webManifest.mjs";
 import { publicRoot as defaultPublicRoot } from "./world/paths.mjs";
 
@@ -61,13 +61,10 @@ The pack paths an index names that are not on disk under publicRoot.
 ================
 */
 export function missingPackFiles( assetPacks, publicRoot, exists ) {
-	const missing = [];
-	for ( const group of assetPacks.groups ) {
-		for ( const pack of group.packs ) {
-			if ( !exists( path.join( publicRoot, pack.path.replace( /^\/+/, "" ) ) ) ) missing.push( pack.path );
-		}
-	}
-	return missing;
+	return assetPacks.groups
+		.flatMap( group => group.packs )
+		.filter( pack => !exists( path.join( publicRoot, pack.path.replace( /^\/+/, "" ) ) ) )
+		.map( pack => pack.path );
 }
 
 /*

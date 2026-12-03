@@ -20,12 +20,11 @@ import re
 import subprocess
 import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import import_vsro_alexandria as archive  # noqa: E402
-import later_tables  # noqa: E402
-import sro_pk2  # noqa: E402
-from prepare_client_resources import write_atomically  # noqa: E402
-from sro_paths import GAME_ROOT, REPO_ROOT  # noqa: E402
+from vsro import import_vsro_alexandria as archive
+from content import later_tables
+from core import sro_pk2
+from core.prepare_client_resources import write_atomically
+from core.sro_paths import GAME_ROOT, REPO_ROOT, checkout_state_path
 
 TABLE_KEYS = {"itemdata": 2, "characterdata": 2, "skilldata": 3}
 SERVICE_COLUMN = 0
@@ -214,12 +213,12 @@ def main():
 	parser = argparse.ArgumentParser(description=__doc__)
 	parser.add_argument("--native-root", type=Path, default=GAME_ROOT)
 	parser.add_argument("--vsro-root", type=Path, required=True)
-	parser.add_argument("--output", type=Path, default=REPO_ROOT / ".state" / "cap110-comparison.json")
+	parser.add_argument("--output", type=Path, default=checkout_state_path(REPO_ROOT, "cap110-comparison.json"))
 	args = parser.parse_args()
 	# The report used to leave the later archive's identity merely observed;
 	# the pin authenticates it before anything is read (#1745).
 	archive.verify_vsro_archive(args.vsro_root, "Media")
-	build = REPO_ROOT / ".state" / "cap110-audit"
+	build = checkout_state_path(REPO_ROOT, "cap110-audit")
 	build.mkdir(parents=True, exist_ok=True)
 	executable = build / ("skill-program-audit.exe" if sys.platform == "win32" else "skill-program-audit")
 	# -trimpath: one build cache for every checkout (scripts/lib/goEnvironment.mjs).
@@ -235,7 +234,3 @@ def main():
 	print(f"Changed EXP rows: {len(report['levels']['differences'])}")
 	print(f"Introduced/changed skill framing failures: {len(report['skills']['introducedOrChangedFailures'])}")
 	print(f"Report: {args.output}")
-
-
-if __name__ == "__main__":
-	main()

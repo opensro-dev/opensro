@@ -3,13 +3,13 @@
 test_identity_parity.py - the client/server identity comparison.
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 from pathlib import Path
 import sys
 import tempfile
 import unittest
 
-import check_identity_parity as parity  # noqa: E402
+from analysis import check_identity_parity as parity
 
 
 # ================

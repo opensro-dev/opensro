@@ -9,8 +9,10 @@ names its gate's event zone in its characterdata column 4
 reads the gate through that link (the pulley reference's
 struct-ext +0x48) and sets the gate's state word.
 
-The port's gates do not block movement as objects yet, so the state is the
-gate's published look and record: an open gate is not yet walkable.
+The gate's doors are its BMS event cells: the movement clip asks
+gate_blocking.go whether the crossing is allowed, so a shut gate stops a
+mover at the doorway and an open one lets it through. The state word here
+is what that rule reads as well as the gate's published look and record.
 
 ===========================================================================
 */
@@ -39,28 +41,45 @@ const (
 	characterOriginalCodenameColumn       = 4
 	eventZoneIDColumn                     = 1
 	eventZoneCodenameColumn               = 2
+	// eventZoneParam1Column is the zone's type: 1 is a guard TOWER, 2 a
+	// BARRICADE, 3 a fortress GATE, 4 the Forgotten World OBJECT gate (the
+	// types the server's event callback tests; gate_blocking.go).
+	eventZoneParam1Column = 4
 )
+
+/*
+================
+gateZone
+
+One event zone a gate can be: its id and eventzonedata type (Param1).
+================
+*/
+type gateZone struct {
+	id   uint32
+	kind string
+}
 
 /*
 ================
 loadGatePulleys
 
-Each pulley's RefObjID and the event zone its column 4 names. A pulley
+Each pulley's RefObjID and the event zone its column 4 names, plus every
+event zone the table declares (the doorway rule reads its type). A pulley
 whose zone v1.150 does not serve (the Bandit and Hotan fortresses) is left
 out: natively its request answers 0x27 or 0x28, as for a missing record.
 ================
 */
-func loadGatePulleys(dir string) (map[uint32]uint32, error) {
+func loadGatePulleys(dir string) (map[uint32]uint32, map[string]gateZone, error) {
 	files, err := filepath.Glob(filepath.Join(dir, "characterdata_*.txt"))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	key := texttable.Fingerprint(append([]string{filepath.Join(dir, "eventzonedata.txt")}, files...)...)
 	parsed := gatePulleyParses.Get(key, func() *gatePulleyParse {
-		pulleys, err := parseGatePulleys(dir, files)
-		return &gatePulleyParse{pulleys: pulleys, err: err}
+		pulleys, zones, err := parseGatePulleys(dir, files)
+		return &gatePulleyParse{pulleys: pulleys, zones: zones, err: err}
 	})
-	return parsed.pulleys, parsed.err
+	return parsed.pulleys, parsed.zones, parsed.err
 }
 
 // gatePulleyParse is one immutable reading of the gate pulley table; every
@@ -68,6 +87,7 @@ func loadGatePulleys(dir string) (map[uint32]uint32, error) {
 // characterdata tables, read only for this map).
 type gatePulleyParse struct {
 	pulleys map[uint32]uint32
+	zones   map[string]gateZone
 	err     error
 }
 
@@ -78,15 +98,30 @@ var gatePulleyParses texttable.SharedParses[gatePulleyParse]
 parseGatePulleys
 ================
 */
-func parseGatePulleys(dir string, files []string) (map[uint32]uint32, error) {
-	zones := make(map[string]uint32)
+func parseGatePulleys(dir string, files []string) (map[uint32]uint32, map[string]gateZone, error) {
+	zones := make(map[string]gateZone)
+	zoneIDs := make(map[string]uint32)
 	for _, row := range enterworld.ReadTextdataFile(filepath.Join(dir, "eventzonedata.txt")) {
 		if len(row) <= eventZoneCodenameColumn || row[0] != "1" {
 			continue
 		}
-		if id, err := strconv.ParseUint(row[eventZoneIDColumn], 10, 32); err == nil {
-			zones[strings.TrimSpace(row[eventZoneCodenameColumn])] = uint32(id)
+		id, err := strconv.ParseUint(row[eventZoneIDColumn], 10, 32)
+		if err != nil {
+			continue
 		}
+		name := strings.ToUpper(strings.TrimSpace(row[eventZoneCodenameColumn]))
+		if name == "" {
+			continue
+		}
+		// The type is a separate read: a short or older row still links
+		// its pulley, and an absent type simply means the doorway rule has
+		// no opinion about the zone (gate_blocking.go).
+		kind := ""
+		if len(row) > eventZoneParam1Column {
+			kind = strings.TrimSpace(row[eventZoneParam1Column])
+		}
+		zoneIDs[name] = uint32(id)
+		zones[name] = gateZone{id: uint32(id), kind: kind}
 	}
 	out := make(map[uint32]uint32)
 	for _, file := range files {
@@ -96,14 +131,14 @@ func parseGatePulleys(dir string, files []string) (map[uint32]uint32, error) {
 			}
 			refObjID, err := strconv.ParseUint(row[1], 10, 32)
 			if err != nil {
-				return nil, fmt.Errorf("gate pulley %q has no RefObjID", row[2])
+				return nil, nil, fmt.Errorf("gate pulley %q has no RefObjID", row[2])
 			}
-			if zone, ok := zones[strings.TrimSpace(row[characterOriginalCodenameColumn])]; ok {
+			if zone, ok := zoneIDs[strings.ToUpper(strings.TrimSpace(row[characterOriginalCodenameColumn]))]; ok {
 				out[uint32(refObjID)] = zone
 			}
 		}
 	}
-	return out, nil
+	return out, zones, nil
 }
 
 /*

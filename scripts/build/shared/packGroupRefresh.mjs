@@ -7,28 +7,27 @@ Every focused publisher ends the same way: rebuild the touched groups from
 their loose files, merge them into the main index through the one merge
 rule, prove the published files landed in the expected groups, publish the
 index, soft-archive the packs the touched groups no longer use, and
-refresh the web manifest and its sidecars. This is that sequence, once;
+refresh the web manifest. This is that sequence, once;
 callers say only which groups change and how each is rebuilt.
 
 The caller holds the generated-assets lock.
 
 ===========================================================================
 */
-import { normalizePublicPath } from "./assetPaths.mjs";
-import { mkdir, readFile } from "node:fs/promises";
+import { timedStep } from "./timedStep.mjs";
+import { resolveIndexRows } from "../assetPackAliases.mjs";
+import { packedJsonMember } from "../assetPacks.mjs";
+import { containedPublicFile, normalizePublicPath } from "./assetPaths.mjs";
+import { mkdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { archiveGeneratedArtifact } from "../artifacts/generatedArtifactArchive.mjs";
 import { mergeAssetPackGroupUpdates, publishAssetPackManifest } from "../assetPackPublication.mjs";
-import { refreshGeneratedManifestSidecars } from "../generatedManifestSidecars.mjs";
 import { patchAssetPackGroupFromLooseFiles } from "../sparseAssetPackGroupRefresh.mjs";
 import { buildWebAssetManifest } from "../webManifest.mjs";
 import { publicRoot } from "../world/paths.mjs";
 
 export const PACKS_ROOT = path.join( publicRoot, "assets", "packs" );
 export const PACK_INDEX_PATH = path.join( PACKS_ROOT, "manifest.json" );
-
-// Iteration sidecars for the regenerated manifests are lossless but fast.
-const FAST_MANIFEST_SIDECARS = { gzipLevel: 3 };
 
 /**
  * @typedef {{
@@ -39,29 +38,6 @@ const FAST_MANIFEST_SIDECARS = { gzipLevel: 3 };
  *   sameMembership?: boolean
  * }} GroupDelta
  */
-
-/*
-================
-timedStep
-
-A step logger for one publisher: `[label] step: start / done (1.2s)`.
-================
-*/
-export function timedStep( label ) {
-	return async ( step, task ) => {
-		const startedAt = performance.now();
-		const seconds = () => ((performance.now() - startedAt) / 1000).toFixed( 1 );
-		console.log( `[${label}] ${step}: start` );
-		try {
-			const result = await task();
-			console.log( `[${label}] ${step}: done (${seconds()}s)` );
-			return result;
-		} catch ( error ) {
-			console.error( `[${label}] ${step}: failed after ${seconds()}s` );
-			throw error;
-		}
-	};
-}
 
 /*
 ================
@@ -95,7 +71,8 @@ export function requireGroup( index, groupName, { startup = false, allowEmpty = 
 retireSupersededPacks
 
 Soft-archives the packs a group held before a refresh and no longer holds.
-Never deletes: a mistaken retirement is restored from temp/archives/.
+Never deletes: a mistaken retirement is restored from the build state's
+generated-artifacts-archive.
 ================
 */
 async function retireSupersededPacks( previousGroup, refreshedGroup, reason ) {
@@ -130,9 +107,10 @@ refreshPackGroups
 request.name names the publisher (incremental output folder, logs, archive
 reason). Each delta rebuilds one group: from request files by default
 (patchAssetPackGroupFromLooseFiles), or with its own rebuild(previous,
-outputRoot). Every delta's files must end up in that group. sameMembership
-refuses a refresh that adds or drops members. manifestSidecars overrides the
-fast sidecar settings. Returns { updates, webManifest, totals }.
+outputRoot). Every delta's files must end up in that group (a raw .json
+counts through the member it derives). sameMembership
+refuses a refresh that adds or drops members.
+Returns { updates, webManifest, totals }.
 ================
 */
 export async function refreshPackGroups( request ) {
@@ -173,11 +151,14 @@ export async function refreshPackGroups( request ) {
 		updates.map( row => row.update ),
 		deltas.map( delta => delta.groupName )
 	);
-	const assets = new Map( next.assets.map( asset => [ asset.path.toLowerCase(), asset ] ) );
+	// Every served path, an alias resolved to its member (assetPackAliases.mjs).
+	const assets = resolveIndexRows( next );
 	for ( const { delta } of updates ) {
-		const missing = (delta.files ?? []).filter( file =>
-			assets.get( file.toLowerCase() )?.group !== delta.groupName
-		);
+		const missing = [];
+		for ( const file of delta.files ?? [] ) {
+			const served = await servedMemberPath( file );
+			if ( assets.get( served.toLowerCase() )?.group !== delta.groupName ) missing.push( file );
+		}
 		if ( missing.length > 0 ) {
 			throw new Error(
 				`${name} publication closure: ${missing.length} file(s) missing from ${delta.groupName}: ` +
@@ -195,12 +176,6 @@ export async function refreshPackGroups( request ) {
 		await retireSupersededPacks( previousGroup, update.groups[0], `superseded-${name}-pack` );
 	}
 	const webManifest = await timed( "web manifest refresh", buildWebAssetManifest );
-	await timed( "manifest sidecar refresh", () =>
-		refreshGeneratedManifestSidecars( {
-			publicRoot,
-			onlyWhenStale: true,
-			...(request.manifestSidecars ?? FAST_MANIFEST_SIDECARS)
-		} ) );
 	const totals = updates.reduce( ( sum, { update } ) => ({
 		built: sum.built + (update.builtPackCount ?? 0),
 		reused: sum.reused + (update.reusedPackCount ?? 0),
@@ -208,4 +183,20 @@ export async function refreshPackGroups( request ) {
 		hydrated: sum.hydrated + (update.hydratedAssetCount ?? 0)
 	}), { built: 0, reused: 0, changed: 0, hydrated: 0 } );
 	return { updates: updates.map( row => row.update ), webManifest, totals };
+}
+
+/*
+================
+servedMemberPath
+
+The index path a delta file is served as: itself, except a raw .json,
+which is served as its derived member (assetPacks.packedJsonMember).
+================
+*/
+async function servedMemberPath( file ) {
+	if ( !file.toLowerCase().endsWith( ".json" ) ) return file;
+	const absolutePath = containedPublicFile( publicRoot, file );
+	const fileStat = await stat( absolutePath ).catch( () => undefined );
+	if ( !fileStat?.isFile() ) return file;
+	return packedJsonMember( file, fileStat.size, absolutePath ) ?? file;
 }

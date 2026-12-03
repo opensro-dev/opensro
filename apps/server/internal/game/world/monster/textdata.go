@@ -36,10 +36,10 @@ import (
 // oneDamageHitCodenames are the monsters every hit lands on for exactly 1.
 // The v1.188 server's winter event registers the Snow Slave
 // (MOB_EV_WINTER_SNOWMAN, the v1.696 row the Christmas import adds,
-// scripts/winter_event_import.py) as a special target whose fixed damage
+// scripts/content/winter_event_import.py) as a special target whose fixed damage
 // is 1 (combat.OneDamageCap); its MaxHP 5 at level 1 makes five hits.
-// The row exists only in a game root the winter import ran on, so a
-// native root never meets it.
+// The row exists only in a game root the winter import built, and only
+// SRO_CHRISTMAS_EVENT spawns it (#4925), so a native game never meets it.
 var oneDamageHitCodenames = map[string]bool{
 	"MOB_EV_WINTER_SNOWMAN": true,
 }
@@ -57,6 +57,10 @@ type MonsterRef struct {
 	RefObjID uint32
 	// TrainingDummy is a port-only GM target, never a native monster or reward source.
 	TrainingDummy bool
+	// EventActor is a port-only scripted event actor (job war, jobwar.go):
+	// no monster AI, status, knockdown, retaliation or kill reward; shown
+	// to clients as an ownerless transport. Never a native monster row.
+	EventActor bool
 	// OneDamageHits: every hit on the monster lands for exactly 1
 	// (oneDamageHitCodenames).
 	OneDamageHits bool
@@ -427,7 +431,7 @@ func parseMonsterRefTables(textdataDir string, tables [][][]string) map[uint32]M
 			word := tidWordFromColumns(charBit, tid1, tid2, tid3)
 			codename := strings.TrimSpace(cols[colCodename])
 			structure := structureTidGate(word) || godEventZoneStructure(codename)
-			if !monsterTidGate(word) && !structure {
+			if !monsterTidGate(word) && !structure && !SiegeGuardTidGate(word) {
 				continue
 			}
 			refObjID, ok := columnUint32(cols, colRefObjID)
@@ -444,8 +448,9 @@ func parseMonsterRefTables(textdataDir string, tables [][][]string) map[uint32]M
 				math.IsNaN(scale) || math.IsInf(scale, 0) || scale <= 0 ||
 				math.IsNaN(bodyRadius) || math.IsInf(bodyRadius, 0) || bodyRadius < 0 ||
 				// A structure's body is its model's collision (its record
-				// radius is zero); every character has a radius.
-				bodyRadius == 0 && !structure {
+				// radius is zero), and so is a fortress flag's; every
+				// character has a radius.
+				bodyRadius == 0 && !structure && !(SiegeGuardTidGate(word) && tid4 == SiegeFlagTID4) {
 				continue
 			}
 			level, levelOK := columnUint(cols, colLevel)

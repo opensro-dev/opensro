@@ -8,6 +8,7 @@ ground-item.ts - native ground-item widths, labels and pickup selection
 import type { EntityState } from "@/engine/contracts/world";
 import { worldDelta } from "@/engine/foundation/world/world-space";
 import { viewOf } from "@/engine/foundation/binary/byte-view";
+import { jobWarGoodsOwner } from "@/engine/foundation/gameplay/jobwar";
 
 /*
 ================
@@ -129,7 +130,9 @@ export function decodeGroundItem( p: Uint8Array, typeFlags: number, appear: bool
 		appearFlag = appear ? u8() : undefined;
 	const claimant = appearFlag === 5 || appearFlag === 6 ? u32() : undefined,
 		claimantGid = appearFlag === 5 ? claimant : undefined;
-	if ( suffix ) name += (group === 0x400 ? "(*" : "(") + suffix + ")";
+	// Port-only, not native (SRO_JOB_WAR): the war's goods name the
+	// caravan, not the server's marker.
+	if ( suffix ) name += (group === 0x400 ? "(*" : "(") + jobWarGoodsOwner( suffix ) + ")";
 	if ( !gid || o !== p.length ) throw new Error( "Invalid ground item length/identity" );
 	return {
 		gid,

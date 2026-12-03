@@ -18,7 +18,6 @@ import path from "node:path";
 import { buildEffectRecordTable, parseSkillAniSet, parseSkillEffectSet } from "./parseSkillEffect.mjs";
 import { compileBsrVisualToGlb } from "./compileBsrVisual.mjs";
 import { dataAssetPathOnDisk } from "../shared/jmxAssetIO.mjs";
-import { isMainScript } from "../shared/fsUtils.mjs";
 import { publicRoot, retailTextdataRoot } from "../world/paths.mjs";
 import {
 	claimResourceOutput,
@@ -204,8 +203,4 @@ export async function buildSkillStageModelAssets() {
 	}
 	console.log( `[skill-stage-models] manifest -> ${manifestPath} (${built}/${references.length})` );
 	return { written: true, built, referenced: references.length, absent, manifestPath };
-}
-
-if ( isMainScript( import.meta.url ) ) {
-	await buildSkillStageModelAssets();
 }

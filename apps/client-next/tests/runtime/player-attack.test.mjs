@@ -50,7 +50,7 @@ const context = ( fields = {} ) => ({
 		level: 30
 	},
 	social: { leader: 0, members: [] },
-	fortress: { registered: [] },
+	fortress: { worldId: 0, worlds: [], fortresses: [], wars: [], registered: [], listId: 0 },
 	capeTeam: () => undefined,
 	...fields
 });
@@ -244,4 +244,36 @@ test("6935F0: a double click attacks another player's transport unless it is our
 	low.local = { ...low.local, level: 10 };
 	assert.equal( cosInteraction( transport, low, true, owner ), false, "below level 20 without a PvP cape" );
 	assert.equal( cosInteraction( player( { pvpState: 2 } ), context(), true, none ), false, "not a pet" );
+});
+
+/*
+================
+fortress war relation
+
+868F91: during the local fortress war a guilded target is judged by its
+guild's fortress relation (828150, jump table 86904C): another guild and a
+registered war guild are attackable, the own guild and union are not (#5109).
+================
+*/
+test("during the local fortress war the target guild's relation decides", () => {
+	const war = {
+		worldId: 1,
+		worlds: [ { id: 1, code: "FORT" } ],
+		fortresses: [ { id: 9, code: "FORT" } ],
+		wars: [ { id: 9, flags: 1 } ],
+		registered: [],
+		listId: 0
+	};
+	const inWar = context( {
+		social: { leader: 0, members: [], guild: { id: 10 }, alliances: [ { id: 30 } ] },
+		fortress: war
+	} );
+	assert.equal( canAttackPlayer( player( { guildId: 20 } ), inWar, false ), true, "another guild" );
+	assert.equal( canAttackPlayer( player( { guildId: 10 } ), inWar, false ), false, "own guild" );
+	assert.equal( canAttackPlayer( player( { guildId: 30 } ), inWar, false ), false, "union guild" );
+	assert.equal( canAttackPlayer( player(), inWar, false ), false, "guildless target" );
+	const registered = context( { ...inWar, fortress: { ...war, registered: [ 20 ] } } );
+	assert.equal( canAttackPlayer( player( { guildId: 20 } ), registered, false ), true, "registered war guild" );
+	const peace = context( { ...inWar, fortress: { ...war, wars: [] } } );
+	assert.equal( canAttackPlayer( player( { guildId: 20 } ), peace, false ), false, "no war" );
 });

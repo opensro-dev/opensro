@@ -264,6 +264,10 @@ export function completeRestrictionText( entries ) {
 //   (UIIT_MSG_REVERSE_RETRUN_SCROLL_USER_APPOINT_SELECTION_INTRODUCTION
 //   and ..._SELECTION_RE_CHECK) are port-written: no native row exists
 //   for the settings window's introduction or its overwrite question.
+// - GOD_LV_EXTENT (#4950): the Dimension Hole tooltip's level line, the
+//   VSRO 1.188 textuisystem.txt line 4476, byte-for-byte (no client reads _1.._7).
+// - GOD_CLASS (#5028): the same block's grade label and its 1..4 star
+//   rows, the same VSRO 1.188 textuisystem.txt, byte-for-byte.
 // - QUESTREWARD (textuisystem_4800.txt row ids 4763-4773) and
 //   QUEST_HELPER_FULL (textuisystem_4500.txt row id 4443): the
 //   reward-selection window's prompts, refusals and value labels, and
@@ -282,6 +286,9 @@ export function completeRestrictionText( entries ) {
 // - NASRUN awakening (textuisystem rows UIIT_STT_NASRUN_*): the Devil's
 //   Spirit tooltip's basic option header, dormant line, awakening header
 //   and lapsed line (#4384), byte-for-byte, the later client's "awaken" included.
+// - UIIT_MSG_USE_MAGIC_HOLE_CREATE_GATE (the v1.188 client's
+//   textuisystem): the question asked before a Dimension Hole is used,
+//   byte-for-byte.
 // - STORAGE_EXPANSION (textuisystem_4300.txt row ids 4223-4224): the
 //   storage expansion items' use questions (#3904), byte-for-byte,
 //   the later client's "expended" included; USE_ERORR (the later key's
@@ -314,6 +321,12 @@ export const LATER_UI_TEXT_COMPLETIONS = Object.freeze( {
 	UIIT_MSG_REVERSE_RETRUN_SCROLL_USER_MOVE_FAIL_1: "Failed to save user location.",
 	UIIT_MSG_REVERSE_RETRUN_SCROLL_USER_MOVE_FAIL_2: "Failed to move to set user location.",
 	UIIT_MSG_REVERSE_RETRUN_SCROLL_USER_MOVE_FAIL_3: "Cannot set location.",
+	UIIT_STT_GOD_LV_EXTENT: "Level : %s",
+	UIIT_STT_GOD_CLASS: "Grade : %s",
+	UIIT_STT_GOD_CLASS_1: "★",
+	UIIT_STT_GOD_CLASS_2: "★★",
+	UIIT_STT_GOD_CLASS_3: "★★★",
+	UIIT_STT_GOD_CLASS_4: "★★★★",
 	UIIT_STT_QUESTREWARD_MSG01: "You must select your reward.",
 	UIIT_STT_QUESTREWARD_MSG02: "Will you take this reward?",
 	UIIT_STT_QUESTREWARD_MSG03: "You cannot select more.",
@@ -353,12 +366,31 @@ export const LATER_UI_TEXT_COMPLETIONS = Object.freeze( {
 	UIIT_STT_PARTY_SUMMON_BUTTON: "You must wait for 5 seconds before summoning again.",
 	UIIT_MGS_ERR_PARTY_SUMMON_NOT: "You must be a party leader to use it.",
 	UIIT_STT_PARTY_SUMMON_LIMIT_COUNT: "Entry Remaining",
+	// Forgotten World attendant rows and refusals (#4896): the v1.188
+	// client's textuisystem row 5271 (UIIT_STT_DUNGEON_EXIT) and rows
+	// 5290-5301 (the GOD 0x1Cxx router's lines), byte-for-byte. The recall
+	// window reuses the party summon title and status cells above. The
+	// Dimension Hole's level refusal (#4949) joins them.
+	UIIT_STT_DUNGEON_EXIT: "Exit Dungeon",
+	UIIT_MGS_ERR_GOD_LIMIT_TIME: "Unable to enter instance dungeon, because re-entering time limit is not over.",
+	UIIT_MGS_ERR_GOD_LEVEL: "Required level is not reached for entering.",
+	UIIT_MGS_ERR_GOD_TELEPORT_HOLE_NOT_PARTY: "Dimensions Holes can only be used in a party.",
+	UIIT_MSG_PARTYMATCH_RECORD_ERROR_PARTYLEADER: "Only party leader has this option.",
+	UIIT_MGS_ERR_GOD_INS_WORLD: "You already belong to another instance dungeon and cannot enter.",
+	UIIT_MGS_ERR_GOD_DEADSTATE: "Unable to enter while Character is dead.",
+	UIIT_MGS_ERR_GOD_TELEPORT_HOLE_NOT_TOWN: "Dimension Holes cannot be used outside of a town.",
+	UIIT_MGS_ERR_GOD_BATTLE_STATE: "Unable to enter during battle.",
+	UIIT_MGS_ERR_GOD_GUILD: "You cannot enter dungeon during guild or fortress war.",
+	UIIT_MSG_INTERACTION_FAIL_OUT_OF_REQUIRED_NUMBER_FOR_TELEPORT: "Max number is reached therefore unable to enter.",
+	UIIT_MSG_INTERACTION_FAIL_CANT_USE_TELEPORT_WITH_TRADECART: "Cannot teleport while utilizing a transport.",
 	UIIT_STT_RENT_REMNANTS_TIME: "Time Remains: %d %s %d %s",
 	UIIT_STT_RENT_USED_TIME_OVER: "Time Period is over",
 	UIIT_STT_NASRUN_NOT_AWAKE: "This devil's spirit is not awaken.",
 	UIIT_STT_NASRUN_AWAKE_TIME: "Awaken period.",
 	UIIT_STT_NASRUN_AWAKE_TIMEOVER: "Awaken period is over.",
 	UIIT_STT_NASRUN_BASIC_OPTION: "Basic option",
+	// The v1.188 client's Hole use question (textuisystem, byte-for-byte).
+	UIIT_MSG_USE_MAGIC_HOLE_CREATE_GATE: "Will you create the gate to the Forgotten World?",
 	UIIT_STT_STORAGE_EXPANSION_INVENTORY_ADDITION_ITEM_USE:
 		"Inventory will be expended to 32 rooms permanently. Do you want to use it now?",
 	UIIT_STT_STORAGE_EXPANSION_WAREHOUSE_ADDITION_ITEM_USE:

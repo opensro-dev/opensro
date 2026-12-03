@@ -8,7 +8,7 @@ the last recall point and the last death point (reversereturn.go). Later
 clients add a third: "move to a location on the map", sent as choice 7
 followed by a u32 point id that the client looks up in its own table of
 destinations. v1.150 ships no such table, so the port builds one at boot. When the operator imported the VSRO client's own
-table (world/optionalteleport, scripts/import_vsro_optional_teleport.py),
+table (world/optionalteleport, scripts/vsro/import_vsro_optional_teleport.py),
 it serves those rows, and a use outside a row's level band is refused.
 Its dungeon groups come too: a group's flag is drawn like any point and
 opens a menu of the group's floors (the v1.188 client's own menu, see

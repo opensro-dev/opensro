@@ -8,14 +8,14 @@ browser client and server load. Nothing it produces is committed.
 Inputs, in the game root (`SRO_GAME_ROOT`, else the folder containing the
 checkout): `SRO_Client.exe`, `Particles.pk2` and `extracted/` (`Media_extracted`,
 `Data_extracted`, `Map_extracted`, `Particles_extracted`, `Music_mp3`).
-`pnpm assets prepare` (`scripts/prepare_client_resources.py`) produces
+`pnpm assets prepare` (`scripts/core/prepare_client_resources.py`) produces
 `extracted/` from the client's own PK2 archives, byte for byte, and converts
 the ASCII-named `Music.pk2` tracks with `ffmpeg -codec:a libmp3lame -q:a 0`.
 The CP949-named tracks are referenced only by the legacy `resinfo` sound table
 the port does not read. `pnpm assets doctor` checks every input and tool; the
 builds refuse to start while an input is missing
 (`scripts/build/shared/clientInputs.mjs`). Python 3.12 with
-`scripts/requirements-build.txt` is used for extraction, image and font conversion.
+`scripts/config/requirements-build.txt` is used for extraction, image and font conversion.
 
 Lens mip resources are generated automatically before image conversion, and
 by standalone world builds before copying sky assets. This uses Windows'
@@ -42,7 +42,7 @@ BC support receives temporary RGBA uploads from the shared block decoder.
 Terrain DDS fallback uses that decoder too.
 
 For a standalone character publisher after changing retail texture inputs,
-first run `node scripts/build/shared/nativeCharacterTextures.mjs`. Both this
+first run `pnpm task assets:step -- buildNativeCharacterTextures`. Both this
 prerequisite and the full build acquire the generated-asset lock. The cache
 lives in `.generated/intermediate/images/native-character/`. A missing or
 mismatched entry fails publication rather than silently switching formats.
@@ -72,9 +72,10 @@ release.
 | `pnpm assets build world-outdoor -- --region=0x6a48 --force --jobs=1` | Rebuild one outdoor region |
 | `pnpm assets refresh <family>` | Re-publish one family into an existing tree (`pnpm task list --kind assets` lists them) |
 | `pnpm assets refresh delivery` | Regenerate the web manifest and stale precompressed sidecars |
-| `pnpm task assets:refresh:files -- <paths>` | Repack only the named published files (a rebaked `assets/data/teleportData.json`, a re-converted image) into the groups that hold them: seconds, where `repack` takes minutes. It packs, never produces: run the file's builder first. A JSON resolves to its packed `.json.gz` twin, derived again from the JSON. Write paths without the leading slash under Git Bash |
+| `pnpm task assets:refresh:files -- <paths>` | Repack only the named published files (a rebaked `assets/data/teleportData.json`, a re-converted image) into the groups that hold them: seconds, where `repack` takes minutes. It packs, never produces: run the file's builder first (`pnpm task assets:step -- <step>`). A JSON resolves to its packed `.json.gz` twin, derived again from the JSON. Write paths without the leading slash under Git Bash |
+| `pnpm task assets:step -- <step> [--skip-textures]` | Run one producer of the full build by its `RESOURCE_BUILD_STEPS` name (`buildSkillDataAsset`, `buildNpcVatAssets`, ...) under the generated-asset lock; a step that takes another step's output is refused. It publishes loose files: repack them with `assets:refresh:files` |
 | `pnpm assets repack` | Rebuild every pack from the published loose tree |
-| `pnpm assets gc` | Report asset-pack outputs the published index no longer uses; `-- --apply` soft-archives them to `temp/archives/` (publishers also do this after every index publish) |
+| `pnpm assets gc` | Report asset-pack outputs the published index no longer uses; `-- --apply` soft-archives them to the build state's `generated-artifacts-archive` (publishers also do this after every index publish) |
 | `pnpm assets check integrity` | Verify pack manifests and artifacts |
 | `pnpm assets check served` | Measure the download as served (every pack) against 80% of the original PK2s |
 | `pnpm assets ledger` | Read-only: packed assets no build owner claims (the publication ledger); exits 1 unless empty |
@@ -84,11 +85,11 @@ Every publisher and focused family is a row of
 `scripts/build/families/looseFamilies.mjs`, and `assets build` runs them all.
 Client source changes never need an asset build. Builds take the lock
 exclusively while checks hold it as concurrent readers
-(`scripts/rebuildLock.mjs`), so concurrent builds refuse rather than corrupt
+(`scripts/lib/rebuildLock.mjs`), so concurrent builds refuse rather than corrupt
 output.
 
 Focused families are rows of `scripts/build/families/looseFamilies.mjs`, run
-by `scripts/refresh_asset_family.mjs <family>`. Every build process records
+by `scripts/build/assetCommands.mjs family <family>`. Every build process records
 the public files it produced in the publication ledger, and the full build
 reports packed files no current builder produced. Sizes, the delivery path
 in the browser, the ledger and data releases are described in
@@ -96,14 +97,14 @@ in the browser, the ledger and data releases are described in
 
 ## Alexandria (port-only, not native)
 
-v1.150 has no Alexandria. `SRO_ALEXANDRIA=1 py -3 scripts/import_vsro_alexandria.py --vsro-root <VSRO client>`
+v1.150 has no Alexandria. `SRO_ALEXANDRIA=1 py -3 scripts/vsro/import_vsro_alexandria.py --vsro-root <VSRO client>`
 (or `SRO_VSRO_ROOT`) copies the city's 36 regions (map files, navmesh, the
 ground tiles they paint), the VSRO tile and object catalogs and the city's
 table rows into `extracted/Alexandria_extracted/`, with a manifest that
 reports where the VSRO catalogs conflict with the native ones. It never
 touches the v1.150 extraction.
 
-`SRO_ALEXANDRIA=1 py -3 scripts/build_alexandria_variant.py --variant-root <folder>`
+`SRO_ALEXANDRIA=1 py -3 scripts/variant/build_alexandria_variant.py --variant-root <folder>`
 then makes a second game root: the native files hard-linked, plus the city's
 regions (6 conflicting tile ids remapped), merged tile and object catalogs, the
 VSRO building and effect files the native tree lacks and the city's navmesh.

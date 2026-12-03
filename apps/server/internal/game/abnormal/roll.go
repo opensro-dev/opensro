@@ -41,6 +41,13 @@ type Record struct {
 	// SourceName is the port's durable caster identity; native resolves the
 	// source through ObjMgr by +4C alone.
 	SourceName string
+	// SkillID and InstanceToken are port-only: the native stone curse is a
+	// skill instance on the victim, and its 0xB0BD buff-add names
+	// the RefSkill id and the instance token. The port keeps the
+	// curse in slot 12, so the slot carries the instance identity its
+	// attached-effect frame needs. Zero means no instance to publish.
+	SkillID       uint32
+	InstanceToken uint32
 	// MoveSlowPercent overrides movement only for a port-only slow.
 	MoveSlowPercent uint8
 	// SavageRend identifies the wolf skill that owns this bleeding record.

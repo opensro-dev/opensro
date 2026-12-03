@@ -26,9 +26,9 @@ if os.environ.get("REVTOOL_HOME"):
 	sys.path.insert(0, os.environ["REVTOOL_HOME"])
 
 try:
-	import revtool  # noqa: E402
-	import revtool_rizin as rz  # noqa: E402
-	import revtool_seed  # noqa: E402
+	import revtool
+	import revtool_rizin as rz
+	import revtool_seed
 	_MISSING = ""
 except ImportError as exc:
 	# revtool.py lands with its own port; until then (and on any

@@ -18,7 +18,8 @@ pack reader. Only the few files the browser loads by URL itself
 */
 import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { requireRuntimeTextAssets } from "../../../../scripts/build/assetPackOwnership.mjs";
-import { verifyIndexClaims } from "../../../../scripts/build/shared/publicationLedger.mjs";
+import { indexedPaths } from "../../../../scripts/build/assetPackAliases.mjs";
+import { verifyIndexClaims } from "../../../../scripts/build/shared/publicationAudit.mjs";
 import {
 	decodeStoredMember,
 	parsePackHeader,
@@ -26,7 +27,7 @@ import {
 	storedMemberBytes
 } from "../../../../scripts/build/shared/packFormat.mjs";
 import { clientBuildDefinitions, clientStamp, releaseSourceOutput } from "../build-metadata.mjs";
-import { readFile, writeFile, mkdir } from "node:fs/promises";
+import { readFile, writeFile, mkdir, link } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "vite";
@@ -59,6 +60,40 @@ write
 const write = async ( p, b ) => {
 	await mkdir( path.dirname( p ), { recursive: true } );
 	await writeFile( p, b, { flag: "wx" } );
+};
+
+/*
+================
+unchangedPack
+
+The pack's file when its public payload is the pack byte for byte (the
+common case: projection drops nothing), else null.
+================
+*/
+export const unchangedPack = ( bytes, packBytes, packFile ) =>
+	bytes === packBytes || bytes.equals( packBytes ) ? packFile : null;
+
+/*
+================
+linkOrWrite
+
+A package file whose bytes are exactly an existing pack's: a hard link to
+that pack, not a second copy. Until 2026-12-02 every package wrote its
+4.46 GB payload out again beside the 4.46 GB of packs it was read from
+(11 of 12 sampled payload files were byte copies). Safe because both
+sides are replaced whole, never written in place: the package is a fresh
+folder written with "wx", and assetPacks.mjs writes a pack by rename. A
+link the volume refuses (another drive) falls back to the copy.
+================
+*/
+export const linkOrWrite = async ( p, b, source ) => {
+	await mkdir( path.dirname( p ), { recursive: true } );
+	try {
+		await link( source, p );
+	} catch ( error ) {
+		if ( ![ "EXDEV", "EPERM", "ENOTSUP", "EMLINK" ].includes( error?.code ) ) throw error;
+		await writeFile( p, b, { flag: "wx" } );
+	}
 };
 // The application's pages: the game, and the embeddable 3D viewer
 // (docs/guides/VIEWER.md) served beside it at /play/viewer.html.
@@ -286,7 +321,7 @@ export async function buildBeta(
 	// scripts/build/shared/publicationLedger.mjs).
 	const authority = await readFile( path.join( assetRoot, "assets/packs/manifest.json" ) );
 	const original = JSON.parse( authority ), index = publicIndex( original );
-	requireRuntimeTextAssets( index.assets.map( asset => asset.path ) );
+	requireRuntimeTextAssets( indexedPaths( index ) );
 	// The client reads one data format; packaging any other would ship a
 	// release whose code and data disagree.
 	if ( original.assetSchema !== ASSET_SCHEMA ) {
@@ -323,10 +358,13 @@ export async function buildBeta(
 	// re-inspecting a file whose bytes still match (#4337).
 	const inspected = new Map();
 	// vouched: the pack memo already saw these exact bytes pass inspect.
-	const add = async ( file, bytes, kind, vouched = false ) => {
+	// source: the pack file these bytes were read from, when they are that
+	// pack unchanged; the package then links it instead of copying it.
+	const add = async ( file, bytes, kind, vouched = false, source = null ) => {
 		safeName( file );
 		if ( !vouched ) inspect( file, bytes, { application: kind === "application" } );
-		await write( path.join( packageRoot, file ), bytes );
+		if ( source ) await linkOrWrite( path.join( packageRoot, file ), bytes, source );
+		else await write( path.join( packageRoot, file ), bytes );
 		const digest = sha( bytes );
 		inspected.set( file, digest );
 		manifest.files.push( { path: file, length: bytes.length, sha256: digest, kind } );
@@ -360,7 +398,7 @@ export async function buildBeta(
 	manifest.assetAuthorityHash = sha( authority );
 	manifest.excludedGroups = original.groups.filter( g => !index.groups.includes( g ) ).map( g => g.name );
 	const native = new Set( nativeAssetUrls() );
-	requireNativeAssets( applicationFiles, native, new Set( index.assets.map( a => a.path ) ) );
+	requireNativeAssets( applicationFiles, native, new Set( indexedPaths( index ) ) );
 	const memo = packMemo ?? await openPackMemo();
 	/*
 	================
@@ -378,6 +416,14 @@ export async function buildBeta(
 			vouched: false
 		};
 	};
+	// A browser-loaded path served by an alias is routed to its member's
+	// bytes (scripts/build/assetPackAliases.mjs).
+	const nativeAliases = new Map();
+	for ( const alias of index.aliases ?? [] ) {
+		if ( !native.has( alias.path ) ) continue;
+		const key = alias.of.toLowerCase();
+		nativeAliases.set( key, [ ...(nativeAliases.get( key ) ?? []), alias.path ] );
+	}
 	// Pack members are inspected even when no loose representation remains.
 	for ( const group of index.groups ) {
 		for ( const pack of group.packs ) {
@@ -395,7 +441,7 @@ export async function buildBeta(
 			const members = index.assets.filter( a => a.packPath === pack.path );
 			const { bytes, vouched } = await projectRemembered( pack, packBytes, members );
 			const file = "payload/" + pack.sha256 + ".bin";
-			await add( file, bytes, "data", vouched );
+			await add( file, bytes, "data", vouched, unchangedPack( bytes, packBytes, resolve( pack.path ) ) );
 			if ( !vouched ) await memo.record( pack, members, packBytes, bytes );
 			route( { url: pack.path, file, length: bytes.length, mime: "application/octet-stream" } );
 			const { header, dataStart: start } = parsePackHeader( bytes, pack.path );
@@ -411,15 +457,21 @@ export async function buildBeta(
 				// Members are read from the pack; only browser-loaded files get a URL,
 				// and the browser needs their plain bytes: a compressed member is
 				// published decoded as its own file.
-				if ( !native.has( a.path ) ) continue;
+				const urls = [
+					...(native.has( a.path ) ? [ a.path ] : []),
+					...(nativeAliases.get( a.path.toLowerCase() ) ?? [])
+				];
+				if ( urls.length === 0 ) continue;
 				if ( !a.stored ) {
-					route( { url: a.path, file, length: a.length, mime: a.mime, offset: start + a.offset } );
+					for ( const url of urls ) {
+						route( { url, file, length: a.length, mime: a.mime, offset: start + a.offset } );
+					}
 					continue;
 				}
 				const plain = decodeStoredMember( storedMemberBytes( bytes, start, a, pack.path ), a );
 				const plainFile = "payload/" + a.sha256 + path.extname( a.path ).toLowerCase();
 				await add( plainFile, plain, "data" );
-				route( { url: a.path, file: plainFile, length: plain.length, mime: a.mime } );
+				for ( const url of urls ) route( { url, file: plainFile, length: plain.length, mime: a.mime } );
 			}
 		}
 	}
@@ -461,7 +513,7 @@ export async function buildBeta(
 				const members = hdIndex.assets.filter( a => a.packPath === pack.path );
 				const { bytes, vouched } = await projectRemembered( pack, packBytes, members );
 				const file = "payload/" + pack.sha256 + ".bin";
-				await add( file, bytes, "data", vouched );
+				await add( file, bytes, "data", vouched, unchangedPack( bytes, packBytes, resolve( pack.path ) ) );
 				if ( !vouched ) await memo.record( pack, members, packBytes, bytes );
 				route( { url: pack.path, file, length: bytes.length, mime: "application/octet-stream" } );
 			}
@@ -479,7 +531,7 @@ export async function buildBeta(
 	// A loose development sidecar cannot be assumed to survive pack projection.
 	if ( !manifest.routes.some( row => row.url === BACKGROUND_INSTALL_PUBLIC_PATH ) ) {
 		const installBytes = Buffer.from(
-			JSON.stringify( backgroundInstallDocument( index.assets.map( a => a.path ) ) )
+			JSON.stringify( backgroundInstallDocument( indexedPaths( index ) ) )
 		);
 		const installFile = "payload/" + sha( installBytes ) + ".json";
 		await add( installFile, installBytes, "data" );

@@ -14,11 +14,9 @@ import json
 import math
 import pathlib
 import struct
-import sys
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-import sro_paths
-from loot_sql_pages import Backup, variable_fields
+from core import sro_paths
+from build.loot_sql_pages import Backup, variable_fields
 
 TABLE = "_ItemQuotation"
 FIXED_END = 44
@@ -148,7 +146,3 @@ def main():
 	}
 	args.output.write_text(json.dumps(document, indent="\t") + "\n", encoding="utf-8", newline="\n")
 	print(f"Imported {len(rows)} quotation rows")
-
-
-if __name__ == "__main__":
-	main()

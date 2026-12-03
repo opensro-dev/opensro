@@ -18,6 +18,7 @@ import {
 	type QuestGuideRow
 } from "@/engine/foundation/ui/quest-guide";
 import { generalGuideArticles, type GuideArticle } from "@/engine/foundation/ui/guide-catalog";
+import { jobWarGuides, type JobWarGuides } from "@/engine/foundation/ui/job-war-guide";
 import { NATIVE_LEVEL_CAP } from "@/engine/foundation/gameplay/level-cap";
 import type { AssetOwner } from "@/engine/contracts/assets";
 import { decodeAuthoredLayout, type AuthoredLayout } from "@/engine/foundation/ui/authored-layout";
@@ -78,6 +79,8 @@ export function createGuideResources(
 			mentorSlot: AuthoredLayout;
 			strings: Readonly<Record<string, string>>;
 			general: readonly GuideArticle[];
+			// Port-only Job War category, shown only when the shard runs it (job-war-guide.ts).
+			jobWar: JobWarGuides;
 			caption: string;
 			layout: AuthoredLayout;
 			articles: readonly {
@@ -235,6 +238,7 @@ export function createGuideResources(
 						mentorSlot: decodeAuthoredLayout( values[5] ),
 						strings,
 						general,
+						jobWar: jobWarGuides(),
 						caption,
 						layout,
 						articles

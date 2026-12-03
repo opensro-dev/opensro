@@ -1,6 +1,7 @@
 package action
 
 import (
+	"opensro.online/server/internal/testsupport/clientdata"
 	"testing"
 
 	"opensro.online/server/internal/domain"
@@ -11,11 +12,12 @@ import (
 ================
 structureRowStore
 
-A FortressStore holding structure rows only.
+A FortressStore holding structure rows and siege-object rows.
 ================
 */
 type structureRowStore struct {
-	rows map[uint32]domain.FortressStructureRecord
+	rows    map[uint32]domain.FortressStructureRecord
+	objects map[siegeObjectKey]domain.FortressSiegeObjectRecord
 }
 
 func (s *structureRowStore) FortressState(string) ([]domain.FortressRecord, []domain.FortressRequestRecord, error) {
@@ -45,6 +47,29 @@ func (s *structureRowStore) SaveFortressStructure(_ string, row domain.FortressS
 	return nil
 }
 
+func (s *structureRowStore) FortressSiegeObjects(division string) ([]domain.FortressSiegeObjectRecord, error) {
+	var out []domain.FortressSiegeObjectRecord
+	for key, row := range s.objects {
+		if key.division == division {
+			out = append(out, row)
+		}
+	}
+	return out, nil
+}
+
+func (s *structureRowStore) SaveFortressSiegeObject(division string, row domain.FortressSiegeObjectRecord, present bool) error {
+	if s.objects == nil {
+		s.objects = map[siegeObjectKey]domain.FortressSiegeObjectRecord{}
+	}
+	key := siegeObjectKey{division, row.GID}
+	if present {
+		s.objects[key] = row
+	} else {
+		delete(s.objects, key)
+	}
+	return nil
+}
+
 /*
 ================
 TestStructuresKeepTheirDamageAcrossARestart
@@ -55,6 +80,7 @@ rows the structures stand with.
 ================
 */
 func TestStructuresKeepTheirDamageAcrossARestart(t *testing.T) {
+	clientdata.RequireNativeGameData(t)
 	rt, _, clock, _ := captureFixture(t)
 	jangan := uint32(0)
 	for _, record := range rt.Fortresses.Records(testDivision) {

@@ -91,7 +91,7 @@ bytes live.
 */
 func TestEnterWorldRecordSizeByWeight(t *testing.T) {
 	tier.Long(t, "record size by character weight on production deps")
-	clientdata.RequireGameData(t)
+	clientdata.RequireNativeGameData(t)
 	textdataDir := gamedatatest.TextdataDir(t)
 	textdata, err := LoadTextdataCatalogs(textdataDir)
 	if err != nil {

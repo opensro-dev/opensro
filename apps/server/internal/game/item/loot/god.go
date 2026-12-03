@@ -5,7 +5,7 @@ god.go - the Forgotten World's database rewards (#4892)
 
 Port-only, not native: SRO_CAP110_TEMPLE's. The v1.150 loot catalogue
 has no rule for the MOB_GOD_ bosses and treasure boxes, because the
-v1.150 client lacks them. god-rewards.txt (scripts/god_rewards.py)
+v1.150 client lacks them. god-rewards.txt (scripts/content/god_rewards.py)
 carries the rules the pinned retail v1.188 shard authors for them, cut
 at build time to the items the variant installs, in the
 cap110-rewards.txt shape (forgotten-world-drops-v1188.md claim 2).

@@ -12,18 +12,18 @@ has.
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
-import later_fixtures  # noqa: E402
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import later_fixtures
 import os
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-import cap110_item_import as shared  # noqa: E402
-import cap110_items as items  # noqa: E402
-import honor_items as honor  # noqa: E402
-import import_vsro_alexandria as tables  # noqa: E402
+from cap110 import cap110_item_import as shared
+from cap110 import cap110_items as items
+from content import honor_items as honor
+from vsro import import_vsro_alexandria as tables
 
 RARE_LEVEL = 90
 STONE_ID = 900

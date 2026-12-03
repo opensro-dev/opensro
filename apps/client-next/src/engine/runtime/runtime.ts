@@ -27,7 +27,8 @@ import { createNavigationStream } from "./navigation/navigation";
 import { createFrontend } from "./frontend/frontend";
 import { createUi } from "./ui/ui";
 import { createAudio } from "./audio/audio";
-import { createCharacterPresentation } from "./characters/characters";
+import { createCharacterPresentation, viewerCatalogueDemand } from "./characters/characters";
+import { parseViewerRequest } from "@/engine/foundation/ui/viewer-request";
 import { creationProtectorFloor } from "@/engine/foundation/ui/character-create";
 import { createWorldStream } from "./world/world";
 import { createPresentation } from "./presentation/presentation";
@@ -573,6 +574,7 @@ export function startRuntime(
 				},
 				gpu: () => renderer.adapterFacts(),
 				gpuAllocations: () => renderer.gpuAllocations(),
+				renderer: () => renderer.startState(),
 				network: () => simulation.netJournal(),
 				assets: () => assets.snapshot?.(),
 				// An uncaught error never reached an incident, only a bug
@@ -647,6 +649,17 @@ export function startRuntime(
 				saveVideo: value => platform.saveVideoOptions( value ),
 				saveBlocks: value => platform.saveChatBlocks( value ),
 				saveQuickslots: value => platform.saveQuickslotOptions( value ),
+				// Port-only, not native (v1.696 interface, #5118): scope at the time of each request.
+				loadV1696Quickslots: (): unknown =>
+					platform.v1696Quickslots(
+						chatHistoryScope( sessionState?.divisionId ?? "", sessionState?.character ?? "" )
+					),
+				saveV1696Quickslots: value =>
+					platform.saveV1696Quickslots(
+						chatHistoryScope( sessionState?.divisionId ?? "", sessionState?.character ?? "" ),
+						value
+					),
+				claimAltDigits: on => platform.claimAltDigits( on ), // Port-only, not native (v1.696 interface, #5118): second-bar keys.
 				extensions: {
 					bugReport,
 					setRenderMode: ( mode, enabled ) => renderer.setWorldRenderMode( mode, enabled ),
@@ -807,6 +820,24 @@ export function startRuntime(
 				true,
 				simulation.session( { kind: "gameplay", command: { kind: "arrow-key", key, down: true } } )
 			);
+		}
+		/*
+		================
+		worldPlayerMenu
+
+		Pick only another player; selection belongs to the UI after its modal gates.
+		================
+		*/
+		function worldPlayerMenu( x: number, y: number, uiX: number, uiY: number ) {
+			// Port-only, not native (v1.696 interface, #5118): right-click target menu (0x7ebd10).
+			const game = presentation.gameplay();
+			if ( frontend.snapshot().phase !== "world" || sessionState?.phase !== "world" || !game?.localGid ) return;
+			const gid = renderer.pickEntity( x, y, game.localGid, input.blindHeld() );
+			if ( gid === null || gid === game.localGid ) return;
+			const entity = presentation.read( gid );
+			if ( entity?.kind !== "player" ) return;
+			ui.event( { kind: "player-menu", gid, x: uiX, y: uiY } );
+			uiCadence.reset();
 		}
 		/*
 		================
@@ -1101,7 +1132,8 @@ export function startRuntime(
 					worldPointer = point;
 					frontend.pointer( point );
 				},
-				summonFlowerArmed
+				summonFlowerArmed,
+				worldPlayerMenu
 			)
 		);
 		platform.setMovementDump( bugReport.dumpMovement );
@@ -1876,6 +1908,25 @@ World admission: ${renderer.worldStats().sceneId ?? "none"}; ${renderer.worldSta
 
 /*
 ================
+viewerDemand
+
+The catalogue demand the viewer's presentation is built with, from the
+request the query names (characters.ts viewerCatalogueDemand). A query
+the viewer itself refuses (bad-request, answered on its own path) still
+gets the monster demand here: this presentation only has to not stand
+in the way of that answer.
+================
+*/
+function viewerDemand( search: string ): readonly string[] {
+	try {
+		return viewerCatalogueDemand( parseViewerRequest( search ).kind );
+	} catch {
+		return viewerCatalogueDemand( "monster" );
+	}
+}
+
+/*
+================
 startViewerRuntime
 
 Port-only, not native (docs/guides/VIEWER.md): the embeddable 3D viewer page. It
@@ -1899,7 +1950,15 @@ export function startViewerRuntime( canvas: HTMLCanvasElement, picture: HTMLCanv
 		renderer,
 		new URL( "/", import.meta.url ).href,
 		() => {},
-		random
+		random,
+		// Sound surface, health, sound gate and due rules keep their
+		// defaults; the subject's catalogue demand is the one port the
+		// viewer sets (#5237).
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		viewerDemand( search )
 	);
 	let scheduled = false, disposed = false;
 	/*

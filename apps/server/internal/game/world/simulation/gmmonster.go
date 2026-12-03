@@ -116,7 +116,9 @@ func (s *MonsterState) SpawnGMMonstersTracked(request GMMonsterSpawn) []uint32 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	ref, ok := s.template.Refs[request.RefObjID]
-	if !ok || ref.MaxHP == 0 {
+	// The job war's Behemoth spawns only through its controller
+	// (jobwar_actor.go): a GM copy would share its immunity and group.
+	if !ok || ref.MaxHP == 0 || ref.EventActor {
 		return nil
 	}
 	state := s.populationForLease(request.Division, request.Population)
@@ -168,7 +170,7 @@ func (s *MonsterState) SpawnGMMonstersTracked(request GMMonsterSpawn) []uint32 {
 				actor.Nest.Controls, actor.Nest.HasControls = tactics.Controls, true
 				actor.Nest.ConditionalSkills = tactics.ConditionalSkills
 				actor.Nest.SightRange = float64(tactics.Controls.SightRange)
-				actor.Nest.Aggressive = tactics.Controls.AggressType == 0
+				actor.Nest.Aggressive = monster.SightAggressive(tactics.Controls, s.randomWord)
 			}
 		}
 		if request.Arena {

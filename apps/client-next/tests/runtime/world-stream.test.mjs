@@ -11,6 +11,7 @@ modules the client ships, not a per-test bundle.
 */
 import "../helpers/native-source-loader.mjs";
 import { OBJECT_CULL_COMMANDS } from "../helpers/cull-commands.mjs";
+import { geometryFake } from "../helpers/geometry-commands.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -50,10 +51,11 @@ fixture
 function fixture( options = {} ) {
 	let id = 0;
 	const ready = new Map(), requests = [], cancelled = [], textures = [], admissions = [];
+	let slotsHeld = false;
 	const world = createWorldRenderer();
 	let camera;
 	const assets = {
-		available: () => 4 - ready.size,
+		available: () => slotsHeld ? 0 : 4 - ready.size,
 		/*
 		================
 		request
@@ -202,13 +204,23 @@ function fixture( options = {} ) {
 	*/
 	function step( region, controls ) {
 		stream.step( { regionId: region, x: 0, y: 0, z: 0, angle: 0 }, controls );
-		world.prepare( { ...OBJECT_CULL_COMMANDS, upload: data => ({ data }), release() {} }, {
+		world.prepare( geometryFake( { ...OBJECT_CULL_COMMANDS, upload: data => ({ data }) } ), {
 			upload: () => ({}),
 			release() {}
 		}, 1 );
 		assert.equal( stream.error(), null );
 	}
-	return { stream, world, step, requests, cancelled, ready, textures, admissions, camera: () => camera };
+	/*
+	================
+	holdSlots
+
+	While held, no asset slot is free: the stream starts no work.
+	================
+	*/
+	function holdSlots( value ) {
+		slotsHeld = value;
+	}
+	return { stream, world, step, holdSlots, requests, cancelled, ready, textures, admissions, camera: () => camera };
 }
 test("stream revisits an evicted region and finishes its texture transaction", () => {
 	const f = fixture();
@@ -551,6 +563,58 @@ test("ordinary sector crossings remain visible while discontinuous travel reques
 	f.stream.dispose();
 });
 
+test("a walk the stream has not caught up with shows no loading screen", () => {
+	const f = fixture( { neighborTerrain: true } );
+	for ( let i = 0; i < 5; i++ ) f.step( 1 );
+	// Cross into 2 and hold its scene objects: the load never finishes.
+	f.step( 2 );
+	const stalled = f.requests.slice().reverse().find( r => scene( r, "b.json" ) );
+	assert.ok( stalled );
+	f.ready.delete( stalled.key );
+	// A second crossing leaves the displayed scene (1) two regions behind.
+	f.step( 3 );
+	assert.equal( f.stream.ready(), false );
+	assert.equal( f.stream.loadingRegion(), undefined );
+	for ( let i = 0; i < 5; i++ ) f.step( 3 );
+	assert.equal( f.stream.ready(), true );
+	f.stream.dispose();
+});
+
+test("a pose that jumps past the neighbours still asks for a loading screen", () => {
+	const f = fixture( { neighborTerrain: true } );
+	for ( let i = 0; i < 5; i++ ) f.step( 1 );
+	f.step( 3 );
+	assert.equal( f.stream.loadingRegion(), 3 );
+	for ( let i = 0; i < 5; i++ ) f.step( 3 );
+	assert.equal( f.stream.loadingRegion(), undefined );
+	f.stream.dispose();
+});
+
+test("a jump keeps its loading screen while the stream waits for an asset slot", () => {
+	const f = fixture( { neighborTerrain: true } );
+	for ( let i = 0; i < 5; i++ ) f.step( 1 );
+	// A jump cannot start its scene while every slot is busy.
+	f.holdSlots( true );
+	for ( let i = 0; i < 3; i++ ) f.step( 3 );
+	f.holdSlots( false );
+	f.step( 3 );
+	assert.equal( f.stream.loadingRegion(), 3 );
+	f.stream.dispose();
+});
+
+test("a jump abandoned for the displayed scene's neighbour does not latch", () => {
+	const f = fixture( { neighborTerrain: true } );
+	for ( let i = 0; i < 5; i++ ) f.step( 1 );
+	f.step( 0x8001 );
+	f.step( 2 );
+	const stalled = f.requests.slice().reverse().find( r => scene( r, "b.json" ) );
+	assert.ok( stalled );
+	f.ready.delete( stalled.key );
+	f.step( 3 );
+	assert.equal( f.stream.loadingRegion(), undefined );
+	f.stream.dispose();
+});
+
 test("leaving a cave for the outdoor sector beside its id is a loading screen (#1793 F)", () => {
 	// Cave 0x8001 masks to sector (1, 0), beside outdoor region 2 at (2, 0):
 	// only the displayed cave's plane makes the step discontinuous.
@@ -674,7 +738,7 @@ test("leaving for the dock pauses the retained scene's stream (#1975)", () => {
 	// every frame leaves it none until the whole queue drains (#1975).
 	for ( let i = 0; i < 4; i++ ) {
 		f.stream.step( null );
-		f.world.prepare( { ...OBJECT_CULL_COMMANDS, upload: data => ({ data }), release() {} }, {
+		f.world.prepare( geometryFake( { ...OBJECT_CULL_COMMANDS, upload: data => ({ data }) } ), {
 			upload: () => ({}),
 			release() {}
 		}, 1 );

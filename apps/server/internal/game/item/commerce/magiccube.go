@@ -4,7 +4,7 @@
 magiccube.go - Magic Cube mall listings (port-only, #3906)
 
 Sixteen ITEM_PRE_MALL_MAGIC_CUBE_* rows the build stages behind
-SRO_MAGIC_CUBE (scripts/magic_cube_import.py). Off (the default) is the
+SRO_MAGIC_CUBE (scripts/content/magic_cube_import.py). Off (the default) is the
 native game: the items are not in the data and nothing lists them. On,
 the normal Silk Mall's etc tab sells each cube at the later client's
 package silk (refpricepolicyofitem: 6 / 12 / 18 / 30 by capacity). No

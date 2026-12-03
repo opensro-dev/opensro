@@ -61,7 +61,7 @@ func (rt *Runtime) MarkerStates(c *enterworld.Character) map[uint32]NpcMarker {
 		if at < 0 {
 			// The server's marker check calls condition slot +11C with arg4=1:
 			// the marker checks the hour but bypasses the first-come quota.
-			if canAcceptAgain(c, def) && prerequisitesMet(c, def) && rt.calendarAvailable(def, true) {
+			if rt.canAcceptAgain(c, def) && prerequisitesMet(c, def) && rt.calendarAvailable(def, true) {
 				if state, shown := offerMarkerState(level, int64(def.MinLevel), int64(def.Level)); shown {
 					out[def.RefID] = NpcMarker{Codename: def.StartNpcCodename, State: state}
 				}

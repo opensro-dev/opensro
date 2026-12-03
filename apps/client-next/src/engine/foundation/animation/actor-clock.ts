@@ -59,6 +59,53 @@ export function republished( actor: CharacterActor, changes: ActorChanges, clock
 	return copy;
 }
 
+export type Republisher = (
+	actor: CharacterActor,
+	changes: ActorChanges,
+	clocks: FrameClocks
+) => CharacterActor;
+
+/*
+================
+sameChanges
+
+Whether two change sets ask for the same copy: the same fields, each the
+same value.
+================
+*/
+function sameChanges( a: ActorChanges, b: ActorChanges ): boolean {
+	const aKeys = Object.keys( a );
+	if ( aKeys.length !== Object.keys( b ).length ) return false;
+	return aKeys.every( key => Object.is( a[key as keyof ActorChanges], b[key as keyof ActorChanges] ) );
+}
+
+/*
+================
+createRepublisher
+
+A presenter's republished copies, remembered: while an actor and the
+changes asked of it hold, the same copy is published again (its clock
+entry is written into each frame's table), so a held fade or hide is the
+row's last source object and the renderer copies only its clocks. The
+memory is the presenter's own (a WeakMap: an actor no longer published
+takes its copy with it), never module state.
+================
+*/
+export function createRepublisher(): Republisher {
+	const copies = new WeakMap<CharacterActor, { changes: ActorChanges; copy: CharacterActor; }>();
+	return ( actor, changes, clocks ) => {
+		const held = copies.get( actor );
+		if ( held && sameChanges( held.changes, changes ) ) {
+			const clock = clocks.get( actor );
+			if ( clock ) clocks.set( held.copy, clock );
+			return held.copy;
+		}
+		const copy = republished( actor, changes, clocks );
+		copies.set( actor, { changes: { ...changes }, copy } );
+		return copy;
+	};
+}
+
 /*
 ================
 clocked

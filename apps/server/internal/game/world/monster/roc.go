@@ -7,7 +7,7 @@ SRO_ROC is off by default. The Roc chain is native to the later clients
 (#3399); v1.150 ships its regions, items and quest text but not the
 quest kinds QNO_RM_MEETROC_1 gathers from, and it never places the
 guardian Rockies QNO_RM_MEETROC_6 hunts. The Roc import
-(scripts/roc_import.py) stages the two missing kinds and writes their
+(scripts/content/roc_import.py) stages the two missing kinds and writes their
 six v1.188 nests (one shared-cap hive on the Roc mountain) and the
 guardians' seven (committed by
 scripts/build/import_roc_quest_nests.py) as roc-monsters.txt in the

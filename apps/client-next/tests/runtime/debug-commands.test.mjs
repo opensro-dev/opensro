@@ -13,9 +13,8 @@ and the time rows (ids 100-109) drive the local clock (debug-clock.ts).
 */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { uiFixture } from "../helpers/ui-fixture.mjs";
+import { readPublishedAssetBytesSync } from "../../../../scripts/lib/publishedAsset.mjs";
 const commands = await import( "../../src/engine/foundation/ui/debug-commands.ts" );
 
 /*
@@ -24,7 +23,7 @@ publishedTable
 ================
 */
 function publishedTable() {
-	const bytes = readFileSync( CLIENT_PUBLIC_ROOT + "/assets/config/command.txt" );
+	const bytes = readPublishedAssetBytesSync( "/assets/config/command.txt" );
 	return commands.decodeCommandTable( bytes.buffer.slice( bytes.byteOffset, bytes.byteOffset + bytes.byteLength ) );
 }
 

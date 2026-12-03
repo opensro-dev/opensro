@@ -185,7 +185,7 @@ func AppendStrIntUniques(template Template, enabled bool) (Template, error) {
 		}
 	}
 
-	result := TemplateFromParts(refs, nests)
+	result := TemplateFromParts(refs, nests).withTempleEntry(template)
 	result.EvidenceMatches = template.EvidenceMatches
 	result.SummonRefs = append([]uint32(nil), template.SummonRefs...)
 	return result, nil
@@ -214,6 +214,32 @@ func strIntRef(base MonsterRef, id uint32, variant strIntVariant) MonsterRef {
 	ref.VariantOf = base.Codename
 	ref.UniqueBuild = variant.build
 	return ref
+}
+
+/*
+================
+StrIntBaseCodename
+
+The base unique a build-locked copy was cloned from, and whether the codename
+is one of the roster's copies at all. The suffix knowledge stays here so a
+reward rule keyed by the shipped species reaches a copy by its own name: a
+suffix from strIntVariants over a shipped base in strIntUniqueBases. An
+_L2/_L3 row, a _CLON row and every other codename resolve to nothing.
+================
+*/
+func StrIntBaseCodename(codename string) (string, bool) {
+	for _, variant := range strIntVariants {
+		base, found := strings.CutSuffix(codename, variant.suffix)
+		if !found {
+			continue
+		}
+		for _, known := range strIntUniqueBases {
+			if base == known {
+				return base, true
+			}
+		}
+	}
+	return "", false
 }
 
 /*

@@ -22,6 +22,48 @@ const MAX_ROW_DEPTH = 64;
 
 /*
 ================
+clockShaped
+
+Whether a source differs from the row's previous source only in its
+clocks (time, layers, model animation): every other field the same value
+or the same object, a spine aim (a new object on every rebuild,
+spine-aim.ts) the same by value. This was the renderer's own inference
+until #4751 deleted it (actor-snapshots.ts): producers now republish
+their last actor with a clock entry instead of building such a copy, and
+the presentation-due tests audit that they do.
+================
+*/
+export function clockShaped( source, previous ) {
+	if ( previous === undefined ) return false;
+	const aim = source.boneRotation, lastAim = previous.boneRotation;
+	const sameAim = aim === lastAim ||
+		!!aim && !!lastAim && aim.bone === lastAim.bone &&
+			aim.rotation[0] === lastAim.rotation[0] && aim.rotation[1] === lastAim.rotation[1] &&
+			aim.rotation[2] === lastAim.rotation[2] && aim.rotation[3] === lastAim.rotation[3];
+	return source.animationLod === previous.animationLod && source.deferredParticle === previous.deferredParticle &&
+		source.holderVisible === previous.holderVisible && source.modifierId === previous.modifierId &&
+		source.groundItem === previous.groundItem && source.dungeonBlock === previous.dungeonBlock &&
+		source.previewClip === previous.previewClip && source.gid === previous.gid &&
+		source.model === previous.model && source.clip === previous.clip && source.loop === previous.loop &&
+		source.scale === previous.scale && source.shadowSize === previous.shadowSize &&
+		source.shadowAttachment === previous.shadowAttachment && source.blindable === previous.blindable &&
+		source.blindableCompanion === previous.blindableCompanion &&
+		source.drawGeometry === previous.drawGeometry && source.height === previous.height &&
+		source.pickable === previous.pickable && source.pickWhenFiltered === previous.pickWhenFiltered &&
+		source.pickOwner === previous.pickOwner && source.bodyVolume === previous.bodyVolume &&
+		source.opacity === previous.opacity && source.effectEntity === previous.effectEntity &&
+		source.mountedOn === previous.mountedOn && source.emissionEnd === previous.emissionEnd &&
+		source.pose === previous.pose && source.attachment === previous.attachment &&
+		source.effectBasis === previous.effectBasis && source.effectRotation === previous.effectRotation &&
+		source.pointLight === previous.pointLight && source.bloodEffects === previous.bloodEffects &&
+		source.materialTint === previous.materialTint && source.heightFactor === previous.heightFactor &&
+		source.effectBaseScale === previous.effectBaseScale &&
+		source.absoluteEffectScale === previous.absoluteEffectScale &&
+		source.effectAnchor === previous.effectAnchor && sameAim;
+}
+
+/*
+================
 definedKeys
 
 A plain object's own keys that hold a value. An own key holding undefined

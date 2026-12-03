@@ -11,11 +11,11 @@ provides the venue reference, not the gameplay specification for this feature.
 The baseline v1.150 asset set lacks sector 236/99. Constantinople's older
 colosseum world prop is not this arena. The venue comes from the pinned
 **Silkroad Online v1.696** client the Alexandria variant build already reads
-(`SRO_V1696_ROOT`, verified against `scripts/v1696_archive_pins.json` before
+(`SRO_V1696_ROOT`, verified against `scripts/data/v1696_archive_pins.json` before
 any archive is read).
 
-`scripts/colosseum_import.py` is one later layer of that build
-(`scripts/variant_later_layers.py`). It rides the arena's own switch,
+`scripts/content/colosseum_import.py` is one later layer of that build
+(`scripts/variant/variant_later_layers.py`). It rides the arena's own switch,
 `SRO_SOOK_SURVIVAL_ARENA`, so the build and the GameWorld always agree: a shard
 with the arena on has its venue, and one with it off has none.
 
@@ -45,7 +45,7 @@ on. The release build does this from the freeze's shard settings.
 ```powershell
 $env:SRO_V1696_ROOT = 'C:/SRO-v1.696'
 $env:SRO_SOOK_SURVIVAL_ARENA = 'on'
-python scripts/build_alexandria_variant.py --vsro-root <vsro> --variant-root <variant> --imported-root <stage1>
+python scripts/variant/build_alexandria_variant.py --vsro-root <vsro> --variant-root <variant> --imported-root <stage1>
 ```
 
 The variant manifest's `colosseum` entry reports the region, the files added

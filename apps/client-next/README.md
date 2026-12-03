@@ -1,7 +1,7 @@
 # Browser client
 
 Direct-WebGPU TypeScript client for the server in `apps/server`, built with
-Vite. It needs the generated assets from `pnpm assets build` and a running
+Vite. It needs the generated assets from `pnpm -w assets build` and a running
 server; see [docs/guides/GETTING_STARTED.md](../../docs/guides/GETTING_STARTED.md).
 
 ## Commands

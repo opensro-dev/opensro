@@ -11,13 +11,13 @@ top-level folders, and never descend a linked folder.
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import os
 import tempfile
 import unittest
 from pathlib import Path
 
-import tree_scan
+from core import tree_scan
 
 # A fixed time, in nanoseconds, set on one file so the scan must carry it.
 SET_NS = 1_700_000_000_123_456_700

@@ -4,7 +4,7 @@
 itemrefs_rent.go - marking the rental item references after the textdata load
 
 The built tree's refrentitem (written only where later mall goods are
-listed, scripts/later_mall_goods.py) names the rented item behind every
+listed, scripts/content/later_mall_goods.py) names the rented item behind every
 rent term; a delivered instance of one carries a deletion time (#4240).
 This file marks the references at load: the wire and the mall grant
 read the mark, nothing else does.
@@ -30,7 +30,7 @@ const rentTermItemID = 2
 markRentItems
 
 The built tree's refrentitem (written only where later mall goods are
-listed, scripts/later_mall_goods.py) names every rented item; those
+listed, scripts/content/later_mall_goods.py) names every rented item; those
 references are rentals, and a delivered instance of one carries a
 deletion time (#4240). No table (the native tree): nothing is.
 ================

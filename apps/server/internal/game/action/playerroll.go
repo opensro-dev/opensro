@@ -14,6 +14,8 @@ dictionary. A monster, an attack pet and a player each roll through here.
 package action
 
 import (
+	"sync/atomic"
+
 	"opensro.online/server/internal/game/abnormal"
 	"opensro.online/server/internal/game/combat"
 	"opensro.online/server/internal/game/enterworld"
@@ -50,6 +52,10 @@ func (rt *Runtime) rollCreatureOnPlayer(division string, source uint32, level ui
 	random := &abnormalRandom{rt: rt, actor: criticalActor{division: division, monster: source}}
 	records := abnormal.Roll(in, random)
 	if record, ok := stoneRecord(in, params); ok {
+		// The native curse is a skill instance on the victim:
+		// its attached-effect frame names a token, minted once when the
+		// record lands rather than when the roll is planned.
+		record.InstanceToken = atomic.AddUint32(&rt.castTokenCounter, 1)
 		records = append(records, record)
 	}
 	return records, random.err
@@ -84,6 +90,7 @@ func (rt *Runtime) rollPlayerOnPlayer(division string, caster *enterworld.Charac
 	random := &abnormalRandom{rt: rt, actor: criticalActor{division: division, character: caster.Name}}
 	records := abnormal.Roll(in, random)
 	if record, ok := stoneRecord(in, params); ok {
+		record.InstanceToken = atomic.AddUint32(&rt.castTokenCounter, 1)
 		records = append(records, record)
 	}
 	return records, random.err

@@ -9,7 +9,7 @@ empty monster pass writes, and the off path that reaps what an on build
 enrolled and reads no archive.
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import json
 import os
 import tempfile
@@ -17,8 +17,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import later_world_import  # noqa: E402
-import styria_import as styria  # noqa: E402
+from content import later_world_import
+from content import styria_import as styria
 
 
 # ================

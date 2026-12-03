@@ -32,7 +32,7 @@ var qinshiTombTeleportDataTSV string
 var qinshiTombTeleportLinkTSV string
 
 // Port-only, not native (#3314): the Muhan arena gates' teleport rows
-// and links, from the pinned v1.696 client (scripts/muhan_import.py),
+// and links, from the pinned v1.696 client (scripts/content/muhan_import.py),
 // appended only while SRO_MUHAN is on.
 //
 //go:embed data/muhan_teleportdata.tsv
@@ -265,10 +265,13 @@ func (rt *Runtime) ConfigurePortals(dir string) error {
 		return err
 	}
 	rt.Fortresses = fortress.New(fortresses)
-	if rt.gatePulleys, err = loadGatePulleys(dir); err != nil {
+	if rt.gatePulleys, rt.gateZones, err = loadGatePulleys(dir); err != nil {
 		return err
 	}
 	if rt.structureUpgrades, err = loadStructureUpgrades(dir); err != nil {
+		return err
+	}
+	if rt.siegeSummons, err = loadSiegeSummons(dir); err != nil {
 		return err
 	}
 	rt.fortressForges = fortressForgeRows()

@@ -16,7 +16,7 @@ The build reads the VSRO client (`SRO_VSRO_ROOT`, the variant build's own source
 
 ## What is imported
 
-`scripts/build_alexandria_variant.py` runs `scripts/roc_import.py` after every later layer. Behind the switch:
+`scripts/variant/build_alexandria_variant.py` runs `scripts/content/roc_import.py` after every later layer. Behind the switch:
 
 | Kind | Grade | Level |
 | --- | --- | --- |
@@ -161,7 +161,7 @@ The v1.188 reference server counts the living Roc down twice. The v1.696 client 
   - a 1-in-100,000 degree-11 rare (group 13);
   - five or six of each of the four E051123 scrolls.
 - **The bosses, spirits and wing knight:** one or two degree-11 pieces (group 12), plus the same rare chance.
-- **Joined to the variant:** `scripts/roc_rewards.py` keeps each group's members that the variant installs, at
+- **Joined to the variant:** `scripts/content/roc_rewards.py` keeps each group's members that the variant installs, at
   their authored weights, and writes `roc-rewards.txt`. The server joins it after the cap110 overlay
   (`loot/roc.go`).
   - **The scrolls:** the four E051123 scrolls are native v1.150 items (`itemdata_5000`), so the Roc drops

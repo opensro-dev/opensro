@@ -9,7 +9,6 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { entryFixture } from "../helpers/entry-fixture.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
@@ -84,7 +83,7 @@ test("published camera tracks match native-backed reference samples", () => {
 	for (
 		const asset of [ "/assets/title/constantinople/manifest.json", "/assets/character-select/world-manifest.json" ]
 	) {
-		const manifest = readPublishedAssetJsonSync( asset, CLIENT_PUBLIC_ROOT );
+		const manifest = readPublishedAssetJsonSync( asset );
 		for ( const keys of [ manifest.camera, manifest.createCamera ].filter( Boolean ) ) {
 			for ( let time = 0; time <= keys.at( -1 ).timeSeconds; time += .03125 ) {
 				const actual = sampleFrontendCamera( keys, time ), expected = reference( keys, time );
@@ -208,8 +207,7 @@ const { selectedDockCamera } = await load( "src/engine/foundation/rendering/dock
 const { previewIdle } = await load( "src/engine/foundation/animation/preview-idle.ts" );
 test("all published preview models resolve native weapon idle inheritance and seated state", () => {
 	const roster = readPublishedAssetJsonSync(
-		"/assets/char/roster.json",
-		CLIENT_PUBLIC_ROOT
+		"/assets/char/roster.json"
 	);
 	const sets = [
 		"default",
@@ -784,8 +782,7 @@ const { screenPoint } = await load( "src/engine/foundation/rendering/screen-poin
 const { dockSlot } = await load( "src/engine/foundation/rendering/dock-slots.ts" );
 test("portrait dock framing keeps every roster slot in frame and never changes the landscape projection", () => {
 	const manifest = readPublishedAssetJsonSync(
-		"/assets/character-select/world-manifest.json",
-		CLIENT_PUBLIC_ROOT
+		"/assets/character-select/world-manifest.json"
 	);
 	const rest = frontendCameraView( manifest.camera[manifest.camera.length - 1] );
 	assert.equal( rest.lockHorizontalFov, true );

@@ -260,6 +260,46 @@ func TestGatePulleyOpensAndShutsItsGate(t *testing.T) {
 
 /*
 ================
+TestGatePulleysSurviveRowsWithoutAZoneType
+
+The gate rule's type is a separate read: a short or older eventzonedata row
+still links its pulley, and an absent type means the rule has no opinion.
+================
+*/
+func TestGatePulleysSurviveRowsWithoutAZoneType(t *testing.T) {
+	dir := t.TempDir()
+	files := map[string]string{
+		"eventzonedata.txt": "1\t88\tGATE_A\tGATE\t3\tSTRUCTURE_A\n" +
+			"1\t89\tGATE_B\n" +
+			"1\t90\tGATE_C\tGATE\n",
+		"characterdata_1.txt": "1\t101\tSTRUCTURE_GATE_PULLEY_A\tignored\tGATE_A\n" +
+			"1\t105\tSTRUCTURE_GATE_PULLEY_B\tignored\tGATE_B\n" +
+			"1\t107\tSTRUCTURE_GATE_PULLEY_C\tignored\tGATE_C\n",
+	}
+	for name, data := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pulleys, zones, err := loadGatePulleys(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := map[uint32]uint32{101: 88, 105: 89, 107: 90}; !reflect.DeepEqual(pulleys, want) {
+		t.Fatalf("pulleys %v, want %v", pulleys, want)
+	}
+	if zones["GATE_A"].kind != eventZoneKindGate {
+		t.Fatalf("GATE_A kind %q, want %q", zones["GATE_A"].kind, eventZoneKindGate)
+	}
+	for _, name := range []string{"GATE_B", "GATE_C"} {
+		if zone, ok := zones[name]; !ok || zone.kind != "" {
+			t.Fatalf("%s: %+v, want an empty type", name, zone)
+		}
+	}
+}
+
+/*
+================
 TestGatePulleysLoadFromCharacterData
 
 Jangan's three pulleys name its gate zones 88 to 90 in their column 4;
@@ -268,7 +308,7 @@ the other fortresses' zones are not served in v1.150.
 */
 func TestGatePulleysLoadFromCharacterData(t *testing.T) {
 	clientdata.RequireGameData(t)
-	pulleys, err := loadGatePulleys(clientdata.RetailTextdataDir(t))
+	pulleys, _, err := loadGatePulleys(clientdata.RetailTextdataDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -356,7 +396,7 @@ func TestGatePulleysLoadFromSyntheticTables(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	pulleys, err := loadGatePulleys(dir)
+	pulleys, _, err := loadGatePulleys(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -367,7 +407,7 @@ func TestGatePulleysLoadFromSyntheticTables(t *testing.T) {
 		[]byte("1\tinvalid\tSTRUCTURE_GATE_PULLEY_BAD\tignored\tGATE_A\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := loadGatePulleys(dir); err == nil {
+	if _, _, err := loadGatePulleys(dir); err == nil {
 		t.Fatal("invalid pulley reference was admitted")
 	}
 }
@@ -382,6 +422,7 @@ actually produces the zero-HP pair.
 ================
 */
 func TestGatePulleyStateSurvivesSaveAndRestore(t *testing.T) {
+	clientdata.RequireNativeGameData(t)
 	for _, dead := range []bool{false, true} {
 		t.Run(fmt.Sprint(dead), func(t *testing.T) {
 			rt, fortressID, gate := gateFixture(t)

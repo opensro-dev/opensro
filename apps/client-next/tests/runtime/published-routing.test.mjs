@@ -1,4 +1,3 @@
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -6,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { publishedAssets, assetEncoding } from "../../tools/published-assets.mjs";
 import { defined } from "../helpers/defined.mjs";
+import { readPublishedAssetBytesSync } from "../../../../scripts/lib/publishedAsset.mjs";
 test("published middleware leaves production JS and worker chunks to Vite", () => {
 	const root = fs.mkdtempSync( path.join( os.tmpdir(), "next-ui-route-" ) );
 	try {
@@ -156,7 +156,7 @@ for ( const hook of [ "configureServer", "configurePreviewServer" ] ) {
 		const root = fs.mkdtempSync( path.join( os.tmpdir(), "next-glb-http-" ) );
 		t.after( () => fs.rmSync( root, { recursive: true, force: true } ) );
 		fs.mkdirSync( path.join( root, "assets" ) );
-		const original = fs.readFileSync( CLIENT_PUBLIC_ROOT + "/assets/char/china/chinaman_monk.glb" ),
+		const original = readPublishedAssetBytesSync( "/assets/char/china/chinaman_monk.glb" ),
 			target = path.join( root, "assets/model.glb" );
 		fs.writeFileSync( target, original );
 		fs.writeFileSync( path.join( root, "assets/image.png" ), Buffer.from( [ 1, 2, 3 ] ) );
@@ -293,4 +293,63 @@ test("models are gzipped at request time, ranges stay raw and edits are never se
 		Buffer.alloc( original.length, 14 ),
 		"an edit is never served stale"
 	);
+});
+
+test("a gzip-only world bundle is served from its .json.gz, stored bytes or decoded", async t => {
+	const { createServer, request } = await import( "node:http" ),
+		{ gzipSync, gunzipSync } = await import( "node:zlib" );
+	const root = fs.mkdtempSync( path.join( os.tmpdir(), "next-gzip-only-" ) );
+	t.after( () => fs.rmSync( root, { recursive: true, force: true } ) );
+	const body = JSON.stringify( { region: "694e", rows: "silkroad".repeat( 1000 ) } );
+	const packed = gzipSync( body );
+	fs.mkdirSync( path.join( root, "assets/world/constantinople" ), { recursive: true } );
+	fs.writeFileSync( path.join( root, "assets/world/constantinople/region-694e.json.gz" ), packed );
+	// A .gz beside no raw file outside the gzip-only rule is not served for it.
+	fs.writeFileSync( path.join( root, "assets/world/constantinople/world-regions-694e.json.gz" ), packed );
+	let middleware;
+	publishedAssets( root ).configureServer( {
+		config: { root, build: { outDir: "dist" } },
+		middlewares: {
+			use( fn ) {
+				middleware = fn;
+			}
+		}
+	} );
+	const server = createServer( ( req, res ) =>
+		middleware( req, res, () => {
+			res.statusCode = 404;
+			res.end();
+		} )
+	);
+	await new Promise( resolve => server.listen( 0, "127.0.0.1", resolve ) );
+	t.after( () => new Promise( resolve => server.close( resolve ) ) );
+	const get = ( url, headers = {} ) =>
+		new Promise( ( resolve, reject ) => {
+			const req = request( {
+				hostname: "127.0.0.1",
+				port: defined( server.address() ).port,
+				path: url,
+				headers
+			}, res => {
+				const parts = [];
+				res.on( "data", p => parts.push( p ) );
+				res.on( "end", () =>
+					resolve( { status: res.statusCode, headers: res.headers, body: Buffer.concat( parts ) } ) );
+			} );
+			req.on( "error", reject );
+			req.end();
+		} );
+	const bundle = "/assets/world/constantinople/region-694e.json";
+	const gzip = await get( bundle, { "accept-encoding": "gzip" } );
+	assert.equal( gzip.status, 200 );
+	assert.equal( gzip.headers["content-encoding"], "gzip" );
+	assert.equal( gzip.headers["content-type"], "application/json" );
+	assert.deepEqual( gzip.body, packed );
+	assert.equal( gunzipSync( gzip.body ).toString(), body );
+	const identity = await get( bundle, { "accept-encoding": "identity" } );
+	assert.equal( identity.status, 200 );
+	assert.equal( identity.headers["content-encoding"], undefined );
+	assert.equal( identity.body.toString(), body );
+	assert.equal( (await get( "/assets/world/constantinople/world-regions-694e.json" )).status, 404 );
+	assert.equal( (await get( "/assets/world/constantinople/region-0000.json" )).status, 404 );
 });

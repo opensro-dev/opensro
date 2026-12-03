@@ -3,9 +3,13 @@
 
 import_temple_entry_evidence.py - the v1.188 entry chain's bounded projection
 
-Read-only shard extraction: seven pillar tactics and the 22 ENVY_DROP/Hole
-pairs (forgotten-world-entry-v1188.md claims 2.1 and 3). No nests or triggers
-are imported. The build consumes this committed normalized evidence.
+Read-only shard extraction: the 22 ENVY_DROP/Hole pairs
+(forgotten-world-entry-v1188.md claims 2.1 and 3), the seven pillars' tactics,
+and the tactics of the reference every Envy kind falls back to.
+forgotten-world-envy-aggression-v1188.md claims 2-3: an ENVY or ENVY_DROP
+kind has no tactics row of its own, so the spawner reads its original
+reference's row (MOB_GOD_GHOST_ENVY_A1, aggressive, sight 400). No nests or
+triggers are imported. The build consumes this committed normalized evidence.
 
 ===========================================================================
 """
@@ -15,8 +19,8 @@ import json
 import struct
 from pathlib import Path
 
-from import_roc_quest_nests import read_tactics
-from loot_sql_pages import Backup, variable_fields
+from build.import_roc_quest_nests import read_tactics
+from build.loot_sql_pages import Backup, variable_fields
 
 OUTPUT = Path(__file__).resolve().parents[1] / "data/temple-entry-source.json"
 SOURCE_SHA256 = "b4d85a043ebce36c8704768dce0dfa63ff9418c8489241d8441b7902e28fa37a"
@@ -28,6 +32,11 @@ FW_BANDS = (("TOGUI", "35_50", 2), ("TOGUI", "51_60", 2), ("TOGUI", "61_70", 2),
 FW_DROP_PAIRS = frozenset(("MOB_GOD_PILLAR_ENVY_DROP_" + band,
 	f"ITEM_ETC_TELEPORT_HOLE_{family}_{band}_LEVEL_{grade}")
 	for family, band, grades in FW_BANDS for grade in range(1, grades + 1))
+PILLAR_KINDS = tuple(f"MOB_GOD_PILLAR_{family}_{band}" for family, band, _ in FW_BANDS)
+# The two Envy families share one original reference; neither has a tactics
+# row of its own (forgotten-world-envy-aggression-v1188.md claim 2).
+ENVY_KINDS = tuple(f"MOB_GOD_PILLAR_{family}_{band}"
+	for family in ("ENVY", "ENVY_DROP") for _, band, _ in FW_BANDS)
 FW_INSERT_ARTEFACT = bytes.fromhex(
 	"000000000000c90700000000e0c900000000000000000000000000000000"
 	"ffff00000000602100000000000000000000ffff00000000")
@@ -84,16 +93,38 @@ def project(path):
 		if digest != SOURCE_SHA256:
 			raise ValueError("not the finding's v1.188 shard")
 		fixed = read_hole_drops(backup)
-		objects = {}
+		pillars, envy = {}, {}
 		for _, at, page in backup.named_rows("_RefObjCommon"):
 			fields = variable_fields(page, at)
 			code = fields[0].decode("ascii", "replace") if fields else ""
-			if code in {f"MOB_GOD_PILLAR_{family}_{band}" for family, band, _ in FW_BANDS}:
-				objects[struct.unpack_from("<I", page, at + OBJECT_ID_OFFSET)[0]] = code
-		rows = read_tactics(backup, objects)
-		tactics = {objects[row["ObjectID"]]: row for row in rows.values()}
+			if code in PILLAR_KINDS:
+				pillars[struct.unpack_from("<I", page, at + OBJECT_ID_OFFSET)[0]] = code
+			elif code in ENVY_KINDS:
+				envy[struct.unpack_from("<I", page, at + OBJECT_ID_OFFSET)[0]] = (
+					code, fields[2].decode("ascii", "replace") if len(fields) > 2 else "")
+		if len(envy) != len(ENVY_KINDS) or {code for code, _ in envy.values()} != set(ENVY_KINDS):
+			raise ValueError("missing or duplicate pillar Envy kinds")
+		if read_tactics(backup, set(envy)):
+			raise ValueError("a pillar Envy kind has its own tactics row")
+		originals = {original for _, original in envy.values()}
+		if len(originals) != 1:
+			raise ValueError("the pillar Envy kinds name more than one original reference")
+		original = next(iter(originals))
+		if not original or original == "xxx":
+			raise ValueError("the pillar Envy kinds name no original reference")
+		rows = read_tactics(backup, set(pillars))
+		tactics = {pillars[row["ObjectID"]]: row for row in rows.values()}
 		if len(tactics) != len(FW_BANDS):
 			raise ValueError("missing pillar tactics")
+		original_objects = {}
+		for _, at, page in backup.named_rows("_RefObjCommon"):
+			fields = variable_fields(page, at)
+			if (fields[0].decode("ascii", "replace") if fields else "") == original:
+				original_objects[struct.unpack_from("<I", page, at + OBJECT_ID_OFFSET)[0]] = original
+		original_rows = read_tactics(backup, original_objects)
+		if len(original_rows) != 1:
+			raise ValueError("the Envy original reference needs exactly one tactics row")
+		tactics[original] = next(iter(original_rows.values()))
 		digest = hashlib.sha256(backup.raw).hexdigest()
 	finally:
 		backup.close()
@@ -108,7 +139,3 @@ def main():
 	parser.add_argument("backup", type=Path)
 	args = parser.parse_args()
 	OUTPUT.write_text(json.dumps(project(args.backup), indent=2) + "\n", encoding="utf-8")
-
-
-if __name__ == "__main__":
-	main()

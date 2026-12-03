@@ -136,13 +136,12 @@ func MonsterObjectListRows(
 				pose = mover.LivePoseAt(nowMs, ground)
 			}
 		}
-		row := simulation.BuildMonsterCreateRow(monsterWireDef(instance, nowMs), instance.Gid, simulation.Spawn{
-			RegionID: pose.RegionID,
-			X:        pose.X,
-			Y:        pose.Y,
-			Z:        pose.Z,
-			Angle:    pose.Heading,
-		})
+		at := simulation.Spawn{RegionID: pose.RegionID, X: pose.X, Y: pose.Y, Z: pose.Z, Angle: pose.Heading}
+		row := simulation.BuildMonsterCreateRow(monsterWireDef(instance, nowMs), instance.Gid, at)
+		if instance.Ref.EventActor {
+			// Job war (simulation/jobwar_actor.go): the Behemoth's list row is a transport's.
+			row = simulation.JobWarCreateRow(instance, at)
+		}
 		packet := NewPacket(OpcodeObjectListChunk, row)
 		packet.Scope = []domain.ObjectScopeChange{{GID: instance.Gid, Visible: true}}
 		rows = append(rows, packet)
@@ -193,6 +192,12 @@ func PublicMonsterRefObjRows(registry *simulation.MonsterState) []RefObjRow {
 	}
 	var rows []RefObjRow
 	for _, ref := range append(registry.CreatableRefs(), registry.StructureRefs()...) {
+		if ref.EventActor {
+			// Job war (monster/jobwar.go): the Behemoth keeps its own
+			// transport row; a monster row would make the client decode its
+			// transport spawn as a monster's.
+			continue
+		}
 		row := monsterRefObjRow(ref)
 		if ref.TradeAppearance() {
 			row.CountryByte9C = bytePointer(ref.Country)
@@ -229,12 +234,16 @@ func monsterRefObjRow(ref monster.MonsterRef) RefObjRow {
 ================
 refObjKind
 
-The mirror row's kind: fortress structures decode as CICATStruct.
+The mirror row's kind: fortress structures decode as CICATStruct, a
+fortress guard as CICGuard, the CICNPC kind whose row ends with its guild.
 ================
 */
 func refObjKind(ref monster.MonsterRef) string {
 	if ref.Structure {
 		return "structure"
+	}
+	if monster.SiegeGuardTidGate(ref.TidWord) {
+		return "npc"
 	}
 	return "monster"
 }

@@ -93,6 +93,7 @@ import {
 	EVENT_ZONE_STATE_OPCODE
 } from "@/engine/contracts/opcodes";
 import { viewOf } from "@/engine/foundation/binary/byte-view";
+import { JOB_WAR_REF, jobWarCaravan } from "@/engine/foundation/gameplay/jobwar";
 // The kinds whose spawn builds a CICharactor (players, NPCs, monsters, COS,
 // fortress structures); ground items and skill objects are not characters.
 const CHARACTER_KINDS = new Set( [ "player", "local-player", "npc", "monster", "cos", "structure" ] );
@@ -179,6 +180,7 @@ export function createEntities(
 			kind: string;
 			tidWord: number;
 			name?: string;
+			codename?: string;
 			level?: number;
 			fortressUpgradeRef?: number;
 			maxHp?: number;
@@ -751,7 +753,13 @@ export function createEntities(
 			frame.opcode === SINGLE_OBJECT_SPAWN_OPCODE,
 			skillRefs
 		);
-		const spawned = { ...ref, ...entity, name: entity.name || ref.name || "" };
+		const merged = { ...ref, ...entity, name: entity.name || ref.name || "" };
+		// Port-only (SRO_JOB_WAR): every caravan animal runs on the Behemoth's
+		// numbers, so its gauges read that reference's max HP, not its own
+		// (the level-120 Elephant and Rhinoceros stood at a third when full).
+		const spawned = jobWarCaravan( merged ) ?
+			{ ...merged, maxHp: refs.get( JOB_WAR_REF )?.maxHp ?? merged.maxHp } :
+			merged;
 		if ( ref.kind !== "monster" || monsterCodenameByRef.get( refObjId ) !== AUTOMOB_CODENAME ) {
 			return { kind: "spawn", entity: spawned };
 		}
@@ -860,6 +868,38 @@ export function createEntities(
 				level: reference.level ?? 0,
 				upgradeName: upgraded?.kind === "structure" ? upgraded.name : undefined
 			};
+		},
+		/*
+		================
+		placePreview
+
+		A siege manual's preview structure (CIFInventory 560EF4
+		CEntityManager_AddEntity): a client object of the site's structure
+		reference, standing on the site. False when the reference is not a
+		structure this session knows.
+		================
+		*/
+		placePreview(
+			gid: number,
+			refObjId: number,
+			at: { readonly regionId: number; readonly x: number; readonly y: number; readonly z: number; }
+		): boolean {
+			const ref = refs.get( refObjId );
+			if ( ref?.kind !== "structure" ) return false;
+			const { regionId, x, y, z } = at;
+			apply( {
+				kind: "spawn",
+				entity: { ...ref, gid, refObjId, regionId, x, y, z, heading: 0, name: ref.name ?? "" }
+			} );
+			return true;
+		},
+		/*
+		================
+		removePreview
+		================
+		*/
+		removePreview( gid: number ) {
+			if ( entities.has( gid ) ) apply( { kind: "despawn", gid } );
 		},
 		/*
 		================
@@ -1068,6 +1108,7 @@ export function createEntities(
 						kind: row.kind,
 						tidWord: row.tidWord ?? 0,
 						name: row.name,
+						codename: row.codename,
 						level: row.level,
 						fortressUpgradeRef: row.fortressUpgradeRef,
 						maxHp: row.maxHp,

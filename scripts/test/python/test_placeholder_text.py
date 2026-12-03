@@ -14,14 +14,14 @@ a change to either set that the other does not make fails here.
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import json
 import shutil
 import subprocess
 import unittest
 from pathlib import Path
 
-import alexandria_npcs as characters  # noqa: E402
+from content import alexandria_npcs as characters
 
 BUILD_RULE = Path(__file__).resolve().parents[2] / "build" / "shared" / "englishCompletions.mjs"
 # Every placeholder spelling either side knows, case and whitespace

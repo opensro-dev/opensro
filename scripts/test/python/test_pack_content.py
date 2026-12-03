@@ -11,7 +11,7 @@ sha256 and re-opens only against its pin.
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import json
 from pathlib import Path
 import sys
@@ -19,9 +19,9 @@ import tempfile
 import unittest
 
 
-import alexandria_npcs as text_tables
-import content_archive
-import pack_content
+from content import alexandria_npcs as text_tables
+from variant import content_archive
+from variant import pack_content
 
 
 def write_table(path, rows):

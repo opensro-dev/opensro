@@ -8,8 +8,8 @@ degree-12 link trimming, translation ownership and off/on/off rebuilds.
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
-import later_fixtures  # noqa: E402
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import later_fixtures
 import os
 from pathlib import Path
 import sys
@@ -17,9 +17,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-import cap110_items as items  # noqa: E402
-import cap110_item_import as importer  # noqa: E402
-from test_client_preparation import ArchiveBuilder  # noqa: E402
+from cap110 import cap110_items as items
+from cap110 import cap110_item_import as importer
+from test_client_preparation import ArchiveBuilder
 
 
 # The Roc's set armour, admitted only with SRO_ROC (#3399 step 5c).
@@ -355,6 +355,61 @@ class WeaponTests(unittest.TestCase):
 # ================
 # ImportTests
 # ================
+class AuditOutcomeTests(unittest.TestCase):
+	"""#4337: one audit run per batch, a refused file fails alone, and outcomes are kept by content."""
+
+	def setUp(self):
+		self.cache = self.enterContext(tempfile.TemporaryDirectory())
+		self.enterContext(patch.dict(os.environ, {"SRO_SHARED_CACHE_ROOT": self.cache}))
+		self.enterContext(patch.object(importer, "_audit_code", "parser-code"))
+		self.runs = []
+
+		def audit(batch):
+			self.runs.append([request["path"] for request in batch])
+			return [{"error": "cannot parse"} if "bad" in request["path"] else {"dependencies": [request["path"] + ".dep"]}
+				for request in batch]
+
+		self.enterContext(patch.object(importer, "run_audit", side_effect=audit))
+
+	def requests(self, *names, bytes="AA=="):
+		return [{"path": name, "bytes": bytes} for name in names]
+
+	def test_a_refused_file_fails_alone_in_one_run(self):
+		results = importer.tolerant_dependencies(self.requests("res/ok_1.bsr", "res/bad_2.bsr", "res/ok_3.bsr"))
+		self.assertEqual(results[0], ["res/ok_1.bsr.dep"])
+		self.assertIsInstance(results[1], ValueError)
+		self.assertIn("res/bad_2.bsr: cannot parse", str(results[1]))
+		self.assertEqual(results[2], ["res/ok_3.bsr.dep"])
+		self.assertEqual(len(self.runs), 1)
+
+	def test_a_strict_batch_raises_the_refusal(self):
+		with self.assertRaisesRegex(ValueError, "res/bad_2.bsr: cannot parse"):
+			importer.resource_dependencies(self.requests("res/ok_1.bsr", "res/bad_2.bsr"))
+
+	def test_kept_outcomes_are_read_back_and_only_new_content_is_parsed(self):
+		first = importer.tolerant_dependencies(self.requests("res/ok_1.bsr", "res/bad_2.bsr"))
+		again = importer.tolerant_dependencies(self.requests("res/ok_1.bsr", "res/bad_2.bsr"))
+		self.assertEqual(again[0], first[0])
+		self.assertIsInstance(again[1], ValueError, "a refusal is kept too")
+		self.assertEqual(len(self.runs), 1)
+		importer.tolerant_dependencies(self.requests("res/ok_1.bsr", bytes="AQ=="))
+		self.assertEqual(self.runs[1], ["res/ok_1.bsr"], "other bytes under the same path are parsed again")
+		with patch.object(importer, "_audit_code", "other-parser-code"):
+			importer.tolerant_dependencies(self.requests("res/ok_1.bsr"))
+		self.assertEqual(len(self.runs), 3, "a changed parser parses again")
+
+	def test_an_unreadable_record_is_parsed_again(self):
+		importer.tolerant_dependencies(self.requests("res/ok_1.bsr"))
+		for record in Path(self.cache).rglob("*.json"):
+			record.write_bytes(b'{"dependencies": "not a list"}')
+		self.assertEqual(importer.tolerant_dependencies(self.requests("res/ok_1.bsr")), [["res/ok_1.bsr.dep"]])
+		self.assertEqual(len(self.runs), 2)
+
+	def test_an_empty_batch_starts_no_run(self):
+		self.assertEqual(importer.resource_dependencies([]), [])
+		self.assertEqual(self.runs, [])
+
+
 class ImportTests(unittest.TestCase):
 	# ================
 	# test_ambient_particle_dependencies_cross_archive_boundaries
@@ -462,38 +517,12 @@ class ImportTests(unittest.TestCase):
 				assets = importer.copy_asset_closure([row], root / "native", root / "out", {"Data": (None, {}), "Media": (None, {})})
 			self.assertEqual(len(assets), 2)
 	# ================
-	# test_tolerant_dependencies_isolates_bad_files_by_halving
-	#
-	# The result matches one audit run per request, at a fraction of the runs.
-	# ================
-	def test_tolerant_dependencies_isolates_bad_files_by_halving(self):
-		bad = {"res/bad_3.bsr", "res/bad_41.bsr"}
-		requests = [{"path": f"res/{'bad' if i in (3, 41) else 'ok'}_{i}.bsr"} for i in range(64)]
-		runs = []
-
-		def audit(batch):
-			runs.append(len(batch))
-			if any(request["path"] in bad for request in batch):
-				raise ValueError("Error: cannot parse")
-			return [[request["path"] + ".dep"] for request in batch]
-
-		with patch.object(importer, "resource_dependencies", side_effect=audit):
-			results = importer.tolerant_dependencies(requests)
-		for request, result in zip(requests, results):
-			if request["path"] in bad:
-				self.assertIsInstance(result, ValueError)
-			else:
-				self.assertEqual(result, [request["path"] + ".dep"])
-		self.assertEqual(len(results), len(requests))
-		# 2 bad files in 64: at most 1 + 2 * 2 * log2(64) = 25 runs, never 65.
-		self.assertLessEqual(len(runs), 25)
-
-	# ================
 	# test_split_weapons_and_both_harp_models_use_the_shared_resolver
 	# ================
 	def test_split_weapons_and_both_harp_models_use_the_shared_resolver(self):
 		requests = [{"weapon": {"resolvedModel": "res/weapon.bsr", "tid": [3, 1, 6, kind]}} for kind in (9, 13, 14, 2)]
-		paths = importer.resource_dependencies(requests)
+		with tempfile.TemporaryDirectory() as cache, patch.dict(os.environ, {"SRO_SHARED_CACHE_ROOT": cache}):
+			paths = importer.resource_dependencies(requests)
 		self.assertEqual(set(paths[0]), {"res/weapon_r.bsr", "res/weapon_l.bsr"})
 		self.assertEqual(set(paths[1]), set(paths[0]))
 		self.assertEqual(set(paths[2]), {"res/weapon.bsr", "res/weapon_f.bsr"})

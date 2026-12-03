@@ -9,7 +9,6 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { goldDropModels } from "../helpers/gold-drop-models.mjs";
 import { entity, fixture, model } from "../helpers/presentation-fixture.mjs";
@@ -19,6 +18,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { publicRoot } from "../../../../scripts/build/world/paths.mjs";
+import { readPublishedAssetBytes, readPublishedAssetBytesSync } from "../../../../scripts/lib/publishedAsset.mjs";
 /*
 ================
 load
@@ -2027,7 +2027,7 @@ test("published gecko starts at the walk-on pose, never at the stand pose, acros
 		{ createCharacterPose } = await load( "src/engine/foundation/animation/animation-pose.ts" ),
 		{ oneShotLayers } = await load( "src/engine/foundation/animation/one-shot-layers.ts" );
 	const decoder = createModelDecoder(),
-		bytes = await readFile( CLIENT_PUBLIC_ROOT + "/assets/character-select/interface_lizard.glb" ),
+		bytes = await readPublishedAssetBytes( "/assets/character-select/interface_lizard.glb" ),
 		m = decoder.character( decoder.decode( bytes ) ),
 		pose = createCharacterPose( m ),
 		reference = createCharacterPose( m ),
@@ -2056,7 +2056,7 @@ test("customization prepares both genders and swaps every figure without a new r
 	const { initialCreation, creationLoadout, creationRange } = await load(
 		"src/engine/foundation/ui/character-create.ts"
 	);
-	const roster = readFileSync( CLIENT_PUBLIC_ROOT + "/assets/char/roster.json" ),
+	const roster = readPublishedAssetBytesSync( "/assets/char/roster.json" ),
 		pending = new Map(),
 		requests = [];
 	let serial = 0, allow = false, actors = [];

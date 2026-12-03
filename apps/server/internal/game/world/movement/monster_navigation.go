@@ -55,7 +55,21 @@ The returned path carries the walked owners so the next plan can do the same.
 ================
 */
 func (v *WaterValidator) PlanMonsterPathFrom(from monster.Pose, fromOwner simulation.NavOwner, goal monster.Pose) *monster.NavigationPath {
-	path, _ := v.planMonsterPathFrom(from, fromOwner, goal)
+	path, _ := v.planMonsterPathFrom(from, fromOwner, goal, simulation.GateRule{})
+	return path
+}
+
+/*
+================
+PlanMonsterPathFromGated
+
+PlanMonsterPathFrom with the event-zone doorway rule (event_zone_gate.go).
+The AI planner's mover is its instance world; a shut gate blocks the leg
+where the native cell walker stops the mover.
+================
+*/
+func (v *WaterValidator) PlanMonsterPathFromGated(from monster.Pose, fromOwner simulation.NavOwner, goal monster.Pose, gate simulation.GateRule) *monster.NavigationPath {
+	path, _ := v.planMonsterPathFrom(from, fromOwner, goal, gate)
 	return path
 }
 
@@ -67,10 +81,10 @@ PlanMonsterPathFrom, plus the clip's deterministic work (ClipReport.Work),
 for the cave planner, which prices each probe by its scan (#1678).
 ================
 */
-func (v *WaterValidator) planMonsterPathFrom(from monster.Pose, fromOwner simulation.NavOwner, goal monster.Pose) (*monster.NavigationPath, int) {
+func (v *WaterValidator) planMonsterPathFrom(from monster.Pose, fromOwner simulation.NavOwner, goal monster.Pose, gate simulation.GateRule) (*monster.NavigationPath, int) {
 	fromSpawn := simulation.Spawn{RegionID: from.RegionID, X: from.X, Y: from.Y, Z: from.Z, Angle: from.Heading}
 	goalSpawn := simulation.Spawn{RegionID: goal.RegionID, X: goal.X, Y: goal.Y, Z: goal.Z, Angle: goal.Heading}
-	report, walk := v.clipMovementPathFromWithWalk(fromSpawn, fromOwner, goalSpawn)
+	report, walk := v.clipMovementPathFromWithGate(fromSpawn, fromOwner, goalSpawn, gate)
 	if report.Truncated || report.TilesUncovered != 0 || report.Outcome == ClipNoCoverage || report.Outcome == ClipDungeonExempt || report.Outcome == ClipStartBlocked {
 		return nil, report.Work
 	}

@@ -13,8 +13,8 @@ always reaped. The self-driven worlds enter that reap through
 their public add functions, pinned below.
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
-import later_fixtures  # noqa: E402
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import later_fixtures
 import dataclasses
 import json
 import os
@@ -24,11 +24,16 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import hunting2_import as hunting2  # noqa: E402
-import jupiter_import as jupiter  # noqa: E402
-import later_world_import as later  # noqa: E402
-import later_world_population as population  # noqa: E402
-import muhan_import as muhan  # noqa: E402
+from content import hunting2_import as hunting2
+from content import jupiter_import as jupiter
+from content import later_world_import as later
+from content import later_world_population as population
+from content import muhan_import as muhan
+from content import alexandria_npcs as characters
+from cap110 import cap110_monsters as cap110
+from vsro import import_vsro_alexandria as tables
+from content import later_tables
+from core import shard_switch
 
 
 # ================
@@ -312,7 +317,7 @@ class MergeWorldParticleTest(unittest.TestCase):
 	EFFECT = "monster/jupiter/skill_jupiter_babilion_at11_body.efp"
 
 	def test_a_merged_model_carries_its_effect_program_into_the_record(self):
-		import skytemple_import
+		from content import skytemple_import
 		textdata = later.tables.TEXTDATA
 		# One native row each: the merges number new rows past the highest.
 		catalog = b'JMXV2DTI1001\r\n1\r\n00000 0x00000000 "ok" "native.ddj"\r\n'
@@ -467,10 +472,10 @@ class ParticleClosureTest(unittest.TestCase):
 			(muhan, "SRO_MUHAN", lambda: muhan.add_muhan("native", "out", "v1696", "exports")))
 		for module, flag, run in cases:
 			with self.subTest(flag=flag), mock.patch.dict(os.environ, {flag: "on"}), \
-					mock.patch.object(module, "require_v1696_pin", side_effect=SystemExit("pinned")) as pin:
+					mock.patch.object(later, "require_pin", side_effect=SystemExit("pinned")) as pin:
 				with self.assertRaisesRegex(SystemExit, "pinned"):
 					run()
-				self.assertEqual(pin.call_args.args[1], later.MERGE_ARCHIVES)
+				self.assertEqual(pin.call_args.args[2], later.MERGE_ARCHIVES)
 
 
 
@@ -560,17 +565,17 @@ class MissingExportTest(unittest.TestCase):
 		env[spec.flag] = "1"
 		if spec.requires:
 			env[spec.requires] = "1"
-		pins = mock.Mock()
-		with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, env, clear=True):
+		with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, env, clear=True), \
+				mock.patch.object(later, "require_pin") as pin:
 			with self.assertRaises(SystemExit) as refusal:
-				later.add_world(spec, Path(tmp) / "native", Path(tmp) / "out", "v1696", None, False, pins)
+				later.add_world(spec, Path(tmp) / "native", Path(tmp) / "out", "v1696", None, False)
 		self.assert_names_the_way_out(refusal, spec.flag, spec.source_env)
-		pins.assert_not_called()
+		pin.assert_not_called()
 
 	def test_muhan_refuses_before_its_pins(self):
 		env = {key: value for key, value in os.environ.items() if key != muhan.SOURCE_ENV}
 		env[muhan.FLAG] = "1"
-		with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, env, clear=True), 				mock.patch.object(muhan, "require_v1696_pin") as pin:
+		with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, env, clear=True), 				mock.patch.object(later, "require_pin") as pin:
 			with self.assertRaises(SystemExit) as refusal:
 				muhan.add_muhan(Path(tmp) / "native", Path(tmp) / "out", "v1696")
 		self.assert_names_the_way_out(refusal, muhan.FLAG, muhan.SOURCE_ENV)
@@ -601,7 +606,7 @@ class MapWorldTest(unittest.TestCase):
 	def test_off_reaps_and_reads_no_archive(self):
 		with tempfile.TemporaryDirectory() as temp:
 			native, out = Path(temp) / "native", Path(temp) / "out"
-			with mock.patch.dict(os.environ, {self.SPEC.flag: ""}), 				mock.patch.object(later, "reap_world") as reap, 				mock.patch.object(later, "require_pin") as pin, 				mock.patch.object(later.tables, "open_archive") as opened, 				mock.patch.object(later, "merge_world") as merge:
+			with mock.patch.dict(os.environ, {self.SPEC.flag: "off"}), 				mock.patch.object(later, "reap_world") as reap, 				mock.patch.object(later, "require_pin") as pin, 				mock.patch.object(later.tables, "open_archive") as opened, 				mock.patch.object(later, "merge_world") as merge:
 				self.assertEqual(later.add_map_world(self.SPEC, native, out, temp, lambda rows_of: [1]),
 					{"enabled": False})
 			reap.assert_called_once_with(self.SPEC, native, out)
@@ -653,6 +658,223 @@ class LaterWorldStagedRefsTest(unittest.TestCase):
 			spec = dataclasses.replace(jupiter.SPEC, place_standing=True)
 			refs = {"MOB_SD_OSIRIS_3": ["a"], "MOB_SD_NEW": ["b"]}
 			self.assertEqual(population.staged_refs(spec, text_root, refs), {"MOB_SD_NEW": ["b"]})
+
+
+SUMMONER = "MOB_TEST_SUMMONER"
+MINION = "MOB_TEST_MINION"
+MINION2 = "MOB_TEST_MINION2"
+NATIVE_KIND = "MOB_TEST_NATIVE"
+NATIVE_ID = 5001
+
+
+# ================
+# later_character_row
+#
+# One synthetic later characterdata row, shaped like the trigger
+# fixture's: the skill columns land at 83..92, which convert_character
+# carries to the tree layout's 89..98.
+# ================
+def later_character_row(ref_id, code, skill_id="0"):
+	row = ["0"] * 104
+	row[characters.SERVICE_COLUMN] = "1"
+	row[characters.ID_COLUMN] = str(ref_id)
+	row[characters.CODENAME_COLUMN] = code
+	row[characters.NAME_KEY_COLUMN] = "SN_" + code
+	row[characters.CHAR_BIT_COLUMN] = "1"
+	row[characters.TID_COLUMNS[0]] = "1"
+	row[characters.TID_COLUMNS[1]] = "2"
+	row[characters.TID_COLUMNS[2]] = "2"
+	row[characters.SCALE_COLUMN] = "100"
+	row[characters.MODEL_COLUMN] = "npc\\attendant.bsr"
+	row[83] = skill_id
+	return row
+
+
+# ================
+# later_skill_row
+#
+# One synthetic later skilldata row; summons ride the encoded tail as
+# ssou records from cell 69, as the client writes them.
+# ================
+def later_skill_row(skill_id, code, summons=()):
+	row = ["0"] * 118
+	row[0] = "1"
+	row[1] = str(skill_id)
+	row[3] = code
+	if summons:
+		row[69] = str(cap110.SUMMON_TAG)
+		for slot, ref in enumerate(summons):
+			row[70 + slot * 4] = str(ref)
+			row[71 + slot * 4] = "1"
+			row[72 + slot * 4] = "1"
+			row[73 + slot * 4] = "2"
+	return row
+
+
+# ================
+# later_text_row
+# ================
+def later_text_row(symbol):
+	return ["1", symbol, "korean", "", "chinese", "german", "japanese", "English", "x", "y", "z"]
+
+
+# ================
+# summon_fixture
+#
+# A textdata tree holding one native kind, and the synthetic later
+# client stage_kinds reads: the summoner kind naming a summon skill,
+# the kinds the skill (and the first summoned kind's own skill)
+# summons, and a later row for the native kind. The summoner's skill
+# summons 2002 (staged) and 2003 (the native kind's later identity).
+# ================
+def summon_fixture(base, summons=(2002, 2003)):
+	text = base / later.TEXT_ROOT
+	text.mkdir(parents=True)
+	native_row = ["0"] * 120
+	native_row[0] = "1"
+	native_row[1] = str(NATIVE_ID)
+	native_row[2] = NATIVE_KIND
+	native_row[5] = "SN_" + NATIVE_KIND
+	later_fixtures.write_sharded(text, "characterdata.txt", {"characterdata_native.txt": [native_row]})
+	later_fixtures.write_sharded(text, "skilldata.txt", {"skilldata_native.txt": []})
+	(text / "textdataname.txt").write_bytes(later_fixtures.utf16([
+		["1", "SN_" + NATIVE_KIND, "native", "", "", "", "", "", "Native", ""],
+	]))
+	(text / "skilleffect.txt").write_bytes(later_fixtures.utf16([
+		["#section", "characterinfo"], ["#section", "skillaniset"],
+	]))
+	data = {
+		"characterdata.txt": later_fixtures.utf16([
+			later_character_row(2001, SUMMONER, "7001"),
+			later_character_row(2002, MINION, "7002"),
+			later_character_row(2004, MINION2),
+			later_character_row(2003, NATIVE_KIND),
+		]),
+		"textdata_object.txt": later_fixtures.utf16([
+			later_text_row("SN_" + code) for code in (SUMMONER, MINION, MINION2, NATIVE_KIND)
+		]),
+		"skilldata.txt": later_fixtures.index("skilldata_1.txt"),
+		"skilldata_1.txt": later_fixtures.utf16([
+			later_skill_row(7001, "MSKILL_TEST_SUMMON", summons),
+			later_skill_row(7002, "MSKILL_TEST_MINION", (2004,)),
+		]),
+		"skilleffect.txt": later_fixtures.utf16([
+			["#section", "characterinfo"], ["#section", "skillaniset"],
+		]),
+	}
+	read = later_tables.Archive(lambda name: data[name], lambda name: name in data, "fixture")
+	refs = {SUMMONER: characters.convert_character(later_character_row(2001, SUMMONER, "7001"))}
+	return text, read, refs
+
+
+# ================
+# SummonClosureTest
+#
+# A staged skill's summon records name later-client characters.
+# stage_kinds stages the summoned kind with the summoner (or
+# renumbers the record onto the standing kind it names), so a staged
+# summon never keeps a later-client identity: the server refuses
+# such a reference when it admits the world, long after the import
+# ran (#5001).
+# ================
+class SummonClosureTest(unittest.TestCase):
+	# ================
+	# test_summon_ref_cells
+	# ================
+	def test_summon_ref_cells(self):
+		row = ["0"] * 118
+		self.assertEqual(cap110.skill_summon_ref_cells(row), [])
+		row[69] = str(cap110.SUMMON_TAG)
+		self.assertEqual(cap110.skill_summon_ref_cells(row),
+			[70 + slot * 4 for slot in range(cap110.SUMMON_RECORDS)])
+		with self.assertRaisesRegex(ValueError, "truncated summon"):
+			cap110.skill_summon_ref_cells(row[:100])
+
+	# ================
+	# test_staged_summons_resolve
+	#
+	# The summoner stages alone; the closure stages both summoned
+	# kinds with it (the second through the first's own skill), and
+	# every staged summon record names a tree identity: the staged
+	# kinds' allocated ids, or the native kind's standing id.
+	# ================
+	def test_staged_summons_resolve(self):
+		with tempfile.TemporaryDirectory() as temp:
+			text, read, refs = summon_fixture(Path(temp))
+			staged = later.stage_kinds("test kinds", read, refs, text, {},
+				"characterdata_900000.txt", "skilldata_900000.txt", lambda code: False)
+			self.assertEqual(sorted(staged["characters"]), sorted([SUMMONER, MINION, MINION2]))
+			self.assertNotIn(NATIVE_KIND, refs)
+			for code, later_id in ((SUMMONER, 2001), (MINION, 2002), (MINION2, 2004)):
+				self.assertNotEqual(staged["characters"][code], later_id)
+			characters_staged = {row[2]: int(row[1]) for row in
+				tables.table_rows((text / "characterdata_900000.txt").read_bytes()) if len(row) > 2}
+			self.assertEqual(characters_staged, staged["characters"])
+			skills = {row[3]: row for row in
+				tables.table_rows((text / "skilldata_900000.txt").read_bytes()) if len(row) > 3}
+			summon = skills["MSKILL_TEST_SUMMON"]
+			cells = cap110.skill_summon_ref_cells(summon)
+			self.assertEqual(int(summon[cells[0]]), staged["characters"][MINION])
+			self.assertEqual(int(summon[cells[1]]), NATIVE_ID)
+			# The record's other words ride along untouched.
+			self.assertEqual([summon[cells[0] + 1], summon[cells[0] + 2], summon[cells[0] + 3]],
+				["1", "1", "2"])
+			minion = skills["MSKILL_TEST_MINION"]
+			minion_cells = cap110.skill_summon_ref_cells(minion)
+			self.assertEqual(int(minion[minion_cells[0]]), staged["characters"][MINION2])
+			tree_ids = set(staged["characters"].values()) | {NATIVE_ID}
+			for row in skills.values():
+				for cell in cap110.skill_summon_ref_cells(row):
+					if int(row[cell]):
+						self.assertIn(int(row[cell]), tree_ids)
+
+	# ================
+	# test_a_summoned_kind_the_server_owns_is_not_staged
+	#
+	# The server appends characters of its own (the Qin-Shi tomb's
+	# overlay). A kind among them that a staged skill summons stands on
+	# the server's row: the record is renumbered onto that identity and
+	# no second row is staged, nor anything only that kind's skills
+	# reach. Staged, the ten tomb snakes the Rigid Black Snake summons
+	# stood twice and no consumer of the tree would load it (#5153).
+	# ================
+	def test_a_summoned_kind_the_server_owns_is_not_staged(self):
+		owned = ["1", "14818", MINION] + ["0"] * 10
+		with tempfile.TemporaryDirectory() as temp, \
+				mock.patch.object(shard_switch, "server_characters", return_value=[owned]):
+			text, read, refs = summon_fixture(Path(temp))
+			staged = later.stage_kinds("test kinds", read, refs, text, {},
+				"characterdata_900000.txt", "skilldata_900000.txt", lambda code: False)
+			self.assertEqual(sorted(staged["characters"]), [SUMMONER])
+			shard = (text / "characterdata_900000.txt").read_bytes().decode("utf-16")
+			self.assertNotIn(MINION, shard)
+			skills = {row[3]: row for row in
+				tables.table_rows((text / "skilldata_900000.txt").read_bytes()) if len(row) > 3}
+			summon = skills["MSKILL_TEST_SUMMON"]
+			cells = cap110.skill_summon_ref_cells(summon)
+			self.assertEqual(int(summon[cells[0]]), 14818)
+			self.assertNotIn("MSKILL_TEST_MINION", skills)
+
+	# ================
+	# test_the_servers_characters_follow_the_tomb_switch
+	# ================
+	def test_the_servers_characters_follow_the_tomb_switch(self):
+		self.assertEqual(shard_switch.server_characters({shard_switch.QINSHI_TOMB_FLAG: "off"}), [])
+		rows = shard_switch.server_characters({shard_switch.QINSHI_TOMB_FLAG: "on"})
+		self.assertEqual({row[2]: row[1] for row in rows if len(row) > 2}.get("MOB_TQ_SNAKEMAN_CLON"), "14818")
+
+	# ================
+	# test_unstaged_summon_refuses
+	#
+	# A summon reference no later character carries cannot be joined
+	# by codename; the import refuses instead of writing it raw.
+	# ================
+	def test_unstaged_summon_refuses(self):
+		with tempfile.TemporaryDirectory() as temp:
+			text, read, refs = summon_fixture(Path(temp), summons=(2999,))
+			with self.assertRaisesRegex(ValueError, "does not carry"):
+				later.stage_kinds("test kinds", read, refs, text, {},
+					"characterdata_900000.txt", "skilldata_900000.txt", lambda code: False)
 
 
 if __name__ == "__main__":

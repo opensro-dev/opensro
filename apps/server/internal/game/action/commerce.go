@@ -18,6 +18,7 @@ import (
 	"math"
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/honor"
 	"opensro.online/server/internal/game/item/commerce"
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/wire"
@@ -402,14 +403,9 @@ func (rt *Runtime) caravanTierAfterLoad(snapshot *enterworld.Character, cos *ent
 	if snapshot.ActiveCOS == nil || snapshot.ActiveCOS.GID != cos.GID || snapshot.ActiveCOS.Container == nil {
 		return rt.caravanTier(snapshot)
 	}
-	adjusted := *snapshot
-	active := *snapshot.ActiveCOS
-	container := *active.Container
-	container.Rows = append(append([]domain.InventoryRow{}, container.Rows...), domain.InventoryRow{
+	rows := append(append([]domain.InventoryRow{}, snapshot.ActiveCOS.Container.Rows...), domain.InventoryRow{
 		Codename: ref.Codename, TypeFlags: ref.TypeFlags(), StackCount: quantity})
-	active.Container = &container
-	adjusted.ActiveCOS = &active
-	return rt.caravanTier(&adjusted)
+	return rt.caravanTierRows(snapshot, rows)
 }
 
 /*
@@ -464,6 +460,11 @@ func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wir
 	var collected int64
 	var guildPointCost uint64
 	var honorCost uint64
+	// The native honor debit's outcome, captured inside the door for the
+	// post-commit camp notice; the debit itself rides the door.
+	var honorDebited bool
+	var honorRemaining uint32
+	var honorMembers []domain.TrainingCampMemberRecord
 	// tokenCost is the Devil's Spirit tokens a token offer spends
 	// (port-only, SRO_NASRUN_UNIQUE_DROPS; commerce/nasrungoods.go). The balance is the
 	// buyer's own record, so it is spent inside the door, with the goods.
@@ -483,6 +484,9 @@ func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wir
 	// A dressed trader's trade-goods sale is its caravan's arrival,
 	// profitable or not (the honor escorts' payout).
 	var tradeArrival bool
+	// Port-only, not native (SRO_JOB_WAR, jobwar_goods.go): a Thief Town
+	// sale of marked goods, told to the event after the commit.
+	var jobWarSold jobWarSale
 	label, cargoCapacity := commerceDoorLabel(snapshot, q, isCOS)
 	if cargoCapacity >= 0 {
 		// The stars are read off the snapshot, as the door word was: the
@@ -499,6 +503,13 @@ func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wir
 			}
 		})
 		label = rt.tradeLoadDoorLabel(snapshot, q, offer)
+	}
+	// Port-only (#5291, expansion.go): held storage additions that can
+	// no longer be used sell for 0 gold. Read before the door, since
+	// the warehouse rule reads the store.
+	var spentAdditions map[uint32]bool
+	if q.MovementType == wire.MoveTypeShopSell && !isCOS {
+		spentAdditions = rt.unusableStorageAdditions(snapshot)
 	}
 	committed := rt.deps.SettleTrade(roster.members, label, func(pool *domain.TradeRewardPool) bool {
 		if c.DeletePending {
@@ -528,6 +539,12 @@ func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wir
 		guildPointCost = 0
 		honorCost = 0
 		tokenCost = 0
+		jobWarSold = jobWarSale{}
+		if rt.HonorWallet != nil {
+			// Port-only (SRO_ACTIVITY_HONOR): the live balance, read behind the
+			// door that will debit it.
+			availableHonor = rt.HonorWallet.Balance(c)
+		}
 		settledPool := *pool
 		buyback, nextID := c.Buyback, c.BuybackNext
 		switch q.MovementType {
@@ -684,7 +701,7 @@ func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wir
 			if !found || ref == nil || ref.RefObjID != item.RefObjID || ref.TypeFlags() != item.TypeFlags {
 				return false
 			}
-			if !commerceItemSaleAdmitted(ref, item) {
+			if !commerceItemSaleAdmitted(ref, item) && !spentAdditions[item.RefObjID] {
 				refusal = wire.ErrCodeCannotDealAtShop
 				return false
 			}
@@ -717,7 +734,7 @@ func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wir
 			// (enterworld.FreeGrantItem owns the list). The sale still
 			// succeeds and clears the bag, and the buyback restore
 			// price is untouched.
-			if enterworld.FreeGrantItem(item.Codename) {
+			if enterworld.FreeGrantItem(item.Codename) || spentAdditions[item.RefObjID] {
 				price = 0
 			}
 			credit := price * uint64(q.Quantity)
@@ -740,9 +757,15 @@ func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wir
 					}
 				}
 				tradeArrival = enterworld.DressedJob(c) == domain.JobTrader
+				// Port-only (SRO_JOB_WAR): a sale of the run's goods tells
+				// the event its stars; ordinary goods tell it nothing.
+				jobWarSold = rt.jobWarSaleInDoor(npc, item.TradeOwner, item.Codename, item.TypeFlags, q.Quantity)
 				if profit > 0 {
 					weeklyCredit = credit
-					honorProfit, honorJob = profit, enterworld.DressedJob(c)
+					// D7 (jobwar_goods.go): marked goods never score job honor.
+					if !jobWarMarked(item.TradeOwner) {
+						honorProfit, honorJob = profit, enterworld.DressedJob(c)
+					}
 					// The reference server routes the same ten-percent contribution to the
 					// shard's hunter pool for traders or thief pool for thieves.
 					if !settledPool.Credit(c.Job.Type, int64(float64(credit)*0.1)) {
@@ -792,6 +815,19 @@ func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wir
 			response = append(wire.NewWriter(6).U8(1).U8(nativeType).U32(q.CosGID).Payload(), response[2:]...)
 		}
 		frames = append(frames, wire.Frame{Opcode: wire.OpItemMoveResponse, Payload: response}, wire.Frame{Opcode: wire.OpPointsUpdate, Payload: wire.GoldRefresh{Balance: balance}.Encode()})
+		if honorCost > 0 && rt.HonorWallet == nil {
+			// Native Academy honor: the debit rides this door with the
+			// goods. It sits before the record settles (a refused door
+			// must leave the record untouched), so a camp row that
+			// cannot cover the cost refuses the purchase here instead
+			// of handing the goods out unpaid.
+			remaining, members, ok := rt.spendHonorPointsInDoor(division, c, uint32(honorCost))
+			if !ok {
+				refusal = wire.ErrCodeNotEnoughHonor
+				return false
+			}
+			honorRemaining, honorMembers, honorDebited = remaining, members, true
+		}
 		if isCOS {
 			container.Rows = rowsFromInvItems(inv.Items())
 		} else {
@@ -799,6 +835,14 @@ func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wir
 		}
 		setGold(c, balance)
 		c.NasrunTokens -= int64(tokenCost)
+		if honorCost > 0 && rt.HonorWallet != nil {
+			// Port-only (SRO_ACTIVITY_HONOR): the debit rides this door with the
+			// goods. The balance was checked above against the live record,
+			// so it cannot come up short here.
+			if !rt.HonorWallet.SpendInDoor(c, honorCost, honorSpendRef(npc.RefObjID, q)) {
+				log.Errorf("commerce: honor debit of %d refused after its check for %s", honorCost, c.Name)
+			}
+		}
 		c.Buyback, c.BuybackNext = buyback, nextID
 		if q.MovementType == wire.MoveTypeShopSell {
 			frames = append(frames, rt.buybackFrame(c, q.NpcGID, npc.RefObjID, 0, nil, ""))
@@ -840,8 +884,16 @@ func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wir
 		// escorts' held damage pays out.
 		rt.payHonorEscorts(snapshot, honorHot, rt.Now())
 	}
+	if jobWarSold.runID != "" {
+		result.Frames = append(result.Frames, rt.postJobWarSale(snapshot, jobWarSold)...)
+	}
 	if honorCost > 0 {
-		rt.spendHonorPoints(division, snapshot, uint32(honorCost))
+		if rt.HonorWallet != nil {
+			after := rt.characterSnapshot(division, c)
+			result.Frames = append(result.Frames, wire.PrivateLineFrame(honor.NoticeSender, honor.SpendNotice(honorCost, int64(rt.HonorWallet.Balance(after)))))
+		} else if honorDebited && rt.NotifyHonorPointsSpent != nil {
+			rt.NotifyHonorPointsSpent(division, snapshot, honorRemaining, honorMembers)
+		}
 	}
 	if guildPointCost > 0 {
 		result = rt.spendGuildPoints(division, snapshot, uint32(guildPointCost), result)
@@ -870,37 +922,6 @@ func offerUnitPrice(o commerce.Offer, tax commerce.Tax) (uint64, bool) {
 		return o.Price, o.Price > 0
 	}
 	return commerce.AdjustPrice(o.Price, tax, true)
-}
-
-/*
-================
-honorPoints
-
-Returns the character's usable Training Camp honor points via the runtime's
-HonorPoints hook (natively the Training Camp member record's
-[member+0x34]+0x54), or 0 when unconfigured.
-================
-*/
-func (rt *Runtime) honorPoints(division string, c *enterworld.Character) uint64 {
-	if rt == nil || rt.HonorPoints == nil || c == nil {
-		return 0
-	}
-	return uint64(rt.HonorPoints(division, c))
-}
-
-/*
-================
-spendHonorPoints
-
-Deducts cost honor points via the runtime's SpendHonorPoints hook after a
-shop purchase commits.
-================
-*/
-func (rt *Runtime) spendHonorPoints(division string, c *enterworld.Character, cost uint32) {
-	if rt == nil || rt.SpendHonorPoints == nil || c == nil || cost == 0 {
-		return
-	}
-	_ = rt.SpendHonorPoints(division, c, cost)
 }
 
 /*

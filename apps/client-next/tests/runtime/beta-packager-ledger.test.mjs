@@ -12,7 +12,7 @@ package with the lost paths named, not ship a thinner world.
 */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -25,8 +25,9 @@ compiled client: a temp generated root (ledger + public tree), a pack
 index that drops one claimed model, and a frozen source snapshot.
 ================
 */
-test("the beta packager refuses an index that lost a claimed asset", async () => {
+test("the beta packager refuses an index that lost a claimed asset", async ( t ) => {
 	const root = await mkdtemp( path.join( os.tmpdir(), "sro-beta-ledger-" ) );
+	t.after( () => rm( root, { recursive: true, force: true } ) );
 	process.env.SRO_GENERATED_ROOT = root;
 	const ledger = await import( "../../../../scripts/build/shared/publicationLedger.mjs" );
 	const { buildBeta } = await import( "../../tools/beta/build.mjs" );

@@ -9,11 +9,11 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { defined } from "../helpers/defined.mjs";
+import { readPublishedAssetBytes, readPublishedAssetJson } from "../../../../scripts/lib/publishedAsset.mjs";
 const { decodeGroundItem, nearestGroundItem, isSurvivalPowerEgg } = await import(
 	"../../src/engine/foundation/gameplay/ground-item.ts"
 );
@@ -571,13 +571,11 @@ test("pickup claims persist for a live character and release when the claimant l
 
 test("every published drop material uses the shared native cutoff while opaque materials stay opaque", async () => {
 	const { readFile } = await import( "node:fs/promises" ),
-		manifest = JSON.parse(
-			await readFile( CLIENT_PUBLIC_ROOT + "/assets/itemdrop/manifest.json", "utf8" )
-		);
+		manifest = await readPublishedAssetJson( "/assets/itemdrop/manifest.json" );
 	let masked = 0, opaque = 0;
 	for ( const [name, row] of Object.entries( manifest.models ) ) {
 		assert.ok( row.glb, name + " must have its authored model" );
-		const b = await readFile( CLIENT_PUBLIC_ROOT + row.glb ),
+		const b = await readPublishedAssetBytes( row.glb ),
 			j = JSON.parse( b.subarray( 20, 20 + b.readUInt32LE( 12 ) ) );
 		for ( const material of j.materials ?? [] ) {
 			if ( material.alphaMode === "MASK" ) {

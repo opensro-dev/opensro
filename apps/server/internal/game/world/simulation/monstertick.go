@@ -16,6 +16,7 @@ import (
 	log "github.com/sirupsen/logrus"
 	"opensro.online/server/internal/game/item/wire"
 	worldgeom "opensro.online/server/internal/game/world"
+	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
 )
 
@@ -77,6 +78,9 @@ type MonsterMoverOps struct {
 	// per-actor publish path iterates one division's viewers instead of
 	// rescanning every session. Nil outside a leg.
 	legSessions map[string][]SessionSnapshot
+	// legSessionIndex maps sessionID -> index inside its division's
+	// legSessions slice while RunMonsterLeg runs, for O(watchers) push.
+	legSessionIndex map[string]int
 	// legViewers, legLive, legSessionBacking and legDivisionSet back
 	// the leg's viewer bookkeeping: one leg's worth of entries each,
 	// kept between legs and cleared at each leg's start (#3027).
@@ -84,10 +88,11 @@ type MonsterMoverOps struct {
 	// before any leg runs, so each clone owns its maps. The
 	// legSessions index above points into legSessionBacking's
 	// buckets while a leg runs.
-	legViewers        map[string]worldgeom.RegionXZ
-	legLive           map[string]bool
-	legSessionBacking map[string][]SessionSnapshot
-	legDivisionSet    map[string]bool
+	legViewers             map[string]worldgeom.RegionXZ
+	legLive                map[string]bool
+	legSessionBacking      map[string][]SessionSnapshot
+	legSessionIndexBacking map[string]int
+	legDivisionSet         map[string]bool
 	// stepBaseGen is the commit generation the running step's actor
 	// was read at, armed by advanceAndPublish for the step's duration
 	// (#2137 slice 1): the generation-guarded commit helpers
@@ -157,6 +162,15 @@ type MonsterMoverOps struct {
 	// (native source pNavCell). Production wires it; when set, every leg that
 	// departs from the monster's own live pose uses it (planPath below).
 	PlanPathFrom func(from monster.Pose, fromOwner NavOwner, goal monster.Pose) *monster.NavigationPath
+	// PlanPathFromWorld is PlanPathFrom with the actor's instance world, for
+	// a clip that needs the mover (the event-zone doorway rule): the leg
+	// fills actorWorld from the population batch before each actor's step.
+	// Production wires it; tests may leave it nil.
+	PlanPathFromWorld func(world instance.ID, from monster.Pose, fromOwner NavOwner, goal monster.Pose) *monster.NavigationPath
+	// actorWorld is the world of the actor being stepped: the leg sets it
+	// from the batch's population lease (planPath reads it for the doorway
+	// rule). Zero means no world, and PlanPathFrom answers.
+	actorWorld instance.ID
 	// AI route policy, separate from raw clipping used by sight/help probes.
 	PlanRoute func(from monster.Pose, fromOwner NavOwner, goal monster.Pose) *monster.NavigationRoute
 	// PlanGlobalRoute is PlanRoute with the homing budget: the global
@@ -196,6 +210,20 @@ type MonsterMoverOps struct {
 	// FirstAttackGuard reads a player's live first-attack protection (the
 	// Bard's Noise) from the effect owner. nil protects nobody.
 	FirstAttackGuard func(divisionID string, playerGID uint32, nowMs int64) monster.FirstAttackGuard
+	// PlayerStoneCursed reports a standing stone curse (abnormal slot 12,
+	// native char+0xC44). nil curses nobody.
+	PlayerStoneCursed func(divisionID string, playerGID uint32) bool
+	// SiegeObjectHostile is the siege-object hostility rule toward a
+	// player (the fortress war, guild and union, murderer and guild-war
+	// tests) for a guard or tablet monster of ownerGuildID; bodyAdmits is
+	// the body-status test the war branch reads. nil makes every siege
+	// object hostile to nobody.
+	SiegeObjectHostile func(divisionID string, ownerGuildID, playerGID uint32, bodyAdmits bool) bool
+	// SiegeObjectHostileMonster is the same owner's rule toward another
+	// guild's siege object, by owner guilds: at fortress war a candidate
+	// of an enemy guild is hostile, its own and its union's are not.
+	// nil makes every siege object hostile to no monster.
+	SiegeObjectHostileMonster func(divisionID string, ownerGuildID, candidateGuildID uint32, bodyAdmits bool) bool
 	// Companions lists a player's summoned, living, unmounted companions in
 	// its owner's container order.
 	// nil means no companion is ever a target.
@@ -211,6 +239,9 @@ type MonsterMoverOps struct {
 	// state with a single lookup (#2994). Only the owning division
 	// shard touches it.
 	scopeViewers map[string]*scopeViewerState
+	// scopeWatchers is scopeViewers inverted (monster GID -> viewer session
+	// IDs), maintained alongside shown changes in monsterinterest.go.
+	scopeWatchers map[uint32]map[string]struct{}
 	// scopeSlots is the leg's retained dense per-viewer slot row,
 	// regrown to the session count and rewritten every leg (#2994).
 	scopeSlots []scopeViewerSlot
@@ -749,7 +780,7 @@ hasPlanner
 ================
 */
 func (ops *MonsterMoverOps) hasPlanner() bool {
-	return ops.PlanPathFrom != nil || ops.PlanPath != nil
+	return ops.PlanPathFromWorld != nil || ops.PlanPathFrom != nil || ops.PlanPath != nil
 }
 
 /*
@@ -765,6 +796,9 @@ destination selection clips from HOME).
 func (ops *MonsterMoverOps) planPath(caller navCaller, from monster.Pose, fromOwner NavOwner, goal monster.Pose) *monster.NavigationPath {
 	ops.Navigation.clip(caller)
 	ops.leg.noteClip(caller)
+	if ops.PlanPathFromWorld != nil && ops.actorWorld != 0 {
+		return ops.PlanPathFromWorld(ops.actorWorld, from, fromOwner, goal)
+	}
 	if ops.PlanPathFrom != nil {
 		return ops.PlanPathFrom(from, fromOwner, goal)
 	}

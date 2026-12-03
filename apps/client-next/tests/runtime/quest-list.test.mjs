@@ -140,7 +140,7 @@ test("layout decode: keyed path records refused when structurally damaged", () =
 		format: "res-ui-layout",
 		version: 1,
 		name: "questlist",
-		// The producer's contract: scripts/res_ui_layout.py writes the root key.
+		// The producer's contract: scripts/vsro/res_ui_layout.py writes the root key.
 		root: "76",
 		controls: [
 			{
@@ -178,7 +178,7 @@ test("layout decode: keyed path records refused when structurally damaged", () =
 	};
 	const layout = decodeResLayout( good );
 	assert.equal( layout.root.rect[2], 624 );
-	assert.throws( () => decodeResLayout( { ...good, version: 2 } ) );
+	assert.throws( () => decodeResLayout( { ...good, version: 3 } ) );
 	assert.throws( () => decodeResLayout( "nope" ) );
 	assert.throws( () => decodeResLayout( { ...good, root: "5" } ), /root/ );
 });

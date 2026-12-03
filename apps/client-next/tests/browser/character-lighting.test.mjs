@@ -1,12 +1,11 @@
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 import { readPublishedAssetBytesSync } from "../../../../scripts/lib/publishedAsset.mjs";
-import { mkdir, writeFile } from "node:fs/promises";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { holdProbeRuntime } from "./helpers/hold-runtime.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
+import { mkdir, writeFile } from "node:fs/promises";
 test(
 	"GPU material ambient is independent of diffuse and vertex lighting precedes interpolation",
 	{ timeout: 60000 },
@@ -16,8 +15,7 @@ test(
 			await holdProbeRuntime( page );
 			await page.goto( CLIENT_NEXT_BASE_URL );
 			const bytes = readPublishedAssetBytesSync(
-				"/assets/char/china/chinaman_adventurer.glb",
-				CLIENT_PUBLIC_ROOT
+				"/assets/char/china/chinaman_adventurer.glb"
 			);
 			const result = await page.evaluate( async bytes => {
 				const { createModelDecoder } = await import( "/src/engine/runtime/assets/worker/model/model.ts" );

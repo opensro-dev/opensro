@@ -19,6 +19,7 @@ import (
 	"opensro.online/server/internal/data/store"
 	"opensro.online/server/internal/game/action"
 	"opensro.online/server/internal/game/market"
+	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/security/auth"
@@ -72,7 +73,7 @@ func (game *gameplayPlane) newMissionTicker(peerReferences *action.PeerReference
 	// whole action hook and not only what crossed 100 ms.
 	game.items.Steps.Total = func(name string, elapsed time.Duration) {
 		if ticker != nil {
-			ticker.Zones.AddStep(name, elapsed)
+			ticker.AddStep(name, elapsed)
 		}
 	}
 	// A slow publication-gate hold names its holder there too
@@ -191,6 +192,13 @@ func (game *gameplayPlane) newMissionTicker(peerReferences *action.PeerReference
 			return game.contributorRosterTick(ticker, nowMs)
 		}})
 	}
+	// Port-only (SRO_ACTIVITY_HONOR): Activity Honor schedule and its
+	// one buff reconcile per evaluation (wiring_honor.go).
+	if game.honorEngine != nil {
+		hooks = append(hooks, simulation.NamedTickHook{Name: "activity-honor", Hook: func(nowMs int64) []simulation.DivisionFrames {
+			return game.activityHonorTick(ticker, nowMs)
+		}})
+	}
 	// Port-only (#3530): the Job Honor ranking feed's snapshots; the
 	// service paces the pass and sends only what changed.
 	if game.honorFeed != nil {
@@ -291,6 +299,13 @@ func (game *gameplayPlane) newMissionTicker(peerReferences *action.PeerReference
 		// region: the open-terrain search outdoors, the cave's
 		// region route inside a dungeon floor (#1645/#1646).
 		planes := game.planes
+		// The doorway rule is bound once for the shard: PlanPathFromWorld
+		// copies it and names the actor's world, so a leg allocates no
+		// closure (the caravan tick budget measures this path).
+		var gateRule simulation.GateRule
+		if game.items != nil {
+			gateRule = game.items.GateRule(game.divisionID)
+		}
 		ticker.Monsters = &simulation.MonsterMoverOps{
 			Navigation: navigation,
 			Monsters:   game.deps.MonsterState,
@@ -308,6 +323,15 @@ func (game *gameplayPlane) newMissionTicker(peerReferences *action.PeerReference
 			},
 			PlanPath:     game.water.PlanMonsterPath,
 			PlanPathFrom: game.water.PlanMonsterPathFrom,
+			// The actor's gateway rule needs the population's instance
+			// world: a shut gate blocks that layer's AI, not another's
+			// (event_zone_gate.go, movement). The rule value is copied per
+			// plan; no closure is built here.
+			PlanPathFromWorld: func(world instance.ID, from monster.Pose, fromOwner simulation.NavOwner, goal monster.Pose) *monster.NavigationPath {
+				rule := gateRule
+				rule.Mover = simulation.GateMover{World: world}
+				return game.water.PlanMonsterPathFromGated(from, fromOwner, goal, rule)
+			},
 			PlanRoute: func(from monster.Pose, fromOwner simulation.NavOwner, goal monster.Pose) *monster.NavigationRoute {
 				plane, ok := planes.Between(from.RegionID, goal.RegionID)
 				if !ok {
@@ -344,6 +368,14 @@ func (game *gameplayPlane) newMissionTicker(peerReferences *action.PeerReference
 			// The Bard's Noise: the acquisition scan reads each player's
 			// first-attack protection from the effect owner.
 			FirstAttackGuard: game.items.FirstAttackGuard,
+			// The stone curse: a petrified player is refused by the native
+			// mob target checks (they read char+0xC44).
+			PlayerStoneCursed: game.items.PlayerStoneCursed,
+			// Fortress guards and tablet monsters judge players by their
+			// owner guild (target selector 5).
+			SiegeObjectHostile: game.items.SiegeObjectHostile,
+			// And the enemy guild's siege objects at fortress war (#5095).
+			SiegeObjectHostileMonster: game.items.SiegeObjectHostileMonster,
 			// The server's target picker: a candidate player's companions are weighed with it.
 			Companions: game.items.CompanionTargets,
 		}

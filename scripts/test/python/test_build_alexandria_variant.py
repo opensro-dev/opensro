@@ -13,23 +13,28 @@ through to the native file.
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import contextlib
+import json
+import os
+from types import SimpleNamespace
 from unittest import mock
-import later_tables  # noqa: E402
+from content import later_tables
 import struct
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-import build_alexandria_variant as variant  # noqa: E402
-import alexandria_map_tables  # noqa: E402
-import variant_files  # noqa: E402
-import variant_gates  # noqa: E402
-import import_vsro_alexandria as stage1  # noqa: E402
-from test_import_vsro_alexandria import terrain  # noqa: E402
-from alexandria_map_tables import overview_tiles  # noqa: E402
+from variant import build_alexandria_variant as variant
+from content import alexandria_map_tables
+from variant import variant_files
+from variant import variant_gates
+from variant import variant_steps
+from vsro import import_vsro_alexandria as stage1
+from test_import_vsro_alexandria import terrain
+from content.alexandria_map_tables import overview_tiles
+from content import alexandria_npcs
 
 NATIVE_TILES = (
 	b'JMXV2DTI1001\r\n4\r\n'
@@ -114,7 +119,7 @@ class AvailabilityTests(unittest.TestCase):
 
 
 def table(rows):
-	return b"\xff\xfe" + alexandria_map_tables.table_text(rows).encode("utf-16-le")
+	return b"\xff\xfe" + alexandria_npcs.table_text(rows).encode("utf-16-le")
 
 
 def link(source, target, fee, level_min="0", scheduling="0"):
@@ -452,7 +457,7 @@ class MapTests(unittest.TestCase):
 	def test_texts_already_in_the_base_table_survive_the_map_step(self):
 		native, vsro = self.tables()
 		gate_texts = [["1", "SN_ZONE_21836_15", "k", "", "", "s", "t", "j", "Alexandria (South)", "v", ""]]
-		native["textdataname.txt"] = alexandria_map_tables.append_rows(native["textdataname.txt"], gate_texts)
+		native["textdataname.txt"] = alexandria_npcs.append_rows(native["textdataname.txt"], gate_texts)
 		merged, _ = alexandria_map_tables.merge_map_tables(native, vsro, self.REGIONS)
 		keys = {row[1] for row in stage1.table_rows(merged["textdataname.txt"])}
 		self.assertTrue({"SN_ZONE_21836_15", "SN_ZONE_23501"} <= keys)
@@ -471,9 +476,9 @@ class MapTests(unittest.TestCase):
 		zero_size[0], zero_size[13] = "91523", "0"
 		other_page = list(npc)
 		other_page[0], other_page[7] = "91599", "13"
-		vsro["worldmap_localinfo.txt"] = alexandria_map_tables.append_rows(vsro["worldmap_localinfo.txt"],
+		vsro["worldmap_localinfo.txt"] = alexandria_npcs.append_rows(vsro["worldmap_localinfo.txt"],
 			[["1"] + row + ["0"] for row in [shop, npc, unplaced, zero_size, other_page]])
-		vsro["textdata_object.txt"] = alexandria_map_tables.append_rows(vsro["textdata_object.txt"],
+		vsro["textdata_object.txt"] = alexandria_npcs.append_rows(vsro["textdata_object.txt"],
 			[text("SN_ZONE_11050", "k", "t", "s", "j", "Blacksmith")])
 		merged, _ = alexandria_map_tables.merge_map_tables(native, vsro, self.REGIONS)
 		rows = {r[0]: r for r in stage1.table_rows(merged["worldmap_localinfo.txt"])}
@@ -493,9 +498,9 @@ class MapTests(unittest.TestCase):
 		native, vsro = self.tables()
 		shop = pin("11050", "SN_ZONE_11050")
 		npc = pin("99010", "SN_NPC_SD_M_AREA_POTION")
-		vsro["worldmap_localinfo.txt"] = alexandria_map_tables.append_rows(vsro["worldmap_localinfo.txt"],
+		vsro["worldmap_localinfo.txt"] = alexandria_npcs.append_rows(vsro["worldmap_localinfo.txt"],
 			[["1"] + row + ["0"] for row in [shop, npc]])
-		vsro["textdata_object.txt"] = alexandria_map_tables.append_rows(vsro["textdata_object.txt"], [
+		vsro["textdata_object.txt"] = alexandria_npcs.append_rows(vsro["textdata_object.txt"], [
 			text("SN_ZONE_11050", "k", "t", "s", "j", "Blacksmith"),
 			text("SN_NPC_SD_M_AREA_POTION", "k", "t", "s", "j", "Potion Merchant Titi")
 		])
@@ -517,9 +522,9 @@ class MapTests(unittest.TestCase):
 		other[0], other[8] = "26399", "99"
 		untranslated = list(field)
 		untranslated[0], untranslated[2] = "15200", "SN_ZONE_15200"
-		vsro["worldmap_localinfo.txt"] = alexandria_map_tables.append_rows(vsro["worldmap_localinfo.txt"],
+		vsro["worldmap_localinfo.txt"] = alexandria_npcs.append_rows(vsro["worldmap_localinfo.txt"],
 			[["1"] + row + ["0"] for row in [field, other, untranslated]])
-		vsro["textdata_object.txt"] = alexandria_map_tables.append_rows(vsro["textdata_object.txt"],
+		vsro["textdata_object.txt"] = alexandria_npcs.append_rows(vsro["textdata_object.txt"],
 			[text("SN_ZONE_CHAOS", "k", "t", "s", "j", "Chaos Maze")])
 		merged, _ = alexandria_map_tables.merge_map_tables(native, vsro, self.REGIONS)
 		rows = {r[0]: r for r in stage1.table_rows(merged["worldmap_localinfo.txt"])}
@@ -606,6 +611,10 @@ class GateLevelCapTests(unittest.TestCase):
 			self.assertEqual(variant_gates.gate_level_cap({variant_gates.LEVEL_CAP_FLAG: value}), variant_gates.NATIVE_LEVEL_CAP, value)
 		self.assertEqual(variant_gates.gate_level_cap({}), variant_gates.NATIVE_LEVEL_CAP)
 
+	def test_100_admits_degree_10_without_the_expansion(self):
+		for value in ("100", " 100 "):
+			self.assertEqual(variant_gates.gate_level_cap({variant_gates.LEVEL_CAP_FLAG: value}), variant_gates.DEGREE10_LEVEL_CAP, value)
+
 	def test_110_lifts_the_cap(self):
 		self.assertEqual(variant_gates.gate_level_cap({variant_gates.LEVEL_CAP_FLAG: "110"}), variant_gates.EXPANSION_LEVEL_CAP)
 
@@ -625,7 +634,7 @@ class GateLevelCapTests(unittest.TestCase):
 				variant.port_stock_enabled({variant.PORT_STOCK_FLAG: value})
 
 	def test_a_value_the_server_refuses_is_refused(self):
-		for value in ("on", "true", "1", "100", "yes"):
+		for value in ("on", "true", "1", "99", "yes"):
 			with self.assertRaises(ValueError, msg=value):
 				variant_gates.gate_level_cap({variant_gates.LEVEL_CAP_FLAG: value})
 
@@ -677,6 +686,10 @@ class AddGatesTests(unittest.TestCase):
 		self.assertEqual(summary["gates"], ["GATE_SD1", "GATE_SD2"])
 		self.assertEqual(written, merged["teleportlink.txt"])
 		self.assertEqual(self.entry_level(merged), ["1", "90", "999"])
+
+	def test_add_gates_keeps_the_authored_level_under_the_100_cap(self):
+		_, merged, _ = self.run_add_gates("100")
+		self.assertEqual(self.entry_level(merged), ["1", "95", "999"])
 
 	def test_add_gates_keeps_the_authored_level_under_the_110_cap(self):
 		_, merged, _ = self.run_add_gates("110")
@@ -732,3 +745,98 @@ class ClearContentTests(unittest.TestCase):
 		with self.assertRaises(SystemExit):
 			variant.clear_content(self.native.parent, self.native)
 		self.assertTrue(self.native_file.is_file())
+
+
+# ================
+# recorded_step
+#
+# The one step of the recorded build in MovedJournalTests.
+# ================
+def recorded_step():
+	return {"n": 1}
+
+
+# ================
+# MovedJournalTests
+#
+# #5187: the variant root must never lay a finished tree down again
+# because a journal's arguments moved - the build refuses and names
+# the move - and stamped_build refuses outright when the native
+# extraction it would build over is not there.
+# ================
+class MovedJournalTests(unittest.TestCase):
+	# ================
+	# test_a_journal_for_other_arguments_refuses_and_moves_nothing_aside
+	#
+	# Through the runner, as the wanted test asks: a journal recorded
+	# under one native path, loaded under another - nothing is moved
+	# aside, and the refusal names both paths.
+	# ================
+	def test_a_journal_for_other_arguments_refuses_and_moves_nothing_aside(self):
+		with tempfile.TemporaryDirectory() as temp:
+			root = Path(temp)
+			variant_root = root / "variant"
+			extracted = variant_root / "extracted"
+			extracted.mkdir(parents=True)
+			(extracted / "kept.txt").write_bytes(b"built")
+			imported = root / "stage1"
+			imported.mkdir()
+			(imported / stage1.MANIFEST_NAME).write_text(json.dumps({"regions": []}), encoding="utf-8")
+			native_was = root / "clients" / "v1.150" / "extracted"
+			native_now = root / "repos" / "extracted"
+			vsro = root / "vsro"
+			# The journal a finished build left, recorded under native_was.
+			runner = variant_steps.Runner(variant_root, ())
+			runner.register("base", recorded_step, ())
+			runner.load({
+				"imported": str(imported), "native": str(native_was),
+				"variant": str(variant_root), "vsro": str(vsro),
+			})
+			runner.begin()
+			runner.result(0)
+			runner.finish()
+			journal = variant_steps.journal_path(variant_root).read_bytes()
+
+			env = {key: value for key, value in os.environ.items()
+				if key not in ("SRO_AVATARS_ZIP", "SRO_V1696_ROOT")}
+			with mock.patch.dict(os.environ, env, clear=True), \
+					mock.patch.object(stage1, "admit_verified_archives", lambda imported: None), \
+					mock.patch.object(stage1, "require_vsro_pin", lambda *args: None):
+				with self.assertRaises(SystemExit) as raised:
+					variant.build_variant(vsro, native_now, variant_root, imported)
+			self.assertIn(
+				f"native: {native_was.resolve()} -> {native_now.resolve()}",
+				str(raised.exception),
+			)
+			# Nothing was moved aside: the finished tree and its journal stand.
+			self.assertEqual((extracted / "kept.txt").read_bytes(), b"built")
+			self.assertEqual(variant_steps.journal_path(variant_root).read_bytes(), journal)
+
+	# ================
+	# test_stamped_build_refuses_a_missing_native_extraction
+	#
+	# With SRO_GAME_ROOT lost, the game root resolves beside the
+	# checkout and its extracted/ is not there; the build refuses
+	# before the stamp is cleared and names the root it resolved.
+	# ================
+	def test_stamped_build_refuses_a_missing_native_extraction(self):
+		with tempfile.TemporaryDirectory() as temp:
+			root = Path(temp)
+			missing = root / "beside-the-checkout" / "extracted"
+			args = SimpleNamespace(
+				budget=None, force=False, imported_root=None,
+				profile_phase=None, resume=False, step=None,
+			)
+			cleared = []
+			with mock.patch.object(variant, "EXTRACTED_ROOT", missing), \
+					mock.patch.object(variant, "GAME_ROOT", missing.parent), \
+					mock.patch.object(variant.variant_stamp, "read_inputs", return_value={}), \
+					mock.patch.object(variant.variant_stamp, "stale_parts", return_value=["arguments"]), \
+					mock.patch.object(variant.variant_stamp, "clear_stamp", cleared.append):
+				with self.assertRaises(SystemExit) as raised:
+					variant.stamped_build(args, root / "vsro", root / "stage1", root / "variant")
+			message = str(raised.exception)
+			self.assertIn(str(missing), message)
+			self.assertIn(str(missing.parent), message)
+			self.assertIn("SRO_GAME_ROOT", message)
+			self.assertEqual(cleared, [])

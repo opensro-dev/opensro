@@ -79,6 +79,24 @@ func RenameNotificationFrame(message string) Frame {
 	return notificationFrameOn(RenameNoticeChannel, message)
 }
 
+// whisperChannel is v1.150's whisper chat type on 0x3667: a named
+// sender's line, shown in the chat log alone (no banner).
+const whisperChannel = 2
+
+// PrivateLineFrame is a whisper-style line from senderName, sent to one
+// session only: a player's own information, never an announcement
+// (port-only use: Activity Honor's balance lines). The layout is
+// the named chat body, [u8 2][u16 nameLen][name][u16 n][n UTF-16 units].
+func PrivateLineFrame(senderName, message string) Frame {
+	text := utf16.Encode([]rune(message))
+	name := []byte(senderName)
+	w := NewWriter(5 + len(name) + 2*len(text)).U8(whisperChannel).U16(uint16(len(name))).Bytes(name).U16(uint16(len(text)))
+	for _, ch := range text {
+		w.U16(ch)
+	}
+	return Frame{Opcode: 0x3667, Payload: w.Payload()}
+}
+
 // DropPlusNotificationFrame is a notice on DropPlusNoticeChannel, always in
 // its extended layout:
 //

@@ -14,7 +14,8 @@ test_image_conversion_jobs.py).
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import atexit
 import importlib
 import os
 import shutil
@@ -26,9 +27,12 @@ from pathlib import Path
 from PIL import Image
 
 SCRATCH = Path(tempfile.mkdtemp(prefix="sro-retire-"))
+# Removed at exit even when no test here runs: discover imports this module
+# for every filtered or sharded run, and tearDownClass runs only with the class.
+atexit.register(shutil.rmtree, SCRATCH, True)
 SCRATCH_ENV = {"SRO_GAME_ROOT": str(SCRATCH / "game"), "SRO_GENERATED_ROOT": str(SCRATCH / "generated")}
 TOUCHED_ENV = [*SCRATCH_ENV, "SRO_BUILD_JOBS", "SRO_FORCE_IMAGE_CONVERT"]
-import sro_paths  # noqa: E402
+from core import sro_paths  # noqa: E402
 
 convert_images = None
 
@@ -38,8 +42,8 @@ convert_images = None
 # ================
 def bind_roots():
 	importlib.reload(sro_paths)
-	module = sys.modules.get("convert_images")
-	return importlib.reload(module) if module else importlib.import_module("convert_images")
+	module = sys.modules.get("core.convert_images")
+	return importlib.reload(module) if module else importlib.import_module("core.convert_images")
 
 
 # ================
@@ -50,7 +54,7 @@ def bind_roots():
 def convert(*arguments) -> None:
 	os.environ["SRO_BUILD_JOBS"] = "1"
 	sys.argv = ["convert_images.py", *arguments]
-	if convert_images.main() != 0:
+	if convert_images.convert() != 0:
 		raise AssertionError("conversion failed")
 
 

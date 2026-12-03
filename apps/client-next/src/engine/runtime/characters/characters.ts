@@ -19,7 +19,7 @@ import { createModifierDelta } from "@/engine/foundation/rendering/modifier-delt
 import { createPresentationIds } from "@/engine/foundation/animation/presentation-ids";
 import { createModelEmission } from "@/engine/foundation/animation/model-emission";
 import { actorQueryRows } from "@/engine/foundation/animation/actor-query-rows";
-import { clocked, type FrameClocks } from "@/engine/foundation/animation/actor-clock";
+import { clocked, createRepublisher, type FrameClocks } from "@/engine/foundation/animation/actor-clock";
 import { createStructureVisuals } from "./structure-visuals";
 import type { GroundVisualClock } from "@/engine/foundation/animation/ground-visual";
 import { createSceneryEmission } from "@/engine/foundation/animation/scenery-emission";
@@ -123,12 +123,41 @@ function stackOf( cause: unknown ): string | undefined {
 	return cause instanceof Error && cause.stack ? cause.stack.slice( 0, 8192 ) : undefined;
 }
 
+// The catalogue manifests one viewer subject resolves from (#5237): a lone
+// monster needs its model row and its motions; a dressed look also needs
+// the roster's dress and the mission item rows. The character-info, sound
+// and drop planes serve the world's labels, combat and audio, none of
+// which a still exercises, so the viewer never downloads them.
+const VIEWER_MONSTER_CATALOGUES: readonly string[] = [
+	"/assets/npc/manifest.json",
+	"/assets/anim/manifest.json"
+];
+const VIEWER_LOOK_CATALOGUES: readonly string[] = [
+	"/assets/char/roster.json",
+	"/assets/data/missionPresentation.json",
+	"/assets/anim/manifest.json"
+];
+
+/*
+================
+viewerCatalogueDemand
+
+The demand list a viewer presentation is built with, by subject kind
+(runtime.ts startViewerRuntime). The world client passes no demand and
+admits the full published set.
+================
+*/
+export function viewerCatalogueDemand( kind: "monster" | "look" ): readonly string[] {
+	return kind === "look" ? VIEWER_LOOK_CATALOGUES : VIEWER_MONSTER_CATALOGUES;
+}
+
 /*
 ================
 createCharacterPresentation
 
 Own character catalog admission and actor assembly across the dock, creation
-preview and world. An active empty dock still needs its catalog admitted.
+preview, world and the viewer's lone subjects. An active empty dock still
+needs its catalog admitted.
 ================
 */
 export function createCharacterPresentation(
@@ -155,7 +184,11 @@ export function createCharacterPresentation(
 	// When an entity's appearance is resolved and its motion decided again
 	// (presentation-due.ts); a test passes always-due rules to compare
 	// against every entity in full.
-	due: PresentationDue = PRESENTATION_DUE
+	due: PresentationDue = PRESENTATION_DUE,
+	// The catalogue manifests this presentation admits (presentation-
+	// catalog.ts): the full set when omitted, a viewer subject's subset
+	// (viewerCatalogueDemand) for the embeddable viewer.
+	catalogueDemand?: readonly string[]
 ) {
 	let probe: CharacterFrameProbe | undefined;
 	let frameWork: import("@/engine/contracts/runtime").FrameWork | undefined;
@@ -222,7 +255,14 @@ export function createCharacterPresentation(
 	const resources = createCharacterResources( assets, renderer, origin ),
 		// 8F9280 measures each rule's 600-unit reach from the audio listener.
 		sounds = createCharacterSounds( play, random.range, () => renderer.audioListener()?.position, soundEnabled );
-	const published = createPresentationCatalog( { resources, sounds, referenceAppearances } );
+	const published = createPresentationCatalog( { resources, sounds, referenceAppearances }, catalogueDemand );
+	// Catalogue results fetched ahead of their turn: the manifests are
+	// demanded together on the owner's shared slots, but admission keeps
+	// the published order, so an early result waits here for its
+	// predecessors (#4767). catalogueHeld marks a rejection: demand then
+	// stays on the rejected manifest alone until it admits (see beginFrame).
+	const catalogueResults = new Map<string, { path: string; buffer: ArrayBuffer; }>();
+	let catalogueHeld = false;
 	const effects = createCharacterEffects(
 		assets,
 		origin,
@@ -255,6 +295,10 @@ export function createCharacterPresentation(
 	// (CICMonster_DeserializeSpawnPacket); the ride models are published.ridesByRider.
 	const linkedRides = auxiliary.linkedRides;
 	const spawnFades = createSpawnFades( linkedRides );
+	// The finalize presenter's held copies (actor-clock.ts
+	// createRepublisher), shared by its visibility, emission and
+	// publication passes: a held fade or hide is the same copy again.
+	const republish = createRepublisher();
 	const avatarOverrides = new Map<number, AvatarOverrideSelection>();
 	const committedAuxiliary = new Map<number, readonly Auxiliary[]>();
 	const auxiliaryActors = auxiliary.auxiliaryActors;
@@ -344,6 +388,8 @@ export function createCharacterPresentation(
 		disappearing.clear();
 		spawnFades.reset();
 		presentationEvents.resetDamageTexts();
+		catalogueResults.clear();
+		catalogueHeld = false;
 		weather.reset();
 		orbs.reset();
 		output.previewReady = false;
@@ -370,8 +416,8 @@ export function createCharacterPresentation(
 	beginFrame
 
 	Opens the frame: entity LOD from where the local player is drawn, the
-	animation delta, the resource budget and the pose samples, then one
-	admitted catalogue result and the next catalogue request.
+	animation delta, the resource budget and the pose samples, then the
+	catalogue admissions in published order and their parallel requests.
 	================
 	*/
 	function beginFrame(
@@ -406,27 +452,67 @@ export function createCharacterPresentation(
 		output.failureCause = null;
 		const { localMover, logicalPose, samples } = createPresentationSamples( entities, gameplay );
 		posePresentation.samples( samples );
-		const result = resources.poll();
-		const skillObjectResult = result && SKILL_OBJECT_MANIFESTS.some( path => path === result.path );
-		if ( result && skillObjectResult ) {
-			try {
-				skillObjects.catalog(
-					result.path,
-					JSON.parse( new TextDecoder( "utf-8", { fatal: true } ).decode( result.buffer ) )
-				);
-				resources.accepted( result.path );
-			} catch ( error ) {
-				resources.rejected( result.path, error );
+		// Every source that landed since the last frame is taken now, not
+		// one per frame: skill manifests catalogue at once, and catalogue
+		// results wait in catalogueResults for their published turn. The
+		// drain also keeps a landed result from looking unrequested: the
+		// resource owner holds no record of a delivered byte source, so
+		// one left in its queue would be fetched a second time (#4767).
+		for ( let result = resources.poll(); result; result = resources.poll() ) {
+			if ( SKILL_OBJECT_MANIFESTS.some( path => path === result.path ) ) {
+				try {
+					skillObjects.catalog(
+						result.path,
+						JSON.parse( new TextDecoder( "utf-8", { fatal: true } ).decode( result.buffer ) )
+					);
+					resources.accepted( result.path );
+				} catch ( error ) {
+					resources.rejected( result.path, error );
+				}
+			} else if ( !catalogueHeld || result.path === published.manifests[published.manifest] ) {
+				// While a rejection holds demand, a successor landing now
+				// still predates the repair: drop it for a fresh fetch
+				// once the rejected manifest admits (see below).
+				catalogueResults.set( result.path, result );
 			}
 		}
-		if ( result && !skillObjectResult ) published.admit( result );
+		// The demanded catalogues fetch together (independent byte sources
+		// on the asset owner's shared slots) but admit in the published
+		// order: a result that lands early waits in catalogueResults for
+		// its predecessors, so the lookups every manifest projects keep
+		// the order the catalogue owner promises (#4767).
+		while ( published.manifest < published.manifests.length ) {
+			const nextPath = published.manifests[published.manifest]!;
+			const ready = catalogueResults.get( nextPath );
+			if ( !ready ) break;
+			catalogueResults.delete( nextPath );
+			const before = published.manifest;
+			published.admit( ready );
+			if ( published.manifest === before ) {
+				// Rejected (admit keeps the counter on a manifest it
+				// refuses): the buffered successors were fetched before
+				// whatever repair this manifest's retry waits for, and
+				// the one-at-a-time chain never held copies across a
+				// rejection, so they go back for fresh ones. Demand holds
+				// on the rejected manifest until it admits, which also
+				// keeps a manifest that can never admit from costing a
+				// successor refetch on every retry.
+				catalogueResults.clear();
+				catalogueHeld = true;
+				break;
+			}
+			catalogueHeld = false;
+		}
 		// An empty roster is an active dock: it must admit the catalog before
 		// dockReady can reveal the button that opens character creation.
-		if (
-			(entities.length || dock || preview) &&
-			published.manifest < (dock || preview ? 1 : published.manifests.length)
-		) {
-			resources.manifest( published.manifests[published.manifest]! );
+		if ( entities.length || dock || preview ) {
+			const demanded = dock || preview ? 1 : published.manifests.length;
+			const frontier = catalogueHeld ? Math.min( demanded, published.manifest + 1 ) : demanded;
+			for ( let index = published.manifest; index < frontier; index++ ) {
+				if ( !catalogueResults.has( published.manifests[index]! ) ) {
+					resources.manifest( published.manifests[index]! );
+				}
+			}
 		}
 		if ( published.manifest === published.manifests.length ) {
 			const path = skillObjects.nextManifest( entities );
@@ -695,9 +781,15 @@ export function createCharacterPresentation(
 			const held = heldPose( gid );
 			if ( held ) heldPoses.set( gid, held );
 		}
+		// The clocks of the actors the frame republishes unchanged: a new
+		// table each frame, published with next (actor-clock.ts). It is made
+		// before the event step so effect actors publish into it as the
+		// bodies do below.
+		const clocks: FrameClocks = new Map();
 		const { hitByActor, effectActors, pendingDeaths } = presentationEvents.step(
 			{
 				entities,
+				clocks,
 				selectedGids: new Set( selected.map( entity => entity.gid ) ),
 				gameplay,
 				seconds,
@@ -730,9 +822,6 @@ export function createCharacterPresentation(
 			published
 		);
 		const active = new Set( entities.map( entity => entity.gid ) ), next = new Map<number, CharacterActor>();
-		// The clocks of the actors next republishes unchanged: a new table each
-		// frame, published with next (actor-clock.ts).
-		const clocks: FrameClocks = new Map();
 		// Admission order owns idle RNG, before distance/camera presentation selection.
 		const deadGids = new Set( gameplay?.vitals.filter( v => v.hp === 0 ).map( v => v.gid ) ?? [] );
 		probe?.detailEnd( "presentation-events" );
@@ -919,6 +1008,7 @@ export function createCharacterPresentation(
 				animationHolders,
 				particleHolders,
 				player: gameplay?.pose ?? undefined,
+				clocks,
 				arenaLoot: presented.survival ?
 					entities.filter( entity => entity.groundItem && entity.refObjId !== 9272 ) :
 					undefined
@@ -948,7 +1038,7 @@ export function createCharacterPresentation(
 			}
 		);
 		auxiliary.presentBooths(
-			{ entities, seconds, next, animationHolders, particleHolders },
+			{ entities, seconds, next, animationHolders, particleHolders, clocks },
 			{ boothModels: published.boothModels, items: published.items, resources, renderer }
 		);
 		for ( const gid of avatarOverrides.keys() ) if ( !active.has( gid ) ) avatarOverrides.delete( gid );
@@ -956,14 +1046,14 @@ export function createCharacterPresentation(
 		posePresentation.retain( active );
 		selectCameraTarget( { local, gameplay, next, entitiesByGid }, output, published );
 		applyCharacterVisibility(
-			{ entities, next, clocks, local, gameplay, seconds, cameraPitch, concealmentSkills, entityLod },
+			{ entities, next, clocks, republish, local, gameplay, seconds, cameraPitch, concealmentSkills, entityLod },
 			output
 		);
 		presentDisappearing(
 			{ disappearing, seconds, next, animationDeltaMs, resources, animationHolders, particleHolders }
 		);
 		const modelParticles = presentEmission(
-			{ entities, next, clocks, seconds, hideSilkCos, particleHolders, animationHolders, frameWork },
+			{ entities, next, clocks, republish, seconds, hideSilkCos, particleHolders, animationHolders, frameWork },
 			{
 				resources,
 				renderer,
@@ -975,7 +1065,7 @@ export function createCharacterPresentation(
 			}
 		);
 		publishCharacters(
-			{ local, gameplay, next, clocks, seconds, blindHeld, modelParticles },
+			{ local, gameplay, next, clocks, republish, seconds, blindHeld, modelParticles },
 			output,
 			published,
 			{ renderer, resources, mallPreview, costumeDoll, portraitEmission }
@@ -1266,7 +1356,9 @@ export function createCharacterPresentation(
 		takePresentationDegradations() {
 			const taken = output.degradations;
 			output.degradations = [];
-			return taken;
+			// The resource owner's missing effect programs ride the same
+			// drain (#4823): one skipped cosmetic step, never a failure.
+			return [ ...taken, ...resources.takeDegradations() ];
 		},
 		failure: () =>
 			resources.failure() ??

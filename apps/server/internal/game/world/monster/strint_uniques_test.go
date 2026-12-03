@@ -259,6 +259,36 @@ func TestStrIntUniquesReferenceCollisionFails(t *testing.T) {
 
 /*
 ================
+TestStrIntBaseCodename
+
+The suffix knowledge has one owner: an STR or INT copy of a roster unique
+resolves to its base, and a tomb _L2/_L3 row, a _CLON row, a roster base
+itself and an unknown codename resolve to nothing.
+================
+*/
+func TestStrIntBaseCodename(t *testing.T) {
+	for _, tc := range []struct {
+		codename string
+		base     string
+		want     bool
+	}{
+		{"MOB_CH_TIGERWOMAN_STR", "MOB_CH_TIGERWOMAN", true},
+		{"MOB_EU_KERBEROS_INT", "MOB_EU_KERBEROS", true},
+		{"MOB_CH_TIGERWOMAN", "", false},
+		{"MOB_TQ_BLACKSNAKE_L3", "", false},
+		{"MOB_TQ_SNAKEGENERAL_CLON", "", false},
+		{"MOB_RM_ROC_STR", "", false},
+		{"ITEM_CH_SWORD_09_A", "", false},
+	} {
+		base, ok := StrIntBaseCodename(tc.codename)
+		if base != tc.base || ok != tc.want {
+			t.Fatalf("%s: base %q/%v, want %q/%v", tc.codename, base, ok, tc.base, tc.want)
+		}
+	}
+}
+
+/*
+================
 refIDInTemplate
 ================
 */

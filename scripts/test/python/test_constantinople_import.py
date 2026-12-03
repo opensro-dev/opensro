@@ -3,8 +3,8 @@
 test_constantinople_import.py - the Constantinople fortress import's rules.
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
-import later_fixtures  # noqa: E402
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import later_fixtures
 import json
 import os
 import struct
@@ -13,10 +13,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import constantinople_import as ct
-import import_vsro_alexandria as tables
-import skytemple_import as sky
-import sro_pk2
+from content import constantinople_import as ct
+from vsro import import_vsro_alexandria as tables
+from content import skytemple_import as sky
+from core import sro_pk2
 from test_skytemple_import import region_navmesh
 
 

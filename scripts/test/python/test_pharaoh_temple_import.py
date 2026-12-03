@@ -11,14 +11,15 @@ engine's monster pass are pinned in test_later_shard_bands and
 test_later_world_import.
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import os
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-import pharaoh_temple_import as temple  # noqa: E402
+from content import pharaoh_temple_import as temple
+from core import build_env
 
 CONTROLS = {"SightRange": 100, "ChangeTarget": 2, "AggressType": 0}
 
@@ -164,8 +165,8 @@ class PharaohTempleSwitchTest(unittest.TestCase):
 
 	def test_on_without_a_client_refuses_by_its_variable(self):
 		with tempfile.TemporaryDirectory() as temp, \
-				mock.patch.dict(os.environ, {temple.FLAG: "on", temple.ROOT_ENV: ""}):
-			with self.assertRaisesRegex(SystemExit, temple.ROOT_ENV):
+				mock.patch.dict(os.environ, {temple.FLAG: "on", build_env.V1696_ROOT_ENV: ""}):
+			with self.assertRaisesRegex(SystemExit, build_env.V1696_ROOT_ENV):
 				temple.add_pharaoh_temple_monsters(Path(temp), Path(temp) / "out")
 
 

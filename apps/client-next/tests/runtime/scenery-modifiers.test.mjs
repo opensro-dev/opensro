@@ -369,3 +369,40 @@ test("the character reader keeps a Rev multi-texture payload for the GLB", async
 	);
 	assert.deepEqual( materialBsrModifiers( bsr ).multiTextureModifiers, bsr.multiTextureModifiers );
 });
+
+test("a world object a modifier blends keeps its depth writes unless the modifier turns them off", () => {
+	// flame_sroom01.bsr's ambient modifier: blend SRCALPHA/INVSRCALPHA with
+	// stage 0 from the texture, words50 [1, 1, 0, 0] (no +0x58 depth-write
+	// word). The object pass keeps writing depth, so the floor hides the
+	// lava sheet below it; words50[2] = 1 turns the writes off.
+	const modifier = words => ({
+		kind: 2,
+		stateId: -1,
+		animationSetName: "ambient",
+		baseWords: [ 0, 1, 272, 0xffffffff, 0, 0 ],
+		colors: [ { time: 0, value: [ 0.83, 0.75, 0.79, 1 ] } ],
+		flags: 3,
+		words50: words,
+		bytes60: [ 5, 6, 5, 0, 2, 2, 2, 2, 128, 7, 100, 200, 0, 0, 128, 63 ]
+	});
+	const bind = words =>
+		unboundSceneryMaterial(
+			base,
+			{ materialModifiers: [ modifier( words ) ], textureModifiers: [] },
+			0,
+			m => assert.fail( m )
+		);
+	assert.equal( bind( [ 1, 1, 0, 0 ] ).blend, true );
+	assert.equal( bind( [ 1, 1, 0, 0 ] ).depthWrite, true );
+	assert.equal( bind( [ 1, 1, 1, 0 ] ).depthWrite, false );
+	assert.equal( bind( [ 1, 0, 0, 0 ] ).depthWrite, base.depthWrite );
+	assert.equal(
+		unboundSceneryMaterial(
+			{ ...base, blend: true },
+			{ materialModifiers: [ modifier( [ 1, 1, 0, 0 ] ) ], textureModifiers: [] },
+			0,
+			m => assert.fail( m )
+		).depthWrite,
+		base.depthWrite
+	);
+});

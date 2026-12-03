@@ -31,6 +31,7 @@ import {
 } from "./resourceIo.mjs";
 import { discoverCifLayouts } from "./cifLayoutCatalog.mjs";
 import { applyCifPreprocessor, loadCifDefines } from "./cifPreprocessor.mjs";
+import { attachCifSpriteResources, copyCifSectionSprites } from "./cifSpriteResources.mjs";
 import { runtimeCifButtonImageReferences, runtimeCifImageReferences } from "./cifRuntimeImageCatalog.mjs";
 import { listTextDataShardNames } from "./textDataIo.mjs";
 import {
@@ -549,6 +550,8 @@ async function copyItemDataIconImages( ddjPaths, copiedImages ) {
 /*
 ================
 buildLayoutBundle
+
+Preprocess and parse an authored layout, then copy and describe its sprites.
 ================
 */
 async function buildLayoutBundle( sourcePath, copiedImages, cifDefines ) {
@@ -558,35 +561,15 @@ async function buildLayoutBundle( sourcePath, copiedImages, cifDefines ) {
 	const spritePaths = new Set();
 
 	for ( const section of layout.sections ) {
-		for ( const node of section.nodes ) {
-			if ( !node.ddj ) {
-				continue;
-			}
-
-			for ( const ddjPath of expandAuthoredDdjPaths( node ) ) {
-				spritePaths.add( ddjPath );
-				await copyImageReference( ddjPath, copiedImages );
-			}
-		}
+		await copyCifSectionSprites( section, {
+			spritePaths,
+			copiedImages,
+			expand: expandAuthoredDdjPaths,
+			copy: copyImageReference
+		} );
 	}
 
-	layout.resourcesByDdjPath = {};
-	for ( const ddjPath of spritePaths ) {
-		const resource = await describeSpriteResource( ddjPath );
-		if ( resource ) {
-			layout.resourcesByDdjPath[normalizeAssetPath( ddjPath )] = resource;
-		}
-	}
-	for ( const section of layout.sections ) {
-		for ( const node of section.nodes ) {
-			const resource = node.ddj ?
-				layout.resourcesByDdjPath[normalizeAssetPath( node.ddj.sourcePath )] :
-				undefined;
-			if ( resource ) {
-				node.ddj = { ...resource };
-			}
-		}
-	}
+	await attachCifSpriteResources( layout, spritePaths, describeSpriteResource );
 
 	return layout;
 }
@@ -603,7 +586,7 @@ The polymorphic vt+0x34 DDJ/content landing:
   gate instead of manufacturing a resource.
 ================
 */
-function expandAuthoredDdjPaths( node ) {
+export function expandAuthoredDdjPaths( node ) {
 	const sourcePath = normalizeAssetPath( node.ddj.sourcePath );
 	if ( /\.ddj$/i.test( sourcePath ) ) {
 		if ( node.type !== "CIFButton" ) {
@@ -653,13 +636,25 @@ async function readPngHeader( file ) {
 /*
 ================
 describeSpriteResource
+
+Resolve a v1.150 image path and describe the corresponding PNG.
 ================
 */
 async function describeSpriteResource( ddjPath ) {
 	const publicPath = imagePublicPath( ddjPath );
 	const relativePublic = publicPath.replace( /^\/assets\/images\//, "" );
 	const source = path.join( imageSourceRoot, relativePublic );
+	return describeSpriteFile( ddjPath, publicPath, source );
+}
 
+/*
+================
+describeSpriteFile
+
+Describe a published PNG by its header, or return null when it is absent.
+================
+*/
+export async function describeSpriteFile( ddjPath, publicPath, source ) {
 	if ( !(await exists( source )) ) {
 		return null;
 	}
@@ -980,4 +975,4 @@ function imagePublicPath( ddjPath ) {
 }
 const applyPreprocessor = applyCifPreprocessor;
 
-export { applyPreprocessor, copyItemDataIconImages, imagePublicPath, parseCifLayout };
+export { applyPreprocessor, attachCifSpriteResources, copyItemDataIconImages, imagePublicPath, parseCifLayout };

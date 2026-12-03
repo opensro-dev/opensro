@@ -5,8 +5,8 @@
 			"apps/client-next",
 			"scripts/build",
 			"scripts/lib",
-			"scripts/rebuildLock.mjs",
-			"scripts/rebuild_lock.py",
+			"scripts/lib/rebuildLock.mjs",
+			"scripts/core/rebuild_lock.py",
 			"scripts/checks/check_asset_delivery.mjs",
 			"package.json",
 			"pnpm-lock.yaml",
@@ -16,9 +16,25 @@
 		"server": [
 			"apps/server",
 			"scripts/checks/check_go_server.mjs",
+			"scripts/build/world/paths.mjs",
+			"scripts/checks/checkStamps.mjs",
 			"@go,version",
 			"!apps/server/.generated/game-data/1.150/server/manifest.json",
 			"!.generated/client-public/assets/packs/manifest.json"
+		],
+		"data": [
+			"apps/client-next",
+			"apps/server",
+			"scripts",
+			"package.json",
+			"pnpm-lock.yaml",
+			"pnpm-workspace.yaml",
+			"@node,--version",
+			"@go,version",
+			"@node,scripts/build/shared/serverDataKey.mjs",
+			":(exclude,glob)apps/server/**/*.go",
+			":(exclude,glob)**/*.test.mjs",
+			":(exclude,glob)scripts/test/python/test_*.py"
 		]
 	}
 }

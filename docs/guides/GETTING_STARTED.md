@@ -15,7 +15,7 @@ deployment tooling is not part of this repository.
 | Go | 1.27.1, the release `apps/server/go.mod` names; an older Go downloads it automatically |
 | Node.js | 24 LTS (CI runs it); 22.15 is the oldest supported |
 | pnpm | 12.6.0, the version `package.json` `packageManager` names; through Corepack (`npm install --global corepack` if missing) |
-| Python | 3.12 (`py -3`) with `py -3 -m pip install -r scripts/requirements-build.txt`: client extraction, image and font conversion, cursor extraction |
+| Python | 3.12 (`py -3`) with `py -3 -m pip install -r scripts/config/requirements-build.txt`: client extraction, image and font conversion, cursor extraction |
 | ffmpeg | Any current build on `PATH`; `assets prepare` converts the client's OGG music to MP3 with it |
 | DirectX End-User Runtime | Install [Microsoft's runtime](https://www.microsoft.com/en-us/download/details.aspx?id=35); lens mip generation uses its 32-bit `d3dx9_39.dll`. Windows' built-in DirectX alone does not supply this library. Without it (no elevation, Remote Desktop), set `SRO_PORTABLE_MIPS=1` for a local build: the portable generator writes equivalent mips that are not byte-identical. |
 | Browser | Current Chrome or Edge with WebGPU |
@@ -74,7 +74,7 @@ Then, from the checkout:
 $env:SRO_GAME_ROOT = 'D:\Games\Silkroad-v1.150'   # only if the client is elsewhere
 $env:SRO_PROBE_CHROME_EXECUTABLE = '<path-to-your-chrome-install>' # only if Google Chrome is not installed
 corepack pnpm install --frozen-lockfile
-py -3 -m pip install -r scripts/requirements-build.txt
+py -3 -m pip install -r scripts/config/requirements-build.txt
 corepack pnpm assets prepare            # extract the archives, convert the music (a few minutes)
 corepack pnpm assets doctor             # every input and tool, with the fix for each problem
 corepack pnpm assets build full         # outdoor world, everything else, every family; about 6 minutes on 16 cores
@@ -111,9 +111,9 @@ without it leaves out:
 
 | Variable | What it names | Pin | Without it |
 | --- | --- | --- | --- |
-| `SRO_VSRO_ROOT` | a VSRO client folder (its five `.pk2` archives) | `scripts/vsro_archive_pins.json` | no Alexandria, later dungeon maps, tomb minimap or world-map buttons |
-| `SRO_V1696_ROOT` | a v1.696 client folder (its five `.pk2` archives) | `scripts/v1696_archive_pins.json` | no v1.696 worlds, Rigid scrolls, later mall goods or map and macro guides |
-| `SRO_AVATARS_ZIP` | the packed later-avatar archive (`scripts/pack_avatars.py`) | `scripts/avatars_archive_pins.json` | no later mall avatars |
+| `SRO_VSRO_ROOT` | a VSRO client folder (its five `.pk2` archives) | `scripts/data/vsro_archive_pins.json` | no Alexandria, later dungeon maps, tomb minimap or world-map buttons |
+| `SRO_V1696_ROOT` | a v1.696 client folder (its five `.pk2` archives) | `scripts/data/v1696_archive_pins.json` | no v1.696 worlds, Rigid scrolls, later mall goods or map and macro guides |
+| `SRO_AVATARS_ZIP` | the packed later-avatar archive (`scripts/avatars/pack_avatars.py`) | `scripts/data/avatars_archive_pins.json` | no later mall avatars |
 
 Each source is checked against its pin before anything is read, and a
 different file fails the build. The archives are never committed.
@@ -198,7 +198,7 @@ Settings for the run live in the checked-in
 line is passed to both server processes as environment (server tuning
 flags such as `SRO_TICK_RATE` go there - see `apps/server/AGENTS.md`).
 
-`pnpm dev:https` serves the same client over TLS for other devices on
+`pnpm --filter @sro/client-next dev:https` serves the same client over TLS for other devices on
 your network, once the stack is up; see
 [HOSTING.md](../../apps/client-next/docs/HOSTING.md).
 
@@ -234,7 +234,7 @@ with Homebrew and [uv](https://docs.astral.sh/uv/):
 ```sh
 brew install go node ffmpeg uv unar
 corepack enable --install-directory ~/.local/bin pnpm
-uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -r scripts/requirements-build.txt
+uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -r scripts/config/requirements-build.txt
 export SRO_PYTHON="$PWD/.venv/bin/python"   # used by every asset build step
 ```
 

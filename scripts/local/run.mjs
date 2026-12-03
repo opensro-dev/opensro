@@ -35,7 +35,7 @@ starts fresh.
 
 Three stops name their own fix instead of dying inside a child (#3081):
 the runner upgrades a local authority left behind by a schema bump
-(copy under .state/backups first, the offline upgrader second, never
+(the offline upgrader keeps its own copy and the run names it, never
 for a schema its own validator refuses); the doctor compares the
 assets the client requires at startup against the published pack
 manifest, not just the directory's existence; and a stdin close before
@@ -287,7 +287,7 @@ async function doctor( settings, verbose ) {
 	check(
 		existsSync( serverData ) && statSync( serverData ).isDirectory(),
 		"server game data is built",
-		"run `pnpm assets build full` then `pnpm task build server-game-data`"
+		"run `pnpm assets build full` then `pnpm task build server-game-data:local`"
 	);
 	// The client loads published assets only (the pack index), so a loose
 	// tree with a stale manifest is not built enough: compare the startup
@@ -431,8 +431,8 @@ async function run( settings ) {
 	mkdirSync( binDir, { recursive: true } );
 	buildBinaries();
 	// Before provisioning and before any child opens the store: an
-	// authority left behind by a schema bump is upgraded in place (its
-	// copy stays under the world's backups), never discovered by the
+	// authority left behind by a schema bump is upgraded in place (the
+	// upgrader keeps its own copy and names it), never discovered by the
 	// GameWorld's exact-version refusal.
 	const authorityDir = authorityDirFor( settings, shard.id );
 	const worldLine = describeWorld( worldRoot, checkoutStateDir, await countWorldCharacters( authorityDir ) );
@@ -440,8 +440,7 @@ async function run( settings ) {
 	try {
 		upgradeLocalAuthority( {
 			dir: authorityDir,
-			tool: path.join( binDir, `sro-authority-upgrade${exeSuffix}` ),
-			backupsDir
+			tool: path.join( binDir, `sro-authority-upgrade${exeSuffix}` )
 		} );
 	} catch ( error ) {
 		console.error( `pnpm local: ${error.message}` );

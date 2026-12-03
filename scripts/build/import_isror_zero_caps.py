@@ -21,8 +21,8 @@ import hashlib
 import pathlib
 import struct
 
-from isror_nest_table import NATIVE_NEST_TABLE
-from loot_sql_pages import Backup
+from build.isror_nest_table import NATIVE_NEST_TABLE
+from build.loot_sql_pages import Backup
 
 # Anchors match within this distance: the evidence prints float32 values
 # rounded to six figures.
@@ -102,7 +102,3 @@ def main():
 	]
 	args.output.write_text("\n".join(header + lines) + "\n", encoding="utf-8", newline="\n")
 	print(f"Wrote {len(lines)} zero-cap nests with native caps")
-
-
-if __name__ == "__main__":
-	main()

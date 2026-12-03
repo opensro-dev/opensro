@@ -20,7 +20,7 @@ import pathlib
 import struct
 import subprocess
 
-from loot_sql_pages import Backup, variable_fields
+from build.loot_sql_pages import Backup, variable_fields
 
 # Restrict kind 2: refused while a transport is summoned (513B1A).
 TRANSPORT_RESTRICT = 2
@@ -116,7 +116,3 @@ def main():
 	formatted = subprocess.run(["gofmt"], input="\n".join(lines).encode("utf-8"), capture_output=True, check=True)
 	args.output.write_bytes(formatted.stdout)
 	print(f"Generated {len(merged)} teleport links, {sum(merged.values())} refuse a transport")
-
-
-if __name__ == "__main__":
-	main()

@@ -20,8 +20,8 @@ import hashlib
 import json
 from pathlib import Path
 
-from import_temple_trigger_evidence import FIRST_WORLD, LAST_WORLD, SOURCE_SHA256, read_table, table_columns
-from loot_sql_pages import Backup
+from build.import_temple_trigger_evidence import FIRST_WORLD, LAST_WORLD, SOURCE_SHA256, read_table, table_columns
+from build.loot_sql_pages import Backup
 
 OUTPUT = Path(__file__).resolve().parents[1] / "data/temple-attendant-source.json"
 
@@ -105,7 +105,3 @@ def main():
 	parser.add_argument("backup", type=Path)
 	args = parser.parse_args()
 	OUTPUT.write_text(json.dumps(project(args.backup), indent=2) + "\n", encoding="utf-8")
-
-
-if __name__ == "__main__":
-	main()

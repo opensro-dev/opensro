@@ -22,8 +22,7 @@ public/assets/npc/manifest.json (the runtime unlock in AvatarVatLoader /
 ciCharactorDrawVisualSystem is phase 2 and reads that block; until then the
 artifacts are inert).
 
-Usage (from rebuild/):
-  node scripts/build/char/buildNpcVatAssets.mjs
+Run alone: pnpm task assets:step -- buildNpcVatAssets
 
 ===========================================================================
 */
@@ -31,9 +30,7 @@ Usage (from rebuild/):
 import { CLIENT_PUBLIC_ROOT } from "../../lib/generatedRoot.mjs";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { containedPublicFile } from "../shared/assetPaths.mjs";
-import { isMainScript } from "../shared/fsUtils.mjs";
 import { sha256Hex } from "../shared/hash.mjs";
 import { readJsonOrNullSync } from "../shared/jsonOut.mjs";
 import { npcManifestModels } from "../shared/npcManifest.mjs";
@@ -52,8 +49,6 @@ import {
 } from "./buildCrowdVatAssets.mjs";
 import { runVatPipeline } from "./vatPipeline.mjs";
 
-const scriptDir = path.dirname( fileURLToPath( import.meta.url ) );
-const rebuildRoot = path.resolve( scriptDir, "..", "..", ".." );
 const npcManifestPath = path.join( CLIENT_PUBLIC_ROOT, "assets", "npc", "manifest.json" );
 
 // Mirrors CICHARACTOR_DRAW_CLIP_ROLE_WHITELIST (ciCharactorDrawVisualSystem.ts):
@@ -288,17 +283,6 @@ export async function buildNpcVatAssets( options = {} ) {
 		shareByGlb: true,
 		skipMissingGlb: true,
 		skipEmptyBake: true,
-		refreshSidecars: true,
 		cleanupRoot: path.join( path.dirname( manifestPath ), "vat" )
 	} );
-}
-
-if ( isMainScript( import.meta.url ) ) {
-	const result = await buildNpcVatAssets();
-	console.log(
-		`[npc-vat] built ${result.built}, reused ${result.reused}, shared ${result.shared}, ` +
-			`skipped ${result.skipped}, ` +
-			`failed ${result.failed}, indexed ${result.assetCount}`
-	);
-	console.log( `[npc-vat] precision census: ${formatVatPrecisionCensus( result.precision )}` );
 }

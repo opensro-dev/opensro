@@ -7,23 +7,26 @@ Pins which later character rows the winter import admits (the winter
 kinds and So-Ok's Pandora's Box monster, under the level cap) and the
 presentation half it shares with the rigid scrolls: the kinds'
 characterinfo rows join the native section, their sound rules join the
-native table, and the switch off takes the rules away again. The item
+native table, and a build without the later client takes the rules away
+again. The event switch never decides what the build stages (#4925). The item
 half admits the flake, the four Edenp balloons (each naming the buff
 skill staged for it) and the Devil's Spirit magic stone, and authors the
 Alchemy luck scroll from the Hit Scroll.
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
-import later_tables  # noqa: E402
-import alexandria_npcs as characters  # noqa: E402
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+from content import later_tables
+from content import alexandria_npcs as characters
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
-import cap110_monsters as cap110
-import later_world_import
-import winter_event_import as winter
+from cap110 import cap110_monsters as cap110
+from content import later_world_import
+from content import winter_event_import as winter
+from core import build_env
 
 
 # ================
@@ -76,27 +79,49 @@ NATIVE_SOUND = "\tMOB_CH_TIGER\tSND_STAND\t-\t-\t-\t-\t0\tCommon\\\ttiger.wav\t8
 
 
 # ================
+# Staged
+#
+# The sentinel a patched pin check raises: reaching it proves the build
+# went on to stage the rows from the later client.
+# ================
+class Staged(Exception):
+	pass
+
+
+# ================
 # WinterSwitchTest
 #
-# The kinds import only in a mode that spawns them: the decoration mode
-# (#4676) and an unknown mode leave them out, and such a build reaps a
-# previous import before it reads any archive.
+# The event's rows are game data, built in whenever the pinned v1.696
+# client is there (#4925): the switch and its mode decide at boot what
+# the server spawns and hands out, never what the build stages, so a
+# character still holding a balloon after the event resolves it.
 # ================
 class WinterSwitchTest(unittest.TestCase):
-	def test_the_kinds_follow_the_modes_that_spawn_them(self):
-		for mode, on in (("", True), ("winter", True), (" So_Ok_2006 ", True), ("decoration", False), ("snow", False)):
-			with self.subTest(mode=mode):
-				self.assertEqual(winter.flag_enabled({winter.FLAG: "on", winter.MODE_ENV: mode}), on)
-		self.assertFalse(winter.flag_enabled({winter.FLAG: "off", winter.MODE_ENV: "winter"}))
+	def test_the_switch_does_not_decide_the_build(self):
+		for env in ({}, {winter.FLAG: "off"}, {winter.FLAG: "on", "SRO_CHRISTMAS_EVENT_MODE": "decoration"}, {winter.FLAG: "on"}):
+			with self.subTest(env=env), tempfile.TemporaryDirectory() as folder:
+				root = Path(folder)
+				native, out = root / "native", root / "out"
+				native.mkdir()
+				out.mkdir()
 
-	def test_the_decoration_mode_reaps_without_reading_an_archive(self):
+				# ================
+				# staged
+				# ================
+				def staged(*_args, **_kwargs):
+					raise Staged()
+
+				with mock.patch.object(later_world_import, "require_pin", staged), self.assertRaises(Staged):
+					winter.add_winter_monsters(native, out, {**env, build_env.V1696_ROOT_ENV: str(root / "client")})
+
+	def test_without_the_later_client_a_build_reaps_without_reading_an_archive(self):
 		with tempfile.TemporaryDirectory() as folder:
 			root = Path(folder)
 			native, out = root / "native", root / "out"
 			native.mkdir()
 			out.mkdir()
-			env = {winter.FLAG: "on", winter.MODE_ENV: "decoration", winter.ROOT_ENV: str(root / "no-such-client")}
-			self.assertEqual(winter.add_winter_monsters(native, out, env), {"enabled": False, "reason": "off"})
+			summary = winter.add_winter_monsters(native, out, {winter.FLAG: "on"})
+			self.assertEqual(summary, {"enabled": False, "reason": f"{build_env.V1696_ROOT_ENV} is not set"})
 
 
 # ================

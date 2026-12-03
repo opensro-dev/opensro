@@ -11,7 +11,7 @@ broken or not - is reported, unless that tree's override names another one.
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import os
 import shutil
 import sys
@@ -19,7 +19,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import sro_paths  # noqa: E402
+from core import sro_paths
 
 
 # ================

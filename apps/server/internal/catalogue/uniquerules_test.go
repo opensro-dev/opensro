@@ -77,6 +77,21 @@ func TestDropTablesPublishUniqueRules(t *testing.T) {
 	if unique := BuildDropTables(monsters, itemID, Header{}).Unique; unique == nil || !unique.MaxLevelLoot || !unique.SealDrops {
 		t.Fatalf("opt-ins on: unique %+v, want both published", unique)
 	}
+	// The Sun table rides the seal rule: every unique's chance per 10000 is
+	// published while seal drops run, keyed by base codename.
+	if unique := BuildDropTables(monsters, itemID, Header{}).Unique; unique == nil || unique.SunChances["MOB_CH_TIGERWOMAN"] != 100 {
+		t.Fatalf("seal drops on: sun chances %v, want Tiger Girl at 100", unique)
+	}
+
+	setRules("off", "off", "off", "on")
+	if unique := BuildDropTables(monsters, itemID, Header{}).Unique; unique == nil || !unique.SealDrops || len(unique.SunChances) == 0 {
+		t.Fatalf("seals only: unique %+v, want the rule and its Sun table", unique)
+	}
+
+	setRules("off", "off", "on", "off")
+	if unique := BuildDropTables(monsters, itemID, Header{}).Unique; unique == nil || unique.SealDrops || unique.SunChances != nil {
+		t.Fatalf("max level only: unique %+v, want no Sun table", unique)
+	}
 
 	setRules("off", "off", "off", "off")
 	if unique := BuildDropTables(monsters, itemID, Header{}).Unique; unique != nil {

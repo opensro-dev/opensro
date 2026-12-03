@@ -612,6 +612,7 @@ func clonePopulatedCharacter() *Character {
 		LevelReachedAt:          map[uint8]int64{1: 1},
 		ItemGroupCooldowns:      map[uint32]int64{1: 1},
 		InstanceGroupCooldowns:  map[string]InstanceGroupCooldown{"GROUP_INS_GOD": {Layer: 1, Allocation: 2, ExpiryUnixMs: 3}},
+		CollectionBook:          map[uint32]uint32{1: 0x80},
 		TimedSkillJobs:          []TimedSkillJob{{SkillID: 1}},
 		Masteries:               []CharacterMastery{{ID: 1}},
 		Skills:                  []uint32{1},
@@ -620,6 +621,7 @@ func clonePopulatedCharacter() *Character {
 		QuickSlots:              []QuickSlotBinding{{Slot: 1}},
 		CompletedQuestIds:       []uint32{1},
 		QuestCompletionCounts:   map[uint32]uint32{1: 1},
+		DailyCompletionDays:     map[uint32]uint32{1: 20261203},
 		QuestSupplies:           map[uint32]QuestSupplyState{1: {Day: 1}},
 		EndedQuestIds:           []uint32{1},
 		ActiveQuests: []ActiveQuestRecord{{
@@ -631,6 +633,8 @@ func clonePopulatedCharacter() *Character {
 		SookChest:          &ArenaChest{ID: "run", Items: []InventoryRow{{RefObjID: 1, MagicOptions: []uint64{2}}}},
 		EnterEventGroupIds: []uint32{1},
 		BlockedWhisperers:  []string{"a"},
+		JobWarPaid:         &JobWarPaidKeys{"20261124-2000-r|1|hunter-base|1"},
+		JobKept:            &KeptJobs{{Type: JobHunter, Grade: 2, Exp: 30, Alias: "Hawk"}},
 		Friends:            []FriendRecord{{ID: 1}},
 		RaceIndex:          i64p(1),
 		Gender:             i64p(1),
@@ -825,6 +829,95 @@ func TestCloneCharacterStagedSharesQuietInventoryRows(t *testing.T) {
 	source.MissionInventory[20].MagicOptions[0] = 99
 	if staged.MissionInventory[10].MagicOptions[0] == 99 || staged.MissionInventory[20].MagicOptions[0] == 99 {
 		t.Fatal("a record write crossed into the staged copy")
+	}
+}
+
+/*
+================
+TestStagedInventoryRowEqualityAgreesWithDeepEqual
+
+The staged clone shares a row the compiled comparison (inventoryRowEqual)
+calls unmoved; that answer must be reflect.DeepEqual's, or a share can
+cross a write the clone was made to keep out. Every field DeepEqual
+reads is moved in turn - the moves are keyed by field name and checked
+against the struct itself, so a field added to InventoryRow later and
+forgotten here fails this test - then the two children it reads
+through.
+================
+*/
+func TestStagedInventoryRowEqualityAgreesWithDeepEqual(t *testing.T) {
+	base := InventoryRow{
+		RecordID: 9, Slot: 3, RefObjID: 44, Codename: "ITEM_BENCH", TypeFlags: 5,
+		Plus: 2, VarianceBits: "v", Durability: 30, StackCount: 4, Data: 6,
+		ForgeBound: true, EarnedBought: true, RentExpiresUnix: 77,
+		TradeOwner: "owner", MagicOptions: []uint64{1, 2},
+	}
+	// One move per field, keyed by the field's own name. The loop below
+	// walks the struct itself, so a field added to InventoryRow without
+	// a move fails here, instead of riding the compiled comparison
+	// unexamined and letting the clone share a changed row.
+	moves := map[string]func(*InventoryRow){
+		"TradeOwner":      func(r *InventoryRow) { r.TradeOwner = "other" },
+		"Summon":          func(r *InventoryRow) { r.Summon = &CharacterCOS{} },
+		"RecordID":        func(r *InventoryRow) { r.RecordID++ },
+		"Slot":            func(r *InventoryRow) { r.Slot++ },
+		"RefObjID":        func(r *InventoryRow) { r.RefObjID++ },
+		"Codename":        func(r *InventoryRow) { r.Codename = "ITEM_OTHER" },
+		"TypeFlags":       func(r *InventoryRow) { r.TypeFlags++ },
+		"Plus":            func(r *InventoryRow) { r.Plus++ },
+		"VarianceBits":    func(r *InventoryRow) { r.VarianceBits = "w" },
+		"Durability":      func(r *InventoryRow) { r.Durability++ },
+		"StackCount":      func(r *InventoryRow) { r.StackCount++ },
+		"MagicOptions":    func(r *InventoryRow) { r.MagicOptions = []uint64{1, 3} },
+		"Data":            func(r *InventoryRow) { r.Data++ },
+		"LinkedStorage":   func(r *InventoryRow) { r.LinkedStorage = &COSContainer{} },
+		"ForgeBound":      func(r *InventoryRow) { r.ForgeBound = false },
+		"EarnedBought":    func(r *InventoryRow) { r.EarnedBought = false },
+		"RentExpiresUnix": func(r *InventoryRow) { r.RentExpiresUnix++ },
+	}
+	rowType := reflect.TypeOf(InventoryRow{})
+	if len(moves) != rowType.NumField() {
+		t.Fatalf("the moves cover %d fields, InventoryRow has %d", len(moves), rowType.NumField())
+	}
+	for i := 0; i < rowType.NumField(); i++ {
+		name := rowType.Field(i).Name
+		move, ok := moves[name]
+		if !ok {
+			t.Fatalf("InventoryRow.%s has no move: the compiled comparison and this list must cover every field", name)
+		}
+		other := base
+		other.MagicOptions = append([]uint64{}, base.MagicOptions...)
+		move(&other)
+		if got, want := inventoryRowEqual(&base, &other), reflect.DeepEqual(base, other); got != want {
+			t.Fatalf("field %s: compiled %v, DeepEqual %v", name, got, want)
+		}
+		if inventoryRowEqual(&base, &other) {
+			t.Fatalf("field %s: a moved row compares equal", name)
+		}
+	}
+	// MagicOptions' other shapes DeepEqual tells apart: absent, empty, longer.
+	for _, options := range [][]uint64{nil, {}, {1, 2, 3}} {
+		other := base
+		other.MagicOptions = options
+		if got, want := inventoryRowEqual(&base, &other), reflect.DeepEqual(base, other); got != want {
+			t.Fatalf("MagicOptions %v: compiled %v, DeepEqual %v", options, got, want)
+		}
+	}
+	if !inventoryRowEqual(&base, &base) {
+		t.Fatal("a row differs from itself")
+	}
+	// A summon's insides ride the DeepEqual fallback, both ways.
+	summoned := base
+	summoned.Summon = &CharacterCOS{GID: 5}
+	twin := summoned
+	twin.Summon = &CharacterCOS{GID: 5}
+	if !inventoryRowEqual(&summoned, &twin) {
+		t.Fatal("rows with equal summons compare unequal")
+	}
+	changed := summoned
+	changed.Summon = &CharacterCOS{GID: 6}
+	if inventoryRowEqual(&summoned, &changed) {
+		t.Fatal("rows with different summons compare equal")
 	}
 }
 

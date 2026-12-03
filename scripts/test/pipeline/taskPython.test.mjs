@@ -18,13 +18,17 @@ import { pythonAttempts, runPython } from "../../build/shared/pythonRun.mjs";
 import { commandPlan } from "../../tasks/runner.mjs";
 import { listTasks } from "../../tasks/registry.mjs";
 
-// The registry's python tasks: the four python checks and client extraction.
+// The registry's python tasks: the python checks, client extraction, the
+// by-hand runner and the release tooling's extraction query.
 const PYTHON_TASKS = [
 	"assets:prepare",
 	"check:client-preparation",
 	"check:compiled-quests",
+	"check:forgotten-world-quests",
 	"check:loot-catalog",
-	"check:pet-design"
+	"check:pet-design",
+	"python",
+	"release:extracted-root"
 ];
 
 /*
@@ -71,10 +75,10 @@ test("the bare python is the last candidate, an explicit SRO_PYTHON the first", 
 });
 
 test("node and other commands still resolve to one direct spawn", () => {
-	const plan = commandPlan( "node", [ "scripts/task.mjs" ] );
+	const plan = commandPlan( "node", [ "scripts/tasks/task.mjs" ] );
 	assert.equal( plan.type, "spawn" );
 	assert.equal( plan.executable, process.execPath );
-	assert.deepEqual( plan.args, [ "scripts/task.mjs" ] );
+	assert.deepEqual( plan.args, [ "scripts/tasks/task.mjs" ] );
 });
 
 test("the winning candidate's output comes back (node as the stand-in interpreter)", async () => {

@@ -35,6 +35,7 @@ import path from "node:path";
 import { createServer } from "node:http";
 import { mkdir, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { checkoutStatePath } from "../../../../../scripts/lib/generatedRoot.mjs";
 import { parseOptions } from "../core/report.mjs";
 import { createCrowd, crowdKey, DEFAULT_ACTIVITY_SEED } from "../core/crowd.mjs";
 import { createAccountsSaver, holdCrowd, loadAccountsFile } from "../core/crowd-accounts.mjs";
@@ -51,7 +52,7 @@ const options = parseOptions( process.argv.slice( 2 ), {
 	port: 8796,
 	provisioning: "http://127.0.0.1:8789",
 	token: path.join( REPO_ROOT, "apps/server/.state/cluster/agent-provisioning-token" ),
-	journal: path.join( REPO_ROOT, ".state/crowd-host/crowd-cleanup.json" ),
+	journal: checkoutStatePath( REPO_ROOT, "crowd-host", "crowd-cleanup.json" ),
 	act: "",
 	seed: DEFAULT_ACTIVITY_SEED
 }, USAGE );

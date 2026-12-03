@@ -15,6 +15,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
 import { defined } from "../helpers/defined.mjs";
+import { geometryFake } from "../helpers/geometry-commands.mjs";
 
 const { createActorSnapshots } = await import(
 	sourceFileUrl( "src/engine/runtime/renderer/characters/actor-snapshots.ts" ).href
@@ -158,7 +159,9 @@ test("effect metadata reuses owned storage without aliasing producer values or r
 				ambient: [ .1, .2, .3 ],
 				diffuse: [ .4, .5, .6 ],
 				range: 50,
-				attenuation: i
+				attenuation: i,
+				attenuationConstant: i / 80,
+				attenuationQuadratic: i / 6400
 			}
 		};
 		const expected = json( source ), row = owner.update( [ source ] )[0];
@@ -227,6 +230,35 @@ test("point light admission tests own pose values only, as Object.values did", (
 		() => owner.update( [ { ...actor( 1, 0 ), pointLight: light( { regionId: 1, x: NaN, y: 2, z: 3 } ) } ] ),
 		/Invalid character point light/
 	);
+});
+
+test("point light admission rejects a non-finite attenuation term", () => {
+	const owner = createActorSnapshots();
+	const light = extra => ({
+		pose: { regionId: 1, x: 1, y: 2, z: 3 },
+		ambient: [ .1, .2, .3 ],
+		diffuse: [ .4, .5, .6 ],
+		range: 50,
+		attenuation: 1,
+		...extra
+	});
+	assert.equal(
+		owner.update( [ { ...actor( 1, 0 ), pointLight: light( { attenuationQuadratic: .0001 } ) } ] ).length,
+		1
+	);
+	for (
+		const extra of [
+			{ attenuationConstant: NaN },
+			{ attenuationQuadratic: NaN },
+			{ attenuationQuadratic: Infinity }
+		]
+	) {
+		assert.throws(
+			() => owner.update( [ { ...actor( 1, 0 ), pointLight: light( extra ) } ] ),
+			/Invalid character point light/,
+			JSON.stringify( extra )
+		);
+	}
 });
 
 test("an invalid published clock holds the last valid value and reports once per gid", () => {
@@ -365,19 +397,16 @@ test("the drawn palette follows a spine aim armed, turned and released after the
 	c.model( "body", spineRig(), [] );
 	/** @type {Float32Array | null} */
 	let bones = null;
-	/** @type {any} */
-	const gpu = {
+	const gpu = geometryFake( {
 		upload( data ) {
 			bones = data.bones.slice();
 			return {};
 		},
-		updateInstances: draw => draw,
 		updateBones( _draw, value ) {
 			bones = value.slice();
 			return 0;
-		},
-		release() {}
-	};
+		}
+	} );
 	const base = {
 		gid: 1,
 		model: "body",
@@ -392,7 +421,7 @@ test("the drawn palette follows a spine aim armed, turned and released after the
 	const tip = ( actor, time ) => {
 		bones = null;
 		c.actors( [ actor ] );
-		c.prepare( gpu, gpu, 257, view, false, time );
+		c.prepare( gpu, /** @type {any} */ (gpu), 257, view, false, time );
 		assert.ok( bones, "the frame drew the actor's palette" );
 		return [ bones[32 + 12], bones[32 + 13] ].map( v => Math.round( v * 1e4 ) / 1e4 );
 	};
@@ -436,17 +465,18 @@ test("rows past the actor cap are never admitted, and a row the cap pushes out i
 });
 
 test("a frozen actor republished with a clock entry takes the entry's clocks, as the full copy does", () => {
-	const reused = createActorSnapshots(), full = createActorSnapshots( false );
+	const reused = createActorSnapshots();
 	const shape = Object.freeze( {
 		...actor( 4, 1 ),
 		layers: [ { clip: "walk", time: 1, loop: true, weight: 1, lane: "timed" } ]
 	} );
-	for ( const owner of [ reused, full ] ) owner.update( [ shape ] );
+	reused.update( [ shape ] );
 	const entries = new Map( [ [ shape, {
 		time: 2.5,
 		layers: [ { clip: "walk", time: 3, loop: true, weight: .5, lane: "timed" } ]
 	} ] ] );
-	const rows = reused.update( [ shape ], entries ), copied = full.update( [ shape ], entries );
+	// A fresh owner has no last source for the shape, so it copies in full.
+	const rows = reused.update( [ shape ], entries ), copied = createActorSnapshots().update( [ shape ], entries );
 	assert.equal( rows[0].time, 2.5 );
 	assert.equal( rows[0].layers[0].time, 3 );
 	assert.equal( rows[0].layers[0].weight, .5 );
@@ -463,13 +493,15 @@ test("an invalid clock in an entry holds and reports as a published one does", (
 	assert.match( owner.takeDegradations()[0].message, /gid=7 model=m2 clip=run time=NaN held=2/ );
 });
 
-test("an entry for an actor that is not the row's last source does not skip its comparison", () => {
+test("an entry for an actor that is not the row's last source does not skip the full copy", () => {
 	const owner = createActorSnapshots(), shape = Object.freeze( actor( 5, 2 ) );
 	owner.update( [ shape ] );
 	const moved = Object.freeze( { ...shape, pose: { ...shape.pose, x: 40 } } );
 	const row = owner.update( [ moved ], new Map( [ [ moved, { time: 9 } ] ] ) )[0];
-	assert.equal( row.pose.x, 40, "a new actor object is compared and copied" );
-	assert.equal( row.time, 9 );
+	assert.equal( row.pose.x, 40, "a new actor object is copied in full" );
+	assert.equal( row.time, 9, "and its entry still names its clocks" );
+	assert.equal( owner.stats().copies, 2 );
+	assert.equal( owner.stats().clockCopies, 0 );
 });
 
 /*
@@ -511,6 +543,7 @@ function everyField() {
 		effectBaseScale: 1,
 		absoluteEffectScale: false,
 		emissionEnd: 5,
+		trail: true,
 		effectRotation: { axis: "x", angle: 0 },
 		effectAnchor: { bone: "b", offset: [ 0, 0, 0 ] },
 		height: 2,
@@ -552,6 +585,7 @@ function everyField() {
 		effectBaseScale: 2,
 		absoluteEffectScale: true,
 		emissionEnd: 6,
+		trail: true,
 		effectRotation: { axis: "y", angle: 1 },
 		effectAnchor: { bone: "c", offset: [ 1, 0, 0 ] },
 		height: 3,
@@ -585,12 +619,20 @@ test("a frozen republication that changes any one non-clock field is copied in f
 	}
 });
 
-test("a spine aim held by value keeps the clock path; one turned or released reaches the row", () => {
+test("a spine aim in a new object is copied in full; the last source with an entry copies only clocks", () => {
 	const owner = createActorSnapshots(), base = Object.freeze( actor( 6, 2 ) );
 	const aim = rotation => Object.freeze( { ...base, boneRotation: { bone: "spine", rotation } } );
 	owner.update( [ aim( [ 0, 0, 0, 1 ] ) ] );
-	owner.update( [ aim( [ 0, 0, 0, 1 ] ) ] );
-	assert.equal( owner.stats().clockCopies, 1, "an equal aim in a new object is clocks only" );
+	// The same aim by value in a new object is a new actor (#4751: the
+	// renderer never infers that only clocks moved).
+	const same = aim( [ 0, 0, 0, 1 ] );
+	owner.update( [ same ] );
+	assert.equal( owner.stats().clockCopies, 0, "an equal aim in a new object is copied in full" );
+	// The same object again, with a clock entry, copies only its clocks.
+	const row = owner.update( [ same ], new Map( [ [ same, { time: 3 } ] ] ) )[0];
+	assert.equal( owner.stats().clockCopies, 1 );
+	assert.equal( row.time, 3 );
+	assert.deepEqual( row.boneRotation.rotation, [ 0, 0, 0, 1 ], "the held aim stands" );
 	assert.deepEqual( owner.update( [ aim( [ 0, .1, 0, .99 ] ) ] )[0].boneRotation.rotation, [ 0, .1, 0, .99 ] );
 	assert.equal( owner.update( [ base ] )[0].boneRotation, undefined, "a released aim clears the row" );
 });

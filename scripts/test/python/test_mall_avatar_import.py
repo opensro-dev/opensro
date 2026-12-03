@@ -9,9 +9,9 @@ import, the on/off/on rebuild and the absent-client skip.
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
-import alexandria_npcs as characters  # noqa: E402
-import later_fixtures  # noqa: E402
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+from content import alexandria_npcs as characters
+import later_fixtures
 import json
 import os
 from pathlib import Path
@@ -21,12 +21,12 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
-import avatar_archive  # noqa: E402
-import avatar_effects as auras  # noqa: E402
-import cap110_items as items  # noqa: E402
-import mall_avatar_import as importer  # noqa: E402
-import sro_pk2  # noqa: E402
-from test_cap110_items import archive_bytes, utf16  # noqa: E402
+from avatars import avatar_effects as auras
+from cap110 import cap110_items as items
+from avatars import mall_avatar_import as importer
+from core import sro_pk2
+from test_cap110_items import archive_bytes, utf16
+from core import pin_file
 
 FIRST_ID = 24371
 
@@ -161,7 +161,7 @@ class SwitchTests(unittest.TestCase):
 	# test_explicit_off_is_off
 	# ================
 	def test_explicit_off_is_off(self):
-		for value in ("off", "0", "false", "no", " OFF "):
+		for value in ("off", "0", "false", " OFF "):
 			self.assertFalse(importer.enabled({importer.FLAG: value}), value)
 
 	# ================
@@ -450,8 +450,8 @@ class MallTests(unittest.TestCase):
 	# test_list_all_switch_is_read
 	# ================
 	def test_list_all_switch_is_read(self):
-		self.assertTrue(importer.enabled({}, importer.LIST_ALL_FLAG))
-		self.assertFalse(importer.enabled({importer.LIST_ALL_FLAG: "off"}, importer.LIST_ALL_FLAG))
+		self.assertTrue(importer.list_all_enabled({}))
+		self.assertFalse(importer.list_all_enabled({importer.LIST_ALL_FLAG: "off"}))
 
 	# ================
 	# test_package_identity_clash_is_refused
@@ -697,7 +697,7 @@ def zip_bytes(codes=ZIP_CODES):
 	}
 	with tempfile.NamedTemporaryFile(suffix=".zip", delete=False) as handle:
 		path = Path(handle.name)
-	avatar_archive.write_archive(path, entries)
+	pin_file.write_archive(path, entries)
 	raw = path.read_bytes()
 	path.unlink()
 	return raw

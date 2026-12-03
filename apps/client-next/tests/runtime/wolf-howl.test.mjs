@@ -13,7 +13,6 @@ import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { defined } from "../helpers/defined.mjs";
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { readPublishedAssetBytesSync } from "../../../../scripts/lib/publishedAsset.mjs";
 
 const { createModelDecoder } = await import( "../../src/engine/runtime/assets/worker/model/model.ts" );
@@ -26,8 +25,7 @@ for ( const rig of [ "p_wolf_01", "p_wolf_02", "p_wolf_white_01", "p_wolf_white_
 	test(`${rig}: the howl lifts the muzzle, opens the jaw and keeps the paws down`, () => {
 		const decoder = createModelDecoder();
 		const decoded = decoder.character( decoder.decode( readPublishedAssetBytesSync(
-			`/assets/npc/cos/${rig}.glb`,
-			CLIENT_PUBLIC_ROOT
+			`/assets/npc/cos/${rig}.glb`
 		) ) );
 		const original = { ...decoded, images: [] };
 		const model = withWolfHowl( original );
@@ -80,8 +78,7 @@ for ( const rig of [ "p_wolf_01", "p_wolf_02", "p_wolf_white_01", "p_wolf_white_
 	test(`${rig}: the rend lunges on attack1's timing, shakes the head and plants the hind feet`, () => {
 		const decoder = createModelDecoder();
 		const decoded = decoder.character( decoder.decode( readPublishedAssetBytesSync(
-			`/assets/npc/cos/${rig}.glb`,
-			CLIENT_PUBLIC_ROOT
+			`/assets/npc/cos/${rig}.glb`
 		) ) );
 		const model = withWolfRend( withWolfHowl( { ...decoded, images: [] } ) );
 		const rend = defined( model.clips.find( clip => clip.name === "pet-rend" ) );

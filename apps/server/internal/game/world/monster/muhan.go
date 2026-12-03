@@ -3,7 +3,7 @@
 
 muhan.go - optional Muhan wave table (port-only, not native).
 
-SRO_MUHAN is off by default. The import (scripts/muhan_import.py)
+SRO_MUHAN is off by default. The import (scripts/content/muhan_import.py)
 writes no nests for these worlds - the source authors none - only
 the wave table (muhan-waves.txt): twenty waves per arena naming a
 point, a delay, a count, a level offset, a radius and a monster

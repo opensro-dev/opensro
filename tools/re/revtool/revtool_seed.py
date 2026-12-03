@@ -15,9 +15,9 @@ binary itself carries as data - its import table - are conclusions
 and may of course appear; machine code may not.)
 
   revtool.py --db revtool.db seed build --target client
-  revtool.py seed verify .state/revtool/seed/revtool-seed-client.xz
+  revtool.py seed verify .state/re/revtool/seed/revtool-seed-client.xz
   revtool.py --binary SRO_Client.exe seed apply \
-      .state/revtool/seed/revtool-seed-client.xz --rzdb SRO_Client.rzdb
+      .state/re/revtool/seed/revtool-seed-client.xz --rzdb SRO_Client.rzdb
   revtool.py seed publish [--dry-run]   (the pinned seeds as a release)
 
 `apply` needs rzpipe (the pinned venv from
@@ -50,7 +50,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from pe_image import PEImage
-from revtool_paths import DATA_DIR, DEFAULT_BINARY
+from revtool_paths import DATA_DIR, DEFAULT_BINARY, project_path
 import revtool_pipe
 
 SEED_FORMAT = "sro-revtool-seed"
@@ -677,7 +677,8 @@ def cmd_seed_apply(args, con):
 		raise SystemExit(
 			f"error: binary sha256 {digest} != seed {payload['binary_sha256']}; "
 			"the seed only describes its own binary")
-	rzdb = args.rzdb or os.path.splitext(args.seed)[0] + ".rzdb"
+	# A bare name, and the default (the seed's name), live in DATA_DIR.
+	rzdb = project_path(args.rzdb or os.path.splitext(os.path.basename(args.seed))[0] + ".rzdb")
 	if os.path.exists(rzdb) and not args.force:
 		raise SystemExit(f"error: {rzdb} exists; pass --force to replace it")
 	started = time.monotonic()

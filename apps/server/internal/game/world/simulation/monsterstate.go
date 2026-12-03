@@ -35,6 +35,11 @@ type divisionMonsterState struct {
 	behavior        behaviorQueue
 	lease           instance.Lease
 	lastDensityMs   int64
+	// structureZones indexes each standing structure's event zone to its
+	// gid, so the doorway rule's per-crossing lookup is O(1) rather than a
+	// scan of every hot and cold actor (StructureByZone). nil until the
+	// first query builds it; spawn and removal keep it current.
+	structureZones map[uint32]uint32
 	// Boot fill bookkeeping (PopulationSettled). spawns counts placed nest
 	// spawns; fillPending holds every materialized nest outside a hive and
 	// every hive until its first callback visit that places nothing.
@@ -103,6 +108,9 @@ type divisionMonsterState struct {
 	// nest has an entry; lifecycle is independent of transient entity gids.
 	nests    map[int]*nestRuntime
 	gidNests map[uint32]int
+	// structureOwners is the guild each camp nest's spawns carry, by
+	// catalog nest index (monster_structures.go SetStructureOwner).
+	structureOwners map[int]*monster.StructureOwner
 	// hives owns shared callback phases; overwrite live counts are maintained
 	// incrementally rather than recomputed by scanning monsters.
 	hives map[string]*hiveRuntime
@@ -121,6 +129,8 @@ and commit changes only through this state boundary.
 ==================
 */
 type MonsterState struct {
+	// jobWar is the job war's runtime switches (jobwar_actor.go).
+	jobWar jobWarSwitches
 	// abnormalContext resolves casters, rolls and parameters for the
 	// abnormal-state engine; see MonsterAbnormalContext.
 	abnormalContext MonsterAbnormalContext
@@ -180,6 +190,10 @@ type MonsterState struct {
 	// tombChain owns the Qin-Shi tomb trigger chain (#2362); installed
 	// by bootstrap only while SRO_QINSHI_TOMB is on, nil otherwise.
 	tombChain *TombChain
+	// siegeExits holds the siege objects Defeat removed since the last
+	// TakeSiegeObjectExits (monsterlifetime.go); the stored row's owner
+	// drains it. Guarded by mu.
+	siegeExits []SiegeObjectExit
 	// muhanChain owns the Muhan wave runs (#3273); installed by
 	// bootstrap only while SRO_MUHAN is on, nil otherwise.
 	muhanChain *MuhanChain
@@ -403,6 +417,40 @@ func (s *MonsterState) ReferenceByCodename(code string) (monster.MonsterRef, boo
 		found = ref
 	}
 	return found, found.RefObjID != 0
+}
+
+/*
+================
+LevelReference
+
+The row of a level group for one level: the reference whose original
+codename (characterdata column 4, the group every MOB_FW_* level row
+names) is group and whose level is level, as the v1.188 server's
+character group lookup picks a siege summon's row for its user.
+================
+*/
+func (s *MonsterState) LevelReference(group string, level uint8) (monster.MonsterRef, bool) {
+	for _, ref := range s.template.Refs {
+		if ref.OriginalCodename == group && ref.Level == level {
+			return ref, true
+		}
+	}
+	return monster.MonsterRef{}, false
+}
+
+/*
+================
+SpawnGrounds
+
+Whether a monster can stand at the point: the spawn ground sampler finds
+a surface there.
+================
+*/
+func (s *MonsterState) SpawnGrounds(at Spawn) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.resolveSpawnGround(monster.SpawnPoint{RegionID: at.RegionID, X: at.X, Y: at.Y, Z: at.Z}, at.Y)
+	return ok
 }
 
 /*

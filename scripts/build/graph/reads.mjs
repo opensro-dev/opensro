@@ -18,7 +18,10 @@ the fs module for: files opened, read or probed, and directories listed
 (LISTED, a listing is an input of its own). A step that starts a child
 process or a worker reads what nothing here can see, so such a scope is
 opaque: its reads are no complete account, and its caller keys it the
-coarse way (laneMemo.mjs).
+coarse way (laneMemo.mjs). A caller that can name what its child reads
+runs it under runDeclared instead: the named paths are reads of every
+enclosing complete scope, and the child leaves them complete (#5204 item
+11: four lanes went opaque for a converter they started).
 
 Scopes nest. A read counts for its own scope and every enclosing one, so
 a lane depends on what the actions inside it read too. Reads that only
@@ -42,6 +45,7 @@ import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import path from "node:path";
 import workerThreads from "node:worker_threads";
+import { insideContentCache } from "../../lib/generatedRoot.mjs";
 
 const scope = new AsyncLocalStorage();
 
@@ -92,6 +96,21 @@ export async function trackReads( step, { complete = false } = {} ) {
 
 /*
 ================
+untracked
+
+Runs step() outside every read scope, so nothing it reads is an input of
+the step that called it. Only for state that speeds a build up and
+never decides its bytes: a hash cache whose every answer is checked
+against the file's size and mtime. Recorded as an input, such a file
+staled its reader whenever the build itself rewrote it.
+================
+*/
+export function untracked( step ) {
+	return scope.exit( step );
+}
+
+/*
+================
 noteRead
 
 Called by a reader with a file it opened or probed: a read of every
@@ -100,17 +119,49 @@ enclosing scope.
 */
 export function noteRead( file ) {
 	const resolved = path.resolve( file );
+	if ( insideContentCache( resolved ) ) return;
 	for ( let frame = scope.getStore(); frame; frame = frame.parent ) frame.reads.add( resolved );
+}
+
+/*
+================
+runDeclared
+
+Runs step(), whose child processes read only what options declare:
+reads (files) and listings (directories). Those are reads of every
+enclosing complete scope, and a child process or worker started inside
+does not make those scopes opaque, since the declaration is its account.
+contain: false declares the reads but lets a child's opacity through (a
+graph action that discovers its reads cannot vouch for its child's). An
+undeclared read of the child is the caller's bug, as an undeclared action
+input is (action.mjs).
+================
+*/
+/**
+ * @template T
+ * @param {() => T | Promise<T>} step
+ * @param {{ reads?: string[], listings?: string[], contain?: boolean }} [declared]
+ * @returns {Promise<T>}
+ */
+export async function runDeclared( step, { reads = [], listings = [], contain = true } = {} ) {
+	for ( const file of reads ) noteHooked( path.resolve( file ) );
+	for ( const directory of listings ) noteHooked( LISTED + path.resolve( directory ) );
+	const frame = { reads: new Set(), complete: false, opaque: undefined, parent: scope.getStore(), contains: contain };
+	return scope.run( frame, step );
 }
 
 /*
 ================
 noteHooked
 
-A path the fs hooks saw: a read of every enclosing complete scope.
+A path the fs hooks saw (a listing as LISTED + directory): a read of
+every enclosing complete scope, unless it lies in a content cache, whose
+files are no step's inputs (generatedRoot.mjs insideContentCache).
 ================
 */
 function noteHooked( entry ) {
+	const file = entry.startsWith( LISTED ) ? entry.slice( LISTED.length ) : entry;
+	if ( insideContentCache( file ) ) return;
 	for ( let frame = scope.getStore(); frame; frame = frame.parent ) {
 		if ( frame.complete ) frame.reads.add( entry );
 	}
@@ -123,6 +174,8 @@ noteOpaque
 */
 function noteOpaque( reason ) {
 	for ( let frame = scope.getStore(); frame; frame = frame.parent ) {
+		// A declared step vouches for its children (runDeclared).
+		if ( frame.contains ) return;
 		if ( frame.complete ) frame.opaque ??= reason;
 	}
 }

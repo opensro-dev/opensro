@@ -7,7 +7,7 @@ carrier buff's skill row
 Port-only (#3910). The Flag rule resolves its carrier buff by codename
 at set-up (action.battleArenaFlagBuffCodename); a game data that stages
 the arena without that row leaves every take without a buff. The row is
-the v1.696 client's skill 31201, staged by scripts/battle_arena_import.py
+the v1.696 client's skill 31201, staged by scripts/content/battle_arena_import.py
 (FLAG_SKILLS) into the layer's skill shard on an id of the tree's own.
 
 ===========================================================================

@@ -8,13 +8,13 @@ tests pin what is its own - the region rule and the table it reads. The
 switch, the pin and the merge are the engine's (test_later_world_import).
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import unittest
 from unittest import mock
 
-import colosseum_import as colosseum  # noqa: E402
-import later_world_import  # noqa: E402
-import variant_later_layers  # noqa: E402
+from content import colosseum_import as colosseum
+from content import later_world_import
+from variant import variant_later_layers
 
 
 # ================

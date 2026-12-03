@@ -165,13 +165,43 @@ func (rt *Runtime) templeGateRefusal(division string, c *enterworld.Character, g
 	if !open || live != gate.layer {
 		return errCodeGateMoveFailed
 	}
-	if rt.Monsters.CheckPopulationTransfer(division, gate.layer.ID, false) == instance.PlayerLimitReached {
+	return rt.templeLayerRefusal(division, c, gate.layer, nowMs)
+}
+
+/*
+================
+templeLayerRefusal
+
+The destination layer's own gates, in the native order: capacity, the
+job or PvP outfit, the world's level band, a ridden companion, a summoned
+transport, Free PvP, and the GROUP_INS_GOD keeper a different allocation
+leaves behind. The gate's visibility and liveness stay in
+templeGateRefusal; the recall conversation runs the same ladder.
+================
+*/
+func (rt *Runtime) templeLayerRefusal(division string, c *enterworld.Character, layer instance.Lease, nowMs int64) uint8 {
+	return rt.templeLayerAdmission(division, c, layer, nowMs, true, true)
+}
+
+/*
+================
+templeLayerAdmission
+
+templeLayerRefusal with the battle-state and cooldown arms optional. The
+recall lane answers native's battle-state refusal (0x1C38) itself and
+checks the keeper first, so it runs this ladder with both arms off; the
+roster's status byte wants every gate except the cooldown and so keeps
+the battle arm on.
+================
+*/
+func (rt *Runtime) templeLayerAdmission(division string, c *enterworld.Character, layer instance.Lease, nowMs int64, battle, keeper bool) uint8 {
+	if rt.Monsters.CheckPopulationTransfer(division, layer.ID, false) == instance.PlayerLimitReached {
 		return templeEnterFull
 	}
 	if enterworld.DressedJob(c) != 0 {
 		return templeEnterOutfit
 	}
-	minimum, maximum, banded := temple.Band(int(gate.layer.ID.Definition()))
+	minimum, maximum, banded := temple.Band(int(layer.ID.Definition()))
 	if !banded {
 		return errCodeGateMoveFailed
 	}
@@ -185,15 +215,33 @@ func (rt *Runtime) templeGateRefusal(division string, c *enterworld.Character, g
 	if rt.transportSummoned(c) {
 		return templeEnterTrade
 	}
-	if rt.inFreeBattle(c) {
+	if battle && rt.inFreeBattle(c) {
 		return templeEnterOutfit
 	}
-	cooldown := c.InstanceGroupCooldowns[temple.Group]
-	if cooldown.ExpiryUnixMs > nowMs && (cooldown.Layer != uint32(gate.layer.ID) ||
-		cooldown.Allocation != rt.instanceAllocation(division, gate.layer)) {
+	// The roster's status computation passes keeper false: a live keeper
+	// must not hide the real gate it would otherwise mask.
+	if keeper && rt.templeKeeperRefuses(division, c, layer, nowMs) {
 		return templeEnterCooldown
 	}
 	return 0
+}
+
+/*
+================
+templeKeeperRefuses
+
+The GROUP_INS_GOD keeper (claim 6.2): a live cooldown held for a
+different layer, or for a different allocation of this one, refuses
+the entry. A keeper for this very layer and allocation is the native
+same-layer re-entry and never refuses. The Teleport Hole gate, the
+attendant recall and the party summon all answer through this one
+check.
+================
+*/
+func (rt *Runtime) templeKeeperRefuses(division string, c *enterworld.Character, layer instance.Lease, nowMs int64) bool {
+	cooldown := c.InstanceGroupCooldowns[temple.Group]
+	return cooldown.ExpiryUnixMs > nowMs && (cooldown.Layer != uint32(layer.ID) ||
+		cooldown.Allocation != rt.instanceAllocation(division, layer))
 }
 
 /*
@@ -210,9 +258,29 @@ func (rt *Runtime) enterTempleGate(division string, c *enterworld.Character, gat
 	if refusal := rt.templeGateRefusal(division, c, gate, nowMs); refusal != 0 {
 		return portalFailure(refusal)
 	}
+	status, frames := rt.enterTempleLayer(division, c, gate.layer, gate.to.spawn)
+	if status != instance.Success {
+		return portalFailure(errCodeGateMoveFailed)
+	}
+	frames = append(rt.questTeleportFrames(c, gateInstanceTravel, gate.gid), frames...)
+	return OpResult{Frames: frames}
+}
+
+/*
+================
+enterTempleLayer
+
+Claim 6.2: entry writes the per-character group keeper. The relocation
+commit owns both the destination and the cooldown, so a failed transfer
+cannot charge the keeper. Same-layer re-entry is allowed. The gate wrapper
+adds its own teleport event; the recall lane uses the frames alone.
+================
+*/
+func (rt *Runtime) enterTempleLayer(division string, c *enterworld.Character, layer instance.Lease, spawn simulation.Spawn) (instance.Status, []wire.Frame) {
+	nowMs := rt.Now().UnixMilli()
 	previous, existed := c.InstanceGroupCooldowns[temple.Group]
 	wasNil := c.InstanceGroupCooldowns == nil
-	status := rt.transferCharacterToInstanceAdmitted(division, c, gate.layer, gate.to.spawn, func() bool {
+	status := rt.transferCharacterToInstanceAdmitted(division, c, layer, spawn, func() bool {
 		// Claim 6.2: a live keeper for this
 		// allocation is kept without extending its expiry.
 		if previous.ExpiryUnixMs > nowMs {
@@ -222,7 +290,7 @@ func (rt *Runtime) enterTempleGate(division string, c *enterworld.Character, gat
 			c.InstanceGroupCooldowns = map[string]domain.InstanceGroupCooldown{}
 		}
 		c.InstanceGroupCooldowns[temple.Group] = domain.InstanceGroupCooldown{
-			Layer: uint32(gate.layer.ID), Allocation: rt.instanceAllocation(division, gate.layer), ExpiryUnixMs: nowMs + temple.CooldownMs,
+			Layer: uint32(layer.ID), Allocation: rt.instanceAllocation(division, layer), ExpiryUnixMs: nowMs + temple.CooldownMs,
 		}
 		return true
 	})
@@ -237,11 +305,9 @@ func (rt *Runtime) enterTempleGate(division string, c *enterworld.Character, gat
 			}
 			return true
 		})
-		return portalFailure(errCodeGateMoveFailed)
+		return status, nil
 	}
-	frames := rt.questTeleportFrames(c, gateInstanceTravel, gate.gid)
-	frames = append(frames, rt.triggerTempleEntrance(division, c, gate.layer, nowMs)...)
-	return OpResult{Frames: frames}
+	return status, rt.triggerTempleEntrance(division, c, layer, nowMs)
 }
 
 /*

@@ -35,7 +35,7 @@ Output:
   .generated/client-public/assets/npc/manifest.json (codename -> glb + meta)
   .generated/client-public/assets/npc/animation-catalog.json (BSR-authored lab data)
 
-Textures: .ddj under prim/mtrl are converted by scripts/convert_images.py
+Textures: .ddj under prim/mtrl are converted by scripts/core/convert_images.py
 (same pass buildRoster runs); reuse --skip-textures when they're in.
 
 ===========================================================================
@@ -58,11 +58,9 @@ import {
 import { parseStructureEffects } from "./structureEffects.mjs";
 import { loadTeleportModelRows } from "./teleportModelRoster.mjs";
 import { openStore } from "../graph/store.mjs";
-import { isMainScript } from "../shared/fsUtils.mjs";
 import { convertTextureTrees } from "../shared/convertImagesRunner.mjs";
 import { readJsonOrNullSync, writeJsonIfChangedSync } from "../shared/jsonOut.mjs";
 import { loadOptionalDataAsset } from "../shared/optionalDataAsset.mjs";
-import { refreshPrecompressedSidecars } from "../generatedManifestSidecars.mjs";
 import {
 	claimResourceOutput,
 	readPreviousResourceGlbPaths,
@@ -543,7 +541,6 @@ async function publishNpcModels( options, store ) {
 	};
 	const animationCatalogPath = path.join( publicAssets, "npc", "animation-catalog.json" );
 	writeJsonIfChangedSync( animationCatalogPath, animationCatalog );
-	await refreshPrecompressedSidecars( [ manifestPath, animationCatalogPath ], { onlyWhenStale: true } );
 	console.log( `[npc] retail animation catalog -> ${path.relative( gameRoot, animationCatalogPath )}` );
 	const removed = removeSupersededResourceOutputs( {
 		previousPublicPaths: previousGlbPaths,
@@ -569,12 +566,4 @@ async function publishNpcModels( options, store ) {
 		manifestPath,
 		animationCatalogPath
 	};
-}
-
-if ( isMainScript( import.meta.url ) ) {
-	const rootFlag = process.argv.find( arg => arg.startsWith( "--public-assets-root=" ) );
-	await buildNpcModelAssets( {
-		skipTextures: process.argv.includes( "--skip-textures" ),
-		...(rootFlag ? { publicAssetsRoot: path.resolve( rootFlag.slice( "--public-assets-root=".length ) ) } : {})
-	} );
 }

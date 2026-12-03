@@ -24,8 +24,9 @@ Step 5d: the eight ARCHEMY exchanges (source ids 377-384) ride the same
 two lists, and their trophies' drops join the rewards file's fixed rules.
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
-import later_fixtures  # noqa: E402
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+from core import pin_file
+import later_fixtures
 import hashlib
 import json
 import os
@@ -34,9 +35,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import import_vsro_alexandria as tables  # noqa: E402
-import roc_import as roc  # noqa: E402
-from test_hunting2_import import archive_bytes, later_row, skill_row, utf16  # noqa: E402
+from vsro import import_vsro_alexandria as tables
+from content import roc_import as roc
+from test_hunting2_import import archive_bytes, later_row, skill_row, utf16
 
 NATIVE_TAHOMET_SYMBOL = "SN_MOB_RM_TAHOMET"
 ROC_SKILL = 7101
@@ -141,7 +142,7 @@ def symbol_of(code):
 # ================
 class RocImportTest(unittest.TestCase):
 	def setUp(self):
-		tables._verified_archives.clear()
+		pin_file.forget_verified_archives()
 
 	# ================
 	# fixture

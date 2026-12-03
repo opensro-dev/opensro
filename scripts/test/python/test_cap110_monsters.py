@@ -3,18 +3,18 @@
 test_cap110_monsters.py - reference identity and optional equipment boundaries.
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
-import later_tables
-import later_fixtures  # noqa: E402
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+from content import later_tables
+import later_fixtures
 import copy
 import json
 import tempfile
 import unittest
 from pathlib import Path
 
-import cap110_monsters as monsters
-import cap110_monster_loot as loot
-import published_ids
+from cap110 import cap110_monsters as monsters
+from cap110 import cap110_monster_loot as loot
+from core import published_ids
 
 
 # ================

@@ -11,9 +11,7 @@ start and a remote walk. A session is a pure function of its seed.
 
 ===========================================================================
 */
-import { readFileSync } from "node:fs";
-import path from "node:path";
-import { CLIENT_PUBLIC_ROOT } from "../../../../../scripts/lib/generatedRoot.mjs";
+import { readPublishedAssetJsonSync } from "../../../../../scripts/lib/publishedAsset.mjs";
 
 export const FRAME_HZ = 60;
 const FRAME_MS = 1000 / FRAME_HZ;
@@ -63,10 +61,9 @@ The published catalogs the scenarios draw bodies, gear and NPCs from.
 ================
 */
 export function loadCatalogs() {
-	const json = relative => JSON.parse( readFileSync( path.join( CLIENT_PUBLIC_ROOT, relative ), "utf8" ) );
-	const roster = json( "assets/char/roster.json" );
-	const items = json( "assets/data/missionPresentation.json" ).itemsByRefObjId;
-	const npcs = json( "assets/npc/manifest.json" ).models;
+	const roster = readPublishedAssetJsonSync( "/assets/char/roster.json" );
+	const items = readPublishedAssetJsonSync( "/assets/data/missionPresentation.json" ).itemsByRefObjId;
+	const npcs = readPublishedAssetJsonSync( "/assets/npc/manifest.json" ).models;
 	const byCode = new Map( Object.entries( items ).map( ( [id, row] ) => [ row.codename, Number( id ) ] ) );
 	const bodies = new Map( roster.models.map( model => [ model.codename, model ] ) );
 	return { roster, items, npcs, byCode, bodies };

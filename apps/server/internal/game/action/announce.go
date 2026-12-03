@@ -173,6 +173,9 @@ const (
 	// announceWinterMission has its own bucket for the same reason
 	// (winter_missions.go).
 	announceWinterMission
+	// announceJobWar has its own bucket, so the Job War's road notices
+	// never starve another kind (port-only, jobwar.go).
+	announceJobWar
 	announceKinds
 )
 

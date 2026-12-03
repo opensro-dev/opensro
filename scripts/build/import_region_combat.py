@@ -12,7 +12,7 @@ import hashlib
 import pathlib
 import struct
 
-from loot_sql_pages import Backup
+from build.loot_sql_pages import Backup
 
 
 # ================
@@ -91,7 +91,7 @@ def client_lines(digest, rows, ranges):
 		"// Catalog rows: " + str(rows),
 		"",
 		# A shared client module holds only `as const` literal tables
-		# (apps/client-next/tools/verify-ownership.mjs).
+		# (apps/client-next/tools/check/verify-ownership.mjs).
 		"export const REGION_COMBAT_RANGES = [",
 	]
 	for first, last, allowed in ranges:
@@ -117,7 +117,3 @@ def main():
 	if args.client_output:
 		args.client_output.write_text("\n".join(client_lines(digest, len(regions), ranges)), encoding="utf-8", newline="\n")
 	print(f"Generated {len(regions)} region permissions")
-
-
-if __name__ == "__main__":
-	main()

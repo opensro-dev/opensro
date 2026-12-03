@@ -93,7 +93,9 @@ type NestRow struct {
 	RespawnDelayMinSec int
 	RespawnDelayMaxSec int
 	Respawn            bool
-	// Aggressive is btAggressType == 0. Type 1 is passive.
+	// Aggressive is the activation's latched sight aggression, derived
+	// from the row's AggressType by SightAggressive (types 0 and 3, plus
+	// a type-2 row whose per-activation roll landed). Type 1 is passive.
 	Aggressive bool
 	SightRange float64
 	// Raw reference-tactics +90 bits. Aggressive is a different native field;
@@ -183,6 +185,13 @@ type Template struct {
 	// map, never a MonsterRef field: every Instance copies its Ref, so
 	// the rare pillar rows must not widen the hot struct.
 	PillarControls map[uint32]TacticsControls
+	// TempleSummonControls is the default tactics of the pillar's Envy
+	// summons by RefObjID, attached at load only while
+	// SRO_FORGOTTEN_WORLD_ENTRY is on. Each row is the one the native
+	// spawner reads for that kind: its own, or, inferred, its original
+	// reference's (forgotten-world-envy-aggression-v1188.md claim 2). A
+	// side map for the same reason as PillarControls.
+	TempleSummonControls map[uint32]TacticsControls
 	// nestsByRegion indexes Nests by regionID for per-region
 	// materialization.
 	nestsByRegion map[uint16][]int
@@ -360,12 +369,29 @@ func (t Template) WithAdditionalNests(nests []NestRow) Template {
 	combined := make([]NestRow, 0, len(t.Nests)+len(nests))
 	combined = append(combined, t.Nests...)
 	combined = append(combined, nests...)
-	result := TemplateFromParts(t.Refs, combined)
+	result := TemplateFromParts(t.Refs, combined).withTempleEntry(t)
 	result.EvidenceMatches = t.EvidenceMatches
 	result.SummonRefs = append([]uint32(nil), t.SummonRefs...)
-	result.TempleTriggers = t.TempleTriggers
-	result.PillarControls = t.PillarControls
 	return result
+}
+
+/*
+================
+withTempleEntry
+
+The Forgotten World entry's data rides beside the refs and nests: its
+triggers, the pillars' tactics and the Envy summons' tactics. Every append
+that rebuilds a template through TemplateFromParts must carry them from the
+template it replaces, or the boot appends that run after AppendTemple wipe
+them and the pillar dies with nothing to summon
+(forgotten-world-entry-v1188.md claim 2).
+================
+*/
+func (t Template) withTempleEntry(from Template) Template {
+	t.TempleTriggers = from.TempleTriggers
+	t.PillarControls = from.PillarControls
+	t.TempleSummonControls = from.TempleSummonControls
+	return t
 }
 
 /*
@@ -502,6 +528,19 @@ func (t Template) HiveNestIndexSequence(key string) iter.Seq[int] {
 
 /*
 ==================
+StructureOwner
+
+The guild a camp belongs to. Immutable once made: writers replace the
+pointer, never the value behind it.
+==================
+*/
+type StructureOwner struct {
+	GuildID   uint32
+	GuildName string
+}
+
+/*
+==================
 Instance
 
 Instance is a value snapshot of one live monster. Mutable ownership lives
@@ -510,12 +549,17 @@ a pointer into authoritative world state.
 ==================
 */
 type Instance struct {
-	LinkedEffects   *EffectSnapshot
-	ConditionalUsed uint8
-	SelfEffects     SelfEffects
-	TargetEffects   TargetEffects
-	Help            HelpInbox
-	Motion          MotionHold
+	LinkedEffects *EffectSnapshot
+	// Owner is the guild a headquarters (a camp) or a siege summon (a
+	// guard, a tablet monster) belongs to; a camp's and a guard's spawn
+	// rows name it. Nil for every other monster. It sits where the
+	// padding after LinkedEffects was, so Instance keeps its size (the
+	// tick's escaped copies stay in their allocation class).
+	Owner         *StructureOwner
+	SelfEffects   SelfEffects
+	TargetEffects TargetEffects
+	Help          HelpInbox
+	Motion        MotionHold
 	// Abnormal is the immutable abnormal-state block snapshot (nil when no
 	// slot has ever been installed). Writers copy, mutate and replace it.
 	Abnormal *abnormal.Block
@@ -535,7 +579,8 @@ type Instance struct {
 	// its seal drops (#1641).
 	GMSpawned bool
 	// Arena marks a port-only solo-event encounter, never a global unique record.
-	Arena bool
+	Arena           bool
+	ConditionalUsed uint8
 	// SpawnHeading is the wire heading word of the native creation heading
 	// (native: random for monsters, wInitialDir for uniques).
 	SpawnHeading uint16
@@ -580,6 +625,10 @@ type Instance struct {
 	// Acquisition uses default tactics plus body radius; follow uses leader action range.
 	SummonSightRange    float64
 	SummonerFollowRange float64
+	// SiegeGuildID is a siege object's owner guild (a fortress guard or
+	// tablet monster, TID 1/2/4): its target query judges players
+	// against this guild. Zero owns nothing, so it is hostile to nobody.
+	SiegeGuildID uint32
 }
 
 /*

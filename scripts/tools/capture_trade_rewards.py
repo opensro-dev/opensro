@@ -11,7 +11,7 @@ import json
 import pathlib
 import struct
 
-from capture_trade_quotation import NativeQuotation, SERVER_SHA256, ENTRY, RECORD, VTABLE, STACK, RETURN
+from tools.capture_trade_quotation import NativeQuotation, SERVER_SHA256, ENTRY, RECORD, VTABLE, STACK, RETURN
 from unicorn import UC_HOOK_CODE
 from unicorn.x86_const import UC_X86_REG_EAX, UC_X86_REG_EIP, UC_X86_REG_ESP
 
@@ -80,7 +80,3 @@ def main():
 	document = capture(NativeQuotation(args.server))
 	args.output.write_text(json.dumps(document, indent="\t") + "\n", encoding="utf-8", newline="\n")
 	print("Captured", len(document["weekly"]), "weekly and", len(document["experience"]), "EXP cases")
-
-
-if __name__ == "__main__":
-	main()

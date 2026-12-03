@@ -45,6 +45,54 @@ func gateStateFixture(t *testing.T) (*MonsterState, monster.Instance) {
 
 /*
 ================
+TestStructureByZoneIndexTracksTheGate
+
+The doorway rule reads StructureByZone on every crossing; the population
+index answers it in O(1) and follows destruction (the row stays), zone
+vacating and re-installation.
+================
+*/
+func TestStructureByZoneIndexTracksTheGate(t *testing.T) {
+	s, gate := gateStateFixture(t)
+	world := instance.Pack(2, 1)
+	lease, ok := s.PopulationLease("fort", world)
+	if !ok {
+		t.Fatal("gate population missing")
+	}
+	if row, found := s.StructureByZone("fort", lease, 88); !found || row.Gid != gate.Gid {
+		t.Fatalf("indexed lookup %+v found=%v, want gid %d", row, found, gate.Gid)
+	}
+	if _, found := s.StructureByZone("fort", lease, 99); found {
+		t.Fatal("an unnamed zone answered a structure")
+	}
+	// A destroyed gate stays on its zone: the rule reads its state word.
+	if hit, ok := s.ApplyDamage("fort", gate.Gid, gate.CurrentHP); !ok || !hit.Fatal {
+		t.Fatal("gate did not die")
+	}
+	if _, marked := s.MarkStructureDestroyed("fort", gate.Gid); !marked {
+		t.Fatal("gate death did not settle")
+	}
+	if row, found := s.StructureByZone("fort", lease, 88); !found || row.StructureState != structureStateGateDestroyed {
+		t.Fatalf("destroyed gate lost its zone: %+v found=%v", row, found)
+	}
+	// Vacating the zone removes the index entry.
+	if !s.SetStructureOccupant("fort", world, 88, 0, 1000) {
+		t.Fatal("zone did not vacate")
+	}
+	if _, found := s.StructureByZone("fort", lease, 88); found {
+		t.Fatal("a vacant zone still answers a structure")
+	}
+	// Re-installing the default occupant indexes the new gid.
+	if !s.SetStructureOccupant("fort", world, 88, 19560, 1000) {
+		t.Fatal("zone did not re-install its gate")
+	}
+	if row, found := s.StructureByZone("fort", lease, 88); !found || row.Gid == gate.Gid {
+		t.Fatalf("re-installed gate not indexed: %+v found=%v", row, found)
+	}
+}
+
+/*
+================
 TestGateStateMasksPreserveHP
 
 In the retail server, intersecting nonzero masks do nothing; disjoint

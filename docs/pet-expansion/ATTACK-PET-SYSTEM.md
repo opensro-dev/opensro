@@ -215,7 +215,7 @@ The total 80% ceiling is source policy, **not a DB setting**.
 
 ## Imported pet kinds (#3328)
 
-The later-source pet import (`scripts/pet_import.py`, from #3262/#3283)
+The later-source pet import (`scripts/content/pet_import.py`, from #3262/#3283)
 adds the kinds only a later source holds. Gate names, confirmed for
 #3328: there is **no** `SRO_PETS_ARCHIVE`. The pass as a whole rides
 `SRO_PETS` (default on, explicit off values only), and the archive
@@ -418,7 +418,7 @@ items: it can discard the sixth option.
 After editing `apps/server/internal/game/companion/petdesign.json`, from the repo root:
 
 ```powershell
-python scripts/tools/pet_design_export.py
+node scripts/tasks/task.mjs python scripts/tools/pet_design_export.py
 ```
 
 This rewrites the design in its canonical layout and regenerates
@@ -456,7 +456,8 @@ startup logs. A requested drop rate of 1000 is outside the current 1..100 range.
 
 `DROP_MIX=on` keeps potion/cure/scroll/elixir/ammo/stone/tablet at 1× while
 equipment and assigned rewards use the general beta rate. `off` uses the
-uniform beta rate. A custom deployment example:
+uniform beta rate. Either way, the Forgotten World's talismans keep their one
+native roll. A custom deployment example:
 
 ```powershell
 $env:SRO_BETA_GROWTH = 'on'
@@ -544,7 +545,7 @@ is the one source of every number: pets, skills, rows, cooldowns, gear degrees, 
 procs. Edit it, then run
 
 ```
-py scripts/tools/pet_design_export.py
+node scripts/tasks/task.mjs python scripts/tools/pet_design_export.py
 ```
 
 which validates it, rewrites it in its canonical layout and generates the client
@@ -599,7 +600,7 @@ tier; D9 does not guarantee six blues or perfect rolls.
 Edit [`petdesign.json`](../../apps/server/internal/game/companion/petdesign.json): `gear` owns equipment requirements, maximum blues,
 six-blue weights and roll floors; `rules` owns the global six-blue ceiling.
 Legacy design drop chances/rank multipliers no longer control runtime drops.
-Run `python scripts/tools/pet_design_export.py` to regenerate the client
+Run `node scripts/tasks/task.mjs python scripts/tools/pet_design_export.py` to regenerate the client
 module; the server and the asset pipeline read the file itself. Do not hand-edit
 generated files.
 
@@ -795,7 +796,7 @@ including these damage ranges. They can therefore exceed the normal D9 values.
 Existing items automatically use their degree's new power; no reroll is needed.
 For operator tuning, `petdesign.json` stores each degree's `procRanges` as
 `[Chain, Blizzard, Fire]`, each `[minimum, maximum]`. `procDamage` remains the
-Poison power. Run `python scripts/tools/pet_design_export.py` after editing.
+Poison power. Run `node scripts/tasks/task.mjs python scripts/tools/pet_design_export.py` after editing.
 
 Shatter's bonus includes frostbitten, frozen, stunned and rooted enemies. Book III
 kills of frozen, stunned or rooted enemies burst within 5 m: each of up to five

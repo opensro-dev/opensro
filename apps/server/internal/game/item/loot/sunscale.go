@@ -45,6 +45,17 @@ var sunClassGroup = deriveSunClassGroup(equipment)
 // build: the ceiling the widened Sun class answers to (#1605 P1).
 var moonClassGroup = deriveMoonClassGroup(equipment)
 
+// sunDegree8Group is the rare table's degree-8 Sun class, derived the
+// same way: the curve fix raises it to its floor (widenDegree8Sun).
+var sunDegree8Group = deriveSealedClassGroup(equipment, "_08_C_RARE")
+
+// sunDegree8FloorWidth is the width the curve fix (progression/
+// suncurve.go) raises the degree-8 Sun class to: degree 9's native 29
+// pockets at levels 85-90 land at a Sun keep of 1/3 under the beta seal
+// rates, an effective 10, while degree 8 keeps its full 3/3, so 10
+// pockets there expect the same kills per Sun.
+const sunDegree8FloorWidth = 10
+
 // moonCapFallback is the Moon class's width in the last native row
 // that rolls it: the ceiling for rows with no Moon class of their own.
 var moonCapFallback = deriveMoonCapFallback(equipment)
@@ -70,7 +81,7 @@ holds none or they disagree.
 ================
 */
 func deriveSunClassGroup(c equipmentCatalog) int {
-	return deriveDegree9Class(c, "_09_C_RARE")
+	return deriveSealedClassGroup(c, "_09_C_RARE")
 }
 
 /*
@@ -81,19 +92,19 @@ The equipment class of the *_09_B_RARE items, derived the same way.
 ================
 */
 func deriveMoonClassGroup(c equipmentCatalog) int {
-	return deriveDegree9Class(c, "_09_B_RARE")
+	return deriveSealedClassGroup(c, "_09_B_RARE")
 }
 
 /*
 ================
-deriveDegree9Class
+deriveSealedClassGroup
 
-The one class every degree-9 bucket reference with this suffix (both
+The one class every sealed bucket reference with this suffix (both
 countries) agrees on, or -1 when the catalogue holds none or they
 disagree.
 ================
 */
-func deriveDegree9Class(c equipmentCatalog, suffix string) int {
+func deriveSealedClassGroup(c equipmentCatalog, suffix string) int {
 	group := -1
 	for key, bucket := range c.buckets {
 		if !key.rare {
@@ -224,14 +235,66 @@ func scaleSunClass(row []classThreshold, level uint8, multiplier int) []classThr
 
 /*
 ================
+widenDegree8Sun
+
+row with its degree-8 Sun class raised to sunDegree8FloorWidth, so the
+curve fix makes a degree-8 Sun expect the degree-9 one's kills. A row
+without the class, one already at the floor or one whose widened end
+would leave the million-roll stays untouched (shared, not copied).
+================
+*/
+func widenDegree8Sun(row []classThreshold) []classThreshold {
+	width := classWidth(row, sunDegree8Group)
+	if sunDegree8Group < 0 || width == 0 || width >= sunDegree8FloorWidth {
+		return row
+	}
+	at := -1
+	for i, class := range row {
+		if class.group == sunDegree8Group {
+			at = i
+			break
+		}
+	}
+	growth := sunDegree8FloorWidth - width
+	if len(row) > 0 && row[len(row)-1].threshold+growth > 1_000_000 {
+		return row
+	}
+	out := make([]classThreshold, len(row))
+	for i, class := range row {
+		if i >= at {
+			class.threshold += growth
+		}
+		out[i] = class
+	}
+	return out
+}
+
+/*
+================
+SunFloorCovers
+
+Whether the curve fix changes this level's rare row at all.
+================
+*/
+func SunFloorCovers(level uint8) bool {
+	if sunDegree8Group < 0 || level == 0 || int(level) > len(equipment.classes[1]) {
+		return false
+	}
+	width := classWidth(equipment.classes[1][level-1], sunDegree8Group)
+	return width > 0 && width < sunDegree8FloorWidth
+}
+
+/*
+================
 composedRareRow
 
 The rare row a roll or an odds publication reads: the seal band's row
 while the band is in force, the catalogue's row otherwise, with the Sun
-class scaled on top of either.
+class scaled on top of either and the degree-8 Sun floor (the curve fix)
+applied last.
 ================
 */
-func composedRareRow(level uint8, band bool, sunMultiplier int) ([]classThreshold, bool) {
+func composedRareRow(level uint8, band bool, sunMultiplier int, sunCurveFix bool) ([]classThreshold, bool) {
 	var row []classThreshold
 	if band {
 		banded, ok := sealBandRow(level)
@@ -245,7 +308,11 @@ func composedRareRow(level uint8, band bool, sunMultiplier int) ([]classThreshol
 		}
 		row = equipment.classes[1][level-1]
 	}
-	return scaleSunClass(row, level, sunMultiplier), true
+	row = scaleSunClass(row, level, sunMultiplier)
+	if sunCurveFix {
+		row = widenDegree8Sun(row)
+	}
+	return row, true
 }
 
 /*
@@ -256,8 +323,8 @@ EquipmentGroup's rare roll over the composed row (same lower_bound as
 SealBandRareGroup).
 ================
 */
-func ComposedRareGroup(level uint8, roll uint32, band bool, sunMultiplier int) (int, bool) {
-	row, ok := composedRareRow(level, band, sunMultiplier)
+func ComposedRareGroup(level uint8, roll uint32, band bool, sunMultiplier int, sunCurveFix bool) (int, bool) {
+	row, ok := composedRareRow(level, band, sunMultiplier, sunCurveFix)
 	if !ok || roll >= 1_000_000 {
 		return 0, false
 	}
@@ -272,8 +339,8 @@ EquipmentAttemptChances' rare attempt over the composed row, for the
 website's tables (catalogue/droptables.go).
 ================
 */
-func ComposedRareChances(level, country uint8, band bool, sunMultiplier int) []Chance {
-	row, ok := composedRareRow(level, band, sunMultiplier)
+func ComposedRareChances(level, country uint8, band bool, sunMultiplier int, sunCurveFix bool) []Chance {
+	row, ok := composedRareRow(level, band, sunMultiplier, sunCurveFix)
 	if !ok {
 		return nil
 	}

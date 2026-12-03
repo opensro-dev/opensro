@@ -14,7 +14,7 @@ the default one. An earlier build flattened all three onto the default
 world; the tomb gates keep their authored destination worlds (57-59), so a
 gate entered from the field arrives in the tomb its population joined.
 
-The importer (scripts/cap110_monsters.py, TOMB_FILE) writes cap110-tomb.txt in the same row
+The importer (scripts/cap110/cap110_monsters.py, TOMB_FILE) writes cap110-tomb.txt in the same row
 schema as the field population (cap110.go), each row carrying its source
 world. Unlike the field it admits the elite (grade 6) and unique (grade 8)
 monsters the tombs are made of. Equipment drops come from the cap-110 loot
@@ -113,7 +113,7 @@ func appendPharaohTombData(template Template, data []byte, gearRate int) (Templa
 		ref.PharaohGearRate = uint8(gearRate)
 		refs[nest.RefObjID] = ref
 	}
-	marked := TemplateFromParts(refs, result.Nests)
+	marked := TemplateFromParts(refs, result.Nests).withTempleEntry(template)
 	marked.SummonRefs = result.SummonRefs
 	marked.EvidenceMatches = result.EvidenceMatches
 	return marked, nil

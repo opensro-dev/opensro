@@ -6,7 +6,8 @@ generatedAssetMembership.test.mjs - every published file is accounted for
 Checks the generated public tree against its two manifests: every web
 manifest entry is a pack member, a file the pack garbage rule retains under
 /assets/packs/, or a documented loose exception; the tree on disk and the
-web manifest agree in both directions; precompressed sidecars are fresh; and
+web manifest agree in both directions; no retired precompressed sidecar
+remains; and
 each generated asset family lands in its expected pack group.
 
 Needs the full asset build (.generated/client-public).
@@ -20,7 +21,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { test } from "node:test";
-import { evaluatePrecompressedFreshness } from "../../checks/check_precompressed_freshness.mjs";
+import { evaluateRetiredSidecars } from "../../checks/check_precompressed_freshness.mjs";
 import { PRECOMPRESSED_ASSET_SUFFIXES } from "../../build/jsonAssetCompression.mjs";
 import {
 	computeWebManifestHash,
@@ -31,14 +32,18 @@ import {
 	verifyWebAssetManifestContent
 } from "../../build/webManifest.mjs";
 import { readPublishedAssetJson } from "../../lib/publishedAsset.mjs";
-import { validateAssetPackIndex } from "../../build/assetPacks.mjs";
+import { packedJsonSource, validateAssetPackIndex } from "../../build/assetPacks.mjs";
+import { resolveIndexRows } from "../../build/assetPackAliases.mjs";
 import { collectPackGarbage } from "../../build/assetPackGarbage.mjs";
 import {
 	collectDedicatedModelGroups,
+	isV1696InterfaceAsset,
 	REQUIRED_RUNTIME_TEXT_ASSETS,
 	requireRuntimeTextAssets
 } from "../../build/assetPackOwnership.mjs";
 import { loadEnglishCompletions } from "../../build/shared/englishCompletions.mjs";
+import { openJsonMemberGzip } from "../../build/shared/jsonMemberGzip.mjs";
+import { sha256Hex } from "../../build/shared/hash.mjs";
 
 const publicRoot = CLIENT_PUBLIC_ROOT;
 const webManifestPath = path.join( publicRoot, "assets/manifest.json" );
@@ -151,17 +156,19 @@ test("the generated web manifest's own manifestHash still describes its contents
 	assert.equal( computeWebManifestHash( webManifest.version, webManifest.files ), webManifest.manifestHash );
 });
 
-// Sidecar staleness lives here rather than in check_precompressed_freshness.mjs's CLI because
-// that CLI is not in the `check` chain and nothing imported it, so the staleness half -- a
-// sidecar older than its source, i.e. the 2026-07-25 defect itself -- was gated by nothing that
-// runs. This file is already in `test:assets`, and the scan reuses the sweep above, so the gate
-// costs no additional walk. The orphan half is covered by the exclusion test above.
-test("no precompressed sidecar is older than the asset it shadows", async () => {
+// The retired-sidecar rule lives here rather than in check_precompressed_freshness.mjs's CLI
+// because that CLI is not in the `check` chain and nothing imported it, so the rule -- a loose
+// sidecar beside its asset, the form whose drift shipped stale content on 2026-07-25 -- was
+// gated by nothing that runs. This file is already in `test:assets`, and the scan reuses the
+// sweep above, so the gate costs no additional walk. The orphan half is covered by the
+// exclusion test above.
+test("no retired precompressed sidecar remains beside its asset", async () => {
 	const { publicFiles, statsByPath } = await loadPublicTreeScan();
-	const { scanned, stale } = evaluatePrecompressedFreshness( publicFiles, statsByPath );
+	const { scanned, retired, orphans } = evaluateRetiredSidecars( publicFiles, statsByPath );
 
-	assert.deepEqual( stale.map( describeStaleSidecar ), [] );
-	assert.ok( scanned > 0, "expected the sweep to reach the precompressed sidecars it checks" );
+	assert.deepEqual( retired.map( ( filePath ) => toPublicAssetPath( filePath ) ), [] );
+	assert.deepEqual( orphans.map( ( filePath ) => toPublicAssetPath( filePath ) ), [] );
+	assert.ok( scanned > 0, "expected the sweep to reach the precompressed files it checks" );
 });
 
 test("generated pack artifacts are not packed as ordinary assets", async () => {
@@ -285,7 +292,9 @@ test("generated asset families land in their expected pack groups", async () => 
 		)
 	);
 
-	for ( const asset of packIndex.assets ) {
+	// An alias row names its member's group (assetPackAliases.mjs), so it is
+	// held to the same expected group as a member at its path.
+	for ( const asset of [ ...packIndex.assets, ...(packIndex.aliases ?? []) ] ) {
 		const publicPath = normalizePublicPath( asset.path );
 		const expectedGroup = dedicatedGroup.get( publicPath.toLowerCase() ) ??
 			expectedPackGroup( publicPath, uiPreloadImages );
@@ -305,9 +314,12 @@ test("packed game-data bytes match their current generated source files", async 
 	const { packIndex } = await loadGeneratedAssetMembership();
 	const mismatches = [];
 	const gameDataAssets = packIndex.assets.filter( ( entry ) => entry.group === "game-data" );
+	// The loose authority of a packed .json.gz member is its raw .json:
+	// the member bytes are derived from it at pack time.
+	const firstMemberPath = normalizePublicPath( gameDataAssets[0].path );
 	const firstSourcePath = path.join(
 		publicRoot,
-		...normalizePublicPath( gameDataAssets[0].path ).slice( 1 ).split( "/" )
+		...(packedJsonSource( firstMemberPath ) ?? firstMemberPath).slice( 1 ).split( "/" )
 	);
 	const hasLooseAuthority = await readFile( firstSourcePath ).then( () => true, ( error ) => {
 		if ( error?.code === "ENOENT" ) return false;
@@ -318,15 +330,21 @@ test("packed game-data bytes match their current generated source files", async 
 		`loose game-data authority ${firstSourcePath} is missing; run pnpm assets build full`
 	);
 
+	const memberGzip = openJsonMemberGzip();
 	for ( const asset of gameDataAssets ) {
 		const publicPath = normalizePublicPath( asset.path );
-		const sourcePath = path.join( publicRoot, ...publicPath.slice( 1 ).split( "/" ) );
-		const bytes = await readFile( sourcePath );
-		const sha256 = createHash( "sha256" ).update( bytes ).digest( "hex" );
+		const sourcePublicPath = packedJsonSource( publicPath ) ?? publicPath;
+		const sourcePath = path.join( publicRoot, ...sourcePublicPath.slice( 1 ).split( "/" ) );
+		const sourceBytes = await readFile( sourcePath );
+		const memberBytes = sourcePublicPath === publicPath ?
+			sourceBytes :
+			await memberGzip.bytes( sha256Hex( sourceBytes ), async () => sourceBytes );
+		const memberSha256 = createHash( "sha256" ).update( memberBytes ).digest( "hex" );
 
-		if ( bytes.length !== asset.length || sha256 !== asset.sha256 ) {
+		if ( memberBytes.length !== asset.length || memberSha256 !== asset.sha256 ) {
 			mismatches.push(
-				`${publicPath}: pack manifest ${asset.length}/${asset.sha256}, source ${bytes.length}/${sha256}`
+				`${publicPath}: pack manifest ${asset.length}/${asset.sha256}, ` +
+					`source ${memberBytes.length}/${memberSha256}`
 			);
 		}
 	}
@@ -394,9 +412,11 @@ async function loadGeneratedAssetMembership() {
 		left.localeCompare( right )
 	);
 	const webPathSet = new Set( webPaths.map( ( publicPath ) => publicPath.toLowerCase() ) );
-	const packAssetsByPath = new Map(
-		packIndex.assets.map( ( asset ) => [ normalizePublicPath( asset.path ).toLowerCase(), asset ] )
-	);
+	// Every path the index serves, an alias under its member's row
+	// (assetPackAliases.mjs): a path whose bytes another path of its group
+	// already stores is published all the same. Read from index.assets
+	// alone, 5,254 alias paths counted as unpacked (#5040).
+	const packAssetsByPath = resolveIndexRows( packIndex );
 	const uiPreloadImages = new Set(
 		uiPreloadManifest.images.map( ( image ) => normalizePublicPath( image.path ).toLowerCase() )
 	);
@@ -526,18 +546,6 @@ function loadManifestContentAudit() {
 
 /*
 ================
-describeStaleSidecar
-================
-*/
-function describeStaleSidecar( entry ) {
-	const lagDays = ((entry.assetMs - entry.oldestSidecarMs) / 86_400_000).toFixed( 2 );
-	return `${toPublicAssetPath( entry.assetPath )} [${
-		entry.suffixes.join( "," )
-	}]: sidecar is ${lagDays} day(s) older than the asset`;
-}
-
-/*
-================
 readJson
 ================
 */
@@ -554,6 +562,7 @@ function expectedPackGroup( publicPath, uiPreloadImages ) {
 	const lowerPath = publicPath.toLowerCase();
 	if ( REQUIRED_RUNTIME_TEXT_ASSETS.includes( lowerPath ) ) return "game-data";
 	if ( lowerPath.startsWith( "/assets/texture-variants/astc/" ) ) return "texture-variants-astc";
+	if ( isV1696InterfaceAsset( lowerPath ) ) return "v1696-interface";
 
 	if ( uiPreloadImages.has( lowerPath ) ) {
 		return "native-ui";

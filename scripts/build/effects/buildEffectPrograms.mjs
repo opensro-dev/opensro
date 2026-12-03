@@ -45,7 +45,6 @@ import {
 import fs from "node:fs";
 import { createHash } from "node:crypto";
 import path from "node:path";
-import { isMainScript } from "../shared/fsUtils.mjs";
 import { laterTransformAuras, loadLaterAnimationSources } from "../char/laterAnimationSets.mjs";
 
 import { writeJsonIfChangedSync } from "../shared/jsonOut.mjs";
@@ -646,7 +645,7 @@ export function effectClosureRerunHint( expanded, root ) {
 	}
 	return "Rebuild the variant root with both later clients set, then this build:\n" +
 		`  SRO_ALEXANDRIA=1 SRO_VSRO_ROOT=<VSRO 1.188 client> SRO_V1696_ROOT=<v1.696 client> ` +
-		`py -3 scripts/build_alexandria_variant.py --variant-root ${root}`;
+		`py -3 scripts/variant/build_alexandria_variant.py --variant-root ${root}`;
 }
 
 /*
@@ -932,8 +931,4 @@ export async function buildEffectProgramsAsset() {
 		copiedTextures,
 		outPath
 	};
-}
-
-if ( isMainScript( import.meta.url ) ) {
-	await buildEffectProgramsAsset();
 }

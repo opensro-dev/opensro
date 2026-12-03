@@ -144,6 +144,13 @@ type QuestMonsterSpawn struct {
 	// otherwise inherit: the Magic POP summon flowers stand still and never
 	// strike (port-only, not native).
 	Inert bool
+	// SiegeGuildID is the owner guild a siege summon (a fortress tablet's
+	// monster) spawns with: its targets are that guild's enemies
+	// (monster.Instance.SiegeGuildID).
+	SiegeGuildID uint32
+	// SiegeGuildName is that guild's name, which a guard's spawn row
+	// carries beside its id (monster.Instance.Owner).
+	SiegeGuildName string
 }
 
 // questSpawnAttempts bounds the redraws of an AvoidClosedObjects spawn; the last draw stands.
@@ -313,7 +320,7 @@ func (s *MonsterState) spawnQuestMonsterGID(request QuestMonsterSpawn) (uint32, 
 	actor := monster.Instance{
 		Gid: monster.GidBase + s.counter, Ref: ref, Spawn: spawn, NestDetached: true,
 		SpawnHeading: heading, Nest: monster.NestRow{SpawnPoint: spawn, PolicyPinned: true},
-		BodyStatus: request.BodyStatus,
+		BodyStatus: request.BodyStatus, SiegeGuildID: request.SiegeGuildID,
 	}
 	if tactics, found := monster.ResolveSummonTactics(ref, request.TacticsGrade, s.random); found {
 		actor.Nest.NativeTacticsFlags = tactics.NativeFlags
@@ -322,7 +329,7 @@ func (s *MonsterState) spawnQuestMonsterGID(request QuestMonsterSpawn) (uint32, 
 			actor.Nest.Controls, actor.Nest.HasControls = tactics.Controls, true
 			actor.Nest.ConditionalSkills = tactics.ConditionalSkills
 			actor.Nest.SightRange = float64(tactics.Controls.SightRange)
-			actor.Nest.Aggressive = tactics.Controls.AggressType == 0
+			actor.Nest.Aggressive = monster.SightAggressive(tactics.Controls, s.randomWord)
 		}
 	}
 	if from := request.TacticsFrom; from != nil {
@@ -330,6 +337,11 @@ func (s *MonsterState) spawnQuestMonsterGID(request QuestMonsterSpawn) (uint32, 
 		actor.Nest.Controls, actor.Nest.HasControls = from.Controls, from.HasControls
 		actor.Nest.ConditionalSkills = from.ConditionalSkills
 		actor.Nest.SightRange, actor.Nest.Aggressive = from.SightRange, from.Aggressive
+		if from.HasControls {
+			// The spawn is the activation: a carried row rolls its
+			// type-2 AggressData here, not on the template nest.
+			actor.Nest.Aggressive = monster.SightAggressive(from.Controls, s.randomWord)
+		}
 	}
 	if request.Inert {
 		// A summon flower is scenery with a field, not an actor: no
@@ -342,6 +354,9 @@ func (s *MonsterState) spawnQuestMonsterGID(request QuestMonsterSpawn) (uint32, 
 		actor.Nest.SightRange, actor.Nest.Aggressive = 0, false
 		actor.Ref.DefaultSkillIDs = [10]uint32{}
 		actor.InertScenery = true
+	}
+	if request.SiegeGuildID != 0 {
+		actor.Owner = &monster.StructureOwner{GuildID: request.SiegeGuildID, GuildName: request.SiegeGuildName}
 	}
 	if request.HasRarity {
 		actor.Nest.RarityOverride, actor.Nest.HasRarityOverride = request.Rarity, true

@@ -261,6 +261,8 @@ export type GameplayCommand =
 	}
 	| import("@/engine/foundation/gameplay/party-matching").PartyMatchCommand
 	| { readonly kind: "gm-command"; readonly line: string; }
+	// Job war: teleport onto the Behemoth (0x7FC8, empty body).
+	| { readonly kind: "jobwar-teleport"; }
 	// The debug console's weather rows: a mode to set (mode 1 releases the
 	// console hold; absent only tunes the live amount) and the amount,
 	// into the worker's console weather slot (event-environment.ts).
@@ -537,9 +539,20 @@ export type GameplayCommand =
 		// The crest delete's confirmed use (#2282): the confirm box
 		// (0x16/0x19) already asked, so the use goes out as composed.
 		readonly crestDelete?: boolean;
+		// The v1.188 Collection Book's confirmed use (#4898): the confirm box
+		// (UIIT_MSG_COLLECTION_WINDOW_RECORD_CONFIRM) already asked, so the
+		// ordinary use goes out and registers the talisman.
+		readonly collectionBook?: boolean;
 		// The weapon switch box's kind (port-only, weapon-switch.ts): the
 		// target weapon's new fourth TypeID; targetSlot names the weapon.
 		readonly weaponKind?: number;
+		// A siege manual's local judgement (siege-manual.ts), made where the
+		// fortress map catalog lives: a refusal, or the previews to stand.
+		readonly siegePlan?: import("@/engine/foundation/gameplay/siege-manual").SiegeManualPlan;
+		// A fortress tablet's or guard scroll's local judgement
+		// (siege-tablet.ts), made where the fortress state and guild live:
+		// a refusal, or the fortress and Range the ground pick sends under.
+		readonly siegeArm?: import("@/engine/foundation/gameplay/siege-tablet").SiegeGroundPlan;
 	}
 	// Port-only, not native: cancel a Magic POP summon flower's placement
 	// mode (right-click, Escape, or the slot changing or emptying).
@@ -586,6 +599,13 @@ export type GameplayCommand =
 	| { readonly kind: "npc-event-exchange"; }
 	| { readonly kind: "npc-choice"; readonly choice: number; }
 	| { readonly kind: "npc-close"; }
+	// The Forgotten World attendants (party-recall.ts): the exit row's
+	// 0x751D, the recall roster's 0x7519, a row's 0x751B and the member's
+	// 0x751C answer.
+	| { readonly kind: "temple-exit"; readonly gid: number; }
+	| { readonly kind: "party-recall-roster"; readonly gid: number; }
+	| { readonly kind: "party-recall-pick"; readonly gid: number; }
+	| { readonly kind: "party-recall-answer"; readonly accept: boolean; }
 	| import("@/engine/foundation/gameplay/withdrawal").WithdrawalCommand
 	| import("@/engine/foundation/gameplay/exchange").ExchangeCommand
 	| import("@/engine/foundation/gameplay/stall").StallCommand;
@@ -918,6 +938,8 @@ export interface GameplayState extends MoverPublication {
 	// Port-only, not native (SRO_CONSIGNMENT, #3529): the consignment market's view.
 	readonly market?: import("./market").MarketState;
 	readonly betaPlayers?: readonly BetaMapPlayer[];
+	// Job war (port-only, not native): the caravan Behemoth's map position.
+	readonly jobWar?: readonly BetaMapPlayer[];
 	// Port-only (#2958): the 5-star caravan transport gids (caravan-stars.ts).
 	readonly caravanStars?: readonly number[];
 	// Port-only (#3358): the shown Contributor character names
@@ -941,6 +963,11 @@ export interface GameplayState extends MoverPublication {
 	// Port-only (#3910): the Battle Arena feed (battle-arena.ts), null
 	// while the Experimental row is off.
 	readonly battleArena?: import("./battle-arena").BattleArenaFeed | null;
+	// The v1.188 Collection Book (#4898): the character's registered slots,
+	// published as the port's own snapshot (0x3FD4) at enter-world and after
+	// each registration. Absent means the shard does not run the book
+	// (SRO_CAP110_TEMPLE off), and no window is offered.
+	readonly collectionBook?: import("./collection-book").CollectionBookFeed;
 	// Port-only (#3530): the tier titles' roster (job-honor-tiers.ts) -
 	// the held tier (1 Silver, 2 Gold, 3 King) by character name, under
 	// SRO_JOB_HONOR.
@@ -1064,6 +1091,13 @@ export interface GameplayState extends MoverPublication {
 	// Port-only SRO_INVENTORY_SORT, published at world entry: the bag, the
 	// warehouses and companion bags carry a sort button (inventory-sort-run.ts).
 	readonly inventorySort?: boolean;
+	// Port-only SRO_ACTIVITY_HONOR, published at world entry: the buy confirm
+	// lists one price row per currency (merchantPriceRows); absent is native.
+	readonly activityHonor?: boolean;
+
+	// Port-only SRO_JOB_WAR, published at world entry: the H guide lists the
+	// Job War articles (job-war-guide.ts); absent is native.
+	readonly jobWarGuide?: boolean;
 	// The Experimental "Homing projectiles" row (port-only, default off):
 	// target-bone projectiles re-read the victim's socket in flight instead of
 	// flying to the launch-captured endpoint (effects.ts).

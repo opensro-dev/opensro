@@ -9,7 +9,6 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
@@ -46,14 +45,13 @@ const schema = () => ({
 	accessors: [ { bufferView: 0, componentType: 5126, count: 1, type: "VEC3" } ]
 });
 test("every published customization preview shares its mission material contract", () => {
-	const publicRoot = CLIENT_PUBLIC_ROOT,
-		roster = readPublishedAssetJsonSync( "/assets/char/roster.json", publicRoot ),
+	const roster = readPublishedAssetJsonSync( "/assets/char/roster.json" ),
 		decoder = createModelDecoder();
 	let checked = 0;
 	for ( const row of roster.models ) {
 		if ( !row.previewGlb ) continue;
-		const preview = decoder.decode( readPublishedAssetBytesSync( row.previewGlb, publicRoot ) ),
-			mission = decoder.decode( readPublishedAssetBytesSync( row.glb, publicRoot ) );
+		const preview = decoder.decode( readPublishedAssetBytesSync( row.previewGlb ) ),
+			mission = decoder.decode( readPublishedAssetBytesSync( row.glb ) );
 		assert.deepEqual(
 			preview.json.materials,
 			mission.json.materials,
@@ -65,8 +63,7 @@ test("every published customization preview shares its mission material contract
 });
 test("GLB container preserves installed character skins and animations", () => {
 	const bytes = readPublishedAssetBytesSync(
-		"/assets/char/china/chinaman_adventurer.glb",
-		CLIENT_PUBLIC_ROOT
+		"/assets/char/china/chinaman_adventurer.glb"
 	);
 	const decoded = createModelDecoder().decode( bytes );
 	assert.ok( decoded.binary.byteLength > 0 );
@@ -99,8 +96,7 @@ test("character admission preserves opaque sheen alpha and cutout coverage throu
 	const decoder = createModelDecoder(),
 		document = decoder.decode(
 			readPublishedAssetBytesSync(
-				"/assets/char/china/chinaman_adventurer.glb",
-				CLIENT_PUBLIC_ROOT
+				"/assets/char/china/chinaman_adventurer.glb"
 			)
 		);
 	for ( const alphaMode of [ undefined, "OPAQUE", "MASK", "BLEND" ] ) {
@@ -122,8 +118,7 @@ test("native environment coverage retains texture cutouts but fades with instanc
 	const decoder = createModelDecoder(),
 		document = decoder.decode(
 			readPublishedAssetBytesSync(
-				"/assets/char/china/chinaman_adventurer.glb",
-				CLIENT_PUBLIC_ROOT
+				"/assets/char/china/chinaman_adventurer.glb"
 			)
 		);
 	const json = JSON.parse( JSON.stringify( document.json ) );

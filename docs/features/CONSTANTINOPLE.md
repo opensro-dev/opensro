@@ -11,11 +11,11 @@ this import.
 | --- | --- | --- |
 | `SRO_FORT_CONSTANTINOPLE` | Build and server | The fortress's 36 regions, its 49 event zones, its structures and its siegefortress row |
 
-The build reads the later client from `SRO_V1696_ROOT` (checked against `scripts/v1696_archive_pins.json`).
+The build reads the later client from `SRO_V1696_ROOT` (checked against `scripts/data/v1696_archive_pins.json`).
 
 ## What is imported
 
-`scripts/build_alexandria_variant.py` runs `scripts/constantinople_import.py` after the Sky Temple merge,
+`scripts/variant/build_alexandria_variant.py` runs `scripts/content/constantinople_import.py` after the Sky Temple merge,
 sharing that import's catalogue-merge machinery. Behind the switch: the 36 `RN_FORT_CONSTANTINOPLE`
 regions' terrain remapped onto the merged tile catalogue, their object catalogue and navmesh, the region
 code and zone name rows, the model closure of the placed objects and the new structures, the 49

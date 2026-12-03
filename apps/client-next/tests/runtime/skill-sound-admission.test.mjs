@@ -9,12 +9,11 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readPublishedAssetJson } from "../../../../scripts/lib/publishedAsset.mjs";
 
 const { skillSoundRoots } = await import( sourceFileUrl( "src/engine/foundation/animation/sound-selectors.ts" ).href );
 
@@ -32,9 +31,7 @@ test("unrequested cyclic overrides cannot abort admission; requested cycles stil
 });
 
 test("complete published skill table admits and requested roots match uncached traversal", async () => {
-	const data = JSON.parse(
-		await readFile( CLIENT_PUBLIC_ROOT + "/assets/data/skillAudioData.json", "utf8" )
-	);
+	const data = await readPublishedAssetJson( "/assets/data/skillAudioData.json" );
 	const rows = data.skillAudioRows,
 		lookup = skillSoundRoots( rows ),
 		records = new Map( rows.map( row => {

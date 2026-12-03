@@ -37,6 +37,20 @@ import {
 	isSummonFlower,
 	type CosItemUseContext
 } from "@/engine/foundation/gameplay/cos-item-use";
+import {
+	createSiegePlacement,
+	SIEGE_REFUSAL_OUT_OF_RANGE,
+	siegePreviewGid,
+	type SiegeManualPlan,
+	type SiegeSite
+} from "@/engine/foundation/gameplay/siege-manual";
+import {
+	createSiegeGroundPlacement,
+	siegeGroundClickRefusal,
+	siegeGroundKind,
+	SIEGE_GROUND_REFUSAL_NO_GROUND,
+	type SiegeGroundPlan
+} from "@/engine/foundation/gameplay/siege-tablet";
 import { ARENA_CHEST_OPCODE, ARENA_DECISION_OPCODE } from "@/engine/foundation/gameplay/arena-chest";
 import { createParamJobs } from "@/engine/foundation/gameplay/param-job";
 import { createCountJobs, countJobUseRequest } from "@/engine/foundation/gameplay/count-job";
@@ -131,6 +145,10 @@ import {
 import { AMMO_RELOAD_CONTROL, CREST_UPLOAD_CONTROL } from "@/engine/foundation/gameplay/commerce-controls";
 import { weaponSwitchFailureText } from "@/engine/foundation/gameplay/weapon-switch";
 import { raceSwitchFailureText, raceSwitchKindOf, type RaceSwitchKind } from "@/engine/foundation/gameplay/race-switch";
+import {
+	COLLECTION_BOOK_ALREADY_REGISTERED_CODE,
+	isCollectionBookTalisman
+} from "@/engine/foundation/gameplay/collection-book";
 import { alchemyNotice } from "@/engine/foundation/gameplay/alchemy-notices";
 import {
 	emptyPartyMatching,
@@ -172,6 +190,7 @@ import {
 	advanceFortressCountdowns,
 	fortressCountdownNotices,
 	fortressPacket,
+	localFortress,
 	fortressMusicActive,
 	fortressMusicMode,
 	fortressInteraction,
@@ -318,11 +337,19 @@ import {
 	socialPacket,
 	socialRequest,
 	withoutInstance,
+	withoutPartyRecallPrompt,
 	withoutResurrection,
 	withoutSummonPrompt,
 	type SocialCommand
 } from "@/engine/foundation/gameplay/social";
 import { partySummonRefusalKey } from "@/engine/foundation/gameplay/party-summon";
+import {
+	attendantExitRequest,
+	godRecallRefusalKey,
+	recallAnswerRequest,
+	recallPickRequest,
+	recallRosterRequest
+} from "@/engine/foundation/gameplay/party-recall";
 import { partyLootNotice } from "@/engine/foundation/gameplay/party-loot";
 import { COS_DISTANCE_ERROR, cosDistanceNotice } from "@/engine/foundation/gameplay/cos-distance-notice";
 import { pickupNotice } from "@/engine/foundation/gameplay/pickup-notice";
@@ -379,7 +406,7 @@ import { createInventory } from "./inventory/inventory";
 import { createCombat } from "./combat/combat";
 import { createTargeting } from "./targeting/targeting";
 import { createMoveReservation, type GroundCommand } from "./reservation/reservation";
-import { createBetaPlayerMap } from "./beta-map/beta-map";
+import { createBetaPlayerMap, OP_JOB_WAR_MAP, OP_JOB_WAR_TELEPORT } from "./beta-map/beta-map";
 import { createCaravanStars } from "./caravan-stars/caravan-stars";
 import { createContributorTitles } from "./contributor-titles/contributor-titles";
 import { createSroMacro } from "./sro-macro/sro-macro";
@@ -451,6 +478,8 @@ import { createCaravanHire } from "@/engine/foundation/gameplay/caravan-hire";
 import { createServerEvent } from "./server-event/server-event";
 import { createUniqueDamageRank } from "./unique-rank/unique-rank";
 import { createAttendance } from "./attendance/attendance";
+// The v1.188 Collection Book's snapshot lane (#4898).
+import { createCollectionBook } from "./collection-book/collection-book";
 import { createJobHonor } from "./job-honor/job-honor";
 import { createJobHonorTiers } from "./job-honor/job-honor-tiers";
 import { createStyria } from "./styria/styria";
@@ -603,6 +632,10 @@ interface WorldReferences {
 	// Catalog CodeName for a living monster's RefObjID (68c3d0 pillar skip).
 	readonly monsterCodename?: ( refObjId: number ) => string | undefined;
 	readonly npcs: () => readonly EntityState[];
+	// A siege manual's preview structures (siege-manual.ts), client objects
+	// the entity owner stands and removes.
+	readonly placePreview?: ( gid: number, refObjId: number, at: SiegeSite ) => boolean;
+	readonly removePreview?: ( gid: number ) => void;
 }
 
 // A dress answer may trail its bar by a server tick and the round trip.
@@ -724,6 +757,10 @@ function skillPressAnswer( frame: WireFrame, localGid: number ): "answered" | "q
 // most once a second.
 const MACRO_HUNT_RETRY_MS = 1000;
 
+// 006de280 (v1.696): the hunt combat step re-arms its basic-attack
+// fallback 0xbb8 ms after firing, not on the port's 1 s retry.
+const MACRO_HUNT_BASIC_ATTACK_REARM_MS = 0xbb8;
+
 /*
 ================
 createGameplay
@@ -797,6 +834,8 @@ export function createGameplay(
 	// Port-only SRO_RAISED_GOLD_CAPS: the shard's chosen warehouse deposit cap, when published.
 	let publishedStorageGoldDepositLimit: number | undefined;
 	let inventorySortRule = false; // Port-only SRO_INVENTORY_SORT: the containers' sort button.
+	let activityHonorRule = false; // Port-only SRO_ACTIVITY_HONOR: the buy confirm lists each currency.
+	let jobWarGuideRule = false; // Port-only SRO_JOB_WAR: the H guide lists the Job War articles.
 	// The port-only reverse return map table (reverse-return-map.ts).
 	let reverseMapPoints: readonly ReverseMapPoint[] = [];
 	let warnings = [ false, false ];
@@ -867,6 +906,8 @@ export function createGameplay(
 		targeting = createTargeting( send, readEntity ),
 		moveReservation = createMoveReservation(),
 		betaMap = createBetaPlayerMap(),
+		// Job war (port-only, not native): the Behemoth's map marker.
+		jobWarMap = createBetaPlayerMap( OP_JOB_WAR_MAP ),
 		caravanStars = createCaravanStars(),
 		contributorTitles = createContributorTitles(),
 		sroMacro = createSroMacro(),
@@ -879,6 +920,7 @@ export function createGameplay(
 		jobHonorTiers = createJobHonorTiers(),
 		styria = createStyria(),
 		battleArena = createBattleArena(),
+		collectionBook = createCollectionBook(),
 		uniqueStatus = createUniqueStatus(),
 		mostWanted = createMostWanted(),
 		hwanLevel = createHwanLevel(),
@@ -1440,6 +1482,128 @@ scroll's kind-0 row does not.
 	}
 	/*
 	================
+	removeSiegePreviews
+
+	Disarms the siege manual and takes its previews down.
+	================
+	*/
+	function removeSiegePreviews(): void {
+		for ( const gid of siegePlacement.disarm() ) worldReferences.removePreview?.( gid );
+	}
+	/*
+	================
+	armSiegeManual
+
+5608B0 for a siege manual: the local judgement's refusal is shown as its
+self-dispatched 0xB5BD answer would be (item notice category 1); otherwise
+the previews stand and the bag row arms. Nothing is sent until a preview
+is clicked (siegePick).
+	================
+	*/
+	function armSiegeManual( slot: number, plan: SiegeManualPlan ): null {
+		removeSiegePreviews();
+		dirty = true;
+		const row = inventory.state().inventory.find( item => item.slot === slot );
+		const placed = "refusal" in plan || !row ?
+			[] :
+			plan.sites.filter( site =>
+				worldReferences.placePreview?.( siegePreviewGid( site.zone ), site.refObjId, site )
+			);
+		if ( "refusal" in plan || !placed.length ) {
+			// INFERENCE: a site whose structure this session does not know
+			// stands no preview, as if out of range.
+			const code = "refusal" in plan ? plan.refusal : SIEGE_REFUSAL_OUT_OF_RANGE;
+			const notice = constantNativeNotice( ITEM_NOTICE_CATEGORY, code );
+			if ( notice ) notices = [ ...notices.slice( -99 ), { ...notice, sequence: ++noticeSequence } ];
+			return null;
+		}
+		siegePlacement.arm( slot, row!.refObjId, plan.fortress, placed );
+		return null;
+	}
+	/*
+	================
+	siegePick
+
+A click on a standing preview: 696F8A sends the armed manual's use with
+its {fortress, zone} and the previews go. Undefined when gid is no preview.
+	================
+	*/
+	function siegePick( gid: number, now: number ): WireFrame | null | undefined {
+		const pick = siegePlacement.pick( gid ), armed = siegePlacement.armed();
+		if ( !pick || !armed ) return undefined;
+		// An inventory transaction in flight is not an error: the previews
+		// wait and the next click sends.
+		if ( inventory.state().inventoryPending ) return null;
+		removeSiegePreviews();
+		dirty = true;
+		const row = inventory.state().inventory.find( item => item.slot === armed.slot );
+		if ( row?.refObjId !== armed.refObjId ) return null;
+		return inventory.use( pick.slot, now, { records: [ ...cosRecords.values() ], siegeTarget: pick } );
+	}
+	/*
+================
+showSiegeGroundRefusal
+
+A fortress ground item's local refusal, shown as its self-dispatched
+0xB5BD answer would be (item notice category 1).
+================
+	*/
+	function showSiegeGroundRefusal( code: number ): void {
+		const notice = constantNativeNotice( ITEM_NOTICE_CATEGORY, code );
+		if ( notice ) notices = [ ...notices.slice( -99 ), { ...notice, sequence: ++noticeSequence } ];
+	}
+	/*
+================
+armSiegeGround
+
+560C66 / 560A72 for a fortress tablet or guard scroll: the local
+judgement's refusal is shown as its self-dispatched 0xB5BD answer would
+be (item notice category 1); otherwise the bag row arms and the next
+ground click places it. Nothing is sent. Arming takes the previews and
+any other ground placement down, as any other item use does.
+================
+	*/
+	function armSiegeGround( slot: number, plan: SiegeGroundPlan ): null {
+		removeSiegePreviews();
+		siegeGroundPlacement.disarm();
+		summonFlowerPlacement = null;
+		dirty = true;
+		if ( "refusal" in plan ) {
+			showSiegeGroundRefusal( plan.refusal );
+			return null;
+		}
+		const row = inventory.state().inventory.find( item => item.slot === slot );
+		if ( !row ) return null;
+		siegeGroundPlacement.arm( { slot, refObjId: row.refObjId, fortress: plan.fortress, range: plan.range } );
+		return null;
+	}
+	/*
+================
+reconcileSiegeGround
+
+The worker's arm is valid only while its exact row (slot, reference and
+ground-item type word) still stands in the bag and the player lives.
+Reports whether the arm was dropped, so the caller can mark the
+published state dirty.
+================
+	*/
+	function reconcileSiegeGround(): boolean {
+		const arm = siegeGroundPlacement.armed();
+		if ( !arm ) return false;
+		// Death drops the arm: a dead player's next click is the corpse
+		// dialog, never a placement.
+		const local = localGid ? readEntity( localGid ) : undefined;
+		if ( local && local.appearanceState?.[0] === 2 ) {
+			siegeGroundPlacement.disarm();
+			return true;
+		}
+		const row = inventory.state().inventory.find( item => item.slot === arm.slot );
+		if ( row && row.refObjId === arm.refObjId && siegeGroundKind( row.typeFlags ) ) return false;
+		siegeGroundPlacement.disarm();
+		return true;
+	}
+	/*
+	================
 	reconcileSummonFlower
 
 	The worker's arm is valid only while its exact row (slot, reference and
@@ -1627,6 +1791,13 @@ attack can arrive in the same batch as the previous close and starve the walk.
 	let weaponSwitchUseInFlight = false;
 	// Port-only: a race switch scroll's use is in flight, by kind (race-switch.ts).
 	let raceSwitchUseInFlight: RaceSwitchKind | null = null;
+	// The v1.188 Collection Book (#4898): the slot of a confirmed talisman
+	// use, until its 0xB5BD answer arrives. The answer's success prints the
+	// book's RECORD_FINISH line and the already-registered refusal (the low
+	// byte of the native 0x1818, finding section 2) prints RECORD_ERR; the
+	// v1.150 notice table is silent at both, so the text lives here keyed on
+	// the flight, as the rename scroll's does.
+	let collectionBookUseInFlight: number | null = null;
 	// Port-only, not native: the bag row of a Magic POP summon flower
 	// waiting for its ground click (summon-flower placement mode). This is
 	// the one owner of the arm; it is published in the gameplay state so
@@ -1638,6 +1809,11 @@ attack can arrive in the same batch as the previous close and starve the walk.
 	// rapid follow-up ground-moves within SUMMON_FLOWER_DOUBLE_CLICK_MS drop
 	// instead of walking.
 	let summonFlowerSentAtMs: number | null = null;
+	// A siege manual's armed bag row and its standing previews (siege-manual.ts).
+	const siegePlacement = createSiegePlacement();
+	// A fortress tablet's or guard scroll's armed bag row, waiting for its
+	// ground click (siege-tablet.ts).
+	const siegeGroundPlacement = createSiegeGroundPlacement();
 	let flagWarTeam: number | null = null;
 	let progression: Progression = { masteries: [] };
 	const skillGroups = new Map<number, { group: number; level: number; }>();
@@ -1900,14 +2076,19 @@ useAutomaticItem
 The use gates every automatic item attempt shares (the v1.150 auto-potion
 and the port-only SRO Macro): interaction refusals, the category cooldown,
 the use target and one open inventory transaction. True when the use
-request went out.
+request went out. The macro's attempt passes throughScrollCast: its
+executor's chain (0x6910d0 → 0x6931b0 → the row readers, e.g. 0x692e00)
+tests the macro-on byte and the rows' vitals/abnormal words, never an
+in-flight cast, so a return scroll does not latch it (#5176). The dialog
+keeps the scroll latch, as before.
 ================
 	*/
 	function useAutomaticItem(
 		slot: number,
 		now: number,
 		quiet = false,
-		override?: CosItemUseContext
+		override?: CosItemUseContext,
+		throughScrollCast = false
 	): boolean {
 		// 561E57..561E6B tests the visible stall control, including the owner
 		// editing a closed stall and a visitor. Naming and network are separate windows.
@@ -1917,7 +2098,10 @@ request went out.
 		const conversation = npcConversation.state();
 		const shopActive = conversation.phase !== "closed" &&
 			conversation.gid === targeting.state().target && inventory.state().shop?.npc === conversation.gid;
-		if ( stallVisible || autoPotionItemMallOpen || returnScroll || shopActive || storage.state() ) {
+		if (
+			stallVisible || autoPotionItemMallOpen || (returnScroll && !throughScrollCast) ||
+			shopActive || storage.state()
+		) {
 			const notice = constantNativeNotice( ITEM_NOTICE_CATEGORY, ITEM_INTERACTION_REFUSAL );
 			if ( notice && !quiet ) api.notice( notice );
 			return false;
@@ -2088,7 +2272,7 @@ refusal would otherwise repeat its notice.
 					records: [ ...cosRecords.values() ],
 					selectedGid: cosSelection.selected(),
 					revivalSlot: summonSlot
-				} );
+				}, true );
 			} else if (
 				row === MACRO_ROW_PET_HP || row === MACRO_ROW_PET_HUNGER || row === MACRO_ROW_PET_CURE
 			) {
@@ -2101,9 +2285,9 @@ refusal would otherwise repeat its notice.
 					null :
 					autoPotionTarget( flags, [ ...cosRecords.values() ], petGid );
 				if ( !aimed ) continue;
-				used = useAutomaticItem( slot, now, true, aimed );
+				used = useAutomaticItem( slot, now, true, aimed, true );
 			} else {
-				used = useAutomaticItem( slot, now, true );
+				used = useAutomaticItem( slot, now, true, undefined, true );
 			}
 			if ( !used ) continue;
 			macroPotionQueue = macroPotionFired( macroPotionQueue, row, now );
@@ -2297,6 +2481,7 @@ clears it when another character enters.
 		walkHeld = false;
 		moveReservation.clear();
 		betaMap.clear();
+		jobWarMap.clear();
 		caravanStars.clear();
 		contributorTitles.clear();
 		sroMacro.clear();
@@ -2313,6 +2498,11 @@ clears it when another character enters.
 		jobHonorTiers.clear();
 		styria.clear();
 		battleArena.clear();
+		// The book is the character's: another character never inherits it,
+		// and a use still in flight belongs to the character who left - its
+		// answer must never print the book's line against the next one.
+		collectionBook.clear();
+		collectionBookUseInFlight = null;
 		uniqueStatus.clear();
 		mostWanted.clear();
 		hwanLevel.clear();
@@ -2583,6 +2773,8 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 				(value as { storageGoldDepositLimit?: unknown; } | null)?.storageGoldDepositLimit
 			);
 			inventorySortRule = (value as { inventorySort?: unknown; } | null)?.inventorySort === true;
+			activityHonorRule = (value as { activityHonor?: unknown; } | null)?.activityHonor === true;
+			jobWarGuideRule = (value as { jobWarGuide?: unknown; } | null)?.jobWarGuide === true;
 			reverseMapPoints = decodeReverseMapPoints(
 				(value as { reverseMapPoints?: unknown; } | null)?.reverseMapPoints
 			);
@@ -2711,8 +2903,6 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 			petAssists = new Map();
 			petAssistCountdowns = new Map();
 			cosSelection.reset();
-			cosRefs.clear();
-			bodyRadii.clear();
 			cosItemRefs.clear();
 			cosItemCaps.clear();
 			for (
@@ -2720,14 +2910,23 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 					of (value as { refItemSnapshot?: { refObjId: number; typeFlags: number; }[]; }).refItemSnapshot ??
 						[]
 			) cosItemRefs.set( row.refObjId, row.typeFlags );
-			for (
-				const row of (value as { refObjSnapshot?: { refObjId: number; kind: string; tidWord: number; }[]; })
-					.refObjSnapshot ?? []
-			) if ( row.kind === "cos" ) cosRefs.set( row.refObjId, row.tidWord );
-			for (
-				const row of (value as { refObjSnapshot?: { refObjId: number; bodyRadius?: number; }[]; })
-					.refObjSnapshot ?? []
-			) if ( row.bodyRadius !== undefined ) bodyRadii.set( row.refObjId, row.bodyRadius );
+			// A digest-held answer (#4421) carries no refObjSnapshot: the
+			// installed object table stands, so the maps derived from it
+			// keep their rows. Rebuilding them from the absent snapshot
+			// emptied cosRefs, decodeCosRecord then dropped every re-sent
+			// COS record, and the pet lost its controls and its pickup
+			// until a full reload (#5173).
+			const refObjRows = (value as {
+				refObjSnapshot?: { refObjId: number; kind: string; tidWord: number; bodyRadius?: number; }[] | null;
+			}).refObjSnapshot;
+			if ( Array.isArray( refObjRows ) ) {
+				cosRefs.clear();
+				bodyRadii.clear();
+				for ( const row of refObjRows ) if ( row.kind === "cos" ) cosRefs.set( row.refObjId, row.tidWord );
+				for ( const row of refObjRows ) {
+					if ( row.bodyRadius !== undefined ) bodyRadii.set( row.refObjId, row.bodyRadius );
+				}
+			}
 			for (
 				const row
 					of (value as { refItemSnapshot?: { refObjId: number; nativeFields?: { maxStack?: number; }; }[]; })
@@ -3017,15 +3216,44 @@ state here before a command can claim a native wire conversation.
 				gmCatalogPending = false;
 				return null;
 			}
+			// A siege manual (siege-manual.ts): its use stands previews or
+			// refuses; a click on a preview sends it; a ground click or
+			// another item use takes the previews down.
+			if ( command.kind === "item-use" && command.siegePlan ) {
+				return armSiegeManual( command.slot, command.siegePlan );
+			}
+			// A fortress tablet or guard scroll (siege-tablet.ts): its use
+			// arms a ground pick or shows the local refusal; the ground
+			// click below sends it.
+			if ( command.kind === "item-use" && command.siegeArm ) {
+				return armSiegeGround( command.slot, command.siegeArm );
+			}
+			if ( command.kind === "select" || command.kind === "attack" ) {
+				const picked = siegePick( command.gid, now );
+				if ( picked !== undefined ) return picked;
+			}
+			if ( siegePlacement.armed() && (command.kind === "item-use" || command.kind === "ground-move") ) {
+				removeSiegePreviews();
+				dirty = true;
+			}
+			if ( siegeGroundPlacement.armed() && command.kind === "item-use" ) {
+				siegeGroundPlacement.disarm();
+				dirty = true;
+			}
 			// Port-only, not native (summon-flower placement): the flower's
 			// right click only arms its bag row. The next ground click places
 			// it; the explicit cancel, another item use, or the row leaving
 			// or changing drops the arm. Every command reconciles against the
 			// bag first, so a moved, emptied or replaced row never places.
 			if ( reconcileSummonFlower() ) dirty = true;
+			if ( reconcileSiegeGround() ) dirty = true;
 			if ( command.kind === "summon-flower-cancel" ) {
 				if ( summonFlowerPlacement ) {
 					summonFlowerPlacement = null;
+					dirty = true;
+				}
+				if ( siegeGroundPlacement.armed() ) {
+					siegeGroundPlacement.disarm();
 					dirty = true;
 				}
 				summonFlowerSentAtMs = null;
@@ -3046,6 +3274,51 @@ state here before a command can claim a native wire conversation.
 				) dirty = true;
 				summonFlowerPlacement = next;
 				if ( flower ) return null;
+			}
+			if ( command.kind === "ground-move" && siegeGroundPlacement.armed() ) {
+				const arm = siegeGroundPlacement.armed()!;
+				const state = movement.state();
+				const pose = state.pose;
+				const picked = pose ? movement.pick( command.query ) : null;
+				if ( !pose || !picked ) {
+					// No ground under the cursor (51A150 / 51A5DA): the
+					// click refuses and the arm stands for another.
+					showSiegeGroundRefusal( SIEGE_GROUND_REFUSAL_NO_GROUND );
+					dirty = true;
+					return null;
+				}
+				// An inventory transaction in flight is not an error: the
+				// arm waits (without recording a send) and the next click
+				// places it, as the summon flower's does.
+				if ( inventory.state().inventoryPending ) {
+					dirty = true;
+					return null;
+				}
+				const refusal = siegeGroundClickRefusal( pose, picked, arm.range );
+				if ( refusal ) {
+					showSiegeGroundRefusal( refusal );
+					dirty = true;
+					return null;
+				}
+				// The arm was made under a fortress record; leaving that
+				// fortress ends it without a word.
+				if ( localFortress( fortress )?.id !== arm.fortress ) {
+					siegeGroundPlacement.disarm();
+					dirty = true;
+					return null;
+				}
+				siegeGroundPlacement.disarm();
+				dirty = true;
+				return inventory.use( arm.slot, now, {
+					records: [ ...cosRecords.values() ],
+					siegePoint: {
+						fortress: arm.fortress,
+						region: picked.regionId,
+						x: picked.x,
+						y: picked.y,
+						z: picked.z
+					}
+				} );
 			}
 			if ( command.kind === "ground-move" && summonFlowerPlacement ) {
 				const state = movement.state();
@@ -3217,6 +3490,23 @@ state here before a command can claim a native wire conversation.
 				npcConversation.clear();
 				storage.close();
 				return frame;
+			}
+			// The Forgotten World attendants (party-recall.ts). The exit and
+			// roster rows carry the conversation's NPC gid; the pick a roster
+			// gid; the answer the prompt's leader gid and the local player's.
+			if ( command.kind === "temple-exit" ) return sendFrame( attendantExitRequest( command.gid ) );
+			if ( command.kind === "party-recall-roster" ) return sendFrame( recallRosterRequest( command.gid ) );
+			if ( command.kind === "party-recall-pick" ) return sendFrame( recallPickRequest( command.gid ) );
+			if ( command.kind === "party-recall-answer" ) {
+				if ( !social.partyRecallPrompt || !localGid ) return null;
+				const request = recallAnswerRequest(
+					social.partyRecallPrompt.gid,
+					localGid,
+					command.accept
+				);
+				social = withoutPartyRecallPrompt( social );
+				dirty = true;
+				return sendFrame( request );
 			}
 			if ( command.kind === "job-join" || command.kind === "job-withdraw" || command.kind === "job-alias" ) {
 				// The job menu exists only on the selected guild NPC (5D79E0).
@@ -3479,6 +3769,12 @@ state here before a command can claim a native wire conversation.
 				) return null;
 				npcConversation.exchange( now );
 				return null;
+			}
+
+			if ( command.kind === "jobwar-teleport" ) {
+				return localGid ?
+					sendFrame( { opcode: OP_JOB_WAR_TELEPORT, payload: new Uint8Array( 0 ) } ) :
+					null;
 			}
 
 			if ( command.kind === "gm-command" ) {
@@ -4828,6 +5124,12 @@ state here before a command can claim a native wire conversation.
 				if ( sent && command.weaponKind !== undefined ) weaponSwitchUseInFlight = true;
 				// Port-only: the race switch scrolls' refusal bytes likewise.
 				if ( sent && usedItem ) raceSwitchUseInFlight = raceSwitchKindOf( usedItem.codename );
+				// The v1.188 Collection Book (#4898): the confirm box already
+				// asked; this use registers the talisman, so its answer prints
+				// the book's own line.
+				if ( sent && command.collectionBook && usedItem && isCollectionBookTalisman( usedItem.typeFlags ) ) {
+					collectionBookUseInFlight = usedSlot;
+				}
 				return sent;
 			}
 			if ( command.kind === "crest-register" ) {
@@ -5209,7 +5511,7 @@ Packet handling must not depend on which HUD panel is currently open.
 						new DataView( frame.payload.buffer, frame.payload.byteOffset, 4 ).getUint32( 0, true )
 					);
 				}
-				if ( betaMap.receive( frame ) ) {
+				if ( betaMap.receive( frame ) || jobWarMap.receive( frame ) ) {
 					dirty = true;
 					return true;
 				}
@@ -5295,6 +5597,15 @@ Packet handling must not depend on which HUD panel is currently open.
 					for ( const notice of arenaNotices ) {
 						notices = [ ...notices.slice( -99 ), { ...notice, sequence: ++noticeSequence } ];
 					}
+					dirty = true;
+					return true;
+				}
+				// The v1.188 Collection Book (#4898, port-only 0x3FD4): the
+				// character's registered slots, sent at enter-world and after
+				// every registration; nothing arrives when SRO_CAP110_TEMPLE
+				// is off. Its presence is how the client knows the shard runs
+				// the book.
+				if ( collectionBook.receive( frame ) ) {
 					dirty = true;
 					return true;
 				}
@@ -5965,17 +6276,31 @@ Packet handling must not depend on which HUD panel is currently open.
 							} ];
 						}
 					}
+					// The attendants' refusals print through the GOD router
+					// (party-recall.ts): the 0x1Cxx lines the later client maps.
+					if ( nextSocial.partyRecallNotice ) {
+						const key = godRecallRefusalKey( nextSocial.partyRecallNotice.code );
+						if ( key ) {
+							notices = [ ...notices.slice( -99 ), {
+								key,
+								value: 0,
+								sequence: ++noticeSequence
+							} ];
+						}
+					}
 					if ( nextSocial.degradation && socialDegradations.length < MAX_SOCIAL_DEGRADATIONS ) {
 						socialDegradations.push( { ...nextSocial.degradation, frame } );
 					}
 					social = withMemberCountries(
-						nextSocial.notice || nextSocial.notices || nextSocial.degradation || nextSocial.summonNotice ?
+						nextSocial.notice || nextSocial.notices || nextSocial.degradation ||
+							nextSocial.summonNotice || nextSocial.partyRecallNotice ?
 							{
 								...nextSocial,
 								notice: undefined,
 								notices: undefined,
 								degradation: undefined,
-								summonNotice: undefined
+								summonNotice: undefined,
+								partyRecallNotice: undefined
 							} :
 							nextSocial
 					);
@@ -6935,11 +7260,24 @@ Packet handling must not depend on which HUD panel is currently open.
 					undefined;
 				const reverseSet = frame.opcode === ITEM_USE_RESPONSE_OPCODE && frame.payload[0] === 1 &&
 					reverseFlight === REVERSE_RETURN_ENROLL;
+				// The v1.188 Collection Book (#4898): a confirmed talisman
+				// use's answer. The success prints RECORD_FINISH; the
+				// already-registered refusal (0x1818's low byte) prints
+				// RECORD_ERR and keeps the item. Any ask retires the flight.
+				const bookFlight = collectionBookUseInFlight;
+				const bookLine = frame.opcode !== ITEM_USE_RESPONSE_OPCODE || bookFlight === null ?
+					undefined :
+					frame.payload[0] === 1 && frame.payload[1] === bookFlight ?
+					"UIIT_MSG_COLLECTION_WINDOW_RECORD_FINISH" :
+					frame.payload[0] === 2 && frame.payload[1] === COLLECTION_BOOK_ALREADY_REGISTERED_CODE ?
+					"UIIT_MSG_COLLECTION_WINDOW_RECORD_ERR" :
+					undefined;
 				if ( frame.opcode === ITEM_USE_RESPONSE_OPCODE ) {
 					renameUseInFlight = false;
 					weaponSwitchUseInFlight = false;
 					raceSwitchUseInFlight = null;
 					reverseFlight = 0;
+					collectionBookUseInFlight = null;
 				}
 				// Port-only (#4136): a 0xB495 answer retires the noted
 				// gate band; the level refusal below reads the note.
@@ -6948,6 +7286,7 @@ Packet handling must not depend on which HUD panel is currently open.
 				const refusal = (portLine ?
 					{ key: "", value: 0, text: portLine, nativeType: 5 as const } :
 					undefined) ??
+					(bookLine ? { key: bookLine, value: 0, nativeType: 5 as const } : undefined) ??
 					(reverseKey ? { key: reverseKey, value: 0, nativeType: 5 as const } : undefined) ??
 					(reverseSet ?
 						{
@@ -7215,6 +7554,12 @@ before take assembles the presentation snapshot.
 				}
 			}
 			if ( npcConversation.step( now ) ) dirty = true;
+			// The member's recall box lives 20 seconds: at the deadline it
+			// closes and nothing is sent (finding claim 3.4).
+			if ( social.partyRecallPrompt && now >= social.partyRecallPrompt.expiresAt ) {
+				social = withoutPartyRecallPrompt( social );
+				dirty = true;
+			}
 			const conversation = npcConversation.state();
 			if ( conversation.phase !== "closed" && targeting.state().target !== conversation.gid ) {
 				npcConversation.clear();
@@ -7466,12 +7811,19 @@ The published plane when something changed since the last take, else null.
 				...(moonlitThiefSuit ? { moonlitThiefSuit } : {}),
 				...(alexandria ? { alexandria } : {}),
 				...(battleArena.enabled() ? { battleArenaOn: true } : {}),
+				// The v1.188 Collection Book (#4898): the snapshot says in one
+				// frame both that the shard runs the book and what it holds,
+				// so its presence is the shard's word (finding section 3,
+				// port choice 3).
+				...(collectionBook.view() ? { collectionBook: collectionBook.view()! } : {}),
 				...(raisedGoldCaps ? { raisedGoldCaps } : {}),
 				...(wideTradeGold ? { wideTradeGold } : {}),
 				...(publishedStorageGoldDepositLimit !== undefined ?
 					{ storageGoldDepositLimit: publishedStorageGoldDepositLimit } :
 					{}),
 				...(inventorySortRule ? { inventorySort: true } : {}),
+				...(activityHonorRule ? { activityHonor: true } : {}),
+				...(jobWarGuideRule ? { jobWarGuide: true } : {}),
 				...(homingProjectiles ? { homingProjectiles } : {}),
 				...(reverseMapPoints.length ? { reverseMapPoints } : {}),
 				...(reverseUserPoint.point() ? { reverseUserPoint: reverseUserPoint.point()! } : {}),
@@ -7538,6 +7890,7 @@ The published plane when something changed since the last take, else null.
 				flagWar: { timerEndsAt: flagWarTimerEndsAt, carrierGid: flagWarCarrierGid },
 				...skillPress.state(),
 				betaPlayers: betaMap.players(),
+				jobWar: jobWarMap.players(),
 				caravanStars: caravanStars.gids(),
 				// Port-only (#3358): the shown Contributor roster
 				// (contributor-titles.ts), under SRO_CONTRIBUTOR_TITLES.
@@ -7600,6 +7953,7 @@ World transfer retires spatial work while retaining character/session data.
 			groundSkillMoveSuppressUntil = 0;
 			summonFlowerPlacement = null;
 			summonFlowerSentAtMs = null;
+			removeSiegePreviews();
 			walkPredictable = false;
 			walkHeld = false;
 			moveReservation.clear();
@@ -7914,14 +8268,14 @@ Send 0x7554 OFF for a kind that is currently on (006865e0 / 006861c0).
 ================
 macroHuntRepeats
 
-True while the same Auto-Hunt request went out less than
-MACRO_HUNT_RETRY_MS ago (port-only pacing: the native loop waits on its
-own request state, which the worker has no mirror of). Otherwise records
-this request and returns false.
+True while the same Auto-Hunt request went out less than windowMs ago
+(port-only pacing: the native loop waits on its own request state, which
+the worker has no mirror of). Otherwise records this request and
+returns false.
 ================
 	*/
-	function macroHuntRepeats( key: string, now: number ): boolean {
-		if ( key === macroHuntLastAction && now - macroHuntLastActionAtMs < MACRO_HUNT_RETRY_MS ) return true;
+	function macroHuntRepeats( key: string, now: number, windowMs: number ): boolean {
+		if ( key === macroHuntLastAction && now - macroHuntLastActionAtMs < windowMs ) return true;
 		macroHuntLastAction = key;
 		macroHuntLastActionAtMs = now;
 		return false;
@@ -7937,7 +8291,9 @@ accepted Auto-Hunt ON. Survival steps (resurrect, return, repair, Energy
 of Life, berserk) run first; then pickup / nearest-monster select inside
 the configured range. Notices mirror 00dade90 / return-reason UIIT rows
 (sro-macro-notices.ts). Attack after select is the Auto-Skill tick
-(006882e0 needs skill-on).
+(006882e0 needs skill-on); with no castable attack entry the hunt
+basic-attacks its target through the attack command instead — the
+native combat step's own fallback (006de280, #5170).
 ================
 	*/
 	function checkMacroHunt( now: number, local: EntityState | undefined ) {
@@ -7966,7 +8322,7 @@ the configured range. Notices mirror 00dade90 / return-reason UIIT rows
 		// the 0x3057 state-11 latch, 1 while a teleport is under way. A region
 		// id change alone is a walk across a 192 m cell, not a teleport.
 		if ( teleportMode === 1 ) {
-			if ( !macroHuntRepeats( "teleport-off", now ) ) {
+			if ( !macroHuntRepeats( "teleport-off", now, MACRO_HUNT_RETRY_MS ) ) {
 				api.notice( { key: MACRO_NOTICE_TELEPORT_OFF, value: 0, nativeType: 5 } );
 				requestMacroOff( MACRO_HUNT );
 				dirty = true;
@@ -8034,6 +8390,7 @@ the configured range. Notices mirror 00dade90 / return-reason UIIT rows
 			nowMs: now,
 			berserkGauge: feedback.gauge(),
 			potionOn: settings.potionOn,
+			skillOn: settings.skillOn,
 			hpPotionCount: countRef( hpRef ),
 			mpPotionCount: countRef( mpRef ),
 			hasReturnScroll: bag.some( e => e.slot >= BAG_FIRST_SLOT && isReturnScroll( e.typeFlags ) ),
@@ -8043,6 +8400,13 @@ the configured range. Notices mirror 00dade90 / return-reason UIIT rows
 			equipmentBroken: wornBroken,
 			usageTimeEnded,
 			hasSpiritToWake: spiritSlot !== undefined,
+			// 006de280's scan, in the lane's vocabulary: an entry counts
+			// only when the skill lane could cast it at all.
+			hasAttackSkill: settings.attack.some( entry => {
+				const metadata = catalog.find( row => row.id === entry.skill );
+				return !!metadata && !metadata.groundTarget && !metadata.basicAttack &&
+					castableSkill( entry.skill );
+			} ),
 			targetGid,
 			targetLivingMonster,
 			nearestMonsterGid: nearest?.gid,
@@ -8056,7 +8420,10 @@ the configured range. Notices mirror 00dade90 / return-reason UIIT rows
 
 		if ( action.kind !== "none" && action.kind !== "wait-resurrect" ) {
 			const key = "gid" in action ? `${action.kind}:${action.gid}` : action.kind;
-			if ( macroHuntRepeats( key, now ) ) return;
+			const windowMs = action.kind === "basic-attack" ?
+				MACRO_HUNT_BASIC_ATTACK_REARM_MS :
+				MACRO_HUNT_RETRY_MS;
+			if ( macroHuntRepeats( key, now, windowMs ) ) return;
 		}
 
 		try {
@@ -8111,6 +8478,14 @@ the configured range. Notices mirror 00dade90 / return-reason UIIT rows
 				case "select": {
 					const monster = readEntity( action.gid );
 					if ( !monster || !api.command( { kind: "select", gid: action.gid }, now, monster, local ) ) {
+						return;
+					}
+					dirty = true;
+					return;
+				}
+				case "basic-attack": {
+					const monster = readEntity( action.gid );
+					if ( !monster || !api.command( { kind: "attack", gid: action.gid }, now, monster, local ) ) {
 						return;
 					}
 					dirty = true;

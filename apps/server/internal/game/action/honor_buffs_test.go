@@ -157,12 +157,18 @@ func TestHonorStoreShopBuyRequiresGoldAndHonorPoints(t *testing.T) {
 	rt.HonorPoints = func(division string, character *enterworld.Character) uint32 {
 		return honorBalance
 	}
-	rt.SpendHonorPoints = func(division string, character *enterworld.Character, cost uint32) bool {
+	notifyCalls := 0
+	var notifiedRemaining uint32
+	rt.SpendHonorPointsInDoor = func(division string, character *enterworld.Character, cost uint32) (uint32, []domain.TrainingCampMemberRecord, bool) {
 		if honorBalance < cost {
-			return false
+			return 0, nil, false
 		}
 		honorBalance -= cost
-		return true
+		return honorBalance, nil, true
+	}
+	rt.NotifyHonorPointsSpent = func(division string, character *enterworld.Character, remaining uint32, members []domain.TrainingCampMemberRecord) {
+		notifyCalls++
+		notifiedRemaining = remaining
 	}
 
 	// Short on Honor points (30 < 70): refuses with ErrCodeNotEnoughHonor (0xD4).
@@ -179,6 +185,47 @@ func TestHonorStoreShopBuyRequiresGoldAndHonorPoints(t *testing.T) {
 	res = trade(t, rt, c, wire.ItemMoveRequest{MovementType: wire.MoveTypeShopBuy, NpcGID: 17, ShopTab: 0, ShopSlot: 2, Quantity: 1})
 	if goldOf(c) != 600 || honorBalance != 30 || len(c.MissionInventory) != 1 {
 		t.Fatalf("settled state: gold=%d honor=%d inv=%d, want 600/30/1", goldOf(c), honorBalance, len(c.MissionInventory))
+	}
+	if notifyCalls != 1 || notifiedRemaining != 30 {
+		t.Fatalf("spend notice: calls=%d remaining=%d, want 1/30", notifyCalls, notifiedRemaining)
+	}
+}
+
+/*
+================
+TestHonorStoreShopBuyFailsWhenTheDoorDebitRefuses
+
+The balance check passes but the camp row cannot cover the cost when
+the purchase door debits it (the buyer left the camp in between): the
+purchase refuses with 0xD4 and neither the goods nor the gold move,
+where the old post-commit spend handed the goods out unpaid.
+================
+*/
+func TestHonorStoreShopBuyFailsWhenTheDoorDebitRefuses(t *testing.T) {
+	rt, c := merchantFixture(t)
+	gold := int64(1000)
+	c.Gold = &gold
+	c.MissionInventory = nil
+	offer := rt.Commerce.Tabs[1][0]
+	offer.Price = 400
+	offer.HonorPrice = 70
+	rt.Commerce.Tabs[1][0] = offer
+
+	rt.HonorPoints = func(string, *enterworld.Character) uint32 { return 100 }
+	rt.SpendHonorPointsInDoor = func(string, *enterworld.Character, uint32) (uint32, []domain.TrainingCampMemberRecord, bool) {
+		return 0, nil, false
+	}
+	notifyCalls := 0
+	rt.NotifyHonorPointsSpent = func(string, *enterworld.Character, uint32, []domain.TrainingCampMemberRecord) {
+		notifyCalls++
+	}
+
+	res := trade(t, rt, c, wire.ItemMoveRequest{MovementType: wire.MoveTypeShopBuy, NpcGID: 17, ShopTab: 0, ShopSlot: 2, Quantity: 1})
+	if len(res.Frames) != 1 || len(res.Frames[0].Payload) != 2 || res.Frames[0].Payload[0] != 2 || res.Frames[0].Payload[1] != wire.ErrCodeNotEnoughHonor {
+		t.Fatalf("refused debit response = %+v, want {2, 0xD4}", res.Frames)
+	}
+	if goldOf(c) != 1000 || len(c.MissionInventory) != 0 || notifyCalls != 0 {
+		t.Fatalf("a refused debit moved state: gold=%d inv=%d notices=%d", goldOf(c), len(c.MissionInventory), notifyCalls)
 	}
 }
 

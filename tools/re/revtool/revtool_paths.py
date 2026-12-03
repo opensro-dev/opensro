@@ -18,7 +18,7 @@ overrides; nothing names a drive letter.
 
 Layout:
   repo root          three parents up from this file (tools/re/revtool)
-  per-machine data   <main checkout>/.state/revtool (REVTOOL_DATA_DIR overrides)
+  per-machine data   <main checkout>/.state/re/revtool (REVTOOL_DATA_DIR overrides)
                      the overlay DB, JSONL ledger, evidence lock and
                      the derived-evidence tree live here; .state is
                      ignored scratch, rebuilt by the producers
@@ -43,7 +43,7 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 REBUILD_ROOT = REPO_ROOT
 WORKSPACE_ROOT = os.path.dirname(REPO_ROOT)
 
-# The worktree rule has one owner, scripts/checkout_root.py, which
+# The worktree rule has one owner, scripts/core/checkout_root.py, which
 # sro_paths resolves through too. Importing it takes the rule only: the
 # module is side-effect free, unlike sro_paths (which resolves the game
 # and generated roots and refuses worktree copies). A revtool copied out
@@ -52,14 +52,16 @@ _SCRIPTS_DIR = os.path.join(REPO_ROOT, "scripts")
 if os.path.isdir(_SCRIPTS_DIR) and _SCRIPTS_DIR not in sys.path:
 	sys.path.insert(0, _SCRIPTS_DIR)
 try:
-	from checkout_root import resolve_main_checkout
+	from core.checkout_root import resolve_main_checkout
+	from core.state_layout import STATE_FOLDER, state_path
 
 	MAIN_CHECKOUT_ROOT = str(resolve_main_checkout(Path(REPO_ROOT)))
+	_DEFAULT_DATA_DIR = str(state_path(Path(MAIN_CHECKOUT_ROOT) / STATE_FOLDER, "revtool"))
 except ImportError:
 	MAIN_CHECKOUT_ROOT = REPO_ROOT
+	_DEFAULT_DATA_DIR = os.path.join(REPO_ROOT, ".state", "re", "revtool")
 
-DATA_DIR = os.environ.get("REVTOOL_DATA_DIR") or os.path.join(
-    MAIN_CHECKOUT_ROOT, ".state", "revtool")
+DATA_DIR = os.environ.get("REVTOOL_DATA_DIR") or _DEFAULT_DATA_DIR
 RECONSTRUCT_DIR = DATA_DIR
 EVIDENCE_DIR = os.path.join(DATA_DIR, "evidence")
 EVIDENCE_CURRENT = os.path.join(EVIDENCE_DIR, "current")
@@ -110,6 +112,26 @@ def resolve_default_binary():
 			return candidate
 	return "SRO_Client.exe"
 
+
+
+def project_path(name):
+	"""
+	Where a rizin project named on the command line lives. A bare file
+	name is revtool's own data and goes to DATA_DIR: the quick start's
+	`--rzdb SRO_Client.rzdb`, run from the main checkout, left two 64 MB
+	projects in its root (#5038). A name with a folder, or an absolute
+	one, is taken as given. A project still sitting under the bare name
+	in the current folder is refused with where to move it, rather than
+	silently replaced by a fresh analysis.
+	"""
+	if not name or os.path.isabs(name) or os.path.dirname(name):
+		return name
+	target = os.path.join(DATA_DIR, name)
+	if not os.path.exists(target) and os.path.exists(name):
+		raise SystemExit(f"error: {os.path.abspath(name)} is a project outside revtool's data; "
+			f"move it to {target}")
+	os.makedirs(DATA_DIR, exist_ok=True)
+	return target
 
 
 DEFAULT_BINARY = resolve_default_binary()

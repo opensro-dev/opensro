@@ -8,7 +8,7 @@ actor-clock.test.mjs - a published actor's clocks come from its entry when it ha
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-const { actorClock, carryClock, clocked, republished } = await import(
+const { actorClock, carryClock, clocked, createRepublisher, republished } = await import(
 	"../../src/engine/foundation/animation/actor-clock.ts"
 );
 const { actorQueryRows } = await import( "../../src/engine/foundation/animation/actor-query-rows.ts" );
@@ -52,6 +52,25 @@ test("a copy keeps its actor's entry, frozen, with its changes; an actor with no
 	assert.equal( later.has( bare ), false );
 	assert.deepEqual( clocked( actor, clocks ), { gid: 1, time: 4, opacity: undefined } );
 	assert.equal( clocked( bare, clocks ), bare );
+});
+
+test("a presenter's held copy is the same object again, its entry written into each frame's table", () => {
+	const republish = createRepublisher();
+	const actor = frozen( { gid: 1, time: 1, opacity: undefined } ), entry = { time: 4 };
+	const first = new Map( [ [ actor, entry ] ] );
+	const copy = republish( actor, { opacity: .5 }, first );
+	assert.equal( first.get( copy ), entry );
+	// A later frame: the same changes publish the same copy, and the new
+	// table (a fresh map each frame) still carries its entry.
+	const second = new Map( [ [ actor, entry ] ] );
+	assert.equal( republish( actor, { opacity: .5 }, second ), copy );
+	assert.equal( second.get( copy ), entry );
+	// A changed value is a real change: a new copy.
+	const moved = republish( actor, { opacity: .25 }, second );
+	assert.notEqual( moved, copy );
+	assert.equal( republish( actor, { opacity: .25 }, second ), moved );
+	// Another presenter remembers nothing of this one's copies.
+	assert.notEqual( createRepublisher()( actor, { opacity: .25 }, second ), moved );
 });
 
 test("a query resolves the rows it walks, the mount included, and none other", () => {

@@ -1,0 +1,61 @@
+"""
+===========================================================================
+
+avatar_archive.py - the pinned avatar archive (opensro_avatars.zip) format
+
+Port-only, not native (owner ask #3254). One optional archive carries a
+newer client's avatar rows and resources into the build: entries live
+under data/, media/ and particles/ prefixes mirroring the pk2 paths, so
+the importer reads them exactly as it reads a pk2. pack_avatars.py
+writes the archive outside the repository (never committed);
+mall_avatar_import.py reads it when SRO_AVATARS_ZIP names it. The whole
+archive is verified against the sha256 pinned in
+avatars_archive_pins.json before any entry is read.
+
+===========================================================================
+"""
+from pathlib import Path
+import zipfile
+
+from cap110 import cap110_item_import as shared
+from core import sro_pk2
+from core.pin_file import pinned_sha256
+
+PIN_FORMAT = "opensro-avatars-archive-pin-v1"
+FOLDERS = shared.FOLDERS
+KINDS = {"data": "Data", "media": "Media", "particles": "Particles"}
+
+
+# ================
+# open_archive
+#
+# The archive as (bytes, index) archives plus its verified sha256. The
+# archive holds only avatar resources, so it is read whole.
+# ================
+def open_archive(path, pin_file):
+	expected = pinned_sha256(pin_file, PIN_FORMAT)
+	raw = Path(path).read_bytes()
+	actual = sro_pk2.digest(raw)
+	if actual != expected:
+		raise SystemExit(
+			f"{path} does not match the pinned avatar archive: sha256 is {actual}, pinned is {expected}. "
+			"The archive is packed once by pack_avatars.py and never committed (#3254)."
+		)
+	blobs = {name: bytearray() for name in FOLDERS}
+	indexes = {name: {} for name in FOLDERS}
+	with zipfile.ZipFile(Path(path)) as archive:
+		for info in archive.infolist():
+			if info.is_dir():
+				continue
+			kind, _, rest = info.filename.partition("/")
+			if kind not in KINDS or not rest:
+				raise SystemExit(f"{path}: entry {info.filename!r} is outside the data/, media/ and particles/ prefixes")
+			name = KINDS[kind]
+			data = archive.read(info)
+			key = shared.normalized_path(rest)
+			if key in indexes[name]:
+				raise SystemExit(f"{path}: duplicate {name} entry {rest!r}")
+			indexes[name][key] = sro_pk2.Entry(rest, len(blobs[name]), len(data))
+			blobs[name].extend(data)
+	archives = {name: (bytes(blobs[name]), indexes[name]) for name in FOLDERS}
+	return archives, {"archive": actual}

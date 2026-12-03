@@ -5,11 +5,10 @@ import path from "node:path";
 import { readFile, unlink } from "node:fs/promises";
 
 import { PRECOMPRESSED_ASSET_SUFFIXES } from "../shared/compressionUtils.mjs";
-import { listFiles } from "../shared/fsUtils.mjs";
+import { listFiles } from "../../lib/fsUtils.mjs";
 import { sha256Hex } from "../shared/hash.mjs";
 import { normalizePublicPath } from "../shared/assetPaths.mjs";
 import { readJsonOrNullSync, writeJsonIfChanged } from "../shared/jsonOut.mjs";
-import { refreshPrecompressedSidecars } from "../generatedManifestSidecars.mjs";
 
 function dataBytes( data ) {
 	return Buffer.from( data.buffer, data.byteOffset, data.byteLength );
@@ -39,7 +38,6 @@ export async function runVatPipeline( {
 	shareByGlb = false,
 	skipMissingGlb = false,
 	skipEmptyBake = false,
-	refreshSidecars = false,
 	cleanupRoot = null
 } ) {
 	if ( !fs.existsSync( manifestPath ) ) {
@@ -147,17 +145,6 @@ export async function runVatPipeline( {
 
 	updateManifest( document );
 	await writeJsonIfChanged( manifestPath, document );
-
-	if ( refreshSidecars ) {
-		const vatManifestPaths = [
-			...new Set(
-				models.map( ( model ) => model?.vat?.manifest ).filter( Boolean )
-			)
-		].map( ( publicPath ) => publicPathToDisk( publicPath ) );
-		await refreshPrecompressedSidecars( [ manifestPath, ...vatManifestPaths ], {
-			onlyWhenStale: true
-		} );
-	}
 
 	if ( cleanupRoot && failed === 0 ) {
 		const retained = new Set();

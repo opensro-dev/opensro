@@ -15,7 +15,8 @@ import hashlib
 import pathlib
 import struct
 
-from loot_sql_pages import Backup
+from build.loot_sql_pages import Backup
+from build.import_region_combat import region_ranges
 
 
 # The _RefClimate fixed part: the 4-byte row header, then ID, the initial
@@ -74,19 +75,6 @@ def read_regions(backup):
 
 
 # ================
-# region_ranges
-# ================
-def region_ranges(regions):
-	ranges = []
-	for region, climate in sorted(regions.items()):
-		if ranges and ranges[-1][1] + 1 == region and ranges[-1][2] == climate:
-			ranges[-1][1] = region
-		else:
-			ranges.append([region, region, climate])
-	return ranges
-
-
-# ================
 # main
 # ================
 def main():
@@ -127,7 +115,3 @@ def main():
 	lines.extend(["}", ""])
 	args.output.write_text("\n".join(lines), encoding="utf-8", newline="\n")
 	print(f"Generated {len(climates)} climates and {len(regions)} region climates")
-
-
-if __name__ == "__main__":
-	main()

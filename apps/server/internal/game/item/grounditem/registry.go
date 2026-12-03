@@ -430,10 +430,11 @@ func (r *Registry) SetStackCount(divisionID string, gid uint32, count uint16) bo
 	return true
 }
 
-// Lifetime answers how long a ground entry of one item kind lasts after
-// its DroppedAt. It runs under the registry lock, so it must not call
-// back into the registry.
-type Lifetime func(refObjID uint32) time.Duration
+// Lifetime answers how long a ground entry lasts after its DroppedAt,
+// from its item kind and its trade owner (a port-only event may mark its
+// goods with a shorter life: action groundLifetime). It runs under the
+// registry lock, so it must not call back into the registry.
+type Lifetime func(refObjID uint32, tradeOwner string) time.Duration
 
 /*
 ================
@@ -443,7 +444,7 @@ ExpireItemsBy with one lifetime for every entry.
 ================
 */
 func (r *Registry) ExpireItems(divisionID string, now time.Time, lifetime time.Duration) []Item {
-	return r.ExpireItemsBy(divisionID, now, func(uint32) time.Duration { return lifetime })
+	return r.ExpireItemsBy(divisionID, now, func(uint32, string) time.Duration { return lifetime })
 }
 
 /*
@@ -451,7 +452,7 @@ func (r *Registry) ExpireItems(divisionID string, now time.Time, lifetime time.D
 ExpireItemsBy
 
 Removes and returns the division's entries whose lifetime has elapsed:
-DroppedAt is set and now-DroppedAt >= lifetimeOf(RefObjID). The caller
+DroppedAt is set and now-DroppedAt >= lifetimeOf(RefObjID, TradeOwner). The caller
 emits one 0x36AB despawn per returned entry, exactly like the pickup
 path. Entries without a timestamp never expire. Results are ordered by
 entity id so the despawn burst is deterministic.
@@ -464,7 +465,7 @@ func (r *Registry) ExpireItemsBy(divisionID string, now time.Time, lifetimeOf Li
 	items := r.byDivision[divisionID]
 	var expired []Item
 	for gid, item := range items {
-		if item.DroppedAt.IsZero() || now.Sub(item.DroppedAt) < lifetimeOf(item.RefObjID) {
+		if item.DroppedAt.IsZero() || now.Sub(item.DroppedAt) < lifetimeOf(item.RefObjID, item.TradeOwner) {
 			continue
 		}
 		expired = append(expired, item)
@@ -491,7 +492,7 @@ HasExpiredBy with one lifetime for every entry.
 ================
 */
 func (r *Registry) HasExpired(divisionID string, now time.Time, lifetime time.Duration) bool {
-	return r.HasExpiredBy(divisionID, now, func(uint32) time.Duration { return lifetime })
+	return r.HasExpiredBy(divisionID, now, func(uint32, string) time.Duration { return lifetime })
 }
 
 /*
@@ -510,7 +511,7 @@ func (r *Registry) HasExpiredBy(divisionID string, now time.Time, lifetimeOf Lif
 	defer r.mu.Unlock()
 
 	for _, item := range r.byDivision[divisionID] {
-		if !item.DroppedAt.IsZero() && now.Sub(item.DroppedAt) >= lifetimeOf(item.RefObjID) {
+		if !item.DroppedAt.IsZero() && now.Sub(item.DroppedAt) >= lifetimeOf(item.RefObjID, item.TradeOwner) {
 			return true
 		}
 	}

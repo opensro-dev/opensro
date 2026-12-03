@@ -319,9 +319,17 @@ life-state setter. From alive that state skips the death
 broadcast: the monster vanishes without a kill or a reward, and
 its nest respawns it. This is why monsters never walk into a
 town.
+
+The job war event actor is exempt (port-only, not native,
+SRO_JOB_WAR): no AI moves it, its road ends in a town, and a
+vanish there would interrupt the run instead of letting it
+arrive. A training dummy keeps the native rule.
 ================
 */
 func (ops *MonsterMoverOps) vanishInSafeZone(divisionID string, actor *behaviorActorSnapshot, nowMs int64) {
+	if actor.instance.Ref.EventActor {
+		return
+	}
 	// Only the region is weighed. The snapshot mover answers it
 	// whenever the step left the actor on that mover: the row's
 	// commit generation still equals the generation the snapshot

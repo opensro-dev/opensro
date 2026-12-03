@@ -14,7 +14,7 @@ locks root (never the live "generated-assets" name), cleaned up after.
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import json
 import os
 import shutil
@@ -28,7 +28,7 @@ import unittest.mock
 from pathlib import Path
 
 SCRIPTS_DIR = Path(__file__).resolve().parents[2]
-import rebuild_lock  # noqa: E402
+from core import rebuild_lock  # noqa: E402
 
 LOCK_ENV = [
 	"SRO_REBUILD_LOCK_NAME",
@@ -47,7 +47,7 @@ WEDGED_CHILD_WAIT_S = 120
 DRIVER = """
 import os, sys
 sys.path.insert(0, os.environ['SRO_TEST_SCRIPTS_DIR'])
-from rebuild_lock import rebuild_lock
+from core.rebuild_lock import rebuild_lock
 print('TRYING', flush=True)
 with rebuild_lock(os.environ['SRO_TEST_LOCK_NAME'], 'python-mode-driver', mode=os.environ.get('MODE', 'write')):
     print('ENTERED', flush=True)
@@ -241,7 +241,7 @@ class RebuildLockModesTest(unittest.TestCase):
 		script = """
 import os, sys
 sys.path.insert(0, os.environ['SRO_TEST_SCRIPTS_DIR'])
-from rebuild_lock import rebuild_lock
+from core.rebuild_lock import rebuild_lock
 name = os.environ['SRO_TEST_LOCK_NAME']
 with rebuild_lock(name, 'outer-reader', mode='read'):
     with rebuild_lock(name, 'inner-reader', mode='read'):

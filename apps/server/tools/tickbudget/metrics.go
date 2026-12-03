@@ -24,6 +24,18 @@ import (
 	"strings"
 )
 
+const (
+	// The wait histograms' metrics names, the keys of window.Waits.
+	waitTickWriteHold = "tick_write_hold_ms"
+	waitPong          = "pong_wait_ms"
+	// The percentiles a wait's window reads.
+	waitMedian = 0.50
+	waitTail   = 0.99
+	// rankRoundUp turns a fractional rank into the next whole sample
+	// without lifting a whole one: p99 of 100 samples is the 99th.
+	rankRoundUp = 0.999999999
+)
+
 /*
 ================
 zoneTotal
@@ -57,6 +69,42 @@ type metricsSnapshot struct {
 	// cumulative since boot like the tick counters. Absent in
 	// captures from before the block existed.
 	MonsterLeg map[string]uint64 `json:"monster_leg"`
+	// The waits the tick's write window adds to a session's output:
+	// how long a writer was held, and how long a PONG waited from its
+	// PING's read to its write - the server's share of the ping a
+	// player reads. Absent in captures from before the server measured
+	// them.
+	TickWriteHoldMs *waitHistogram `json:"tick_write_hold_ms"`
+	PongWaitMs      *waitHistogram `json:"pong_wait_ms"`
+}
+
+/*
+================
+waitHistogram
+
+One served latency histogram: bucket counts cumulative since boot (the
+last count is above the last bound) and the largest sample since boot.
+================
+*/
+type waitHistogram struct {
+	BoundsMs []float64 `json:"bounds_ms"`
+	Buckets  []uint64  `json:"buckets"`
+	MaxMs    float64   `json:"max_ms"`
+}
+
+/*
+================
+waitWindow
+
+One wait histogram over a window: the samples the window added, and
+their percentiles read as their bucket's upper bound. MaxSinceBootMs is
+not the window's: the server keeps one maximum, since boot.
+================
+*/
+type waitWindow struct {
+	Samples        uint64
+	P50Ms, P99Ms   float64
+	MaxSinceBootMs float64
 }
 
 /*
@@ -80,6 +128,10 @@ type window struct {
 	// count/actors/steps/rechecked/cadence_arms/suspended, rest.<guard>,
 	// mode.<bucket>. Empty for pre-#3119 captures.
 	LegDeltas map[string]uint64
+	// Waits is the window's read of each wait histogram both snapshots
+	// carry, keyed by its metrics name. Empty for a capture from before
+	// the server measured them.
+	Waits map[string]waitWindow
 }
 
 /*
@@ -205,7 +257,70 @@ func diffWindow(from, to metricsSnapshot) (window, error) {
 			w.LegDeltas[key] = delta
 		}
 	}
+	w.Waits = make(map[string]waitWindow)
+	if wait, ok := diffWait(from.TickWriteHoldMs, to.TickWriteHoldMs); ok {
+		w.Waits[waitTickWriteHold] = wait
+	}
+	if wait, ok := diffWait(from.PongWaitMs, to.PongWaitMs); ok {
+		w.Waits[waitPong] = wait
+	}
 	return w, nil
+}
+
+/*
+================
+diffWait
+
+One wait histogram's window: the bucket counts the later snapshot added.
+False when either snapshot lacks the histogram or their buckets do not
+line up (another server build between the two).
+================
+*/
+func diffWait(from, to *waitHistogram) (waitWindow, bool) {
+	var out waitWindow
+	if from == nil || to == nil || len(to.Buckets) == 0 || len(from.Buckets) != len(to.Buckets) || len(to.BoundsMs)+1 != len(to.Buckets) {
+		return out, false
+	}
+	delta := make([]uint64, len(to.Buckets))
+	for i := range delta {
+		if to.Buckets[i] < from.Buckets[i] {
+			return out, false
+		}
+		delta[i] = to.Buckets[i] - from.Buckets[i]
+		out.Samples += delta[i]
+	}
+	out.MaxSinceBootMs = to.MaxMs
+	out.P50Ms = waitPercentile(delta, to.BoundsMs, waitMedian, to.MaxMs)
+	out.P99Ms = waitPercentile(delta, to.BoundsMs, waitTail, to.MaxMs)
+	return out, true
+}
+
+/*
+================
+waitPercentile
+
+The upper bound of the bucket holding the q-th of the window's samples.
+A percentile in the open last bucket reads as the largest sample since
+boot, the only bound the server keeps for it.
+================
+*/
+func waitPercentile(delta []uint64, boundsMs []float64, q, maxMs float64) float64 {
+	var total uint64
+	for _, n := range delta {
+		total += n
+	}
+	if total == 0 {
+		return 0
+	}
+	rank := max(uint64(q*float64(total)+rankRoundUp), 1)
+	var seen uint64
+	for i, n := range delta[:len(boundsMs)] {
+		seen += n
+		if seen >= rank {
+			return boundsMs[i]
+		}
+	}
+	return maxMs
 }
 
 /*

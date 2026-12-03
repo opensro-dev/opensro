@@ -72,6 +72,7 @@ func (rt *Runtime) advanceFortressStructures(nowMs int64) {
 			continue
 		}
 		p.restored[division] = true
+		rt.restoreSiegeObjects(division, nowMs)
 		if nowMs-p.lastMs[division] < fortressPersistPeriodMs {
 			continue
 		}
@@ -139,6 +140,10 @@ func (rt *Runtime) restoreFortressStructures(division string, nowMs int64) bool 
 		}
 		rt.Monsters.RestoreStructure(division, row.Gid, record.HP, record.State)
 		rt.fortressPersist.saved[key] = record
+		if row.Ref.TypeID4 == structureKindHeadquarters && record.OwnerGuildID != 0 {
+			rt.fortressCamps.set(fortressCampKey{division, record.FortressID, record.EventStructID}, record.OwnerGuildID)
+			rt.nameCampOwner(division, worlds[record.FortressID], record.EventStructID, record.OwnerGuildID)
+		}
 	}
 	return true
 }
@@ -155,9 +160,14 @@ func (rt *Runtime) saveFortressStructures(division string) {
 		record, _ := rt.Fortresses.Get(division, fortressID)
 		for _, row := range rt.Monsters.WorldStructures(division, world) {
 			key := savedStructureKey{division, fortressID, row.Nest.EventStructID}
+			// A camp is its attacking guild's, every other structure the holder's.
+			owner := record.Holder()
+			if row.Ref.TypeID4 == structureKindHeadquarters {
+				owner = rt.fortressCamps.owner(fortressCampKey{division, fortressID, row.Nest.EventStructID})
+			}
 			next := domain.FortressStructureRecord{
 				FortressID: fortressID, EventStructID: row.Nest.EventStructID, RefObjID: row.Ref.RefObjID,
-				OwnerGuildID: record.Holder(), HP: row.CurrentHP, State: row.StructureState,
+				OwnerGuildID: owner, HP: row.CurrentHP, State: row.StructureState,
 			}
 			previous, saved := rt.fortressPersist.saved[key]
 			// The made time is the upgrade's, not the tick's: keep it.

@@ -7,12 +7,12 @@ skilldata.txt true to the shards on disk, the view every built-tree read
 follows since #4770 (#4843).
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import tempfile
 import unittest
 from pathlib import Path
 
-import cap110_monsters as monsters
+from cap110 import cap110_monsters as monsters
 
 
 # ================

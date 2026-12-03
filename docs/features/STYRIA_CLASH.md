@@ -17,7 +17,7 @@ epic's later slices.
 | `SRO_STYRIA_CLASH_START_UTC` | Server | The daily match start (HH:MM UTC, default 20:00) |
 | `SRO_STYRIA_CLASH_MIN_PER_SIDE` | Server | The smallest side that starts a match (default 1) |
 
-The build reads the later client from `SRO_V1696_ROOT` (checked against `scripts/v1696_archive_pins.json`).
+The build reads the later client from `SRO_V1696_ROOT` (checked against `scripts/data/v1696_archive_pins.json`).
 
 ## The engine (first slice of #3648)
 
@@ -41,9 +41,9 @@ remaining slices.
 
 ## What is imported
 
-`scripts/build_alexandria_variant.py` runs `scripts/styria_import.py` as one of the later layers
-(`scripts/variant_later_layers.py`), after the second hunting grounds. Behind the switch, the later-world engine
-(`scripts/later_world_import.py`) merges the four regions' terrain remapped onto the merged tile catalog, their
+`scripts/variant/build_alexandria_variant.py` runs `scripts/content/styria_import.py` as one of the later layers
+(`scripts/variant/variant_later_layers.py`), after the second hunting grounds. Behind the switch, the later-world engine
+(`scripts/content/later_world_import.py`) merges the four regions' terrain remapped onto the merged tile catalog, their
 object catalog, navmesh and minimap tiles, the region code rows, and every Data file the native tree lacks.
 
 | Part | Result (real inputs) |
@@ -61,7 +61,7 @@ These are inferences and port choices, not native evidence:
   a client that lists any other set, or a dungeon region under the code.
 - **No monster population.** The client's `npcpos` places nothing in the four regions. Its two arena kinds
   (`MOB_EV_ARENA_JOB_THIEF`, `MOB_EV_ARENA_JOB_HUNTER`) belong to the match rules (#3648). The layer stages only its
-  NPC kinds into `characterdata_230000.txt` (`scripts/later_npc_kinds.py`): the treasure box (v1.696 characterdata
+  NPC kinds into `characterdata_230000.txt` (`scripts/content/later_npc_kinds.py`): the treasure box (v1.696 characterdata
   40460), and the arena manager where the tree holds no row of that codename. The client draws an object only from
   a characterdata row it holds; the server resolves both by codename and refuses to boot when one is missing.
 - **No zone name.** The client authors no `textzonename` row for the four regions (by id or by code); its

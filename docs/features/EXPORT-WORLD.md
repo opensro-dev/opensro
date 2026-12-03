@@ -10,9 +10,9 @@ with the archive absent or the flag off, the world is unchanged.
 
 | Piece | What it is |
 | --- | --- |
-| `scripts/pack_content.py` | The packer. Reads the extracted export (data only, nothing in it is run) and an areas file, writes the archive outside the repository, prints its sha256 pin. |
+| `scripts/variant/pack_content.py` | The packer. Reads the extracted export (data only, nothing in it is run) and an areas file, writes the archive outside the repository, prints its sha256 pin. |
 | `scripts/content_archive_pins.json` | The pinned sha256 (`opensro-content-archive-pin-v1`), committed once a real pack exists. No pin ships before then. |
-| `scripts/content_archive.py` | The format (`opensro-content-archive-v1`) and the reader: verifies the pin before any entry is read, then serves one entry at a time. |
+| `scripts/variant/content_archive.py` | The format (`opensro-content-archive-v1`) and the reader: verifies the pin before any entry is read, then serves one entry at a time. |
 | areas file | `{"format": "opensro-content-areas-v1", "areas": {"<name>": {"regions": [[x, y], ...]}}}` - each area's sector keys, authored by its import PR from the export's `regioninfo.txt`. |
 
 Inside the archive: `manifest.json` (the format, each packed area's
@@ -39,7 +39,7 @@ sector terrain (`<sectorY>/<sectorX>.t/.m/.o/.o2`), navmesh
 
 ## The importer (this slice, #3329)
 
-`scripts/export_world_import.py` is the optional layer beside the
+`scripts/content/export_world_import.py` is the optional layer beside the
 others (`variant_later_layers.py`, last of the world layers). While
 `SRO_EXPORT_WORLD` is on and `SRO_CONTENT_ZIP` names an archive that
 verifies against the pin, every packed area merges into the variant:

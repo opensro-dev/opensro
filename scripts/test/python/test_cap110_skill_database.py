@@ -8,15 +8,15 @@ cross-source chains, rebuild stability, and refusal to drop published content.
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import sys
 import json
 import tempfile
 import unittest
 from pathlib import Path
 
-import cap110_skill_database as database
-import cap110_skills as skills
+from cap110 import cap110_skill_database as database
+from cap110 import cap110_skills as skills
 from test_cap110_skills import make_skill
 
 

@@ -14,13 +14,13 @@ reported.
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import hashlib
 import tempfile
 import unittest
 from pathlib import Path
 
-import area_music as music  # noqa: E402
+from content import area_music as music
 
 
 def cp949(rows):

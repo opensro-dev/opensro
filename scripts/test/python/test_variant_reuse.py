@@ -12,7 +12,7 @@ removes. The tests stand in for the cross-volume case by refusing links.
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import contextlib
 import io
 import os
@@ -21,8 +21,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import variant_files
-import variant_reuse
+from variant import variant_files
+from variant import variant_reuse
 
 
 class VariantReuseTest(unittest.TestCase):

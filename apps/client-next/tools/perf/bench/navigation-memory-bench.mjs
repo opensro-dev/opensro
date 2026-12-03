@@ -29,7 +29,6 @@ so run with --expose-gc. They are Node's V8, not a browser tab's.
 */
 import "../../../tests/helpers/native-source-loader.mjs";
 import { writeFile } from "node:fs/promises";
-import { CLIENT_PUBLIC_ROOT } from "../../../../../scripts/lib/generatedRoot.mjs";
 import { readPublishedAssetBytesSync } from "../../../../../scripts/lib/publishedAsset.mjs";
 import { parseOptions } from "../core/report.mjs";
 
@@ -109,7 +108,7 @@ async function measure( regionText ) {
 	const regionId = Number( regionText );
 	const catalog = JSON.parse(
 		new TextDecoder().decode(
-			readPublishedAssetBytesSync( "/assets/world/world-region-catalog.json", CLIENT_PUBLIC_ROOT )
+			readPublishedAssetBytesSync( "/assets/world/world-region-catalog.json" )
 		)
 	);
 	const path = isDungeonRegion( regionId ) ?
@@ -118,7 +117,7 @@ async function measure( regionText ) {
 	if ( !path ) throw new Error( "No navigation bundle for " + regionText );
 	let bundleBytes = 0;
 	const read = async file => {
-		const bytes = readPublishedAssetBytesSync( file, CLIENT_PUBLIC_ROOT );
+		const bytes = readPublishedAssetBytesSync( file );
 		bundleBytes += bytes.byteLength;
 		return bytes;
 	};

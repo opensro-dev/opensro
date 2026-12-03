@@ -72,10 +72,15 @@ func (h *Hub) retireSession(s *Session, cause error) (bool, error) {
 			delete(h.bindings, key)
 		}
 	}
+	if charKey, ok := h.sessionChar[s.ID]; ok {
+		delete(h.sessionChar, s.ID)
+		h.dropFromCharSessionsLocked(charKey, s.ID)
+	}
 	if div, ok := h.sessionDiv[s.ID]; ok {
 		delete(h.sessionDiv, s.ID)
 		h.dropFromDivisionLocked(div, s.ID)
 	}
+	h.dropObservedSession(s.ID)
 	if account, ok := h.sessionAccount[s.ID]; ok {
 		delete(h.sessionAccount, s.ID)
 		delete(h.accountSessions[account], s.ID)

@@ -6,22 +6,28 @@ nativeCharacterTextures.test.mjs - preservation of authored DDS mip blocks
 Fixture bytes distinguish authored levels from native-generated suffixes.
 Malformed chains must fail before an output can become a published cache.
 On Windows a portable cache entry is regenerated once D3DX is available.
-The warm-build ledger trusts a verdict only while its entry's bytes stand.
+The warm-build ledger trusts a verdict only while its entry's bytes stand,
+a touched but unchanged source keeps its verdict by digest, and a void
+ledger names why (#5204 item 7).
 
 ===========================================================================
 */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { openFileHashCache } from "../../build/shared/fileHashCache.mjs";
 import {
 	compressedSource,
+	ledgerVoidReason,
 	openTextureLedger,
 	pendingTextures,
 	preserveAuthoredMips,
+	pruneUnnamedTextures,
 	saveSweep,
+	sweepReport,
+	sweepSource,
 	validateCharacterTexture,
 	verdictHolds
 } from "../../build/shared/nativeCharacterTextures.mjs";
@@ -185,6 +191,27 @@ test("a portable verdict on Windows is never trusted, since D3DX may replace it"
 	assert.equal( await verdictHolds( portable, hashCache, root ), process.platform !== "win32" );
 });
 
+test("the prune removes unnamed idle entries and keeps named, recent and foreign files", async ( t ) => {
+	const root = await mkdtemp( path.join( os.tmpdir(), "sro-texture-prune-" ) );
+	t.after( () => rm( root, { recursive: true, force: true } ) );
+	const old = new Date( Date.now() - 30 * 24 * 60 * 60 * 1000 );
+	for ( const name of [ "named.texture", "stale.texture", "fresh.texture", "notes.txt" ] ) {
+		await writeFile( path.join( root, name ), "entry" );
+	}
+	await utimes( path.join( root, "named.texture" ), old, old );
+	await utimes( path.join( root, "stale.texture" ), old, old );
+	await utimes( path.join( root, "notes.txt" ), old, old );
+	const verdicts = {
+		abc: { kind: D3DX, target: "named.texture", targetSha256: "0".repeat( 64 ) },
+		def: { plain: true }
+	};
+	assert.deepEqual( await pruneUnnamedTextures( verdicts, root ), [ "stale.texture" ] );
+	await stat( path.join( root, "named.texture" ) );
+	await stat( path.join( root, "fresh.texture" ) );
+	await stat( path.join( root, "notes.txt" ) );
+	await assert.rejects( stat( path.join( root, "stale.texture" ) ) );
+});
+
 test("the ledger round-trips and is void under other code or generators", async ( t ) => {
 	const { root, hashCache, verdict } = await withLedgerRoot( t );
 	const ledgerPath = path.join( root, "ledger.json" );
@@ -196,4 +223,53 @@ test("the ledger round-trips and is void under other code or generators", async 
 	await writeFile( ledgerPath, JSON.stringify( { ...saved, generators: { ...saved.generators, d3dx: "other" } } ) );
 	assert.deepEqual( { ...(await openTextureLedger( ledgerPath )) }, {} );
 	assert.deepEqual( { ...(await openTextureLedger( path.join( root, "absent.json" ) )) }, {} );
+});
+
+test("a source touched but unchanged keeps its verdict by digest; a changed one does not", async ( t ) => {
+	const { root, hashCache, verdict } = await withLedgerRoot( t );
+	const source = path.join( root, "source.ddj" );
+	await writeFile( source, "source-bytes" );
+	const digest = hashCache.noteFileBytes( source, await stat( source ), await readFile( source ) );
+	/*
+	================
+	sweep
+
+	A fresh sweep over the recorded verdict.
+	================
+	*/
+	const sweep = () => ({ hashCache, known: { [digest]: verdict }, verdicts: {}, entries: [], seen: new Set(), root });
+	const warm = sweep();
+	assert.equal( await sweepSource( source, warm ), "byStat" );
+	// A re-extraction: the same bytes under a new mtime.
+	const later = new Date( Date.now() + 60000 );
+	await utimes( source, later, later );
+	const touched = sweep();
+	assert.equal( await sweepSource( source, touched ), "byDigest" );
+	assert.deepEqual( touched.verdicts, { [digest]: verdict } );
+	assert.deepEqual( touched.entries, [], "a kept verdict queues nothing to generate" );
+	// New bytes have no verdict: they are classified again (not a DDJ: plain).
+	await writeFile( source, "other-bytes" );
+	const changed = sweep();
+	assert.equal( await sweepSource( source, changed ), "plain" );
+	assert.equal( changed.verdicts[digest], undefined );
+});
+
+test("a void ledger names why, and the sweep reports its paths", async ( t ) => {
+	const { root, hashCache, verdict } = await withLedgerRoot( t );
+	const ledgerPath = path.join( root, "ledger.json" );
+	await saveSweep( { hashCache, ledgerPath, verdicts: { abc: verdict } } );
+	const saved = JSON.parse( await readFile( ledgerPath, "utf8" ) );
+	assert.equal( ledgerVoidReason( saved ), null );
+	assert.equal( ledgerVoidReason( undefined ), "no ledger" );
+	assert.equal( ledgerVoidReason( { ...saved, version: -1 } ), "another ledger format" );
+	assert.equal( ledgerVoidReason( { ...saved, module: "other" } ), "this module's code changed" );
+	assert.equal(
+		ledgerVoidReason( { ...saved, generators: { ...saved.generators, [D3DX]: "other" } } ),
+		"generator code changed: " + D3DX
+	);
+	assert.equal(
+		sweepReport( 3, { byStat: 1, byDigest: 2 }, null ),
+		"Native character textures: 3 sources (1 byStat, 2 byDigest); ledger current"
+	);
+	assert.equal( sweepReport( 0, {}, "no ledger" ), "Native character textures: 0 sources (none); ledger no ledger" );
 });

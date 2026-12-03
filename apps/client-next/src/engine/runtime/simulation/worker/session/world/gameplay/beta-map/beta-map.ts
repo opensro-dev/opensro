@@ -18,6 +18,11 @@ import type { BetaMapPlayer } from "@/engine/contracts/gameplay";
 import { viewOf } from "@/engine/foundation/binary/byte-view";
 
 export const OP_BETA_PLAYER_MAP = 0x3fb0;
+// Job war (port-only, not native): the caravan Behemoth's map marker, the
+// same roster body under its own port-only opcode.
+export const OP_JOB_WAR_MAP = 0x3fd6;
+// Job war: the C->S teleport onto the Behemoth, empty body.
+export const OP_JOB_WAR_TELEPORT = 0x7fc8;
 const MAX_PLAYERS = 1024;
 
 /*
@@ -25,7 +30,7 @@ const MAX_PLAYERS = 1024;
 createBetaPlayerMap
 ================
 */
-export function createBetaPlayerMap() {
+export function createBetaPlayerMap( opcode = OP_BETA_PLAYER_MAP ) {
 	let players: readonly BetaMapPlayer[] = [];
 	const names = new TextDecoder( "utf-8", { fatal: true } );
 	return {
@@ -38,7 +43,7 @@ is a protocol error, never a partial list.
 ================
 		*/
 		receive( frame: WireFrame ): boolean {
-			if ( frame.opcode !== OP_BETA_PLAYER_MAP ) return false;
+			if ( frame.opcode !== opcode ) return false;
 			const p = frame.payload, v = viewOf( p );
 			if ( p.length < 2 ) throw new Error( "Invalid beta player map" );
 			const count = v.getUint16( 0, true );

@@ -1,3 +1,15 @@
+/*
+===========================================================================
+
+native-notice.ts - the native notice router
+
+Resolves a native (category, code) notice address to a notice, a silent
+result, or a context route the caller must resolve. The v1.150 route tables
+own the ordinary rows; the port's later-client category-01 rows and the
+context-dependent rows live here, so the generated tables stay native.
+
+===========================================================================
+*/
 import { nativeNoticeRoute } from "./native-notice-data";
 import type { SystemNotice } from "./system-notices";
 export interface NativeNoticeContext {
@@ -23,10 +35,11 @@ export type NoticeResolution = { readonly kind: "notice"; readonly notice: Syste
 ================
 LATER_CLIENT_CATEGORY1
 
-Port-only rows from the later v1.696 client's category-01 jump (base
-0x180F, table 0xCDFB38), all printed as guide 5 without a banner. The
-v1.150 table leaves every one of these codes silent, so resolveNativeNotice
-reads this table before its silent return (a row after it never fires).
+Port-only rows from later clients' category-01 jumps: the v1.696 client's
+(base 0x180F, table 0xCDFB38) plus one VSRO 1.188 row, all printed as guide 5
+without a banner. The v1.150 table leaves every one of these codes silent, so
+resolveNativeNotice reads this table before its silent return (a row after it
+never fires).
 ================
 */
 const LATER_CLIENT_CATEGORY1: Readonly<Record<number, string>> = {
@@ -34,8 +47,20 @@ const LATER_CLIENT_CATEGORY1: Readonly<Record<number, string>> = {
 	0x8A: "UIIT_STT_MAGIC_CUBE_INVENTORY_FULL",
 	0x8E: "UIIT_STT_MAGIC_CUBE_STORE_SELL_ERROR",
 	// Storage addition at its limit (#3904): index 0xEF.
-	0xFE: "UIIT_STT_STORAGE_EXPANSION_USE_ERORR"
+	0xFE: "UIIT_STT_STORAGE_EXPANSION_USE_ERORR",
+	// The Dimension Hole's level refusal (#4949): the VSRO 1.188 client's
+	// 0x1851 (7B9668, guide 5, no banner; the v1.696 client prints it too).
+	0x51: "UIIT_MGS_ERR_GOD_LEVEL"
 } as const;
+/*
+================
+resolveNativeNotice
+
+The v1.150 route first, then the port-only arena coin row and the
+later-client category-01 rows, then the context-dependent rows the tables
+cannot answer on their own.
+================
+*/
 export function resolveNativeNotice(
 	category: number,
 	code: number,
@@ -162,8 +187,14 @@ export function resolveNativeNotice(
 	}
 	return route;
 }
-// Constant-only caller. Contextual branches must be handled by their owner;
-// never silently pretend an unknown dynamic route is a native no-op.
+/*
+================
+constantNativeNotice
+
+Constant-only caller. Contextual branches must be handled by their owner;
+never silently pretend an unknown dynamic route is a native no-op.
+================
+*/
 export function constantNativeNotice( category: number, code: number ): SystemNotice | null {
 	const result = resolveNativeNotice( category, code );
 	if ( result.kind === "context" ) throw Error( `Native notice requires context: ${category}:${code}` );

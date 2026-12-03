@@ -26,8 +26,38 @@ GroundWalkConfig
 ================
 */
 type GroundWalkConfig struct {
-	Now  func() int64
-	Step func(Spawn, NavOwner, Spawn) (Spawn, NavOwner, bool)
+	Now func() int64
+	// Step is the per-step clip seam; StepFor is the same seam with the
+	// actor's world-store key, for a clip that needs the mover (the
+	// event-zone doorway rule, event_zone_gate.go). StepFor wins when set.
+	Step    func(Spawn, NavOwner, Spawn) (Spawn, NavOwner, bool)
+	StepFor func(key string, from Spawn, owner NavOwner, to Spawn) (Spawn, NavOwner, bool)
+}
+
+/*
+================
+enabled
+
+Whether either step seam is installed: the ground walk runs only over a
+clip.
+================
+*/
+func (c GroundWalkConfig) enabled() bool {
+	return c.Step != nil || c.StepFor != nil
+}
+
+/*
+================
+step
+
+One actor's finite step, through whichever seam is installed.
+================
+*/
+func (c GroundWalkConfig) step(key string, from Spawn, owner NavOwner, to Spawn) (Spawn, NavOwner, bool) {
+	if c.StepFor != nil {
+		return c.StepFor(key, from, owner, to)
+	}
+	return c.Step(from, owner, to)
 }
 
 /*
@@ -239,7 +269,7 @@ bindGroundWalk
 ================
 */
 func (st *WorldStore) bindGroundWalk(key string, w *WorldState, previous *MoveSegment, owner NavOwner) {
-	if st.groundConfig.Step == nil || w.MoveSegment == previous {
+	if !st.groundConfig.enabled() || w.MoveSegment == previous {
 		return
 	}
 	commandOrigin := Spawn{}
@@ -311,7 +341,7 @@ guard, so a step of a few milliseconds costs as much as a long one).
 ================
 */
 func (st *WorldStore) advanceGroundWalkTo(key string, w *WorldState, now int64) {
-	if st.groundConfig.Now == nil || st.groundConfig.Step == nil || !w.groundActive() {
+	if st.groundConfig.Now == nil || !st.groundConfig.enabled() || !w.groundActive() {
 		return
 	}
 	before := movementFieldsOf(w)
@@ -379,7 +409,7 @@ func (st *WorldStore) stepGroundWalkTo(key string, w *WorldState, now int64) {
 		st.groundUpdates[key] = GroundUpdate{Key: key, Revision: w.groundRevision, Stopped: true, Tether: tether.Reason}
 		return
 	}
-	accepted, owner, blocked := st.groundConfig.Step(g.Pose, g.owner, goal)
+	accepted, owner, blocked := st.groundConfig.step(key, g.Pose, g.owner, goal)
 	g.Pose, g.owner, g.At = accepted, owner, now
 	w.Ground = &g
 	if blocked || arrives {

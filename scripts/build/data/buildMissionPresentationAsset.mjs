@@ -15,7 +15,6 @@ skin pools.
 
 import fs from "node:fs";
 import path from "node:path";
-import { isMainScript } from "../shared/fsUtils.mjs";
 import { writeJsonIfChangedSync } from "../shared/jsonOut.mjs";
 import { listTextDataShardNamesSync, readTextDataRowsSync } from "../shared/textDataIo.mjs";
 import { PORT_ITEM_TEMPLATE, portItemColumns } from "../shared/portItemRows.mjs";
@@ -340,8 +339,4 @@ normalizeGamePath
 function normalizeGamePath( value ) {
 	const normalized = String( value ?? "" ).trim().replaceAll( "\\", "/" ).replace( /^\/+/, "" );
 	return normalized || undefined;
-}
-
-if ( isMainScript( import.meta.url ) ) {
-	buildMissionPresentationAsset();
 }

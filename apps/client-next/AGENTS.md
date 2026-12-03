@@ -10,7 +10,7 @@ apply here too.
 braces). Most client files predate it and are minified; when you change one,
 format it with `pnpm exec dprint fmt <path>`, add the header and function
 banners, and drop it from `scripts/checks/format-baseline.txt` with
-`node scripts/checks/check_formatting.mjs --update` (run from the repository
+`pnpm task check:format -- --update` (run from the repository
 root).
 
 ## Rules
@@ -22,7 +22,8 @@ root).
   served through Playwright). Add an explicit instrumentation hook instead.
 - `execution-contract.json` is the reviewed source of truth for capabilities,
   frame order and disposal order. The resolved graph is a derived artifact
-  (`temp/artifacts/execution/execution-map.json`); never commit it.
+  (`node tools/execution/map.mjs --map` writes
+  `temp/artifacts/execution/execution-map.json`); never commit it.
 
 ## Degraded reports
 
@@ -69,14 +70,14 @@ the source, a synthetic stdin entry, build-time defines).
 Native captures under `tests/fixtures/native/` that the Go server also
 checks are canonical here; the server keeps byte-identical copies
 (`check:shared-fixtures`). After regenerating one, run
-`node scripts/checks/check_shared_fixtures.mjs --sync` from the repository
+`pnpm task check:shared-fixtures -- --sync` from the repository
 root.
 
 Tests are type-checked too (`pnpm verify:test-types`, over
 `tsconfig.tests.json`): strict null checks on, implicit `any` and indexed
 access relaxed for untyped test JavaScript. Files in
 `tests/architecture/test-type-debt.txt` still have errors; a new test must be
-clean, and a fixed file leaves the ledger (`node tools/verify-test-types.mjs
+clean, and a fixed file leaves the ledger (`node tools/check/verify-test-types.mjs
 --update`). Browser tests are included; `tests/browser/types/page-globals.d.ts`
 declares the probes their page code reads.
 
@@ -94,7 +95,7 @@ declares the probes their page code reads.
 `verify:quick` runs the typecheck and the ownership, capability and
 execution-flow gates. A new module, async function, timer, stored callback
 or cross-module call needs an entry in `src/engine/ownership.json`,
-`execution-contract.json` or the owner lists in `tools/verify-capabilities.mjs`;
+`execution-contract.json` or the owner lists in `tools/check/verify-capabilities.mjs`;
 design against those before writing the code, not after the gate fails.
 
 Read a gate's own output and exit code. Do not pipe it through a filter such

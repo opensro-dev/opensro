@@ -23,18 +23,19 @@ the cache first.
 ===========================================================================
 */
 import { randomUUID } from "node:crypto";
-import { mkdir, open, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { publishFileFromTemp } from "../../shared/atomicPublish.mjs";
+import { publishBytesAtomically, publishFileFromTemp } from "../../shared/atomicPublish.mjs";
 import { claimPublicFile } from "../../shared/publicationLedger.mjs";
 import { exists, resolveOnDiskPath } from "../io.mjs";
 import { noteRead } from "../../graph/reads.mjs";
 import { generatedRoot } from "../paths.mjs";
 import { sha256Hex } from "../../shared/hash.mjs";
-import { runPython } from "../../shared/pythonRun.mjs";
+import { runDeclaredPython } from "../../shared/declaredPython.mjs";
 import { applyObjectTextureLevels } from "./objectTextureLevels.mjs";
 import { NTX_HEADER_BYTES, NTX_MAGIC, ntxContainer } from "../../textures/textureContainers.mjs";
+import { removeIdleEntries } from "../../shared/cacheRetention.mjs";
 
 const DDJ_HEADER_SIZE = 20;
 const DDS_HEADER_BYTES = 148;
@@ -60,6 +61,12 @@ const BLOCK_FOURCCS = new Map( [
 const MAX_TEXTURE_DIMENSION = 8192;
 const ENCODER_PATH = fileURLToPath( new URL( "../../native_texture_mips.py", import.meta.url ) );
 const BLOCK_TEXTURE_CACHE_DIR = path.join( generatedRoot, "intermediate", "block-texture-cache" );
+// Each encoder generation keeps its entries in its own folder, named by the
+// encoder's hash; a folder (or a loose entry from before folders) no run has
+// used for this long is pruned (#5029: 4,177 entries of the pre-11-08
+// encoder sat there unreadable). The age keeps a concurrent build of an
+// older branch safe.
+const GENERATION_NAME_HEX = 16;
 // One python process per batch beats one per file; the window keeps a
 // steady producer stream batching while never delaying a lone file long.
 const DRAIN_DELAY_MS = 40;
@@ -192,6 +199,24 @@ export function authoredBlockContainer( bytes, origin ) {
 
 /*
 ================
+authoredChainIsFull
+
+True when the source carries every mip level of its surface, so its block
+container is the authored bytes remapped (authoredBlockContainer) and no
+generator runs. On 12-02 every one of the 2,385 published full-chain
+object textures matched that remap byte for byte (#5029).
+================
+*/
+export function authoredChainIsFull( bytes ) {
+	const isDdj = bytes.length >= 8 && bytes.subarray( 0, 8 ).toString( "latin1" ) === "JMXVDDJ ";
+	const dds = isDdj ? bytes.subarray( DDJ_HEADER_SIZE ) : bytes;
+	if ( !blockFormatOfDdsHeader( dds ) ) return false;
+	const width = dds.readUInt32LE( DDS_WIDTH_OFFSET ), height = dds.readUInt32LE( DDS_HEIGHT_OFFSET );
+	return authoredLevelCount( dds, width, height ) === 1 + Math.floor( Math.log2( Math.max( width, height ) ) );
+}
+
+/*
+================
 writeAuthoredBlockContainer
 
 Validate the remapped container before it publishes, so the write can
@@ -202,11 +227,10 @@ export async function writeAuthoredBlockContainer( bytes, origin, target ) {
 	const container = authoredBlockContainer( bytes, origin );
 	validateAuthoredContainer( container, origin );
 	// Staged and renamed into place: a crash mid-write never leaves a
-	// truncated container in the published tree.
-	await mkdir( path.dirname( target ), { recursive: true } );
-	const staged = `${target}.${randomUUID()}.tmp`;
-	await writeFile( staged, container );
-	await publishFileFromTemp( staged, target );
+	// truncated container in the published tree. A target that already
+	// holds these bytes is left alone (no write, mtime kept): a warm
+	// outdoor build rewrote every referenced tile on every run (#4337).
+	await publishBytesAtomically( target, container );
 }
 
 /*
@@ -252,12 +276,27 @@ function validateAuthoredContainer( bytes, origin ) {
 publishBlockTextureFile
 
 Resolve when the NTX1 container of the authored source exists at target
-(the world object lane: authored levels plus the generated suffix).
+(the world object lane: authored levels plus the generated suffix). A
+source with its full chain is remapped in process; only one missing
+levels reaches the encoder and its cache.
 ================
 */
 export async function publishBlockTextureFile( source, target ) {
 	// The encoder opens the source itself: hand it the on-disk spelling (#4468).
-	const result = await enqueueBlockTexture( { source: await resolveOnDiskPath( source ), target } );
+	const onDisk = await resolveOnDiskPath( source );
+	// A source with its whole mip chain needs no generator and no cache
+	// entry: remap it here, as the encoder would (#5029).
+	const bytes = await readFile( onDisk );
+	if ( authoredChainIsFull( bytes ) ) {
+		await publishContainer(
+			applyObjectTextureLevels( authoredBlockContainer( bytes, onDisk ), onDisk ),
+			onDisk,
+			target
+		);
+		claimPublicFile( target );
+		return;
+	}
+	const result = await enqueueBlockTexture( { source: onDisk, target } );
 	// A cache hit resolves without writing; the existing container is still this run's.
 	claimPublicFile( target );
 	return result;
@@ -279,6 +318,52 @@ native_texture_mips.py can never serve an artifact the old code produced
 async function generatorHash() {
 	encoderDigest ??= sha256Hex( await readFile( ENCODER_PATH ) );
 	return encoderDigest;
+}
+
+/*
+================
+blockTextureCachePath
+
+The cache entry of one source under one encoder generation: the generation's
+folder, and the key that folds the encoder's bytes and the source's.
+================
+*/
+export function blockTextureCachePath( generator, sourceHash ) {
+	return path.join(
+		BLOCK_TEXTURE_CACHE_DIR,
+		generator.slice( 0, GENERATION_NAME_HEX ),
+		`${sha256Hex( generator + sourceHash )}.texture`
+	);
+}
+
+/*
+================
+prepareGeneration
+
+Per batch (a read of a few top-level entries): creates the current
+generation's folder, marks it used, and removes every other top-level entry
+idle (cacheRetention.mjs).
+================
+*/
+async function prepareGeneration( generator ) {
+	const current = generator.slice( 0, GENERATION_NAME_HEX );
+	await mkdir( path.join( BLOCK_TEXTURE_CACHE_DIR, current ), { recursive: true } );
+	await removeIdleEntries( BLOCK_TEXTURE_CACHE_DIR, { keep: name => name === current, touchKept: true } );
+}
+
+/*
+================
+adoptLooseEntry
+
+An entry the current encoder wrote before generation folders sits at the
+cache's top level under the same key: move it in instead of encoding again.
+================
+*/
+async function adoptLooseEntry( cachedTexture ) {
+	const loose = path.join( BLOCK_TEXTURE_CACHE_DIR, path.basename( cachedTexture ) );
+	if ( !(await exists( loose )) ) return false;
+	await rename( loose, cachedTexture ).catch( () => {} );
+	return exists( cachedTexture );
 }
 
 /*
@@ -353,13 +438,14 @@ async function drainPendingJobs() {
 	const groups = new Map();
 	try {
 		const generator = await generatorHash();
+		await prepareGeneration( generator );
 		for ( const entry of batch ) {
 			const { job } = entry;
 			const sourceHash = await hashFile( job.source );
-			const key = sha256Hex( generator + sourceHash );
+			const cachedTexture = blockTextureCachePath( generator, sourceHash );
+			const key = cachedTexture;
 			let group = groups.get( key );
 			if ( !group ) {
-				const cachedTexture = path.join( BLOCK_TEXTURE_CACHE_DIR, `${key}.texture` );
 				group = {
 					cachedTexture,
 					staged: `${cachedTexture}.${randomUUID()}.tmp`,
@@ -372,25 +458,26 @@ async function drainPendingJobs() {
 		}
 		const manifest = [];
 		const stagedDestinations = new Map();
-		await mkdir( BLOCK_TEXTURE_CACHE_DIR, { recursive: true } );
 		for ( const group of groups.values() ) {
-			if ( await exists( group.cachedTexture ) ) continue;
+			if ( await exists( group.cachedTexture ) || (await adoptLooseEntry( group.cachedTexture )) ) continue;
 			manifest.push( { source: group.manifestSource, target: group.staged } );
 			stagedDestinations.set( group.staged, group.cachedTexture );
 		}
 		if ( manifest.length ) {
 			const manifestPath = path.join(
 				BLOCK_TEXTURE_CACHE_DIR,
+				generator.slice( 0, GENERATION_NAME_HEX ),
 				`encode-jobs-${randomUUID()}.json`
 			);
 			await writeFile( manifestPath, JSON.stringify( manifest ), "utf8" );
 			try {
-				await runPython( [ ENCODER_PATH, "-Manifest", manifestPath ], {
+				// The encoder reads the manifest's sources, which this step hashed already.
+				await runDeclaredPython( [ ENCODER_PATH, "-Manifest", manifestPath ], {
 					task: "Encode block textures to NTX1 containers",
 					context: [
 						"Sources are authored DXT power-of-two DDJ/DDS files; targets are staged cache temporaries."
 					]
-				} );
+				}, { reads: manifest.map( item => item.source ) } );
 			} finally {
 				await rm( manifestPath, { force: true } );
 			}
@@ -435,8 +522,23 @@ fails the build here instead of shipping.
 ================
 */
 async function copyCached( cachedTexture, target, source ) {
-	const bytes = applyObjectTextureLevels( await readFile( cachedTexture ), source );
-	validateBlockContainer( bytes, cachedTexture );
+	await publishContainer(
+		applyObjectTextureLevels( await readFile( cachedTexture ), source ),
+		cachedTexture,
+		target
+	);
+}
+
+/*
+================
+publishContainer
+
+Validates one block container and publishes it at target through a staged
+file, so a crash never leaves a truncated container in the public tree.
+================
+*/
+async function publishContainer( bytes, origin, target ) {
+	validateBlockContainer( bytes, origin );
 	await mkdir( path.dirname( target ), { recursive: true } );
 	const staged = `${target}.${randomUUID()}.tmp`;
 	try {

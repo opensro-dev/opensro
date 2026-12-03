@@ -11,16 +11,15 @@ boxes (665BA0, 664CE0), through the production HUD and the 0xB1E1 notices.
 */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { fontAtlas, uiFixture } from "../helpers/ui-fixture.mjs";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 const fortress = await import( "../../src/engine/foundation/gameplay/fortress.ts" );
 const services = await import( "../../src/engine/foundation/gameplay/fortress-services.ts" );
 const { noticeText } = await import( "../../src/engine/foundation/ui/notice-text.ts" );
 const { emptySocial } = await import( "../../src/engine/foundation/gameplay/social.ts" );
 const { fortressTaxAmount } = await import( "../../src/engine/runtime/ui/hud/fortress-tax-hud.ts" );
 const { fortressWarFormat } = await import( "../../src/engine/foundation/ui/fortress-war-apply.ts" );
-const TEXT_FILE = JSON.parse( readFileSync( CLIENT_PUBLIC_ROOT + "/assets/text/textuisystem.en.json", "utf8" ) );
+const TEXT_FILE = readPublishedAssetJsonSync( "/assets/text/textuisystem.en.json" );
 const TEXT = TEXT_FILE.entries ?? TEXT_FILE;
 
 const MANAGER = 23;

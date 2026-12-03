@@ -1,0 +1,155 @@
+/*
+===========================================================================
+
+runTemp.test.mjs - a run's temp goes with the run; a killed run's goes
+with the next one
+
+The run folder is checked through real child processes (a clean exit
+removes it, a killed process leaves it for the next sweep); the sweep's
+rules run against a scratch "system temp" with an injected clock and
+process table.
+
+===========================================================================
+*/
+
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+import { RUN_TEMP_ENV, sweepRunTemp } from "../../lib/runTemp.mjs";
+
+const RUN_TEMP_MODULE = pathToFileURL(
+	path.join( path.dirname( fileURLToPath( import.meta.url ) ), "..", "..", "lib", "runTemp.mjs" )
+).href;
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+const NOW = Date.UTC( 2026, 11, 1 );
+
+/*
+================
+scratchTemp
+
+A stand-in for the system temp, removed after the test.
+================
+*/
+function scratchTemp( t ) {
+	const root = fs.mkdtempSync( path.join( os.tmpdir(), "run-temp-test-" ) );
+	t.after( () => fs.rmSync( root, { recursive: true, force: true } ) );
+	return root;
+}
+
+/*
+================
+folder
+
+A folder whose modification time is ageMs before NOW, with an owner
+record when owner is given.
+================
+*/
+function folder( root, relative, ageMs, owner = undefined ) {
+	const full = path.join( root, relative );
+	fs.mkdirSync( full, { recursive: true } );
+	if ( owner ) fs.writeFileSync( path.join( full, "owner.json" ), JSON.stringify( owner ) );
+	const when = new Date( NOW - ageMs );
+	fs.utimesSync( full, when, when );
+	return full;
+}
+
+/*
+================
+runChild
+
+Runs a module body in a fresh Node with no parent run, so it opens its
+own run folder under systemTemp.
+================
+*/
+function runChild( body, systemTemp ) {
+	const env = { ...process.env };
+	delete env[RUN_TEMP_ENV];
+	const source = `import { openRunTemp } from ${JSON.stringify( RUN_TEMP_MODULE )};\n${body}`;
+	return spawnSync( process.execPath, [ "--input-type=module", "-e", source, systemTemp ], {
+		env,
+		encoding: "utf8",
+		timeout: 60_000
+	} );
+}
+
+test("a run's temp folder holds what it makes in the temp and is gone when it exits", ( t ) => {
+	const systemTemp = scratchTemp( t );
+	const child = runChild(
+		`import fs from "node:fs"; import os from "node:os"; import path from "node:path";
+		const folder = openRunTemp( { systemTemp: process.argv[1] } );
+		const made = fs.mkdtempSync( path.join( os.tmpdir(), "sro-made-" ) );
+		console.log( JSON.stringify( { folder, made, temp: process.env.TEMP, tmpdir: process.env.TMPDIR } ) );`,
+		systemTemp
+	);
+	assert.equal( child.status, 0, child.stderr );
+	const report = JSON.parse( child.stdout.trim() );
+	assert.equal( path.dirname( report.folder ), path.join( systemTemp, "sro-runs" ) );
+	assert.equal( report.temp, report.folder );
+	assert.equal( report.tmpdir, report.folder );
+	assert.equal( path.dirname( report.made ), report.folder, "mkdtemp landed in the run's folder" );
+	assert.equal( fs.existsSync( report.folder ), false, "the run's folder went with the run" );
+});
+
+test("a nested run keeps its parent's folder", ( t ) => {
+	const systemTemp = scratchTemp( t );
+	const child = runChild(
+		`const outer = openRunTemp( { systemTemp: process.argv[1] } );
+		const inner = openRunTemp( { systemTemp: process.argv[1] } );
+		console.log( JSON.stringify( { outer, inner, temp: process.env.TEMP } ) );`,
+		systemTemp
+	);
+	assert.equal( child.status, 0, child.stderr );
+	const report = JSON.parse( child.stdout.trim() );
+	assert.equal( report.inner, null );
+	assert.equal( report.temp, report.outer );
+});
+
+test("a killed run's folder stays until the next run sweeps it", ( t ) => {
+	const systemTemp = scratchTemp( t );
+	const child = runChild(
+		`const folder = openRunTemp( { systemTemp: process.argv[1] } );
+		console.log( folder );
+		process.kill( process.pid, "SIGKILL" );`,
+		systemTemp
+	);
+	const left = child.stdout.trim();
+	assert.ok( fs.existsSync( left ), "a killed run cannot clean up" );
+	const removed = sweepRunTemp( { systemTemp } );
+	assert.deepEqual( removed, [ left ] );
+	assert.equal( fs.existsSync( left ), false );
+});
+
+test("the sweep takes dead, ancient and unowned run folders and spares live ones", ( t ) => {
+	const systemTemp = scratchTemp( t );
+	const live = folder( systemTemp, "sro-runs/live", HOUR_MS, { pid: 11, startedMs: NOW - HOUR_MS } );
+	const dead = folder( systemTemp, "sro-runs/dead", HOUR_MS, { pid: 12, startedMs: NOW - HOUR_MS } );
+	const ancient = folder( systemTemp, "sro-runs/ancient", 3 * DAY_MS, { pid: 11, startedMs: NOW - 3 * DAY_MS } );
+	const unownedOld = folder( systemTemp, "sro-runs/unowned-old", 2 * HOUR_MS );
+	const unownedNew = folder( systemTemp, "sro-runs/unowned-new", 10 * 60 * 1000 );
+	const removed = sweepRunTemp( { systemTemp, now: NOW, isAlive: ( pid ) => pid === 11 } );
+	assert.deepEqual( removed.sort(), [ ancient, dead, unownedOld ].sort() );
+	assert.ok( fs.existsSync( live ) );
+	assert.ok( fs.existsSync( unownedNew ), "a run that has not written its record yet keeps its folder" );
+});
+
+test("the sweep takes week-old mkdtemp leftovers and nothing of another shape", ( t ) => {
+	const systemTemp = scratchTemp( t );
+	const old = 8 * DAY_MS;
+	const nodeShape = folder( systemTemp, "sro-test-inputs-rFcT69", old );
+	const pythonShape = folder( systemTemp, "sro-convert-05uobx_s", old );
+	const young = folder( systemTemp, "sro-convert-0d03buz2", 2 * DAY_MS );
+	const handMade = folder( systemTemp, "sro-live-data", old );
+	const sevenCharacters = folder( systemTemp, "sro-catalogue-manual2", old );
+	const notOurs = folder( systemTemp, "vscode-stable-abcdef", old );
+	const removed = sweepRunTemp( { systemTemp, now: NOW, isAlive: () => true } );
+	assert.deepEqual( removed.sort(), [ nodeShape, pythonShape ].sort() );
+	for ( const kept of [ young, handMade, sevenCharacters, notOurs ] ) {
+		assert.ok( fs.existsSync( kept ), `${path.basename( kept )} is kept` );
+	}
+});

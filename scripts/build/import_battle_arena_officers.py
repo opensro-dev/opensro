@@ -24,13 +24,13 @@ evidence; reads the backup, never restores or modifies a database:
 """
 
 import argparse
-import hashlib
 import struct
 from pathlib import Path
 
-from import_caravan_evidence import integer
-from import_roc_quest_nests import NEST_COLUMNS, NEST_FIXED_END, NEST_POSITION, census_rows, read_columns
-from loot_sql_pages import Backup, variable_fields
+from build.import_caravan_evidence import integer
+from build.import_roc_quest_nests import NEST_COLUMNS, NEST_FIXED_END, NEST_POSITION, census_rows, read_columns
+from core.prepare_client_resources import file_digest
+from build.loot_sql_pages import Backup, variable_fields
 
 OUTPUT = (Path(__file__).resolve().parents[2] / "apps" / "server" / "internal" / "game" / "world" / "battlearena" /
 	"data" / "officer_stands.tsv")
@@ -42,18 +42,6 @@ HEADER = ("codename", "nest", "region", "x", "y", "z", "heading")
 EXPECTED_STANDS = 7
 # Tab_RefTactics' object column, after the record header and its id.
 TACTICS_OBJECT = 8
-HASH_CHUNK = 1 << 20
-
-
-# ================
-# sha256_of
-# ================
-def sha256_of(path):
-	digest = hashlib.sha256()
-	with open(path, "rb") as handle:
-		for chunk in iter(lambda: handle.read(HASH_CHUNK), b""):
-			digest.update(chunk)
-	return digest.hexdigest()
 
 
 # ================
@@ -114,10 +102,6 @@ def main():
 	parser = argparse.ArgumentParser(description=__doc__.splitlines()[3])
 	parser.add_argument("--isror", required=True, help="the ISRO-R SILKROAD_R_SHARD backup")
 	args = parser.parse_args()
-	if sha256_of(args.isror) != SOURCE_SHA256:
+	if file_digest(args.isror) != SOURCE_SHA256:
 		raise SystemExit(f"{args.isror} is not the pinned ISRO-R shard backup")
 	write_table(OUTPUT, read_stands(args.isror))
-
-
-if __name__ == "__main__":
-	main()

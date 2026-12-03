@@ -1,14 +1,15 @@
 /*
 ===========================================================================
 
-laterTombMinimapStep.test.mjs - the build's Ch'in Tomb minimap step
+laterTombMinimapStep.test.mjs - the build's later-client dungeon minimap step
 
 The v1.150 archives ship floor minimap art for Donwhang Stone Cave alone;
-the tomb's floors come from the pinned later client (minimap_d/jinsi,
-import_vsro_tomb_minimap.py). The step's inputs are SRO_VSRO_ROOT and the
-archive's presence, as the dungeon maps beside it. These tests pin the plan
-for each input and the public paths one catalogue publishes, without the
-archive: the run itself stays the importer's, behind its pin.
+the dungeons' floors come from the pinned later client (minimap_d/jinsi and
+minimap_d/flame_dungeon, import_vsro_tomb_minimap.py). The step's inputs are
+SRO_VSRO_ROOT and the archive's presence, as the dungeon maps beside it.
+These tests pin the plan for each input and the public paths one catalogue
+publishes, without the archive: the run itself stays the importer's, behind
+its pin.
 
 ===========================================================================
 */
@@ -27,14 +28,14 @@ test("no archive configured: the plan is the one skip line", () => {
 	for ( const env of [ {}, { SRO_VSRO_ROOT: "" }, { SRO_VSRO_ROOT: "  " } ] ) {
 		const plan = laterTombMinimapImportPlan( env, true, "" );
 		assert.equal( plan.run, false );
-		assert.match( plan.line, /^Later tomb minimap: skipped \(SRO_VSRO_ROOT is not set/ );
+		assert.match( plan.line, /^Later dungeon minimap: skipped \(SRO_VSRO_ROOT is not set/ );
 	}
 });
 
 test("a configured folder without the archive fails the build, naming it", () => {
 	assert.throws(
 		() => laterTombMinimapImportPlan( { SRO_VSRO_ROOT: "D:/later-client" }, false, "" ),
-		/^Error: Later tomb minimap: SRO_VSRO_ROOT names the later client D:\/later-client, but it holds no Media\.pk2/
+		/^Error: Later dungeon minimap: SRO_VSRO_ROOT names the later client D:\/later-client, but it holds no Media\.pk2/
 	);
 });
 
@@ -57,7 +58,7 @@ test("a configured archive: the plan runs the importer against its folder", () =
 	const plan = laterTombMinimapImportPlan( { SRO_VSRO_ROOT: "D:/later-client" }, true );
 	assert.equal( plan.run, true );
 	assert.equal( plan.root, "D:/later-client" );
-	assert.deepEqual( plan.args, [ "scripts/import_vsro_tomb_minimap.py", "--vsro-root", "D:/later-client" ] );
+	assert.deepEqual( plan.args, [ "scripts/vsro/import_vsro_tomb_minimap.py", "--vsro-root", "D:/later-client" ] );
 });
 
 test("the step fails on a named folder without the archive, and skips in one line with none", async ( t ) => {
@@ -84,7 +85,8 @@ test("the step fails on a named folder without the archive, and skips in one lin
 test("one catalogue publishes exactly itself and its tiles", () => {
 	const tiles = [
 		"/assets/images/Media_extracted/minimap_d/jinsi/qt_a01_floor01_127x128.png",
-		"/assets/images/Media_extracted/minimap_d/jinsi/qt_a01_floor01_128x128.png"
+		"/assets/images/Media_extracted/minimap_d/jinsi/qt_a01_floor01_128x128.png",
+		"/assets/images/Media_extracted/minimap_d/flame_dungeon/flame_dungeon01_127x128.png"
 	];
 	assert.deepEqual( laterTombMinimapPublicPaths( { tilePaths: tiles } ), [
 		"/assets/data/later-dungeon-minimap.json",

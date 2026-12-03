@@ -43,10 +43,10 @@ const (
 	nasrunGearGoldPrice  = 5_000_000
 )
 
-// nasrunGear is the extension gear (scripts/nasrun_import.py).
+// nasrunGear is the extension gear (scripts/content/nasrun_import.py).
 const nasrunGear = "ITEM_MALL_NASRUN_EXTENSION"
 
-// nasrunJewel is Sabakun's jewel (scripts/nasrun_import.py).
+// nasrunJewel is Sabakun's jewel (scripts/content/nasrun_import.py).
 const nasrunJewel = "ITEM_ETC_NASRUN_ARCHEMY_UPGRADE_STONE"
 
 // nasrunShopTabs are the honor shops' second tabs, one per town.
@@ -58,7 +58,7 @@ var nasrunShopTabs = []string{
 	"STORE_CA_HONOR_TAB2",
 }
 
-// nasrunSpirits are the A grade Spirits (scripts/nasrun_import.py).
+// nasrunSpirits are the A grade Spirits (scripts/content/nasrun_import.py).
 var nasrunSpirits = []string{
 	"ITEM_MALL_AVATAR_M_NASRUN",
 	"ITEM_MALL_AVATAR_W_NASRUN",

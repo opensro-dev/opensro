@@ -9,8 +9,8 @@ manifest and the name table byte for byte. A missing or miscast row,
 or a jewel that would reinforce a v1.150 item class, refuses.
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
-import later_fixtures  # noqa: E402
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import later_fixtures
 import json
 import os
 import tempfile
@@ -18,11 +18,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import cap110_item_import as shared  # noqa: E402
-import cap110_items as items  # noqa: E402
-import mall_avatar_import as avatars  # noqa: E402
-import nasrun_import as nasrun  # noqa: E402
-import sro_pk2  # noqa: E402
+from cap110 import cap110_item_import as shared
+from cap110 import cap110_items as items
+from avatars import mall_avatar_import as avatars
+from content import nasrun_import as nasrun
+from core import sro_pk2
 
 # The jewel's class parameter in the VSRO client: class 14 in the top byte.
 SPIRIT_CLASS_PARAM = str(nasrun.SPIRIT_CLASS << 24)

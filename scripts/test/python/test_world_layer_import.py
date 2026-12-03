@@ -11,15 +11,15 @@ record.
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import json
 from pathlib import Path
 import sys
 import tempfile
 import unittest
 
-import sro_pk2  # noqa: E402
-import world_layer_import as layers  # noqa: E402
+from core import sro_pk2
+from content import world_layer_import as layers
 
 JANGAN = (97, 168)
 JANGAN_REGION = 97 << 8 | 168

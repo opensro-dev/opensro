@@ -10,7 +10,6 @@ modules the client ships, not a per-test bundle.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -135,7 +134,7 @@ async function publishedMangnyang() {
 	const { createModelDecoder } = await import( "../../src/engine/runtime/assets/worker/model/model.ts" ),
 		decoder = createModelDecoder();
 	return decoder.character(
-		decoder.decode( readPublishedAssetBytesSync( "/assets/npc/mob/china/mangnyang.glb", CLIENT_PUBLIC_ROOT ) )
+		decoder.decode( readPublishedAssetBytesSync( "/assets/npc/mob/china/mangnyang.glb" ) )
 	);
 }
 

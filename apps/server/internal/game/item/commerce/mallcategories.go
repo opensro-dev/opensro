@@ -222,7 +222,7 @@ func modelSwitcherGoods() []mallCategoryGood {
 // PetScrollItems are the summon scrolls of the pet kinds the mall
 // sells: the fox, an attack (growth) pet, and the winter snowman, a
 // pickup pet with an event copy of its scroll, both imported from the
-// later sources (#3328: scripts/pet_import.py), plus the kangaroo, a
+// later sources (#3328: scripts/content/pet_import.py), plus the kangaroo, a
 // growth pet, and the pegasus, a vehicle, whose rows the native tree
 // already carries (#4240 part 3). Each names its kind in itemdata
 // column 119, so the persistent summoner serves it once its rows are

@@ -5,7 +5,7 @@ exportworld.go - the export-world population admission (port-only).
 
 Port-only, not native. SRO_EXPORT_WORLD is off by default. The
 build merges the pinned content archive's areas into the variant
-(scripts/export_world_import.py) and writes their admission index
+(scripts/content/export_world_import.py) and writes their admission index
 (world/exportworld); an area's own import PR then authors its
 population as a Version-2 nest file (export-world-field.txt) whose
 kinds and regions that index admits. Off never reads either file;

@@ -55,8 +55,13 @@ export interface HudData {
 	// The later client's renewal mall window, the desktop Item Mall;
 	// null when the later import never published it.
 	readonly renewalMall: RenewalMallData | null;
-	// The Battle Arena's M pages (#3910), null unless the later client was imported.
-	readonly arenaMap: import("@/engine/foundation/ui/world-map-arena").ArenaMap | null;
+	// The Battle Arena's and the Forgotten World's M pages (#3910), null
+	// unless the later client was imported.
+	readonly arenaMap: import("@/engine/foundation/ui/world-map-arena").LaterPageSet | null;
+	readonly forgottenWorldMap: import("@/engine/foundation/ui/world-map-arena").LaterPageSet | null;
+	// The Collection Book's catalogue (#4898), null when the temple import
+	// never published it (SRO_CAP110_TEMPLE off at the asset build).
+	readonly collectionBook: import("@/engine/contracts/collection-book").CollectionBookCatalog | null;
 	// config\command.txt: the debug console's command names by id (68D9C0).
 	readonly commandTable: ReadonlyMap<string, number>;
 	// config\cameradata.txt rows: the /cw* waypoint store's keyframes (#1716).

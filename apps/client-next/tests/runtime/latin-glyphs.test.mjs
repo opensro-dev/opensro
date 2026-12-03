@@ -10,18 +10,15 @@ mark fallback, while measurement and painting agree on glyph advances.
 ===========================================================================
 */
 
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../helpers/native-source-loader.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readFileSync } from "node:fs";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 
 const { titleText } = await import( "../../src/engine/foundation/rendering/ui-glyphs.ts" );
 const { expandTextRuns } = await import( "../../src/engine/foundation/rendering/text-run.ts" );
 const { createChat } = await import( "../../src/engine/runtime/simulation/worker/session/world/gameplay/chat/chat.ts" );
-const atlas = JSON.parse(
-	readFileSync( CLIENT_PUBLIC_ROOT + "/assets/fonts/native-ui-font-atlas.json", "utf8" )
-);
+const atlas = readPublishedAssetJsonSync( "/assets/fonts/native-ui-font-atlas.json" );
 const LATIN_SAMPLE = "ÇçĞğİıÖöŞşÜüÀéñŁłŒœŽž";
 
 test("extended Latin glyphs survive atlas admission and every native font style", () => {

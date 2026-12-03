@@ -16,6 +16,12 @@ tools/lib/test-process-watchdog.mjs is preloaded too: a test process dies
 when its resident memory passes TEST_RSS_MB or when this runner is gone, so
 neither a runaway test nor an orphan can take the machine.
 
+How many files run at once fits the machine's memory budget
+(scripts/lib/memoryBudget.mjs, #4998): the budget divided by a test
+process's planning weight, cores as the upper bound, SRO_CHECK_JOBS
+as the override - so a capped machine runs fewer files at once
+instead of having them killed together.
+
 Hashes are memoised by size and modification time, so validating an
 unchanged tree is a stat sweep. The records live in the main checkout's
 .state/client-test-cache, shared by every worktree: an input inside the
@@ -45,9 +51,11 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { resolveMainCheckout } from "../../../scripts/lib/generatedRoot.mjs";
+import { checkJobLimit, memoryBudgetMB } from "../../../scripts/lib/memoryBudget.mjs";
 import { pruneRecordFiles, recordFiles, recordsPath, statsPath as statsFilePath } from "./lib/test-cache-files.mjs";
 import { LOCATION_VARIABLES, cacheRoots, decodeTarget, encodeTarget } from "./lib/test-cache-ids.mjs";
 import { logPathFor } from "./lib/test-input-recorder.mjs";
+import { isNamedVariable } from "../../../scripts/lib/namedVariables.mjs";
 
 // 2: checkout-relative input ids, and the stat memo split from the records.
 // 3: ids relative to the built tree and the other location roots, whose
@@ -93,6 +101,11 @@ const TEST_HEAP_MB = Number( process.env.SRO_TEST_HEAP_MB ) || 4096;
 // watchdog's own test.
 const RSS_HEADROOM_MB = 2048;
 const TEST_RSS_MB = Number( process.env.SRO_TEST_RSS_MB ) || TEST_HEAP_MB + RSS_HEADROOM_MB;
+// One test process's planning weight for the file fan-out: a loaded
+// test process peaks at a few hundred MB (the RSS ceiling above is a
+// kill line for runaways, not the plan). The budget divided by this
+// is how many files run at once.
+const TEST_FILE_WEIGHT_MB = 512;
 // A file that runs longer than this fails the run and names itself, so
 // suite time cannot creep back file by file (the Go server's 30 s budget
 // is the same idea). Only files that actually ran are timed; a reused
@@ -225,7 +238,10 @@ function cacheKey() {
 		// A fresh lock token must not discard every unchanged test pass.
 		Object.keys( process.env ).filter( key =>
 			(key.startsWith( "SRO_" ) && key !== "SRO_CHECK_FORCE" && !key.startsWith( "SRO_TEST_" ) &&
-					!key.startsWith( "SRO_REBUILD_LOCK_" ) && !SPEED_VARIABLES.has( key ) ||
+					!key.startsWith( "SRO_REBUILD_LOCK_" ) && !SPEED_VARIABLES.has( key ) &&
+					// A variable no checked-in code names is a machine's, never a
+					// test input (scripts/lib/namedVariables.mjs).
+					isNamedVariable( repoRoot, key ) ||
 				ENV_KEYS.includes( key )) &&
 			// A blank location variable is unset, and an unset one has no entry.
 			!(LOCATION_VARIABLES.has( key ) && !locationPresence( process.env[key] ))
@@ -596,7 +612,12 @@ async function main() {
 			process.env.NODE_OPTIONS ?? ""
 		} --max-old-space-size=${TEST_HEAP_MB} --import ${recorderUrl} --import ${watchdogUrl}`.trim();
 		try {
-			const stream = run( { files: pending, concurrency: os.availableParallelism(), cwd: clientRoot } );
+			const concurrency = checkJobLimit(
+				process.env,
+				os.availableParallelism(),
+				Math.max( 1, Math.floor( memoryBudgetMB() / TEST_FILE_WEIGHT_MB ) )
+			);
+			const stream = run( { files: pending, concurrency, cwd: clientRoot } );
 			// The stream hands listeners the event's data itself.
 			stream.on( "test:fail", data => {
 				if ( data?.file ) failed.add( path.resolve( data.file ) );

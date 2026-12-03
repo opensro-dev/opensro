@@ -247,6 +247,42 @@ type objectContactOptions struct {
 
 /*
 ================
+eventBoundaryKnown
+
+Whether an internal edge separates two different event indices of a gate
+mesh (one bound to a structure zone, or naming its own zones) AND the
+installed rule knows the event side's zone. Such
+an edge carries no wall (flags&3 == 0); only a rule that will answer may
+admit it past the visit filter, so a walk-in name, a zone the rule does
+not decide, or a missing lease keeps the pre-change behaviour (the edge
+is skipped). Direction does not change whether the rule knows a zone, so
+the probe asks "entering".
+================
+*/
+func eventBoundaryKnown(mesh *objectNavMesh, edges *objectNavEdges, edge int, gate simulation.GateRule, gateZone string) bool {
+	if !gate.Enabled() || !meshMayNameGate(mesh, gateZone) || mesh.cellEvents == nil {
+		return false
+	}
+	src := int(edges.srcCell[edge])
+	dst := int(edges.dstCell[edge])
+	if dst < 0 || dst >= mesh.cellCount() || src < 0 || src >= mesh.cellCount() {
+		return false
+	}
+	if mesh.cellEvents[src] == mesh.cellEvents[dst] {
+		return false
+	}
+	zone := meshEventZone(mesh, mesh.cellEvents[src], gateZone)
+	if zone == "" {
+		zone = meshEventZone(mesh, mesh.cellEvents[dst], gateZone)
+	}
+	if zone == "" {
+		return false
+	}
+	return gate.CouldDecide(zone)
+}
+
+/*
+================
 objectMeshCellPlaneAt
 
 The plane height of the cell containing the object-local point, if any:
@@ -357,7 +393,8 @@ objectEdgeGroupChordContactDetail
 func objectEdgeGroupChordContactDetail(
 	mesh *objectNavMesh, edges *objectNavEdges, outline bool,
 	x0, z0, y0, x1, z1, y1, bestT float64,
-	linked func(int, bool, float64) bool, response *objectContactPoint, options ...objectContactOptions,
+	linked func(int, bool, float64) bool, response *objectContactPoint,
+	gate simulation.GateRule, gateZone string, options ...objectContactOptions,
 ) (float64, bool) {
 	var opts objectContactOptions
 	if len(options) > 0 {
@@ -372,14 +409,29 @@ func objectEdgeGroupChordContactDetail(
 	sunkenStart := -1
 	for i := range edges.flags {
 		flags := edges.flags[i]
-		if opts.terrainEntry != nil && !opts.ownedMesh && (!outline || flags&0x10 != 0) {
+		// The original filters that skip an edge before it is stepped: the
+		// placement visit gate, and the passable internal fast path. An
+		// internal event boundary the rule could decide is admitted past
+		// both; eventAdmitted remembers that so an unknown answer can fall
+		// back to main's skip rather than the wall test.
+		visitSkip := opts.terrainEntry != nil && !opts.ownedMesh && (!outline || flags&0x10 != 0)
+		passableSkip := !outline && flags&0x03 == 0
+		eventAdmitted := !outline && (visitSkip || passableSkip) &&
+			eventBoundaryKnown(mesh, edges, i, gate, gateZone)
+		if visitSkip && !eventAdmitted {
+			// A chord not yet visiting this placement is not stepped
+			// against it, except that an internal event boundary the rule
+			// could decide still reaches it: the later terrainEntry/Y-band
+			// checks confirm the mover reaches that surface first.
 			continue
 		}
 		if outline {
 			if flags == 0 && !opts.exits {
 				continue
 			}
-		} else if flags&0x03 == 0 {
+		} else if passableSkip && !eventAdmitted {
+			// A passable internal edge is no wall, but it can still be an
+			// event-zone boundary the gate rule answers for.
 			continue
 		}
 		a := edges.vertA[i]
@@ -485,6 +537,40 @@ func objectEdgeGroupChordContactDetail(
 			}
 			inNudgeMargin = withinOutlineNudgeMargin(mesh, ox, oz)
 		}
+		// The event-zone doorway answer replaces the wall answer on an edge
+		// the mover's own surface reaches: natively the cell walker reports
+		// the boundary to the event callback and stops on its answer
+		// (the server's character event callback decides). It runs after the same
+		// ownership, terrain-entry and Y-band gates the walls use, and only
+		// while the walk owns nothing else there. deckWall means the walk
+		// stands on another, unlinked object's deck and closedWallAtStand
+		// classes this gate's outline as that deck's closed wall; natively
+		// the walker reaches an object's cells only through linked edges,
+		// so from another deck an unlinked object is a wall and the doorway
+		// callback never runs - the static wall is the native answer.
+		decided := false
+		if !deckWall && gate.Enabled() && meshMayNameGate(mesh, gateZone) && mesh.cellEvents != nil {
+			if blocked, known := eventEdgeDecision(mesh, edges, i, outline, fromSrcSide, gateZone, gate); known {
+				decided = true
+				if !blocked {
+					continue
+				}
+				bestT = t
+				found = true
+				if response != nil {
+					*response = nativeObjectContact(mesh, edges, i, fromSrcSide, x0, z0, y0, x1, z1)
+					response.outline = outline
+					response.edgeFlags = flags
+				}
+				continue
+			}
+		}
+		if eventAdmitted && !decided {
+			// The edge was let past a filter only for the doorway rule; an
+			// unknown answer (no lease, a type this port does not decide)
+			// must keep main's skip, never the wall test.
+			continue
+		}
 		if outline && flags&8 != 0 && linked != nil && linked(i, fromSrcSide, t) {
 			continue
 		}
@@ -538,7 +624,7 @@ func objectEdgeGroupChordContactDetail(
 objectMeshChordContactDetail
 ================
 */
-func objectMeshChordContactDetail(mesh *objectNavMesh, x0, z0, y0, x1, z1, y1, bestT float64, linked func(int, bool, float64) bool, response *objectContactPoint, options ...objectContactOptions) (float64, bool) {
+func objectMeshChordContactDetail(mesh *objectNavMesh, x0, z0, y0, x1, z1, y1, bestT float64, linked func(int, bool, float64) bool, response *objectContactPoint, gate simulation.GateRule, gateZone string, options ...objectContactOptions) (float64, bool) {
 	var opts objectContactOptions
 	if len(options) > 0 {
 		opts = options[0]
@@ -551,8 +637,8 @@ func objectMeshChordContactDetail(mesh *objectNavMesh, x0, z0, y0, x1, z1, y1, b
 		math.Min(y0, y1) > mesh.maxY+objectEdgeContactWindowUnits) {
 		return bestT, false
 	}
-	t, foundOutline := objectEdgeGroupChordContactDetail(mesh, &mesh.outline, true, x0, z0, y0, x1, z1, y1, bestT, linked, response, opts)
-	t, foundInternal := objectEdgeGroupChordContactDetail(mesh, &mesh.internal, false, x0, z0, y0, x1, z1, y1, t, nil, response, opts)
+	t, foundOutline := objectEdgeGroupChordContactDetail(mesh, &mesh.outline, true, x0, z0, y0, x1, z1, y1, bestT, linked, response, gate, gateZone, opts)
+	t, foundInternal := objectEdgeGroupChordContactDetail(mesh, &mesh.internal, false, x0, z0, y0, x1, z1, y1, t, nil, response, gate, gateZone, opts)
 	return t, foundOutline || foundInternal
 }
 
@@ -566,7 +652,7 @@ func objectMeshChordContact(mesh *objectNavMesh, x0, z0, y0, x1, z1, y1, bestT f
 	if len(linked) > 0 {
 		permit = linked[0]
 	}
-	return objectMeshChordContactDetail(mesh, x0, z0, y0, x1, z1, y1, bestT, permit, nil)
+	return objectMeshChordContactDetail(mesh, x0, z0, y0, x1, z1, y1, bestT, permit, nil, simulation.GateRule{}, "")
 }
 
 // objectAnchorSearchRadiusSectors is the placement indexing contract: object
@@ -613,7 +699,7 @@ func (v *WaterValidator) chordSectors(buf []globalTile, ax, az, bx, bz float64) 
 objectChordFirstContact
 ================
 */
-func (v *WaterValidator) objectChordFirstContact(fromWX, fromWZ, fromY, toWX, toWZ, toY float64, walk *navWalk) (float64, float64, bool, objectContactPoint) {
+func (v *WaterValidator) objectChordFirstContact(fromWX, fromWZ, fromY, toWX, toWZ, toY float64, walk *navWalk, gate simulation.GateRule) (float64, float64, bool, objectContactPoint) {
 	var sectorBuf [8]globalTile
 	chordSectors := v.chordSectors(sectorBuf[:], fromWX, fromWZ, toWX, toWZ)
 	multiSector := len(chordSectors) > 1
@@ -706,7 +792,7 @@ func (v *WaterValidator) objectChordFirstContact(fromWX, fromWZ, fromY, toWX, to
 						}
 						return verdict
 					}
-					if t, ok := objectMeshChordContactDetail(mesh, ox0, oz0, oy0, ox1, oz1, oy1, math.Inf(1), func(edge int, _ bool, _ float64) bool { return passages.permits(i, edge) }, &local, objectContactOptions{exits: true, path: path, ownedMesh: path != nil, terrainEntry: terrainEntry, walk: walk, placementY: placement.y, placementLinked: placement.linkEdgeCount != 0, walkerAt: walkerAt, sealedExit: sealedExit, terrainYAt: terrainYAt}); ok {
+					if t, ok := objectMeshChordContactDetail(mesh, ox0, oz0, oy0, ox1, oz1, oy1, math.Inf(1), func(edge int, _ bool, _ float64) bool { return passages.permits(i, edge) }, &local, gate, set[i].gateZone, objectContactOptions{exits: true, path: path, ownedMesh: path != nil, terrainEntry: terrainEntry, walk: walk, placementY: placement.y, placementLinked: placement.linkEdgeCount != 0, walkerAt: walkerAt, sealedExit: sealedExit, terrainYAt: terrainYAt}); ok {
 						key := visit
 						if path != nil {
 							key = t // an owned mesh is walked cell by cell: its own contact order

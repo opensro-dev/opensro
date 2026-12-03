@@ -16,6 +16,7 @@ import { mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { gzipSync } from "node:zlib";
 import { namedPublicPaths, openNamedPathsLedger } from "../../build/shared/namedPathsLedger.mjs";
 
 const OLD_SECONDS = 1_000_000_000;
@@ -100,4 +101,16 @@ test("a save keeps entries this process did not ask about, until they age out", 
 	}
 	// index.json's entry survives eight saves that never asked for it, then goes.
 	assert.deepEqual( ages, [ 2, 2, 2, 2, 2, 2, 2, 2, 1, 1 ] );
+});
+
+test("a gzip-only .json is read from its .json.gz; a missing one names nothing", async ( t ) => {
+	const { root, options } = await withLedgerFiles( t );
+	const bundle = path.join( root, "region-694e.json" );
+	await writeFile( `${bundle}.gz`, gzipSync( '{"mesh":"/assets/world/animated-objects/hawk.glb"}' ) );
+	const ledger = await openNamedPathsLedger( options );
+	assert.deepEqual( await ledger.namedPaths( bundle ), [ "/assets/world/animated-objects/hawk.glb" ] );
+	assert.equal( await ledger.namedPaths( path.join( root, "absent.json" ) ), undefined );
+	// Only a .json stands for its .gz.
+	await writeFile( path.join( root, "tile.png.gz" ), gzipSync( '"/assets/x.png"' ) );
+	assert.equal( await ledger.namedPaths( path.join( root, "tile.png" ) ), undefined );
 });

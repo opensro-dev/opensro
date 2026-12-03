@@ -6,7 +6,7 @@ muhan_npcs.go - the Muhan arenas' NPCs as world-scoped NPCs
 Port-only, not native (#3314, #3349): present only while SRO_MUHAN is
 on. Each of the eight arena worlds holds a manager and two change NPCs
 (NPC_MUHAN_*), authored as nests in their world (muhan-npcs.txt,
-scripts/muhan_import.py).
+scripts/content/muhan_import.py).
 
 Their characterdata rows are NPC class (TID 1/2/2, the CICNPC branch the
 roster loader admits) with no hit points, so they are NPCs, never

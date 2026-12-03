@@ -140,7 +140,7 @@ func (s *MonsterState) createSummonLocked(state *divisionMonsterState, parent mo
 					child.Nest.Controls, child.Nest.HasControls = tactics.Controls, true
 					child.Nest.ConditionalSkills = tactics.ConditionalSkills
 					child.Nest.SightRange = float64(tactics.Controls.SightRange)
-					child.Nest.Aggressive = tactics.Controls.AggressType == 0
+					child.Nest.Aggressive = monster.SightAggressive(tactics.Controls, s.randomWord)
 				}
 			}
 			child.SummonerFollowRange = 200 + actionRanges[parent.Ref.RefObjID]

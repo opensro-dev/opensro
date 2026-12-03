@@ -15,6 +15,7 @@ package enterworld
 
 import (
 	"fmt"
+	"opensro.online/server/internal/testsupport/clientdata"
 	"strings"
 	"testing"
 )
@@ -30,6 +31,7 @@ bypass and the kind-3 area (towers 250 / 24 victims, the stone
 ================
 */
 func TestShippedRatioDamageRowsAreTheStructureSkills(t *testing.T) {
+	clientdata.RequireNativeGameData(t)
 	source := sharedShippedSkills(t)
 	want := map[string]uint32{}
 	for _, family := range []string{"LIGHTNING_TOWER", "BLAZE_TOWER", "FREEZING_TOWER", "DARK_TOWER"} {

@@ -13,6 +13,9 @@ SRO_VSRO_ROOT, else the one the game tree's variant was built from. Only
 a tree with neither prints the one skip line per step and ships the plain
 world map; a named root without its archive fails the build.
 
+The steps that read the v1.696 client (SRO_V1696_ROOT) instead are
+laterV1696Imports.mjs's.
+
 ===========================================================================
 */
 import { readFile, stat } from "node:fs/promises";
@@ -88,7 +91,7 @@ export function laterDungeonMapImportPlan( env = process.env, archiveThere = fal
 		{
 			label: "Later dungeon maps",
 			without: "the M window keeps the plain world map",
-			script: "scripts/import_vsro_dungeon_maps.py"
+			script: "scripts/vsro/import_vsro_dungeon_maps.py"
 		},
 		env,
 		archiveThere,
@@ -154,16 +157,22 @@ export async function importLaterDungeonMapsStep( stamped = stampedVsroRoot() ) 
 	return { maps: Array.isArray( catalog.maps ) ? catalog.maps.length : 0 };
 }
 
-// The later client's Battle Arena pages (#3910): one catalogue and the
-// pictures it names, beside the v1.150 world map pictures.
+// The later client's M window page sets: the Battle Arena's (#3910) and the
+// Forgotten World's (native), one catalogue each with the pictures they name,
+// beside the v1.150 world map pictures.
 const LATER_ARENA_MAP_CATALOG = "/assets/data/later-arena-map.json";
-const LATER_ARENA_MAP_PICTURE_ROOT = "/assets/images/Media_extracted/interface/worldmap/map/";
+const LATER_FORGOTTEN_WORLD_MAP_CATALOG = "/assets/data/later-forgotten-world-map.json";
+// A later page keeps its picture's own archive folder under the v1.150
+// extraction: interface/worldmap/map/ for the arena, the dungeon folder for
+// the Forgotten World's gate sign.
+const MEDIA_EXTRACTED_ROOT = "/assets/images/Media_extracted/";
+const WORLDMAP_ARCHIVE_ROOT = "interface/worldmap/";
 
 /*
 ================
 laterArenaMapImportPlan
 
-What the arena map step does with one environment: the dungeon pages'
+What the regional map step does with one environment: the dungeon pages'
 contract (SRO_VSRO_ROOT folder, else the one skip line), because one
 archive carries both.
 ================
@@ -171,9 +180,9 @@ archive carries both.
 export function laterArenaMapImportPlan( env = process.env, archiveThere = false, stamped = stampedVsroRoot() ) {
 	return vsroImportPlan(
 		{
-			label: "Later arena maps",
-			without: "the M window shows the overview in a Battle Arena",
-			script: "scripts/import_vsro_arena_maps.py"
+			label: "Later regional maps",
+			without: "the M window keeps the overview in a Battle Arena and on the Forgotten World's maps",
+			script: "scripts/vsro/import_vsro_arena_maps.py"
 		},
 		env,
 		archiveThere,
@@ -185,30 +194,36 @@ export function laterArenaMapImportPlan( env = process.env, archiveThere = false
 ================
 laterArenaMapPublicPaths
 
-The public paths one arena import publishes, read back from its own
-catalogue: the catalogue, every page's picture and every sign's.
+The public paths one regional page set publishes, read back from its own
+catalogue: the catalogue, every page's picture and every sign's, each from
+the cell's own archive folder. Kind 1 rows carry label codes, not pictures,
+so only kind 2 rows name a sign picture.
 ================
 */
-export function laterArenaMapPublicPaths( catalog ) {
+export function laterArenaMapPublicPaths( catalog, catalogPath = LATER_ARENA_MAP_CATALOG ) {
 	const pictures = new Set();
 	const add = cell => {
-		const name = typeof cell === "string" ? cell.replaceAll( "\\", "/" ).split( "/" ).pop().toLowerCase() : "";
-		if ( /^map_[a-z0-9_]+\.ddj$/.test( name ) ) {
-			pictures.add( LATER_ARENA_MAP_PICTURE_ROOT + name.replace( /\.ddj$/, ".png" ) );
-		}
+		const path = typeof cell === "string" ? cell.replaceAll( "\\", "/" ).toLowerCase() : "";
+		if ( !path.startsWith( WORLDMAP_ARCHIVE_ROOT ) || !path.endsWith( ".ddj" ) || path.includes( ".." ) ) return;
+		pictures.add( MEDIA_EXTRACTED_ROOT + path.replace( /\.ddj$/, ".png" ) );
 	};
 	for ( const row of catalog?.rows ?? [] ) add( row?.[3] );
-	for ( const row of catalog?.signs ?? [] ) add( row?.[2] );
-	return [ LATER_ARENA_MAP_CATALOG, ...pictures ];
+	for ( const row of catalog?.signs ?? [] ) {
+		if ( row?.[1] !== "2" ) continue;
+		add( row?.[2] );
+	}
+	return [ catalogPath, ...pictures ];
 }
 
 /*
 ================
 importLaterArenaMapsStep
 
-The M window's Battle Arena pages are the later client's (#3910), so the
-build imports them from the pinned archive when one is configured, as
-the dungeon pages are, and claims them for the publication ledger.
+The M window's Battle Arena pages are the later client's (#3910) and its
+Forgotten World pages are native, so the build imports both page sets from
+the pinned archive when one is configured, as the dungeon pages are, and
+claims them for the publication ledger. One importer writes both
+catalogues, so one run publishes both.
 ================
 */
 export async function importLaterArenaMapsStep( stamped = stampedVsroRoot() ) {
@@ -218,20 +233,28 @@ export async function importLaterArenaMapsStep( stamped = stampedVsroRoot() ) {
 		return { skipped: true };
 	}
 	const result = await runPython( plan.args, {
-		task: "[arena-maps] later-client arena map import",
+		task: "[arena-maps] later-client regional map import",
 		cwd: rebuildRoot,
 		context: [
-			"The Battle Arena's M window pages are the later client's (#3910); the build imports them " +
-			"from the pinned VSRO archive (SRO_VSRO_ROOT) and publishes them with the other loose assets."
+			"The Battle Arena's M window pages are the later client's (#3910) and its Forgotten World pages " +
+			"are native; the build imports both from the pinned VSRO archive (SRO_VSRO_ROOT) and publishes " +
+			"them with the other loose assets."
 		]
 	} );
 	const output = result.stdout.trim();
 	if ( output ) console.log( output );
-	const catalog = JSON.parse(
+	const arena = JSON.parse(
 		await readFile( path.join( publicRoot, "assets", "data", "later-arena-map.json" ), "utf8" )
 	);
-	claimPublicPaths( laterArenaMapPublicPaths( catalog ) );
-	return { pages: Array.isArray( catalog.rows ) ? catalog.rows.length : 0 };
+	const forgottenWorld = JSON.parse(
+		await readFile( path.join( publicRoot, "assets", "data", "later-forgotten-world-map.json" ), "utf8" )
+	);
+	claimPublicPaths( [
+		...laterArenaMapPublicPaths( arena ),
+		...laterArenaMapPublicPaths( forgottenWorld, LATER_FORGOTTEN_WORLD_MAP_CATALOG )
+	] );
+	const pages = ( catalog ) => Array.isArray( catalog.rows ) ? catalog.rows.length : 0;
+	return { pages: pages( arena ) + pages( forgottenWorld ) };
 }
 
 // The later client's M window chrome (issue #3210, the v1.188 layout):
@@ -255,7 +278,7 @@ export function laterWorldMapButtonsImportPlan( env = process.env, archiveThere 
 		{
 			label: "Later world map buttons",
 			without: "the dungeon pages keep the plain strip",
-			script: "scripts/import_vsro_worldmap_buttons.py"
+			script: "scripts/vsro/import_vsro_worldmap_buttons.py"
 		},
 		env,
 		archiveThere,
@@ -372,7 +395,7 @@ export function laterResLayoutsImportPlan( env = process.env, archiveThere = fal
 		{
 			label: "Later quest window layouts",
 			without: "the quest list keeps the v1.150 page",
-			script: "scripts/import_vsro_res_layouts.py"
+			script: "scripts/vsro/import_vsro_res_layouts.py"
 		},
 		env,
 		archiveThere,
@@ -427,235 +450,6 @@ export async function importLaterResLayoutsStep( stamped = stampedVsroRoot() ) {
 	return { layouts: index.layouts.length, files: paths.length };
 }
 
-// The renewal M map's guide (issue #3387): its tables, the hunting
-// ground masks and the guide's own art, from the operator's pinned
-// v1.696 client (SRO_V1696_ROOT), the only client that ships them.
-const LATER_WORLDMAP_GUIDE_CATALOG = "/assets/data/worldmap-guide.json";
-
-/*
-================
-laterWorldMapGuideImportPlan
-
-What the guide step does with one environment: run the importer
-against SRO_V1696_ROOT's folder, or skip with the one line the build
-prints. The importer verifies the archive against its pin first.
-================
-*/
-export function laterWorldMapGuideImportPlan( env = process.env, archiveThere = false ) {
-	const root = (env.SRO_V1696_ROOT ?? "").trim();
-	if ( !root ) {
-		return {
-			run: false,
-			line: "Later world map guide: skipped (SRO_V1696_ROOT is not set; the M map guide stays empty)"
-		};
-	}
-	if ( !archiveThere ) {
-		return { run: false, line: `Later world map guide: skipped (no Media.pk2 under SRO_V1696_ROOT ${root})` };
-	}
-	return { run: true, root, args: [ "scripts/import_v1696_worldmap_guide.py", "--v1696-root", root ] };
-}
-
-/*
-================
-laterWorldMapGuidePublicPaths
-
-The public paths one guide import publishes, read back from its own
-catalogue: the catalogue, its art and every monster's tile masks.
-================
-*/
-export function laterWorldMapGuidePublicPaths( catalog ) {
-	const paths = [ LATER_WORLDMAP_GUIDE_CATALOG ];
-	if ( catalog && typeof catalog.imageRoot === "string" ) {
-		for ( const name of catalog.art ?? [] ) {
-			if ( typeof name === "string" && name ) paths.push( catalog.imageRoot + name + ".png" );
-		}
-		for ( const monster of catalog.monsters ?? [] ) {
-			for ( const tile of monster?.tiles ?? [] ) {
-				if ( typeof tile?.[2] === "string" && tile[2] ) paths.push( catalog.imageRoot + tile[2] + ".png" );
-			}
-		}
-	}
-	return paths;
-}
-
-/*
-================
-importLaterWorldMapGuideStep
-
-The guide's data and art are imported loose beside the v1.150 interface
-images after the preload sweep, claimed for the publication ledger, and
-skipped with one line without the archive, as the steps above.
-================
-*/
-export async function importLaterWorldMapGuideStep() {
-	const root = (process.env.SRO_V1696_ROOT ?? "").trim();
-	const archiveThere = root !== "" &&
-		await stat( path.join( root, "Media.pk2" ) ).then( ( entry ) => entry.isFile(), () => false );
-	const plan = laterWorldMapGuideImportPlan( process.env, archiveThere );
-	if ( !plan.run ) {
-		console.log( plan.line );
-		return { skipped: true };
-	}
-	const result = await runPython( plan.args, {
-		task: "[worldmap-guide] later-client world map guide import",
-		cwd: rebuildRoot,
-		context: [
-			"The M map guide's tables and art are native to the v1.696 client (#3387); the build imports " +
-			"them from the pinned archive (SRO_V1696_ROOT) and publishes them with the other loose assets."
-		]
-	} );
-	const output = result.stdout.trim();
-	if ( output ) console.log( output );
-	const catalog = JSON.parse(
-		await readFile( path.join( publicRoot, "assets", "data", "worldmap-guide.json" ), "utf8" )
-	);
-	claimPublicPaths( laterWorldMapGuidePublicPaths( catalog ) );
-	return { monsters: Array.isArray( catalog.monsters ) ? catalog.monsters.length : 0 };
-}
-
-// CIFMacroSystemGuide's under-minimap icon (#3907): icon/etc/mecro_0.ddj
-// from the pinned v1.696 Media.pk2 (SRO_V1696_ROOT).
-const LATER_MACRO_GUIDE_ICON = "/assets/images/Media_extracted/icon/etc/mecro_0.png";
-
-/*
-================
-laterMacroGuideImportPlan
-================
-*/
-export function laterMacroGuideImportPlan( env = process.env, archiveThere = false ) {
-	const root = (env.SRO_V1696_ROOT ?? "").trim();
-	if ( !root ) {
-		return {
-			run: false,
-			line: "Later macro guide: skipped (SRO_V1696_ROOT is not set; the under-minimap macro icon stays missing)"
-		};
-	}
-	if ( !archiveThere ) {
-		return { run: false, line: `Later macro guide: skipped (no Media.pk2 under SRO_V1696_ROOT ${root})` };
-	}
-	return { run: true, root, args: [ "scripts/import_v1696_macro_guide.py", "--v1696-root", root ] };
-}
-
-/*
-================
-laterMacroGuidePublicPaths
-================
-*/
-export function laterMacroGuidePublicPaths() {
-	return [ LATER_MACRO_GUIDE_ICON ];
-}
-
-/*
-================
-importLaterMacroGuideStep
-
-Publishes mecro_0.png for CIFMacroSystemGuide. Without the archive the
-build says so in one line; the HUD hides the button when the image is
-missing.
-================
-*/
-export async function importLaterMacroGuideStep() {
-	const root = (process.env.SRO_V1696_ROOT ?? "").trim();
-	const archiveThere = root !== "" &&
-		await stat( path.join( root, "Media.pk2" ) ).then( ( entry ) => entry.isFile(), () => false );
-	const plan = laterMacroGuideImportPlan( process.env, archiveThere );
-	if ( !plan.run ) {
-		console.log( plan.line );
-		return { skipped: true };
-	}
-	const result = await runPython( plan.args, {
-		task: "[macro-guide] later-client SRO Macro guide icon import",
-		cwd: rebuildRoot,
-		context: [
-			"CIFMacroSystemGuide's mecro_0 icon is native to the v1.696 client (#3907); the build imports " +
-			"it from the pinned archive (SRO_V1696_ROOT) beside the other Media_extracted icons."
-		]
-	} );
-	const output = result.stdout.trim();
-	if ( output ) console.log( output );
-	const paths = laterMacroGuidePublicPaths();
-	for ( const publicPath of paths ) {
-		const there = await stat( path.join( publicRoot, publicPath ) )
-			.then( ( entry ) => entry.isFile(), () => false );
-		if ( !there ) throw Error( `The macro guide import published no ${publicPath}` );
-	}
-	claimPublicPaths( paths );
-	return { icons: paths.length };
-}
-
-// The centre banner's plate art (#3260): interface/ifcommon/com_center_*
-// from the pinned v1.696 Media.pk2 (SRO_V1696_ROOT). v1.150 has neither
-// the banner nor the art; the success announcements wear this violet
-// plate centred on screen when the import is published.
-const LATER_CENTRE_BANNER_ROOT = "/assets/images/Media_extracted/interface/ifcommon/";
-
-/*
-================
-laterCentreBannerImportPlan
-================
-*/
-export function laterCentreBannerImportPlan( env = process.env, archiveThere = false ) {
-	const root = (env.SRO_V1696_ROOT ?? "").trim();
-	if ( !root ) {
-		return {
-			run: false,
-			line:
-				"Later centre banner: skipped (SRO_V1696_ROOT is not set; the success announcements keep the notice plate)"
-		};
-	}
-	if ( !archiveThere ) {
-		return { run: false, line: `Later centre banner: skipped (no Media.pk2 under SRO_V1696_ROOT ${root})` };
-	}
-	return { run: true, root, args: [ "scripts/import_v1696_centre_banner.py", "--v1696-root", root ] };
-}
-
-/*
-================
-laterCentreBannerPublicPaths
-================
-*/
-export function laterCentreBannerPublicPaths() {
-	return [ "corner", "edge", "edge2" ].map( ( part ) => LATER_CENTRE_BANNER_ROOT + `com_center_${part}.png` );
-}
-
-/*
-================
-importLaterCentreBannerStep
-
-Publishes the centre banner's three plate PNGs for the reinforcement
-success announcements. Without the archive the build says so in one
-line; the HUD keeps the native notice plate when the art is missing.
-================
-*/
-export async function importLaterCentreBannerStep() {
-	const root = (process.env.SRO_V1696_ROOT ?? "").trim();
-	const archiveThere = root !== "" &&
-		await stat( path.join( root, "Media.pk2" ) ).then( ( entry ) => entry.isFile(), () => false );
-	const plan = laterCentreBannerImportPlan( process.env, archiveThere );
-	if ( !plan.run ) {
-		console.log( plan.line );
-		return { skipped: true };
-	}
-	const result = await runPython( plan.args, {
-		task: "[centre-banner] later-client centre banner plate import",
-		cwd: rebuildRoot,
-		context: [
-			"The centre banner's plate art is native to the v1.696 client (#3260); the build imports " +
-			"it from the pinned archive (SRO_V1696_ROOT) beside the v1.150 notice plates."
-		]
-	} );
-	const output = result.stdout.trim();
-	if ( output ) console.log( output );
-	const paths = laterCentreBannerPublicPaths();
-	for ( const publicPath of paths ) {
-		const there = await stat( path.join( publicRoot, publicPath ) )
-			.then( ( entry ) => entry.isFile(), () => false );
-		if ( !there ) throw Error( `The centre banner import published no ${publicPath}` );
-	}
-	claimPublicPaths( paths );
-	return { plates: paths.length };
-}
-
 // The reverse return map's destination table (SRO_REVERSE_RETURN_MAP):
 // the later client's refoptionalteleport.txt, written beside the v1.150
 // extraction (extracted/VsroOptionalTeleport_extracted) for the server
@@ -682,7 +476,7 @@ export function laterOptionalTeleportImportPlan(
 		{
 			label: "Later reverse return table",
 			without: "the server infers its map points",
-			script: "scripts/import_vsro_optional_teleport.py"
+			script: "scripts/vsro/import_vsro_optional_teleport.py"
 		},
 		env,
 		archiveThere,
@@ -718,18 +512,19 @@ export async function importLaterOptionalTeleportStep( stamped = stampedVsroRoot
 	return { imported: true };
 }
 
-// The Ch'in Tomb's floor minimap (the "jangan cave" radar background):
-// v1.150 ships floor art for Donwhang Stone Cave alone, the pinned later
-// client also has minimap_d/jinsi on the same grid. Its own catalogue sits
-// beside the retail one, which never changes; the client merges it into
-// the tomb's empty floors (runtime/ui/hud/minimap.ts).
+// The later client's dungeon floor minimaps: v1.150 ships floor art for
+// Donwhang Stone Cave alone, the pinned later client also has minimap_d/jinsi
+// (the Ch'in Tomb's floors) and minimap_d/flame_dungeon (Flame Mountain's) on
+// the same grid. Their own catalogue sits beside the retail one, which never
+// changes; the client merges it into the dungeons' empty floors
+// (runtime/ui/hud/minimap.ts).
 const LATER_TOMB_MINIMAP_CATALOG = "/assets/data/later-dungeon-minimap.json";
 
 /*
 ================
 laterTombMinimapImportPlan
 
-What the tomb minimap step does with one environment: the same contract
+What the dungeon minimap step does with one environment: the same contract
 as the dungeon maps (SRO_VSRO_ROOT folder, else the one skip line),
 because one archive carries both. The importer verifies the archive
 against its pin before reading a byte.
@@ -738,9 +533,9 @@ against its pin before reading a byte.
 export function laterTombMinimapImportPlan( env = process.env, archiveThere = false, stamped = stampedVsroRoot() ) {
 	return vsroImportPlan(
 		{
-			label: "Later tomb minimap",
-			without: "the tomb's floors keep an empty minimap",
-			script: "scripts/import_vsro_tomb_minimap.py"
+			label: "Later dungeon minimap",
+			without: "the Ch'in Tomb and Flame Mountain keep an empty minimap",
+			script: "scripts/vsro/import_vsro_tomb_minimap.py"
 		},
 		env,
 		archiveThere,
@@ -770,10 +565,10 @@ export function laterTombMinimapPublicPaths( catalog ) {
 importLaterTombMinimapStep
 
 Before this step the import ran by hand only, so a full build retired a
-tree's tomb tiles and the radar lost its background in the tomb. Now the
-tiles land in the loose public tree with the other later-client imports,
-in time for the final pack tail, and the step claims them. Without the
-archive the build says so in one line.
+tree's dungeon tiles and the radar lost its background in the Ch'in Tomb
+and in Flame Mountain. Now the tiles land in the loose public tree with the
+other later-client imports, in time for the final pack tail, and the step
+claims them. Without the archive the build says so in one line.
 ================
 */
 export async function importLaterTombMinimapStep( stamped = stampedVsroRoot() ) {
@@ -783,11 +578,11 @@ export async function importLaterTombMinimapStep( stamped = stampedVsroRoot() ) 
 		return { skipped: true };
 	}
 	const result = await runPython( plan.args, {
-		task: "[tomb-minimap] later-client tomb minimap import",
+		task: "[tomb-minimap] later-client dungeon minimap import",
 		cwd: rebuildRoot,
 		context: [
-			"The Ch'in Tomb's floor minimap is native to the later client; the build imports it from the " +
-			"pinned VSRO archive (SRO_VSRO_ROOT) and publishes it with the other loose assets."
+			"The Ch'in Tomb's and Flame Mountain's floor minimaps are native to the later client; the build " +
+			"imports them from the pinned VSRO archive (SRO_VSRO_ROOT) and publishes them with the other loose assets."
 		]
 	} );
 	const output = result.stdout.trim();
@@ -821,7 +616,7 @@ export function laterRenewalMallImportPlan( env = process.env, archiveThere = fa
 		{
 			label: "Later renewal mall",
 			without: "the Item Mall keeps the classic window",
-			script: "scripts/import_vsro_renewal_mall.py"
+			script: "scripts/vsro/import_vsro_renewal_mall.py"
 		},
 		env,
 		archiveThere,

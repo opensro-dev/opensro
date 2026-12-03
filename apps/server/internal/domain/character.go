@@ -254,13 +254,28 @@ Pointers distinguish absent legacy values from meaningful zero values.
 */
 type Character struct {
 	// RuntimeOnly marks server-owned actors (port-only AI caravans); never serialized.
-	RuntimeOnly         bool   `json:"-"`
-	RuntimeTransportGID uint32 `json:"-"`
-	CaravanCommandAtMs  int64  `json:"-"`
+	RuntimeOnly bool `json:"-"`
 	// Actor-only teleport state. Character-store snapshots carry it; reconnect
 	// never resurrects a timer belonging to the previous native actor lifetime.
-	NativeTeleportMode uint8     `json:"-"`
-	PK                 *PKRecord `json:"pk,omitempty"`
+	// Packed beside RuntimeOnly: the hole it left kept Character over the
+	// tick's allocation budget once JobKept was added.
+	NativeTeleportMode uint8 `json:"-"`
+	// DeathKind is the player object's +0x1CB4, the last death's kind
+	// (pk.DeathKind): the server's death routine records it, the 0x37CE
+	// notice carries it, and the rebirth revives a team death where it
+	// fell. Every revival clears it (as the server's town teleport does).
+	// Runtime-only, as natively. Packed here too: its own 8-byte slot
+	// pushed Character to 2048 bytes once the Job War records were added.
+	DeathKind uint8 `json:"-"`
+	// NativeBodyStatus is runtime-only state, copied under the character store
+	// door. Writers use TransitionBodyStatus; presentation never owns it.
+	// Packed here too: declared beside BodyStatusOwner it stranded a
+	// 7-byte hole that helped push Character over the size the tick's
+	// staged clone is charged for (#5290).
+	NativeBodyStatus    uint8     `json:"-"`
+	RuntimeTransportGID uint32    `json:"-"`
+	CaravanCommandAtMs  int64     `json:"-"`
+	PK                  *PKRecord `json:"pk,omitempty"`
 	// Online is the port-only time-online record (public boards); nil
 	// until the character first enters the world. character_online.go
 	// owns its crediting rules.
@@ -270,10 +285,7 @@ type Character struct {
 	LastSeenUnixMs  int64             `json:"lastSeenUnixMs,omitempty"`
 	Aggressions     map[uint32]uint32 `json:"-"`
 	EventMembership *EventMembership  `json:"-"`
-	// NativeBodyStatus is runtime-only state, copied under the character store
-	// door. Writers use TransitionBodyStatus; presentation never owns it.
-	BerserkPoints  uint8 `json:"berserkPoints"`
-	BerserkUntilMs int64 `json:"-"`
+	BerserkUntilMs  int64             `json:"-"`
 	// BattleUntilMs ends the battle state (the player object's state+0xD,
 	// channel 8). Striking or being struck restarts its countdown; zero is
 	// peace.
@@ -282,12 +294,6 @@ type Character struct {
 	// negative EXP change (recorded by the server's EXP delta routine).
 	// Resurrection returns a percent of it; every revival clears it.
 	LastExpLoss int64 `json:"-"`
-	// DeathKind is the player object's +0x1CB4, the last death's kind
-	// (pk.DeathKind): the server's death routine records it, the 0x37CE
-	// notice carries it, and the rebirth revives a team death where it
-	// fell. Every revival clears it (as the server's town teleport does).
-	// Runtime-only, as natively.
-	DeathKind uint8 `json:"-"`
 	// SiegeDeathAtMs is the player object's +0x1CD4 kept as the death
 	// instant: the server's player death handler sets the counter to 180
 	// ticks on every death, the player tick decays it one a tick while a
@@ -298,9 +304,8 @@ type Character struct {
 	// from the native constants: a 180-tick corpse clock and a 15-tick
 	// refusal window are round, meaningful spans in seconds and noise
 	// at any finer rate. Zero: no death is on the clock.
-	SiegeDeathAtMs   int64  `json:"-"`
-	NativeBodyStatus uint8  `json:"-"`
-	BodyStatusOwner  uint64 `json:"-"`
+	SiegeDeathAtMs  int64  `json:"-"`
+	BodyStatusOwner uint64 `json:"-"`
 	// CommitRevision counts the store commit doors that have written
 	// this record: the tick's presentation caches key their kept inputs
 	// on it, so the store - the record's owner - does the invalidation
@@ -345,7 +350,6 @@ type Character struct {
 	// (port-only, #1689). Applied with the rename; the world-bind fanout
 	// clears it once the notice has been sent. Empty: nothing owed.
 	RenameNoticeFrom string `json:"renameNoticeFrom,omitempty"`
-	DeletePending    bool   `json:"deletePending"`
 	// DeleteReservedAt is the ISO instant the deletion reservation was
 	// placed. The character-select screen renders the countdown from it and
 	// the deletion reaper archives matured reservations. Empty means no
@@ -379,6 +383,11 @@ type Character struct {
 	World        *CharacterWorld        `json:"world,omitempty"`
 	// Top-level so a previous schema keeps the optional keeper on a rewrite.
 	InstanceGroupCooldowns map[string]InstanceGroupCooldown `json:"instanceGroupCooldowns,omitempty"`
+	// CollectionBook is the Forgotten World Collection Book (#4898), a v1.188
+	// port behind SRO_CAP110_TEMPLE: theme ID -> registered-slot bitmask, bit
+	// slot-1 (findings/forgotten-world-collection-book-v1188.md, section 3).
+	// Top-level for the same reason as the instance keeper; schema 63.
+	CollectionBook map[uint32]uint32 `json:"collectionBook,omitempty"`
 
 	// ActiveCOS is the server-authoritative summoned companion/transport.
 	// The item use that creates it consumes the ITEM_COS_* row and persists
@@ -435,6 +444,18 @@ type Character struct {
 	// character opted out. Set: their failed high-plus attempts are
 	// never announced.
 	PlusFailOptOut bool `json:"plusFailOptOut,omitempty"`
+	// Packed into the slack before ReverseUserPoint: at their feature
+	// homes (beside BerserkUntilMs, beside DeleteReservedAt) these
+	// one-byte fields each stranded a 7-byte hole before an 8-aligned
+	// field, and the holes together pushed Character back over the
+	// size the tick's staged clone is charged for (#5290; the same
+	// packing as DeathKind at the head of the record).
+	// BerserkPoints is the berserk gauge: five points buy the berserk
+	// state (domain/berserk.go owns its rules).
+	BerserkPoints uint8 `json:"berserkPoints"`
+	// DeletePending marks a character whose deletion reservation
+	// stands; DeleteReservedAt holds the instant it was placed.
+	DeletePending bool `json:"deletePending"`
 	// ReverseUserPoint is the saved location of the reverse return
 	// scroll's user window (later-native v1.696, #3903; schema 52): the
 	// point its enroll button records and its move button returns to.
@@ -477,6 +498,17 @@ type Character struct {
 	NasrunTokens        int64 `json:"nasrunTokens,omitempty"`
 	NasrunTokenDay      int64 `json:"nasrunTokenDay,omitempty"`
 	NasrunTokenDayCount int64 `json:"nasrunTokenDayCount,omitempty"`
+	// JobWarPaid holds the keys ("<key>@<credit day>") of the Job War
+	// payouts already credited to this character (port-only, not native:
+	// SRO_JOB_WAR, game/action/jobwar.go; schema 64). A payout's credit
+	// and its key are written in the same door, so they persist or are
+	// lost together and a retried payment credits nothing. Keys are pruned
+	// 30 days after their credit date, which bounds the list. A pointer
+	// keeps the record in its allocation class (character_jobwar.go).
+	JobWarPaid *JobWarPaidKeys `json:"jobWarPaid,omitempty"`
+	// JobKept holds the jobs withdrawn from under the Job War, kept for
+	// the return to their league (port-only; character_jobwar.go).
+	JobKept *KeptJobs `json:"jobKept,omitempty"`
 	// LevelReachedAt is when the character first reached each milestone level
 	// (PublicLevelMilestones), in Unix milliseconds, for the site's
 	// world-firsts (port-only, not native).
@@ -603,8 +635,14 @@ type Character struct {
 	CompletedQuestIds []uint32 `json:"completedQuestIds,omitempty"`
 	// Completion counts are server-side repeat limits; the native login wire
 	// continues to carry only the unique completed quest IDs.
-	QuestCompletionCounts map[uint32]uint32           `json:"questCompletionCounts,omitempty"`
-	QuestSupplies         map[uint32]QuestSupplyState `json:"questSupplies,omitempty"`
+	QuestCompletionCounts map[uint32]uint32 `json:"questCompletionCounts,omitempty"`
+	// DailyCompletionDays records, per daily-reset quest id, the real
+	// calendar day (packed YYYYMMDD) of its last completion: the server
+	// offers the quest again on a later day. Server-side only, absent =
+	// never completed on a daily quest (the same no-bump omitempty
+	// posture as the counts above).
+	DailyCompletionDays map[uint32]uint32           `json:"dailyCompletionDays,omitempty"`
+	QuestSupplies       map[uint32]QuestSupplyState `json:"questSupplies,omitempty"`
 	// EndedQuestIds are quests closed for good without being completed
 	// (native quest state 5, written by the server's ended-record routine): a
 	// branch the character turned down. Server-side only, like the

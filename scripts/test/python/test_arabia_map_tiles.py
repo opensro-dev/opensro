@@ -9,13 +9,13 @@ deleting native map art.
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-import arabia_map_tiles as arabia
+from content import arabia_map_tiles as arabia
 
 # Region 0x5a50: x 0x50 = 80, y 0x5a = 90; 0x8001 is a dungeon id.
 OUTDOOR, DUNGEON = (90 << 8) | 80, 0x8001
@@ -50,12 +50,15 @@ class MapTiles(unittest.TestCase):
 		def later(key, kind, destination, page, x, y):
 			return ["1", key, kind, "SN_ZONE_" + key if kind == "1" else r"interface\worldmap\map\city_bagdad.ddj",
 				"", "", "", destination, page, str(x), str(y)] + ["0"] * 13
+		npc = later("99644", "2", "0", "0", 80, 90)  # an Arabia field NPC
+		npc[3] = r"interface\worldmap\map\xy_npc.ddj"
 		rows = [
 			later("22010", "1", "0", "0", 80, 90),  # Arabia name on the overview
 			later("100000", "2", "18", "0", 80, 90),  # badge to an unpublished page
 			later("11001", "1", "0", "1", 80, 90),  # a town page's label
 			later("23000", "1", "0", "0", 168, 97),  # not an Arabia region
 			later("26000", "1", "0", "0", 80, 90),  # the native table holds it
+			npc,
 		]
 		pins = arabia.map_label_rows(rows, {OUTDOOR: "a"}, {"26000"}, {"0", "1"})
 		self.assertEqual([row[0] for row in pins], ["22010", "100000"])
@@ -67,14 +70,42 @@ class MapTiles(unittest.TestCase):
 			return ["1", key, kind, "SN_ZONE_" + key, "", "", "", destination, page, str(x), str(y)] + ["0"] * 13
 		badge = later("100000", "2", "18", "0", 80, 90)
 		badge[3] = r"interface\worldmap\map\city_bagdad.ddj"
-		pins = [badge, later("99214", "1", "0", "18", -1, -1), later("99300", "1", "0", "17", -1, -1)]
+		npc = later("99600", "2", "0", "18", -1, -1)
+		npc[3] = r"interface\worldmap\map\xy_npc.ddj"
+		pins = [badge, later("99214", "1", "0", "18", -1, -1), later("99300", "1", "0", "17", -1, -1), npc]
 		page = ["18", "1", "Baghdad", r"interface\worldmap\map\map_bagdad.ddj"] + ["1"] * 15 + ["xxx", "TITLE", "1", "xxx", "1.0"]
 		other = ["19", "1", "Dungeon", r"interface\worldmap\map\map_bagdad_dungeon.ddj"] + ["1"] * 15
 		rows = arabia.map_page_rows([page, other], pins, {OUTDOOR: "a"}, {"0", "1"})
 		self.assertEqual(rows, [page[:19]], "only the page an Arabia badge opens, in the v1.150 width")
 		kept = arabia.map_label_rows(pins, {OUTDOOR: "a"}, set(), {"0", "1", "18"}, {"18"})
-		self.assertEqual([row[0] for row in kept], ["100000", "99214"])
+		self.assertEqual([row[0] for row in kept], ["100000", "99214", "99600"])
 		self.assertEqual(kept[0][6], "18", "the badge opens the town page")
+
+	def test_import_drops_a_prior_overview_npc_pin(self):
+		def later(key, kind, destination, page, x, y):
+			return ["1", key, kind, "SN_ZONE_" + key, "", "", "", destination, page, str(x), str(y)] + ["0"] * 13
+
+		def table(rows):
+			return b"\xff\xfe" + ("\r\n".join("\t".join(row) for row in rows) + "\r\n").encode("utf-16-le")
+
+		npc = later("99644", "2", "0", "0", 80, 90)
+		npc[3] = r"interface\worldmap\map\xy_npc.ddj"
+		source = ("\t".join(npc) + "\r\n").encode("utf-16-le")
+		native_pin = ["11001", "1", "SN_ZONE_11001"] + ["0"] * 17
+		stale_pin = ["99644", "2", r"interface\worldmap\map\xy_npc.ddj"] + ["0"] * 17
+		with tempfile.TemporaryDirectory() as temp:
+			root = Path(temp)
+			(root / arabia.LOCALINFO).write_bytes(table([native_pin, stale_pin]))
+			(root / arabia.TEXT_NAMES).write_bytes(table([["1", "SN_ZONE_11001"] + [""] * 9]))
+			(root / arabia.MAPINFO).write_bytes(table([["0", "0", "world"]]))
+			archive = arabia.later_tables.Archive.of({arabia.LOCALINFO: source})
+			with mock.patch.object(arabia.later_tables.Archive, "media", return_value=archive), \
+					mock.patch.object(arabia, "label_texts", return_value=[]):
+				pins, _texts, _images, _pages = arabia.import_map_labels(
+					None, {}, root, {OUTDOOR: "a"}, {"99644"})
+			rows = arabia.table_rows((root / arabia.LOCALINFO).read_bytes())
+		self.assertEqual(pins, [])
+		self.assertEqual([row[0] for row in rows], ["11001"])
 
 	def test_remove_drops_an_added_page(self):
 		native = "0\t0\tworld\r\n"

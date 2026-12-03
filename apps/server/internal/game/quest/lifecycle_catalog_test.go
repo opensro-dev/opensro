@@ -22,6 +22,7 @@ import (
 
 	"opensro.online/server/internal/data/store"
 	"opensro.online/server/internal/game/action"
+	"opensro.online/server/internal/game/collectionbook"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/progression"
@@ -37,7 +38,7 @@ Capture objectives must acquire their item and clock through the capture owner.
 ================
 */
 func TestEveryLoadedQuestSurvivesRestartAndCompletesOnce(t *testing.T) {
-	clientdata.RequireGameData(t)
+	clientdata.RequireNativeGameData(t)
 	textdata := gamedatatest.TextdataDir(t)
 	items := enterworld.NewTextdataItems(textdata)
 	defs, err := LoadDefinitions(NewCatalog(textdata), items)
@@ -293,6 +294,22 @@ func TestEveryLoadedQuestSurvivesRestartAndCompletesOnce(t *testing.T) {
 						}
 						character.MissionInventory = rows
 						rt.InventoryUpdater()(character)
+					case ObjectiveCollectionTheme:
+						// One talisman at a time through the book's own
+						// registration, then the quest lane's updater: the
+						// count is derived from the book, never stored.
+						theme, ok := collectionTheme(def)
+						if !ok {
+							t.Fatalf("quest %s names the unknown theme %s", def.Codename, def.CollectionThemeCodename)
+						}
+						for registered := collectionThemeRegistered(character, def); registered < count; registered++ {
+							book, added := collectionbook.Register(character.CollectionBook, uint8(theme.ID), uint8(registered+1))
+							if !added {
+								t.Fatalf("theme %s slot %d did not register", theme.CodeName, registered+1)
+							}
+							character.CollectionBook = book
+							rt.InventoryUpdater()(character)
+						}
 					default:
 						t.Fatalf("unhandled objective kind %d", def.Objective)
 					}
@@ -403,6 +420,24 @@ func TestEveryLoadedQuestSurvivesRestartAndCompletesOnce(t *testing.T) {
 					progress(required)
 				}
 				restart()
+			case ObjectiveCollectionTheme:
+				// The native talisman mission: nothing completes at the NPC
+				// until the theme holds its CompleteNum, and a partial theme
+				// never does. The reward is a selection, which complete()
+				// settles through the reward window.
+				if _, err := complete(); err == nil {
+					t.Fatal("completed before any talisman was registered")
+				}
+				required := objectiveRequired(def)
+				if required > 1 {
+					progress(1)
+					restart()
+					if _, err := complete(); err == nil {
+						t.Fatal("a partially registered Collection Book theme completed")
+					}
+				}
+				progress(required)
+				restart()
 			default:
 				t.Fatalf("new objective %d needs lifecycle acceptance", def.Objective)
 			}
@@ -476,18 +511,24 @@ func TestQuestWireCapacityRefusesBeforeMutation(t *testing.T) {
 	clientdata.RequireGameData(t)
 	rt := testRuntime(t)
 	c := questCharacter()
-	for i := 0; i < 255; i++ {
+	// The native cap refuses a 34th quest under way long before the
+	// 255-row wire boundary: at enterworld.MaxActiveQuests an offer's
+	// Accept row becomes the refusal text, so StartQuest stops there.
+	// A start can therefore never reach the wire check that follows the
+	// cap in runtime.go; that check stays as a defence for a character
+	// authored past the cap, and this half pins the cap instead.
+	for i := 0; i < enterworld.MaxActiveQuests; i++ {
 		c.ActiveQuests = append(c.ActiveQuests, enterworld.ActiveQuestRecord{RefID: uint32(10000 + i)})
 	}
 	before, _ := json.Marshal(c)
 	if _, err := rt.StartQuest(c, "QNO_CH_SOLDIER_EA1_1"); err == nil {
-		t.Fatal("accepted an active quest that cannot survive login")
+		t.Fatal("accepted a quest past the native active limit")
 	}
 	after, _ := json.Marshal(c)
 	if !bytes.Equal(before, after) {
 		t.Fatal("capacity refusal mutated character")
 	}
-	c.ActiveQuests = c.ActiveQuests[:254]
+	c.ActiveQuests = c.ActiveQuests[:enterworld.MaxActiveQuests-1]
 	if _, err := rt.StartQuest(c, "QNO_CH_SOLDIER_EA1_1"); err != nil {
 		t.Fatal(err)
 	}

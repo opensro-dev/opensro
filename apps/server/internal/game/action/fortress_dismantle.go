@@ -77,26 +77,43 @@ type siegeObject struct {
 ================
 fortressSiegeObject
 
-The summoned siege object gid names. The port summons none yet: the
-trainer's products (actions 0x11..0x14) create them (#483), so every
-target answers false and 0x16 refuses 0x282A until then.
+The summoned siege object the gid names: a living monster standing
+for a guild (the tablet monsters today, the guards once their scrolls
+summon them). A structure, an ordinary monster and a corpse each
+answer false, and 0x16 refuses 0x282A for them.
 ================
 */
-func (rt *Runtime) fortressSiegeObject(_ string, _ uint32) (siegeObject, bool) {
-	return siegeObject{}, false
+func (rt *Runtime) fortressSiegeObject(division string, gid uint32) (siegeObject, bool) {
+	if rt.Monsters == nil {
+		return siegeObject{}, false
+	}
+	object, stands := rt.Monsters.Get(division, gid)
+	if !stands || object.SiegeGuildID == 0 || object.CurrentHP == 0 {
+		return siegeObject{}, false
+	}
+	return siegeObject{guildID: int64(object.SiegeGuildID)}, true
 }
 
 /*
 ================
 releaseSiegeObject
 
-Natively the object leaves its fortress and the world.
-The summoned-object owner (#483) supplies it with the objects themselves;
-until then there is nothing to release.
+Natively the object leaves its fortress and the world, and its stored
+row goes with it (the siege release query). The removal is the same
+Defeat a death takes; the row is released beside it
+(fortress_siege_objects.go), so the tick's exit drain finds nothing
+left to release.
 ================
 */
-func (rt *Runtime) releaseSiegeObject(_ string, _ uint32) bool {
-	return false
+func (rt *Runtime) releaseSiegeObject(division string, gid uint32) bool {
+	if rt.Monsters == nil {
+		return false
+	}
+	if !rt.Monsters.Defeat(division, gid, rt.Now()) {
+		return false
+	}
+	rt.deleteSiegeObjectRow(division, gid)
+	return true
 }
 
 /*
@@ -105,10 +122,8 @@ fortressDismissObject
 
 The native dismissal in its refusal order: not a summoned siege object (0x282A), another
 guild's (0x282C), a member that is neither commander nor battle commander
-(0x282E), an unknown fortress (3). Success releases the object through
-the siege queue (query 0x11), whose result
-answers {0x16, 1}; the release belongs to the object's owner
-(#483).
+(0x282E), an unknown fortress (3). Success releases the object and
+its stored row (fortress_siege_objects.go) and answers {0x16, 1}.
 ================
 */
 func (rt *Runtime) fortressDismissObject(division string, c *enterworld.Character, request siege.Interaction) OpResult {

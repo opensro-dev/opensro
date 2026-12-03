@@ -13,12 +13,12 @@ import ctypes
 import ctypes.wintypes as win
 import hashlib
 import json
-import os
 import sys
 from io import BytesIO
 from pathlib import Path
 
 from PIL import Image, ImageFont
+from core import build_env
 
 
 GDI_ERROR = 0xFFFFFFFF
@@ -41,7 +41,11 @@ EXTRA_CODEPOINTS = (
 # alphabets. Coverage is a separate packing batch: existing ASCII and authored
 # punctuation must keep their pixel coordinates in every font and style.
 LATIN_CODEPOINTS = range(0xA0, 0x180)
-COVERAGE_BATCHES = (CODEPOINTS, EXTRA_CODEPOINTS, LATIN_CODEPOINTS)
+# The Dimension Hole grade stars (U+2605, UIIT_STT_GOD_CLASS_1..4 in the later
+# client's text, #5028). Its own batch for the same reason: no earlier glyph
+# moves.
+STAR_CODEPOINTS = (0x2605,)
+COVERAGE_BATCHES = (CODEPOINTS, EXTRA_CODEPOINTS, LATIN_CODEPOINTS, STAR_CODEPOINTS)
 FONT_RECORDS = (
 	{"fontIndex": 0, "role": "ui-default", "recordHeight": 9},
 	{"fontIndex": 1, "role": "ui-small", "recordHeight": 8},
@@ -287,7 +291,7 @@ FREETYPE_FACES = {
 # ================
 def freetype_face(style_name):
 	variable, candidates = FREETYPE_FACES[style_name]
-	override = os.environ.get(variable)
+	override = build_env.setting(variable)
 	for candidate in ((override,) if override else ()) + candidates:
 		if Path(candidate).is_file():
 			return candidate
@@ -408,6 +412,11 @@ def main():
 	atlas = {
 		"source": "SRO_Client.exe v1.150 native font path: sub_a122b0 -> sub_a17690 -> GetGlyphOutlineW(GGO_BITMAP)",
 		"image": "/assets/fonts/native-ui-font-atlas.png", "face": FACE_NAME,
+		# Which renderer drew the glyphs: the native GDI path, or the FreeType
+		# stand-in other hosts use. Tests comparing against native-recorded
+		# layout read this to skip on a FreeType atlas (a non-native atlas
+		# legitimately measures a few strings differently).
+		"renderer": "gdi" if gdi else "freetype",
 		"styleSlots": {"0": "normal", "2": "bold"}, "atlasWidth": image.width, "atlasHeight": image.height,
 		"fonts": fonts, "imageSha256": hashlib.sha256(png_bytes).hexdigest(),
 	}
@@ -419,7 +428,3 @@ def main():
 		changed.append("png")
 	status = "+".join(changed) if changed else "unchanged"
 	print(f"Built native UI font atlas ({status}): {json_path} + {image_path} ({image.width}x{image.height})")
-
-
-if __name__ == "__main__":
-	main()

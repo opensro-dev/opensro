@@ -24,6 +24,13 @@ reply header (allowed count, summoned count, limit seconds) has no
 native counterpart - the later client derives those locally; ours
 cannot - and is a port extension, recorded here.
 
+A temple layer (one carrying a level band - the Forgotten World
+layers, worlds 63-84) is entered through the same GROUP_INS_GOD
+keeper door as the Teleport Hole gate and the attendant recall: a
+live keeper held for another layer or allocation refuses with
+0x1C32, and the entry stamps the 5 h keeper inside the relocation
+commit (enterTempleLayer), never around it.
+
 Eligibility answers in the native refusal-text order
 (UIIT_STT_PARTY_SUMMON_IMPOSSILBE_1.._9): outside of a town, players
 allowed full, level requirement, job outfit, private store or trading,
@@ -95,6 +102,8 @@ const (
 // transport (_6), 0x1c39 guild war (_7), 0x1c36 dead (_8), 0x1c3a the
 // request is pending (WAIT_ERR). _5 and _9 have no routed code and
 // answer the router's busy line (0x1c0b), the port's choice above.
+// The keeper code is the gate's and recall's own 0x1C32, shared so
+// the three doors can never drift apart.
 const (
 	partySummonCodeOutsideTown uint16 = 0x1c37
 	partySummonCodeFull        uint16 = 0x1c25
@@ -105,6 +114,7 @@ const (
 	partySummonCodeDead        uint16 = 0x1c36
 	partySummonCodePending     uint16 = 0x1c3a
 	partySummonCodeBusy        uint16 = 0x1c0b
+	partySummonCodeCooldown           = templeRecallCooldown
 )
 
 // partySummonAnswerWindowMs is how long an invitation waits for its
@@ -469,7 +479,10 @@ One member's eligibility, in the native refusal-text order (_1.._9);
 the byte is what the window's status cell renders and the code is the
 first failing line's wire answer. Preconditions with no native line
 (delete-pending, already inside a programme, another lane's prompt)
-read Impossible under the busy code. The caller holds the division
+read Impossible under the busy code. A temple layer's GROUP_INS_GOD
+keeper stands ahead of the text order, as it does on the attendant
+recall's answer: a live keeper for another layer or allocation reads
+Impossible under the keeper's 0x1C32. The caller holds the division
 lock.
 ================
 */
@@ -479,6 +492,9 @@ func (rt *Runtime) partySummonGate(division string, member *enterworld.Character
 	}
 	if member.World != nil && member.World.InstanceReturn != nil {
 		return partySummonImpossible, partySummonCodeBusy // inside a programme
+	}
+	if layer.hasBand && rt.templeKeeperRefuses(division, member, layer.lease, nowMs) {
+		return partySummonImpossible, partySummonCodeCooldown
 	}
 	if !rt.inTown(division, member) {
 		return partySummonImpossible, partySummonCodeOutsideTown // _1
@@ -518,6 +534,7 @@ func (rt *Runtime) partySummonGate(division string, member *enterworld.Character
 		return partySummonImpossible, partySummonCodePending
 	}
 	if rt.instanceInvites.pending(division, member.Name, nowMs) ||
+		rt.templeRecalls.pending(division, member.Name, nowMs) ||
 		rt.ProposalPending != nil && rt.ProposalPending(division, member.Name) {
 		return partySummonImpossible, partySummonCodeBusy // another lane's prompt is up
 	}
@@ -597,10 +614,11 @@ func (rt *Runtime) partySummonAnswer(division string, c *enterworld.Character, a
 	}
 	unlock := rt.lockDivision(division)
 	defer unlock()
+	var result OpResult
 	if accepted {
 		if member := rt.findCharacter(division, c.Name); member != nil &&
 			rt.partySummonAcceptEligible(division, member, summon) {
-			rt.transferCharacterToInstance(division, member, summon.lease, summon.entry)
+			result = rt.partySummonEnter(division, member, summon)
 		}
 	}
 	if leader := rt.findCharacter(division, summon.leaderName); leader != nil {
@@ -610,7 +628,34 @@ func (rt *Runtime) partySummonAnswer(division string, c *enterworld.Character, a
 			}
 		}
 	}
-	return OpResult{}
+	return result
+}
+
+/*
+================
+partySummonEnter
+
+The accept's move into the leader's layer, and the frames the
+member's answer carries. A temple layer is entered through
+enterTempleLayer - the gate's and recall's own door - so the keeper
+is re-checked at answer time (the box has been up for as long as the
+window: a keeper stamped meanwhile refuses with 0x1C32), the 5 h
+keeper stamps inside the relocation commit, and the layer's entrance
+triggers fire. Any other layer keeps the plain transfer and the
+answer stays frameless, as it has been. The caller holds the division
+lock.
+================
+*/
+func (rt *Runtime) partySummonEnter(division string, member *enterworld.Character, summon partySummon) OpResult {
+	if _, _, banded := temple.Band(int(summon.lease.ID.Definition())); !banded {
+		rt.transferCharacterToInstance(division, member, summon.lease, summon.entry)
+		return OpResult{}
+	}
+	if rt.templeKeeperRefuses(division, member, summon.lease, rt.Now().UnixMilli()) {
+		return partySummonRefusalResult(partySummonCodeCooldown)
+	}
+	_, frames := rt.enterTempleLayer(division, member, summon.lease, summon.entry)
+	return OpResult{Frames: frames}
 }
 
 /*

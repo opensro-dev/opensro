@@ -10,8 +10,8 @@ seams; the real ones run against the real export in the pack report.
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
-import later_fixtures  # noqa: E402
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
+import later_fixtures
 import json
 from pathlib import Path
 import sys
@@ -21,19 +21,21 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
-import cap110_items as items  # noqa: E402
-import cap110_monsters  # noqa: E402
-import alexandria_npcs as characters  # noqa: E402
+from cap110 import cap110_items as items
+from cap110 import cap110_monsters
+from content import alexandria_npcs as characters
 import hashlib
 import os
-import pet_import  # noqa: E402
-import pet_rows  # noqa: E402
-import mall_avatar_import as importer  # noqa: E402
-import pack_avatars as packer  # noqa: E402
-import sro_pk2  # noqa: E402
-from test_cap110_items import utf16  # noqa: E402
-from test_mall_avatar_import import avatar, native_row  # noqa: E402
-from test_pet_import import char_row, native_wolf, scroll  # noqa: E402
+from content import pet_import
+from content import pet_rows
+from avatars import mall_avatar_import as importer
+from avatars import avatar_archive
+from avatars import pack_avatars as packer
+from core import sro_pk2
+from test_cap110_items import utf16
+from test_mall_avatar_import import avatar, native_row
+from test_pet_import import char_row, native_wolf, scroll
+from core import build_env
 
 FIRST_ID = 24371
 GOOD = "ITEM_CREDDY_AVATAR_M_SUIT"
@@ -213,7 +215,7 @@ class PackTests(unittest.TestCase):
 				path = Path(folder) / name.replace("/", "_")
 				path.write_bytes(raw)
 				index[name] = sro_pk2.Entry(name, blob.add(path, len(raw)), len(raw))
-			with patch.object(packer.shared, "resource_dependencies", dependencies):
+			with patch.object(packer.shared, "audit_outcomes", dependencies):
 				surviving, dropped = packer.closure_completeness(rows, archives, natives)
 		self.assertEqual([row[items.CODENAME] for row in surviving], [GOOD])
 		self.assertEqual(dropped, [{"code": SCREENED, "missing": ["missing Data resource: res/item/gone.ddj"]}])
@@ -229,13 +231,13 @@ class PackTests(unittest.TestCase):
 				report = packer.pack(export, native, output, screen=fake_screen(set()), completeness=fake_completeness())
 			pin = Path(folder) / "pins.json"
 			pin.write_text(json.dumps({"format": importer.AVATARS_PIN_FORMAT, "sha256": report["sha256"]}), encoding="utf-8")
-			archives, identities = packer.avatar_archive.open_archive(output, pin)
+			archives, identities = avatar_archive.open_archive(output, pin)
 			self.assertEqual(identities, {"archive": report["sha256"]})
 			_, index = archives["Media"]
 			self.assertIn(importer.tables.TEXTDATA + packer.SHARD_NAME, index)
 			pin.write_text(json.dumps({"format": importer.AVATARS_PIN_FORMAT, "sha256": "0" * 64}), encoding="utf-8")
 			with self.assertRaises(SystemExit):
-				packer.avatar_archive.open_archive(output, pin)
+				avatar_archive.open_archive(output, pin)
 			self.assertEqual(sro_pk2.digest(output.read_bytes()), report["sha256"])
 
 
@@ -442,7 +444,7 @@ class PetPackTests(unittest.TestCase):
 			staged = Path(folder) / "staged"
 			shutil.copytree(native / importer.TEXT_ROOT, staged / importer.TEXT_ROOT)
 			with patch.object(pet_import, "AVATARS_PIN_FILE", pin), \
-					patch.dict(os.environ, {pet_import.AVATARS_ENV: str(output)}, clear=True):
+					patch.dict(os.environ, {build_env.AVATARS_ZIP_ENV: str(output)}, clear=True):
 				imported = pet_import.add_archive_pets(native, staged)
 			self.assertEqual([kind["family"] for kind in imported["added"]], ["COS_P_DOG"])
 			self.assertTrue((staged / "Data_extracted" / "res" / "cos" / "newpet.bsr").exists())

@@ -50,7 +50,7 @@ landing is left on the deck.
 ================
 */
 func TestArenaGatesLandOnTheirFortressFloor(t *testing.T) {
-	clientdata.RequireGameData(t)
+	clientdata.RequireGameDataImport(t, "battle-arena")
 	v := movement.NewAuthorityValidator(gamedatatest.WorldAuthorityDir(t))
 	v.SetClosedObjectRescue(true)
 	for _, world := range battlearena.Worlds {

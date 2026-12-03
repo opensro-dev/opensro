@@ -11,7 +11,7 @@ says how its files are produced and which pack group a new file joins.
 produce() only writes files: it never reads the published pack index, so it
 runs on a fresh tree. packFiles( output, index ), when a row has it, picks
 which representations a focused republish repacks; the full build packs by
-sweep and does not need it. scripts/refresh_asset_family.mjs runs one row
+sweep and does not need it. scripts/build/assetCommands.mjs family runs one row
 under the generated-assets lock and hands the result to the one pack owner
 (shared/looseFamilyPublication.mjs). kind names the row's task:
 assets:refresh:<name> or assets:publish:<name>.
@@ -21,6 +21,7 @@ family is a new row, never a new script.
 
 ===========================================================================
 */
+import { indexedPaths, resolveIndexRows } from "../assetPackAliases.mjs";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
@@ -39,7 +40,7 @@ import { buildFortressMapAsset } from "../data/buildFortressMapAsset.mjs";
 import { buildUniqueNestsAsset } from "../data/buildUniqueNestsAsset.mjs";
 import { parseWeatherEvents } from "../char/weatherEvents.mjs";
 import { buildEffectProgramsAsset } from "../effects/buildEffectPrograms.mjs";
-import { refreshPrecompressedSidecars } from "../generatedManifestSidecars.mjs";
+import { packedJsonSource } from "../assetPacks.mjs";
 import { publishBytesAtomically } from "../shared/atomicPublish.mjs";
 import { npcManifestModels } from "../shared/npcManifest.mjs";
 import {
@@ -64,7 +65,7 @@ import {
 } from "../shared/cifRuntimeImageCatalog.mjs";
 import { convertedImageFolder, publishConvertedImage } from "../shared/convertedImages.mjs";
 import { writeJsonIfChanged } from "../shared/jsonOut.mjs";
-import { pythonExecutable, runPython } from "../shared/pythonRun.mjs";
+import { pythonEnvironment, pythonExecutable, pythonScriptArgs, runPython } from "../shared/pythonRun.mjs";
 import { buildTextResources, completeRestrictionText } from "../shared/textResources.mjs";
 import { DUNGEON_RESOURCE_PUBLIC_PATH } from "../world/assets/buildDungeonResources.mjs";
 import { publishDungeonWorlds } from "../world/assets/dungeonWorldsAction.mjs";
@@ -77,6 +78,8 @@ import {
 	resolveSkyTextures
 } from "../world/assets/copySkyImages.mjs";
 import { publicRoot, retailTextdataRoot } from "../world/paths.mjs";
+import { publishedGzipJson } from "../shared/compressionUtils.mjs";
+import { writeGzipPrimaryBytes } from "../world/io.mjs";
 import { claimPublicPaths, withPublication } from "../shared/publicationLedger.mjs";
 import {
 	EFFECT_PROGRAM_INDEX,
@@ -90,18 +93,7 @@ const SPRITE_CATALOG = "/assets/cif/cif-sprite-catalog.json";
 const NATIVE_WINDOW_SCRIPT = path.join( import.meta.dirname, "..", "..", "tools", "refresh_native_window_images.py" );
 const FOOTPRINT_DDJ = /^effect\/footstep_(sand|snow)\.ddj$/;
 const WORLD_ROOT = path.join( publicRoot, "assets", "world" );
-// Lighter sidecar levels for the large world files these families rewrite.
-const WORLD_SIDECAR_LEVELS = { gzipLevel: 3 };
-const SKILL_UI_SCRIPT = path.join(
-	import.meta.dirname,
-	"..",
-	"..",
-	"..",
-	"apps",
-	"client-next",
-	"tools",
-	"build-skill-ui.py"
-);
+const SKILL_UI_SCRIPT = path.join( import.meta.dirname, "..", "build_skill_ui.py" );
 const SKILL_MASTERY_DATA = "/assets/data/skillmasterydata.json.gz";
 
 /**
@@ -164,30 +156,26 @@ async function publishImages( references ) {
 registerSprites
 
 Code-selected CIF art must stay in the shared sprite catalog, or the client
-draws a published sprite with no dimensions (cifSpriteCatalog.test.mjs). The
-browser is served the catalog's precompressed sidecars, so they follow a
-rewrite.
+draws a published sprite with no dimensions (cifSpriteCatalog.test.mjs).
 ================
 */
 async function registerSprites( references ) {
 	const catalog = await readPublicJson( SPRITE_CATALOG );
 	for ( const reference of references ) await registerSpriteResource( catalog, reference );
-	if ( await writeJsonIfChanged( publicFile( SPRITE_CATALOG ), catalog ) ) {
-		await refreshPrecompressedSidecars( [ publicFile( SPRITE_CATALOG ) ] );
-	}
+	await writeJsonIfChanged( publicFile( SPRITE_CATALOG ), catalog );
 }
 
 /*
 ================
 packedJson
 
-Refreshes stale sidecars of loose JSON records and returns the .json.gz
-members the packs hold for them.
+The loose JSON records themselves: the packs derive each .json.gz
+member from the raw file at pack time, so a family's file list names
+the source.
 ================
 */
 async function packedJson( publicPaths ) {
-	await refreshPrecompressedSidecars( publicPaths.map( publicFile ), { onlyWhenStale: true } );
-	return publicPaths.map( publicPath => publicPath + ".gz" );
+	return publicPaths;
 }
 
 /*
@@ -229,8 +217,16 @@ full build left it.
 ================
 */
 function packedRepresentations( index, publicPaths ) {
-	const packed = new Set( index.assets.map( row => row.path ) );
-	return publicPaths.flatMap( logical => [ logical, logical + ".gz" ].filter( path => packed.has( path ) ) );
+	const packed = new Set( indexedPaths( index ) );
+	// The pack input for each representation the index holds is its loose
+	// source: a derived .json.gz member reads its raw .json; a
+	// gzip-primary member is its own source.
+	return publicPaths.flatMap( logical => {
+		const sources = [];
+		if ( packed.has( logical ) ) sources.push( logical );
+		if ( packed.has( logical + ".gz" ) ) sources.push( packedJsonSource( logical + ".gz" ) );
+		return sources;
+	} );
 }
 
 /*
@@ -241,7 +237,7 @@ The pack group that holds a public path in the index, for a default group.
 ================
 */
 function groupOf( index, publicPath ) {
-	return index.assets.find( row => row.path.toLowerCase() === publicPath.toLowerCase() )?.group;
+	return resolveIndexRows( index ).get( publicPath.toLowerCase() )?.group;
 }
 
 /*
@@ -252,7 +248,7 @@ Rewrites the sky block of every published world file through update( sky,
 world, file ), which returns true when it changed it. The whole set is
 validated (update may throw) before any file is replaced. Returns the world
 files carrying a sky, changed or not, so an interrupted run is repaired by
-refreshing their sidecars too.
+republishing them on the next run.
 
 Six of 12,523 world files carry a sky. worldSkyFiles finds them by content
 hash instead of reading 3.7 GB per call, and only they are parsed.
@@ -260,14 +256,17 @@ hash instead of reading 3.7 GB per call, and only they are parsed.
 */
 async function rewriteWorldSkies( update ) {
 	const changes = [], published = [];
-	for ( const { file, bytes } of await worldSkyFiles( WORLD_ROOT ) ) {
+	for ( const { file, bytes, gzipPrimary } of await worldSkyFiles( WORLD_ROOT ) ) {
 		const value = JSON.parse( bytes.toString( "utf8" ) );
 		if ( !value.sky ) continue;
 		published.push( file );
-		if ( update( value.sky, value, file ) ) changes.push( [ file, JSON.stringify( value ) ] );
+		if ( update( value.sky, value, file ) ) changes.push( { file, gzipPrimary, json: JSON.stringify( value ) } );
 	}
-	for ( const [file, json] of changes ) await publishBytesAtomically( file, Buffer.from( json ) );
-	await refreshPrecompressedSidecars( published, { onlyWhenStale: true, ...WORLD_SIDECAR_LEVELS } );
+	for ( const { file, gzipPrimary, json } of changes ) {
+		const bytes = Buffer.from( json );
+		if ( gzipPrimary ) await writeGzipPrimaryBytes( file, publishedGzipJson( bytes ) );
+		else await publishBytesAtomically( file, bytes );
+	}
 	return { changed: changes.length, published: published.map( toPublic ) };
 }
 
@@ -311,7 +310,6 @@ async function produceEntityBsr( flags ) {
 		manifests.push( "/assets/npc/animation-catalog.json" );
 	}
 	const dependencies = [ ...new Set( manifests ) ];
-	await refreshPrecompressedSidecars( dependencies.map( publicFile ), { onlyWhenStale: true } );
 	const json = dependencies.filter( url => url.endsWith( ".json" ) );
 	const other = [
 		...new Set( [
@@ -320,7 +318,7 @@ async function produceEntityBsr( flags ) {
 		] )
 	];
 	return {
-		files: [ ...other, ...json.map( url => url + ".gz" ) ],
+		files: [ ...other, ...json ],
 		json,
 		other,
 		note: flags.has( "--rebuilt-npc" ) ?
@@ -333,19 +331,14 @@ async function produceEntityBsr( flags ) {
 ================
 entityBsrPackFiles
 
-Preserve and refresh every existing logical representation. VAT JSON was
-originally packed without gzip; refreshing only its sidecar would leave a
-client requesting the plain path on the old bytes.
+Every JSON record republishes from its raw file: the pack derives the
+.json.gz member and the plain path resolves to that member, so no
+representation can keep old bytes (the stale-sidecar failure listing
+both spellings once guarded against).
 ================
 */
 function entityBsrPackFiles( output, index ) {
-	const existing = new Set( index.assets.map( row => row.path ) );
-	return [
-		...new Set( [
-			...output.other,
-			...output.json.flatMap( url => existing.has( url ) ? [ url, url + ".gz" ] : [ url + ".gz" ] )
-		] )
-	];
+	return [ ...new Set( [ ...output.other, ...output.json ] ) ];
 }
 
 /*
@@ -369,14 +362,13 @@ async function produceSlotEffects() {
 ================
 slotEffectPackFiles
 
-Republish whichever catalog representations the index owns, both when both
-are packed, so the publication owner keeps their original groups.
+Republish the sprite catalog from its raw file (the pack derives its
+member) beside the sheets the run produced, so the publication owner
+keeps its original group.
 ================
 */
 function slotEffectPackFiles( output, index ) {
-	const catalog = index.assets.filter( row => row.path === SPRITE_CATALOG || row.path === SPRITE_CATALOG + ".gz" )
-		.map( row => row.path );
-	return [ ...output.sheets, ...(catalog.length ? catalog : [ SPRITE_CATALOG ]) ];
+	return [ ...output.sheets, SPRITE_CATALOG ];
 }
 
 /*
@@ -388,7 +380,7 @@ packed-only siblings and all incoming files when applying UI preload rules.
 ================
 */
 function mixedUiImageGroup( file, index, files = [] ) {
-	const inventory = new Set( [ ...(index.assets ?? []).map( row => row.path ), ...files ]
+	const inventory = new Set( [ ...indexedPaths( index ), ...files ]
 		.map( path => path.toLowerCase() ) );
 	return uiImagePreloadReason( file, inventory ) ? "native-ui" : imagePackGroup( file );
 }
@@ -457,21 +449,13 @@ export const LOOSE_FAMILIES = {
 			completeItemText( catalog.entries );
 			await writeJsonIfChanged( publicFile( names ), catalog );
 			const manifest = "/assets/itemdrop/manifest.json", presentation = "/assets/data/missionPresentation.json";
-			await refreshPrecompressedSidecars( [
-				publicFile( manifest ),
-				publicFile( presentation ),
-				publicFile( names )
-			] );
 			const drops = await readPublicJson( manifest );
 			return {
 				files: [
 					...icons,
 					manifest,
-					manifest + ".gz",
 					presentation,
-					presentation + ".gz",
 					names,
-					names + ".gz",
 					...Object.values( drops.models ).map( row => row.glb )
 				]
 			};
@@ -487,6 +471,12 @@ export const LOOSE_FAMILIES = {
 		label: "Native monster portrait stills",
 		packFolder: "npc",
 		defaultGroup: file => file.endsWith( ".png" ) ? "game-images" : "game-data",
+		// Whether a still must be drawn: the full build publishes its early
+		// pack pass first (produceAllFamilies, resourceBuild.mjs viewerPackPass).
+		async needsViewer() {
+			const { portraitsNeedViewer } = await import( "../char/buildMonsterPortraitAssets.mjs" );
+			return portraitsNeedViewer();
+		},
 		async produce() {
 			const { buildMonsterPortraitAssets } = await import( "../char/buildMonsterPortraitAssets.mjs" );
 			return buildMonsterPortraitAssets();
@@ -504,9 +494,9 @@ export const LOOSE_FAMILIES = {
 			await buildSkillDataAsset();
 			return {
 				files: [
-					"/assets/data/skillData.json.gz",
-					"/assets/data/skillAudioData.json.gz",
-					"/assets/data/characterActionData.json.gz"
+					"/assets/data/skillData.json",
+					"/assets/data/skillAudioData.json",
+					"/assets/data/characterActionData.json"
 				]
 			};
 		}
@@ -601,9 +591,12 @@ export const LOOSE_FAMILIES = {
 		defaultGroup: "native-ui",
 		async produce() {
 			const python = pythonExecutable();
-			const output = execFileSync( python.command, [ ...python.args, NATIVE_WINDOW_SCRIPT ], {
+			const output = execFileSync( python.command, [
+				...python.args,
+				...pythonScriptArgs( [ NATIVE_WINDOW_SCRIPT ] )
+			], {
 				encoding: "utf8",
-				env: process.env
+				env: pythonEnvironment()
 			} );
 			return { files: JSON.parse( output ) };
 		}
@@ -695,7 +688,7 @@ export const LOOSE_FAMILIES = {
 	},
 	// CIFWorldMap_InitPageResources 576bd0 acquires its five marker sprites by
 	// literal path, so neither resinfo\ifworldmap.txt nor the data-driven
-	// worldmap_*.txt closure (refresh_world_map_asset_packs.mjs) reaches them.
+	// worldmap_*.txt closure (assetCommands.mjs world-map) reaches them.
 	"world-map-markers": {
 		kind: "refresh",
 		label: "native world-map marker textures",
@@ -729,10 +722,15 @@ export const LOOSE_FAMILIES = {
 			} finally {
 				await store.shutdown();
 			}
-			const worlds = [ result.manifestFile, ...result.files ];
-			await refreshPrecompressedSidecars( worlds, { onlyWhenStale: true, ...WORLD_SIDECAR_LEVELS } );
+			// The region bundles are their .json.gz alone (gzip-primary);
+			// the manifest packs from its raw file.
+			const manifest = toPublic( result.manifestFile );
 			return {
-				files: [ ...worlds.map( toPublic ).flatMap( name => [ name, name + ".gz" ] ), ...result.textures ],
+				files: [
+					manifest,
+					...result.files.map( file => toPublic( file ) + ".gz" ),
+					...result.textures
+				],
 				note: `(${result.files.length} regions, ${result.textures.length} textures)`
 			};
 		}
@@ -791,7 +789,7 @@ export const LOOSE_FAMILIES = {
 			const catalog = JSON.parse(
 				readFileSync( publicFile( "/assets/data/mission-dungeon-minimap.json" ), "utf8" )
 			);
-			const packed = new Set( index.assets.map( row => row.path.toLowerCase() ) );
+			const packed = new Set( indexedPaths( index ).map( path => path.toLowerCase() ) );
 			const missing = catalog.tilePaths.filter( tile => !packed.has( tile.toLowerCase() ) );
 			if ( missing.length > 0 ) throw new Error( `Retail minimap tile missing from publication: ${missing[0]}` );
 			return output.files;
@@ -822,7 +820,7 @@ export const LOOSE_FAMILIES = {
 			return { files: await packedJson( [ "/assets/data/uniqueNests.json" ] ) };
 		}
 	},
-	// build-skill-ui.py projects the skill window data into assets/data/skillUi.json,
+	// build_skill_ui.py projects the skill window data into assets/data/skillUi.json,
 	// packed beside the skill mastery data it is read with.
 	"skill-ui": {
 		kind: "publish",
@@ -886,9 +884,8 @@ export const LOOSE_FAMILIES = {
 			await publishBytesAtomically( npcPath, Buffer.from( JSON.stringify( npc ) ), {
 				logLabel: "weather event metadata"
 			} );
-			await refreshPrecompressedSidecars( [ npcPath ], { onlyWhenStale: true } );
 			const sounds = await buildWeatherSoundResources();
-			return { files: [ "/assets/npc/manifest.json.gz", ...sounds ] };
+			return { files: [ "/assets/npc/manifest.json", ...sounds ] };
 		}
 	}
 };
@@ -902,19 +899,33 @@ recorded as its own ledger owner (family-<name>), after the builders whose
 outputs the families extend and before the pack tail, which packs their
 files with everything else. One full build therefore makes a complete
 tree; `pnpm assets publish <family>` reruns one family for iteration.
+context.ensureViewerPacks is the build's early pack pass: a family whose
+needsViewer() answers true gets it first, asked here between families and
+outside every family's publication, so the packs it writes stay the
+resource build's claims (a pass inside a family's withPublication would
+claim the packs for that family). The check runs after the families
+before it, which patch the viewer's manifests (pet-loot). A family's note
+(what it drew, reused or skipped) is printed with its time: the
+portraits' "N rendered" was computed and dropped before (#5204).
+seams replaces the family table and the publication runner (tests).
 ================
 */
-export async function produceAllFamilies( log = console.log ) {
+export async function produceAllFamilies( log = console.log, context = {}, seams = {} ) {
+	const { families = LOOSE_FAMILIES, publish = withPublication } = seams;
 	const results = [];
-	for ( const [name, family] of Object.entries( LOOSE_FAMILIES ) ) {
+	for ( const [name, family] of Object.entries( families ) ) {
 		const startedAt = performance.now();
-		const output = await withPublication( `family-${name}`, async () => {
+		if ( family.needsViewer && context.ensureViewerPacks && await family.needsViewer() ) {
+			await context.ensureViewerPacks();
+		}
+		const output = await publish( `family-${name}`, async () => {
 			const produced = await family.produce( new Set() );
 			claimPublicPaths( produced.files );
 			return produced;
 		} );
 		const seconds = ((performance.now() - startedAt) / 1000).toFixed( 1 );
-		log( `[families] ${name}: ${output.files.length} file(s) in ${seconds}s` );
+		const note = output.note ? ` - ${output.note}` : "";
+		log( `[families] ${name}: ${output.files.length} file(s) in ${seconds}s${note}` );
 		results.push( { name, files: output.files.length } );
 	}
 	return results;

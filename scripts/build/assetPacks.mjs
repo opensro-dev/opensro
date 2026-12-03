@@ -25,7 +25,8 @@ import { validatePackedFontAtlases } from "./assetPackPublication.mjs";
 import { validateAssetPackIndex } from "./assetPackIndexValidation.mjs";
 export { validateAssetPackIndex };
 import { createHash } from "node:crypto";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, stat } from "node:fs/promises";
+import { writeStateFile } from "./shared/stateFile.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -36,13 +37,17 @@ import { publishBytesAtomically } from "./shared/atomicPublish.mjs";
 import { createLimiter, mapWithConcurrency, settleAll } from "./shared/asyncUtils.mjs";
 import { openFileHashCache } from "./shared/fileHashCache.mjs";
 import { openMemberCompression } from "./shared/memberCompression.mjs";
+import { openJsonMemberGzip } from "./shared/jsonMemberGzip.mjs";
+import { isGzipPrimaryJson } from "./world/constants.mjs";
 import {
 	ASSET_PACK_HEADER_FORMAT,
 	ASSET_PACK_MAGIC,
+	ASSET_PACK_INDEX_VERSIONS,
+	ASSET_PACK_PLAIN_INDEX_VERSION,
 	ASSET_PACK_VERSION,
 	assertPackIndexFits
 } from "./shared/packFormat.mjs";
-import { listFiles } from "./shared/fsUtils.mjs";
+import { listFiles } from "../lib/fsUtils.mjs";
 import { sha256Hex } from "./shared/hash.mjs";
 import { archiveGeneratedArtifact } from "./artifacts/generatedArtifactArchive.mjs";
 import { livePackFiles } from "./assetPackLiveSet.mjs";
@@ -50,6 +55,7 @@ import { collectPackGarbage } from "./assetPackGarbage.mjs";
 import { readJsonOrUndefined } from "./shared/jsonOut.mjs";
 import { baselinePacksOf, planPackLayout, packSlotOf } from "./assetPackLayout.mjs";
 import { currentClaims, isClaimed } from "./shared/publicationLedger.mjs";
+import { collapseRepeats, indexAliasFields, indexedPaths } from "./assetPackAliases.mjs";
 import { compareText } from "./shared/textOrder.mjs";
 
 const scriptDir = path.dirname( fileURLToPath( import.meta.url ) );
@@ -58,6 +64,19 @@ const publicRoot = CLIENT_PUBLIC_ROOT;
 const packsRoot = path.join( publicRoot, "assets", "packs" );
 
 export const DEFAULT_ASSET_PACK_TARGET_BYTES = 50 * 1024 * 1024;
+// The smallest raw .json the pack carries as a derived .json.gz member:
+// the form rule the retired sidecar pass wrote by (its 1 KiB floor), kept
+// so member forms - and therefore pack bytes - do not move.
+export const PACKED_JSON_MIN_BYTES = 1024;
+// VAT JSON packs as its raw self at any size: its dedicated sweeps
+// (assetPackGroups' VAT groups) feed it in authored form, and the
+// retired sidecar copies beside it were never members. Both VAT roots
+// the sweeps serve (the char/vat exclusion is also the JSON pass's own,
+// in jsonAssetCompression.mjs).
+const PACKED_JSON_RAW_EXCLUDES = [
+	/[/\\]char[/\\]vat[/\\].*\.vat\.json$/i,
+	/[/\\]npc[/\\]vat[/\\].*\.vat\.json$/i
+];
 // The pack layout (packFormat.mjs); re-exported for existing importers.
 export { ASSET_PACK_MAGIC, ASSET_PACK_VERSION };
 
@@ -70,6 +89,7 @@ const FILE_STAT_CONCURRENCY = 64;
  * @typedef {{ length: number, encoding: string }} AssetPackStoredForm
  * @typedef {{ path: string, packPath: string, offset: number, length: number, mime: string, sha256: string, group: string, stored?: AssetPackStoredForm }} AssetPackAssetRow
  * @typedef {{ name: string, load: string, targetBytes: number, assetCount: number, totalBytes: number, packs: AssetPackEntry[] }} AssetPackGroupIndex
+ * @typedef {{ path: string, of: string, group: string }} AssetPackAliasRow
  */
 
 /*
@@ -147,13 +167,15 @@ export async function buildAssetPacks( options = {} ) {
 	const hashCache = await openFileHashCache( options.hashCachePath );
 	// Injectable for the same reason as hashCachePath.
 	const memberCompression = openMemberCompression( { cacheRoot: options.memberCacheRoot } );
+	const jsonMemberGzip = openJsonMemberGzip( { cacheRoot: options.jsonMemberCacheRoot } );
 	const counters = { built: 0, reused: 0, kept: 0, fresh: 0 };
 	const { index: baselineIndex, named: baselineNamed } = await layoutBaseline( options, root, outputRoot, indexPath );
 
-	/** @type {{ format: string, version: number, assetSchema: number, generatedAt: string, targetPackBytes: number, hd?: boolean, groups: AssetPackGroupIndex[], assets: AssetPackAssetRow[] }} */
+	/** @type {{ format: string, version: number, assetSchema: number, generatedAt: string, targetPackBytes: number, hd?: boolean, groups: AssetPackGroupIndex[], assets: AssetPackAssetRow[], aliases?: AssetPackAliasRow[] }} */
 	const index = {
 		format: "sro-asset-pack-index",
-		version: ASSET_PACK_VERSION,
+		// Set with the aliases below (indexAliasFields).
+		version: ASSET_PACK_PLAIN_INDEX_VERSION,
 		// The format of the data this index serves (assetSchema.mjs).
 		assetSchema: ASSET_SCHEMA,
 		generatedAt: new Date().toISOString(),
@@ -161,6 +183,7 @@ export async function buildAssetPacks( options = {} ) {
 		groups: [],
 		assets: []
 	};
+	const aliases = [];
 
 	// Every group builds at once under one pack budget: a group of three packs
 	// must not leave the other cores idle while it compresses. Results keep the
@@ -178,6 +201,7 @@ export async function buildAssetPacks( options = {} ) {
 			reusablePacks,
 			hashCache,
 			memberCompression,
+			jsonMemberGzip,
 			counters,
 			baselineIndex,
 			packSlots
@@ -186,10 +210,12 @@ export async function buildAssetPacks( options = {} ) {
 	for ( const groupResult of groupResults ) {
 		index.groups.push( groupResult.groupIndex );
 		index.assets.push( ...groupResult.assets );
+		aliases.push( ...groupResult.aliases );
 	}
 
 	index.groups.sort( ( left, right ) => compareText( left.name, right.name ) );
 	index.assets.sort( ( left, right ) => compareText( left.path, right.path ) );
+	Object.assign( index, indexAliasFields( aliases ) );
 	// The build/server contract for the HD channel (#2800): the main index
 	// certifies that this published tree carries the HD set's own index, so
 	// the client can list the Experimental row without ever fetching /hd.
@@ -213,7 +239,7 @@ export async function buildAssetPacks( options = {} ) {
 	if ( baselineNamed && path.resolve( outputRoot ) === path.resolve( root, "assets", "packs" ) ) {
 		const losses = unretiredBaselineLosses(
 			baselineIndex,
-			index.assets.map( asset => asset.path ),
+			indexedPaths( index ),
 			await currentClaims()
 		);
 		if ( losses.length > 0 ) {
@@ -233,8 +259,8 @@ export async function buildAssetPacks( options = {} ) {
 	} );
 
 	// Reuse the previous timestamp when nothing else changed: the written bytes then stay
-	// identical, the write is skipped, and every downstream mtime cache (JSON sidecars, web
-	// manifest hashing) holds across no-op rebuilds. Written minified - that is the form the
+	// identical, the write is skipped, and every downstream mtime cache (the
+	// web manifest's hashing) holds across no-op rebuilds. Written minified - that is the form the
 	// JSON optimizer would rewrite it to anyway.
 	let skipIndexWrite = false;
 	if ( previousIndex?.generatedAt ) {
@@ -258,6 +284,7 @@ export async function buildAssetPacks( options = {} ) {
 	if ( path.resolve( outputRoot ) === path.resolve( root, "assets", "packs" ) ) {
 		await collectPackGarbage( { publicRoot: root, apply: true, index } );
 		await memberCompression.prune();
+		await jsonMemberGzip.prune();
 	}
 	await hashCache.save();
 
@@ -267,6 +294,7 @@ export async function buildAssetPacks( options = {} ) {
 		groupCount: index.groups.length,
 		packCount: index.groups.reduce( ( sum, group ) => sum + group.packs.length, 0 ),
 		assetCount: index.assets.length,
+		aliasCount: aliases.length,
 		totalBytes: index.assets.reduce( ( sum, asset ) => sum + asset.length, 0 ),
 		storedBytes: index.assets.reduce(
 			( sum, asset ) => sum + (asset.stored ? asset.stored.length : asset.length),
@@ -277,7 +305,8 @@ export async function buildAssetPacks( options = {} ) {
 		keptPackCount: counters.kept,
 		freshPackCount: counters.fresh,
 		groups: index.groups,
-		assets: index.assets
+		assets: index.assets,
+		aliases: index.aliases ?? []
 	};
 }
 
@@ -297,10 +326,10 @@ export function unretiredBaselineLosses( baselineIndex, publishedPaths, claimedP
 	if ( !Array.isArray( baselineIndex?.assets ) ) return [];
 	const published = new Set( [ ...publishedPaths ].map( publicPath => publicPath.toLowerCase() ) );
 	const losses = [];
-	for ( const asset of baselineIndex.assets ) {
-		if ( isClaimed( asset.path, published ) ) continue;
-		if ( !isClaimed( asset.path, claimedPaths ) ) continue;
-		losses.push( asset.path );
+	for ( const publicPath of indexedPaths( baselineIndex ) ) {
+		if ( isClaimed( publicPath, published ) ) continue;
+		if ( !isClaimed( publicPath, claimedPaths ) ) continue;
+		losses.push( publicPath );
 	}
 	return losses.sort( ( left, right ) => compareText( left, right ) );
 }
@@ -331,6 +360,44 @@ async function layoutBaseline( options, root, outputRoot, indexPath ) {
 
 /*
 ================
+packedJsonMember
+
+The member a loose file packs as, when it is not itself: a raw .json of
+at least PACKED_JSON_MIN_BYTES carries as its derived gzip member
+(publicPath + ".gz", shared/jsonMemberGzip.mjs), the member the retired
+sidecar pass used to source from a loose .json.gz. Anything else packs
+as itself and this returns null. A gzip-primary path (world/constants.mjs
+isGzipPrimaryJson) never derives: its builder owns the .json.gz form at
+its own gzip level, the loose .json.gz is the member source, and no raw
+file is expected beside it.
+================
+*/
+export function packedJsonMember( publicPath, sizeBytes, absolutePath ) {
+	if ( !publicPath.toLowerCase().endsWith( ".json" ) ) return null;
+	if ( sizeBytes < PACKED_JSON_MIN_BYTES ) return null;
+	if ( isGzipPrimaryJson( publicPath ) ) return null;
+	if ( PACKED_JSON_RAW_EXCLUDES.some( ( exclude ) => exclude.test( absolutePath ) ) ) return null;
+	return `${publicPath}.gz`;
+}
+
+/*
+================
+packedJsonSource
+
+The loose file a member is sourced from: a derived .json.gz member reads
+its raw .json; a gzip-primary member (and anything else) is its own
+source. The full inverse of packedJsonMember for index-side lookups;
+existence is the caller's to check.
+================
+*/
+export function packedJsonSource( memberPath ) {
+	if ( !memberPath.toLowerCase().endsWith( ".json.gz" ) ) return memberPath;
+	const rawPath = memberPath.slice( 0, -".gz".length );
+	return isGzipPrimaryJson( rawPath ) ? memberPath : rawPath;
+}
+
+/*
+================
 buildAssetPackGroup
 ================
 */
@@ -344,6 +411,7 @@ async function buildAssetPackGroup(
 		reusablePacks,
 		hashCache,
 		memberCompression,
+		jsonMemberGzip,
 		counters,
 		baselineIndex,
 		packSlots
@@ -357,22 +425,50 @@ async function buildAssetPackGroup(
 		if ( !fileStat.isFile() ) {
 			throw new Error( `Asset pack input is not a file: ${publicPath}` );
 		}
+		// A derived JSON member is named by its member path from here on:
+		// the index, the pack layout and the aliases all speak member paths.
+		const memberPath = packedJsonMember( publicPath, fileStat.size, absolutePath );
 		return {
-			publicPath,
+			publicPath: memberPath ?? publicPath,
+			sourcePublicPath: publicPath,
 			absolutePath,
 			stat: fileStat,
 			bytes: fileStat.size,
-			mime: mimeTypeForPath( publicPath )
+			mime: mimeTypeForPath( memberPath ?? publicPath ),
+			derivedJson: memberPath ? { rawSha256: null } : null
 		};
 	} );
 
 	files.sort( ( left, right ) => compareText( left.publicPath, right.publicPath ) );
 	await mapWithConcurrency( files, FILE_HASH_CONCURRENCY, async ( file ) => {
-		file.sha256 = await hashCache.hashFile( file.absolutePath, file.stat );
+		if ( !file.derivedJson ) {
+			file.sha256 = await hashCache.hashFile( file.absolutePath, file.stat );
+			return;
+		}
+		// The member's identity is its derived bytes, not the raw file's:
+		// the derivation cache answers by the raw hash, so an unchanged
+		// JSON costs one marker read, never a re-encode.
+		const rawSha256 = await hashCache.hashFile( file.absolutePath, file.stat );
+		file.derivedJson = { rawSha256 };
+		const known = await jsonMemberGzip.lookup( rawSha256 );
+		if ( known ) {
+			file.sha256 = known.sha256;
+			file.bytes = known.length;
+			return;
+		}
+		const derived = await jsonMemberGzip.derive( await readFile( file.absolutePath ), rawSha256 );
+		file.sha256 = sha256Hex( derived );
+		file.bytes = derived.length;
 	} );
+	// One member per content; the other paths of it are aliases (#5038).
+	const { members, aliases } = collapseRepeats( files, name );
 
 	const ownDir = toPublicAssetPath( outputRoot, publicRoot );
-	const chunks = planPackLayout( { files, baseline: baselinePacksOf( baselineIndex, name, ownDir ), targetBytes } );
+	const chunks = planPackLayout( {
+		files: members,
+		baseline: baselinePacksOf( baselineIndex, name, ownDir ),
+		targetBytes
+	} );
 	for ( const chunk of chunks ) {
 		if ( chunk.kept ) counters.kept += 1;
 		else counters.fresh += 1;
@@ -382,8 +478,8 @@ async function buildAssetPackGroup(
 		name,
 		load: group.load ?? "manual",
 		targetBytes,
-		assetCount: files.length,
-		totalBytes: files.reduce( ( sum, file ) => sum + file.bytes, 0 ),
+		assetCount: members.length,
+		totalBytes: members.reduce( ( sum, file ) => sum + file.bytes, 0 ),
 		packs: []
 	};
 	/** @type {AssetPackAssetRow[]} */
@@ -402,6 +498,7 @@ async function buildAssetPackGroup(
 				reusablePacks,
 				hashCache,
 				memberCompression,
+				jsonMemberGzip,
 				counters
 			} )
 		)
@@ -412,7 +509,7 @@ async function buildAssetPackGroup(
 		assets.push( ...result.assetRows );
 	}
 
-	return { groupIndex, assets };
+	return { groupIndex, assets, aliases };
 }
 
 /*
@@ -447,7 +544,7 @@ async function indexReusablePacks( indexPath ) {
 	const previous = await readJsonOrUndefined( indexPath );
 	if (
 		previous?.format !== "sro-asset-pack-index" ||
-		previous.version !== ASSET_PACK_VERSION ||
+		!ASSET_PACK_INDEX_VERSIONS.includes( previous.version ) ||
 		!Array.isArray( previous.groups ) ||
 		!Array.isArray( previous.assets )
 	) {
@@ -508,7 +605,18 @@ buildOrReusePack
 ================
 */
 async function buildOrReusePack(
-	{ name, plan, outputRoot, publicRoot, packRoot, reusablePacks, hashCache, memberCompression, counters }
+	{
+		name,
+		plan,
+		outputRoot,
+		publicRoot,
+		packRoot,
+		reusablePacks,
+		hashCache,
+		memberCompression,
+		jsonMemberGzip,
+		counters
+	}
 ) {
 	const { slot, files: chunk } = plan;
 	const plannedKey = packContentKey(
@@ -539,8 +647,13 @@ async function buildOrReusePack(
 	const entries = [];
 	let offset = 0;
 	for ( const file of chunk ) {
-		const bytes = await readFile( file.absolutePath );
-		const sha256 = hashCache.noteFileBytes( file.absolutePath, file.stat, bytes );
+		const bytes = file.derivedJson ?
+			await jsonMemberGzip.bytes( file.derivedJson.rawSha256, () => readFile( file.absolutePath ) ) :
+			await readFile( file.absolutePath );
+		// A derived member's bytes are not the loose file's: noting them
+		// against the raw path would teach the file hash cache a hash the
+		// file does not have.
+		const sha256 = file.derivedJson ? file.sha256 : hashCache.noteFileBytes( file.absolutePath, file.stat, bytes );
 		const { stored, encoding } = await memberCompression.store( bytes, sha256 );
 		entries.push( {
 			path: file.publicPath,
@@ -580,7 +693,10 @@ async function buildOrReusePack(
 	}
 	await mkdir( outputRoot, { recursive: true } );
 
-	await writeFile( packPath, buffer );
+	// Replaced whole, never rewritten in place: the beta package hard-links
+	// every pack it ships unchanged (tools/beta/build.mjs), and a rewrite in
+	// place would write through that link into a package being archived.
+	await writeStateFile( packPath, buffer );
 	counters.built += 1;
 
 	const packEntry = {

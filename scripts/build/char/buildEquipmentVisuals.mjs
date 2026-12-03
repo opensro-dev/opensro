@@ -44,6 +44,8 @@ import { readPublishedAssetBytesSync } from "../../lib/publishedAsset.mjs";
 import { publishBytesAtomically } from "../shared/atomicPublish.mjs";
 import { MOONLIT_MESHES, moonlitGlb, moonlitModelPath } from "./moonlitThiefSuit.mjs";
 import { sha256Hex } from "../shared/hash.mjs";
+import { compareText } from "../shared/textOrder.mjs";
+import { removeIdleEntries } from "../shared/cacheRetention.mjs";
 
 // The equipment slots equipmentGlowModelIds reads glows for.
 const GLOW_SLOT_WEAPON = 6;
@@ -52,8 +54,10 @@ const GLOW_SLOT_SHIELD = 7;
 const MODULE_FILE = fileURLToPath( import.meta.url );
 // The trees an item set's build reads: extracted game data and converted images.
 const ITEM_SET_READ_ROOTS = modelReadRoots( dataRoot );
-// Weapon and shield sets are written once their glows are known; their plain
-// GLBs are kept here between builds so a hit can hand them to that step.
+// Every set's converted GLB, before publication: what a set publishes is
+// known only once all are converted (publishItemSets), and a weapon or
+// shield is published with its glows. Kept between builds so a hit can
+// hand them to that step.
 const PLAIN_ITEM_SET_ROOT = buildStatePath( "equipment-plain" );
 
 /*
@@ -67,17 +71,19 @@ outside every root), so its BSR path is a parameter: a roster change
 that moves a body to another donor moves the key. The donor's own reads
 come from donorWithReads, recorded once per donor BSR and replayed into
 every set that wears it, so a change to the donor's files misses them
-all. A
-held set (a weapon or shield) writes its plain GLB under
-PLAIN_ITEM_SET_ROOT for the glow step instead of publishing it. The
-result is the catalog entry ({ glb, parts, covers, sources }).
+all. It writes its plain GLB under PLAIN_ITEM_SET_ROOT and publishes
+nothing (publishItemSets does). The result is the catalog entry
+({ glb, parts, covers, sources }), naming the set's own public path.
 ================
 */
 export function itemSetAction( set, donorWithReads ) {
 	const fileName = `${set.key.toLowerCase()}.glb`;
 	return {
 		name: `equipment:${set.key}`,
-		outputRoot: set.held ? PLAIN_ITEM_SET_ROOT : path.join( publicAssetsRoot, "char", "equipment" ),
+		// Written whole inside its run (the publishing step only reads the
+		// plain GLB): the store and the state folder share one copy.
+		link: true,
+		outputRoot: PLAIN_ITEM_SET_ROOT,
 		outputs: [ fileName ],
 		code: [ MODULE_FILE ],
 		// ownModifiers joins the params only when set, so a v1.150 item set's
@@ -86,6 +92,7 @@ export function itemSetAction( set, donorWithReads ) {
 			key: set.key,
 			donorBsr: set.donor.bsrPath,
 			paths: set.paths,
+			// A weapon or shield, whose published GLB may carry glows.
 			held: set.held,
 			...(set.ownModifiers ? { ownModifiers: true } : {})
 		},
@@ -100,9 +107,7 @@ export function itemSetAction( set, donorWithReads ) {
 				pieces: set.paths.map( ( itemBsrPath, i ) => ({ part: `EQ${i}`, itemBsrPath }) ),
 				outSubdir: "equipment",
 				ownModifiers: set.ownModifiers === true,
-				...(set.held ?
-					{ write: ( _diskPath, bytes ) => writePlainItemSet( path.join( outputRoot, fileName ), bytes ) } :
-					{})
+				write: ( _diskPath, bytes ) => writePlainItemSet( path.join( outputRoot, fileName ), bytes )
 			} );
 			if ( !entry ) throw Error( `Empty equipment conversion ${set.code}: ${set.paths}` );
 			return entry;
@@ -114,16 +119,18 @@ export function itemSetAction( set, donorWithReads ) {
 ================
 glowedSetAction
 
-A held set's published GLB: its plain GLB (declared input) with the
+A set's published GLB: its plain GLB (declared input) with the
 enhancement glows of ids embedded (equipmentGlowGlb), or unchanged when
-no row of the catalog glows on it. The ids and their catalog rows are
-the parameters; the glow textures it reads are discovered.
+no row of the catalog glows on it, as for everything but weapons and
+shields. The ids and their catalog rows are the parameters; the glow
+textures it reads are discovered.
 ================
 */
 function glowedSetAction( fileName, ids, glows ) {
 	const glowIds = ids ? [ ...ids ] : [];
 	return {
 		name: `equipment-glow:${fileName}`,
+		link: true,
 		inputRoot: PLAIN_ITEM_SET_ROOT,
 		inputs: [ fileName ],
 		outputRoot: path.join( publicAssetsRoot, "char", "equipment" ),
@@ -145,7 +152,7 @@ function glowedSetAction( fileName, ids, glows ) {
 ================
 writePlainItemSet
 
-A held set's plain GLB, into the action's output folder (the graph made
+A set's plain GLB, into the action's output folder (the graph made
 it); the store hashes the file once the run returns.
 ================
 */
@@ -231,12 +238,11 @@ async function publishMoonlitVariants( records ) {
 buildItemSets
 
 Runs every unique item set as an action and fills its shared entry.
-Published sets are claimed; held sets go to hold with their plain GLB's
-name under PLAIN_ITEM_SET_ROOT (glowedSetAction). Returns how many were
-hits.
+Each leaves its plain GLB under PLAIN_ITEM_SET_ROOT; nothing is published
+or claimed here (publishItemSets). Returns how many were hits.
 ================
 */
-async function buildItemSets( sets, hold, options ) {
+async function buildItemSets( sets, options ) {
 	const loadDonor = createDonorLoader(), donors = new Map();
 	// The loader reads a donor's BSR and skeleton once per donor BSR;
 	// trackReads keeps those reads, under the same key, so every set that
@@ -257,17 +263,94 @@ async function buildItemSets( sets, hold, options ) {
 	} finally {
 		if ( !options.store ) await store.shutdown();
 	}
+	// The plain GLBs of sets this build no longer has go once idle
+	// (cacheRetention.mjs); until 2026-12-02 they stayed for good (#5087).
+	const current = new Set( sets.map( plainFileName ) );
+	await removeIdleEntries( PLAIN_ITEM_SET_ROOT, { keep: name => current.has( name ) } );
 	let stored = 0;
 	for ( const set of sets ) {
 		const outcome = results[`equipment:${set.key}`];
 		if ( outcome.hit ) stored += 1;
 		Object.assign( set.entry, outcome.result );
-		const fileName = `${set.key.toLowerCase()}.glb`;
-		const diskPath = path.join( publicAssetsRoot, "char", "equipment", fileName );
-		if ( set.held ) hold( diskPath, fileName, set.entry.glb );
-		else claimPublicFile( diskPath );
 	}
 	return stored;
+}
+
+/*
+================
+plainFileName
+
+A set's file under PLAIN_ITEM_SET_ROOT, and under the public equipment
+folder when it is the one published for its content.
+================
+*/
+function plainFileName( set ) {
+	return `${set.key.toLowerCase()}.glb`;
+}
+
+/*
+================
+sharedModelPaths
+
+Which published model each model's catalog entry names when every content
+is published once: models are { glb, content }, the result maps each glb
+to the lowest path with its content (compareText, the order a pack group
+picks its member by, assetPackAliases.mjs), so the choice does not depend
+on build order.
+================
+*/
+export function sharedModelPaths( models ) {
+	const lowest = new Map();
+	for ( const { glb, content } of models ) {
+		const found = lowest.get( content );
+		if ( found === undefined || compareText( glb, found ) < 0 ) lowest.set( content, glb );
+	}
+	return new Map( models.map( ( { glb, content } ) => [ glb, lowest.get( content ) ] ) );
+}
+
+/*
+================
+publishItemSets
+
+Publishes one GLB per distinct content and points every set's entry at
+it. An item set is keyed by its body and source paths, because the donor
+skeleton can change the conversion. For most items both races wear it
+does not: the CH and EU sets come out byte for byte the same (62 pairs
+in v1.150, 942 pairs and 246 MB with the later mall avatars, #5087), and
+the client, which keys a loaded model by its path, fetched, parsed and
+uploaded each twice.
+
+What a set publishes is its plain bytes and the glows embedded in them
+(glowedSetAction's parameters), so sets that agree on both publish the
+same file. Of those, only the lowest path's action runs, and its file
+is the one claimed: no other path is ever laid in the tree. So an eu_*
+body may name a ch_* file; the prefix says which set owns the path, not
+who may wear it. glowing loses every set's model, leaving the models
+this pass did not build.
+
+Returns how many sets share another's file.
+================
+*/
+async function publishItemSets( sets, glowing, glows, store ) {
+	const actions = new Map(), models = [];
+	for ( const set of sets ) {
+		const fileName = plainFileName( set ), glb = set.entry.glb;
+		const plain = await store.hashFile( path.join( PLAIN_ITEM_SET_ROOT, fileName ) );
+		if ( plain === undefined ) throw Error( `Equipment set has no plain model: ${fileName}` );
+		const action = glowedSetAction( fileName, glowing.get( glb ), glows );
+		glowing.delete( glb );
+		actions.set( glb, action );
+		models.push( { glb, content: plain + JSON.stringify( action.params ) } );
+	}
+	const shared = sharedModelPaths( models );
+	const published = models.filter( ( { glb } ) => shared.get( glb ) === glb );
+	await runGraph( published.map( ( { glb } ) => actions.get( glb ) ), { store } );
+	for ( const set of sets ) {
+		const own = set.entry.glb;
+		if ( shared.get( own ) === own ) claimPublicFile( path.join( publicRoot, own ) );
+		else set.entry.glb = shared.get( own );
+	}
+	return sets.length - published.length;
 }
 
 /*
@@ -336,10 +419,9 @@ export async function buildEquipmentVisuals( dress, options = {} ) {
 	dress.avatarAuxiliary = await buildAuxiliaryAvatarSets( dress.avatarVisualOverrides );
 	const cacheKey = ( body, paths ) => body + ":" + paths.join( "|" );
 	// Weapons and shields may carry enhancement glows, known only once every
-	// row is mapped: their GLBs are held and written once, glow included,
-	// instead of written plain and rewritten with the glow on every build.
-	const glows = equipmentGlowCatalog(), held = new Map();
-	const hold = ( diskPath, fileName, publicPath ) => held.set( publicPath, { diskPath, fileName } );
+	// row is mapped: a set's GLB is published once, glow included, instead
+	// of written plain and rewritten with the glow on every build.
+	const glows = equipmentGlowCatalog();
 	// Items sharing native source paths share one conversion.
 	const sets = [];
 	for ( const row of rows.values() ) {
@@ -453,7 +535,7 @@ export async function buildEquipmentVisuals( dress, options = {} ) {
 			}
 		}
 	}
-	const stored = await buildItemSets( sets, hold, options );
+	const stored = await buildItemSets( sets, options );
 	console.log(
 		`[equipment] ${Object.keys( out ).length} native item mappings; ${sets.length} additional models ` +
 			`(${stored} from the action store)`
@@ -462,18 +544,14 @@ export async function buildEquipmentVisuals( dress, options = {} ) {
 	// Preserve native enhancement metadata in normal rebuilds as well as focused
 	// material publication. Reused and freshly converted weapons share this gate.
 	const glowing = equipmentGlowModelIds( out, glows );
-	const glowed = [ ...held ].map( ( [asset, { fileName }] ) =>
-		glowedSetAction( fileName, glowing.get( asset ), glows )
-	);
 	const store = options.store ?? (await openStore());
 	try {
-		await runGraph( glowed, { store } );
+		const sharing = await publishItemSets( sets, glowing, glows, store );
+		console.log(
+			`[equipment] ${sets.length - sharing} models published; ${sharing} more sets share one of them`
+		);
 	} finally {
 		if ( !options.store ) await store.shutdown();
-	}
-	for ( const [asset, { diskPath }] of held ) {
-		claimPublicFile( diskPath );
-		glowing.delete( asset );
 	}
 	// A glowing model this pass did not build keeps its published bytes.
 	for ( const [asset, ids] of glowing ) {

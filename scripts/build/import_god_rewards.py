@@ -28,10 +28,10 @@ import argparse
 import hashlib
 from pathlib import Path
 
-from import_loot_evidence import write_json
-from import_roc_rewards import read_tables, reward_document
-from import_temple_entry_evidence import FW_DROP_PAIRS
-from loot_sql_pages import Backup
+from build.import_loot_evidence import write_json
+from build.import_roc_rewards import read_tables, reward_document
+from build.import_temple_entry_evidence import FW_DROP_PAIRS
+from build.loot_sql_pages import Backup
 
 OUTPUT = Path(__file__).resolve().parents[1] / "data" / "god" / "rewards-source.json"
 FORMAT = "opensro-god-rewards-source-v1"
@@ -84,7 +84,3 @@ def main():
 		raise SystemExit("not the finding's pinned v1.188 shard")
 	write_json(args.output, result)
 	print("fixed", len(result["fixed"]), "random", len(result["random"]), "groups", len(result["groups"]))
-
-
-if __name__ == "__main__":
-	main()

@@ -734,6 +734,7 @@ func (s *MonsterState) attemptNestSpawn(state *divisionMonsterState, index int, 
 		Nest:         roll.Nest,
 		Spawn:        spawn,
 		SpawnHeading: HeadingWordFromRadians(float64(roll.HeadingRadians)),
+		Owner:        state.structureOwners[index],
 	}
 	// INFERENCE: native parameter init draws the variant for every mob,
 	// reads it, and this server's draws do not replay the CRT rand stream;
@@ -744,6 +745,7 @@ func (s *MonsterState) attemptNestSpawn(state *divisionMonsterState, index int, 
 	}
 	instance.CurrentHP = instance.EffectiveMaxHP()
 	state.instances.set(gid, instance)
+	state.indexStructureZone(instance.Ref, nest.EventStructID, gid)
 	state.spawns++
 	armLifetimeLocked(state, instance, nowMs)
 	if instance.Announces() {
@@ -866,6 +868,11 @@ func (s *MonsterState) Defeat(divisionID string, gid uint32, at time.Time) bool 
 	delete(state.uniqueDeaths, gid)
 	delete(state.uniqueKillers, gid)
 	delete(state.lifetimes, gid)
+	if instance.SiegeGuildID != 0 {
+		// A summoned siege object left the world: its stored row's
+		// owner releases the row (TakeSiegeObjectExits).
+		s.siegeExits = append(s.siegeExits, SiegeObjectExit{Division: divisionID, GID: gid})
+	}
 	state.instances.remove(gid)
 	s.releaseAnchorHeldBy(state, gid)
 	state.forgetDormant(gid)
@@ -883,61 +890,6 @@ func (s *MonsterState) Defeat(divisionID string, gid uint32, at time.Time) bool 
 		s.tombChain.onInstanceDefeated(s, state, gid, at.UnixMilli())
 	}
 	return true
-}
-
-// nestDeath is the native nest death path.
-/*
-================
-nestDeath
-================
-*/
-func (s *MonsterState) nestDeath(state *divisionMonsterState, index int, nowMs int64) {
-	n := state.nests[index]
-	nest := s.template.Nests[index]
-	if n.live == nest.InstanceLimit() {
-		n.lastMs = nowMs
-	}
-	if nest.HiveMaxCount > 0 {
-		s.overwriteHiveDeath(state, nest.HiveKey, nowMs)
-	}
-	if n.live > 0 {
-		n.live--
-	}
-	if nest.HiveMaxCount > 0 {
-		s.scheduleHive(state, nest.HiveKey)
-	} else {
-		s.scheduleNest(state, index)
-	}
-}
-
-// overwriteHiveDeath: a hive losing a member while full draws the
-// next location (single-occupant hives only) and restarts every member.
-/*
-================
-overwriteHiveDeath
-================
-*/
-func (s *MonsterState) overwriteHiveDeath(state *divisionMonsterState, key string, nowMs int64) {
-	h := state.hives[key]
-	members := s.template.HiveNestIndexes(key)
-	limit := s.template.Nests[members[0]].HiveMaxCount
-	if h.live == limit {
-		selected := monster.HiveRespawnSelection(len(members), s.randomWord)
-		for i, index := range members {
-			n := state.nests[index]
-			nest := s.template.Nests[index]
-			if i == selected && limit == 1 {
-				h.selected = index
-				// Rolled into the selected nest, then re-rolled afresh.
-				n.intervalMs, n.reduceMs = s.nestDelay(nest, n.ratePct)
-			}
-			n.lastMs = nowMs
-			n.intervalMs, n.reduceMs = s.nestDelay(nest, n.ratePct)
-		}
-	}
-	if h.live > 0 {
-		h.live--
-	}
 }
 
 // pendingRefills counts materialized groups waiting for a hive callback.

@@ -20,7 +20,7 @@ import copy
 import json
 from pathlib import Path
 
-from loot_class_map import class_for
+from build.loot_class_map import class_for
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "scripts/data/loot"
@@ -459,7 +459,3 @@ def main():
 			OUTPUT.mkdir(parents=True, exist_ok=True)
 			path.write_bytes(data)
 	print("Loot catalogs verified" if args.check else "Loot catalogs generated")
-
-
-if __name__ == "__main__":
-	main()

@@ -11,6 +11,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"opensro.online/server/internal/testsupport/clientdata"
 	"os"
 	"strconv"
 	"strings"
@@ -310,6 +311,7 @@ unit test that proves each of those readers instead.
 */
 func TestModelledSettingsMoveTheOutput(t *testing.T) {
 	tier.Long(t, "every modelled catalogue setting moves the output it feeds")
+	clientdata.RequireNativeGameData(t)
 	for _, s := range shardsettings.Settings {
 		t.Setenv(s.Env, "")
 	}
@@ -344,6 +346,7 @@ func TestModelledSettingsMoveTheOutput(t *testing.T) {
 		{"SRO_ABOVE_DEGREE9_DROPS_OFF", "on", nil, "droptables", ""},
 		{"SRO_SUN_EVENT_ONLY", "on", nil, "droptables", ""},
 		{"SRO_SUN_DROP_RATE", "5", growth, "droptables", ""},
+		{"SRO_SUN_CURVE_FIX", "on", growth, "droptables", ""},
 		{"SRO_UNIQUE_GAP_EXEMPT", "off", nil, "droptables", ""},
 		{"SRO_UNIQUE_POP_TICKET", "off", nil, "droptables", ""},
 		{"SRO_UNIQUE_MAX_LEVEL_LOOT", "on", nil, "droptables", ""},

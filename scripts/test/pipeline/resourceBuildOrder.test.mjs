@@ -4,9 +4,12 @@
 resourceBuildOrder.test.mjs - the full build's dependency order, run
 
 Runs buildSroResources with recording stub steps at one lane and at eight.
-Primary producers publish packs before families read them on a cold build.
-The final pack tail includes the families' output, audits complete claims
-and retires sidecars only after every producer has finished.
+A family that starts the production viewer (a portrait its cache cannot
+serve) asks for the early pack pass, which publishes the producers' packs
+once before it reads them; a build whose families ask for none packs once,
+at the tail (#5204 item 9). The final pack tail includes the families'
+output, audits complete claims and retires sidecars only after every
+producer has finished.
 
 ===========================================================================
 */
@@ -21,6 +24,8 @@ const STEP_DELAY_MS = 2;
 const EARLY_PASS = 0;
 const FINAL_PASS = 1;
 const PACK_PASS_COUNT = 2;
+// A build whose families start no viewer packs only at the tail.
+const WARM_PACK_PASS_COUNT = 1;
 const PRIMARY_PACKED_SOURCE = "/assets/data/current.json";
 const BASE_UI_IMAGE = "/assets/images/ui.png";
 const FAMILY_UI_IMAGE = "/assets/images/family.png";
@@ -29,12 +34,27 @@ const FAMILY_UI_IMAGE = "/assets/images/family.png";
 const RESULTS = {
 	runConvertImages: () => ({ status: 0 }),
 	buildTitleResources: () => ({ primary: { area: "constantinople" }, manifests: [ { area: "constantinople" } ] }),
-	buildTitleWorldRegionResources: ( manifest ) => ({ bundle: { source: { area: manifest.area } } }),
+	buildTitleWorldRegionResources: ( manifest ) => ({ area: manifest.area }),
 	buildTextResources: () => ({ textCatalog: {} }),
 	buildUiImagePreloadManifest: () => ({ images: [ { path: BASE_UI_IMAGE } ] }),
 	copyMissionMinimapTileImages: () => [ { publicPath: "/assets/images/minimap.png" } ],
 	loadOutdoorWorldRegionResourceGroup: () => null
 };
+
+/*
+================
+viewerFamilies
+
+A produceAllFamilies stub whose family starts the viewer: it asks for the
+early pack pass twice, as two drawing families would, and the build runs it
+once.
+================
+*/
+async function viewerFamilies( _log, context ) {
+	await context.ensureViewerPacks();
+	await context.ensureViewerPacks();
+	return [];
+}
 
 /*
 ================
@@ -117,7 +137,8 @@ function coldStoreSteps() {
 			} );
 			return {};
 		},
-		produceAllFamilies: () => {
+		produceAllFamilies: async ( _log, context ) => {
+			await context.ensureViewerPacks();
 			assert.equal(
 				packIndex?.get( PRIMARY_PACKED_SOURCE ),
 				"primary producer output",
@@ -146,9 +167,10 @@ for ( const laneCount of [ 1, 8 ] ) {
 				assert.ok( index > converted, `${name} started before the source images were converted` );
 			}
 		}
-		const tail = position( events, "start:packTree", FINAL_PASS );
-		assert.equal( calls.packTree.length, PACK_PASS_COUNT );
-		assert.equal( calls.buildUiImagePreloadManifest.length, PACK_PASS_COUNT );
+		// The stub families start no viewer: the only pack pass is the tail.
+		const tail = position( events, "start:packTree" );
+		assert.equal( calls.packTree.length, WARM_PACK_PASS_COUNT, "no early pack pass without a viewer" );
+		assert.equal( calls.buildUiImagePreloadManifest.length, WARM_PACK_PASS_COUNT );
 		assert.equal( events.filter( ( event ) => event.startsWith( "start:" ) ).length, events.length / 2 );
 		assert.ok(
 			events.slice( 0, tail ).every( ( event, i, all ) =>
@@ -188,10 +210,11 @@ for ( const laneCount of [ 1, 8 ] ) {
 			position( events, "end:importLaterWorldMapGuide" ) < tail,
 			"the world map guide import finishes before the final pack tail"
 		);
+		// The cache sweep runs once every pass has read its caches (#5087).
 		assert.deepEqual(
-			events.slice( -2 ),
-			[ "start:packTree", "end:packTree" ],
-			"the final pack tail closes the build"
+			events.slice( -4 ),
+			[ "start:packTree", "end:packTree", "start:pruneBuildCaches", "end:pruneBuildCaches" ],
+			"the final pack tail, then the cache sweep, closes the build"
 		);
 	});
 
@@ -215,7 +238,7 @@ for ( const laneCount of [ 1, 8 ] ) {
 }
 
 test("both pack passes get the caller's lists and only the final pass audits and retires", async () => {
-	const withoutOutdoor = recordingSteps();
+	const withoutOutdoor = recordingSteps( { produceAllFamilies: viewerFamilies } );
 	await buildSroResources( withoutOutdoor.steps, { laneCount: 2, log: () => {} } );
 	assert.equal( withoutOutdoor.calls.packTree.length, PACK_PASS_COUNT );
 	for ( const [index, [request]] of withoutOutdoor.calls.packTree.entries() ) {
@@ -228,7 +251,10 @@ test("both pack passes get the caller's lists and only the final pass audits and
 		} );
 	}
 
-	const withOutdoor = recordingSteps( { loadOutdoorWorldRegionResourceGroup: () => ({ incompleteBundleCount: 0 }) } );
+	const withOutdoor = recordingSteps( {
+		produceAllFamilies: viewerFamilies,
+		loadOutdoorWorldRegionResourceGroup: () => ({ incompleteBundleCount: 0 })
+	} );
 	await buildSroResources( withOutdoor.steps, { laneCount: 2, log: () => {} } );
 	for ( const [request] of withOutdoor.calls.packTree ) {
 		assert.equal( request.groupInputs.includeOutdoorWorld, true );
@@ -242,7 +268,7 @@ test("both pack passes get the caller's lists and only the final pass audits and
 	const hdSkipped = recordingSteps( { buildHdTexturePacks: () => ({ skipped: true }) } );
 	await buildSroResources( hdSkipped.steps, { laneCount: 2, log: () => {} } );
 	assert.equal(
-		hdSkipped.calls.packTree[FINAL_PASS][0].hdPublished,
+		hdSkipped.calls.packTree.at( -1 )[0].hdPublished,
 		false,
 		"a build that skipped the HD set certifies nothing"
 	);
@@ -271,6 +297,7 @@ const AFTER_FAMILIES = [
 	"buildUiImagePreloadManifest",
 	"buildBackgroundInstallAsset",
 	"packTree",
+	"pruneBuildCaches",
 	"buildHdTexturePacks",
 	"importLaterDungeonMaps",
 	"importLaterArenaMaps",
@@ -278,7 +305,10 @@ const AFTER_FAMILIES = [
 	"importLaterResLayouts",
 	"importLaterWorldMapGuide",
 	"importLaterMacroGuide",
+	"importLaterCollectionBook",
 	"importLaterCentreBanner",
+	"importLaterV1696ResLayouts",
+	"importLaterV1696Resinfo",
 	"importLaterOptionalTeleport",
 	"importLaterTombMinimap",
 	"importLaterRenewalMall"
@@ -288,8 +318,6 @@ for ( const laneCount of [ 1, 8 ] ) {
 	test(`the families run after every producer and before the image sweep and background install (${laneCount} lane(s))`, async () => {
 		const { events, steps } = recordingSteps();
 		await buildSroResources( steps, { laneCount, log: () => {} } );
-		const earlyPackStart = position( events, "start:packTree" );
-		const earlyPackEnd = position( events, "end:packTree" );
 		const familiesStart = position( events, "start:produceAllFamilies" );
 		const familiesEnd = position( events, "end:produceAllFamilies" );
 		// The families read the data planes (effect records and programs, skill
@@ -300,19 +328,14 @@ for ( const laneCount of [ 1, 8 ] ) {
 			if ( !event.startsWith( "end:" ) || name === "produceAllFamilies" || AFTER_FAMILIES.includes( name ) ) {
 				continue;
 			}
-			assert.ok( index < earlyPackStart, `${name} finishes before the early pack pass` );
+			assert.ok( index < familiesStart, `${name} finishes before the families` );
 		}
-		assert.ok( position( events, "end:buildUiImagePreloadManifest" ) < earlyPackStart );
-		assert.ok( earlyPackEnd < familiesStart, "the families start after their input packs are published" );
 		// Their code-selected art must be in the native-interface preload sweep,
 		// and their sounds in the background-install list.
 		for ( const name of AFTER_FAMILIES ) {
 			if ( events.includes( `start:${name}` ) ) {
-				const occurrence = name === "packTree" || name === "buildUiImagePreloadManifest" ?
-					FINAL_PASS :
-					EARLY_PASS;
 				assert.ok(
-					familiesEnd < position( events, `start:${name}`, occurrence ),
+					familiesEnd < position( events, `start:${name}` ),
 					`${name} starts after the families`
 				);
 			}
@@ -338,6 +361,7 @@ for ( const laneCount of [ 1, 8 ] ) {
 test("a failed early pack publication stops the families and final tree consumers", async () => {
 	const failure = new Error( "initial pack publication failed" );
 	const { calls, steps } = recordingSteps( {
+		produceAllFamilies: viewerFamilies,
 		packTree: () => {
 			throw failure;
 		}
@@ -345,7 +369,7 @@ test("a failed early pack publication stops the families and final tree consumer
 	await assert.rejects( buildSroResources( steps, { laneCount: 2, log: () => {} } ), failure );
 	assert.equal( calls.packTree.length, 1 );
 	assert.equal( calls.buildUiImagePreloadManifest.length, 1 );
-	assert.equal( calls.produceAllFamilies, undefined );
+	assert.equal( calls.produceAllFamilies.length, 1, "the family that asked fails with the pass" );
 	assert.equal( calls.buildTextureVariants, undefined );
 	assert.equal( calls.buildBackgroundInstallAsset, undefined );
 });

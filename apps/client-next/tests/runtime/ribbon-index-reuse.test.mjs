@@ -12,6 +12,7 @@ points changed, holding the indices the full rebuild would hold (#4692).
 ===========================================================================
 */
 import "../helpers/native-source-loader.mjs";
+import { geometryFake } from "../helpers/geometry-commands.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -63,19 +64,15 @@ function renderer() {
 	const owner = createCharacters(), uploads = [];
 	let moved = 0;
 	owner.model( "trail", TRAIL, [] );
-	const gpu = {
+	const gpu = geometryFake( {
 		upload: () => ({}),
-		release() {},
 		updatePositions() {
 			moved++;
 		},
 		updateIndices( _draw, indices ) {
 			uploads.push( [ ...indices ] );
-		},
-		updateTransform() {},
-		updateInstances: draw => draw,
-		updateBones() {}
-	};
+		}
+	} );
 	return {
 		uploads,
 		moved: () => moved,

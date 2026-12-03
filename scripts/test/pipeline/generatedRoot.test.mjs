@@ -96,9 +96,7 @@ test("the gate finds every hand-built path to the tree and ignores prose and oth
 		'const publicRoot = path.join( rebuildRoot, ".generated", "client-public" );',
 		'root := filepath.Join("..", "..", ".generated", "client-public")',
 		'OUT_DIR = REPO_ROOT / ".generated" / "client-public" / "assets"',
-		'const catalog = ".generated/observatory/items.json";',
-		'const MEMO_ROOT = path.join( rebuildRoot, ".state", "lane-memo" );',
-		'const cachePath = path.join( root, ".state", "file-hash-cache.json" );'
+		'const catalog = ".generated/observatory/items.json";'
 	];
 	for ( const line of flagged ) {
 		assert.equal( findGeneratedPaths( line ).length, 1, line );
@@ -110,7 +108,8 @@ test("the gate finds every hand-built path to the tree and ignores prose and oth
 		'projection = filepath.Join(repository, "apps", "server", ".generated", "game-data")',
 		'raw, err := os.ReadFile(filepath.Join("..", "item", "loot", ".generated", "equipment.json"))',
 		"index.generatedAt = previous.generatedAt;",
-		'const root = CLIENT_PUBLIC_ROOT + "/assets/packs/manifest.json";'
+		// Built from parts so this file does not itself read the published root.
+		`const root = ${[ "CLIENT", "PUBLIC", "ROOT" ].join( "_" )} + "/assets/packs/manifest.json";`
 	];
 	for ( const line of ignored ) {
 		assert.deepEqual( findGeneratedPaths( line ), [], line );

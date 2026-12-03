@@ -42,6 +42,16 @@ func (ops *MonsterMoverOps) RunMonsterLeg(nowMs int64, sessions []SessionSnapsho
 	if ops.activityBlocks == nil {
 		ops.activityBlocks = make(map[uint32]*activityBlockMemo)
 	}
+	if ops.scopeWatchers == nil {
+		ops.scopeWatchers = make(map[uint32]map[string]struct{})
+		for sessionID, vs := range ops.scopeViewers {
+			if vs != nil {
+				for gid := range vs.shown {
+					ops.addScopeWatcher(gid, sessionID)
+				}
+			}
+		}
+	}
 
 	// Slow-leg attribution (#1820 part C): one record per leg, filled
 	// below and by the planners through ops.leg; nothing reads it to
@@ -57,17 +67,25 @@ func (ops *MonsterMoverOps) RunMonsterLeg(nowMs int64, sessions []SessionSnapsho
 	ops.legViewers = retainedLegMap(ops.legViewers, len(sessions))
 	ops.legLive = retainedLegMap(ops.legLive, len(sessions))
 	ops.legSessionBacking = retainedLegMap(ops.legSessionBacking, len(sessions))
+	ops.legSessionIndexBacking = retainedLegMap(ops.legSessionIndexBacking, len(sessions))
 	viewers := ops.legViewers
 	live := ops.legLive
 	legSessions := ops.legSessionBacking
+	legSessionIdx := ops.legSessionIndexBacking
 	for _, session := range sessions {
 		live[session.SessionID] = true
 		pose := session.World.LiveSpawnAt(nowMs)
 		viewers[session.SessionID] = worldgeom.RegionXZ{RegionID: pose.RegionID, X: pose.X, Z: pose.Z}
-		legSessions[session.DivisionID] = append(legSessions[session.DivisionID], session)
+		divList := legSessions[session.DivisionID]
+		legSessionIdx[session.SessionID] = len(divList)
+		legSessions[session.DivisionID] = append(divList, session)
 	}
 	ops.legSessions = legSessions
-	defer func() { ops.legSessions = nil }()
+	ops.legSessionIndex = legSessionIdx
+	defer func() {
+		ops.legSessions = nil
+		ops.legSessionIndex = nil
+	}()
 
 	// Scope visibility FIRST, mover frames SECOND: a viewer must have
 	// received a monster's spawn before any 0xB738/0xB2F5 for its gid
@@ -106,6 +124,7 @@ func (ops *MonsterMoverOps) RunMonsterLeg(nowMs int64, sessions []SessionSnapsho
 		// set. Mutable actor state remains in MonsterState.
 		owned := *ops
 		owned.BasicAttack = attack
+		owned.actorWorld = dispatch.key.lease.ID
 		// The step starts from the leg-start snapshot (monsterlegsnapshot.go),
 		// not a resolve inside this lock: a mover set by a slower lane
 		// (an abnormal retime, a GM or impact set) while the leg waited
@@ -159,6 +178,9 @@ func (ops *MonsterMoverOps) RunMonsterLeg(nowMs int64, sessions []SessionSnapsho
 			if ops.FirstAttackGuard != nil {
 				player.Guard = ops.FirstAttackGuard(divisionID, player.Gid, nowMs)
 			}
+			if ops.PlayerStoneCursed != nil {
+				player.StoneCursed = ops.PlayerStoneCursed(divisionID, player.Gid)
+			}
 			players = append(players, player)
 			players = appendCompanionTargets(players, ops.companionTargets(divisionID, player, nowMs))
 		}
@@ -205,6 +227,7 @@ func (ops *MonsterMoverOps) RunMonsterLeg(nowMs int64, sessions []SessionSnapsho
 			if !ok {
 				continue
 			}
+			ops.actorWorld = batch.key.lease.ID
 			ops.advanceAndPublish(divisionID, actor, players, nowMs, sessions, push)
 		}
 		ops.Monsters.releaseLegSnapshot(view)

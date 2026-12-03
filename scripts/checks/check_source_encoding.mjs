@@ -177,7 +177,7 @@ function normalize( bytes ) {
 main
 ================
 */
-function main() {
+export function main() {
 	const fix = process.argv.includes( "--fix" );
 	const files = [];
 
@@ -218,12 +218,10 @@ function main() {
 	if ( failures.length > 0 ) {
 		process.stderr.write(
 			`${failures.length} source file(s) are not UTF-8 without BOM and LF:\n${failures.join( "\n" )}\n` +
-				"Run `node scripts/checks/check_source_encoding.mjs --fix` for BOMs and CRLF; " +
+				"Run `pnpm task check:source-encoding -- --fix` for BOMs and CRLF; " +
 				"repair invalid UTF-8 and non-ASCII PowerShell by hand.\n"
 		);
 		process.exit( 1 );
 	}
 	process.stdout.write( `source-encoding: ${files.length} maintained files are UTF-8, no BOM, LF\n` );
 }
-
-main();

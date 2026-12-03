@@ -9,27 +9,24 @@ recorded hashes and accepted by the production model decoder.
 
 ===========================================================================
 */
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import path from "node:path";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { build } from "esbuild";
-import { readPublishedAssetBytesSync, readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 import {
-	decodeStoredMember,
-	parsePackHeader,
-	storedMemberBytes
-} from "../../../../scripts/build/shared/packFormat.mjs";
+	readPackedAssetBytesSync,
+	readPackManifestSync,
+	readPublishedAssetBytesSync,
+	readPublishedAssetJsonSync
+} from "../../../../scripts/lib/publishedAsset.mjs";
 import { CROW_EGG_REF } from "../../../../scripts/build/char/crowEgg.mjs";
 import { PORT_PET_DROP_MODEL } from "../../../../scripts/build/shared/portItemRows.mjs";
 import { equipmentModelFiles, hwanModelFiles } from "../../../../scripts/build/assetPackOwnership.mjs";
 import { joinedNpcManifest } from "../../../../scripts/build/shared/npcManifest.mjs";
-import { EXPANDED_BUILD } from "../helpers/expanded-build.mjs";
+import { CONTENT_IMPORTS, EXPANDED_BUILD } from "../helpers/expanded-build.mjs";
 
 const entry = "src/engine/runtime/assets/worker/model/model.ts";
-const publicRoot = CLIENT_PUBLIC_ROOT;
 const createModelDecoder = await loadModelDecoder( [] );
 
 /*
@@ -87,49 +84,32 @@ function decodeCharacterOnce( decoder, bytes, label ) {
 }
 
 test("every published NPC model passes the production character decoder", () => {
-	const manifest = joinedNpcManifest( readPublishedAssetJsonSync( "/assets/npc/manifest.json", publicRoot ) );
+	const manifest = joinedNpcManifest( readPublishedAssetJsonSync( "/assets/npc/manifest.json" ) );
 	const paths = new Set( Object.values( manifest.models ).map( model => model.glb ) );
 	assert.ok( paths.size > 0, "NPC manifest must contain models" );
 	const decoder = createModelDecoder();
 	for ( const resource of paths ) {
 		assert.equal( typeof resource, "string" );
-		decodeCharacterOnce( decoder, readPublishedAssetBytesSync( resource, publicRoot ), resource );
+		decodeCharacterOnce( decoder, readPublishedAssetBytesSync( resource ), resource );
 	}
 });
 
 test("packed NPC models match their published authority and pass the production decoder", () => {
-	const index = JSON.parse( readFileSync( path.join( publicRoot, "assets/packs/manifest.json" ), "utf8" ) );
-	const manifest = joinedNpcManifest( readPublishedAssetJsonSync( "/assets/npc/manifest.json", publicRoot ) );
-	const paths = new Set( Object.values( manifest.models ).map( model => model.glb ) );
-	const grouped = new Map();
-	for ( const resource of paths ) {
-		const member = index.assets.find( asset => asset.path === resource );
-		assert.ok( member, `Unpacked NPC ${resource}` );
-		if ( !grouped.has( member.packPath ) ) grouped.set( member.packPath, [] );
-		grouped.get( member.packPath ).push( member );
-	}
+	const packed = new Set( readPackManifestSync().assets.map( asset => asset.path ) );
+	const manifest = joinedNpcManifest( readPublishedAssetJsonSync( "/assets/npc/manifest.json" ) );
 	const decoder = createModelDecoder();
-	for ( const [packPath, members] of grouped ) {
-		const pack = index.groups.flatMap( group => group.packs ).find( pack => pack.path === packPath );
-		const identity = path.join( publicRoot, packPath );
-		const bytes = readFileSync( identity );
-		assert.equal( sha256( bytes ), pack.sha256 );
-		const { dataStart } = parsePackHeader( bytes, packPath );
-		for ( const member of members ) {
-			// decodeStoredMember checks the decoded length and SHA-256 itself.
-			const model = decodeStoredMember( storedMemberBytes( bytes, dataStart, member, packPath ), member );
-			assert.deepEqual(
-				model,
-				readPublishedAssetBytesSync( member.path, publicRoot ),
-				`Stale packed NPC ${member.path}`
-			);
-			decodeCharacterOnce( decoder, model, member.path );
-		}
+	for ( const resource of new Set( Object.values( manifest.models ).map( model => model.glb ) ) ) {
+		assert.ok( packed.has( resource ), `Unpacked NPC ${resource}` );
+		// The reader checks the pack's length and SHA-256, its header against
+		// the manifest, and the member's decoded length and SHA-256.
+		const model = readPackedAssetBytesSync( resource );
+		assert.deepEqual( model, readPublishedAssetBytesSync( resource ), `Stale packed NPC ${resource}` );
+		decodeCharacterOnce( decoder, model, resource );
 	}
 });
 
 test("special COS references share authored state-50 models and matching VAT clips", () => {
-	const manifest = joinedNpcManifest( readPublishedAssetJsonSync( "/assets/npc/manifest.json", publicRoot ) );
+	const manifest = joinedNpcManifest( readPublishedAssetJsonSync( "/assets/npc/manifest.json" ) );
 	const cos = Object.values( manifest.models ).filter( row => row.kind === "cos" && row.refObjId !== CROW_EGG_REF );
 	const egg = Object.values( manifest.models ).find( row => row.refObjId === CROW_EGG_REF );
 	assert.ok( egg?.staticPose && egg.clips.length === 0, "owned egg has no retail emote or VAT requirement" );
@@ -166,21 +146,29 @@ test("special COS references share authored state-50 models and matching VAT cli
 });
 
 test("every authored item drop passes the production model decoder", () => {
-	const manifest = readPublishedAssetJsonSync( "/assets/itemdrop/manifest.json", publicRoot );
+	const manifest = readPublishedAssetJsonSync( "/assets/itemdrop/manifest.json" );
 	const decoder = createModelDecoder();
 	const entries = Object.values( manifest.models );
-	assert.equal( Object.keys( manifest.models ).filter( key => key !== PORT_PET_DROP_MODEL ).length, 38 );
+	// 38 is the native census: a content import or the expanded build
+	// adds its own drops, so there the native models must survive
+	// beside them (#5000), as the COS census above holds.
+	const drops = Object.keys( manifest.models ).filter( key => key !== PORT_PET_DROP_MODEL );
+	if ( !EXPANDED_BUILD && CONTENT_IMPORTS.length === 0 ) {
+		assert.equal( drops.length, 38 );
+	} else {
+		assert.ok( drops.length >= 38, "the native drop models survive" );
+	}
 	assert.ok( manifest.models[PORT_PET_DROP_MODEL], "owned pet prop published beside native drops" );
 	for ( const row of entries ) {
-		const model = decodeCharacterOnce( decoder, readPublishedAssetBytesSync( row.glb, publicRoot ), row.glb );
+		const model = decodeCharacterOnce( decoder, readPublishedAssetBytesSync( row.glb ), row.glb );
 		assert.ok( model.primitives.length, row.glb );
 		for ( const clip of row.clips ) assert.ok( model.clips.some( c => c.name === clip ), row.glb + ": " + clip );
 	}
 });
 
 test("every catalog attachment is packed once and accepted by the production decoder", () => {
-	const roster = readPublishedAssetJsonSync( "/assets/char/roster.json", publicRoot );
-	const index = readPublishedAssetJsonSync( "/assets/packs/manifest.json", publicRoot );
+	const roster = readPublishedAssetJsonSync( "/assets/char/roster.json" );
+	const index = readPublishedAssetJsonSync( "/assets/packs/manifest.json" );
 	const decoder = createModelDecoder();
 	const owners = new Map();
 	for ( const asset of index.assets ) owners.set( asset.path, [ ...(owners.get( asset.path ) ?? []), asset ] );
@@ -191,7 +179,7 @@ test("every catalog attachment is packed once and accepted by the production dec
 	const files = [ ...equipmentModelFiles( roster.dress ), ...hwanModelFiles( roster.dress ) ];
 	for ( const body of avatarBodies ) assert.ok( files.includes( body.glb ), `Unowned avatar body ${body.glb}` );
 	for ( const glb of files ) {
-		const bytes = readPublishedAssetBytesSync( glb, publicRoot );
+		const bytes = readPublishedAssetBytesSync( glb );
 		const members = owners.get( glb ) ?? [];
 		assert.equal( members.length, 1, glb );
 		assert.equal( sha256( bytes ), members[0].sha256, glb );
@@ -218,11 +206,11 @@ for ( const enabled of [ false, true ] ) {
 		// The plain bundle is already loaded at module scope; only the
 		// plugin variant pays a second esbuild run.
 		const createVariantDecoder = enabled ? await loadModelDecoder( plugins ) : createModelDecoder;
-		const roster = readPublishedAssetJsonSync( "/assets/char/roster.json", publicRoot );
+		const roster = readPublishedAssetJsonSync( "/assets/char/roster.json" );
 		const garment = Object.entries( roster.dress.defaultWear ).find( ( [key] ) => key.startsWith( "CH_M_" ) );
 		assert.ok( garment, "the catalog must publish Chinese male default wear" );
 		const decoder = createVariantDecoder();
-		const doc = decoder.decode( readPublishedAssetBytesSync( garment[1].glb, publicRoot ) );
+		const doc = decoder.decode( readPublishedAssetBytesSync( garment[1].glb ) );
 		assert.ok( decoder.character( doc ).primitives.length );
 		const altered = structuredClone( doc );
 		for ( const m of altered.json.materials ) {

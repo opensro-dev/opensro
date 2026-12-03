@@ -1,11 +1,11 @@
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdir, writeFile, readFile } from "node:fs/promises";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { bootPlayableSession } from "./helpers/playable-session.mjs";
 import { resetMissionMovementFixture } from "../../../../scripts/lib/missionMovementFixture.mjs";
 import { holdProbeRuntime } from "./helpers/hold-runtime.mjs";
+import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
+import { mkdir, writeFile } from "node:fs/promises";
 
 test( "MP potion acknowledgement owns quickslot cooldown and repeat-use suppression", {
 	skip: process.env.SRO_POTION_LIVE !== "1",
@@ -22,7 +22,7 @@ test( "MP potion acknowledgement owns quickslot cooldown and repeat-use suppress
 	} );
 	try {
 		await holdProbeRuntime( page );
-		const position = JSON.parse( await readFile( CLIENT_PUBLIC_ROOT + "/assets/data/npcpos.json", "utf8" ) ).rows
+		const position = readPublishedAssetJsonSync( "/assets/data/npcpos.json" ).rows
 			.map( r => r.split( "\t" ).map( Number ) ).find( r => r[0] === 2005 );
 		assert.ok( position );
 		await resetMissionMovementFixture( {

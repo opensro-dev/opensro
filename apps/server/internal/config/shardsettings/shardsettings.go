@@ -86,7 +86,7 @@ type Setting struct {
 var Settings = []Setting{
 	// Port-only, not native: Event So-ok's solo survival arena. Build and
 	// server read the same switch: the Alexandria variant build imports
-	// the arena's Colosseum region (scripts/colosseum_import.py, #3931).
+	// the arena's Colosseum region (scripts/content/colosseum_import.py, #3931).
 	{Env: "SRO_SOOK_SURVIVAL_ARENA", NomadVar: "sook_survival_arena", Default: "off"},
 	// The arena's tunables, bounded by the game/tunables registry: the
 	// seconds between checkpoint chests (30..300) and a chest's capacity
@@ -114,9 +114,10 @@ var Settings = []Setting{
 	// before the native totals went live keep the beta's 5,000 budget; new
 	// characters train under the native totals. "off" is native for all.
 	{Env: "SRO_BETA_MASTERY_EARLY", NomadVar: "beta_mastery_early", Default: "off", Validation: ValueSwitch},
-	// Port-only, not native: the 110 cap. Owner, 2026-10-27: the default is
-	// the native 90 (the non-native rule: the off value is native); the
-	// cap-110 expansion names 110 when it ships (#1751).
+	// Port-only, not native: the raised caps. Owner, 2026-10-27: the default
+	// is the native 90 (the non-native rule: the off value is native); the
+	// cap-110 expansion names 110 when it ships (#1751), and the degree-10
+	// stop names 100 (owner, 2026-11-30).
 	{Env: "SRO_LEVEL_CAP", NomadVar: "level_cap", Default: "90", Catalogue: true},
 	// Port-only, not native: database-authored Alexandria field population.
 	{Env: "SRO_CAP110_MONSTERS", NomadVar: "cap110_monsters", Default: "off", Catalogue: true},
@@ -202,7 +203,7 @@ var Settings = []Setting{
 	{Env: "SRO_SKYTEMPLE", NomadVar: "skytemple", Default: "off", Catalogue: true},
 	// Port-only switch, native content: the Roc chain from the later
 	// clients (#3399). The Alexandria variant build stages its kinds,
-	// gates and quests (scripts/roc_import.py); the switch admits the
+	// gates and quests (scripts/content/roc_import.py); the switch admits the
 	// quest kinds' nests here (monster/roc.go). "off" is native.
 	{Env: "SRO_ROC", NomadVar: "roc", Default: "off", Catalogue: true},
 	// Port-only switch, native content: the Ch'in Tomb's four treasure
@@ -450,7 +451,7 @@ var Settings = []Setting{
 	{Env: "SRO_NASRUN_UNIQUE_DROPS", NomadVar: "nasrun_unique_drops", Default: "off", Catalogue: true},
 	// The mall Magic Cube (#3906, port-only, not native; "off" is native:
 	// no deposit/withdraw, no sell/consignment refusal). The same switch
-	// imports the sixteen cube rows at build time (scripts/magic_cube_import.py).
+	// imports the sixteen cube rows at build time (scripts/content/magic_cube_import.py).
 	{Env: "SRO_MAGIC_CUBE", NomadVar: "magic_cube", Default: "off"},
 	// Owner, 2026-11-08: the connection census - staff census reads and
 	// the public people counts (#2716/#2717, opensro-web#78; port-only,
@@ -495,6 +496,9 @@ var Settings = []Setting{
 	// v1.150 machine. Server and browser: the pool rides the public
 	// references, not the catalogue.
 	{Env: "SRO_MAGIC_POP_V1696", NomadVar: "magic_pop_v1696", Default: "on"},
+	// Owner, 2026-12-01: the Magic Pop seal win chances, as percents per
+	// tier ("star=50,moon=10,sun=5"); empty pays the shipped tables.
+	{Env: "SRO_MAGIC_POP_SEAL_CHANCES", NomadVar: "magic_pop_seal_chances", Default: ""},
 	// Owner, 2026-10-20: Magic Pop prize pool v2 (port-only). Server
 	// only: the catalogue publishes no Magic Pop pool, so nothing it
 	// publishes changes; a pool export is its own change (#2542).
@@ -514,6 +518,15 @@ var Settings = []Setting{
 	// Owner, 2026-11-15 (#3530 spec): job honor points, a shared account
 	// cap and daily tiers. Port-only; off is native: nothing scores.
 	{Env: "SRO_JOB_HONOR", NomadVar: "job_honor", Default: "off"},
+	// Owner, 2026-11-30: Activity Honor ("Honor System Rework") - activity honor points, a
+	// weekly ranking with 00:00/12:00 UTC buff evaluations and a
+	// permanent honor currency, replacing the Academy's honor. Port-only;
+	// off is native: the Academy's honor, ranking, buffs and shop.
+	{Env: "SRO_ACTIVITY_HONOR", NomadVar: "activity_honor", Default: "off"},
+	{Env: "SRO_ACTIVITY_HONOR_MIN_POINTS", NomadVar: "activity_honor_min_points", Default: "1"},
+	{Env: "SRO_ACTIVITY_HONOR_EVALUATION_HOURS", NomadVar: "activity_honor_evaluation_hours", Default: "12"},
+	{Env: "SRO_ACTIVITY_HONOR_WEEK_DAYS", NomadVar: "activity_honor_week_days", Default: "7"},
+	{Env: "SRO_ACTIVITY_HONOR_REWARDS", NomadVar: "activity_honor_rewards", Default: ""},
 	// Owner, 2026-11-12 (#3255): a monthly attendance calendar with
 	// continuity and accumulation tiers. Port-only; off is native:
 	// nothing opens and no snapshot is sent.
@@ -728,18 +741,23 @@ var Settings = []Setting{
 	// is capped at the Moon class's width, so a Sun expects about twice
 	// a Moon's kills; the cap supersedes the eleven-a-week calibration.
 	{Env: "SRO_SUN_DROP_RATE", NomadVar: "sun_drop_rate", Default: "2", Catalogue: true},
+	// Owner, 2026-12-01: the degree-8 Sun class widens to the degree-9
+	// class's effective width, so no degree's field Sun is the harder one
+	// (progression/suncurve.go); the shipped shard names it explicitly
+	// because the rate above defaults on.
+	{Env: "SRO_SUN_CURVE_FIX", NomadVar: "sun_curve_fix", Default: "off", Catalogue: true},
 	// Owner, 2026-10-20: uniques ignore the level-gap drop admission and
 	// always leave exactly one Magic Pop ticket; "off" is native.
 	{Env: "SRO_UNIQUE_GAP_EXEMPT", NomadVar: "unique_gap_exempt", Default: "on", Catalogue: true},
 	{Env: "SRO_UNIQUE_POP_TICKET", NomadVar: "unique_pop_ticket", Default: "on", Catalogue: true},
-	// Owner, 2026-10-25 (narrowed 2026-10-26): a unique in the top loot
-	// band (own level within ten of the highest installed level: degree 9
-	// at cap 90, degree 11 at cap 110) rolls its equipment at that level;
-	// every other unique keeps its own level. Opt-in: "off" is native.
+	// Owner, 2026-10-25 (redefined 2026-11-30): every unique's equipment
+	// rolls at the level cap's degree (degree 9 at cap 90, 10 at cap 100,
+	// 11 at cap 110), whatever the unique's own level; its ordinary pieces
+	// take the top strength tier. Opt-in: "off" is native.
 	{Env: "SRO_UNIQUE_MAX_LEVEL_LOOT", NomadVar: "unique_max_level_loot", Default: "off", Catalogue: true},
-	// Owner, 2026-10-25 (narrowed 2026-10-26): every unique kill leaves one
-	// Seal of Star of the top degree and a Moon one in ten; no guaranteed
-	// Sun. Opt-in: "off" is native.
+	// Owner, 2026-10-25 (rates 2026-11-30): every unique kill leaves one
+	// Seal of Star of the top degree and a Moon one in five; the Sun drops
+	// at the unique's own chance. Opt-in: "off" is native.
 	{Env: "SRO_UNIQUE_SEAL_DROPS", NomadVar: "unique_seal_drops", Default: "off", Catalogue: true},
 	// Port-only, not native (owner 2026-11-24): the field uniques also spawn
 	// as build-locked STR and INT copies, each admitting only a character

@@ -16,7 +16,7 @@ needed.
 
 ## What is imported
 
-`scripts/build_alexandria_variant.py` runs `scripts/nasrun_import.py` after the mall avatars. Behind the switch:
+`scripts/variant/build_alexandria_variant.py` runs `scripts/content/nasrun_import.py` after the mall avatars. Behind the switch:
 
 | Rows | Type | VSRO ids |
 | --- | --- | --- |

@@ -97,7 +97,8 @@ test("every later-client category-01 row prints though the v1.150 table is silen
 		const [code, key] of [
 			[ 0x8A, "UIIT_STT_MAGIC_CUBE_INVENTORY_FULL" ],
 			[ 0x8E, "UIIT_STT_MAGIC_CUBE_STORE_SELL_ERROR" ],
-			[ 0xFE, "UIIT_STT_STORAGE_EXPANSION_USE_ERORR" ]
+			[ 0xFE, "UIIT_STT_STORAGE_EXPANSION_USE_ERORR" ],
+			[ 0x51, "UIIT_MGS_ERR_GOD_LEVEL" ]
 		]
 	) {
 		assert.deepEqual( nativeNoticeRoute( 1, code ), { kind: "silent" } );

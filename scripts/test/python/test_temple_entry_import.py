@@ -6,7 +6,6 @@ test_temple_entry_import.py - bounded import and reference-remap contracts
 ===========================================================================
 """
 import script_paths  # noqa: F401
-import copy
 import json
 import tempfile
 import unittest
@@ -14,11 +13,12 @@ from pathlib import Path
 from unittest import mock
 
 import later_fixtures
-import later_tables
+from content import later_tables
+from cap110 import cap110_monsters as cap110
 from test_hunting2_import import later_row, skill_row
 
-import temple_entry_import as entry
-from import_temple_entry_evidence import FW_DROP_PAIRS, forgotten_world_drop
+from content import temple_entry_import as entry
+from build.import_temple_entry_evidence import FW_DROP_PAIRS, forgotten_world_drop
 
 
 # ================
@@ -38,20 +38,6 @@ class TempleEntryImportTest(unittest.TestCase):
 			self.assertFalse(forgotten_world_drop(monster, item + "_OTHER"))
 
 	# ================
-	# test_summon_remap
-	# ================
-	def test_summon_remap(self):
-		row = ["0"] * 106
-		row[69] = str(entry.SUMMON_TAG)
-		row[70:78] = ["36048", "1", "4", "6", "36048", "1", "1", "1"]
-		before = copy.deepcopy(row)
-		entry.remap_summons([row], {36048: 99001})
-		self.assertEqual(row[70:78], ["99001", "1", "4", "6", "99001", "1", "1", "1"])
-		self.assertEqual(row[:70], before[:70])
-		with self.assertRaisesRegex(ValueError, "unimported"):
-			entry.remap_summons([before], {})
-
-	# ================
 	# test_off_and_pairing
 	# ================
 	def test_off_and_pairing(self):
@@ -69,7 +55,12 @@ class TempleEntryImportTest(unittest.TestCase):
 	def test_extracted_source_closure(self):
 		source = json.loads(entry.SOURCE.read_text(encoding="utf-8"))
 		self.assertEqual({(row["monster"], row["item"]) for row in source["fixed"]}, FW_DROP_PAIRS)
-		self.assertEqual(set(source["tactics"]), set(entry.KINDS[:7]))
+		self.assertEqual(set(source["tactics"]), set(entry.KINDS[:7]) | {"MOB_GOD_GHOST_ENVY_A1"})
+		# forgotten-world-envy-aggression-v1188.md claim 3: the Envy kinds'
+		# original reference is aggressive with a 400 sight range.
+		envy = source["tactics"]["MOB_GOD_GHOST_ENVY_A1"]
+		self.assertEqual(envy["AggressType"], 0)
+		self.assertEqual(envy["SightRange"], 400)
 		for row in source["fixed"]:
 			grade = int(row["item"].rsplit("_", 1)[1])
 			self.assertAlmostEqual(row["probability"], (0.3, 0.2, 0.2, 0.1)[grade - 1])
@@ -102,7 +93,7 @@ class TempleEntryImportTest(unittest.TestCase):
 				if index < 7:
 					row[89] = str(32101 + index)
 					skill = skill_row(32101 + index, "MSKILL_ENTRY_" + str(index))
-					skill[69] = str(entry.SUMMON_TAG)
+					skill[69] = str(cap110.SUMMON_TAG)
 					skill[70:78] = [str(36048 + index), "1", "4", "6", str(36048 + index), "1", "1", "1"]
 					skills.append(skill)
 				kinds.append(row)
@@ -134,9 +125,13 @@ class TempleEntryImportTest(unittest.TestCase):
 				mock.patch.object(entry.avatars, "open_archives", return_value=({"Media": (None, None)}, {})), \
 				mock.patch.object(entry.later_tables.Archive, "media", return_value=read), \
 				mock.patch.object(entry.shared, "copy_asset_closure", return_value=[]), \
-				mock.patch.object(entry.shared, "copy_resource_closure", return_value=[]):
+				mock.patch.object(entry.shared, "copy_resource_closure", return_value=[]) as closure:
 				first = entry.add_temple_entry(base, native, output, on)
 				second = entry.add_temple_entry(base, native, output, on)
+			# The pillars' models are seeded under Data's res/ folder, where the
+			# archive keeps them; a bare model column path misses.
+			self.assertIn({("Data", "res/quest/red_ins_quest_teleport.bsr")},
+				[call.args[0] for call in closure.call_args_list])
 			self.assertEqual(first["characters"], second["characters"])
 			self.assertEqual(first["items"], second["items"])
 			self.assertEqual(len(first["characters"]), 21)

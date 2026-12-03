@@ -12,7 +12,7 @@ delivery.json are not live. Everything else under the packs root is a
 superseded build output.
 
 Both the full pack build (assetPacks.mjs) and the pack garbage collector
-(gc_asset_packs.mjs) use this one rule, so they cannot disagree about what
+(assetCommands.mjs gc) use this one rule, so they cannot disagree about what
 may be retired.
 
 ===========================================================================
@@ -21,8 +21,9 @@ may be retired.
 import { containedPublicFile } from "./shared/assetPaths.mjs";
 import path from "node:path";
 
-// The index and its published sidecar (PUBLISHED_SIDECAR_SUFFIXES).
-const INDEX_SIDECARS = [ "", ".gz" ];
+// The index alone: its .json.gz sidecar is retired (#5005), so a stale
+// one left on disk is garbage this live set no longer protects.
+const INDEX_SIDECARS = [ "" ];
 
 /*
 ================

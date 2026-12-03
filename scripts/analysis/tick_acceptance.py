@@ -445,7 +445,8 @@ def self_test():
 # ================
 # main
 # ================
-def main(argv):
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
     parser = argparse.ArgumentParser(description="the #1820 tick acceptance window report")
     parser.add_argument("--before", help="metrics snapshot at window start (JSON)")
     parser.add_argument("--after", help="metrics snapshot at window end (JSON)")
@@ -475,7 +476,3 @@ def main(argv):
     except WindowError as err:
         print(f"tick_acceptance: refused: {err}", file=sys.stderr)
         return 2
-
-
-if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))

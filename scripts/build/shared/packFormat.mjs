@@ -21,6 +21,15 @@ import { sha256Hex } from "./hash.mjs";
 
 export const ASSET_PACK_MAGIC = "SROPACK2";
 export const ASSET_PACK_VERSION = 2;
+// The pack index (manifest.json) versions. 3 carries an aliases list
+// (assetPackAliases.mjs): paths served by another member row of the same
+// group. An index without aliases stays 2, so a build that has none
+// changes no byte and an older reader still admits it; the choice is
+// indexAliasFields'. The pack binary keeps ASSET_PACK_VERSION. Readers
+// admit both.
+export const ASSET_PACK_PLAIN_INDEX_VERSION = 2;
+export const ASSET_PACK_INDEX_VERSION = 3;
+export const ASSET_PACK_INDEX_VERSIONS = Object.freeze( [ ASSET_PACK_PLAIN_INDEX_VERSION, ASSET_PACK_INDEX_VERSION ] );
 export const ASSET_PACK_HEADER_FORMAT = "sro-asset-pack";
 export const ASSET_PACK_PREFIX_BYTES = 12;
 // The largest pack index (manifest.json) the browser reads: the client's

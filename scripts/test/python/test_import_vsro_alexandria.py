@@ -11,15 +11,18 @@ the native-versus-VSRO catalog comparison.
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import hashlib
 import os
 import struct
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
-import import_vsro_alexandria as alex  # noqa: E402
+from vsro import import_vsro_alexandria as alex
+from core import pin_file
+from core import prepare_client_resources
 
 
 def utf16_table(rows):
@@ -123,10 +126,29 @@ class RecordTests(unittest.TestCase):
 		self.assertEqual(alex.records("1\tA\n2\tB"), ["1\tA", "2\tB"])
 
 
+class OutputRootTests(unittest.TestCase):
+	"""--output-root, the one output argument every VSRO importer shares (#5038)."""
+
+	def parser(self):
+		import argparse
+		parser = argparse.ArgumentParser()
+		alex.add_output_root_argument(parser, "Some_extracted")
+		return parser
+
+	def test_the_default_is_the_folder_beside_this_game_roots_extraction(self):
+		self.assertEqual(self.parser().parse_args([]).output_root, alex.EXTRACTED_ROOT / "Some_extracted")
+
+	def test_a_named_folder_wins_so_a_caller_isolates_an_import_without_a_game_root(self):
+		named = Path(tempfile.gettempdir()) / "stage1-output"
+		self.assertEqual(self.parser().parse_args(["--output-root", str(named)]).output_root, named)
+
+
 class FlagTests(unittest.TestCase):
 	def test_unset_and_off_values_are_native(self):
-		for env in ({}, {alex.FLAG_ENV: ""}, {alex.FLAG_ENV: "0"}, {alex.FLAG_ENV: "off"}, {alex.FLAG_ENV: "no"}):
+		for env in ({}, {alex.FLAG_ENV: ""}, {alex.FLAG_ENV: "0"}, {alex.FLAG_ENV: "off"}):
 			self.assertFalse(alex.flag_enabled(env), env)
+		with self.assertRaisesRegex(ValueError, alex.FLAG_ENV):
+			alex.flag_enabled({alex.FLAG_ENV: "no"})
 
 	def test_on_values_enable(self):
 		for value in ("1", "on", "ON", "true", " True "):
@@ -285,7 +307,7 @@ class CatalogTests(unittest.TestCase):
 
 class PinTests(unittest.TestCase):
 	def setUp(self):
-		alex._verified_archives.clear()
+		pin_file.forget_verified_archives()
 		self.root = tempfile.TemporaryDirectory()
 		self.addCleanup(self.root.cleanup)
 		self.vsro = Path(self.root.name)
@@ -317,7 +339,7 @@ class PinTests(unittest.TestCase):
 		pins = self.pin("Map", b"map") | self.pin("Media", b"media")
 		alex.require_vsro_pin(self.vsro, ("Map", "Media"), pins)
 		(self.vsro / "Media.pk2").write_bytes(b"other media")
-		alex._verified_archives.clear()
+		pin_file.forget_verified_archives()
 		with self.assertRaises(SystemExit):
 			alex.require_vsro_pin(self.vsro, ("Map", "Media"), pins)
 
@@ -331,17 +353,17 @@ class PinTests(unittest.TestCase):
 	# ================
 	def test_a_later_step_admits_an_unchanged_verified_archive(self):
 		pins = self.pin("Media", b"the pinned client")
-		alex._verified_digests.clear()
+		pin_file.forget_verified_archives()
 		alex.verify_vsro_archive(self.vsro, "Media", pins)
 		alex.write_verified_archives(self.vsro)
 		archive = self.vsro / "Media.pk2"
 		stat = archive.stat()
 		archive.write_bytes(b"the pinned cliEnt")
 		os.utime(archive, ns=(stat.st_atime_ns, stat.st_mtime_ns))
-		alex._verified_archives.clear()
+		pin_file.forget_verified_archives()
 		self.assertEqual(alex.admit_verified_archives(self.vsro, pins), 1)
 		alex.verify_vsro_archive(self.vsro, "Media", pins)
-		alex._verified_archives.clear()
+		pin_file.forget_verified_archives()
 		os.utime(archive, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
 		self.assertEqual(alex.admit_verified_archives(self.vsro, pins), 0)
 		with self.assertRaises(SystemExit):
@@ -349,10 +371,10 @@ class PinTests(unittest.TestCase):
 
 	def test_a_record_of_another_pin_is_not_admitted(self):
 		pins = self.pin("Media", b"the pinned client")
-		alex._verified_digests.clear()
+		pin_file.forget_verified_archives()
 		alex.verify_vsro_archive(self.vsro, "Media", pins)
 		alex.write_verified_archives(self.vsro)
-		alex._verified_archives.clear()
+		pin_file.forget_verified_archives()
 		self.assertEqual(alex.admit_verified_archives(self.vsro, {"Media": "0" * 64}), 0)
 		self.assertEqual(alex.admit_verified_archives(self.vsro / "absent", pins), 0)
 
@@ -364,109 +386,29 @@ class PinTests(unittest.TestCase):
 			self.assertTrue(all(c in "0123456789abcdef" for c in digest), digest)
 
 
-class ArchiveIndexTests(unittest.TestCase):
-	"""#3590: a directory is walked once per process for the same archive bytes."""
-
-	def setUp(self):
-		alex._archive_indexes.clear()
-		self.addCleanup(alex._archive_indexes.clear)
-		self.walks = 0
-		original = alex.sro_pk2.read_directory
-
-		def counting(data, blocks=None):
-			self.walks += 1
-			return [alex.sro_pk2.Entry(r"Server_Dep\A.txt", len(data), 1)]
-
-		alex.sro_pk2.read_directory = counting
-		self.addCleanup(setattr, alex.sro_pk2, "read_directory", original)
-
-	def test_the_same_bytes_are_walked_once(self):
-		first = alex.archive_index(b"archive one")
-		second = alex.archive_index(bytes(b"archive one"))
-		self.assertEqual(self.walks, 1)
-		self.assertEqual(list(first), ["server_dep/a.txt"])
-		first.clear()
-		self.assertEqual(list(second), ["server_dep/a.txt"], "a caller's edit stays in its own copy")
-		self.assertEqual(list(alex.archive_index(b"archive one")), ["server_dep/a.txt"])
-
-	def test_other_bytes_are_walked_again(self):
-		alex.archive_index(b"archive one")
-		index = alex.archive_index(b"archive two!")
-		self.assertEqual(self.walks, 2)
-		self.assertEqual(index["server_dep/a.txt"].offset, len(b"archive two!"))
-
-
-class PinnedIndexTests(unittest.TestCase):
-	"""A pinned archive's directory is walked once per cache, not once per release."""
-
-	SHA = "a" * 64
-
-	def setUp(self):
-		alex._archive_indexes.clear()
-		self.addCleanup(alex._archive_indexes.clear)
-		self.cache = Path(self.enterContext(tempfile.TemporaryDirectory()))
-		self.walks = 0
-		original = alex.sro_pk2.read_directory
-
-		def counting(data, blocks=None):
-			self.walks += 1
-			return [alex.sro_pk2.Entry(r"Server_Dep\A.txt", 2, 3)]
-
-		alex.sro_pk2.read_directory = counting
-		self.addCleanup(setattr, alex.sro_pk2, "read_directory", original)
-
-	def index(self, data=b"archive one"):
-		# A new process: nothing in memory, only what the cache holds.
-		alex._archive_indexes.clear()
-		return alex.pinned_index(data, self.SHA, self.cache)
-
-	def test_a_second_release_reads_the_walk_back(self):
-		first = self.index()
-		second = self.index()
-		self.assertEqual(self.walks, 1)
-		self.assertEqual({k: (e.path, e.offset, e.size) for k, e in second.items()},
-			{k: (e.path, e.offset, e.size) for k, e in first.items()})
-		self.assertEqual(second["server_dep/a.txt"].path, r"Server_Dep\A.txt", "the original-case path survives")
-
-	def test_a_cache_file_that_cannot_be_trusted_is_walked_again(self):
-		self.index()
-		path = self.cache / f"index-{self.SHA}.json"
-		for bad in (b"not json", b'{"format": "other"}', path.read_bytes().replace(self.SHA.encode(), b"b" * 64)):
-			path.write_bytes(bad)
-			self.index()
-		self.assertEqual(self.walks, 4)
-		# An entry past the end of these bytes is not this archive's.
-		self.index(b"abc")
-		self.assertEqual(self.walks, 5)
-
-
 class CachedPinTests(unittest.TestCase):
 	"""require_pins_with_cache hashes an unchanged pinned archive once across runs."""
 
 	def setUp(self):
-		alex._verified_archives.clear()
-		alex._verified_digests.clear()
-		self.addCleanup(alex._verified_archives.clear)
-		self.addCleanup(alex._verified_digests.clear)
+		pin_file.forget_verified_archives()
+		self.addCleanup(pin_file.forget_verified_archives)
 		self.vsro = Path(self.enterContext(tempfile.TemporaryDirectory()))
 		self.cache = self.vsro / "cache"
 		payload = b"the pinned client"
 		(self.vsro / "Media.pk2").write_bytes(payload)
 		self.pins = {"Media": hashlib.sha256(payload).hexdigest()}
 		self.hashes = 0
-		original = alex.file_digest
+		original = prepare_client_resources.file_digest
 
 		def counting(path):
 			self.hashes += 1
 			return original(path)
 
-		alex.file_digest = counting
-		self.addCleanup(setattr, alex, "file_digest", original)
+		self.enterContext(mock.patch.object(prepare_client_resources, "file_digest", counting))
 
 	def run_once(self):
 		# A new process: only the cache's record carries over.
-		alex._verified_archives.clear()
-		alex._verified_digests.clear()
+		pin_file.forget_verified_archives()
 		alex.require_pins_with_cache(self.vsro, ("Media",), self.cache, self.pins)
 
 	def test_an_unchanged_archive_is_hashed_once(self):

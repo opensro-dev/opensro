@@ -342,6 +342,3 @@ def snapshot(pairs):
 			quest["overrides"] = sorted(overrides.get(code, []), key=lambda slot: int(slot, 16))
 			quests[code] = quest
 	return {"format": FORMAT, "dumpSHA256": hashes, "quests": dict(sorted(quests.items()))}
-
-if __name__ == "__main__":
-	main()

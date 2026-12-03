@@ -9,12 +9,12 @@ remapping, native preservation and refusal of an unresolved reference.
 
 ===========================================================================
 """
-import script_paths  # noqa: F401  (puts scripts/ and its build folders on sys.path, #3410)
+import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import sys
 import unittest
 from pathlib import Path
 
-import cap110_skills as skills  # noqa: E402
+from cap110 import cap110_skills as skills
 
 WIDTH = 118
 

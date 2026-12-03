@@ -83,11 +83,14 @@ that deployment pins.
 ================
 */
 type Manifest struct {
-	Format          string       `json:"format"`
-	SchemaVersion   int          `json:"schemaVersion"`
-	GameVersion     string       `json:"gameVersion"`
-	DataVersion     string       `json:"dataVersion"`
-	SourceRevision  string       `json:"sourceRevision"`
+	Format         string `json:"format"`
+	SchemaVersion  int    `json:"schemaVersion"`
+	GameVersion    string `json:"gameVersion"`
+	DataVersion    string `json:"dataVersion"`
+	SourceRevision string `json:"sourceRevision"`
+	// Imports names the content imports the tree was built with (empty for
+	// a native tree); only the data tests read it (clientdata).
+	Imports         []string     `json:"imports,omitempty"`
 	Projection      string       `json:"projection"`
 	ProtocolVersion int          `json:"protocolVersion"`
 	ContentDigest   string       `json:"contentDigest"`

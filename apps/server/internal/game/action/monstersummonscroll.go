@@ -9,7 +9,7 @@ names a monster in its first parameter on one path, so the port does too:
 
   - the Rigid L2 unique scrolls (later-native content, on with the later
     game, owner 2026-11-24): down-scaled "Rigid" copies of the field
-    uniques (MOB_<X>_L2), staged by the build (scripts/rigid_import.py);
+    uniques (MOB_<X>_L2), staged by the build (scripts/content/rigid_import.py);
   - the anti-bot stone ITEM_ETC_AUTOMOB (native v1.150 data, 3/3/3/2):
     it calls MOB_AUTOMOB, which every viewer's client draws as the last
     COS it targeted and removes without a fade (the client half lives in

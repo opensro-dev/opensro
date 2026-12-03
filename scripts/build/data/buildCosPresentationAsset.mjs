@@ -40,9 +40,7 @@ rows that can be sold have their SellPrice in a refObjId -> price sale map.
 ===========================================================================
 */
 import path from "node:path";
-import { refreshPrecompressedSidecars } from "../generatedManifestSidecars.mjs";
 import { exportDataAsset } from "../shared/dataAssetExport.mjs";
-import { isMainScript } from "../shared/fsUtils.mjs";
 import { listTextDataShardNamesSync, readTextDataRowsSync } from "../shared/textDataIo.mjs";
 import { publicRoot, retailTextdataRoot } from "../world/paths.mjs";
 
@@ -124,9 +122,6 @@ export async function buildCosPresentationAsset( options = {} ) {
 	} );
 	// The packs carry the compressed sidecars; a stale one would ship the
 	// previous rows.
-	await refreshPrecompressedSidecars( [ outPath ], { onlyWhenStale: true } );
 	console.log( `[cos-presentation] wrote ${Object.keys( rows ).length} COS reference row(s)` );
 	return { outPath, rows: Object.keys( rows ).length };
 }
-
-if ( isMainScript( import.meta.url ) ) await buildCosPresentationAsset();

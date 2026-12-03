@@ -202,6 +202,28 @@ export function regionOffsetXZ( fromRegion: number, toRegion: number ): [number,
 
 /*
 ================
+nativeDistanceSquared
+
+Navigation_CalculateDisplacementAndDistanceSq (879250): the squared 3D
+distance from one region-local point to another, the region offset
+(regionOffsetXZ) added to the planar steps, with the float stores between
+steps.
+================
+*/
+export function nativeDistanceSquared(
+	from: RegionXZ & { readonly y: number; },
+	to: RegionXZ & { readonly y: number; }
+): number {
+	const f = Math.fround,
+		[ox, oz] = regionOffsetXZ( from.regionId, to.regionId ),
+		dx = f( f( to.x - from.x ) + ox ),
+		dz = f( f( to.z - from.z ) + oz ),
+		dy = f( to.y - from.y );
+	return f( dx * dx + dy * dy + dz * dz );
+}
+
+/*
+================
 regionOriginXZ
 
 The world-unit origin of regionId's local frame: its sector's corner

@@ -14,15 +14,17 @@ import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-const { NATIVE_LEVEL_CAP, EXPANSION_LEVEL_CAP, publishedLevelCap } = await import(
+const { NATIVE_LEVEL_CAP, DEGREE_TEN_LEVEL_CAP, EXPANSION_LEVEL_CAP, publishedLevelCap } = await import(
 	sourceFileUrl( "src/engine/foundation/gameplay/level-cap.ts" ).href
 );
 
-test("an unpublished cap is the native one; the server's two values pass through", () => {
+test("an unpublished cap is the native one; the server's three values pass through", () => {
 	assert.equal( NATIVE_LEVEL_CAP, 90 );
+	assert.equal( DEGREE_TEN_LEVEL_CAP, 100 );
 	assert.equal( EXPANSION_LEVEL_CAP, 110 );
 	assert.equal( publishedLevelCap( undefined ), 90 );
 	assert.equal( publishedLevelCap( 90 ), 90 );
+	assert.equal( publishedLevelCap( 100 ), 100 );
 	assert.equal( publishedLevelCap( 110 ), 110 );
 });
 

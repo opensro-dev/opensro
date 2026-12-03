@@ -11,13 +11,13 @@ import unittest
 from pathlib import Path
 
 import script_paths  # noqa: F401
-import alexandria_npcs as characters
-import cap110_monsters as cap110
-import import_vsro_alexandria as tables
+from content import alexandria_npcs as characters
+from cap110 import cap110_monsters as cap110
+from vsro import import_vsro_alexandria as tables
 import later_fixtures
-import later_tables
-import later_world_import as later
-import temple_trigger_import as triggers
+from content import later_tables
+from content import later_world_import as later
+from content import temple_trigger_import as triggers
 
 
 # ================
@@ -142,6 +142,18 @@ class TempleTriggerImportTest(unittest.TestCase):
 		self.assertEqual(counts, {"NPC_FWORLD_RECALL_PARTY": 92, "NPC_INS_EXIT_TELEPORT": 40})
 		self.assertEqual(source["worlds"]["63"][0]["nest"], 30044)
 		self.assertEqual(source["worlds"]["63"][0]["region"], 32484)
+
+	# ================
+	# test_model_seeds_sit_under_res
+	#
+	# The attendants' and gates' model column names a path relative to the
+	# archive's res/ folder; the closure seed must carry the prefix, or the
+	# walk misses every model.
+	# ================
+	def test_model_seeds_sit_under_res(self):
+		rows = [vsro_character_row(36032, "NPC_INS_EXIT_TELEPORT")]
+		self.assertEqual(triggers.shared.character_model_seeds(rows, triggers.characters.MODEL_COLUMN),
+			{("Data", "res/npc/attendant.bsr")})
 
 	# ================
 	# test_attendant_refs_select_the_two_kinds

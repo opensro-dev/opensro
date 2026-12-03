@@ -13,7 +13,7 @@ import json
 import struct
 from pathlib import Path
 
-from loot_sql_pages import Backup, variable_fields
+from build.loot_sql_pages import Backup, variable_fields
 
 
 # ================
@@ -277,7 +277,3 @@ def main():
 		write_json(args.output / (name + "-rewards-source.json"), result)
 		write_json(args.output / (name + "-drops-source.json"), read_drops(getattr(args, name), media))
 		print(name, "fixed", len(result["fixed"]), "random", len(result["random"]), "custom", len(result["custom"]))
-
-
-if __name__ == "__main__":
-	main()

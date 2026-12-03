@@ -21,14 +21,12 @@ Run only when updating evidence:
 import argparse
 import hashlib
 import struct
-import sys
 from pathlib import Path
 
-from import_loot_evidence import write_json
-from loot_sql_pages import Backup, variable_fields
+from build.import_loot_evidence import write_json
+from build.loot_sql_pages import Backup, variable_fields
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from roc_import import KINDS  # noqa: E402
+from content.roc_import import KINDS
 
 OUTPUT = Path(__file__).resolve().parents[1] / "data" / "roc" / "rewards-source.json"
 FORMAT = "opensro-roc-rewards-source-v1"
@@ -142,7 +140,3 @@ def main():
 	result = read_rewards(args.vsro, lambda code: code in KINDS)
 	write_json(args.output, result)
 	print("fixed", len(result["fixed"]), "random", len(result["random"]), "groups", len(result["groups"]))
-
-
-if __name__ == "__main__":
-	main()

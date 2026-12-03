@@ -17,8 +17,10 @@ import {
 	REQUIRED_RUNTIME_TEXT_ASSETS
 } from "../../../../scripts/build/assetPackOwnership.mjs";
 import { validateAssetPackIndex } from "../../../../scripts/build/assetPackIndexValidation.mjs";
+import { indexAliasFields, indexedPaths } from "../../../../scripts/build/assetPackAliases.mjs";
 import { SOURCE_MAP_ROOT } from "../build-metadata.mjs";
 import {
+	ASSET_PACK_INDEX_VERSIONS,
 	ASSET_PACK_MAGIC,
 	ASSET_PACK_VERSION,
 	decodeStoredMember,
@@ -66,6 +68,9 @@ const audiences = {
 	"ui-icons": "public",
 	"particle-textures": "public",
 	"texture-variants-astc": "public",
+	// The v1.696 interface option (#5148): the same files game-images and
+	// game-data carried before they moved to their own lazy group.
+	"v1696-interface": "public",
 	"texture-variants-hd-bc7": "public",
 	"texture-variants-hd-astc": "public",
 	"game-models": "public",
@@ -97,7 +102,7 @@ publicIndex
 */
 export function publicIndex( index ) {
 	if (
-		index?.format !== "sro-asset-pack-index" || index.version !== ASSET_PACK_VERSION ||
+		index?.format !== "sro-asset-pack-index" || !ASSET_PACK_INDEX_VERSIONS.includes( index.version ) ||
 		!Array.isArray( index.groups ) ||
 		!Array.isArray( index.assets )
 	) throw Error( "Invalid publication authority" );
@@ -113,7 +118,20 @@ export function publicIndex( index ) {
 	}
 	const groups = index.groups.filter( g => audiences[g.name] === "public" );
 	const names = new Set( groups.map( g => g.name ) );
-	return { ...index, groups, assets: index.assets.filter( a => names.has( a.group ) && !isPrivateAsset( a.path ) ) };
+	const assets = index.assets.filter( a => names.has( a.group ) && !isPrivateAsset( a.path ) );
+	// An alias (scripts/build/assetPackAliases.mjs) goes with its group and
+	// its own path's audience. A public alias of a private member would ship
+	// a path without bytes: refuse it instead of dropping it.
+	const aliases = (index.aliases ?? []).filter( a => names.has( a.group ) && !isPrivateAsset( a.path ) );
+	if ( aliases.length > 0 ) {
+		const kept = new Set( assets.map( a => a.path.toLowerCase() ) );
+		for ( const a of aliases ) {
+			if ( !kept.has( a.of.toLowerCase() ) ) throw Error( "Public alias of a withheld member: " + a.path );
+		}
+	}
+	// The projected index's version follows the aliases it keeps.
+	const { aliases: _allAliases, ...rest } = index;
+	return { ...rest, groups, assets, ...indexAliasFields( aliases ) };
 }
 /*
 ================
@@ -369,7 +387,7 @@ async function verifyRuntimeTextAssets( root, manifest ) {
 	};
 	const index = JSON.parse( (await readRoute( "/assets/packs/manifest.json" )).toString( "utf8" ) );
 	const published = publicIndex( index );
-	requireRuntimeTextAssets( published.assets.map( row => row.path ) );
+	requireRuntimeTextAssets( indexedPaths( published ) );
 	validateAssetPackIndex( index );
 	const packs = new Map();
 	for ( const name of REQUIRED_RUNTIME_TEXT_ASSETS ) {

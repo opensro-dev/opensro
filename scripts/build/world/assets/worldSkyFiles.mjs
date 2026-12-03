@@ -27,16 +27,20 @@ SRO_BUILD_HASH_CACHE=0 reads every file, as before.
 */
 import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
+import { gunzipSync } from "node:zlib";
 import { buildStatePath } from "../../../lib/generatedRoot.mjs";
 import { fileHashCacheDisabled, openFileHashCache } from "../../shared/fileHashCache.mjs";
 import { readJsonOrUndefined } from "../../shared/jsonOut.mjs";
 import { writeStateJson } from "../../shared/stateFile.mjs";
+import { isGzipPrimaryJson } from "../constants.mjs";
 
 const LEDGER_FORMAT = "sro-world-sky-ledger";
 const LEDGER_VERSION = 1;
 // The top-level key a sky-carrying world file spells. The world writers are
 // JSON.stringify, which never escapes a key's characters.
 export const SKY_KEY = Buffer.from( '"sky"' );
+// worldRoot is the published /assets/world folder.
+const WORLD_PUBLIC_PREFIX = "/assets/world/";
 
 /*
 ================
@@ -60,7 +64,9 @@ async function openLedger( ledgerPath ) {
 worldSkyFiles
 
 Every .json file under worldRoot whose bytes contain SKY_KEY, in readdir
-order, each as { file, bytes } with the bytes read by this call. options
+order, each as { file, bytes, gzipPrimary } with the bytes read by this
+call. A gzip-only bundle (constants.mjs isGzipPrimaryJson) is read from its
+.json.gz and reported under its .json name with gzipPrimary set. options
 name other cache and ledger files (tests); by default both live in the
 build state beside the generated tree.
 ================
@@ -72,7 +78,9 @@ export async function worldSkyFiles( worldRoot, options = {} ) {
 	const verdicts = Object.create( null );
 	const found = [];
 	for ( const name of await readdir( worldRoot, { recursive: true } ) ) {
-		if ( !name.endsWith( ".json" ) ) continue;
+		const gzipPrimary = name.endsWith( ".json.gz" ) &&
+			isGzipPrimaryJson( WORLD_PUBLIC_PREFIX + name.slice( 0, -".gz".length ).replaceAll( "\\", "/" ) );
+		if ( !name.endsWith( ".json" ) && !gzipPrimary ) continue;
 		const file = path.join( worldRoot, name );
 		const fileStat = await stat( file );
 		const sha256 = hashCache.peekFileHash( file, fileStat );
@@ -80,10 +88,13 @@ export async function worldSkyFiles( worldRoot, options = {} ) {
 			verdicts[sha256] = false;
 			continue;
 		}
-		const bytes = await readFile( file );
+		// The verdict is keyed by the bytes on disk; a gzip-only bundle
+		// is judged by its JSON.
+		const stored = await readFile( file );
+		const bytes = gzipPrimary ? gunzipSync( stored ) : stored;
 		const has = bytes.includes( SKY_KEY );
-		verdicts[hashCache.noteFileBytes( file, fileStat, bytes )] = has;
-		if ( has ) found.push( { file, bytes } );
+		verdicts[hashCache.noteFileBytes( file, fileStat, stored )] = has;
+		if ( has ) found.push( { file: gzipPrimary ? file.slice( 0, -".gz".length ) : file, bytes, gzipPrimary } );
 	}
 	await hashCache.save();
 	if ( !fileHashCacheDisabled() ) {

@@ -10,7 +10,7 @@ Create one premium game VFX particle texture atlas on genuine transparent alpha,
 
 Keep frost-wind.png as the editable source. Run from the repository root:
 
-    python scripts/build/char/build_penguin_blizzard_atlas.py
+    node scripts/tasks/task.mjs python scripts/build/char/build_penguin_blizzard_atlas.py
 
 The shared compiler creates a 512px BC3 atlas with transparent filtering gutters, clears insignificant alpha-matte RGB and records the source SHA-256. The generated TypeScript asset ships inside the client bundle. Existing BC3 upload/software fallback handles it; no PK2 changes or separate asset hosting are required.
 

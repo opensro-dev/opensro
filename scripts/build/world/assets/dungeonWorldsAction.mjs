@@ -25,6 +25,9 @@ water images, on a hit and a miss alike.
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { compressGzipSync, GZIP_SUFFIX } from "../../shared/compressionUtils.mjs";
+import { WORLD_GZIP_LEVEL } from "../constants.mjs";
+import { publishedFile, retireRawJson } from "../io.mjs";
 import { runGraph } from "../../graph/graph.mjs";
 import { copyIntoPublicTree } from "../../shared/publicWrite.mjs";
 import { publishBytesAtomically } from "../../shared/atomicPublish.mjs";
@@ -95,15 +98,13 @@ export function dungeonWorldsAction( sectors, root = publicRoot ) {
 		outputRoot: root,
 		outputs: [
 			relativePublic( DUNGEON_RESOURCE_PUBLIC_PATH ),
-			...sectors.map( sector => relativePublic( dungeonRegionPublicPath( sector ) ) )
+			...sectors.map( sector => relativePublic( dungeonRegionPublicPath( sector ) ) + GZIP_SUFFIX )
 		],
 		code: [ MODULE_FILE ],
 		params: { sectors },
 		discoverRoots: DUNGEON_READ_ROOTS,
 		run: async () => {
-			// The sidecars are the family's (onlyWhenStale after the action),
-			// never an undeclared output of the action.
-			await buildDungeonResourceManifest( { targetPath: manifestPath, refreshSidecars: false } );
+			await buildDungeonResourceManifest( { targetPath: manifestPath } );
 			const manifest = JSON.parse( await readFile( manifestPath, "utf8" ) );
 			const built = await buildDungeonWorlds( manifest, { publishFiles: false } );
 			const admitted = [ ...built.bundles.keys() ].sort( ( a, b ) => a - b );
@@ -112,8 +113,12 @@ export function dungeonWorldsAction( sectors, root = publicRoot ) {
 			}
 			const records = new Map();
 			for ( const [sector, bundle] of built.bundles ) {
-				const file = path.join( root, relativePublic( dungeonRegionPublicPath( sector ) ) );
-				await publishBytesAtomically( file, Buffer.from( JSON.stringify( bundle ) ) );
+				// Published as its .json.gz alone (constants.mjs
+				// isGzipPrimaryJson), at the level the sidecar pass used, so
+				// the pack members keep their bytes.
+				const file = publishedFile( dungeonRegionPublicPath( sector ), root );
+				const json = Buffer.from( JSON.stringify( bundle ) );
+				await publishBytesAtomically( file, compressGzipSync( json, { level: WORLD_GZIP_LEVEL } ) );
 				for ( const record of bundle.objects.resources.textures ) records.set( record.imagePublicPath, record );
 			}
 			return {
@@ -166,6 +171,8 @@ export async function publishDungeonWorlds( store, root = publicRoot ) {
 	const outcome = (await runGraph( [ action ], { store } ))[action.name];
 	await copyReferencedWaterImages( resolveWaterTextures() );
 	await publishTextureRecords( outcome.result.textureRecords, root );
+	// A raw bundle left by a build before the bundles went gzip-only.
+	for ( const sector of sectors ) await retireRawJson( publishedFile( dungeonRegionPublicPath( sector ), root ) );
 	return {
 		hit: outcome.hit,
 		manifestFile: path.join( root, relativePublic( DUNGEON_RESOURCE_PUBLIC_PATH ) ),

@@ -52,6 +52,12 @@ func (rt *Runtime) EntryEventFrames(division string, c *enterworld.Character) []
 	packets = append(packets, rt.ChristmasEntryFrames(division, c)...)
 	packets = append(packets, rt.macroEntryFrames(c)...)
 	packets = append(packets, rt.reverseUserPointEntryFrames(c)...)
+	for _, frame := range rt.collectionBookEntryFrames(c) {
+		packets = append(packets, enterworld.NewPacket(frame.Opcode, frame.Payload))
+	}
+	// Port-only, not native (SRO_JOB_WAR, jobwar.go): the pending event
+	// payouts, before the division lock below (the payment takes it).
+	packets = append(packets, rt.jobWarEntryFrames(division, c)...)
 	if c == nil || rt.sookArena == nil {
 		return packets
 	}

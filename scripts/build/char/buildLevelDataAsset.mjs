@@ -13,9 +13,7 @@ all three by level so the browser quote and server transaction use the same tabl
 */
 import fs from "node:fs";
 import path from "node:path";
-import { refreshPrecompressedSidecars } from "../generatedManifestSidecars.mjs";
 import { exportDataAsset } from "../shared/dataAssetExport.mjs";
-import { isMainScript } from "../shared/fsUtils.mjs";
 import { readTextDataLinesSync, splitTextDataRow } from "../shared/textDataIo.mjs";
 import { retailTextdataRoot, publicRoot } from "../world/paths.mjs";
 
@@ -92,11 +90,6 @@ export async function buildLevelDataAsset() {
 	}
 	const { outPath } = exportDataAsset( { publicRoot, outputFileName: "levelData.json", value: table } );
 	// The packs carry the compressed sidecar; a stale one would ship the old rows.
-	await refreshPrecompressedSidecars( [ outPath ], { onlyWhenStale: true } );
 	console.log( `[level-data] wrote ${rows} level rows -> ${path.relative( publicRoot, outPath )}` );
 	return { written: true, records: rows, outPath };
-}
-
-if ( isMainScript( import.meta.url ) ) {
-	await buildLevelDataAsset();
 }

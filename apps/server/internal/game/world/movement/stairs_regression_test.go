@@ -66,7 +66,7 @@ func TestOwnedCellCollisionUsesTopologyNotChordHeight(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var point objectContactPoint
-			_, blocked := objectMeshChordContactDetail(mesh, 10, 10, 0, 80, 80, 0, 1, nil, &point, tc.opts)
+			_, blocked := objectMeshChordContactDetail(mesh, 10, 10, 0, 80, 80, 0, 1, nil, &point, simulation.GateRule{}, "", tc.opts)
 			if blocked != tc.blocked {
 				t.Fatalf("blocked=%v want %v", blocked, tc.blocked)
 			}

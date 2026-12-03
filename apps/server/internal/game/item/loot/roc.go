@@ -5,7 +5,7 @@ roc.go - the Roc range's database rewards (#3399 step 5b)
 
 Port-only, not native: SRO_ROC's. The v1.150 loot catalogue has no rule
 for the Roc kinds, because the v1.150 client lacks them. roc-rewards.txt
-(scripts/roc_rewards.py) carries the rules the vSRO backup authors for
+(scripts/content/roc_rewards.py) carries the rules the vSRO backup authors for
 them, cut at build time to the items the variant installs, in the
 cap110-rewards.txt shape. InitRoc joins it after InitCap110, so the Roc
 rules ride beside the cap110 overlay's and change no rule either owns.

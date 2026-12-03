@@ -43,17 +43,17 @@ commands from the repository root; activation is unnecessary.
 Windows PowerShell:
 
 ```powershell
-py -3.12 -m venv .state/re-venv
-& ./.state/re-venv/Scripts/python.exe -m pip install --only-binary=:all: pefile==2024.8.26 capstone==5.0.9
-& ./.state/re-venv/Scripts/python.exe -c "import pefile, capstone; print(pefile.__version__, capstone.__version__)"
+py -3.12 -m venv .state/re/re-venv
+& ./.state/re/re-venv/Scripts/python.exe -m pip install --only-binary=:all: pefile==2024.8.26 capstone==5.0.9
+& ./.state/re/re-venv/Scripts/python.exe -c "import pefile, capstone; print(pefile.__version__, capstone.__version__)"
 ```
 
 Linux/macOS, with Python 3.12 installed:
 
 ```sh
-python3.12 -m venv .state/re-venv
-.state/re-venv/bin/python -m pip install --only-binary=:all: pefile==2024.8.26 capstone==5.0.9
-.state/re-venv/bin/python -c 'import pefile, capstone; print(pefile.__version__, capstone.__version__)'
+python3.12 -m venv .state/re/re-venv
+.state/re/re-venv/bin/python -m pip install --only-binary=:all: pefile==2024.8.26 capstone==5.0.9
+.state/re/re-venv/bin/python -c 'import pefile, capstone; print(pefile.__version__, capstone.__version__)'
 ```
 
 Reuse this environment on later sessions and verify its package versions. If a
@@ -162,7 +162,7 @@ if __name__ == "__main__":
 PowerShell example; replace both paths with your actual locations:
 
 ```powershell
-$rePython = (Resolve-Path .state/re-venv/Scripts/python.exe).Path
+$rePython = (Resolve-Path .state/re/re-venv/Scripts/python.exe).Path
 $researchDir = 'D:/sro-research'
 $clientExe = 'D:/games/SRO_Client.exe'
 $serverExe = '<path to the server binary>'
@@ -173,7 +173,7 @@ $serverExe = '<path to the server binary>'
 To inspect a window, use `--va 0xADDRESS --size 0x40 --sha256 HASH`, substituting
 a real preferred VA and the saved full hash. Start with the printed entry VA
 for a tool smoke test; it is usually startup code, not the gameplay feature.
-Repeat separately for the server. On POSIX use `.state/re-venv/bin/python` with
+Repeat separately for the server. On POSIX use `.state/re/re-venv/bin/python` with
 the same script arguments.
 
 Three addresses must stay distinct:
@@ -232,14 +232,14 @@ follow the repository's documented inference policy and label the inference.
 Install only when the investigation needs emulation:
 
 ```powershell
-& ./.state/re-venv/Scripts/python.exe -m pip install --only-binary=:all: unicorn==2.1.4
-& ./.state/re-venv/Scripts/python.exe -c "from unicorn import Uc, UC_ARCH_X86, UC_MODE_32; Uc(UC_ARCH_X86, UC_MODE_32); print('Unicorn ready')"
+& ./.state/re/re-venv/Scripts/python.exe -m pip install --only-binary=:all: unicorn==2.1.4
+& ./.state/re/re-venv/Scripts/python.exe -c "from unicorn import Uc, UC_ARCH_X86, UC_MODE_32; Uc(UC_ARCH_X86, UC_MODE_32); print('Unicorn ready')"
 ```
 
 On POSIX replace the interpreter path as above. Use the
 [Unicorn Python package](https://pypi.org/project/unicorn/2.1.4/).
 For a concrete repository example, read
-[`native-region-move-reference.py`](../../apps/client-next/tools/native-region-move-reference.py)
+[`native-region-move-reference.py`](../../apps/client-next/tools/native/native-region-move-reference.py)
 before running it. It pins one client hash and constructs specific states; it is
 not a generic harness for another build or for the server binary.
 

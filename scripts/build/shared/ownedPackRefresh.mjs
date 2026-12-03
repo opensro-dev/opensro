@@ -43,7 +43,6 @@ export async function refreshOwnedPackFiles( request ) {
 	return refreshPackGroups( {
 		name: request.name,
 		timed: request.timed,
-		manifestSidecars: request.manifestSidecars,
 		deltas: [ ...deltas ].map( ( [groupName, files] ) => ({ groupName, files, startup: request.startup }) )
 	} );
 }

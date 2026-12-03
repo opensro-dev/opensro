@@ -12,7 +12,6 @@ files listed in dungeoninfo.txt.
 import { resolveDungeonWater } from "./dungeonWater.mjs";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
-import { refreshPrecompressedSidecars } from "../../generatedManifestSidecars.mjs";
 import { sha256Hex } from "../../shared/hash.mjs";
 import { BinaryReader } from "../../shared/jmxBinaryReader.mjs";
 import { writeJsonIfChanged } from "../../shared/jsonOut.mjs";
@@ -24,6 +23,11 @@ import { readDungeonInfoRows } from "./dungeonInfo.mjs";
 const DUNGEON_RESOURCE_FORMAT = "sro-dungeon-resources";
 const DUNGEON_RESOURCE_VERSION = 3;
 export const DUNGEON_RESOURCE_PUBLIC_PATH = "/assets/world/dungeon/dungeon-resources.json";
+
+// The builder 0xAD19F0 stores the constant 99999.0 (the dword at 0xC3B78C)
+// into D3DLIGHT9::Range for every authored Light1 point light; no DOF scalar
+// is a range. Recorded in research/findings/dungeon-block-light-attenuation.md.
+const DUNGEON_LIGHT_RANGE = 99999;
 
 /*
 ================
@@ -97,10 +101,6 @@ export async function buildDungeonResourceManifest( options = {} ) {
 
 	await mkdir( path.dirname( targetPath ), { recursive: true } );
 	await writeJsonIfChanged( targetPath, manifest );
-	// A cached build (dungeonWorldsAction.mjs) leaves the sidecars to its caller.
-	if ( options.refreshSidecars !== false ) {
-		await refreshPrecompressedSidecars( [ targetPath ], { onlyWhenStale: true } );
-	}
 	return {
 		publicPath: DUNGEON_RESOURCE_PUBLIC_PATH,
 		dungeonCount: manifest.entries.length,
@@ -344,25 +344,24 @@ export function readDofPresentation( bytes, sourcePath ) {
 			// DunBlockLightEntry, read by CRTDunBlock_ReadFromArchive
 			// (0x00AD8090): a counted name, the position, three colour
 			// triplets and three scalars (15 floats at entry +0x1C). The
-			// runtime entry->D3DLIGHT9 builder was not located in the
-			// client binary, so the triplet semantics are an inference:
-			// authored order diffuse, ambient, specular. Two independent
-			// sources agree: in every shipped DOF the second triplet is
-			// the darkest and the third the brightest (the D3D
-			// fill/highlight order), and the frozen legacy oracle
-			// (tests/oracles .../dungeon/parseDof.ts) annotates the same
-			// order "per wiki". The scalars are range, linear attenuation,
-			// constant attenuation (the constant is 1.5 across the Qin-Shi
-			// floors and 0 in Donwhang, the linear term 0.005-0.02
-			// throughout); exported below as the (constant, linear) pair.
+			// entry's builder 0xAD19F0 fills D3DLIGHT9 in the same order:
+			// fields 3-5 Diffuse, 6-8 Ambient, 9-11 Specular, Range the
+			// constant 99999.0 (0xC3B78C), then fields 12/13/14 into
+			// Attenuation0/1/2 (0xAD1A96..0xAD1AAB).
+			// RenderLight_ApplyLight1 (0xA5A7F0) uploads (Att0, Att1, Att2,
+			// 0) as vertex shader constant 0xF, so the falloff is
+			// 1 / (constant + linear * d + quadratic * d * d). Exported
+			// below as the (constant, linear) pair plus the separate
+			// quadratic term.
 			lights.push( {
 				name: lightName,
 				position: fields.slice( 0, 3 ),
 				diffuse: fields.slice( 3, 6 ),
 				ambient: fields.slice( 6, 9 ),
 				specular: fields.slice( 9, 12 ),
-				range: fields[12],
-				attenuation: [ fields[14], fields[13] ]
+				range: DUNGEON_LIGHT_RANGE,
+				attenuation: [ fields[12], fields[13] ],
+				attenuationQuadratic: fields[14]
 			} );
 		}
 
