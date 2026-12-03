@@ -35,6 +35,7 @@
 		"public-copy-hash-cache.json": "cache",
 		"resource-audit": "cache",
 		"resource-build-fingerprint.json": "cache",
+		"retail-textdata": "cache",
 		"server-exports-key": "cache",
 		"server-projection-memo": "cache",
 		"source-hash-cache.json": "cache",

@@ -14,6 +14,7 @@ setup the resolvers refuse fails the test.
 package clientdata
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -22,6 +23,7 @@ import (
 	"testing"
 
 	"opensro.online/server/internal/config"
+	"opensro.online/server/internal/testsupport/pk2"
 )
 
 /*
@@ -266,5 +268,60 @@ func TestImportVerdict(t *testing.T) {
 				t.Fatalf("reason %q does not name %q", reason, c.names)
 			}
 		})
+	}
+}
+
+/*
+==================
+TestRetailTextdataLaysTheArchiveFolder
+
+The laid folder holds every file directly in Media.pk2's textdata folder,
+byte for byte under its folded name, and a second ask reuses it. Skips
+without the game's archive.
+==================
+*/
+func TestRetailTextdataLaysTheArchiveFolder(t *testing.T) {
+	repository, err := repositoryRoot()
+	if err != nil {
+		t.Fatalf("locate the repository: %v", err)
+	}
+	gameRoot, err := resolveGameRoot(repository)
+	if err != nil {
+		t.Fatalf("locate the game root: %v", err)
+	}
+	archivePath := filepath.Join(gameRoot, textdataArchive)
+	if _, statErr := os.Stat(archivePath); statErr != nil {
+		t.Skipf("no game archive: %v", statErr)
+	}
+	cache := t.TempDir()
+	dir, err := layRetailTextdata(archivePath, cache)
+	if err != nil {
+		t.Fatalf("lay: %v", err)
+	}
+	again, err := layRetailTextdata(archivePath, cache)
+	if err != nil || again != dir {
+		t.Fatalf("second lay = %q, %v; want %q", again, err, dir)
+	}
+	archive, err := pk2.Open(archivePath)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer archive.Close()
+	laid, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if len(laid) == 0 {
+		t.Fatal("no textdata laid")
+	}
+	for _, file := range laid {
+		want, err := archive.Read(textdataFolder + file.Name())
+		if err != nil {
+			t.Fatalf("archive read %s: %v", file.Name(), err)
+		}
+		got, err := os.ReadFile(filepath.Join(dir, file.Name()))
+		if err != nil || !bytes.Equal(got, want) {
+			t.Fatalf("%s differs from the archive (%v)", file.Name(), err)
+		}
 	}
 }
