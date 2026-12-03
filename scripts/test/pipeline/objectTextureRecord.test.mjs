@@ -81,14 +81,13 @@ test("a material whose texture source is present names its published file", () =
 	);
 });
 
-test("a material's texture is judged by the file the copy pass publishes from", () => {
-	// A present .ddj whose PNG conversion is missing must name no texture:
-	// the copy pass reads the PNG, so the PNG is the file whose presence counts.
-	const imageRoot = path.join( "/proof", "images" );
-	const options = { textureSourcePath, extractedRoot, imageRoot };
+test("a material's texture source is the game file the copy pass reads", () => {
+	// The PNG intermediate is retired (#5364): a plain texture is named by
+	// its game path, a block texture by the game file itself.
+	const options = { textureSourcePath, extractedRoot };
 	assert.equal(
 		objectTextureSource( { ...options, blockFormat: null } ),
-		path.join( imageRoot, "Data_extracted", "prim", "mtrl", "particle", "pokpo1.png" )
+		"Data_extracted/prim/mtrl/particle/pokpo1.png"
 	);
 	assert.equal( path.extname( objectTextureSource( { ...options, blockFormat: "dxt5" } ) ), ".ddj" );
 });

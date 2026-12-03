@@ -16,13 +16,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { collectGuideImageReferences } from "../../../../scripts/build/shared/guideImageReferences.mjs";
-import {
-	readGameText,
-	TEXTDATA_FOLDER,
-	imageSourceRoot,
-	imagePublicRoot
-} from "../../../../scripts/build/shared/resourceIo.mjs";
+import { readGameText, TEXTDATA_FOLDER, imagePublicRoot } from "../../../../scripts/build/shared/resourceIo.mjs";
 import path from "node:path";
+import { gameImagePng, gameImageSource } from "../../../../scripts/build/textures/gameImages.mjs";
 import { readGameLocalizedTextDataRows } from "../../../../scripts/build/shared/textDataIo.mjs";
 import { readPublishedAssetBytes, readPublishedAssetJson } from "../../../../scripts/lib/publishedAsset.mjs";
 /*
@@ -53,9 +49,13 @@ test("guide publication discovers inline images and preserves converted retail p
 	assert.ok( references.includes( "interface/image/eguide_minimap.ddj" ) );
 	for ( const reference of references ) {
 		const relative = path.join( "Media_extracted", reference.replace( /\.ddj$/, ".png" ) );
+		// The published PNG is the archive entry's pixels (#5364 retired the
+		// converted tree): decode the entry and compare.
+		const gamePath = await gameImageSource( relative );
+		assert.ok( gamePath, reference );
 		assert.deepEqual(
 			await readFile( path.join( imagePublicRoot, relative ) ),
-			await readFile( path.join( imageSourceRoot, relative ) ),
+			await gameImagePng( gamePath ),
 			reference
 		);
 	}

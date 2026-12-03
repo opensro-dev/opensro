@@ -194,7 +194,8 @@ test("flare publication retains native mip resources and the shared original sun
 	assert.equal( sky.sunTexturePublicPath, sky.flareTexturePublicPaths[1].replace( /\.texture$/, ".png" ) );
 });
 
-import { extractedRoot, imageSourceRoot, normalizeAssetPath } from "../../../../scripts/build/world/paths.mjs";
+import { extractedRoot, normalizeAssetPath } from "../../../../scripts/build/world/paths.mjs";
+import { convertedImageExists } from "../../../../scripts/build/shared/convertedImages.mjs";
 import { collectDungeonParticleReferences } from "../../../../scripts/build/effects/buildEffectPrograms.mjs";
 import {
 	parseJmxVisualEffect,
@@ -471,7 +472,6 @@ test(
 		assert.ok( uniqueEfps.includes( "map/404_sunbeams.efp" ) );
 
 		const particlesRoot = join( extractedRoot, "Particles_extracted" );
-		const particleImageRoot = join( imageSourceRoot, "Particles_extracted" );
 		const effects = {};
 		const meshes = {};
 		const textures = {};
@@ -505,7 +505,8 @@ test(
 			for ( const tex of collectJmxEffectTexturePaths( parsed ) ) {
 				const png = normalizeAssetPath( tex ).replace( /\.ddj$/i, ".png" );
 				textures[png] = `/assets/images/Particles_extracted/${png}`;
-				assert.ok( fs.existsSync( join( particleImageRoot, ...png.split( "/" ) ) ), png );
+				// The PNG is published from its archive entry (#5364): the archive must hold it.
+				assert.ok( await convertedImageExists( `Particles_extracted/${png}` ), png );
 			}
 		}
 		const catalogBytes = new TextEncoder().encode(
