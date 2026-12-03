@@ -13,6 +13,7 @@ x, y, z (#4972).
 package action
 
 import (
+	"fmt"
 	"testing"
 
 	"opensro.online/server/internal/game/enterworld"
@@ -259,5 +260,52 @@ func TestSiegeSummonTableListsTheTabletMonsters(t *testing.T) {
 	// Column 2 is the fortress id: Jangan is 1, the only fortress v1.150 ships.
 	if !table[1][testTabletMonster] {
 		t.Fatalf("Jangan does not list MOB_FW_HANGA_001 (%d)", testTabletMonster)
+	}
+}
+
+/*
+================
+TestSiegeSummonTableListsTheBanditFamilies
+
+The Bandit fortress (id 6, imported from v1.188) lists its own nine
+families at the shipped ids: the four Chinese guards and five silver
+tablets, and no gold tablet, so a Bandit-listed tablet passes 0x18E7
+there and the gold one is refused (#5320). Jangan's list is unchanged.
+================
+*/
+func TestSiegeSummonTableListsTheBanditFamilies(t *testing.T) {
+	dir := gamedatatest.TextdataDir(t)
+	table, err := loadSiegeSummons(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := enterworld.NewTextdataItems(dir)
+	id := func(codename string) uint32 {
+		ref, ok := items.CharacterRefObjIDByCodename(codename)
+		if !ok {
+			t.Fatalf("no shipped character %s", codename)
+		}
+		return ref
+	}
+	const (
+		bandit         = 6   // siegefortress.txt FORTRESS_BIJEOKDAN
+		familyLevels   = 140 // every family's _001.._140 rows
+		janganFamilies = 10  // v1.150's 1,400 Jangan rows
+	)
+	families := []string{"COS_GUARD_CH_SPEAR_01", "COS_GUARD_CH_SPEAR_02", "COS_GUARD_CH_BOW_01", "COS_GUARD_CH_BOW_02",
+		"MOB_FW_WHITETIGER", "MOB_FW_HYEONGCHEON", "MOB_FW_MUJIGI", "MOB_FW_KYKLOPES", "MOB_FW_BATTLEGOLEM"}
+	for _, family := range families {
+		if !table[bandit][id(family+"_001")] || !table[bandit][id(family+fmt.Sprintf("_%03d", familyLevels))] {
+			t.Fatalf("Bandit does not list %s", family)
+		}
+	}
+	if len(table[bandit]) != len(families)*familyLevels {
+		t.Fatalf("Bandit lists %d monsters, want %d", len(table[bandit]), len(families)*familyLevels)
+	}
+	if table[bandit][id("MOB_FW_HANGA_001")] {
+		t.Fatal("Bandit lists the gold tablet's MOB_FW_HANGA")
+	}
+	if !table[1][id("MOB_FW_HANGA_001")] || len(table[1]) != janganFamilies*familyLevels {
+		t.Fatalf("Jangan's list changed: %d rows", len(table[1]))
 	}
 }

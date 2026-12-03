@@ -34,6 +34,7 @@ from content import bandit_fortress_import as bandit
 from content import constantinople_import as constantinople
 from content import hotan_fortress_import as hotan
 from content import later_fortress_import as fortress
+from content import alexandria_npcs as characters
 from cap110 import cap110_monsters as monsters
 from vsro import import_vsro_alexandria as tables
 from core import game_tree
@@ -173,6 +174,63 @@ class EngineTest(unittest.TestCase):
 			# The index line goes with the shard: a listed but missing shard stops every read.
 			self.assertEqual(tables.table_rows(variant.read(text("characterdata.txt"))), [["characterdata_5000.txt"]])
 			self.assertFalse(variant.exists(placement))
+
+
+class NativeIdsTest(unittest.TestCase):
+	"""
+	================
+	NativeIdsTest
+
+	A v1.188 id names another row in v1.150: the structures' skills and
+	the fortress's summon list move onto the shipped ids by codename
+	(#5320).
+	================
+	"""
+
+	def test_the_bandit_stone_casts_the_native_stone_aura(self):
+		# v1.188's stone aura is 30252; v1.150's 30252 is a pet buff.
+		stone = [str(index) for index in range(characters.NATIVE_CHARACTER_COLUMNS)]
+		skills = ["30252"] + ["0"] * (characters.DEFAULT_SKILL_COUNT - 1)
+		stone[characters.NATIVE_DEFAULT_SKILL_AT:characters.NATIVE_DEFAULT_SKILL_END] = skills
+		refs = {"STRUCTURE_FORT_STONE_BJ_01": stone}
+		native = [["1", "25042", "x", "SKILL_FORT_STRUCTURE_FORT_STONE_01"],
+			["1", "30252", "x", "SKILL_MALL_PET_SKILL_COLD_136"]]
+		fortress.native_skill_ids(bandit.SPEC, refs, {30252: "SKILL_FORT_STRUCTURE_FORT_STONE_01"}, native)
+		self.assertEqual(fortress.default_skills(stone), ["25042"] + ["0"] * (characters.DEFAULT_SKILL_COUNT - 1))
+		with self.assertRaisesRegex(ValueError, "SKILL_ONLY_LATER"):
+			stone[characters.NATIVE_DEFAULT_SKILL_AT] = "99"
+			fortress.native_skill_ids(bandit.SPEC, refs, {99: "SKILL_ONLY_LATER"}, native)
+
+	def test_summon_rows_take_the_shipped_ids_of_their_fortress(self):
+		guard = [["1", "1", "19210"], ["1", "6", "19210"], ["0", "6", "19211"], ["1", "3", "19212"]]
+		rows = fortress.summon_rows(bandit.SPEC, guard, "6", {"19210": "COS_GUARD_CH_SPEAR_01_001"},
+			{"COS_GUARD_CH_SPEAR_01_001": "19235"})
+		self.assertEqual(rows, [["1", "6", "19235"]])
+		with self.assertRaisesRegex(ValueError, "19210"):
+			fortress.summon_rows(bandit.SPEC, guard, "6", {}, {})
+
+	def test_summons_join_the_table_and_leave_it(self):
+		jangan = ["1", "1", "19375"]
+		source_table = monsters.encode_rows([["1", "1", "100"], ["1", "6", "100"], ["1", "6", "101"]])
+		read = later_tables.Archive.of({"siegefortressguard.txt": source_table})
+		source = {"fortressRow": ["1", "6", "FORTRESS_BIJEOKDAN"],
+			"later": {"MOB_FW_WHITETIGER_001": ["1", "100"], "COS_GUARD_CH_BOW_01_001": ["1", "101"]}}
+		shipped = [["1", "19400", "MOB_FW_WHITETIGER_001"], ["1", "19240", "COS_GUARD_CH_BOW_01_001"]]
+		with tempfile.TemporaryDirectory() as tmp, scratch_variant(tmp) as variant:
+			variant.write(text("siegefortressguard.txt"), monsters.encode_rows([jangan]))
+			# A rerun replaces the fortress's rows rather than adding twice.
+			for _ in range(2):
+				owned = fortress.stage_summons(bandit.SPEC, variant, read, source, shipped)
+			self.assertEqual(owned, 6)
+			self.assertEqual(tables.table_rows(variant.read(text("siegefortressguard.txt"))),
+				[jangan, ["1", "6", "19400"], ["1", "6", "19240"]])
+			fortress.remove_owned(bandit.SPEC, variant, {"summonFortress": owned, "files": []})
+			self.assertEqual(tables.table_rows(variant.read(text("siegefortressguard.txt"))), [jangan])
+
+	def test_a_source_with_no_summon_table_adds_none(self):
+		with tempfile.TemporaryDirectory() as tmp, scratch_variant(tmp) as variant:
+			self.assertIsNone(fortress.stage_summons(bandit.SPEC, variant, later_tables.Archive.of({}),
+				{"fortressRow": ["1", "6"], "later": {}}, []))
 
 
 # ================
