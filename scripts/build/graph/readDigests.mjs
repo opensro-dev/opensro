@@ -6,7 +6,9 @@ readDigests.mjs - what a recorded read holds now
 A step that ran inside a complete read scope (reads.mjs trackReads) is
 reused later only while every path it read still holds what it held: a
 file its sha256, a listing its sorted names, a probed directory that it is
-one, an absent path that it is absent. Two memos record reads this way,
+one, an absent path that it is absent, a game file read through the
+game tree (reads.mjs GAME_READ) the bytes its layer gives now
+(gameTree.mjs gameReadDigest). Two memos record reads this way,
 the resource build's lanes (laneMemo.mjs) and the server game-data
 projection (server/projectionMemo.mjs); this module is the one definition
 of a read's digest they both compare.
@@ -19,7 +21,8 @@ them after the step, so they describe the tree the next build finds.
 import { createHash } from "node:crypto";
 import { readdir, stat } from "node:fs/promises";
 import { MISSING_DIGEST } from "./action.mjs";
-import { LISTED } from "./reads.mjs";
+import { gameReadDigest } from "../../lib/gameTree.mjs";
+import { GAME_READ, LISTED } from "./reads.mjs";
 import { mapWithConcurrency } from "../shared/asyncUtils.mjs";
 
 // Reads digested at once: stats and cached hashes, bounded for the disk.
@@ -33,10 +36,17 @@ readDigest
 
 The digest of one recorded read: a listing's sorted names, a file's
 sha256 (through hashCache, fileHashCache.mjs), DIRECTORY_DIGEST for a
-directory probed, MISSING_DIGEST for an absent path.
+directory probed, MISSING_DIGEST for an absent path, and for a game read
+what the build's game tree holds under its name.
 ================
 */
 export async function readDigest( entry, hashCache ) {
+	if ( entry.startsWith( GAME_READ ) ) {
+		return gameReadDigest(
+			entry.slice( GAME_READ.length ),
+			hashCache ? file => hashCache.hashFile( file ) : undefined
+		);
+	}
 	try {
 		if ( entry.startsWith( LISTED ) ) {
 			const names = (await readdir( entry.slice( LISTED.length ) )).sort();

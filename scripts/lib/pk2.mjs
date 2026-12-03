@@ -83,6 +83,11 @@ arctangentInverse
 atan( 1 / x ) in fixed point: the value times scale.
 ================
 */
+/**
+ * @param {bigint} x
+ * @param {bigint} scale
+ * @returns {bigint}
+ */
 function arctangentInverse( x, scale ) {
 	const square = x * x;
 	let power = scale / x;
@@ -409,7 +414,7 @@ size, files }. closeArchive releases it.
 */
 export function openArchive( path ) {
 	const fd = openSync( path, "r" );
-	const archive = { path, fd, size: fstatSync( fd ).size, files: null };
+	const archive = { path, fd, size: fstatSync( fd ).size, files: /** @type {Map<string, any> | null} */ (null) };
 	try {
 		archive.files = readDirectory( archive );
 	} catch ( error ) {

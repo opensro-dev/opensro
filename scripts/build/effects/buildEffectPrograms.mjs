@@ -49,19 +49,19 @@ import { laterTransformAuras, loadLaterAnimationSources } from "../char/laterAni
 
 import { writeJsonIfChangedSync } from "../shared/jsonOut.mjs";
 import { compareText } from "../shared/textOrder.mjs";
-import { dataAssetPathOnDisk } from "../shared/jmxAssetIO.mjs";
+import { dataAssetExists, readDataAssetSync } from "../shared/jmxAssetIO.mjs";
 import { parseCharacterBsr } from "../char/formats.mjs";
 import { parseCompound } from "../world/objects/compound.mjs";
 import { qinshiTombBranchFallback } from "../shared/qinshiTomb.mjs";
 import { parseJmxBmsStaticMesh, parseJmxResourceBsr } from "../world/objects/formats.mjs";
+import { buildGameTree, TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
 import {
 	extractedRoot,
 	gameRoot,
 	imageSourceRoot,
 	normalizeAssetPath,
 	publicRoot,
-	rebuildRoot,
-	retailTextdataRoot
+	rebuildRoot
 } from "../world/paths.mjs";
 import { collectJmxEffectTexturePaths, parseJmxVisualEffect } from "./parseJmxVisualEffect.mjs";
 import { buildEffectRecordTable } from "../char/parseSkillEffect.mjs";
@@ -71,10 +71,9 @@ import { isOwnedModel } from "../char/ownedModels.mjs";
 import { layLinkSync } from "../shared/fileLink.mjs";
 
 const particlesRoot = path.join( extractedRoot, "Particles_extracted" );
-const skillEffectPath = path.join(
-	retailTextdataRoot,
-	"skilleffect.txt"
-);
+// Game paths of the native text sources, read in place (#5294).
+const SKILL_EFFECT_GAME_PATH = `${TEXTDATA_FOLDER}/skilleffect.txt`;
+const ATSTRUCT_EFFECT_GAME_PATH = `${TEXTDATA_FOLDER}/atstructeffect.txt`;
 const clientBinaryPath = path.join( gameRoot, "SRO_Client.exe" );
 // The effect meshes and textures no client archive ships (splitEffectClosureGaps).
 export const EFFECT_CLOSURE_GAP_EVIDENCE = "scripts/build/reference/effect-closure-gaps.json";
@@ -203,7 +202,7 @@ Every reachable EFP, grouped by the native owner that references it.
 ================
 */
 export function collectEffectReferences() {
-	const { table, namedTable } = buildEffectRecordTable( retailTextdataRoot, skillEffectPath );
+	const { table, namedTable } = buildEffectRecordTable( TEXTDATA_FOLDER, SKILL_EFFECT_GAME_PATH );
 	const recordReferences = new Set();
 	const add = ( value ) => {
 		const normalized = normalizeAssetPath( value ?? "" );
@@ -340,8 +339,8 @@ and an absent branch with no stand-in refuses as the bake does.
 */
 export function readEntityModel(
 	resourcePath,
-	readFile = gamePath => fs.readFileSync( dataAssetPathOnDisk( gamePath ) ),
-	exists = gamePath => fs.existsSync( dataAssetPathOnDisk( gamePath ) )
+	readFile = gamePath => readDataAssetSync( gamePath ),
+	exists = gamePath => dataAssetExists( gamePath )
 ) {
 	if ( !/\.cpd$/i.test( resourcePath ) ) {
 		return parseCharacterBsr( readFile( resourcePath ), resourcePath );
@@ -371,10 +370,9 @@ modifiers of its stage models (CICATStruct_SetVisualStage loads them).
 ================
 */
 export function collectStructureEffectReferences(
-	text = fs.readFileSync( path.join( retailTextdataRoot, "atstructeffect.txt" ), "utf16le" ),
+	text = buildGameTree().read( ATSTRUCT_EFFECT_GAME_PATH ).toString( "utf16le" ),
 	known = knownCharacter(),
-	readModel = resourcePath =>
-		parseCharacterBsr( fs.readFileSync( dataAssetPathOnDisk( resourcePath ) ), resourcePath )
+	readModel = resourcePath => parseCharacterBsr( readDataAssetSync( resourcePath ), resourcePath )
 ) {
 	const references = new Map();
 	for ( const [codename, target] of parseStructureEffects( text, known ) ) {
@@ -409,7 +407,7 @@ lookup per structure row that reloaded them cost ~1.2 s of every build.
 ================
 */
 function knownCharacter() {
-	const codenames = new Set( loadCharacterDataRows( retailTextdataRoot, { codenamePattern: /./ } ).keys() );
+	const codenames = new Set( loadCharacterDataRows( TEXTDATA_FOLDER, { codenamePattern: /./ } ).keys() );
 	return codename => codenames.has( codename );
 }
 
@@ -429,7 +427,7 @@ export function collectSceneryParticleReferences(
 	for ( const root of index.bsr ) {
 		for ( const branch of root.branches ?? [ root ] ) {
 			const modifiers = branch.modifiers ??
-				parseCharacterBsr( fs.readFileSync( dataAssetPathOnDisk( branch.sourcePath ) ), branch.sourcePath );
+				parseCharacterBsr( readDataAssetSync( branch.sourcePath ), branch.sourcePath );
 			for ( const modifier of modifiers.particleModifiers ?? [] ) {
 				for ( const entry of modifier.entries ) {
 					const effectPath = normalizeAssetPath( entry.effectPath );
@@ -476,7 +474,7 @@ export function collectDungeonParticleReferences(
 	}
 	for ( const branch of branches ) {
 		const modifiers = branch.modifiers ??
-			parseJmxResourceBsr( fs.readFileSync( dataAssetPathOnDisk( branch.sourcePath ) ), branch.sourcePath )
+			parseJmxResourceBsr( readDataAssetSync( branch.sourcePath ), branch.sourcePath )
 				.modifiers;
 		for ( const modifier of modifiers?.particleModifiers ?? [] ) {
 			for ( const entry of modifier.entries ?? [] ) {
@@ -506,8 +504,7 @@ from enabled records, not from every BSR in the extracted tree.
 */
 export function collectModelParticleReferences(
 	table,
-	readModel = resourcePath =>
-		parseCharacterBsr( fs.readFileSync( dataAssetPathOnDisk( resourcePath ) ), resourcePath )
+	readModel = resourcePath => parseCharacterBsr( readDataAssetSync( resourcePath ), resourcePath )
 ) {
 	const models = new Set();
 	for ( const record of Object.values( table ) ) {

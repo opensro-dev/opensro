@@ -43,7 +43,7 @@ const MODULE_FILE = fileURLToPath( import.meta.url );
 
 // The trees the build reads: the extracted game data (dungeoninfo, DOF,
 // BSR, BMS, BMT, block DDJ sources) and the converted images.
-const DUNGEON_READ_ROOTS = modelReadRoots( extractedRoot );
+const DUNGEON_READ_ROOTS = modelReadRoots( { data: extractedRoot } );
 
 /*
 ================

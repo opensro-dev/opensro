@@ -36,7 +36,8 @@ import { buildStatePath } from "../../lib/generatedRoot.mjs";
 import { fileHashCacheDisabled, openFileHashCache } from "./fileHashCache.mjs";
 import { readJsonOrUndefined } from "./jsonOut.mjs";
 import { writeStateJson } from "./stateFile.mjs";
-import { convertedTexturePath, dataAssetPathOnDisk, dataRoot } from "./jmxAssetIO.mjs";
+import { convertedTexturePath, readDataAssetSync } from "./jmxAssetIO.mjs";
+import { dataRoot } from "./resourceIo.mjs";
 import { noteRead } from "../graph/reads.mjs";
 import { characterTextureRoot } from "../world/paths.mjs";
 import { listFiles } from "../../lib/fsUtils.mjs";
@@ -255,9 +256,7 @@ A missing native cache fails the build instead of silently publishing PNGs.
 */
 export function readCharacterTexture( gamePath, pngPath ) {
 	if ( gamePath ) {
-		const sourcePath = dataAssetPathOnDisk( gamePath );
-		noteRead( sourcePath );
-		const source = fs.readFileSync( sourcePath );
+		const source = readDataAssetSync( gamePath );
 		if ( compressedSource( source ) ) {
 			const target = cachedPath( source );
 			if ( !target ) {

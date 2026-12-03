@@ -16,6 +16,7 @@ generatedRoot.mjs and paths.mjs.
 """
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 
@@ -100,6 +101,35 @@ def _resolve_game_root() -> Path:
 
 GAME_ROOT = _resolve_game_root()
 EXTRACTED_ROOT = GAME_ROOT / "extracted"
+# An archive every client root holds (game_tree.GAME_ARCHIVES).
+PROBE_ARCHIVE = "Media.pk2"
+# The variant runner's record of what it was built from (variant_stamp.py).
+VARIANT_STAMP = "variant-stamp.json"
+# A stamp path inside the variant's staging (variant_stamp.STAGING_PREFIX).
+STAGING_PREFIX = "@staging/"
+
+
+# ================
+# game_archive_root
+#
+# The folder holding the client's resource archives (<name>.pk2) under the
+# game tree (game_tree.py): the game root itself for a client, the native
+# client a variant was built from for a variant root, which holds only its
+# extracted tree (variant_stamp.py records the native extracted tree; its
+# parent is the client). A root with neither keeps root, and the first
+# archive read names it. paths.mjs resolveGameArchiveRoot is the twin.
+# ================
+def game_archive_root(root: Path) -> Path:
+	stamp = Path(root) / STATE_FOLDER / VARIANT_STAMP
+	if (Path(root) / PROBE_ARCHIVE).exists() or not stamp.exists():
+		return Path(root)
+	native = json.loads(stamp.read_text(encoding="utf-8"))["inputs"]["arguments"]["native"]
+	if native.startswith(STAGING_PREFIX):
+		native = str(Path(root).parent / native[len(STAGING_PREFIX):])
+	return Path(native).resolve().parent
+
+
+GAME_ARCHIVE_ROOT = game_archive_root(GAME_ROOT)
 def _resolve_generated_root() -> Path:
 	"""SRO_GENERATED_ROOT when set (absolute only), else the main checkout's."""
 	override = os.environ.get("SRO_GENERATED_ROOT")

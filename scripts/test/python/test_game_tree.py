@@ -14,11 +14,13 @@ listing that merges the layers in their stored case.
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import hashlib
+import json
 import tempfile
 import unittest
 from pathlib import Path
 
 from core import game_tree
+from core import sro_paths
 from test_client_preparation import sample_archive
 
 
@@ -61,6 +63,29 @@ class GameTreeTests(unittest.TestCase):
 		self.assertEqual(tree.files("media/nested"), ["Media/nested/Added.bin", "Media/nested/DEEP.bin"])
 		self.assertEqual(tree.files("Media"), [
 			"Media/nested/Added.bin", "Media/nested/DEEP.bin", "Media/Readme.TXT", "Media/텍스쳐/검.ddj"])
+
+	def test_an_extracted_tree_overlays_its_archives_as_archive_extracted(self):
+		root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+		(root / "Media.pk2").write_bytes(sample_archive())
+		laid = root / "extracted" / "Media_extracted" / "Readme.TXT"
+		laid.parent.mkdir(parents=True)
+		laid.write_bytes(b"extracted")
+		tree = game_tree.GameTree(root, [game_tree.Overlay(root / "extracted", game_tree.extracted_layout)])
+		self.addCleanup(tree.close)
+		self.assertEqual(tree.read("media/readme.txt"), b"extracted")
+		self.assertEqual(tree.read("Media/nested/deep.bin"), b"deep bytes")
+
+	def test_a_variant_root_reads_the_archives_of_its_native_client(self):
+		staging = Path(self.enterContext(tempfile.TemporaryDirectory()))
+		client = staging / "client"
+		client.mkdir()
+		(client / "Media.pk2").write_bytes(sample_archive())
+		variant = staging / "variant"
+		stamp = variant / ".state" / "variant-stamp.json"
+		stamp.parent.mkdir(parents=True)
+		stamp.write_text(json.dumps({"inputs": {"arguments": {"native": "@staging/client/extracted"}}}), encoding="utf-8")
+		self.assertEqual(sro_paths.game_archive_root(variant), client.resolve())
+		self.assertEqual(sro_paths.game_archive_root(client), client)
 
 	def test_a_missing_file_names_the_game_path(self):
 		with self.assertRaisesRegex(FileNotFoundError, "Media/gone.txt"):

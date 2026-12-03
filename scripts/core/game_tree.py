@@ -66,20 +66,55 @@ class Archive:
 
 
 # ================
+# extracted_layout
+#
+# The extracted tree's folder for an archive (prepare_client_resources).
+# ================
+def extracted_layout(archive):
+	return f"{archive}_extracted"
+
+
+# ================
+# archive_layout
+#
+# A plain overlay folder's folder for an archive: <Archive>/<path>.
+# ================
+def archive_layout(archive):
+	return archive
+
+
+# ================
 # Overlay
 #
-# One overlay folder, indexed once by folded game path. An overlay is a
-# variant's handful of files, not a tree to walk on every lookup.
+# One folder that holds files over the archives; folder_of names the
+# folder under root each archive's files lie in. Each archive's files are
+# indexed once, when a path first asks: {folded inner path: (stored inner
+# path, file)}.
 # ================
 class Overlay:
-	def __init__(self, root):
+	def __init__(self, root, folder_of=archive_layout):
 		self.root = Path(root)
-		self.files = {}
-		for folder, _, names in os.walk(self.root):
-			for name in names:
-				path = Path(folder) / name
-				relative = path.relative_to(self.root).as_posix()
-				self.files[sro_pk2.fold_ascii(relative)] = (relative, path)
+		self.folder_of = folder_of
+		self.by_archive = {}
+
+	def archive_files(self, archive):
+		files = self.by_archive.get(archive)
+		if files is None:
+			files = self.by_archive[archive] = index_folder(self.root / self.folder_of(archive))
+		return files
+
+
+# ================
+# index_folder
+# ================
+def index_folder(folder):
+	files = {}
+	for parent, _, names in os.walk(folder):
+		for name in names:
+			path = Path(parent) / name
+			stored = path.relative_to(folder).as_posix()
+			files[sro_pk2.fold_ascii(stored)] = (stored, path)
+	return files
 
 
 # ================
@@ -89,12 +124,13 @@ class GameTree:
 	"""
 	The game's files: overlays (first wins), then the archives. archive_root
 	holds <name>.pk2 for each of GAME_ARCHIVES; an archive is opened the
-	first time a path asks for it and kept until close().
+	first time a path asks for it and kept until close(). An overlay is a
+	folder laid as <Archive>/<path>, or an Overlay.
 	"""
 
 	def __init__(self, archive_root=None, overlays=()):
-		self.archive_root = Path(archive_root) if archive_root is not None else sro_paths.GAME_ROOT
-		self.overlays = [Overlay(root) for root in overlays]
+		self.archive_root = Path(archive_root) if archive_root is not None else sro_paths.GAME_ARCHIVE_ROOT
+		self.overlays = [overlay if isinstance(overlay, Overlay) else Overlay(overlay) for overlay in overlays]
 		self._archives = {}
 
 	def archive(self, name):
@@ -107,9 +143,8 @@ class GameTree:
 	def overlay_file(self, game_path):
 		"""The overlay file that holds game_path, or None."""
 		archive, inner = split_game_path(game_path)
-		key = f"{sro_pk2.fold_ascii(archive)}{SEPARATOR}{inner}"
 		for overlay in self.overlays:
-			found = overlay.files.get(key)
+			found = overlay.archive_files(archive).get(inner)
 			if found is not None:
 				return found[1]
 		return None
@@ -149,8 +184,18 @@ class GameTree:
 		archive, inner = split_game_path(folder, folder=True)
 		prefix = f"{inner}{SEPARATOR}" if inner else ""
 		listed = {key: entry.path for key, entry in self.archive(archive).entries.items() if key.startswith(prefix)}
-		overlay_prefix = f"{sro_pk2.fold_ascii(archive)}{SEPARATOR}{prefix}"
 		for overlay in reversed(self.overlays):
-			listed.update({key.partition(SEPARATOR)[2]: relative.partition(SEPARATOR)[2]
-				for key, (relative, _) in overlay.files.items() if key.startswith(overlay_prefix)})
+			listed.update({key: stored for key, (stored, _) in overlay.archive_files(archive).items() if key.startswith(prefix)})
 		return [f"{archive}{SEPARATOR}{listed[key]}" for key in sorted(listed)]
+
+
+# ================
+# build_game_tree
+#
+# The tree the build reads: the game root's extracted tree over the
+# archives of the client it was made from (sro_paths.GAME_ARCHIVE_ROOT).
+# Until the extracted tree retires (#5204 lane H) its files are exactly
+# today's bytes. gameTree.mjs buildGameTree is the twin.
+# ================
+def build_game_tree():
+	return GameTree(sro_paths.GAME_ARCHIVE_ROOT, [Overlay(sro_paths.EXTRACTED_ROOT, extracted_layout)])

@@ -24,22 +24,15 @@ Fetched lazily by the skill-pane plane when the Skill tab first renders.
 ===========================================================================
 */
 
-import fs from "node:fs";
 import path from "node:path";
 import { exportDataAsset } from "../shared/dataAssetExport.mjs";
-import { readTextDataLinesSync } from "../shared/textDataIo.mjs";
+import { TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
+import { gameTextDataExists, readGameTextDataLines } from "../shared/textDataIo.mjs";
 
-import { extractedRoot, gameRoot, publicRoot } from "../world/paths.mjs";
+import { publicRoot } from "../world/paths.mjs";
 
-const textdataRoot = path.join(
-	extractedRoot,
-	"Media_extracted",
-	"server_dep",
-	"silkroad",
-	"textdata"
-);
-const masteryDataPath = path.join( textdataRoot, "skillmasterydata.txt" );
-const skillGroupPath = path.join( textdataRoot, "skillgroup.txt" );
+const masteryDataPath = `${TEXTDATA_FOLDER}/skillmasterydata.txt`;
+const skillGroupPath = `${TEXTDATA_FOLDER}/skillgroup.txt`;
 
 /*
 ================
@@ -50,20 +43,20 @@ pnpm task assets:step -- buildSkillMasteryDataAsset
 ================
 */
 export function buildSkillMasteryDataAsset() {
-	if ( !fs.existsSync( masteryDataPath ) || !fs.existsSync( skillGroupPath ) ) {
+	if ( !gameTextDataExists( masteryDataPath ) || !gameTextDataExists( skillGroupPath ) ) {
 		console.warn(
 			`[skillmasterydata] source missing (${masteryDataPath} / ${skillGroupPath}) - skipping`
 		);
 		return { written: false, masteryRows: 0, groupRows: 0 };
 	}
 
-	const masteryRows = readTextDataLinesSync( masteryDataPath );
-	const groupRows = readTextDataLinesSync( skillGroupPath );
+	const masteryRows = readGameTextDataLines( masteryDataPath );
+	const groupRows = readGameTextDataLines( skillGroupPath );
 
 	const catalog = {
 		sourcePaths: [
-			path.relative( gameRoot, masteryDataPath ).replaceAll( "\\", "/" ),
-			path.relative( gameRoot, skillGroupPath ).replaceAll( "\\", "/" )
+			masteryDataPath,
+			skillGroupPath
 		],
 		format: "sro-skillmasterydata",
 		version: 1,

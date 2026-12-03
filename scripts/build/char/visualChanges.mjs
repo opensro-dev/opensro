@@ -21,9 +21,8 @@ each skill's pieces by those ids.
 
 ===========================================================================
 */
-import path from "node:path";
-import { existsSync } from "node:fs";
-import { listTextDataShardNamesSync, readTextDataRowsSync } from "../shared/textDataIo.mjs";
+import { TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
+import { gameTextDataExists, listGameTextDataShards, readGameTextDataRows } from "../shared/textDataIo.mjs";
 
 export const VISUAL_CHANGE_TABLE = "charactervisualchange.txt";
 // The Nasrun skill import's marker: its costumeEffects list each effect
@@ -90,17 +89,17 @@ but its bodies; effectSet names the costume's auras on its body piece.
 Empty without the table.
 ================
 */
-export function loadVisualChanges( root ) {
-	const table = path.join( root, VISUAL_CHANGE_TABLE );
-	if ( !existsSync( table ) ) return [];
+export function loadVisualChanges( folder = TEXTDATA_FOLDER ) {
+	const table = `${folder}/${VISUAL_CHANGE_TABLE}`;
+	if ( !gameTextDataExists( table ) ) return [];
 	const skillIds = new Map();
-	for ( const file of listTextDataShardNamesSync( root, /^skilldata_.*\.txt$/i ) ) {
-		for ( const c of readTextDataRowsSync( path.join( root, file ) ) ) {
+	for ( const file of listGameTextDataShards( folder, /^skilldata_.*\.txt$/i ) ) {
+		for ( const c of readGameTextDataRows( `${folder}/${file}` ) ) {
 			if ( c[0] === "1" && c[SKILL_CODENAME] ) skillIds.set( c[SKILL_CODENAME].trim(), Number( c[SKILL_ID] ) );
 		}
 	}
 	const pieces = [], perSkill = new Map();
-	for ( const c of readTextDataRowsSync( table ) ) {
+	for ( const c of readGameTextDataRows( table ) ) {
 		if ( c[VC_SERVICE] !== "1" || Number( c[VC_CONDITION] ) !== CONDITION_SKILL_BUFF ) continue;
 		const skill = c[VC_SKILL].trim(), skillId = skillIds.get( skill );
 		if ( !skillId ) throw Error( `Visual change names unknown skill ${skill}` );
