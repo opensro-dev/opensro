@@ -63,6 +63,20 @@ const UNSELECTED_TINT = [ 0.75, 0.75, 0.75, 1 ] as const;
 const DISABLED_TINT = [ 0.5, 0.5, 0.5, 1 ] as const;
 const GRANT_CHECK_FIRST = 105;
 const HIDDEN_ROW_CHILDREN = [ 69, 70, 1818 ] as const;
+// The header values a player without a guild sees blank: level, master,
+// member count, GP and the notice subject.
+const NO_GUILD_BLANK = [ "47/115", "47/124", "47/126", "47/116", "47/222/117" ] as const;
+// The guild group's caption: the original's title bar reads "Guild"
+// (org_ss/guild_menu.png), the root's authored text.
+const GUILD_CAPTION = "UIIT_CTL_GUILD";
+// The command buttons and their captions, in layout order.
+const COMMANDS = [
+	[ "47/37", "UIIT_STT_GUILD_JOIN" ],
+	[ "47/38", "UIIT_CTL_GUILD_UNION_CHAT_CONFIRM" ],
+	[ "47/39", "UIIT_STT_GUILD_EXPULSION" ],
+	[ "47/40", "UIIT_STT_GUILD_NAME_GRANT" ],
+	[ "47/41", "UIIT_CTL_GUILD_POSITION_GRANT" ]
+] as const;
 const INVITE_RIGHT = 1;
 const EXPEL_RIGHT = 2;
 const NOTICE_RIGHT = 16;
@@ -249,7 +263,7 @@ function configureShell( view: GuildView ) {
 	const win = view.window, input = view.input;
 	const caption = input.tab >= FRIEND_TAB ?
 		view.frame.hud?.root.GDR_COMMUNITY?.text ?? "UIIT_CTL_FRIEND" :
-		"UIIT_STT_GUILD_INFO";
+		GUILD_CAPTION;
 	win.setText( win.layout.root.key, input.copy( caption ) );
 	for ( const key of [ "178", "179", "180" ] ) win.hide( key );
 	for ( const [index, [key, text]] of GUILD_TABS.entries() ) {
@@ -527,6 +541,24 @@ function guildCommands( view: GuildView ) {
 
 /*
 ================
+noGuild
+
+The original keeps the whole page without a guild (org_ss/guild_menu.png):
+the header reads "<No guild>" over empty values, the member list shows its
+headers over empty slots, and the commands keep their faces.
+================
+*/
+function noGuild( view: GuildView ) {
+	const win = view.window;
+	win.hide( "47/150" );
+	win.setText( "47/66", view.input.copy( "UIIT_STT_NO_GUILD" ) );
+	for ( const key of NO_GUILD_BLANK ) win.setText( key, "" );
+	for ( const key of win.control( "47/222" )!.children ) win.show( key, key !== "47/222/81" );
+	memberRows( view, [], 0 );
+}
+
+/*
+================
 guildInfo
 ================
 */
@@ -537,10 +569,7 @@ function guildInfo( view: GuildView ): number {
 	win.hide( "47/120" );
 	win.hide( "47/121" );
 	if ( !guild ) {
-		for ( const key of win.control( "47" )!.children ) win.hide( key );
-		win.show( "47/79" );
-		win.show( "47/66" );
-		win.setText( "47/66", input.copy( "UIIT_STT_NO_GUILD" ) );
+		noGuild( view );
 		return 0;
 	}
 	const leader = guild.members.find( member => member.grade === 0 );
@@ -595,7 +624,13 @@ Draw after the layout so its art cannot cover captions and scrollbars.
 */
 function guildInfoControls( view: GuildView ) {
 	const guild = view.input.social?.guild;
-	if ( !guild ) return;
+	if ( !guild ) {
+		// Inference: with no guild the commands have nothing to act on, so
+		// they keep their captions and faces with no action.
+		for ( const [key, text] of COMMANDS ) buttonCaption( view, key, view.input.copy( text ) );
+		for ( const key of HEADERS ) buttonCaption( view, key, view.input.copy( view.window.control( key )!.textKey ) );
+		return;
+	}
 	interaction( view, "47/222", "guild-notice-read", guild.subject, { disabled: !guild.contents } );
 	guildCommands( view );
 	if ( view.input.grantOpen || view.input.noticeOpen ) return;

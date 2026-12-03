@@ -55,12 +55,12 @@ function member( id, name, grade ) {
 ================
 open
 
-A 1024x768 world with a guild of three and three friends, the option set,
+A 1024x768 world with a guild of three (or none) and three friends, the option set,
 the Guild window opened and stepped until the later shell (or the v1.150
 window) settles.
 ================
 */
-function open( t, on ) {
+function open( t, on, inGuild = true ) {
 	/** @type {any[]} */
 	const sent = [];
 	const f = uiFixture( command => sent.push( command ) );
@@ -72,7 +72,9 @@ function open( t, on ) {
 		social: {
 			...emptySocial( "Alpha" ),
 			self: 1,
-			guild: { id: 7, name: "Later Guild", level: 5, gp: 100, subject: "", contents: "", crest: 0, members },
+			guild: inGuild ?
+				{ id: 7, name: "Later Guild", level: 5, gp: 100, subject: "", contents: "", crest: 0, members } :
+				null,
 			alliances: [],
 			wars: []
 		},
@@ -150,6 +152,23 @@ test("on: the guild page draws in the v1.696 shell over the v1.150 ids", t => {
 		control( out, id );
 	}
 	assert.ok( !out.controls.some( c => c.id === "guild-tab:5" ), "guild pages show the guild tabs only" );
+});
+
+test("on: without a guild the page keeps the original's layout", t => {
+	const { f, step, shell } = open( t, true, false );
+	const out = step( shell );
+	// org_ss/guild_menu.png: the "Guild" title, the "<No guild>" header, the
+	// member list headers and the five command captions, with no actions.
+	for (
+		const text of [ "Guild", "<No guild>", "Guild Master", "Number", "Member", "Donate GP", "Join", "Withdraw" ]
+	) {
+		assert.ok( f.hasText( text ), text );
+	}
+	assert.ok( !f.hasText( "Guild info" ), "the title is not the tab's caption" );
+	for ( const id of [ "guild-invite", "guild-kick", "guild-dialog:role", "guild-sort:121" ] ) {
+		assert.ok( !out.controls.some( c => c.id === id ), id );
+	}
+	control( out, "guild-list" );
 });
 
 test("on: the friend, block and note pages share the shell", t => {
