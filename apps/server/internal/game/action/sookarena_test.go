@@ -18,6 +18,7 @@ import (
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/abnormal"
 	"opensro.online/server/internal/game/combat"
+	"opensro.online/server/internal/game/companion"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/grounditem"
 	"opensro.online/server/internal/game/item/wire"
@@ -1019,5 +1020,50 @@ func TestSookHandicapBoardLifecycle(t *testing.T) {
 	end := sookPowerEnds(run, 0, true)
 	if len(end) != 1 || end[0].Opcode != wire.OpParamJobEnd || run.handicap != 0 {
 		t.Fatal("handicap survived exit")
+	}
+}
+
+/*
+================
+TestSookStageResumePublishesOnlySummonedPetSkills
+================
+*/
+func TestSookStageResumePublishesOnlySummonedPetSkills(t *testing.T) {
+	c := instanceWorldTestCharacter(11, "PetCheckpoint")
+	rt, clock := sookFixture(t, c)
+	rt.enterSookArena(testDivision, c)
+	petRuntime, _, wolf := petGrowthFixture(t)
+	rt.deps.(*enterworld.Deps).Items = petRuntime.deps.ItemReferences()
+	rt.AttackPetExpansion = true
+	c.ActiveCOS = wolf
+	wolf.Level = 90
+	wolf.Training.BonusPoints = 10
+	skill := companion.SkillsForPet(wolf)[0]
+	if err := companion.Learn(wolf, skill.ID); err != "" {
+		t.Fatal(err)
+	}
+	c.MissionInventory = append(c.MissionInventory, domain.InventoryRow{Slot: 20, Summon: &domain.CharacterCOS{Codename: "COS_P_BEAR_090", Level: 90, CurrentHP: 100}})
+	run := rt.sookRun(testDivision, c)
+	run.program.Started = clock.Now().UnixMilli() - 300000
+	run.program.StageStarted = run.program.Started
+	run.program.Kills = 1
+	rt.advanceSookArena(clock.Now().UnixMilli())
+	rt.HandleArenaDecision(testDivision, c, append([]byte{arenaContinue}, c.SookChest.ID...))
+	var profiles []uint32
+	rt.PushCharacterFrames = func(_, _ string, frames []wire.Frame) {
+		for _, f := range frames {
+			if f.Opcode == wire.OpPetTrainingState {
+				profiles = append(profiles, binary.LittleEndian.Uint32(f.Payload))
+			}
+		}
+	}
+	clock.now = clock.now.Add(15 * time.Second)
+	rt.advanceSookArena(clock.Now().UnixMilli())
+	if len(profiles) != 1 || profiles[0] != wolf.GID {
+		t.Fatalf("stage resume sent pet profiles %v, want only %d", profiles, wolf.GID)
+	}
+	train(rt, c, petTrainingUse, skill.ID)
+	if c.ActiveCOS.Training.Queued != skill.ID {
+		t.Fatalf("stage 2 refused learned pet skill %d", skill.ID)
 	}
 }

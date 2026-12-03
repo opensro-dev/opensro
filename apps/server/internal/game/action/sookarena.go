@@ -440,7 +440,7 @@ func (rt *Runtime) advanceSookArena(now int64) {
 			rt.expireSookProps(run, math.MaxInt64)
 			frames := append(sookPowerResume(run, now), rt.refreshMovementEffects(run.division, c, now)...)
 			if rt.AttackPetExpansion {
-				for _, pet := range c.Companions() {
+				if pet := rt.summonedAttackPet(c); pet != nil && pet.BroodStage == 0 {
 					frames = append(frames, rt.petTrainingStateFrames(pet, now)...)
 				}
 			}

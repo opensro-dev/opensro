@@ -201,7 +201,10 @@ a protocol error, never a partial one.
 			const u8 = () => p[take( 1 )]!,
 				u16 = () => v.getUint16( take( 2 ), true ),
 				u32 = () => v.getUint32( take( 4 ), true );
-			const gid = u32(), points = u8(), attackPercent = u16(), defensePercent = u16();
+			const gid = u32();
+			// Older arena servers also send profiles for pets stored in summoning scrolls.
+			if ( gid === 0 ) return true;
+			const points = u8(), attackPercent = u16(), defensePercent = u16();
 			const rows: PetTrainingRow[] = [];
 			for ( let i = 0; i < 2; i++ ) {
 				const timerMs = u32(), left = u16(), n = u8(), start = take( n );
