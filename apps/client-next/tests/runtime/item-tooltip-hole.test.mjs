@@ -55,6 +55,7 @@ const hole = ( min, max, grade = 1, size = 4 ) => ({
 	name: "Dimension Hole",
 	typeFlags: HOLE_FLAGS,
 	refObjId: 35883,
+	slot: 0,
 	plus: 0,
 	magic: [],
 	variance: "0",
@@ -185,7 +186,9 @@ test("a hovered Hole's clock second ticks 30 then 29 under one hover", () => {
 	// turn 29 across the boundary, and a rebuild off the very same list
 	// prints the ticked clock.
 	const item = hole( 35, 50 );
-	const rows = [ { category: 18, group: 0x71, refObjId: 35883, startedAtMs: 1000000, durationMs: 120000 } ];
+	const rows = /** @type {import("../../src/engine/foundation/gameplay/item-cooldowns").ItemCooldown[]} */ (
+		[ { category: 18, group: 0x71, refObjId: 35883, startedAtMs: 1000000, durationMs: 120000 } ]
+	);
 	const at = nowMs =>
 		itemTooltip( item, { masteries: [] }, text, { cooldowns: { rows, nowMs } } ).map( r => r.value );
 	assert.equal( holeClockSecond( item, { rows, nowMs: 1089500 } ), 30 );
@@ -200,12 +203,16 @@ test("the clock second holds still while no cooldown row runs", () => {
 	assert.equal( holeClockSecond( item, { rows: [], nowMs: 1000000 } ), HOLE_CLOCK_STILL );
 	// A row that has run out reads still again: the memo rebuilds once
 	// onto the authored duration, then holds for the rest of the hover.
-	const rows = [ { category: 18, group: 0x71, refObjId: 35883, startedAtMs: 1000000, durationMs: 120000 } ];
+	const rows = /** @type {import("../../src/engine/foundation/gameplay/item-cooldowns").ItemCooldown[]} */ (
+		[ { category: 18, group: 0x71, refObjId: 35883, startedAtMs: 1000000, durationMs: 120000 } ]
+	);
 	assert.equal( holeClockSecond( item, { rows, nowMs: 1120000 } ), HOLE_CLOCK_STILL );
 	// A cooling potion prints no clock in its tooltip: still, so its
 	// hover never pays a per-second rebuild.
 	const potion = { ...hole( 35, 50 ), typeFlags: 0xec | 1 << 11 };
-	const potionRows = [ { category: 1, startedAtMs: 1000000, durationMs: 120000 } ];
+	const potionRows = /** @type {import("../../src/engine/foundation/gameplay/item-cooldowns").ItemCooldown[]} */ (
+		[ { category: 1, startedAtMs: 1000000, durationMs: 120000 } ]
+	);
 	assert.equal( holeClockSecond( potion, { rows: potionRows, nowMs: 1090000 } ), HOLE_CLOCK_STILL );
 });
 
