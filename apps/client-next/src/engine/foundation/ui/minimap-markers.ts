@@ -16,6 +16,12 @@ import { REGION_SIZE, worldDelta } from "@/engine/foundation/world/world-space";
 import type { EntityState } from "@/engine/contracts/world";
 import type { GameplayState, Pose, QuestRecord } from "@/engine/contracts/gameplay";
 
+// Monster rarity bytes drawn with the unique dot. v1.150 0x54CF1D tests 3 only; the v1.188
+// client (0x663790) tests 3 or 8, so the grade-8 uniques of later content get it too. No
+// v1.150 monster has rarity 8, so v1.150 content draws as before.
+const RARITY_UNIQUE = 3;
+const RARITY_UNIQUE_LATER = 8;
+
 /*
 ================
 MinimapMarker
@@ -35,13 +41,14 @@ const root = "Media/interface/minimap/mm_sign_";
 ================
 minimapEntityIcon
 
-54CF1D: equality with rarity 3, not the target-window rarity family.
+54CF1D (v1.150) / 663790 (v1.188): equality with rarity 3 or 8, not the
+target-window rarity family.
 ================
 */
 export function minimapEntityIcon( entity: EntityState ): string | null {
 	if ( entity.appearanceState?.[2] === 4 ) return null;
 	const kind = entity.kind === "monster" ?
-		(entity.rarity === 3 ? "unique" : "monster") :
+		(entity.rarity === RARITY_UNIQUE || entity.rarity === RARITY_UNIQUE_LATER ? "unique" : "monster") :
 		entity.kind === "cos" ?
 		"animal" :
 		entity.kind === "npc" ?

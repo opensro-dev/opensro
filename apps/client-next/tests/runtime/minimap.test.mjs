@@ -63,11 +63,11 @@ test("NPC catalog preserves signed dungeon sectors, float32 coordinates and firs
 		angle: 0
 	} );
 });
-test("all rarity bytes use equality 3; transparent state removes every ordinary actor class", () => {
+test("all rarity bytes use equality 3 or 8 (v1.188 663790); transparent state removes every ordinary actor class", () => {
 	for ( let rarity = 0; rarity < 256; rarity++ ) {
 		assert.ok(
 			defined( minimapEntityIcon( entity( 2, { rarity } ) ) ).endsWith(
-				rarity === 3 ? "_unique.texture" : "_monster.texture"
+				rarity === 3 || rarity === 8 ? "_unique.texture" : "_monster.texture"
 			)
 		);
 	}
