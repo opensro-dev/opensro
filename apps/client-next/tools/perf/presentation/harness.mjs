@@ -244,7 +244,11 @@ function createPublishedAssets( source, decoders, record ) {
 				const raw = decoded.imagePaths.map( image => {
 					const pixels = read( image );
 					if ( !pixels ) throw Error( `Effect image absent: ${image}` );
-					return { bytes: pixels, mime: "image/png" };
+					// The worker loader's rule: an archive image is a native container.
+					return {
+						bytes: pixels,
+						mime: decoders.isNativeImageUrl( image ) ? NATIVE_TEXTURE_MIME : "image/png"
+					};
 				} );
 				return character( { ...decoded.model, images: raw } );
 			}
@@ -343,6 +347,7 @@ export async function createPresentationHarness( root, session, options = {} ) {
 	const { createModelDecoder } = await rootModule( root, src + "runtime/assets/worker/model/model.ts" );
 	const { createEffectDecoder } = await rootModule( root, src + "runtime/assets/worker/effects/effects.ts" );
 	const { decodeNativeTexture } = await rootModule( root, src + "foundation/assets/native-texture.ts" );
+	const { isNativeImageUrl } = await rootModule( root, src + "foundation/assets/native-image-path.ts" );
 	const { effectMeshFile, effectProgramFile } = await rootModule(
 		root,
 		src + "foundation/assets/effect-programs.ts"
@@ -379,7 +384,8 @@ export async function createPresentationHarness( root, session, options = {} ) {
 		models: createModelDecoder(),
 		effects: createEffectDecoder(),
 		effectFiles: { program: effectProgramFile, mesh: effectMeshFile },
-		decodeNativeTexture
+		decodeNativeTexture,
+		isNativeImageUrl
 	};
 	const assets = createPublishedAssets( options.source ?? publishedFiles( reader ), decoders, record );
 	// What the renderer's last frame left for the presentation to read.

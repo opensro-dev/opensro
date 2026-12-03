@@ -53,6 +53,7 @@ import { assetFailure, transientAssetFailure } from "@/engine/foundation/assets/
 import type { AssetRequest, AssetWorkerMessage } from "@/engine/contracts/assets";
 import { rgbaPickAlpha, bitmapPickAlpha } from "@/engine/foundation/rendering/pick-alpha";
 import type { TextureVariant } from "@/engine/foundation/assets/texture-variants";
+import { isNativeImageUrl } from "@/engine/foundation/assets/native-image-path";
 type ResolvedWorld = Awaited<ReturnType<ReturnType<typeof createWorldDecoder>["resolve"]>>;
 // Loading-screen progress publications are coalesced to this interval.
 const PROGRESS_INTERVAL_MS = 150;
@@ -1087,7 +1088,11 @@ export function createLoader( send: ( result: AssetWorkerMessage, transfer: Tran
 							const pixels = await packs.read( new URL( path, url.origin ), 16 << 20, controller.signal );
 							size += pixels.byteLength;
 							if ( size > (32 << 20) ) throw new Error( "Effect image transaction exceeds budget" );
-							raw.push( { bytes: pixels, mime: "image/png" } );
+							// An archive effect image is a native container; a build-drawn one a PNG.
+							raw.push( {
+								bytes: pixels,
+								mime: isNativeImageUrl( path ) ? NATIVE_TEXTURE_MIME : "image/png"
+							} );
 						}
 						model = { ...decoded.model, images: raw };
 					} else model = models.character( models.decode( bytes ) );

@@ -57,6 +57,15 @@ const PORT_GUIDE_IMAGES = [ "gd_control.png" ];
 
 // The PNG signature (8) plus the IHDR length, type, width and height (16).
 const PNG_HEADER_BYTES = 24;
+// The PNG header fields a sprite's size is read from (signature, IHDR).
+const PNG_FIRST_BYTE = 0x89;
+const PNG_WIDTH_OFFSET = 16;
+const PNG_HEIGHT_OFFSET = 20;
+// The NTX container's header (native-texture.ts): magic, then u32 width and height.
+const NTX_MAGIC = "NTX1";
+const NTX_WIDTH_OFFSET = 4;
+const NTX_HEIGHT_OFFSET = 8;
+const NTX_EXTENT_BYTES = 12;
 
 /*
 ================
@@ -644,6 +653,27 @@ async function describeSpriteResource( ddjPath ) {
 
 /*
 ================
+spriteExtent
+
+A published sprite's size from its header: an archive image's NTX
+container (asset schema 6) or a build-drawn PNG.
+================
+*/
+function spriteExtent( bytes, source ) {
+	if ( bytes.length >= NTX_EXTENT_BYTES && bytes.subarray( 0, NTX_MAGIC.length ).toString( "ascii" ) === NTX_MAGIC ) {
+		return { width: bytes.readUInt32LE( NTX_WIDTH_OFFSET ), height: bytes.readUInt32LE( NTX_HEIGHT_OFFSET ) };
+	}
+	if (
+		bytes.length < PNG_HEADER_BYTES || bytes[0] !== PNG_FIRST_BYTE ||
+		bytes.subarray( 1, 4 ).toString( "ascii" ) !== "PNG"
+	) {
+		throw new Error( `CIF sprite is neither an NTX container nor a PNG: ${source}` );
+	}
+	return { width: bytes.readUInt32BE( PNG_WIDTH_OFFSET ), height: bytes.readUInt32BE( PNG_HEIGHT_OFFSET ) };
+}
+
+/*
+================
 describeSpriteFile
 
 Describe a published PNG by its header, or return null when it is absent.
@@ -654,19 +684,7 @@ export async function describeSpriteFile( ddjPath, publicPath, source ) {
 		return null;
 	}
 	const bytes = await readPngHeader( source );
-	if (
-		bytes.length < 24 ||
-		bytes[0] !== 0x89 ||
-		bytes.subarray( 1, 4 ).toString( "ascii" ) !== "PNG"
-	) {
-		throw new Error( `CIF sprite is not a PNG: ${source}` );
-	}
-	return {
-		sourcePath: normalizeAssetPath( ddjPath ),
-		publicPath,
-		width: bytes.readUInt32BE( 16 ),
-		height: bytes.readUInt32BE( 20 )
-	};
+	return { sourcePath: normalizeAssetPath( ddjPath ), publicPath, ...spriteExtent( bytes, source ) };
 }
 
 // Directive lines and inactive branches become EMPTY lines instead of being
