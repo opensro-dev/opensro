@@ -168,7 +168,7 @@ loginArt
 
 The login box art as { rect, uv } parts: the whole image for the retail
 box; for the later box, the image above the unused row and the image
-below it, joined (uv is [u0, v0, u1, v1]).
+below it, joined (uv is [u, v, width, height]).
 ================
 */
 export function loginArt(
@@ -182,7 +182,7 @@ export function loginArt(
 		uv: [ 0, 0, 1, LOGIN_UNUSED_ROW_TOP / full ]
 	}, {
 		rect: [ box[0], box[1] + LOGIN_UNUSED_ROW_TOP, box[2], full - below ],
-		uv: [ 0, below / full, 1, 1 ]
+		uv: [ 0, below / full, 1, (full - below) / full ]
 	} ];
 }
 
