@@ -88,7 +88,7 @@ const EXCEPTIONS = {
 	"scripts/build/server/structureZones.mjs": { writeFile: FRESH },
 	"scripts/build/shared/nativeCharacterTextures.mjs": { writeFile: SCRATCH },
 	"scripts/build/shared/publicationLedger.mjs": {
-		writeFile: "the ledger's marker (wx), its record by temp and rename, and the unclaimed-assets report"
+		writeFile: "the ledger's marker (wx) and its record by temp and rename"
 	},
 	"scripts/build/textures/buildHdTextureVariants.mjs": {
 		writeFile: "the encoder's TGA inputs in scratch, and cache entries named by their content's digest"

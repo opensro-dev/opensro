@@ -145,6 +145,11 @@ func (rt *Runtime) HandleGuildStorageOpen(division string, c *enterworld.Charact
 	if code != 0 {
 		return guildNpcAnswer(opGuildStorageOpened, code)
 	}
+	// A guild fighting a running fortress war does not open its
+	// warehouse (#5330).
+	if rt.Fortresses != nil && rt.Fortresses.GuildInWar(division, guildID) {
+		return guildNpcAnswer(opGuildStorageOpened, guild.GuildErrFortressStorageWar)
+	}
 	key := guildStorageKey{division: division, guild: guildID}
 	if holder, held := rt.guildStorageHolder(key); held && holder != c.Name {
 		w := wire.NewWriter(4 + len(holder)).U8(2).U8(guildStorageErrInUse).U16(uint16(len(holder)))

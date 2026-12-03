@@ -64,10 +64,11 @@ import {
 } from "./constants.mjs";
 import { publishedFile } from "./io.mjs";
 import { parseJmxMapObjectPlacementO2 } from "./jmx/index.mjs";
-import { WORLD_LAYER_TABLE } from "./maploader/worldLayers.mjs";
-import { extractedRoot, generatedRoot, publicRoot, rebuildRoot } from "./paths.mjs";
+import { WORLD_LAYER_TABLE_GAME_PATH } from "./maploader/worldLayers.mjs";
+import { generatedRoot, publicRoot, rebuildRoot } from "./paths.mjs";
 import { preparationRecordPath } from "../shared/clientInputs.mjs";
 import { variantStampPath } from "../shared/treeIdentity.mjs";
+import { buildGameTree, gameReadDigest } from "../../lib/gameTree.mjs";
 
 // The action store's home: the SQLite index, the set record inside it,
 // and the bundle blob store beside it.
@@ -77,6 +78,10 @@ const OUTDOOR_STORE_NAME = "outdoor-actions.sqlite";
 // change lands as an explicit numbered migration in
 // migrateOutdoorActionStore, never as an implicit shape drift.
 const OUTDOOR_SCHEMA_VERSION = 1;
+// What a game read digest says when no layer holds the file
+// (lib/gameTree.mjs gameReadDigest); gameDigestOrAbsent spells it
+// "absent", the ledger's long-standing marker.
+const GAME_MISSING_DIGEST = "missing";
 
 // The outdoor builder's byte code: the exports every region bundle and
 // both shared stores are a function of, by file beside this one. The
@@ -211,8 +216,8 @@ const writerContext = new AsyncLocalStorage();
 withOutdoorPublicationLock
 
 Exclusive publication ownership for the outdoor trees: one writer at
-a time across the records root, the public root and (when the caller
-names it) the extracted root the action reads its inputs from,
+a time across the records root, the public root and the game tree's
+overlay roots the action reads its inputs from,
 spanning the whole action (materialization, verification, stat,
 database commit).
 The locks are separate small SQLite databases beside the locked roots
@@ -226,15 +231,18 @@ or be excluded externally.
 ================
 */
 export async function withOutdoorPublicationLock( options, action ) {
-	// Extraction is a locked root too when the caller names it:
-	// prepared input identities established from the extracted tree
-	// are only as immutable as the generation that produced them,
-	// and that generation is owned by holding the extraction root
-	// against every other cooperating writer for the whole action.
+	// The game tree's overlays are locked roots too: prepared input
+	// identities established from the tree's files are only as
+	// immutable as the generation that produced them, and that
+	// generation is owned by holding every overlay root against
+	// every other cooperating writer for the whole action. For the
+	// build's tree the one overlay is the extracted root, so the
+	// extraction's producers (extraction_lock.py) are excluded by
+	// exactly the lock file they have always taken.
 	const roots = [
 		outdoorRecordsRoot( options.recordsRoot ),
 		options.publicRoot ?? publicRoot,
-		...(options.extractedRoot ? [ options.extractedRoot ] : [])
+		...buildGameTree().roots().overlayRoots
 	];
 	const lockPaths = [ ...new Set( roots.map( outdoorRootLockPath ) ) ].sort( compareText );
 	const inherited = writerContext.getStore();
@@ -299,26 +307,67 @@ function canonicalRootName( root ) {
 ================
 producerGeneration
 
-What the producers of an extracted tree say they last wrote: the
-client extraction's record (extracted/.opensro-preparation.json) and,
-for a variant, the variant build's stamp (<variant>/.state/
-variant-stamp.json). A producer that rewrote the tree rewrote these,
-so identities established before it ran no longer bind.
+What the producers of the game tree's overlays say they last wrote:
+each overlay's client extraction record (extracted/.opensro-
+preparation.json) and, for a variant, the variant build's stamp
+(<variant>/.state/variant-stamp.json). A producer that rewrote an
+overlay rewrote these, so identities established before it ran no
+longer bind.
 ================
 */
-function producerGeneration( extractedRootPath ) {
+function producerGeneration( overlayRoots ) {
+	return overlayRoots.map( overlayProducerGeneration ).join( "\n" );
+}
+
+/*
+================
+overlayProducerGeneration
+
+One overlay's producer generation: the digests of its extraction
+record and its variant stamp, "+"-joined ("absent" for one not
+written). overlayProducerGeneration owns the record list,
+producerRecordDigest one record's digest-or-absence.
+================
+*/
+function overlayProducerGeneration( root ) {
 	const records = [
-		preparationRecordPath( extractedRootPath ),
-		variantStampPath( path.dirname( extractedRootPath ) )
+		preparationRecordPath( root ),
+		variantStampPath( path.dirname( root ) )
 	];
-	return records.map( ( file ) => {
-		try {
-			return sha256Hex( readFileSync( file ) );
-		} catch ( error ) {
-			if ( error?.code === "ENOENT" ) return "absent";
-			throw error;
-		}
-	} ).join( "+" );
+	return records.map( producerRecordDigest ).join( "+" );
+}
+
+/*
+================
+producerRecordDigest
+
+One producer record's digest, or "absent": a producer that never
+wrote the record (a plain extraction has no variant stamp) binds by
+its absence, so writing it later moves the generation.
+================
+*/
+function producerRecordDigest( file ) {
+	try {
+		return sha256Hex( readFileSync( file ) );
+	} catch ( error ) {
+		if ( error?.code === "ENOENT" ) return "absent";
+		throw error;
+	}
+}
+
+/*
+================
+gameTreeBinding
+
+The game tree a prepared context was established from, as its roots
+name it on disk: the archive root (empty when the tree has none) and
+each overlay root, canonical as canonicalRootName folds them.
+================
+*/
+function gameTreeBinding() {
+	const { archiveRoot, overlayRoots } = buildGameTree().roots();
+	return [ archiveRoot ?? "", ...overlayRoots ].map( ( root ) => root ? canonicalRootName( root ) : "" )
+		.join( "+" );
 }
 
 /*
@@ -327,10 +376,11 @@ preparedContextBinding
 
 What a prepared context is valid for: the action that established it
 (the publication lock's token, or "unlocked" for a standalone reader),
-the three roots, the parser identity that keyed its usage rows and the
-producer generation of the extracted tree. It is part of the context's
-generation stamp, so a context carried into another action, root,
-parser or producer generation fails its check.
+the records root, the game tree, the public root, the parser identity
+that keyed its usage rows and the producer generation of the tree's
+overlays. It is part of the context's generation stamp, so a context
+carried into another action, tree, parser or producer generation
+fails its check.
 ================
 */
 function preparedContextBinding( options ) {
@@ -338,10 +388,10 @@ function preparedContextBinding( options ) {
 	return [
 		`action=${action?.active ? action.token : "unlocked"}`,
 		`records=${canonicalRootName( outdoorRecordsRoot( options.recordsRoot ) )}`,
-		`extracted=${canonicalRootName( options.extractedRoot )}`,
-		`public=${canonicalRootName( options.publicRoot )}`,
+		`tree=${gameTreeBinding()}`,
+		`public=${canonicalRootName( options.publicRoot ?? publicRoot )}`,
 		`parser=${options.parserIdentity ?? ""}`,
-		`producer=${producerGeneration( options.extractedRoot )}`
+		`producer=${producerGeneration( buildGameTree().roots().overlayRoots )}`
 	].join( "\n" );
 }
 
@@ -1195,20 +1245,32 @@ also stops at OUTDOOR_BYTE_CODE_STOPS; naming them moved this hash once
 (#5204 item 5).
 ================
 */
-export async function outdoorBuilderHash( extractedRootPath ) {
+export async function outdoorBuilderHash() {
 	const directory = path.dirname( fileURLToPath( import.meta.url ) );
 	const byteCode = await exportsCodeHash(
 		OUTDOOR_BYTE_CODE.map( ( { file, names } ) => ({ file: path.join( directory, file ), names }) ),
 		rebuildRoot,
 		OUTDOOR_BYTE_CODE_STOPS.map( ( { file } ) => path.join( rebuildRoot, file ) )
 	);
-	const layerTable = await readFile( path.join( extractedRootPath, "Map_extracted", WORLD_LAYER_TABLE ) ).catch(
-		( error ) => {
-			if ( error.code === "ENOENT" ) return Buffer.alloc( 0 );
-			throw error;
-		}
-	);
+	const layerTable = await gameFileBytesOrEmpty( WORLD_LAYER_TABLE_GAME_PATH );
 	return sha256Hex( `${byteCode}:${sha256Hex( layerTable )}` );
+}
+
+/*
+================
+gameFileBytesOrEmpty
+
+A game file's bytes through the tree the build reads, or an empty
+buffer when no layer holds it (the layer table is optional).
+================
+*/
+async function gameFileBytesOrEmpty( gamePath ) {
+	try {
+		return buildGameTree().read( gamePath );
+	} catch ( error ) {
+		if ( error.code === "ENOENT" ) return Buffer.alloc( 0 );
+		throw error;
+	}
 }
 
 /*
@@ -1222,16 +1284,32 @@ record folded the old digest, because a bundle embeds object ids and
 collision rows from them.
 ================
 */
-export async function outdoorSharedInputDigest( extractedRootPath, publicRootPath = publicRoot ) {
-	const mapRoot = path.join( extractedRootPath, "Map_extracted" );
-	const files = [
-		path.join( mapRoot, "object.ifo" ),
-		path.join( mapRoot, "tile2d.ifo" ),
-		path.join( mapRoot, WORLD_LAYER_TABLE ),
+export async function outdoorSharedInputDigest( publicRootPath = publicRoot ) {
+	const gameFiles = [ "Map/object.ifo", "Map/tile2d.ifo", WORLD_LAYER_TABLE_GAME_PATH ];
+	const publicFiles = [
 		publicPathToFile( OUTDOOR_WORLD_OBJECT_INDEX_PUBLIC_PATH, publicRootPath ),
 		publicPathToFile( OUTDOOR_WORLD_SHARED_RENDER_PUBLIC_PATH, publicRootPath )
 	];
-	return sha256Hex( (await Promise.all( files.map( fileDigestOrAbsent ) )).join( ":" ) );
+	const digests = [
+		...(await Promise.all( gameFiles.map( ( gamePath ) => gameDigestOrAbsent( gamePath ) ) )),
+		...(await Promise.all( publicFiles.map( fileDigestOrAbsent ) ))
+	];
+	return sha256Hex( digests.join( ":" ) );
+}
+
+/*
+================
+gameDigestOrAbsent
+
+A game file's SHA-256 through the tree the build reads, or a fixed
+marker when no layer holds it, so adding or removing it changes the
+digest. Overlay files hash through the build's file-digest cache
+(outdoorFileDigest), as the fs reads they replace did.
+================
+*/
+async function gameDigestOrAbsent( gamePath ) {
+	const digest = await gameReadDigest( gamePath, ( file ) => outdoorFileDigest( file ) );
+	return digest === GAME_MISSING_DIGEST ? "absent" : digest;
 }
 
 /*
@@ -1282,8 +1360,8 @@ export async function outdoorRegionInputSignature( sector, knownO2Hash = null ) 
 	// o2HashById, or a producer's handover): the signature folds that
 	// read generation in instead of hashing the .o2 a second time.
 	const parts = await Promise.all(
-		outdoorRegionInputPaths( sector ).map( ( file, index ) =>
-			index === 2 && knownO2Hash ? knownO2Hash : fileDigestOrAbsent( file )
+		outdoorRegionInputPaths( sector ).map( ( gamePath, index ) =>
+			index === 2 && knownO2Hash ? knownO2Hash : gameDigestOrAbsent( gamePath )
 		)
 	);
 	return parts.join( ":" );
@@ -1309,7 +1387,8 @@ export function outdoorInputSetKey( builderHash, sharedDigest, signaturesByRegio
 ================
 outdoorRegionInputPaths
 
-The files one sector's bundle is built from: discovery requires all four.
+The game paths one sector's bundle is built from: discovery requires
+all four.
 ================
 */
 function outdoorRegionInputPaths( sector ) {
@@ -1377,7 +1456,6 @@ generation instead of hashing the .o2 again.
 */
 /**
  * @param {string} recordsRoot
- * @param {string} extractedRootPath
  * @param {string} [publicRootPath]
  * @param {any[]} [sectors]
  * @param {string | null} [parserIdentity]
@@ -1385,7 +1463,6 @@ generation instead of hashing the .o2 again.
  */
 export async function prepareRegionSharedContext(
 	recordsRoot,
-	extractedRootPath,
 	publicRootPath = publicRoot,
 	sectors = [],
 	parserIdentity = null,
@@ -1394,7 +1471,7 @@ export async function prepareRegionSharedContext(
 	if ( sectors.length > 0 && !parserIdentity ) {
 		throw new Error( "prepareRegionSharedContext requires the parser identity that keyed the sector usage rows" );
 	}
-	const mapRoot = path.join( extractedRootPath, "Map_extracted" );
+	const tree = buildGameTree();
 	let index = null;
 	let indexDigest = null;
 	try {
@@ -1455,9 +1532,11 @@ export async function prepareRegionSharedContext(
 	const usageCertifiable = Boolean( index && renderDigest );
 	for ( const sector of usageCertifiable ? sectors : [] ) {
 		const id = String( sector.id );
-		const o2Path = sector.mapBasePath ?
+		// The sector's own base names its .o2; a sector carrying only
+		// coordinates names it by them (discovery sets both to agree).
+		const o2GamePath = sector.mapBasePath ?
 			`${sector.mapBasePath}.o2` :
-			path.join( mapRoot, String( sector.sectorY ), `${sector.sectorX}.o2` );
+			`Map/${sector.sectorY}/${sector.sectorX}.o2`;
 		const prepared = preparedUsage?.get( id );
 		const preparedHash = typeof prepared === "string" ? prepared : prepared?.contentHash;
 		if ( preparedHash ) {
@@ -1474,7 +1553,7 @@ export async function prepareRegionSharedContext(
 		}
 		let bytes;
 		try {
-			bytes = await readFile( o2Path );
+			bytes = tree.read( o2GamePath );
 		} catch ( error ) {
 			if ( error.code !== "ENOENT" ) throw error;
 			usageById.set( id, null );
@@ -1492,7 +1571,7 @@ export async function prepareRegionSharedContext(
 			usageById.set( id, cached );
 		} else {
 			const counts = new Map();
-			for ( const placement of parseJmxMapObjectPlacementO2( bytes, o2Path ).placements ) {
+			for ( const placement of parseJmxMapObjectPlacementO2( bytes, o2GamePath ).placements ) {
 				counts.set( placement.objectId, (counts.get( placement.objectId ) ?? 0) + 1 );
 			}
 			usageById.set( id, {
@@ -1501,7 +1580,7 @@ export async function prepareRegionSharedContext(
 			} );
 		}
 	}
-	const tileDigest = await fileDigestOrAbsent( path.join( mapRoot, "tile2d.ifo" ) );
+	const tileDigest = await gameDigestOrAbsent( "Map/tile2d.ifo" );
 	// The generation stamp of everything this context verified: the
 	// two producer manifests' digests, the tile catalogue and every
 	// prepared sector's .o2 content hash. A consumer handed this
@@ -1510,7 +1589,6 @@ export async function prepareRegionSharedContext(
 	// assembled from mixed generations has no standing.
 	const binding = preparedContextBinding( {
 		recordsRoot,
-		extractedRoot: extractedRootPath,
 		publicRoot: publicRootPath,
 		parserIdentity
 	} );
@@ -1657,11 +1735,10 @@ where the store lives; the two never fall back to each other.
 ================
 */
 export async function findStaleOutdoorRegions( options = {} ) {
-	const sourceExtractedRoot = options.extractedRoot ?? extractedRoot;
 	const outputPublicRoot = options.publicRoot ?? publicRoot;
 	const sectors = options.sectors;
 	const regionDigest = options.regionDigest ?? outdoorRegionInputDigest;
-	const builderHash = options.builderHash ?? (await outdoorBuilderHash( sourceExtractedRoot ));
+	const builderHash = options.builderHash ?? (await outdoorBuilderHash());
 	// Records load by indexed query, one region at a time: validating
 	// one region (or a world) never loads the whole store into memory.
 	const recordCache = new Map();
@@ -1706,7 +1783,7 @@ export async function findStaleOutdoorRegions( options = {} ) {
 	// (the production loader) brings neither and establishes its
 	// own, exactly as before. Prepared identities are only ever
 	// consumed inside the lock that owns their generation (the
-	// lock covers the extraction root they were established from),
+	// lock covers the overlay roots they were established from),
 	// and a prepared context must re-derive its own generation
 	// stamp: identities assembled from mixed generations - or
 	// offered by a caller holding no lock - have no standing here.
@@ -1718,7 +1795,6 @@ export async function findStaleOutdoorRegions( options = {} ) {
 		if ( prepared ) {
 			const binding = preparedContextBinding( {
 				recordsRoot: options.recordsRoot,
-				extractedRoot: sourceExtractedRoot,
 				publicRoot: outputPublicRoot,
 				parserIdentity: builderHash
 			} );
@@ -1736,7 +1812,6 @@ export async function findStaleOutdoorRegions( options = {} ) {
 	const sharedContext = options.preparedSharedContext ??
 		(await prepareRegionSharedContext(
 			options.recordsRoot,
-			sourceExtractedRoot,
 			outputPublicRoot,
 			preparedSectors,
 			builderHash,

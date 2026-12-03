@@ -120,8 +120,8 @@ func TestResolvedTalkWordAdvertisesOnlyOwnedRows(t *testing.T) {
 	}
 	pulley := NpcDef{Codename: "STRUCTURE_GATE_PULLEY_JA_01"}
 	pulley.Services = ResolveNpcServices(pulley)
-	if ResolveNpcTalkFlags(pulley)&NpcTalkFlagGatePulley != 0 {
-		t.Fatal("a pulley advertised the bit whose u16 tail is not written")
+	if got := ResolveNpcTalkFlags(pulley); got != NpcTalkFlagGatePulley {
+		t.Fatalf("gate pulley flags %#x, want the pulley bit alone", got)
 	}
 }
 

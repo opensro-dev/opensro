@@ -25,6 +25,7 @@ from core.sro_paths import tree_state_root
 from variant import variant_blobs
 from variant import variant_codec
 from variant import variant_stamp
+from variant.variant_code import FILE_COMPONENT, FLAG_COMPONENT
 
 JOURNAL_FORMAT = "sro-variant-steps"
 # 2: a step's code is what it ran, keyed by repository-relative path (#4251).
@@ -54,6 +55,11 @@ PATH_MARKER = "@path"
 SET_MARKER = "@set"
 # What moved in an entry that was journaled without its key parts.
 NOT_JOURNALED = "result not journaled"
+# What moved in the code of an entry journaled before its code components
+# were kept (moved_code): the digest moved and nothing says which row.
+CODE_NOT_ITEMIZED = "journaled before code components were kept: the next build that runs this step itemizes it"
+# How a log line shows a flag that is not set.
+UNSET_SHOWN = "unset"
 # Argument values that key as themselves.
 PLAIN_TYPES = (bool, int, float, str)
 
@@ -145,6 +151,46 @@ def moved_parts(was: dict, now: dict, skip=()) -> list[str]:
 	if not was:
 		return [NOT_JOURNALED]
 	return [name for name in now if name not in skip and was.get(name) != now[name]]
+
+
+# ================
+# moved_code
+#
+# What moved between a step's journaled code components and what they
+# are now, one line a component: a file whose keyed content differs, one
+# that joined or left the closure, a flag whose key differs, with its
+# value then and now. was and now are {"parts": components, "values":
+# flag values} (variant_code.code_key_parts, flag_values); an entry
+# journaled before the components were kept says so.
+# ================
+def moved_code(was: dict | None, now: dict) -> list[str]:
+	if not was or not isinstance(was.get("parts"), dict):
+		return [CODE_NOT_ITEMIZED]
+	names = sorted(set(was["parts"]) | set(now["parts"]))
+	return [component_change(name, was, now) for name in names if was["parts"].get(name) != now["parts"].get(name)]
+
+
+# ================
+# component_change
+# ================
+def component_change(name: str, was: dict, now: dict) -> str:
+	"""One moved code component, said for a person."""
+	if name.startswith(FLAG_COMPONENT):
+		flag = name[len(FLAG_COMPONENT):]
+		return f"{name}: {shown_value((was.get('values') or {}).get(flag))} -> {shown_value((now.get('values') or {}).get(flag))}"
+	if name not in was["parts"]:
+		return f"{name}: joined the closure"
+	if name not in now["parts"]:
+		return f"{name}: left the closure"
+	return f"{name}: content"
+
+
+# ================
+# shown_value
+# ================
+def shown_value(value) -> str:
+	"""A flag's value as a log line shows it: quoted, or unset."""
+	return UNSET_SHOWN if value is None else repr(value)
 
 
 # ================

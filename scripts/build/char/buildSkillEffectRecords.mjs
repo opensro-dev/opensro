@@ -28,7 +28,6 @@ test stub for shipped skills.
 import fs from "node:fs";
 import path from "node:path";
 import { writeJsonIfChangedSync } from "../shared/jsonOut.mjs";
-import { refreshPrecompressedSidecars } from "../generatedManifestSidecars.mjs";
 
 import { RESINFO_FOLDER, TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
 import { gameTextDataExists } from "../shared/textDataIo.mjs";
@@ -81,10 +80,6 @@ export async function buildSkillEffectRecordsAsset() {
 	writeJsonIfChangedSync( outPath, table );
 	const namedPath = path.join( outDir, "namedEffectRecords.json" );
 	writeJsonIfChangedSync( namedPath, namedTable );
-	await refreshPrecompressedSidecars(
-		[ outPath, namedPath ],
-		{ onlyWhenStale: true }
-	);
 
 	console.log(
 		`[skill-effect-records] wrote ${records} records (${matched} SkillData joins + ${builtinRegistered} built-ins; ${skillDataRows} SkillData rows, ${aniSets} anim sets, ${effectSets} authored stage owners) -> ${

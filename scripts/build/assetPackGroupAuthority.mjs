@@ -14,14 +14,13 @@ loose source.
 import { stat } from "node:fs/promises";
 import path from "node:path";
 
-import { refreshPrecompressedSidecars } from "./generatedManifestSidecars.mjs";
+import { packedJsonSource } from "./assetPacks.mjs";
 import { containedPublicFile, normalizePublicAssetPath } from "./shared/assetPaths.mjs";
 import { mapWithConcurrency } from "./shared/asyncUtils.mjs";
 import { patchAssetPackGroupFromLooseFiles } from "./sparseAssetPackGroupRefresh.mjs";
 import { compareText } from "./shared/textOrder.mjs";
 
 const DISCOVERY_CONCURRENCY = 16;
-const PACKED_JSON_SUFFIX = ".json.gz";
 
 /*
 ================
@@ -33,9 +32,10 @@ A sparse refresh may preserve packed members that no longer have loose
 files. That is safe, but a caller-provided delta is not proof that the rest
 of the group's loose projection is current. Before publishing, this:
 
- 1. refreshes precompressed sidecars for every packed JSON authority;
- 2. hashes every group member that still has a loose projection; and
- 3. rebuilds only the pack slots whose bytes actually changed.
+ 1. finds every group member that still has a loose source (for a packed
+    .json.gz member, its raw .json - the member is derived at pack time,
+    so the raw file is the only authority); and
+ 2. rebuilds only the pack slots whose bytes actually changed.
 
 The group is therefore convergent: publishing it cannot hide an unrelated
 newer loose source behind an older packed member.
@@ -49,12 +49,7 @@ export async function reconcileAssetPackGroupFromLooseAuthority( options ) {
 		throw new Error( `Cannot reconcile absent asset-pack group ${groupName}.` );
 	}
 
-	const jsonAuthorities = await existingJsonAuthorities( publicRoot, previousAssets );
-	const sidecarResults = await refreshPrecompressedSidecars( jsonAuthorities, {
-		onlyWhenStale: true,
-		...options.sidecarOptions
-	} );
-	const looseFiles = await existingLooseMembers( publicRoot, previousAssets );
+	const { looseFiles, jsonAuthorityCount } = await existingLooseMembers( publicRoot, previousAssets );
 	const refreshed = await patchAssetPackGroupFromLooseFiles( {
 		...options,
 		publicRoot,
@@ -65,45 +60,37 @@ export async function reconcileAssetPackGroupFromLooseAuthority( options ) {
 	return {
 		...refreshed,
 		authorityFileCount: looseFiles.length,
-		jsonAuthorityCount: jsonAuthorities.length,
-		refreshedJsonSidecarCount: sidecarResults.filter( ( result ) => (result.written?.length ?? 0) > 0 ).length
+		jsonAuthorityCount
 	};
-}
-
-/*
-================
-existingJsonAuthorities
-
-Loose .json files that back a packed .json.gz member of the group.
-================
-*/
-async function existingJsonAuthorities( publicRoot, assets ) {
-	const candidates = uniquePaths(
-		assets
-			.map( ( asset ) => normalizePublicAssetPath( asset.path ) )
-			.filter( ( publicPath ) => publicPath.toLowerCase().endsWith( PACKED_JSON_SUFFIX ) )
-			.map( ( publicPath ) => publicPath.slice( 0, -3 ) )
-	);
-	const rows = await mapWithConcurrency( candidates, DISCOVERY_CONCURRENCY, async ( publicPath ) => {
-		const absolutePath = containedPublicFile( publicRoot, publicPath );
-		return (await isFile( absolutePath )) ? absolutePath : undefined;
-	} );
-	return rows.filter( Boolean );
 }
 
 /*
 ================
 existingLooseMembers
 
-Group members that still have a loose file on disk.
+The loose source of every group member that still has one: a derived
+.json.gz member's raw .json when it exists, else the member's own loose
+file (a gzip-primary .json.gz, or a member kept packed-only). Also counts
+the raw .json authorities among them.
 ================
 */
 async function existingLooseMembers( publicRoot, assets ) {
 	const candidates = uniquePaths( assets.map( ( asset ) => asset.path ) );
-	const rows = await mapWithConcurrency( candidates, DISCOVERY_CONCURRENCY, async ( publicPath ) => {
-		return (await isFile( containedPublicFile( publicRoot, publicPath ) )) ? publicPath : undefined;
+	const rows = await mapWithConcurrency( candidates, DISCOVERY_CONCURRENCY, async ( memberPath ) => {
+		const sourcePath = packedJsonSource( memberPath );
+		if ( sourcePath !== memberPath && await isFile( containedPublicFile( publicRoot, sourcePath ) ) ) {
+			return { looseFile: sourcePath, jsonAuthority: true };
+		}
+		if ( await isFile( containedPublicFile( publicRoot, memberPath ) ) ) {
+			return { looseFile: memberPath, jsonAuthority: false };
+		}
+		return undefined;
 	} );
-	return rows.filter( Boolean );
+	const found = rows.filter( Boolean );
+	return {
+		looseFiles: found.map( ( row ) => row.looseFile ),
+		jsonAuthorityCount: found.filter( ( row ) => row.jsonAuthority ).length
+	};
 }
 
 /*

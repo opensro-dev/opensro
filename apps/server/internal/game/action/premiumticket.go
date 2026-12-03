@@ -33,11 +33,11 @@ import (
 	"opensro.online/server/internal/game/item/wire"
 )
 
-// EnvPremiumUpgrade turns the port-only premium upgrade on ("on", "1",
-// "true"): using a strictly higher-grade premium of the same family
-// replaces the running lower one, and a full premium replaces a
-// running skill-only ticket (#3146), instead of the native 0x1894
-// refusal. Default off is native (#1624, owner-requested gameplay tuning).
+// EnvPremiumUpgrade turns the port-only premium switch-over on ("on",
+// "1", "true"): any premium used while another runs replaces it and
+// inherits its remaining time (premiumUpgradePlan), instead of the
+// native 0x1894 refusal. Default off is native (#1624, #3146, owner
+// 2026-12-03: players switch over).
 const EnvPremiumUpgrade = "SRO_PREMIUM_UPGRADE"
 
 /*
@@ -55,6 +55,10 @@ func PremiumUpgradeFromEnv() bool {
 
 // errCodePremiumActive is the low byte of the native 0x1894.
 const errCodePremiumActive uint8 = 0x94
+
+// premiumMsPerSecond turns a ticket's authored seconds (Param1) into the
+// job clocks' milliseconds.
+const premiumMsPerSecond = 1000
 
 /*
 ================
@@ -74,7 +78,7 @@ func premiumTicketPlan(ref *enterworld.ItemRef, nowMs int64, skillOnly bool) ([]
 	if seconds <= 0 || dailyMs <= 0 {
 		return nil, nil, false
 	}
-	end := nowMs + int64(seconds)*1000
+	end := nowMs + int64(seconds)*premiumMsPerSecond
 	var jobs []domain.ParamJob
 	if !skillOnly && expPercent > 0 {
 		jobs = append(jobs, domain.ParamJob{ItemRefObjID: ref.RefObjID, Codename: ref.Codename,
@@ -112,120 +116,50 @@ func premiumRunning(c *enterworld.Character, nowMs int64) bool {
 
 /*
 ================
-premiumGrade
-
-A premium ticket's grade (port-only upgrade, SRO_PREMIUM_UPGRADE):
-every shipped ticket authors the same 100% rates, so the authored
-quality axes are the daily allotment (Param3), then the duration
-(Param1). A bigger allotment outranks any duration; between equals the
-longer course wins (#1624, from the shipped rows: Gold Time 1D/4W/8W/
-12W/16W at 3 h a day, the Plus ticket at 5 h a day for 4 weeks, the
-skill tickets at 3 h for 1 day and 4 weeks).
-================
-*/
-type premiumGrade struct {
-	dailyMs, seconds int64
-}
-
-/*
-================
-premiumGradeOf
-================
-*/
-func premiumGradeOf(ref *enterworld.ItemRef) (premiumGrade, bool) {
-	seconds, okSeconds := ref.NativeFields.Lookup("itemParam1_29c")
-	dailyMs, okDaily := ref.NativeFields.Lookup("itemParam3_2a4")
-	if !okSeconds || !okDaily || seconds <= 0 || dailyMs <= 0 {
-		return premiumGrade{}, false
-	}
-	return premiumGrade{dailyMs: int64(dailyMs), seconds: int64(seconds)}, true
-}
-
-/*
-================
-premiumGradeHigher
-
-Strictly higher within one family; equal grades never replace.
-================
-*/
-func premiumGradeHigher(next, running premiumGrade) bool {
-	if next.dailyMs != running.dailyMs {
-		return next.dailyMs > running.dailyMs
-	}
-	return next.seconds > running.seconds
-}
-
-/*
-================
 runningPremium
 
-The premium now running, if any: its ticket reference and whether it is
-the skill-only family (no EXP keeper among its live jobs).
+The ticket of the premium now running, if any: the reference its live
+EXP or skill-EXP keeper names.
 ================
 */
-func (rt *Runtime) runningPremium(c *enterworld.Character, nowMs int64) (*enterworld.ItemRef, bool, bool) {
-	var ref *enterworld.ItemRef
-	skillOnly := true
+func (rt *Runtime) runningPremium(c *enterworld.Character, nowMs int64) (*enterworld.ItemRef, bool) {
 	for _, job := range c.ParamJobs {
 		if job.EndUnixMs <= nowMs {
 			continue
 		}
-		switch job.Param {
-		case paramPremiumExpRate:
-			skillOnly = false
-		case paramPremiumSkillExpRate:
-		default:
+		if job.Param != paramPremiumExpRate && job.Param != paramPremiumSkillExpRate {
 			continue
 		}
-		if ref == nil {
-			found, ok := rt.deps.ItemReferences().ItemRefByCodename(job.Codename)
-			if !ok {
-				return nil, false, false
-			}
-			ref = found
-		}
+		return rt.deps.ItemReferences().ItemRefByCodename(job.Codename)
 	}
-	return ref, skillOnly, ref != nil
+	return nil, false
 }
 
 /*
 ================
 premiumUpgradePlan
 
-With the port-only upgrade on, whether using next retires the running
-premium: the running ticket it replaces, or nil when the native refusal
-stands (flag off, an unreadable grade, the skill ticket used over a
-full premium, or no strictly higher grade within the family).
+Port-only, not native (SRO_PREMIUM_UPGRADE): native refuses every
+premium ticket while one runs (0x1894; the item-use handler's cases 3
+and 4 and the package entry, 0049c2b0). With the flag on a player may
+switch over: any premium used while another runs replaces it, whatever
+its grade or family, and the replaced ticket's unused time is credited
+onto the new one (creditPremiumPlan), so a switch never costs paid time
+(owner 2026-12-03, Discord report "the yellow hand won't let me activate
+Premium Plus"; #1624 and #3146 allowed only a higher grade). Returns the
+running ticket to retire, or nil when the native refusal stands (flag
+off, or a running keeper whose ticket no longer resolves).
 ================
 */
-func (rt *Runtime) premiumUpgradePlan(c *enterworld.Character, nowMs int64, next *enterworld.ItemRef, nextSkillOnly bool) *enterworld.ItemRef {
+func (rt *Runtime) premiumUpgradePlan(c *enterworld.Character, nowMs int64) *enterworld.ItemRef {
 	if !rt.PremiumUpgrade {
 		return nil
 	}
-	runningRef, runningSkillOnly, running := rt.runningPremium(c, nowMs)
-	if !running {
+	running, ok := rt.runningPremium(c, nowMs)
+	if !ok {
 		return nil
 	}
-	nextGrade, okNext := premiumGradeOf(next)
-	runningGrade, okRunning := premiumGradeOf(runningRef)
-	if !okNext || !okRunning {
-		return nil
-	}
-	if runningSkillOnly != nextSkillOnly {
-		// Port-only, not native (#3146): across families only the way
-		// up in coverage replaces - a full premium used over a running
-		// skill-only ticket, at any grade (the wrong-ticket buyer is
-		// freed even by a shorter premium). The reverse would retire
-		// the EXP keeper, so it keeps the native refusal.
-		if runningSkillOnly && !nextSkillOnly {
-			return runningRef
-		}
-		return nil
-	}
-	if !premiumGradeHigher(nextGrade, runningGrade) {
-		return nil
-	}
-	return runningRef
+	return running
 }
 
 /*
@@ -330,15 +264,12 @@ func (rt *Runtime) usePremiumTicket(use skillItemUse, c *enterworld.Character, t
 	if len(tail) != 0 {
 		return false
 	}
-	// Port-only, not native (SRO_PREMIUM_UPGRADE): a strictly higher
-	// grade of the same family replaces the running premium, and a
-	// full premium replaces a running skill-only ticket (#3146); the
-	// replaced ticket's remaining time moves the new end later
-	// (#1624, owner decision). Off: any running premium refuses
-	// (0x1894).
+	// Port-only, not native (SRO_PREMIUM_UPGRADE): the ticket replaces
+	// the running premium and inherits its remaining time
+	// (premiumUpgradePlan). Off: any running premium refuses (0x1894).
 	var replaced *enterworld.ItemRef
 	if premiumRunning(c, use.nowMs) {
-		replaced = rt.premiumUpgradePlan(c, use.nowMs, use.ref, skillOnly)
+		replaced = rt.premiumUpgradePlan(c, use.nowMs)
 		if replaced == nil {
 			*result = itemUseFailure(errCodePremiumActive)
 			return false
@@ -354,6 +285,7 @@ func (rt *Runtime) usePremiumTicket(use skillItemUse, c *enterworld.Character, t
 	if !installPremiumSwap(c, replaced, jobs) {
 		return false
 	}
+	retiredPublic, retiredActor := rt.retireReplacedPremiumBuffs(use.division, c, replaced, use.nowMs)
 	c.PremiumClock = clock
 	remaining := rt.consumeItemUseRow(c, use.row)
 	// One board row per ticket: every keeper shares its reference.
@@ -366,7 +298,9 @@ func (rt *Runtime) usePremiumTicket(use skillItemUse, c *enterworld.Character, t
 	}
 	frames = append(frames, wire.Frame{Opcode: wire.OpParamJobStart,
 		Payload: wire.EncodeParamJobRow(enterworld.ObjectIDForCharacter(c), paramJobRemaining(jobs[0], use.nowMs), use.ref.RefObjID)})
-	*result = OpResult{Frames: frames}
+	frames = append(frames, retiredPublic...)
+	frames = append(frames, retiredActor...)
+	*result = OpResult{Frames: frames, Broadcast: retiredPublic}
 	result.Frames = append(result.Frames, rt.updateQuestInventory(c)...)
 	rt.paramJobOwners.track(use.division, c.Name)
 	return true

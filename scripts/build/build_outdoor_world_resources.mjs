@@ -8,6 +8,9 @@ builds the extracted outdoor world region by region and publishes the
 outdoor index once every discovered bundle exists. The ordinary resource
 build reuses what this writes.
 
+The process side only: the arguments, the generated-assets lock and the
+report. The run itself is world/outdoorBuildRun.mjs.
+
 ===========================================================================
 */
 // First: it sizes libuv's thread pool before anything starts it.
@@ -16,15 +19,15 @@ import {
 	OUTDOOR_WORLD_INDEX_PUBLIC_PATH,
 	buildOutdoorWorldRegionResources
 } from "./world/buildOutdoorWorldRegionResources.mjs";
+import { outdoorBuildReport, parseOutdoorArguments, runOutdoorBuild } from "./world/outdoorBuildRun.mjs";
 import { runConvertImages } from "./shared/convertImagesRunner.mjs";
-import { beginPublication, commitPublication, publicationInterrupted } from "./shared/publicationLedger.mjs";
+import { beginPublication, commitPublication } from "./shared/publicationLedger.mjs";
 import { withGeneratedAssetsLock } from "../lib/rebuildLock.mjs";
 import { assertClientInputs } from "./shared/clientInputs.mjs";
 
-const options = parseArguments( process.argv.slice( 2 ) );
-
-if ( options.help ) {
-	console.log( `Build the complete extracted outdoor world as independent streamable regions.
+// process.argv holds node and this script before any argument.
+const OWN_ARGUMENTS = 2;
+const HELP = `Build the complete extracted outdoor world as independent streamable regions.
 
 Usage:
   node scripts/build/build_outdoor_world_resources.mjs [options]
@@ -39,108 +42,44 @@ Options:
   --help                 Show this help.
 
 Without --region, all valid MAPM+MAPT+MAPO2+JMXVNVM sectors are emitted. The
-global index is published only when every discovered bundle exists.` );
-	process.exit( 0 );
+global index is published only when every discovered bundle exists.`;
+// The run's steps as this process provides them.
+const STEPS = Object.freeze( {
+	convertImages: runConvertImages,
+	build: buildOutdoorWorldRegionResources,
+	beginPublication,
+	commitPublication
+} );
+
+/*
+================
+run
+
+One run and its report.
+================
+*/
+async function run( options ) {
+	const report = outdoorBuildReport( await runOutdoorBuild( options, STEPS ), OUTDOOR_WORLD_INDEX_PUBLIC_PATH );
+	for ( const line of report.log ) console.log( line );
+	for ( const line of report.warn ) console.warn( line );
 }
 
 /*
 ================
-runBuild
+main
 
-Convert the source images the outdoor writers read, then build the regions.
+A plan writes nothing, so it takes no lock.
 ================
 */
-const runBuild = async () => {
-	// `pnpm assets compact` deliberately removes rebuild/assets,
-	// including the converted DDJ/TGA staging images consumed by the outdoor
-	// sky, water, terrain and object-resource writers. Keep this standalone
-	// entry point self-sufficient just like build_sro_resources.mjs: a clean
-	// compact checkout plus the extracted PK2 inputs must be enough to rebuild
-	// the complete shippable outdoor plane.
-	if ( !options.planOnly ) {
-		const sourceImages = await runConvertImages( [] );
-		if ( sourceImages.status !== 0 ) {
-			throw new Error( `Source image conversion failed with exit status ${sourceImages.status}.` );
-		}
-	}
-	// A --region run claims only its regions and merges into the full record.
-	if ( !options.planOnly ) beginPublication( "outdoor-world", { complete: options.regionIds.length === 0 } );
-	// An unfinished earlier run may have overwritten outputs: every region
-	// and shared store rebuilds instead of keeping them (publicationLedger.mjs).
-	const result = await buildOutdoorWorldRegionResources(
-		publicationInterrupted() ? { ...options, force: true } : options
-	);
-	if ( !options.planOnly ) await commitPublication();
-	if ( result.planOnly ) {
-		console.log(
-			`Outdoor build plan: ${result.sectorCount} valid sectors, ${result.selectedSectorCount} selected.`
-		);
+async function main() {
+	const options = parseOutdoorArguments( process.argv.slice( OWN_ARGUMENTS ) );
+	if ( options.help ) {
+		console.log( HELP );
 		return;
 	}
-
-	console.log(
-		`Outdoor regions: ${result.built} built, ${result.reused} reused, ` +
-			`${result.sectorCount} globally addressable; shared objects ` +
-			`${result.sharedObjectIndex.bsrCount} BSR / ${result.sharedObjectIndex.meshCount} BMS.`
-	);
-	if ( result.published ) {
-		console.log( `Published ${OUTDOOR_WORLD_INDEX_PUBLIC_PATH} and global catalog coverage.` );
-	} else {
-		console.warn(
-			`Routing was not republished because ${result.missingBundlePaths.length} global bundle(s) remain missing.`
-		);
-	}
-};
-
-assertClientInputs( "outdoor world build" );
-
-if ( options.planOnly ) {
-	await runBuild();
-} else {
-	await withGeneratedAssetsLock( "outdoor world resource build", runBuild );
+	assertClientInputs( "outdoor world build" );
+	if ( options.planOnly ) return run( options );
+	return withGeneratedAssetsLock( "outdoor world resource build", () => run( options ) );
 }
 
-/*
-================
-parseArguments
-================
-*/
-function parseArguments( args ) {
-	const parsed = {
-		planOnly: false,
-		force: false,
-		forceShared: false,
-		updateCatalog: true,
-		jobs: undefined,
-		regionIds: [],
-		help: false
-	};
-
-	for ( const argument of args ) {
-		if ( argument === "--plan" ) {
-			parsed.planOnly = true;
-		} else if ( argument === "--force" ) {
-			parsed.force = true;
-		} else if ( argument === "--force-shared" ) {
-			parsed.forceShared = true;
-		} else if ( argument === "--no-catalog" ) {
-			parsed.updateCatalog = false;
-		} else if ( argument === "--help" || argument === "-h" ) {
-			parsed.help = true;
-		} else if ( argument.startsWith( "--jobs=" ) ) {
-			parsed.jobs = Number.parseInt( argument.slice( "--jobs=".length ), 10 );
-		} else if ( argument.startsWith( "--region=" ) ) {
-			parsed.regionIds.push(
-				...argument
-					.slice( "--region=".length )
-					.split( "," )
-					.map( ( value ) => value.trim() )
-					.filter( Boolean )
-			);
-		} else {
-			throw new Error( `Unknown outdoor build option ${argument}` );
-		}
-	}
-
-	return parsed;
-}
+await main();

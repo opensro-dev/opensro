@@ -14,6 +14,12 @@ import type { HudView } from "./hud-view";
 import { ACTIVATION_NONE, ACTIVATION_DIRTY } from "./hud-view";
 import type { HudActivation } from "./hud-view";
 import type { createHudDraw } from "./hud-draw";
+import { createExtendedQuickslotV1696 } from "./extended-quickslot-v1696";
+import type { InterfaceSkin } from "./interface-skin";
+import type { V1696HudData } from "./v1696-resources";
+import type { GameplayState } from "@/engine/contracts/gameplay";
+import type { QuickSlot } from "@/engine/foundation/gameplay/quickslots";
+import type { UiEvent } from "@/engine/contracts/ui";
 
 // Asset root for extended options checkbox art.
 const ROOT = "/assets/images/Media_extracted/";
@@ -54,6 +60,7 @@ const RECT_HEIGHT = 3;
 const OPTIONS_WIDTH = 290;
 // Extended-options panel height for viewport placement.
 const OPTIONS_HEIGHT = 223;
+const LATER_OPTIONS_HEIGHT = 256; // v1.696 ifextquickslotoption
 // Divisor used to choose the nearer viewport side.
 const VIEWPORT_HALF = 2;
 // Port-only top edge of the compact fitting band.
@@ -69,6 +76,9 @@ const WINDOW_MARK_BLOCKS_INDEX = 2;
 const DRAFT_POSITION_LOCK_INDEX = 2;
 // Double-row index in the extended options draft.
 const DRAFT_DOUBLE_INDEX = 3;
+const EMPTY_LOCAL_ROWS: readonly import("@/engine/foundation/ui/v1696-quickslots").V1696QuickslotRow[] = Object.freeze(
+	[]
+); // Port-only, not native (v1.696 interface, #5118): shared inactive rows.
 
 /*
 ================
@@ -91,6 +101,12 @@ export interface ExtendedQuickslotHudDeps {
 	extendedOrigin( w: number, h: number, header: AuthoredControl, compact: boolean ): readonly [number, number];
 	compactWindowDrag( control: UiControl ): boolean;
 	persistQuickslots(): void;
+	// Port-only, not native (v1.696 interface, #5118): later bar resources and scoped storage.
+	skin: InterfaceSkin;
+	v1696: { hud(): V1696HudData | null; };
+	loadV1696Quickslots(): unknown;
+	saveV1696Quickslots( value: unknown ): void;
+	claimAltDigits( on: boolean ): void;
 }
 
 /*
@@ -107,6 +123,7 @@ export function createExtendedQuickslotHud( deps: ExtendedQuickslotHudDeps ) {
 		extPositionLock = false,
 		extOptions = false;
 	let extDraft = [ true, false, false, true ];
+	let laterWasActive = false; // Port-only, not native (v1.696 interface, #5118): discard only a later options draft.
 	const state = {
 		get extVertical() {
 			return extVertical;
@@ -147,6 +164,7 @@ export function createExtendedQuickslotHud( deps: ExtendedQuickslotHudDeps ) {
 	};
 	const { beginWindow, authoredImage, authoredButton, nativeFrame, image, authoredLabeledButton, authoredChrome } =
 		deps.draw;
+	let later: ReturnType<typeof createExtendedQuickslotV1696> | null = null;
 	/*
 	================
 	drawBarNode
@@ -229,8 +247,11 @@ export function createExtendedQuickslotHud( deps: ExtendedQuickslotHudDeps ) {
 		const { hudData } = view;
 		if ( !hudData ) return;
 		const { w, h, controls } = frame;
-		const option = hudData.windows.ifextquickslotoption!,
-			frameNode = Object.values( hudData.extended[OPTIONS_LAYOUT_INDEX]! )[0]!,
+		const laterData = later?.ready( !!view.compact ) ? deps.v1696.hud() : null;
+		const option = laterData?.layouts.ifextquickslotoption ?? hudData.windows.ifextquickslotoption!,
+			frameNode = Object.values(
+				laterData?.extended[OPTIONS_LAYOUT_INDEX] ?? hudData.extended[OPTIONS_LAYOUT_INDEX]!
+			)[0]!,
 			ox = Math.max(
 				0,
 				Math.min(
@@ -241,12 +262,33 @@ export function createExtendedQuickslotHud( deps: ExtendedQuickslotHudDeps ) {
 			oy = Math.max(
 				0,
 				Math.min(
-					h - OPTIONS_HEIGHT,
-					extVertical ? ey : ey < h / VIEWPORT_HALF ? ey + header.rect[RECT_HEIGHT] : ey - OPTIONS_HEIGHT
+					h - (laterData ? LATER_OPTIONS_HEIGHT : OPTIONS_HEIGHT),
+					extVertical ?
+						ey :
+						ey < h / VIEWPORT_HALF ?
+						ey + header.rect[RECT_HEIGHT] :
+						ey - (laterData ? LATER_OPTIONS_HEIGHT : OPTIONS_HEIGHT)
 				)
 			);
 		nativeFrame( frame, frameNode, ox, oy, deps.hudCopy( frameNode.text ), "ext-options-close" );
 		for ( const node of authoredPaintOrder( option ) ) {
+			if ( laterData && node.id === 37 ) {
+				deps.draw.authoredText(
+					frame,
+					node,
+					ox,
+					oy,
+					deps.skin.text( "UIIT_STT_ADD_QUICKSLOT_EXSLOT2", "Extended Slot 2" )
+				);
+				continue;
+			}
+			// Port-only, not native (v1.696 interface, #5118): second-bar option joins the existing draft.
+			if ( laterData && node.id === 38 ) {
+				const r = authoredRect( node, ox, oy ), selected = !!extDraft[4];
+				image( frame, r, ROOT + "interface/ifcommon/com_checkbutton_" + (selected ? "on" : "off") + ".png" );
+				controls.push( { id: "ext-second", label: "Extended Slot 2", kind: "button", rect: r, selected } );
+				continue;
+			}
 			const index = node.id - FIRST_CHECKBOX_ID;
 			if ( index >= 0 && index < CHECKBOX_COUNT ) {
 				const values = extDraft,
@@ -287,7 +329,30 @@ export function createExtendedQuickslotHud( deps: ExtendedQuickslotHudDeps ) {
 	function draw( frame: UiAuthoredFrame, view: HudView ): void {
 		const { hudData, compact } = view;
 		const { w, h, quads, controls, blocks, full } = frame;
-		if ( !hudData || (compact && compact.overlay !== "extra") ) return;
+		if ( !hudData || (compact && compact.overlay !== "extra") ) {
+			later?.dismiss();
+			if ( laterWasActive ) extOptions = false;
+			laterWasActive = false;
+			return;
+		}
+		// Port-only, not native (v1.696 interface, #5118): later desktop layouts own their bars.
+		if ( !compact && deps.skin.v1696() && deps.v1696.hud()?.extended.length ) {
+			later ??= createExtendedQuickslotV1696( deps, state );
+		}
+		if ( later?.draw( frame, view ) ) {
+			laterWasActive = true;
+			if ( extOptions ) {
+				const layout = deps.v1696.hud()!
+					.extended[Number( extVertical ) * LAYOUTS_PER_ORIENTATION + Number( extDouble )]!;
+				const header = Object.values( layout ).find( node => node.id === HEADER_ID )!;
+				const [ex, ey] = deps.extendedOrigin( w, h, header, false );
+				drawOptions( frame, view, header, ex, ey );
+			}
+			return;
+		}
+		later?.dismiss();
+		if ( laterWasActive ) extOptions = false;
+		laterWasActive = false;
 		const compactMark = beginWindow( frame );
 		const layout = hudData.extended[Number( extVertical ) * LAYOUTS_PER_ORIENTATION + Number( extDouble )]!;
 		const header = Object.values( layout ).find( n => n.id === HEADER_ID )!;
@@ -329,6 +394,9 @@ export function createExtendedQuickslotHud( deps: ExtendedQuickslotHudDeps ) {
 	================
 	*/
 	function activate( id: string ): HudActivation {
+		const laterResult = later?.activate( id ) ?? ACTIVATION_NONE;
+		if ( laterResult !== ACTIVATION_NONE ) return laterResult;
+		const laterActive = laterWasActive && deps.skin.v1696();
 		if ( id === "ext-open" ) {
 			extOpen = !extOpen;
 			deps.persistQuickslots();
@@ -340,8 +408,11 @@ export function createExtendedQuickslotHud( deps: ExtendedQuickslotHudDeps ) {
 			deps.persistQuickslots();
 		} else if ( id === "ext-options" ) {
 			extOptions = !extOptions;
-			extDraft = [ extTransparent, extSlotLock, extPositionLock, extDouble ];
-		} else if ( id === "ext-double" ) extDraft[DRAFT_DOUBLE_INDEX] = !extDraft[DRAFT_DOUBLE_INDEX];
+			extDraft = laterActive && later ?
+				[ extTransparent, extSlotLock, extPositionLock, extDouble, later.enabled() ] :
+				[ extTransparent, extSlotLock, extPositionLock, extDouble ];
+		} else if ( id === "ext-second" && laterActive ) extDraft[4] = !extDraft[4];
+		else if ( id === "ext-double" ) extDraft[DRAFT_DOUBLE_INDEX] = !extDraft[DRAFT_DOUBLE_INDEX];
 		else if ( id === "ext-transparent" ) extDraft[0] = !extDraft[0];
 		else if ( id === "ext-slot-lock" ) extDraft[1] = !extDraft[1];
 		else if ( id === "ext-position-lock" ) {
@@ -355,6 +426,7 @@ export function createExtendedQuickslotHud( deps: ExtendedQuickslotHudDeps ) {
 				boolean
 			];
 			deps.persistQuickslots();
+			if ( laterActive && later ) later.setEnabled( !!extDraft[4] );
 			if ( id === "ext-options-ok" ) extOptions = false;
 		} else return ACTIVATION_NONE;
 		return ACTIVATION_DIRTY;
@@ -367,5 +439,19 @@ export function createExtendedQuickslotHud( deps: ExtendedQuickslotHudDeps ) {
 	function options() {
 		return state;
 	}
-	return { draw, activate, state: options };
+	return {
+		draw,
+		activate,
+		state: options,
+		localRows: () => later?.localRows() ?? EMPTY_LOCAL_ROWS,
+		localBinding: ( slot: number, game: GameplayState ) => later?.localBinding( slot, game ) ?? null,
+		setLocal: ( binding: QuickSlot ) => later?.setLocal( binding ),
+		// Port-only, not native (v1.696 interface, #5118): expose second-bar shortcuts without allocating off.
+		altSlot: ( key: number ) => later?.altSlot( key ) ?? null,
+		skinChanged: () => later?.syncClaim(),
+		extPage: () => later?.extPage() ?? 0,
+		skinSlotCount: () => later?.skinSlotCount() ?? 51,
+		event: ( event: UiEvent ) => later?.event( event ) ?? false,
+		dismiss: () => later?.dismiss()
+	};
 }

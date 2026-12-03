@@ -7,7 +7,15 @@ minimap-hud.ts - draw the minimap and its markers
 */
 import type { UiRect, UiQuad } from "@/engine/contracts/ui";
 import type { Pose } from "@/engine/contracts/gameplay";
-import { authoredRect } from "@/engine/foundation/ui/authored-layout";
+import { authoredRect, type AuthoredControl, type AuthoredLayout } from "@/engine/foundation/ui/authored-layout";
+import {
+	anchorResLayout,
+	resLayoutImagePath,
+	resLayoutUvRect,
+	type ResLayout,
+	type ResLayoutControl,
+	type ResLayoutImages
+} from "@/engine/foundation/ui/res-layout";
 import { VIEWPORT_MINIMAP_INSET } from "@/engine/foundation/ui/flagwar-timer-plate";
 import { fitUiGroup } from "@/engine/foundation/ui/layout";
 import {
@@ -36,6 +44,7 @@ import type { createHudDraw } from "./hud-draw";
 import type { HudView } from "./hud-view";
 import { ACTIVATION_NONE, ACTIVATION_DIRTY } from "./hud-view";
 import type { HudActivation } from "./hud-view";
+import type { V1696HudData } from "./v1696-resources";
 
 // Rectangle tuple width index.
 const RECT_WIDTH = 2;
@@ -54,6 +63,20 @@ const MARK_BLOCKS = 2;
 
 // Initial and reset minimap zoom.
 const INITIAL_MINIMAP_ZOOM = 160;
+// Marker names produced by minimap-markers.ts; other world-map markers stay unchanged.
+const LATER_MARKERS = [
+	"animal",
+	"apprenticeship",
+	"apprenticeshiparrow",
+	"character",
+	"monster",
+	"npc",
+	"otherplayer",
+	"party",
+	"partyarrow",
+	"unique"
+] as const;
+const MINIMAP_MARKER_STEM = "interface/minimap/mm_sign_";
 
 /*
 ================
@@ -62,6 +85,8 @@ MinimapHudDeps
 */
 export interface MinimapHudDeps {
 	draw: ReturnType<typeof createHudDraw>;
+	skin: { v1696(): boolean; };
+	v1696: { hud(): V1696HudData | null; };
 	minimapResources: {
 		dungeons(): ReturnType<typeof minimapDungeons> | undefined;
 		rooms(): ReturnType<typeof minimapDungeonRooms> | undefined;
@@ -79,12 +104,80 @@ createMinimapHud
 ================
 */
 export function createMinimapHud( deps: MinimapHudDeps ) {
-	const { authoredImage, authoredText, authoredButton } = deps.draw;
+	const { authoredImage, authoredText, authoredButton, rect } = deps.draw;
 	const { minimapResources, experimental, mapHud, ROOT } = deps;
 	// The last dungeon room name the area-name control showed; native
 	// keeps it when the current room has none (865690 returns null).
 	let minimapRoomName = "";
 	let minimapZoom = INITIAL_MINIMAP_ZOOM, minimapTarget = INITIAL_MINIMAP_ZOOM, minimapLast: number | null = null;
+	/*
+	================
+	laterNode
+
+	Convert a designer-canvas control to the renderer's existing node shape.
+	================
+	*/
+	function laterNode(
+		template: AuthoredControl,
+		control: ResLayoutControl,
+		images: ResLayoutImages | null
+	): AuthoredControl {
+		const uv = resLayoutUvRect( control.uv );
+		return {
+			...template,
+			rect: control.rect,
+			uv: uv ? [ uv[0], uv[1], uv[2] - uv[0], uv[3] - uv[1] ] : [ 0, 0, 1, 1 ],
+			texture: resLayoutImagePath( control.texture, images )
+		};
+	}
+
+	/*
+	================
+	laterMarker
+	================
+	*/
+	function laterMarker( path: string, images: ResLayoutImages | null ): string {
+		const prefix = ROOT + "interface/minimap/mm_sign_";
+		if ( !path.startsWith( prefix ) || !path.endsWith( ".png" ) ) return path;
+		const name = path.slice( prefix.length, -4 );
+		// The quest_b selection is not traced (0xc887a4); use quest_a for both quest signs.
+		if ( name === "questnpc" || name === "questarrow" ) {
+			return resLayoutImagePath( MINIMAP_MARKER_STEM + "quest_a", images );
+		}
+		return (LATER_MARKERS as readonly string[]).includes( name ) ?
+			resLayoutImagePath( MINIMAP_MARKER_STEM + name, images ) :
+			path;
+	}
+
+	/*
+	================
+	drawLaterButton
+
+	The native button family only indexes v1.150 warm paths; request the
+	later skin's three published faces directly.
+	================
+	*/
+	function drawLaterButton(
+		frame: UiAuthoredFrame,
+		node: AuthoredControl,
+		x: number,
+		y: number,
+		id: string,
+		label: string
+	) {
+		const r = authoredRect( node, x, y ), normal = node.texture;
+		const focus = normal.replace( ".png", "_focus.png" ), press = normal.replace( ".png", "_press.png" );
+		frame.paths.push( normal, focus, press );
+		frame.controls.push( { id, label, rect: r, kind: "button", disabled: false } );
+		frame.blocks.push( r );
+		const face = frame.pressed === id && frame.hover === id ?
+			press :
+			frame.pressed === null && (frame.hover === id || frame.focus === id) ?
+			focus :
+			normal;
+		const shown = frame.resources.has( face ) ? face : normal;
+		if ( frame.resources.has( shown ) ) rect( frame, r, frame.white, shown );
+	}
 	/*
 	================
 	addWaypoint
@@ -106,7 +199,9 @@ export function createMinimapHud( deps: MinimapHudDeps ) {
 		drawFrame: UiAuthoredFrame,
 		view: HudView,
 		inner: UiRect,
-		mask: NonNullable<UiQuad["mask"]>
+		mask: NonNullable<UiQuad["mask"]>,
+		later: boolean,
+		images: ResLayoutImages | null
 	) {
 		const { pose: localPose, game, trackedQuest, next: nextView } = view;
 		const pose = localPose!, next = nextView!;
@@ -177,13 +272,15 @@ export function createMinimapHud( deps: MinimapHudDeps ) {
 					marker.size,
 					marker.size
 				],
-				marker.path,
+				later ? laterMarker( marker.path, images ) : marker.path,
 				marker.rotation
 			);
 		}
 		sprite(
 			[ cx - PLAYER_MARKER_OFFSET, cy - PLAYER_MARKER_OFFSET, PLAYER_MARKER_SIZE, PLAYER_MARKER_SIZE ],
-			ROOT + "interface/minimap/mm_sign_character.png",
+			later ?
+				resLayoutImagePath( MINIMAP_MARKER_STEM + "character", images ) :
+				ROOT + "interface/minimap/mm_sign_character.png",
 			minimapRotation( pose.angle )
 		);
 	}
@@ -193,9 +290,9 @@ export function createMinimapHud( deps: MinimapHudDeps ) {
 	drawLabels
 	================
 	*/
-	function drawLabels( drawFrame: UiAuthoredFrame, view: HudView, mx: number, my: number ) {
+	function drawLabels( drawFrame: UiAuthoredFrame, view: HudView, mx: number, my: number, nodes: AuthoredLayout ) {
 		const { pose: localPose, game } = view;
-		const pose = localPose!, hudData = view.hudData!, nodes = hudData.minimap;
+		const pose = localPose!, hudData = view.hudData!;
 		const [xText, yText] = minimapCoordinates( pose );
 		const roomLabels = minimapResources.rooms()?.get( pose.regionId ),
 			roomLabel = game?.navigationRoom !== undefined && roomLabels ?
@@ -231,6 +328,43 @@ export function createMinimapHud( deps: MinimapHudDeps ) {
 
 	/*
 	================
+	drawLater
+
+	CNIFMinimap anchors its root at W-129 (0x7e46ac); child rects remain in
+	the designer canvas, so subtract the root's authored origin.
+	================
+	*/
+	function drawLater( drawFrame: UiAuthoredFrame, view: HudView, layout: ResLayout ): UiRect {
+		const native = view.hudData!, source = native.minimap, c = layout.controls;
+		const root = laterNode( native.root.GDR_MINIMAP!, layout.root, layout.images );
+		const nodes: AuthoredLayout = {
+			GDR_MINIMAP_ALPHA: laterNode( source.GDR_MINIMAP_ALPHA!, c["1"]!, layout.images ),
+			GDR_MINIMAP_TEXT_AREANAME: laterNode( source.GDR_MINIMAP_TEXT_AREANAME!, c["2"]!, layout.images ),
+			GDR_MINIMAP_TEXT_POS_X: laterNode( source.GDR_MINIMAP_TEXT_POS_X!, c["3"]!, layout.images ),
+			GDR_MINIMAP_TEXT_POS_Y: laterNode( source.GDR_MINIMAP_TEXT_POS_Y!, c["4"]!, layout.images ),
+			GDR_MINIMAP_ZOOMIN: laterNode( source.GDR_MINIMAP_ZOOMIN!, c["5"]!, layout.images ),
+			GDR_MINIMAP_ZOOMOUT: laterNode( source.GDR_MINIMAP_ZOOMOUT!, c["6"]!, layout.images ),
+			GDR_MINIMAP_BTN_TOG_MAP: laterNode( source.GDR_MINIMAP_BTN_TOG_MAP!, c["8"]!, layout.images ),
+			GDR_MINIMAP_DUNGEON_FLOOR_INFO: laterNode( source.GDR_MINIMAP_DUNGEON_FLOOR_INFO!, c["11"]!, layout.images )
+		};
+		const [x, y] = anchorResLayout( layout, "topRight129", { width: drawFrame.w, height: drawFrame.h } );
+		const ox = x - layout.root.rect[0], oy = y - layout.root.rect[1];
+		const corner: UiRect = [ x, y, root.rect[RECT_WIDTH], root.rect[RECT_HEIGHT] ];
+		authoredImage( drawFrame, root, ox, oy );
+		drawFrame.blocks.push( corner );
+		const inner = authoredRect( nodes.GDR_MINIMAP_ALPHA!, ox, oy );
+		const mask = { texture: nodes.GDR_MINIMAP_ALPHA!.texture, rect: inner };
+		drawFrame.paths.push( mask.texture );
+		if ( view.pose ) drawMarkers( drawFrame, view, inner, mask, true, layout.images );
+		if ( view.pose ) drawLabels( drawFrame, view, ox, oy, nodes );
+		drawLaterButton( drawFrame, nodes.GDR_MINIMAP_ZOOMIN!, ox, oy, "minimap-in", "Zoom in" );
+		drawLaterButton( drawFrame, nodes.GDR_MINIMAP_ZOOMOUT!, ox, oy, "minimap-out", "Zoom out" );
+		drawLaterButton( drawFrame, nodes.GDR_MINIMAP_BTN_TOG_MAP!, ox, oy, "toggle-window:Map", "Map" );
+		return corner;
+	}
+
+	/*
+	================
 	draw
 	================
 	*/
@@ -238,6 +372,9 @@ export function createMinimapHud( deps: MinimapHudDeps ) {
 		const { hudData, compact, pose, targetBottom } = view;
 		const { w, quads, controls, blocks, paths, full } = drawFrame;
 		if ( !hudData || (compact && compact.overlay !== "map") ) return undefined;
+		// Port-only, not native (v1.696 interface, #5118): use later chrome only after its layout loads.
+		const later = !compact && deps.skin.v1696() ? deps.v1696.hud()?.resUi.minimap : null;
+		if ( later ) return drawLater( drawFrame, view, later );
 		const mapMark = [ quads.length, controls.length, blocks.length ] as const;
 		const root = hudData.root.GDR_MINIMAP!,
 			nodes = hudData.minimap,
@@ -251,8 +388,8 @@ export function createMinimapHud( deps: MinimapHudDeps ) {
 		const inner = authoredRect( nodes.GDR_MINIMAP_ALPHA!, mx, my ),
 			mask = { texture: nodes.GDR_MINIMAP_ALPHA!.texture, rect: inner };
 		paths.push( mask.texture );
-		if ( pose ) drawMarkers( drawFrame, view, inner, mask );
-		if ( pose ) drawLabels( drawFrame, view, mx, my );
+		if ( pose ) drawMarkers( drawFrame, view, inner, mask, false, null );
+		if ( pose ) drawLabels( drawFrame, view, mx, my, nodes );
 		authoredButton( drawFrame, nodes.GDR_MINIMAP_ZOOMIN!, mx, my, "minimap-in", "Zoom in" );
 		authoredButton( drawFrame, nodes.GDR_MINIMAP_ZOOMOUT!, mx, my, "minimap-out", "Zoom out" );
 		authoredButton( drawFrame, nodes.GDR_MINIMAP_BTN_TOG_MAP!, mx, my, "toggle-window:Map", "Map" );

@@ -12,7 +12,6 @@ all three by level so the browser quote and server transaction use the same tabl
 ===========================================================================
 */
 import path from "node:path";
-import { refreshPrecompressedSidecars } from "../generatedManifestSidecars.mjs";
 import { exportDataAsset } from "../shared/dataAssetExport.mjs";
 import { TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
 import { gameTextDataExists, readGameTextDataLines, splitTextDataRow } from "../shared/textDataIo.mjs";
@@ -91,7 +90,6 @@ export async function buildLevelDataAsset() {
 	}
 	const { outPath } = exportDataAsset( { publicRoot, outputFileName: "levelData.json", value: table } );
 	// The packs carry the compressed sidecar; a stale one would ship the old rows.
-	await refreshPrecompressedSidecars( [ outPath ], { onlyWhenStale: true } );
 	console.log( `[level-data] wrote ${rows} level rows -> ${path.relative( publicRoot, outPath )}` );
 	return { written: true, records: rows, outPath };
 }

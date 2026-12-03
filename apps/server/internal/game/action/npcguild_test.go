@@ -344,6 +344,41 @@ func TestGuildWarehouseOpensAtLevelTwoForOneMember(t *testing.T) {
 
 /*
 ================
+TestGuildWarehouseRefusedWhileTheGuildFights
+
+#5330: a guild fighting a running fortress war does not open its
+warehouse - an admissible master hears the worded refusal (0x72);
+with the war over, the same open runs as before.
+================
+*/
+func TestGuildWarehouseRefusedWhileTheGuildFights(t *testing.T) {
+	d := guildManagerFixture(t)
+	c := d.character
+	guilds := d.authority.Guilds()
+	guildID, _ := guilds.GuildOfCharacter(testDivision, c.ID)
+	if _, refusal := guilds.UpdateGuildAs(testDivision, c.ID, "fixture-level", enterworld.GuildAuthorization{},
+		func(g enterworld.GuildRecord, m []enterworld.GuildMemberRecord) (enterworld.GuildRecord, []enterworld.GuildMemberRecord, bool) {
+			g.Level = 2
+			return g, m, true
+		}); refusal.Refused() {
+		t.Fatalf("fixture level %v", refusal)
+	}
+	d.rt.characterAdmissions.Store(simulation.WorldKey(testDivision, c.Name), populationAdmission{division: testDivision, name: c.Name})
+	d.rt.Fortresses = fortress.New([]fortress.Catalog{{ID: 1}})
+	d.rt.Fortresses.Occupy(testDivision, 1, guildID)
+	d.rt.Fortresses.SetPeriod(testDivision, fortress.PeriodWar, true)
+	request := wire.NewWriter(4).U32(guildManagerGid).Payload()
+	if out := d.rt.HandleGuildStorageOpen(testDivision, c, request); !bytes.Equal(out.Frames[0].Payload, []byte{2, 0x72}) {
+		t.Fatalf("a guild at war opened its warehouse: %x", out.Frames[0].Payload)
+	}
+	d.rt.Fortresses.SetPeriod(testDivision, fortress.PeriodWar, false)
+	if out := d.rt.HandleGuildStorageOpen(testDivision, c, request); !bytes.Equal(out.Frames[0].Payload, []byte{1}) {
+		t.Fatalf("peacetime open answered %x", out.Frames[0].Payload)
+	}
+}
+
+/*
+================
 openGuildWarehouse
 
 The fixture guild at level 2 with its room open and 5000 gold in hand.

@@ -256,6 +256,7 @@ UiEvent
 export type UiEvent =
 	| { kind: "whisper-target"; gid: number; }
 	| { kind: "world-select"; gid: number; }
+	| { kind: "player-menu"; gid: number; x: number; y: number; }
 	| {
 		kind: "quickslot-preferences";
 		value: import("@/engine/foundation/ui/extended-quickslot").ExtendedQuickslotOptions;
@@ -295,7 +296,7 @@ export type UiEvent =
 		composing: boolean;
 	}
 	| { kind: "focus"; id: string | null; }
-	| { kind: "key"; code: string; shift?: boolean; ctrl?: boolean; space?: boolean; };
+	| { kind: "key"; code: string; shift?: boolean; ctrl?: boolean; space?: boolean; alt?: boolean; }; // Port-only, not native (v1.696 interface, #5118): Alt modifier.
 /*
 ================
 UiBridge

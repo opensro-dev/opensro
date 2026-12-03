@@ -65,8 +65,10 @@ func (rt *Runtime) FortressHolderFrames(division string, c *enterworld.Character
 ================
 fortressStaffService
 
-NPC admission precedes both operations. Queries have no guild restriction.
-The durable hire door rechecks master, overlap, gold and GP under its lock.
+NPC admission precedes both operations, and the staff panel read is
+one of the manager reads the visible-service filter judges
+(fortress_services.go). The durable hire door rechecks master,
+overlap, gold and GP under its lock.
 ================
 */
 func (rt *Runtime) fortressStaffService(division string, c *enterworld.Character, request siege.Interaction) OpResult {

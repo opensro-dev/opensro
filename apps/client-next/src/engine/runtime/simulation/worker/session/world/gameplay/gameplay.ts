@@ -202,6 +202,7 @@ import {
 	FORTRESS_NOTICE_CATEGORY,
 	FORTRESS_DEMOLISH,
 	FORTRESS_DISMISS,
+	FORTRESS_GATE_PULLEY_CAPABILITY,
 	FORTRESS_WAR_APPLY,
 	FORTRESS_WAR_STATUS,
 	FORTRESS_WAR_WITHDRAW,
@@ -2064,8 +2065,10 @@ reuse gate as manual activation. Recovery completion is server-owned.
 		const entry = autoPotionEntry( [ autoPotion.hp, autoPotion.mp, autoPotion.cure ][kind]! );
 		const binding = bindings.quickSlots.find( row => row.slot === entry.slot );
 		const slot = binding ? autoPotionItemSlot( binding, inventory.state().inventory ) : null;
-		// 561D50 checks the NPC interaction latch (69F870 includes storage)
-		// and the return-delay control. The retry timer itself stays armed.
+		// 561D50 checks the NPC interaction latch (69F870 includes storage),
+		// visible stall/exchange windows and the open Item Mall; 6961B0 skips
+		// CIFDelayInfo +0x36C for consumable bands 1 and 2 (696282..69628C).
+		// The retry timer itself stays armed.
 		if ( slot === null ) return;
 		useAutomaticItem( slot, now );
 	}
@@ -2076,19 +2079,21 @@ useAutomaticItem
 The use gates every automatic item attempt shares (the v1.150 auto-potion
 and the port-only SRO Macro): interaction refusals, the category cooldown,
 the use target and one open inventory transaction. True when the use
-request went out. The macro's attempt passes throughScrollCast: its
-executor's chain (0x6910d0 → 0x6931b0 → the row readers, e.g. 0x692e00)
-tests the macro-on byte and the rows' vitals/abnormal words, never an
-in-flight cast, so a return scroll does not latch it (#5176). The dialog
-keeps the scroll latch, as before.
+request went out. Neither native loop latches on a return-scroll or Bandit
+Den scroll cast: in v1.150 (70C300 -> 572770 -> 561D50 -> 6961B0),
+561E44..561FE7 refuses [2, 0x35] only for stall, exchange, active NPC
+interaction and Item Mall (561DF0/561E26 only cancels +0x7D4 delay actions
+3/4 before continuing), 696282..69628C skips CIFDelayInfo +0x36C for
+consumable bands 1 and 2, and kind-0 return delays never raise +0x36C
+(75632B -> 6B14E0); in v1.696 (6910D0 -> 6931B0 -> 692E00 -> 803DC0), the
+macro executor likewise tests no cast state (#5176).
 ================
 	*/
 	function useAutomaticItem(
 		slot: number,
 		now: number,
 		quiet = false,
-		override?: CosItemUseContext,
-		throughScrollCast = false
+		override?: CosItemUseContext
 	): boolean {
 		// 561E57..561E6B tests the visible stall control, including the owner
 		// editing a closed stall and a visitor. Naming and network are separate windows.
@@ -2098,10 +2103,7 @@ keeps the scroll latch, as before.
 		const conversation = npcConversation.state();
 		const shopActive = conversation.phase !== "closed" &&
 			conversation.gid === targeting.state().target && inventory.state().shop?.npc === conversation.gid;
-		if (
-			stallVisible || autoPotionItemMallOpen || (returnScroll && !throughScrollCast) ||
-			shopActive || storage.state()
-		) {
+		if ( stallVisible || autoPotionItemMallOpen || shopActive || storage.state() ) {
 			const notice = constantNativeNotice( ITEM_NOTICE_CATEGORY, ITEM_INTERACTION_REFUSAL );
 			if ( notice && !quiet ) api.notice( notice );
 			return false;
@@ -2272,7 +2274,7 @@ refusal would otherwise repeat its notice.
 					records: [ ...cosRecords.values() ],
 					selectedGid: cosSelection.selected(),
 					revivalSlot: summonSlot
-				}, true );
+				} );
 			} else if (
 				row === MACRO_ROW_PET_HP || row === MACRO_ROW_PET_HUNGER || row === MACRO_ROW_PET_CURE
 			) {
@@ -2285,9 +2287,9 @@ refusal would otherwise repeat its notice.
 					null :
 					autoPotionTarget( flags, [ ...cosRecords.values() ], petGid );
 				if ( !aimed ) continue;
-				used = useAutomaticItem( slot, now, true, aimed, true );
+				used = useAutomaticItem( slot, now, true, aimed );
 			} else {
-				used = useAutomaticItem( slot, now, true, undefined, true );
+				used = useAutomaticItem( slot, now, true );
 			}
 			if ( !used ) continue;
 			macroPotionQueue = macroPotionFired( macroPotionQueue, row, now );
@@ -3654,6 +3656,26 @@ state here before a command can claim a native wire conversation.
 							command.request
 						)
 				);
+			}
+			if ( command.kind === "fortress-gate" ) {
+				// 5D8E45: the pulley row exists only on the selected gate
+				// pulley (capability 0x40000000); the window's role test
+				// stays in the HUD. The click latches the requested state.
+				const target = targeting.state();
+				if (
+					!localGid || target.target !== command.gid ||
+					!((target.targetCapabilities ?? 0) & FORTRESS_GATE_PULLEY_CAPABILITY)
+				) throw Error( "Select a fortress gate pulley" );
+				const frame = sendFrame(
+					fortressServiceRequest( {
+						target: command.gid,
+						action: 0x15,
+						fortress: command.fortress,
+						word: command.state
+					} )
+				);
+				targeting.noteGateRequest( command.state );
+				return frame;
 			}
 			if ( command.kind === "storage-open" ) {
 				const target = targeting.state();
