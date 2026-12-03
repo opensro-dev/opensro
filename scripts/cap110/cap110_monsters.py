@@ -496,9 +496,10 @@ allocate_identities = published_ids.allocate_identities
 # native rows and every earlier layer's. own is the import's own shard,
 # which its rebuild rewrites. An import allocates above these rows and
 # never stages one of their codenames again (one codename, one row).
+# own None leaves no shard out (an import with no shard of its own).
 # ================
 def tree_characters(tree, own):
-	return later_tables.Archive.game(tree).rows("characterdata.txt", excluding=(own,))
+	return later_tables.Archive.game(tree).rows("characterdata.txt", excluding=own_shards(own))
 
 
 # ================
@@ -506,11 +507,23 @@ def tree_characters(tree, own):
 #
 # Every full-width skill row the tree's skilldata index lists but own's,
 # the same rule for skills: the rows an import's skill merge numbers
-# above and never restages.
+# above and never restages. own None leaves no shard out: the fortress
+# import (#5435) reads every skill row to map names onto native ids.
 # ================
 def tree_skills(tree, own):
-	return [row for row in later_tables.Archive.game(tree).rows("skilldata.txt", excluding=(own,), width=SKILL_COLUMNS)
-		if len(row) == SKILL_COLUMNS]
+	rows = later_tables.Archive.game(tree).rows("skilldata.txt", excluding=own_shards(own), width=SKILL_COLUMNS)
+	return [row for row in rows if len(row) == SKILL_COLUMNS]
+
+
+# ================
+# own_shards
+#
+# The shards a tree read leaves out: an import's own, or none. A None own
+# reached later_tables.files as a shard name and failed the 747f0f596
+# release's variant build (fold_ascii(None)).
+# ================
+def own_shards(own):
+	return () if own is None else (own,)
 
 
 # ================
