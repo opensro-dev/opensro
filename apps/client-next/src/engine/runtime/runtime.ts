@@ -812,6 +812,24 @@ export function startRuntime(
 		}
 		/*
 		================
+		worldPlayerMenu
+
+		Pick only another player; selection belongs to the UI after its modal gates.
+		================
+		*/
+		function worldPlayerMenu( x: number, y: number, uiX: number, uiY: number ) {
+			// Port-only, not native (v1.696 interface, #5118): right-click target menu (0x7ebd10).
+			const game = presentation.gameplay();
+			if ( frontend.snapshot().phase !== "world" || sessionState?.phase !== "world" || !game?.localGid ) return;
+			const gid = renderer.pickEntity( x, y, game.localGid, input.blindHeld() );
+			if ( gid === null || gid === game.localGid ) return;
+			const entity = presentation.read( gid );
+			if ( entity?.kind !== "player" ) return;
+			ui.event( { kind: "player-menu", gid, x: uiX, y: uiY } );
+			uiCadence.reset();
+		}
+		/*
+		================
 		worldClick
 		================
 		*/
@@ -1103,7 +1121,8 @@ export function startRuntime(
 					worldPointer = point;
 					frontend.pointer( point );
 				},
-				summonFlowerArmed
+				summonFlowerArmed,
+				worldPlayerMenu
 			)
 		);
 		platform.setMovementDump( bugReport.dumpMovement );
