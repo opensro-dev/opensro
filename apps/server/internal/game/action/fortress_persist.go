@@ -72,7 +72,6 @@ func (rt *Runtime) advanceFortressStructures(nowMs int64) {
 			continue
 		}
 		p.restored[division] = true
-		rt.restoreSiegeObjects(division, nowMs)
 		if nowMs-p.lastMs[division] < fortressPersistPeriodMs {
 			continue
 		}

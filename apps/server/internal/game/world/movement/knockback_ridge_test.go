@@ -8,7 +8,9 @@ whose eastern slope is blocked tiles. An unclipped push onto them left a
 monster where every monster path plan reports a blocked departure, so it
 never moved or turned again. Through SpawnMoveTest (the native move test
 the server's object-move command runs) the same push stops on a tile a
-monster can plan from.
+monster can plan from. Since #5310 the walk clip no longer refuses a
+blocked departure (only entered tiles clip), so even the unclipped
+landing can plan its way off; the fixture pins the landing tile itself.
 
 ===========================================================================
 */
@@ -48,9 +50,19 @@ func TestKnockbackOffTheRidgeStopsAtTheWalkableEdge(t *testing.T) {
 	pose := func(s simulation.Spawn) monster.Pose {
 		return monster.Pose{RegionID: s.RegionID, X: s.X, Y: s.Y, Z: s.Z}
 	}
-	// The unclipped landing point is the frozen state the report showed.
-	if v.PlanMonsterPath(pose(push), pose(target)) != nil {
-		t.Fatal("the fixture's push no longer lands on a blocked tile")
+	// The unclipped landing point is the frozen state the report showed:
+	// a blocked tile on the eastern slope.
+	pushTile := globalTile{
+		x: simulation.SectorX(region)*96 + int(push.X/20),
+		z: simulation.SectorY(region)*96 + int(push.Z/20),
+	}
+	if w, ok := v.globalTileWalkable(pushTile, 96); !ok || w {
+		t.Fatalf("the fixture's push no longer lands on a blocked tile (ok=%v w=%v)", ok, w)
+	}
+	// The stranding itself is gone: a monster on the blocked landing
+	// plans off it instead of reporting a blocked departure (#5310).
+	if v.PlanMonsterPath(pose(push), pose(target)) == nil {
+		t.Fatal("a monster on the blocked landing can no longer plan off it")
 	}
 	move := v.SpawnMoveTest(from, push)
 	if move.Result&monster.NavResultClipped == 0 {

@@ -20,9 +20,10 @@ import {
 	PICKUP_KIND_POTIONS
 } from "@/engine/foundation/gameplay/ground-item";
 
-// Port-only, not native (v1.696 interface, #5118): the row stays hidden until the
-// HUD is complete (owner decision D5); developers use the ?v1696ui=1 preview.
-export const V1696_INTERFACE_ROW_VISIBLE = false;
+// Port-only, not native (v1.696 interface, #5118): the row is listed now the HUD
+// is complete (owner decision D5); it stays off by default. The ?v1696ui=1
+// preview still switches it from the address bar outside beta builds.
+export const V1696_INTERFACE_ROW_VISIBLE = true;
 
 /*
 ================

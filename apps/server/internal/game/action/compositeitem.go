@@ -52,6 +52,23 @@ const (
 	compositeUseSkill        = "USU1"
 )
 
+const (
+	// compositeListCount is how many ParamDescriptions may hold an
+	// entry list (1..3, compositeListParam).
+	compositeListCount = 3
+	// compositeBoothArgs and compositeLimitArgs are the fields of a BFI1
+	// entry ([value, A, seconds]) and a UIL1/UQL1 entry ([value, A,
+	// period, n]).
+	compositeBoothArgs = 3
+	compositeLimitArgs = 4
+	// compositeMaxSeconds bounds an authored period: native stores the
+	// seconds as a signed 32-bit count.
+	compositeMaxSeconds = 1 << 31
+	// compositeMsPerSecond turns authored seconds into the job clocks'
+	// milliseconds.
+	compositeMsPerSecond = 1000
+)
+
 /*
 ================
 compositeListParam
@@ -92,7 +109,7 @@ Every entry of a composite's marked descriptions. An entry is
 */
 func compositeEntries(ref *enterworld.ItemRef) ([]compositeEntry, bool) {
 	var out []compositeEntry
-	for index := 1; index <= 3; index++ {
+	for index := 1; index <= compositeListCount; index++ {
 		if flag, _ := ref.NativeFields.Lookup(compositeListParam(index)); flag != 1 {
 			continue
 		}
@@ -153,15 +170,15 @@ seconds ([value, A, seconds]).
 ================
 */
 func compositeWorkArgs(entry compositeEntry, counted bool) (int64, uint8, bool) {
-	want := 3
+	want := compositeBoothArgs
 	if counted {
-		want = 4
+		want = compositeLimitArgs
 	}
 	if len(entry.args) != want {
 		return 0, 0, false
 	}
 	seconds, err := strconv.ParseInt(entry.args[2], 10, 64)
-	if err != nil || seconds <= 0 || seconds > 1<<31 {
+	if err != nil || seconds <= 0 || seconds > compositeMaxSeconds {
 		return 0, 0, false
 	}
 	if !counted {
@@ -172,6 +189,21 @@ func compositeWorkArgs(entry compositeEntry, counted bool) (int64, uint8, bool) 
 		return 0, 0, false
 	}
 	return seconds, uint8(count), true
+}
+
+/*
+================
+compositePlanContext
+
+What every entry of one composite reads while it is planned.
+================
+*/
+type compositePlanContext struct {
+	character      *enterworld.Character
+	pkg            *enterworld.ItemRef
+	nowMs          int64
+	packageSeconds int64
+	packageEnd     int64
 }
 
 /*
@@ -189,87 +221,145 @@ func (rt *Runtime) planComposite(character *enterworld.Character, ref *enterworl
 		return plan, 0, "malformed composite list " + ref.Codename
 	}
 	packageSeconds, _ := ref.NativeFields.Lookup("itemParam1_29c")
-	packageEnd := nowMs + int64(packageSeconds)*1000
-	items := rt.deps.ItemReferences()
+	ctx := compositePlanContext{character: character, pkg: ref, nowMs: nowMs, packageSeconds: int64(packageSeconds),
+		packageEnd: nowMs + int64(packageSeconds)*compositeMsPerSecond}
 	for _, entry := range entries {
-		switch entry.tag {
-		case compositeUseInternalItem:
-			internal, found := items.ItemRefByCodename(entry.args[0])
-			if !found || internal == nil {
-				return plan, 0, "composite internal item " + entry.args[0] + " is unknown"
-			}
-			plan.refs = append(plan.refs, inventory.Item{RefObjID: internal.RefObjID, Codename: internal.Codename, TypeFlags: internal.TypeFlags()})
-			if job, valid := paramJobFromItem(internal, nowMs); valid {
-				plan.paramJobs = append(plan.paramJobs, job)
-				continue
-			}
-			family := admittedItemUseFamily(internal)
-			if family != itemUsePremiumTicket && family != itemUseSkillTimeTicket {
-				return plan, 0, "composite internal item " + entry.args[0] + " is neither a param item nor a ticket"
-			}
-			if plan.clock != nil {
-				return plan, errCodePremiumActive, ""
-			}
-			if premiumRunning(character, nowMs) {
-				// Port-only, not native (SRO_PREMIUM_UPGRADE): the
-				// package's ticket replaces what premiumUpgradePlan
-				// allows - a strictly lower grade of its family, or a
-				// running skill-only ticket under a full premium
-				// (#3146) - or the refusal stands.
-				retired := rt.premiumUpgradePlan(character, nowMs, internal, family == itemUseSkillTimeTicket)
-				if retired == nil {
-					return plan, errCodePremiumActive, ""
-				}
-				plan.retirePremium = retired
-			}
-			jobs, clock, valid := premiumTicketPlan(internal, nowMs, family == itemUseSkillTimeTicket)
-			if !valid {
-				return plan, 0, "composite ticket " + entry.args[0] + " is malformed"
-			}
-			if plan.retirePremium != nil {
-				// The replaced ticket's remaining time moves the
-				// package ticket's end later (#1624, owner decision).
-				creditPremiumPlan(jobs, clock, premiumRemainingMs(character, nowMs, plan.retirePremium))
-			}
-			plan.paramJobs = append(plan.paramJobs, jobs...)
-			plan.clock = clock
-		case compositeUseSkill:
-			skill, found := rt.compositeSkill(entry.args[0])
-			if !found {
-				return plan, 0, "composite skill " + entry.args[0] + " has no item program"
-			}
-			plan.skills = append(plan.skills, skill)
-		case domain.CompositeUsedItemLimit, domain.CompositeUsedQuestLimit:
-			period, count, valid := compositeWorkArgs(entry, true)
-			if !valid || packageSeconds <= 0 {
-				return plan, 0, "composite limit " + entry.args[0] + " is malformed"
-			}
-			work := domain.CompositeJob{Kind: entry.tag, PackageRefObjID: ref.RefObjID, Uses: count,
-				MaxUses: count, PeriodSeconds: period, NextRefillUnixMs: nowMs + period*1000, EndUnixMs: packageEnd}
-			if entry.tag == domain.CompositeUsedQuestLimit {
-				work.QuestCodename = entry.args[0]
-			} else {
-				limited, found := items.ItemRefByCodename(entry.args[0])
-				if !found || limited == nil || limitedUseKindOf(limited) == limitedUseNone {
-					return plan, 0, "composite limited item " + entry.args[0] + " has no limited use"
-				}
-				work.Target, work.TargetCodename = limited.RefObjID, limited.Codename
-				plan.refs = append(plan.refs, inventory.Item{RefObjID: limited.RefObjID, Codename: limited.Codename, TypeFlags: limited.TypeFlags()})
-			}
-			plan.works = append(plan.works, work)
-		case domain.CompositeBuffItem:
-			seconds, _, valid := compositeWorkArgs(entry, false)
-			booth, found := items.ItemRefByCodename(entry.args[0])
-			if !valid || !found || booth == nil {
-				return plan, 0, "composite booth " + entry.args[0] + " is malformed"
-			}
-			plan.works = append(plan.works, domain.CompositeJob{Kind: entry.tag, PackageRefObjID: ref.RefObjID,
-				Target: booth.RefObjID, TargetCodename: booth.Codename, EndUnixMs: nowMs + seconds*1000})
-		default:
-			return plan, 0, "composite entry " + entry.tag + " has no owner (" + ref.Codename + ")"
+		if code, diagnostic := rt.planCompositeEntry(&plan, ctx, entry); code != 0 || diagnostic != "" {
+			return plan, code, diagnostic
 		}
 	}
 	return plan, 0, ""
+}
+
+/*
+================
+planCompositeEntry
+
+One entry into the plan, by its tag.
+================
+*/
+func (rt *Runtime) planCompositeEntry(plan *compositePlan, ctx compositePlanContext, entry compositeEntry) (uint8, string) {
+	switch entry.tag {
+	case compositeUseInternalItem:
+		return rt.planCompositeInternal(plan, ctx, entry)
+	case compositeUseSkill:
+		skill, found := rt.compositeSkill(entry.args[0])
+		if !found {
+			return 0, "composite skill " + entry.args[0] + " has no item program"
+		}
+		plan.skills = append(plan.skills, skill)
+		return 0, ""
+	case domain.CompositeUsedItemLimit, domain.CompositeUsedQuestLimit:
+		return rt.planCompositeLimit(plan, ctx, entry)
+	case domain.CompositeBuffItem:
+		return rt.planCompositeBooth(plan, ctx, entry)
+	}
+	return 0, "composite entry " + entry.tag + " has no owner (" + ctx.pkg.Codename + ")"
+}
+
+/*
+================
+planCompositeInternal
+
+A UIU1 entry: a param item raises its job; a premium or skill-time
+ticket goes through planCompositeTicket.
+================
+*/
+func (rt *Runtime) planCompositeInternal(plan *compositePlan, ctx compositePlanContext, entry compositeEntry) (uint8, string) {
+	internal, found := rt.deps.ItemReferences().ItemRefByCodename(entry.args[0])
+	if !found || internal == nil {
+		return 0, "composite internal item " + entry.args[0] + " is unknown"
+	}
+	plan.refs = append(plan.refs, inventory.Item{RefObjID: internal.RefObjID, Codename: internal.Codename, TypeFlags: internal.TypeFlags()})
+	if job, valid := paramJobFromItem(internal, ctx.nowMs); valid {
+		plan.paramJobs = append(plan.paramJobs, job)
+		return 0, ""
+	}
+	family := admittedItemUseFamily(internal)
+	if family != itemUsePremiumTicket && family != itemUseSkillTimeTicket {
+		return 0, "composite internal item " + entry.args[0] + " is neither a param item nor a ticket"
+	}
+	return rt.planCompositeTicket(plan, ctx, internal, family == itemUseSkillTimeTicket)
+}
+
+/*
+================
+planCompositeTicket
+
+The package's premium ticket. Port-only, not native
+(SRO_PREMIUM_UPGRADE): it replaces a running premium and inherits its
+remaining time (premiumUpgradePlan), or the native 0x1894 refusal
+stands.
+================
+*/
+func (rt *Runtime) planCompositeTicket(plan *compositePlan, ctx compositePlanContext, ticket *enterworld.ItemRef, skillOnly bool) (uint8, string) {
+	if plan.clock != nil {
+		return errCodePremiumActive, ""
+	}
+	if premiumRunning(ctx.character, ctx.nowMs) {
+		plan.retirePremium = rt.premiumUpgradePlan(ctx.character, ctx.nowMs)
+		if plan.retirePremium == nil {
+			return errCodePremiumActive, ""
+		}
+	}
+	jobs, clock, valid := premiumTicketPlan(ticket, ctx.nowMs, skillOnly)
+	if !valid {
+		return 0, "composite ticket " + ticket.Codename + " is malformed"
+	}
+	if plan.retirePremium != nil {
+		creditPremiumPlan(jobs, clock, premiumRemainingMs(ctx.character, ctx.nowMs, plan.retirePremium))
+	}
+	plan.paramJobs = append(plan.paramJobs, jobs...)
+	plan.clock = clock
+	return 0, ""
+}
+
+/*
+================
+planCompositeLimit
+
+A UIL1 or UQL1 entry: n uses of an item or the premium quest each
+period, until the package ends.
+================
+*/
+func (rt *Runtime) planCompositeLimit(plan *compositePlan, ctx compositePlanContext, entry compositeEntry) (uint8, string) {
+	period, count, valid := compositeWorkArgs(entry, true)
+	if !valid || ctx.packageSeconds <= 0 {
+		return 0, "composite limit " + entry.args[0] + " is malformed"
+	}
+	work := domain.CompositeJob{Kind: entry.tag, PackageRefObjID: ctx.pkg.RefObjID, Uses: count, MaxUses: count,
+		PeriodSeconds: period, NextRefillUnixMs: ctx.nowMs + period*compositeMsPerSecond, EndUnixMs: ctx.packageEnd}
+	if entry.tag == domain.CompositeUsedQuestLimit {
+		work.QuestCodename = entry.args[0]
+		plan.works = append(plan.works, work)
+		return 0, ""
+	}
+	limited, found := rt.deps.ItemReferences().ItemRefByCodename(entry.args[0])
+	if !found || limited == nil || limitedUseKindOf(limited) == limitedUseNone {
+		return 0, "composite limited item " + entry.args[0] + " has no limited use"
+	}
+	work.Target, work.TargetCodename = limited.RefObjID, limited.Codename
+	plan.refs = append(plan.refs, inventory.Item{RefObjID: limited.RefObjID, Codename: limited.Codename, TypeFlags: limited.TypeFlags()})
+	plan.works = append(plan.works, work)
+	return 0, ""
+}
+
+/*
+================
+planCompositeBooth
+
+A BFI1 entry: a stall booth decoration for its own seconds.
+================
+*/
+func (rt *Runtime) planCompositeBooth(plan *compositePlan, ctx compositePlanContext, entry compositeEntry) (uint8, string) {
+	seconds, _, valid := compositeWorkArgs(entry, false)
+	booth, found := rt.deps.ItemReferences().ItemRefByCodename(entry.args[0])
+	if !valid || !found || booth == nil {
+		return 0, "composite booth " + entry.args[0] + " is malformed"
+	}
+	plan.works = append(plan.works, domain.CompositeJob{Kind: entry.tag, PackageRefObjID: ctx.pkg.RefObjID,
+		Target: booth.RefObjID, TargetCodename: booth.Codename, EndUnixMs: ctx.nowMs + seconds*compositeMsPerSecond})
+	return 0, ""
 }
 
 /*
@@ -332,7 +422,9 @@ func (rt *Runtime) useCompositeScroll(divisionID string, character *enterworld.C
 	if !installPremiumSwap(character, plan.retirePremium, plan.paramJobs) {
 		return false
 	}
-	var effectFrames []wire.Frame
+	// A switch-over ends the replaced package's buff before this one's
+	// is cast (premiumswitch.go).
+	effectFrames, retiredActor := rt.retireReplacedPremiumBuffs(divisionID, character, plan.retirePremium, nowMs)
 	for _, skill := range plan.skills {
 		token := atomic.AddUint32(&rt.castTokenCounter, 1)
 		if token == 0 {
@@ -382,6 +474,7 @@ func (rt *Runtime) useCompositeScroll(divisionID string, character *enterworld.C
 		}
 	}
 	frames = append(frames, effectFrames...)
+	frames = append(frames, retiredActor...)
 	*result = OpResult{Frames: append(frames, rt.updateQuestInventory(character)...), Broadcast: effectFrames}
 	if len(plan.skills) > 0 {
 		result.Frames = append(result.Frames, rt.gaugeDropFrames(divisionID, character, true, true, true)...)

@@ -31,6 +31,42 @@ export const EVENT_EXCHANGE_FUNCTION = 0x40000;
 
 /*
 ================
+GATE_STATE_SHUT / GATE_STATE_OPEN
+
+The gate state word's two pulley values: bit 0 (1) destroyed, bit 1
+(2) open, so the operate requests are 2 (open) and 0 (close). The
+talk window latches the last requested word; only 0 and 2 offer a row.
+================
+*/
+export const GATE_STATE_SHUT = 0;
+export const GATE_STATE_OPEN = 2;
+
+/*
+================
+gatePulleyRow
+
+Action 0x35's row (5D7AD0 case 0x35): the latch at 0 offers "Opens the
+gate." and sends GATE_STATE_OPEN; at 2, "Closed the gate." sending
+GATE_STATE_SHUT; any other word offers nothing. The row's id carries
+the state its click sends. Without an operator role (fortressGateOperator)
+the row is drawn 0xFFFF4A4A and disabled, so its click sends nothing.
+================
+*/
+function gatePulleyRow(
+	gate: { readonly state: number; readonly allowed: boolean; },
+	copy: ( symbol: string ) => string
+) {
+	if ( gate.state !== GATE_STATE_SHUT && gate.state !== GATE_STATE_OPEN ) return null;
+	const open = gate.state === GATE_STATE_SHUT;
+	return {
+		id: "npc-gate-pulley:" + (open ? GATE_STATE_OPEN : GATE_STATE_SHUT),
+		label: copy( open ? "SN_FORTRESS_STRUCTURE_OPERATE_OPEN" : "SN_FORTRESS_STRUCTURE_OPERATE_CLOSE" ),
+		...(gate.allowed ? {} : { disabled: true, color: [ 1, 74 / 255, 74 / 255, 1 ] as UiQuad["color"] })
+	};
+}
+
+/*
+================
 npcChoiceColor
 
 5D31D0: signed difference of two level bytes. Only SN_ choices consult
@@ -166,7 +202,7 @@ export interface NpcTalkInput {
 	// 5D8FF0 0x800000: the fortress official's application row.
 	readonly canFortressOfficial?: boolean;
 	// 5D8FF0 0x1000000, 5D7AD0 action 0x32: the battle aide's structure row,
-	// only for the holding guild.
+	// only for the holding guild while the aide is hired (#5316).
 	readonly canFortressAide?: boolean;
 	// 5D7AD0 action 0x33: the manager's rows, only for the holding guild and
 	// its allies (canFortressManager); canFortressHire is the holder alone.
@@ -175,9 +211,14 @@ export interface NpcTalkInput {
 	readonly fortressStaffRows?: readonly { id: string; label: string; disabled?: boolean; }[] | null;
 	readonly canFortressHire?: boolean;
 	// 5D8C86: the fortress smith's (0x2000000) and trainer's (0x4000000)
-	// production rows.
+	// production rows, only for the holding guild while that staff
+	// member is hired (#5316).
 	readonly canFortressSmith?: boolean;
 	readonly canFortressTrainer?: boolean;
+	// gatePulley is the gate pulley's operate row (5D7AD0 case 0x35,
+	// capability 0x40000000): present only for the holding guild, with
+	// the window's requested-state latch and the role 1/2/4 test.
+	readonly gatePulley?: { readonly state: number; readonly allowed: boolean; };
 	// jobRows are the job guild rows (job-guild.ts jobMenuRows).
 	readonly jobRows?: readonly { readonly id: string; readonly label: string; }[];
 	// flagWarMode is the grant byte the reference server writes for the registration
@@ -236,6 +277,7 @@ export function npcTalkLayout( input: NpcTalkInput ) {
 		for ( const text of wrap( promptText ) ) rows.push( { text, color: [ 1, 1, 1, 1 ] } );
 		rows.push( { text: "", color: normal } );
 	}
+	const pulleyRow = !dialogue && input.gatePulley ? gatePulleyRow( input.gatePulley, copy ) : null;
 	const options: { id: string; label: string; disabled?: boolean; color?: UiQuad["color"]; }[] = dialogue ?
 		dialogue.options.map( r => ({ id: "npc-choice:" + r.choice, label: npcDialogueCaption( r.symbol, copy ) }) ) :
 		[
@@ -333,6 +375,9 @@ export function npcTalkLayout( input: NpcTalkInput ) {
 					...(input.canFortressTrainer ?
 						[ { id: "npc-fortress-production:trainer", label: copy( "UIIT_STT_FORT_ETC_TRAINING" ) } ] :
 						[]),
+					// 5D7AD0 appends the pulley's action 0x35 after the
+					// trainer's 0x37 in the fortress cluster.
+					...(pulleyRow ? [ pulleyRow ] : []),
 					// 5D96BD appends row 0x15 under capability 0x40000,
 					// immediately before the 0x200 test at 5D96D6.
 					...(input.canEventExchange ?

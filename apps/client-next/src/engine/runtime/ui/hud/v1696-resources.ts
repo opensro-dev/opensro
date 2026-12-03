@@ -29,6 +29,8 @@ export const V1696_LAYOUT_DIRECTORY = "/assets/cif/layouts-v1696/";
 const TEXT_BYTES = 4 << 20, LAYOUT_BYTES = 1 << 20;
 // Fixed slots precede the append-only HUD layout list.
 const TEXT_SLOT = 0, INDEX_SLOT = TEXT_SLOT + 1, FIRST_LAYOUT_SLOT = INDEX_SLOT + 1;
+// Without an index every stem reads the v1.696 root, as before #5148.
+const UNSHARED_IMAGES = resLayoutImages( RES_LAYOUT_V1696_IMAGE_ROOT );
 // Append-only: the H/W briefs append their layouts.
 export const V1696_HUD_LAYOUTS = [
 	"ginterface",
@@ -67,7 +69,9 @@ export const V1696_WINDOW_RES_UI = [
 	// Port-only, not native (v1.696 interface, #5118): summon party layout.
 	"nifsummonpartyuserwnd",
 	// Port-only, not native (v1.696 interface, #5118): the later party move window.
-	"ui_return"
+	"ui_return",
+	// Port-only, not native (v1.696 interface, #5118): the later option window.
+	"optionwnd"
 ] as const;
 const FIRST_WINDOW_SLOT = FIRST_LAYOUT_SLOT + V1696_HUD_LAYOUTS.length;
 /*
@@ -78,6 +82,8 @@ V1696HudData
 export interface V1696HudData {
 	readonly layouts: Readonly<Record<string, AuthoredLayout>>;
 	readonly resUi: Readonly<Record<string, ResLayout>>;
+	readonly extended: readonly AuthoredLayout[];
+	readonly extendedSecond: readonly AuthoredLayout[];
 }
 type Load = { kind: "idle"; } | { kind: "loading"; id: number; } | { kind: "ready"; } | { kind: "failed"; } | {
 	kind: "disposed";
@@ -113,6 +119,10 @@ interface V1696Loads {
 	readonly windowLayouts: Record<string, AuthoredLayout>;
 	readonly resUi: Record<string, ResLayout>;
 	lines: Map<string, string>;
+	extended?: readonly AuthoredLayout[];
+	extendedSecond?: readonly AuthoredLayout[];
+	// The index's image roots; null until it decodes.
+	images: ResLayoutImages | null;
 }
 /*
 ================
@@ -144,6 +154,7 @@ function decodeIndex( loads: V1696Loads, raw: unknown ) {
 	const index = raw as { layouts: string[]; shared?: unknown; };
 	if ( index.shared !== undefined && !Array.isArray( index.shared ) ) throw Error( "Invalid index shared list" );
 	const images = resLayoutImages( RES_LAYOUT_V1696_IMAGE_ROOT, (index.shared ?? []) as string[] );
+	loads.images = images;
 	for ( const name of V1696_HUD_RES_UI ) {
 		if ( index.layouts.includes( name ) ) loads.resLayouts.request( "res-ui-v1696", name, images );
 	}
@@ -172,6 +183,17 @@ function decodeCompletion( loads: V1696Loads, i: number, raw: unknown ) {
 	}
 	const name = V1696_HUD_LAYOUTS[i - FIRST_LAYOUT_SLOT]!;
 	loads.layouts[name] = decodeAuthoredLayout( raw, v1696WindowSections( name ) );
+	// Port-only, not native (v1.696 interface, #5118): admit each alternate bar section separately.
+	if ( name === "ifextquickslot" ) {
+		loads.extended = [ "Type1", "Type2", "Type3", "Type4", "Option" ].map( section =>
+			decodeAuthoredLayout( raw, [ section ] )
+		);
+	}
+	if ( name === "ifextquickslotsecond" ) {
+		loads.extendedSecond = [ "SecondType1", "SecondType2", "SecondType3", "SecondType4" ].map( section =>
+			decodeAuthoredLayout( raw, [ section ] )
+		);
+	}
 }
 /*
 ================
@@ -277,8 +299,24 @@ export function createV1696Resources(
 		layouts,
 		windowLayouts,
 		resUi,
-		lines: new Map()
+		lines: new Map(),
+		images: null
 	};
+	/*
+	================
+	images
+
+	The image roots every on-demand .2dt window decodes with: the index's
+	shared stems once it decoded, the v1.696 root alone if it failed, and
+	null while it is still loading. The layout store reads the roots of the
+	last request when it decodes, so a window requested before the index
+	would miss the shared list (#5148).
+	================
+	*/
+	function images(): ResLayoutImages | null {
+		if ( loads.images ) return loads.images;
+		return states[INDEX_SLOT]!.kind === "failed" ? UNSHARED_IMAGES : null;
+	}
 	return {
 		/*
 ================
@@ -308,7 +346,12 @@ export function createV1696Resources(
 				hudChanged = true;
 			}
 			if ( settled( states ) && (!data || hudChanged) ) {
-				data = { layouts: { ...layouts }, resUi: { ...resUi } };
+				data = {
+					layouts: { ...layouts },
+					resUi: { ...resUi },
+					extended: loads.extended ?? [],
+					extendedSecond: loads.extendedSecond ?? []
+				};
 				changed = true;
 			}
 			return changed;
@@ -331,10 +374,12 @@ export function createV1696Resources(
 		*/
 		resUiWindow( name: typeof V1696_WINDOW_RES_UI[number] ): ResLayout | null {
 			// Port-only, not native (v1.696 interface, #5118): defer .2dt windows until drawn.
-			if ( !on ) return null;
-			resLayouts.request( "res-ui-v1696", name );
+			const roots = on ? images() : null;
+			if ( !roots ) return null;
+			resLayouts.request( "res-ui-v1696", name, roots );
 			return resLayouts.take( "res-ui-v1696", name );
 		},
+		images,
 		/*
 ================
 		hud

@@ -17,6 +17,19 @@ import (
 	"opensro.online/server/internal/game/world/simulation"
 )
 
+// The #5306 report (BR-261203-0215-5DC8): the player at region 0x679B
+// (720.0, -48.4, 949.3) stands on a blocked slope tile. A line from the
+// open ground below into that tile and the line out of it must agree.
+// Before the fix the line out was clear (the walk never clips a blocked
+// departure) and the line in was refused, so a monster there hit
+// players who could not hit it back.
+const (
+	slopeRegion   = 0x679B
+	slopeTileEndX = 720.0
+	slopeBelowX   = 700.0
+	slopeZ        = 949.3
+)
+
 // The Jangan veranda rail blocks a walk, so it blocks a skill; a chord
 // that stops short of the rail is clear.
 func TestLineOfSightRealRail(t *testing.T) {
@@ -398,5 +411,25 @@ func TestLineOfSightCrossPlane(t *testing.T) {
 	}
 	if clear.calls != 0 {
 		t.Fatalf("cross-plane line reached the validator %d times", clear.calls)
+	}
+}
+
+/*
+================
+TestLineOfSightAgreesAcrossABlockedEndTile
+================
+*/
+func TestLineOfSightAgreesAcrossABlockedEndTile(t *testing.T) {
+	validator := realAuthorityValidator(t)
+	rt := &Runtime{ClientClip: &ClientClip{Mode: ClipApply, Validator: validator}}
+	onTile := simulation.Spawn{RegionID: slopeRegion, X: slopeTileEndX, Y: -48.4, Z: slopeZ}
+	below := simulation.Spawn{RegionID: slopeRegion, X: slopeBelowX, Y: -58.2, Z: slopeZ}
+	if report := validator.ClipMovementPath(below, onTile); report.Outcome != ClipBlocked || !report.BlockedAtGoal {
+		t.Fatalf("the walk in should clip on the goal's own tile: %+v", report)
+	}
+	out := rt.LineOfSight(onTile, simulation.NavOwner{}, below)
+	in := rt.LineOfSight(below, simulation.NavOwner{}, onTile)
+	if !out || !in {
+		t.Fatalf("line out %v, line in %v: both must be clear", out, in)
 	}
 }

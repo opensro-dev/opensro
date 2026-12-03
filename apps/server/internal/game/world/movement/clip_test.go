@@ -105,10 +105,13 @@ func TestClipMovementPathOutcomes(t *testing.T) {
 			wantTileX: cellLessX, wantTileZ: cellLessZ, checkTile: true,
 		},
 		{
-			// Departing FROM a blocked tile never clips (escape doctrine).
-			name: "startBlockedNeverClips",
+			// Departing FROM a blocked tile steps into open neighbours
+			// and rests at the first blocked tile it would enter - only
+			// entered tiles clip (#5310, the client's terrain move).
+			name: "startBlockedStepsOutToNextBlock",
 			from: spawnAt(0x6B4F, 110, 110), to: spawnAt(0x6B4F, 30, 110),
-			wantOutcome: ClipStartBlocked,
+			wantOutcome: ClipBlocked,
+			wantRestX:   100 + clipRestPullback, wantRestZ: 110, checkRest: true,
 		},
 		{
 			name: "crossRegionSeamArrives",
@@ -158,14 +161,22 @@ func TestClipMovementPathOutcomes(t *testing.T) {
 				}
 				return
 			}
-			// The rest tile must always be walkable - a rest inside the
-			// blocked tile would re-block the NEXT move's departure.
+			// The rest tile must be walkable - except a walk that never
+			// left its blocked departure tile, which rests where it
+			// stands (#5310: only entered tiles clip, so the next move
+			// steps out of it freely).
 			restTile := globalTile{
 				x: simulation.SectorX(report.Rest.RegionID)*96 + int(report.Rest.X/20),
 				z: simulation.SectorY(report.Rest.RegionID)*96 + int(report.Rest.Z/20),
 			}
-			if w, ok := validator.globalTileWalkable(restTile, 96); !ok || !w {
-				t.Errorf("rest tile (%d,%d) not walkable (ok=%v w=%v)", restTile.x, restTile.z, ok, w)
+			startTile := globalTile{
+				x: simulation.SectorX(tc.from.RegionID)*96 + int(tc.from.X/20),
+				z: simulation.SectorY(tc.from.RegionID)*96 + int(tc.from.Z/20),
+			}
+			if restTile != startTile {
+				if w, ok := validator.globalTileWalkable(restTile, 96); !ok || !w {
+					t.Errorf("rest tile (%d,%d) not walkable (ok=%v w=%v)", restTile.x, restTile.z, ok, w)
+				}
 			}
 		})
 	}
@@ -279,9 +290,9 @@ func TestClipMovementPathObjectAware(t *testing.T) {
 TestClipMovementPathObjectDataMissingFailsOpen
 
 TestClipMovementPathObjectDataMissingFailsOpen corrupts the object
-resource index: the object plane vanishes and the clip degrades to the
-OLD tile-only outcomes (a deck departure over blocked tiles goes back
-to startBlocked; the rail chord loses its contact) - never a fault.
+resource index: the object plane vanishes and the terrain chord alone
+decides (the deck departure's entered tiles are open, so it arrives;
+the rail chord loses its contact) - never a fault.
 ================
 */
 func TestClipMovementPathObjectDataMissingFailsOpen(t *testing.T) {
@@ -292,8 +303,49 @@ func TestClipMovementPathObjectDataMissingFailsOpen(t *testing.T) {
 	report := validator.ClipMovementPath(
 		simulation.Spawn{RegionID: 0x6B4F, X: 500, Y: 10, Z: 500},
 		simulation.Spawn{RegionID: 0x6B4F, X: 500, Y: 10, Z: 540})
-	if report.Outcome != ClipStartBlocked || report.Class != "" {
-		t.Fatalf("outcome without object data = %s/%s, want the old startBlocked", report.Outcome, report.Class)
+	if report.Outcome != ClipArrived || report.Class != "" {
+		t.Fatalf("outcome without object data = %s/%s, want the terrain-only arrived", report.Outcome, report.Class)
+	}
+}
+
+/*
+================
+TestWalkFromBlockedSlopeTileClipsAtFirstEnteredTile
+
+#5310 on real data: a walk that STARTS on a blocked slope tile used
+to pass the whole chord unclipped (a port-only start rescue the
+client's terrain move does not have), so the server ended slope
+walks tens of units past the client's stop - the snap seen when a
+cast or a kill ended the walk. Only entered tiles clip now: from a
+blocked tile the walk rests at the first blocked tile it would
+enter, and toward open ground it still arrives. The hillside is the
+report's ground in region 0x6096; the escape case is the #5306
+slope tile in region 0x679B.
+================
+*/
+func TestWalkFromBlockedSlopeTileClipsAtFirstEnteredTile(t *testing.T) {
+	validator := realAuthorityValidator(t)
+
+	// Standing on the face at (700, 1470), walking across it: the
+	// first entered tile is already blocked, so the walk rests at
+	// the start instead of crossing the face to (530, 1490).
+	report := validator.ClipMovementPath(
+		simulation.Spawn{RegionID: 0x6096, X: 700, Y: 90, Z: 1470},
+		simulation.Spawn{RegionID: 0x6096, X: 530, Y: 80, Z: 1490})
+	if report.Outcome != ClipBlocked || report.Class != ClipClassTerrain {
+		t.Fatalf("outcome from the face = %s/%s, want blocked/terrain (report %+v)", report.Outcome, report.Class, report)
+	}
+	if dx, dz := report.Rest.X-700, report.Rest.Z-1470; dx*dx+dz*dz > 1 {
+		t.Fatalf("rest = (%v, %v), want within a unit of the start (700, 1470)", report.Rest.X, report.Rest.Z)
+	}
+
+	// Off the #5306 slope tile toward open ground the walk arrives:
+	// the departure tile itself never clips.
+	report = validator.ClipMovementPath(
+		simulation.Spawn{RegionID: 0x679B, X: 720, Y: -48.4, Z: 949.3},
+		simulation.Spawn{RegionID: 0x679B, X: 700, Y: -58.2, Z: 949.3})
+	if report.Outcome != ClipArrived {
+		t.Fatalf("outcome off the slope tile = %s, want arrived (report %+v)", report.Outcome, report)
 	}
 }
 

@@ -451,7 +451,9 @@ func (rt *Runtime) HandleObjectSelect(divisionID string, character *enterworld.C
 	outcome := SelectOutcome{Selected: gid}
 	var flags uint32
 	if target.npc != nil {
-		flags = target.npc.TalkFlags
+		// The fortress services this viewer may not use are cleared
+		// before the word is offered (fortress_services.go).
+		flags = rt.fortressOfferedFlags(divisionID, character, *target.npc)
 	}
 	if target.npc != nil {
 		// npcExtra is the native event byte (the reference server's event writer): only the Capture
@@ -465,6 +467,11 @@ func (rt *Runtime) HandleObjectSelect(divisionID string, character *enterworld.C
 		// #3910, battlearena.go); off, every NPC keeps the shipped bytes.
 		if state, ok := rt.battleArenaManagerState(divisionID, character, target.npc.Codename); ok {
 			payload = wire.AppendArenaManagerState(payload, state)
+		}
+		// A gate pulley's word promises the u16 gate-state tail its
+		// operate row seeds from (wire.AppendGatePulleyState).
+		if flags&simulation.NpcTalkFlagGatePulley != 0 {
+			payload = wire.AppendGatePulleyState(payload, rt.gatePulleyState(divisionID, *target.npc))
 		}
 		outcome.Frames = []wire.Frame{{
 			Opcode:  wire.OpObjectSelectResult,
