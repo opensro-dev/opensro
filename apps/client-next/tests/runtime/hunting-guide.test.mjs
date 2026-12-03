@@ -288,3 +288,38 @@ test("world reference admission retains reverse destinations alongside the hunti
 	);
 	assert.equal( none.huntingGuide, undefined );
 });
+
+test("world reference admission keeps the v1696Social switch only as true (SRO_V1696_SOCIAL)", async t => {
+	const { createSessionHttp } = await import( "../../src/engine/runtime/simulation/worker/session/http/http.ts" );
+	const { REFERENCES_CONTRACT } = await import( "../../src/engine/foundation/release/protocol.ts" );
+	const served = new Map();
+	t.mock.method( globalThis, "fetch", async url => new Response( served.get( new URL( url ).pathname ) ) );
+	/*
+	================
+	load
+	================
+	*/
+	const load = async extra => {
+		const bytes = new TextEncoder().encode(
+			JSON.stringify( {
+				referencesVersion: REFERENCES_CONTRACT,
+				skillLifecycleVersion: 1,
+				refSkillSnapshot: [],
+				refItemSnapshot: [],
+				refObjSnapshot: [],
+				...extra
+			} )
+		);
+		const hash = Buffer.from( await crypto.subtle.digest( "SHA-256", bytes ) ).toString( "hex" ),
+			path = "/shards/world/transport/references/" + hash + ".json";
+		served.set( path, bytes );
+		return createSessionHttp().references(
+			{ path: "/transport/references/" + hash + ".json", sha256: hash, bytes: bytes.length },
+			"https://example.invalid/shards/world",
+			new AbortController().signal
+		);
+	};
+	assert.equal( (await load( { v1696Social: true } )).v1696Social, true );
+	assert.equal( "v1696Social" in await load( {} ), false );
+	await assert.rejects( load( { v1696Social: "yes" } ), /Invalid world references/ );
+});

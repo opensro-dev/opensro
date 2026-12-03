@@ -84,7 +84,11 @@ partyNode
 Convert designer-canvas coordinates and art into an authored drawing node.
 ================
 */
-function partyNode( control: ResLayoutControl, images: ResLayoutImages | null, type = "CIFStatic" ): AuthoredControl {
+export function partyNode(
+	control: ResLayoutControl,
+	images: ResLayoutImages | null,
+	type = "CIFStatic"
+): AuthoredControl {
 	const color = control.color, uv = resLayoutUvRect( control.uv );
 	const texture = type === "CIFFrame" ?
 		resLayoutFramePrefix( control.frame, images ) :
@@ -246,11 +250,9 @@ export function createPartyWindowV1696( deps: {
 	*/
 	function race( paint: PartyPaint, key: string, country: number | undefined ) {
 		if ( country !== 0 && country !== 1 ) return;
-		image(
-			paint,
-			key,
-			resLayoutImagePath( RACE_STEM + (country === 0 ? "china" : "europe") + "16", paint.input.layout.images )
-		);
+		// The marks are v1.150 art the later index lists only when a layout
+		// names it (europe alone), so the china mark is read from v1.150.
+		image( paint, key, resLayoutImagePath( RACE_STEM + (country === 0 ? "china" : "europe") + "16" ) );
 	}
 
 	/*

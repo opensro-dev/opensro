@@ -626,6 +626,9 @@ func newGameplayPlane(
 	matches.PartyJoinPrecheck = parties.MatchJoinPrecheck
 	matches.CommitPartyJoin = parties.AdmitMatchJoin
 	matches.PartyMemberInfoFor = parties.MaskedMemberInfoFor
+	// Port-only, not native (SRO_V1696_SOCIAL): the listing member card.
+	matches.V1696Social = livepresence.V1696SocialFromEnv()
+	matches.PartyMembersFor = parties.MatchListingMembers
 	matches.MentorJoinPrecheck = mentorInvites.MatchJoinPrecheck
 	matches.CommitMentorJoin = mentorInvites.CommitMatchJoin
 

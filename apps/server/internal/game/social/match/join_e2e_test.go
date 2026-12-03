@@ -111,6 +111,19 @@ startJoinServer
 */
 func startJoinServer(t *testing.T, dir string, seeds []*enterworld.Character) joinServer {
 	t.Helper()
+	return startJoinServerWith(t, dir, seeds, nil)
+}
+
+/*
+================
+startJoinServerWith
+
+startJoinServer with a hook that sets the match runtime's switches
+before its handlers register.
+================
+*/
+func startJoinServerWith(t *testing.T, dir string, seeds []*enterworld.Character, configure func(*match.Runtime)) joinServer {
+	t.Helper()
 
 	authority, err := store.Open(dir, store.Options{DefaultSkills: matchSkillSeeder})
 	if err != nil {
@@ -176,6 +189,10 @@ func startJoinServer(t *testing.T, dir string, seeds []*enterworld.Character) jo
 	runtime.PartyMemberInfoFor = partyRt.MaskedMemberInfoFor
 	runtime.MentorJoinPrecheck = mentorRt.MatchJoinPrecheck
 	runtime.CommitMentorJoin = mentorRt.CommitMatchJoin
+	runtime.PartyMembersFor = partyRt.MatchListingMembers
+	if configure != nil {
+		configure(runtime)
+	}
 
 	deps.OnWorldBound = func(s *transport.Session, divisionID string, character *enterworld.Character) {
 		key := divisionID + ":" + strings.ToLower(character.Name)

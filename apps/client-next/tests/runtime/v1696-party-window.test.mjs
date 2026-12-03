@@ -112,6 +112,9 @@ for ( const [width, height] of [ [ 1024, 768 ], [ 1920, 1080 ] ] ) {
 						"slot " + slot
 					);
 				}
+				// The leader is Chinese, the member European: both race marks show.
+				assert.ok( quads.some( q => q.texture.endsWith( "/com_kindred_china16.texture" ) ), "china mark" );
+				assert.ok( quads.some( q => q.texture.endsWith( "/com_kindred_europe16.texture" ) ), "europe mark" );
 				assert.ok( quads.some( q =>
 					q.portraitGid === f.state.gameplay.localGid &&
 					q.rect[0] === x + 23 && q.rect[1] === y + 71

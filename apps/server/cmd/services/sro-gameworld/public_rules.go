@@ -37,6 +37,7 @@ import (
 	"opensro.online/server/internal/game/nasrun"
 	"opensro.online/server/internal/game/progression"
 	"opensro.online/server/internal/game/quest"
+	livepresence "opensro.online/server/internal/game/social"
 	"opensro.online/server/internal/game/social/chat"
 	"opensro.online/server/internal/game/social/contributor"
 	"opensro.online/server/internal/game/social/eventbot"
@@ -821,6 +822,10 @@ func publicRules(items *action.Runtime) publicstats.RulesResponse {
 				Native: "Honor points come only from Academy graduations; the storage keeper's Honor Ranking ranks Academies and its buffs go to their masters.",
 				Now:    "Honor System Rework: activities award honor points to a weekly score and a permanent balance. The Honor Ranking shows the week's characters; at 00:00 and 12:00 UTC its top 50 receive the honor buffs, and every Monday 00:00 UTC the week starts over. The balance never resets and buys at the Honor Shop. Graduations no longer give honor.",
 				Why:    "Owner-approved (2026-11-30): Academy graduation was farmed with throwaway characters; honor now rewards play, and the weekly race starts fresh."},
+			{Flag: livepresence.EnvV1696Social, On: livepresence.V1696SocialFromEnv(),
+				Native: "A party matching listing shows only its title, leader, member count and level range.",
+				Now:    "With the later interface option on, right-clicking a party matching listing shows each member's race, level and two masteries, as the later client does.",
+				Why:    "Owner-approved (2026-12-03): the later interface's party, guild and community actions, behind one setting."},
 			{Flag: action.EnvAttendance, On: action.AttendanceFromEnv(),
 				Native: "There is no attendance calendar; logging in on consecutive days earns nothing.",
 				Now:    "Each character keeps a monthly attendance calendar. A day runs from 04:00 to 04:00 server time, and a new month starts empty.",

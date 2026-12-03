@@ -1045,6 +1045,7 @@ import { createPartyBoardHud } from "./hud/party-board-hud";
 import { createTargetWindowHud } from "./hud/target-window-hud";
 import { createTargetMenuHud } from "./hud/target-menu-hud";
 import { createPartyWindowV1696 } from "./hud/party-window-v1696";
+import { createPartyMatchCardV1696 } from "./hud/v1696-party-match-card";
 import { createMinimapHud } from "./hud/minimap-hud";
 import { createChatHud } from "./hud/chat-hud";
 import { createGuideIconsHud } from "./hud/guide-icons-hud";
@@ -2877,6 +2878,7 @@ export function createUi( ports: UiPorts ) {
 		traceAction: TRACE_ACTION_ID
 	} );
 	const partyWindowV1696 = createPartyWindowV1696( { draw: hudDraw, skin } );
+	const partyMatchCard = createPartyMatchCardV1696( { draw: hudDraw } );
 	const hotbarHud = createHotbarHud( {
 		localization,
 		experimental,
@@ -9299,6 +9301,15 @@ export function createUi( ports: UiPorts ) {
 				dirty = true;
 				return;
 			}
+			// The member card closes on the next click, key or scroll anywhere,
+			// as a tooltip does (inferred); a right-click on a row replaces it.
+			if (
+				view?.gameplay?.partyMatching?.card &&
+				(event.kind === "activate" || event.kind === "key" || event.kind === "scroll" ||
+					event.kind === "right-activate" && !event.id.startsWith( "party-match-row:" ))
+			) {
+				sendGameplay( { kind: "party-match-card-close" } );
+			}
 			if ( event.kind === "scroll" && panel === "Party Matching" ) {
 				partyMatchOffset = Math.max( 0, partyMatchOffset + Math.sign( event.delta ) );
 				dirty = true;
@@ -11276,6 +11287,13 @@ export function createUi( ports: UiPorts ) {
 					carriedShortcut = null;
 					carriedMacroPotion = null;
 					clearHotbar = false;
+					dirty = true;
+					return;
+				}
+				// Port-only (SRO_V1696_SOCIAL): the v1.696 listing member card.
+				if ( event.id.startsWith( "party-match-row:" ) ) {
+					partyMatchSelection = Number( event.id.slice( 16 ) );
+					sendGameplay( { kind: "party-match-card", id: partyMatchSelection } );
 					dirty = true;
 					return;
 				}
@@ -19262,6 +19280,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						)
 					);
 					closeButton( px + 759, py + 10, panelCloseId( "Party Matching" ) );
+					// Port-only (v1.696 interface, SRO_V1696_SOCIAL): a right-click
+					// opens the listing's member card while both are on.
+					const cardOn = interfaceSkin.v1696() && game?.v1696Social === true,
+						cardImages = v1696Resources.images();
+					if ( cardOn && cardImages ) {
+						resLayoutResources.request( "res-ui-v1696", "party_tooltip_ptinfo", cardImages );
+					}
+					let cardAnchor: UiRect | null = null;
 					const match = game?.partyMatching,
 						slot = hudData.windows.ifpartymatchslot!,
 						social = game?.social,
@@ -19387,8 +19413,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							label: row.title,
 							rect: r,
 							kind: "button",
-							selected: row.id === partyMatchSelection
+							selected: row.id === partyMatchSelection,
+							...(cardOn ? { rightActivate: true } : {})
 						} );
+						if ( row.id === match?.card?.listing ) cardAnchor = r;
 					}
 					const scroll = chatScrollbar(
 						"party-match-scroll",
@@ -19431,6 +19459,19 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							hAlign: 1
 						} )
 					);
+					// Port-only (SRO_V1696_SOCIAL): the right-clicked listing's members.
+					const cardLayout = cardOn ?
+						resLayoutResources.take( "res-ui-v1696", "party_tooltip_ptinfo" ) :
+						null;
+					if ( cardLayout && cardAnchor && match?.card?.members ) {
+						partyMatchCard.draw( drawFrame, {
+							layout: cardLayout,
+							members: match.card.members,
+							anchor: cardAnchor,
+							levelPrefix: v1696Copy( "UIIT_STT_LEVEL_LV" ) || "Lv",
+							masteryIcon: id => iconPath( hudData.skillUi.masteries.find( m => m.id === id )?.icon )
+						} );
+					}
 					if ( partyPurposeOpen ) {
 						const r: UiRect = [ px + 253, py + 95, 100, 74 ];
 						rect( r, [ 0, 0, 0, 1 ] );

@@ -500,6 +500,11 @@ var Settings = []Setting{
 	// v1.150 machine. Server and browser: the pool rides the public
 	// references, not the catalogue.
 	{Env: "SRO_MAGIC_POP_V1696", NomadVar: "magic_pop_v1696", Default: "on"},
+	// Owner, 2026-12-03: the v1.696 social features (party, guild and
+	// community actions the v1.696 interface adds), port-only, one switch
+	// for all (internal/game/social/v1696.go). Not a catalogue setting:
+	// no catalogue file carries social state. "off" is native.
+	{Env: "SRO_V1696_SOCIAL", NomadVar: "v1696_social", Default: "off"},
 	// Owner, 2026-12-01: the Magic Pop seal win chances, as percents per
 	// tier ("star=50,moon=10,sun=5"); empty pays the shipped tables.
 	{Env: "SRO_MAGIC_POP_SEAL_CHANCES", NomadVar: "magic_pop_seal_chances", Default: ""},

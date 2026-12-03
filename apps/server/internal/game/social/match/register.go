@@ -83,6 +83,15 @@ type Runtime struct {
 	// and fans its own 0x3AC5 frames; the joiner's live session receives
 	// the status-10 sub-1 seed.
 	CommitMentorJoin func(joinerSession *transport.Session, divisionID, ownerName, joinerName string) string
+
+	// V1696Social registers the port-only v1.696 actions (members.go);
+	// false, the native default, leaves them unregistered. Assigned by
+	// wiring before Register.
+	V1696Social bool
+	// PartyMembersFor renders a listing owner's party as member records
+	// through internal/game/social/party's one encoder (the
+	// PartyMemberInfoFor posture), for the v1.696 member card.
+	PartyMembersFor func(divisionID, ownerName string) [][]byte
 }
 
 // NewRuntime builds the lane over a fresh in-memory board and retains the
@@ -150,6 +159,9 @@ func (r *Runtime) Register(hub *transport.Hub) {
 	hub.Handle(OpPartyJoinAnswer, r.handlePartyJoinAnswer)
 	hub.Handle(OpMentorJoinRequest, r.handleMentorJoin)
 	hub.Handle(OpMentorJoinAnswer, r.handleMentorJoinAnswer)
+	if r.V1696Social {
+		hub.Handle(OpPartyMembersRequest, r.handlePartyMembers)
+	}
 }
 
 // ownerKey is the board's owner identity: the same division+":"+lowered
