@@ -127,6 +127,7 @@ export default {
 		"scripts/test/assets/terrainBlockTextures.test.mjs",
 		"scripts/test/assets/objectTextureLevels.test.mjs",
 		"scripts/test/assets/hdTextureVariants.test.mjs",
+		"scripts/test/assets/bc7TextureVariants.test.mjs",
 		"scripts/test/assets/textureContainers.test.mjs",
 		"scripts/test/assets/nativeTextureSource.test.mjs",
 		"scripts/test/assets/textureVariantMasks.test.mjs",
