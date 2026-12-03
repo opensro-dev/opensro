@@ -28,7 +28,7 @@ import (
 	"os"
 	"strings"
 
-	"golang.org/x/crypto/blowfish"
+	"golang.org/x/crypto/blowfish" //nolint:staticcheck // SA1019: the retail PK2 directory format is Blowfish ECB, read as the client wrote it; not a security choice.
 	"golang.org/x/text/encoding/korean"
 )
 
