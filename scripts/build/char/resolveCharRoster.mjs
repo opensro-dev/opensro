@@ -21,7 +21,8 @@ so Walk=col(bsr)-6, Run=col(bsr)-5, Berserk=col(bsr)-4. Verified across EU/CH/CO
 */
 
 import path from "node:path";
-import { listTextDataShardNamesSync, readTextDataLinesSync, splitTextDataRow } from "../shared/textDataIo.mjs";
+import { TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
+import { listGameTextDataShards, readGameTextDataLines, splitTextDataRow } from "../shared/textDataIo.mjs";
 import { loadQinShiTombCharacterRows, qinshiTombCombatEnabled } from "../shared/qinshiTomb.mjs";
 
 const CODENAME_COL = 2;
@@ -103,10 +104,10 @@ enumeration order through Map's otherwise-silent last-write-wins behavior.
 ================
 */
 export function loadCharacterDataRows(
-	textdataDir,
+	folder = TEXTDATA_FOLDER,
 	{ codenamePattern = /^(CHAR_|COS_T_)/, qinshiTombOverlay = false } = {}
 ) {
-	const files = listTextDataShardNamesSync( textdataDir, /^characterdata.*\.txt$/i );
+	const files = listGameTextDataShards( folder, /^characterdata.*\.txt$/i );
 	const rows = new Map();
 	const sources = new Map();
 	const admit = ( cols, source ) => {
@@ -123,7 +124,7 @@ export function loadCharacterDataRows(
 		sources.set( codename, source );
 	};
 	for ( const file of files ) {
-		const lines = readTextDataLinesSync( path.join( textdataDir, file ) );
+		const lines = readGameTextDataLines( `${folder}/${file}` );
 		for ( const [lineIndex, line] of lines.entries() ) {
 			admit( splitTextDataRow( line ), `${file}:${lineIndex + 1}` );
 		}
@@ -206,8 +207,8 @@ export function resolveCharModel( codename, rows ) {
 resolveRoster
 ================
 */
-export function resolveRoster( textdataDir, codenames = TITLE_CROWD_ROSTER ) {
-	const rows = loadCharacterDataRows( textdataDir );
+export function resolveRoster( folder = TEXTDATA_FOLDER, codenames = TITLE_CROWD_ROSTER ) {
+	const rows = loadCharacterDataRows( folder );
 	const resolved = [];
 	const missing = [];
 	for ( const codename of codenames ) {

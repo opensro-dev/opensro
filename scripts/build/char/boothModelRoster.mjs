@@ -9,6 +9,7 @@ CCObjAnimation resource, independent of its owner's action state 15.
 ===========================================================================
 */
 
+import { TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
 import { loadEquipmentRecords } from "./equipmentVisualRecords.mjs";
 import { normalizeBsrResourcePath } from "./resourceGlbOutput.mjs";
 import { compareText } from "../shared/textOrder.mjs";
@@ -56,6 +57,6 @@ export function collectBoothModelRoster( itemRecords ) {
 loadBoothModelRoster
 ================
 */
-export function loadBoothModelRoster( textdataRoot ) {
-	return collectBoothModelRoster( loadEquipmentRecords( textdataRoot ) );
+export function loadBoothModelRoster( folder = TEXTDATA_FOLDER ) {
+	return collectBoothModelRoster( loadEquipmentRecords( folder ) );
 }

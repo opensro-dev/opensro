@@ -20,12 +20,11 @@ import { bakeNpcSecondaryResources } from "../../build/char/npcSecondaryResource
 import { splitNpcManifestModels } from "../../build/shared/npcManifest.mjs";
 import { parseBan } from "../../build/char/formats.mjs";
 import { readPublishedAssetBytesSync, readPublishedAssetJsonSync } from "../../lib/publishedAsset.mjs";
-import { retailTextdataRoot } from "../../build/world/paths.mjs";
 
 test("all six shipped stall booths compile through the shared character resource path", async t => {
 	const root = await fs.mkdtemp( path.join( os.tmpdir(), "sro-native-booths-" ) );
 	t.after( () => fs.rm( root, { recursive: true, force: true } ) );
-	const requests = loadBoothModelRoster( retailTextdataRoot );
+	const requests = loadBoothModelRoster();
 	assert.deepEqual( requests.map( row => row.bsrPath ).sort(), [
 		"res/item/avatar/booth_mob_bigeyeghost.bsr",
 		"res/item/avatar/booth_mob_earthghost.bsr",

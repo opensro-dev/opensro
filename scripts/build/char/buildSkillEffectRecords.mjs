@@ -30,13 +30,16 @@ import path from "node:path";
 import { writeJsonIfChangedSync } from "../shared/jsonOut.mjs";
 import { refreshPrecompressedSidecars } from "../generatedManifestSidecars.mjs";
 
-import { clientV150ResinfoRoot, extractedRoot, publicRoot, retailTextdataRoot } from "../world/paths.mjs";
+import { RESINFO_FOLDER, TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
+import { gameTextDataExists } from "../shared/textDataIo.mjs";
+import { publicRoot } from "../world/paths.mjs";
 import { buildEffectRecordTable } from "./parseSkillEffect.mjs";
 
-const textdataDir = retailTextdataRoot;
-const skillEffectPath = path.join( textdataDir, "skilleffect.txt" );
-const clientSkillEffectPath = path.join( clientV150ResinfoRoot, "skilleffect.txt" );
-const primitiveSoundRoot = path.join( extractedRoot, "Data_extracted", "prim", "snd" );
+// Game paths of the two native skilleffect sources and the primitive-sound
+// folder, read in place through the game tree (#5294).
+const SKILL_EFFECT_GAME_PATH = `${TEXTDATA_FOLDER}/skilleffect.txt`;
+const CLIENT_SKILL_EFFECT_GAME_PATH = `${RESINFO_FOLDER}/skilleffect.txt`;
+const PRIMITIVE_SOUND_FOLDER = "Data/prim/snd";
 
 /*
 ================
@@ -47,9 +50,9 @@ pnpm task assets:step -- buildSkillEffectRecordsAsset
 ================
 */
 export async function buildSkillEffectRecordsAsset() {
-	if ( !fs.existsSync( textdataDir ) || !fs.existsSync( skillEffectPath ) ) {
+	if ( !gameTextDataExists( SKILL_EFFECT_GAME_PATH ) ) {
 		console.warn(
-			`[skill-effect-records] source missing (${textdataDir} / ${skillEffectPath}) - skipping`
+			`[skill-effect-records] source missing (${SKILL_EFFECT_GAME_PATH}) - skipping`
 		);
 		return { written: false, records: 0 };
 	}
@@ -63,10 +66,10 @@ export async function buildSkillEffectRecordsAsset() {
 		matched,
 		builtinRegistered
 	} = buildEffectRecordTable(
-		textdataDir,
-		skillEffectPath,
-		primitiveSoundRoot,
-		clientSkillEffectPath
+		TEXTDATA_FOLDER,
+		SKILL_EFFECT_GAME_PATH,
+		PRIMITIVE_SOUND_FOLDER,
+		CLIENT_SKILL_EFFECT_GAME_PATH
 	);
 	const records = Object.keys( table ).length;
 

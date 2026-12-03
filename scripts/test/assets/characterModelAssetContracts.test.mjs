@@ -44,10 +44,10 @@ import {
 	readPublishedAssetBytesSync,
 	readPublishedAssetJsonSync
 } from "../../lib/publishedAsset.mjs";
-import { gameRoot, retailTextdataRoot } from "../../build/world/paths.mjs";
+import { TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
 import { joinedNpcManifest, NPC_MANIFEST_VERSION } from "../../build/shared/npcManifest.mjs";
+import { useGameFiles } from "../pipeline/gameFilesFixture.mjs";
 
-const textdataDir = retailTextdataRoot;
 // resourceGlbOutput only computes paths under the root it is given; a
 // scratch root keeps these path contracts off the published tree.
 const PATH_ONLY_ASSETS_ROOT = path.join( os.tmpdir(), "sro-bsr-output-paths" );
@@ -418,20 +418,12 @@ test("model-only rebuild preserves only byte-verified VAT enrichments", ( t ) =>
 });
 
 test("characterdata identity duplicates fail instead of taking shard order", ( t ) => {
-	const temporaryTextdata = fs.mkdtempSync( path.join( os.tmpdir(), "sro-characterdata-" ) );
-	t.after( () => fs.rmSync( temporaryTextdata, { recursive: true, force: true } ) );
-	fs.writeFileSync(
-		path.join( temporaryTextdata, "characterdata_10000.txt" ),
-		"1\t7495\tNPC_DUPLICATE\r\n",
-		"utf16le"
-	);
-	fs.writeFileSync(
-		path.join( temporaryTextdata, "characterdata_20000.txt" ),
-		"1\t9251\tNPC_DUPLICATE\r\n",
-		"utf16le"
-	);
+	useGameFiles( t, {
+		[`${TEXTDATA_FOLDER}/characterdata_10000.txt`]: Buffer.from( "1\t7495\tNPC_DUPLICATE\r\n", "utf16le" ),
+		[`${TEXTDATA_FOLDER}/characterdata_20000.txt`]: Buffer.from( "1\t9251\tNPC_DUPLICATE\r\n", "utf16le" )
+	} );
 	assert.throws(
-		() => loadCharacterDataRows( temporaryTextdata, { codenamePattern: /^NPC_/ } ),
+		() => loadCharacterDataRows( TEXTDATA_FOLDER, { codenamePattern: /^NPC_/ } ),
 		/Duplicate characterdata codename NPC_DUPLICATE/
 	);
 });
@@ -475,7 +467,7 @@ test("every characterInfo death model is published with native motions 4 and 36"
 
 test("mission NPC, monster and COS manifest exactly covers its rosters", () => {
 	const manifest = joinedNpcManifest( readJson( "/assets/npc/manifest.json" ) );
-	const rows = loadCharacterDataRows( textdataDir, { codenamePattern: /./, qinshiTombOverlay: true } );
+	const rows = loadCharacterDataRows( TEXTDATA_FOLDER, { codenamePattern: /./, qinshiTombOverlay: true } );
 	const npcRoster = loadSpawnableNpcRoster();
 	const mobRoster = loadModelledMobRoster();
 	const cosRoster = enabledCosReferences( rows );
@@ -500,13 +492,13 @@ test("mission NPC, monster and COS manifest exactly covers its rosters", () => {
 	const boothRows = Object.values( manifest.models ).filter( ( entry ) => entry.kind === "booth" );
 	assert.deepEqual(
 		boothRows.map( ( entry ) => entry.bsr ).sort(),
-		loadBoothModelRoster( textdataDir ).map( ( ref ) => ref.bsrPath ).sort(),
+		loadBoothModelRoster().map( ( ref ) => ref.bsrPath ).sort(),
 		"every stall booth model, and only those, is published as kind booth"
 	);
 	// Teleport buildings that name their own model (#3882, teleportModelRoster.mjs):
 	// published like structures, a row whose model v1.150 lacks is skipped.
 	const teleportIds = new Map(
-		loadTeleportModelRows( textdataDir ).map( ( cols ) => [ cols[2], Number( cols[1] ) ] )
+		loadTeleportModelRows().map( ( cols ) => [ cols[2], Number( cols[1] ) ] )
 	);
 	const teleportRows = Object.values( manifest.models ).filter( ( entry ) => entry.kind === "teleport" );
 	for ( const entry of teleportRows ) {
@@ -572,7 +564,7 @@ test("a default build plans every Qin-Shi tomb species (#2024)", () => {
 	try {
 		const overlayNames = loadQinShiTombCharacterRows().rows.map( ( cols ) => cols[2] );
 		assert.equal( overlayNames.length, 79, "the committed tomb characterdata overlay" );
-		const rows = loadCharacterDataRows( textdataDir, { codenamePattern: /./, qinshiTombOverlay: true } );
+		const rows = loadCharacterDataRows( TEXTDATA_FOLDER, { codenamePattern: /./, qinshiTombOverlay: true } );
 		for ( const codename of overlayNames ) {
 			assert.ok( rows.has( codename ), `${codename} missing from the bake's character rows` );
 		}
@@ -698,10 +690,10 @@ test("item-drop and skill-stage BSR outputs share the collision-free path contra
 test("Qin-Shi Emperor Tomb .cpd compound models and skillaniset2 overlay bake cleanly when SRO_QINSHI_TOMB=1", async () => {
 	const previousTomb = process.env.SRO_QINSHI_TOMB;
 	const scratchRoot = fs.mkdtempSync( path.join( os.tmpdir(), "sro-tomb-cpd-contract-" ) );
-	const skillEffectPath = path.join( textdataDir, "skilleffect.txt" );
+	const skillEffectPath = `${TEXTDATA_FOLDER}/skilleffect.txt`;
 	try {
 		process.env.SRO_QINSHI_TOMB = "off";
-		const offEffectTable = buildEffectRecordTable( textdataDir, skillEffectPath );
+		const offEffectTable = buildEffectRecordTable( TEXTDATA_FOLDER, skillEffectPath );
 		const tombSkillRows = loadQinShiTombSkillRows().rows;
 		for ( const cols of tombSkillRows ) {
 			assert.equal(
@@ -712,7 +704,7 @@ test("Qin-Shi Emperor Tomb .cpd compound models and skillaniset2 overlay bake cl
 		}
 
 		process.env.SRO_QINSHI_TOMB = "1";
-		const onEffectTable = buildEffectRecordTable( textdataDir, skillEffectPath );
+		const onEffectTable = buildEffectRecordTable( TEXTDATA_FOLDER, skillEffectPath );
 		// The generals' fourth skill (#2960) has no animation set in v1.150; a
 		// variant stages the eight from the later client
 		// (tomb_general_skills_import.py, #5009). A plain v1.150 tree keeps the

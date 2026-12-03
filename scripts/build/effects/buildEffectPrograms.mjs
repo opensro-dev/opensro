@@ -54,14 +54,14 @@ import { parseCharacterBsr } from "../char/formats.mjs";
 import { parseCompound } from "../world/objects/compound.mjs";
 import { qinshiTombBranchFallback } from "../shared/qinshiTomb.mjs";
 import { parseJmxBmsStaticMesh, parseJmxResourceBsr } from "../world/objects/formats.mjs";
+import { buildGameTree, TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
 import {
 	extractedRoot,
 	gameRoot,
 	imageSourceRoot,
 	normalizeAssetPath,
 	publicRoot,
-	rebuildRoot,
-	retailTextdataRoot
+	rebuildRoot
 } from "../world/paths.mjs";
 import { collectJmxEffectTexturePaths, parseJmxVisualEffect } from "./parseJmxVisualEffect.mjs";
 import { buildEffectRecordTable } from "../char/parseSkillEffect.mjs";
@@ -71,10 +71,9 @@ import { isOwnedModel } from "../char/ownedModels.mjs";
 import { layLinkSync } from "../shared/fileLink.mjs";
 
 const particlesRoot = path.join( extractedRoot, "Particles_extracted" );
-const skillEffectPath = path.join(
-	retailTextdataRoot,
-	"skilleffect.txt"
-);
+// Game paths of the native text sources, read in place (#5294).
+const SKILL_EFFECT_GAME_PATH = `${TEXTDATA_FOLDER}/skilleffect.txt`;
+const ATSTRUCT_EFFECT_GAME_PATH = `${TEXTDATA_FOLDER}/atstructeffect.txt`;
 const clientBinaryPath = path.join( gameRoot, "SRO_Client.exe" );
 // The effect meshes and textures no client archive ships (splitEffectClosureGaps).
 export const EFFECT_CLOSURE_GAP_EVIDENCE = "scripts/build/reference/effect-closure-gaps.json";
@@ -203,7 +202,7 @@ Every reachable EFP, grouped by the native owner that references it.
 ================
 */
 export function collectEffectReferences() {
-	const { table, namedTable } = buildEffectRecordTable( retailTextdataRoot, skillEffectPath );
+	const { table, namedTable } = buildEffectRecordTable( TEXTDATA_FOLDER, SKILL_EFFECT_GAME_PATH );
 	const recordReferences = new Set();
 	const add = ( value ) => {
 		const normalized = normalizeAssetPath( value ?? "" );
@@ -371,7 +370,7 @@ modifiers of its stage models (CICATStruct_SetVisualStage loads them).
 ================
 */
 export function collectStructureEffectReferences(
-	text = fs.readFileSync( path.join( retailTextdataRoot, "atstructeffect.txt" ), "utf16le" ),
+	text = buildGameTree().read( ATSTRUCT_EFFECT_GAME_PATH ).toString( "utf16le" ),
 	known = knownCharacter(),
 	readModel = resourcePath => parseCharacterBsr( readDataAssetSync( resourcePath ), resourcePath )
 ) {
@@ -408,7 +407,7 @@ lookup per structure row that reloaded them cost ~1.2 s of every build.
 ================
 */
 function knownCharacter() {
-	const codenames = new Set( loadCharacterDataRows( retailTextdataRoot, { codenamePattern: /./ } ).keys() );
+	const codenames = new Set( loadCharacterDataRows( TEXTDATA_FOLDER, { codenamePattern: /./ } ).keys() );
 	return codename => codenames.has( codename );
 }
 

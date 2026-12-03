@@ -10,8 +10,8 @@ these records rather than re-deriving a row's TypeIDs.
 
 ===========================================================================
 */
-import path from "node:path";
-import { listTextDataShardNamesSync, readTextDataRowsSync } from "../shared/textDataIo.mjs";
+import { TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
+import { listGameTextDataShards, readGameTextDataRows } from "../shared/textDataIo.mjs";
 
 // TypeID3 of an avatar item.
 const AVATAR_TYPE_ID3 = 13;
@@ -53,10 +53,10 @@ loadEquipmentRecords
 Every enabled itemdata row of the tree at root, by reference id.
 ================
 */
-export function loadEquipmentRecords( root ) {
+export function loadEquipmentRecords( folder = TEXTDATA_FOLDER ) {
 	const rows = new Map();
-	for ( const file of listTextDataShardNamesSync( root, /^itemdata.*\.txt$/i ) ) {
-		for ( const c of readTextDataRowsSync( path.join( root, file ) ) ) {
+	for ( const file of listGameTextDataShards( folder, /^itemdata.*\.txt$/i ) ) {
+		for ( const c of readGameTextDataRows( `${folder}/${file}` ) ) {
 			if ( c[0] !== "1" ) {
 				continue;
 			}
