@@ -36,6 +36,7 @@ from core.atomic_write import write_atomically
 from variant import variant_codec
 from variant import variant_settle
 from variant import variant_journal
+from variant import variant_keys
 from variant import variant_steps
 
 
@@ -714,7 +715,7 @@ class VariantSteps(unittest.TestCase):
 			self.assertEqual(variant_journal.journal_path(self.variant).read_bytes(), journal)
 			# The dry run writes no log (#5204 item 12); the build that reruns
 			# the step puts every stale verdict on record, a line a component.
-			log = variant_journal.journal_path(self.variant).parent / variant_steps.STALE_LOG_NAME
+			log = variant_journal.journal_path(self.variant).parent / variant_keys.STALE_LOG_NAME
 			self.assertFalse(log.exists())
 			run_build(self.variant, [("step", stepmod.run, (self.variant,))], repository_root=repo)
 			self.assertRegex(log.read_text(encoding="utf-8"), r"step step: stale: code\n\S+ step step:   file scripts/helper\.py: content\n")
@@ -1018,14 +1019,14 @@ class VariantSteps(unittest.TestCase):
 		scripts = self.write_repository(repo)
 		stepmod = self.load_module(scripts, "stepmod")
 		steps = [("step", stepmod.run, (self.variant,))]
-		classify = variant_steps.Runner.classify_reads
+		classify = variant_keys.StepKeys.classify_reads
 
 		def without_functions(runner, reads, code=(), imported=(), functions=None):
 			recorded = classify(runner, reads, code, imported, functions)
 			recorded.pop("functions")
 			return recorded
 
-		patched = mock.patch.object(variant_steps.Runner, "classify_reads", without_functions)
+		patched = mock.patch.object(variant_keys.StepKeys, "classify_reads", without_functions)
 		try:
 			patched.start()
 			run_build(self.variant, steps, repository_root=repo)
