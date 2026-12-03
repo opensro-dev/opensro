@@ -66,6 +66,8 @@ const FULL_UV: UiRect = [ 0, 0, 1, 1 ];
 const GREY = [ .5, .5, .5, 1 ] as const;
 const VIDEO_FRAME_SLOT = -3, VIDEO_BRIGHTNESS_SLOT = -2, VIDEO_RESOLUTION_SLOT = -1;
 const VIDEO_ROWS_VISIBLE = 12, INPUT_ROWS_VISIBLE = 14, GRID_COLUMNS = 2;
+// The input page's "Custom shortcut" strip, 109/78 (type 16).
+const INPUT_RULE_ID = 78;
 const CHOICE_HEIGHT = 18, SCROLL_OFFSET = 12;
 // optionwnd.2dt record ids and type words (0xbf5a2a).
 const CHECKBOX_TYPE = 11, ROOT_ID = 98, VIDEO_PAGE = 78, INPUT_PAGE = 109, GAME_PAGE = 149;
@@ -185,10 +187,21 @@ export function createOptionWindowV1696( skin: InterfaceSkin ) {
 	/*
 	================
 	label
+
+	A row caption sits left in its box; a button or tab caption is centred
+	on its face.
 	================
 	*/
-	function label( frame: UiAuthoredFrame, value: string, r: UiRect, disabled = false ) {
-		frame.quads.push( ...frame.text.quads( value, r, frame.full, disabled ? GREY : frame.white, { vAlign: 1 } ) );
+	function label( frame: UiAuthoredFrame, value: string, r: UiRect, disabled = false, centred = false ) {
+		frame.quads.push(
+			...frame.text.quads(
+				value,
+				r,
+				frame.full,
+				disabled ? GREY : frame.white,
+				centred ? { hAlign: 1, vAlign: 1, overflow: "clip" } : { vAlign: 1 }
+			)
+		);
 	}
 	/*
 	================
@@ -205,7 +218,7 @@ export function createOptionWindowV1696( skin: InterfaceSkin ) {
 	) {
 		const r = placed( input, control );
 		art( frame, input, r, control.texture.replace( /_(?:on|off)(?:\.ddj)?$/i, selected ? "_on" : "_off" ) );
-		if ( control.type !== CHECKBOX_TYPE ) label( frame, text, r );
+		if ( control.type !== CHECKBOX_TYPE ) label( frame, text, r, false, true );
 		frame.controls.push( { id, label: text, rect: r, kind: "button", selected } );
 	}
 	/*
@@ -521,6 +534,10 @@ export function createOptionWindowV1696( skin: InterfaceSkin ) {
 			drawBinding( frame, input, slots[i]!, first + i );
 		}
 		scrollButtons( frame, input, INPUT_SCROLL_ID, INPUT_PAGE, "option-input" );
+		// The key-list strip 78 (a tab face over the binding grid) carries
+		// UIIT_STT_SHORTENKEY_USER_RULE; the layout draws only its art.
+		const userRule = node( input.layout, INPUT_RULE_ID, INPUT_PAGE );
+		if ( userRule ) label( frame, input.copy( userRule.textKey ), placed( input, userRule ), false, true );
 	}
 	/*
 	================

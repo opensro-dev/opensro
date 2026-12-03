@@ -13,9 +13,11 @@ has no companion page, so the companion tab stays with the v1.150 window.
 
 ===========================================================================
 */
-import type { UiRect } from "@/engine/contracts/ui";
+import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import { autoPotionEntry, type AutoPotionDraft } from "@/engine/foundation/gameplay/auto-potion";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
+import { textLines } from "@/engine/foundation/ui/text-lines";
+import { tooltipDescription } from "@/engine/foundation/ui/tooltip-description";
 import type { UiFrame } from "../frame/frame-contract";
 import type { ResLayoutWindow } from "../res-layout/res-layout";
 import type { V1696Windows } from "./v1696-windows";
@@ -57,6 +59,18 @@ const POTION_SAVE = "30", POTION_CANCEL = "31", POTION_TABS = [ "48", "49" ] as 
 // same 20 pixel inset its step controls sit.
 const SLIDER_THUMB = nativeImage( "Media/interface/ifcommon/com_scroll_button.ddj" );
 const SLIDER_INSET = 20, THUMB_SIZE = 16;
+// The quick-slot captions 108 / 208 / 20 are 45 px wide, too narrow for
+// "Quick slot" in the port's glyphs; the port widens each into the gap
+// between the belt combo (ends x 537) and the quick-slot combo (x 597).
+const QUICK_CAPTIONS = [ "16/100/108", "16/200/208", "16/20" ] as const;
+const QUICK_CAPTION_X = 541, QUICK_CAPTION_W = 55;
+// The CIFPMLEx help box 16/7 (333,234 309x83) inside the frame 16/14.
+// Inference: it holds UIIT_STT_MACROPOTION_CONTENTS, the only SML2 text
+// keyed to this window (its "Auto recovery settings" header and the
+// how-to line); the fill call was not traced, nor the line pitch and
+// inset, which are the port's.
+const HELP_BOX = "16/7", HELP_TEXT = "UIIT_STT_MACROPOTION_CONTENTS";
+const HELP_INSET = 4, HELP_LINE = 14;
 
 /*
 ================
@@ -68,6 +82,8 @@ The T dialog's character draft plus the later windows and the keyed copy.
 export interface V1696AutoPotionInput {
 	readonly windows: V1696Windows;
 	readonly copy: ( key: string ) => string;
+	// The glyph advance of a string in the default font, for the help box.
+	readonly measure: ( value: string ) => number;
 	readonly draft: AutoPotionDraft;
 	// The Experimental transport auto-potion row and the T dialog's tab.
 	readonly companionEnabled: boolean;
@@ -227,6 +243,10 @@ function configureWindow( view: PotionView, combos: V1696PotionCombo[] ) {
 	for ( const key of [ POTION_SAVE, POTION_CANCEL ] ) {
 		win.setLabel( key, view.input.copy( win.control( key )!.textKey ) );
 	}
+	for ( const key of QUICK_CAPTIONS ) {
+		const r = win.control( key )!.rect;
+		win.setRect( key, [ QUICK_CAPTION_X, r[1], QUICK_CAPTION_W, r[3] ] );
+	}
 	// The tabs 48 / 49 exist only while the transport row is on; the
 	// authored faces carry no text keys, so the port words label them.
 	for ( const key of POTION_TABS ) win.show( key, view.input.companionEnabled );
@@ -256,6 +276,7 @@ function windowContent( view: PotionView ) {
 		caption( view, POTION_TABS[1], "Companion" );
 	}
 	for ( const row of POTION_ROWS ) potionSlider( view, row );
+	helpText( view );
 	const delay = ((view.input.draft.timing & 127) / 10).toFixed( 1 );
 	view.frame.controls.push( {
 		id: "potion-time",
@@ -264,6 +285,39 @@ function windowContent( view: PotionView ) {
 		rect: placedRect( view, DELAY_VALUE ),
 		value: delay
 	} );
+}
+
+/*
+================
+helpText
+
+The help box's SML2 rows, each wrapped to the box and clipped to it.
+================
+*/
+function helpText( view: PotionView ) {
+	const box = placedRect( view, HELP_BOX );
+	const inner: UiRect = [
+		box[0] + HELP_INSET,
+		box[1] + HELP_INSET,
+		box[2] - 2 * HELP_INSET,
+		box[3] - 2 * HELP_INSET
+	];
+	let y = inner[1];
+	for ( const row of tooltipDescription( view.input.copy( HELP_TEXT ) ) ) {
+		const c = row.color;
+		const color: UiQuad["color"] = [
+			(c >>> 16 & 255) / 255,
+			(c >>> 8 & 255) / 255,
+			(c & 255) / 255,
+			(c >>> 24) / 255
+		];
+		for ( const line of textLines( row.value, inner[2], view.input.measure ) ) {
+			view.frame.quads.push(
+				...view.frame.text.quads( line, [ inner[0], y, inner[2], HELP_LINE ], box, color, { vAlign: 1 } )
+			);
+			y += HELP_LINE;
+		}
+	}
 }
 
 /*

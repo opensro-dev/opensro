@@ -8,20 +8,31 @@ v1696-auto-potion-window.test.mjs - the Auto Potion window under the later skin
 import "../helpers/native-source-loader.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { uiFixture } from "../helpers/ui-fixture.mjs";
+import { uiFixture, readServedBytes } from "../helpers/ui-fixture.mjs";
 import { defined } from "../helpers/defined.mjs";
 
 const STEPS = 80;
+// The later English table and the help text the v1.696 import adds to it
+// (import_v1696_resinfo.py EXTRA_TEXT_KEYS).
+const V1696_TEXT_PATH = "/assets/data/v1696-text/textuisystem.json";
+const HELP_TEXT = {
+	UIIT_STT_MACROPOTION_CONTENTS:
+		'<sml2><font color="255,239,218,164">Auto recovery settings</font><br>Set the % of the HP/MP gage to the ' +
+		"preferred value, then auto potion recovery will be in use. In order not to use it, remove the check from " +
+		"the check box.</sml2>"
+};
 
 /*
 ================
 open
 
-Set the option and settle the world before opening the window.
+Set the option and settle the world before opening the window; published
+serves files in place of the generated tree's.
 ================
 */
-function open( t, on, setup = /** @type {(f: any) => void} */ (() => {}) ) {
-	const sent = [], f = uiFixture( message => sent.push( message ) );
+function open( t, on, setup = /** @type {(f: any) => void} */ (() => {}), published = {} ) {
+	const none = () => {}, sent = [];
+	const f = uiFixture( message => sent.push( message ), () => false, none, none, none, none, none, {}, published );
 	t.after( () => f.dispose() );
 	f.state.width = 1024;
 	f.state.height = 768;
@@ -75,4 +86,18 @@ test("on: the later dialog uses the existing controls and combo list", t => {
 	f.ui.event( { kind: "activate", id: "potion-combo:hp:page" } );
 	out = step( o => o.controls.some( c => c.id.startsWith( "potion-choice:hp:page:" ) ) );
 	control( out, "potion-choice:hp:page:0" );
+});
+
+test("on: the help box shows the window's guide", t => {
+	const table = JSON.parse( new TextDecoder().decode( readServedBytes( V1696_TEXT_PATH ) ) );
+	const published = {
+		[V1696_TEXT_PATH]: new TextEncoder().encode( JSON.stringify( { ...table, ...HELP_TEXT } ) )
+	};
+	const { f, step } = open( t, true, undefined, published );
+	f.ui.event( { kind: "activate", id: "open-window:Auto Potion" } );
+	step( o => o.controls.some( c => c.id === "window-drag:v1696-auto-potion" ) );
+	step();
+	// The CIFPMLEx box 16/7: the SML2 header, then the wrapped how-to line.
+	assert.ok( f.hasText( "Auto recovery settings" ), "help header" );
+	assert.ok( f.hasText( "Set the % of the HP/MP" ), "help body" );
 });

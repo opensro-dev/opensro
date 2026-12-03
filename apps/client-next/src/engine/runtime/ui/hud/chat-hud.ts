@@ -49,6 +49,10 @@ const MODE_ROWS = [
 	[ "UIIT_STT_CHAT_COMMAND_TRADE_ADMISSION", "/AcceptTradeInvitation" ]
 ] as const;
 const MODE_WHISPER_ROW = 6;
+// Inference: the list's authored art (chat_window, black at about 35-50%
+// alpha) lets the chat lines beneath show through its rows; a near-opaque
+// body under it keeps the rows legible.
+const MODE_BODY: readonly [number, number, number, number] = [ 0, 0, 0, .85 ];
 // Initial chat and status row counts.
 const INITIAL_VISIBLE_ROWS = 2;
 // Rectangle tuple width component.
@@ -629,6 +633,7 @@ export function createChatHud( deps: ChatHudDeps ) {
 		const upper = layout.GDR_CHAT_MODE_BG_UP,
 			middle = layout.GDR_CHAT_MODE_BG_MID,
 			lower = layout.GDR_CHAT_MODE_BG_DOWN;
+		quads.push( { rect: box, color: MODE_BODY, texture: "", uv: [ 0, 0, 1, 1 ], clip: full } );
 		if ( upper && middle && lower ) {
 			paths.push( upper.texture, middle.texture, lower.texture );
 			rect( drawFrame, [ box[0], box[1], box[2], MODE_EDGE_HEIGHT ], white, upper.texture, upper.uv );
@@ -679,8 +684,10 @@ export function createChatHud( deps: ChatHudDeps ) {
 		if ( id === "chat-mode" ) modeOpen = !modeOpen;
 		else if ( id === "chat-mode-row:6" ) {
 			modeOpen = false;
-			// Port-only, not native (v1.696 interface, #5118): beginWhisper refuses an empty name.
-			if ( selectedPlayer ) deps.beginWhisper( selectedPlayer );
+			// Port-only, not native (v1.696 interface, #5118): the row writes the
+			// "$" whisper prefix, then a selected player's name (0x9d0d50, 0x9d113d);
+			// an empty name leaves the bare prefix in the input.
+			deps.beginWhisper( selectedPlayer );
 		} else if ( id === "chat-hide" ) {
 			chatHidden = !chatHidden;
 			modeOpen = false;

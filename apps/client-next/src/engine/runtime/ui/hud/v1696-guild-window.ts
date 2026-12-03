@@ -67,15 +67,19 @@ const INVITE_RIGHT = 1;
 const EXPEL_RIGHT = 2;
 const NOTICE_RIGHT = 16;
 const TITLE_LEVEL = 4; // CIFGuildMember permits a title grant at guild level four.
-// The v1.150 tab ids the window draws: guild info, union, war, friends, block.
+// The v1.150 tab ids the window draws: guild info, union, war, friends, block, note.
 const RELATION_TAB = 1;
 const WAR_TAB = 2;
 const FRIEND_TAB = 3;
 const BLOCK_TAB = 4;
+const NOTE_TAB = 5;
 // The authority button reads "grant" for the master and "confirm" for the rest (v1.150 authorityLabel).
 const AUTHORITY_GRANT = "UIIT_CTL_GUILD_UNION_CHAT_GRANT";
 const AUTHORITY_CONFIRM = "UIIT_CTL_GUILD_UNION_CHAT_CONFIRM";
 export const V1696_GRANT_VISIBLE_ROWS = 9; // guild_ko CNIFGuildGrantPow rows 1100..1108.
+// Inference: the slot's 16-pixel race mark (231, x 157) runs 3 pixels into the
+// name static (68, x 170), so the name starts past the mark's right edge.
+const NAME_MARK_CLEARANCE = 6;
 
 /*
 ================
@@ -123,6 +127,7 @@ export interface V1696GuildResult {
 	readonly friendSelected: number;
 	readonly blockOffset: number;
 	readonly blockSelected: string;
+	readonly letterOffset: number;
 	readonly rect: UiRect | null;
 }
 
@@ -319,6 +324,7 @@ function memberRow( view: GuildView, key: string, row: GuildMember | undefined )
 	}
 	win.show( childKey( win, key, 64 ), !row.offline );
 	win.setImage( childKey( win, key, 231 ), kindredMark( view, row.model ) );
+	win.setShift( childKey( win, key, 68 ), NAME_MARK_CLEARANCE, 0 );
 	// Inference: tint the authored bar for selection; no selected face was traced.
 	win.setTint( key, row.id === view.input.socialMember ? SELECTED_TINT : UNSELECTED_TINT );
 	interaction( view, key, "social-member:" + row.id, row.name, { selected: row.id === view.input.socialMember } );
@@ -610,8 +616,8 @@ function guildInfoControls( view: GuildView ) {
 ================
 drawV1696Guild
 
-The guild info, union, war, friend and block tabs; any other tab, or a
-layout still loading, returns drawn false and the caller keeps v1.150.
+The guild info, union, war, friend, block and note tabs; any other tab, or
+a layout still loading, returns drawn false and the caller keeps v1.150.
 ================
 */
 export function drawV1696Guild( frame: UiFrame, input: V1696GuildInput ): V1696GuildResult {
@@ -623,9 +629,10 @@ export function drawV1696Guild( frame: UiFrame, input: V1696GuildInput ): V1696G
 		friendSelected: input.friendSelected,
 		blockOffset: input.blockOffset,
 		blockSelected: input.blockSelected,
+		letterOffset: input.letterOffset,
 		rect: null
 	};
-	if ( input.tab < 0 || input.tab > BLOCK_TAB ) return fallback;
+	if ( input.tab < 0 || input.tab > NOTE_TAB ) return fallback;
 	const window = input.windows.window( "guild_ko" );
 	if ( !window ) return fallback;
 	const relations = input.tab === RELATION_TAB || input.tab === WAR_TAB;
@@ -633,7 +640,9 @@ export function drawV1696Guild( frame: UiFrame, input: V1696GuildInput ): V1696G
 	if ( relations && !page ) return fallback;
 	const community = input.tab >= FRIEND_TAB ? input.windows.window( "cumunity_friend_ko" ) : null;
 	const block = input.tab === BLOCK_TAB ? input.windows.window( "community_cut_ko" ) : null;
+	const mail = input.tab === NOTE_TAB ? input.windows.window( "community_note_mailbox" ) : null;
 	if ( input.tab >= FRIEND_TAB && !community || input.tab === BLOCK_TAB && !block ) return fallback;
+	if ( input.tab === NOTE_TAB && !mail ) return fallback;
 	const rect = input.windows.place( frame, "v1696-guild", window.layout );
 	const view: GuildView = { frame, input, window, rect };
 	configureShell( view );
@@ -641,13 +650,12 @@ export function drawV1696Guild( frame: UiFrame, input: V1696GuildInput ): V1696G
 		window.hide( "47" );
 		for ( const [key] of GUILD_TABS ) window.hide( key );
 		window.draw( frame, rect[0], rect[1] );
-		const result = drawV1696Community( frame, community, block, rect, window.layout.root.rect, input );
+		const result = drawV1696Community( frame, community, block, mail, rect, window.layout.root.rect, input );
 		return { ...fallback, ...result, drawn: true, rect };
 	}
 	if ( page ) {
 		window.hide( "47" );
 		window.draw( frame, rect[0], rect[1] );
-		for ( const [key, text] of GUILD_TABS ) buttonCaption( view, key, input.copy( text ) );
 		drawV1696GuildRelations( frame, page, rect, window.layout.root.rect, input, input.tab );
 		return { ...fallback, drawn: true, rect };
 	}
@@ -661,6 +669,5 @@ export function drawV1696Guild( frame: UiFrame, input: V1696GuildInput ): V1696G
 	frame.quads.push( ...foregroundQuads );
 	frame.paths.push( ...foregroundPaths );
 	frame.controls.push( ...foregroundControls );
-	for ( const [key, text] of GUILD_TABS ) buttonCaption( view, key, input.copy( text ) );
 	return { ...fallback, drawn: true, guildMemberOffset: offset, rect };
 }

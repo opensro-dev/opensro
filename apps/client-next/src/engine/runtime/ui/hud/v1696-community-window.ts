@@ -1,10 +1,11 @@
 /*
 ===========================================================================
 
-v1696-community-window.ts - later friends and blocking pages
+v1696-community-window.ts - later friends, blocking and mailbox pages
 
-The published layouts draw the existing friend and block state and emit the
-v1.150 interaction ids. The parent guild shell owns placement and closing.
+The published layouts draw the existing friend, block and letter state and
+emit the v1.150 interaction ids. The parent guild shell owns placement and
+closing.
 
 ===========================================================================
 */
@@ -47,9 +48,27 @@ const WHISPER_BLOCK_LIMIT = 20;
 const ERROR_GAP = 8; // Inference: keep the native error beside the later action buttons.
 const TABS = [ [ "72", "UIIT_CTL_FRIEND" ], [ "73", "UIIT_STT_BLOCKMAN_BLOCK" ], [ "74", "UIIT_STT_LETTER" ] ] as const;
 const BLOCK_TABS = [ [ "395", "UIIT_STT_GET_WHISPER" ], [ "396", "UIIT_CTL_WARENETWORK_DETAIL_TOTAL" ] ] as const;
-// The v1.150 community tab ids: friends 3, block 4 (note 5 follows them).
+// The v1.150 community tab ids: friends 3, block 4, note 5.
 const FRIEND_TAB = 3;
 const BLOCK_TAB = 4;
+const NOTE_TAB = 5;
+// community_note_mailbox.2dt: six CNIFMailSlot bars in vertical order.
+const MAIL_ROWS = [ "101", "102", "103", "104", "105", "106" ] as const;
+export const V1696_MAIL_VISIBLE_ROWS = MAIL_ROWS.length;
+// The mailbox's own tabs: the letters, then the guild and union group letters.
+const MAIL_TABS = [ [ "58", "UIIT_MAILBOX_TITLE" ], [ "59", "UIIT_STT_GUILDSMAN" ], [
+	"60",
+	"UIIT_CTL_LETTERERR_UNION"
+] ] as const;
+// The v1.150 letter wire (list, read, send, delete one) has no item mail, no
+// group letters and no multi-select: the write (800), group recipient (900)
+// and read (901) sheets, select all (153, 158) and the free inventory count
+// (154, 157) stay hidden; the read and write windows remain v1.150's.
+const MAIL_HIDDEN = [ "800", "900", "901", "153", "158", "154", "157" ] as const;
+// Per slot: icon frame and slot (11, 12), the bracketed sender (14), expiry
+// (15), its check box (16), receive state (17) and period (18).
+const MAIL_ROW_HIDDEN = [ 11, 12, 14, 15, 16, 17, 18 ] as const;
+const MAIL_TITLE = 13, MAIL_TIME = 19;
 const SELECTED_TINT = [ 1, 1, 1, 1 ] as const;
 const UNSELECTED_TINT = [ .75, .75, .75, 1 ] as const;
 const DISABLED_TINT = [ .5, .5, .5, 1 ] as const;
@@ -72,7 +91,26 @@ export interface V1696CommunityInput {
 	readonly blockedAll: readonly string[];
 	readonly blockPending: boolean;
 	readonly blockError?: string | null;
+	// The mailbox in display order, each row naming its mailbox index.
+	readonly letterRows: readonly V1696LetterRow[];
+	readonly letterSelected: number;
+	readonly letterOffset: number;
+	readonly letterLimit: number;
 	readonly copy: ( key: string ) => string;
+}
+
+/*
+================
+V1696LetterRow
+
+One mailbox letter as the page shows it: the owner formats its time.
+================
+*/
+export interface V1696LetterRow {
+	readonly index: number;
+	readonly sender: string;
+	readonly time: string;
+	readonly read: boolean;
 }
 
 /*
@@ -85,6 +123,7 @@ export interface V1696CommunityResult {
 	readonly friendSelected: number;
 	readonly blockOffset: number;
 	readonly blockSelected: string;
+	readonly letterOffset: number;
 }
 
 /*
@@ -244,7 +283,8 @@ function friendPage( view: CommunityView ): V1696CommunityResult {
 		friendOffset: offset,
 		friendSelected: selected,
 		blockOffset: input.blockOffset,
-		blockSelected: input.blockSelected
+		blockSelected: input.blockSelected,
+		letterOffset: input.letterOffset
 	};
 }
 
@@ -282,7 +322,6 @@ function blockTabs( view: CommunityView ) {
 		view.window.setChecked( key, view.input.blockTab === index );
 		view.window.setId( key, id );
 		view.window.setLabel( key, label );
-		caption( view, key, label );
 	}
 }
 
@@ -338,7 +377,8 @@ function blockPage( view: CommunityView ): V1696CommunityResult {
 		friendOffset: input.friendOffset,
 		friendSelected: input.friendSelected,
 		blockOffset: offset,
-		blockSelected: selected
+		blockSelected: selected,
+		letterOffset: input.letterOffset
 	};
 }
 
@@ -353,8 +393,91 @@ function communityTabs( view: CommunityView ) {
 		view.window.setChecked( key, view.input.tab === index + FRIEND_TAB );
 		view.window.setId( key, id );
 		view.window.setLabel( key, label );
-		caption( view, key, label );
 	}
+}
+
+/*
+================
+mailRow
+
+A letter's bar: its sender in the title static and its receive time; the
+row opens the letter (select, then read).
+================
+*/
+function mailRow( view: CommunityView, key: string, row: V1696LetterRow | undefined ) {
+	const win = view.window;
+	win.setTint( key, null );
+	for ( const name of win.control( key )!.children ) win.show( name, !!row );
+	for ( const id of MAIL_ROW_HIDDEN ) win.hide( child( view, key, id ) );
+	if ( !row ) return;
+	const selected = row.index === view.input.letterSelected;
+	// Inference: an unread letter's text stays bright, a read one dims (v1.150
+	// marks unread with a heavier style, 60C7E0); the bar brightens when selected.
+	const tint = row.read ? UNSELECTED_TINT : SELECTED_TINT;
+	win.setText( child( view, key, MAIL_TITLE ), row.sender );
+	win.setTint( child( view, key, MAIL_TITLE ), tint );
+	win.setText( child( view, key, MAIL_TIME ), row.time );
+	win.setTint( child( view, key, MAIL_TIME ), tint );
+	win.setTint( key, selected ? SELECTED_TINT : UNSELECTED_TINT );
+	view.frame.controls.push( {
+		id: "letter-open:" + row.index,
+		label: row.sender + " " + row.time,
+		rect: rect( view, key ),
+		kind: "button",
+		selected
+	} );
+}
+
+/*
+================
+mailTabs
+
+The mailbox tab is the page itself; the group letter tabs need a wire the
+server lacks and draw disabled.
+================
+*/
+function mailTabs( view: CommunityView ) {
+	for ( const [index, [key, text]] of MAIL_TABS.entries() ) {
+		view.window.setChecked( key, index === 0 );
+		view.window.setTint( key, index === 0 ? null : DISABLED_TINT );
+		caption( view, key, view.input.copy( text ) );
+	}
+}
+
+/*
+================
+mailPage
+
+Port-only, not native (v1.696 interface, #5118): CNIFMailBoxWnd's list
+over the v1.150 mailbox, six letters a page.
+================
+*/
+function mailPage( view: CommunityView ): V1696CommunityResult {
+	const input = view.input, win = view.window, rows = input.letterRows;
+	const pages = Math.max( 1, Math.ceil( rows.length / V1696_MAIL_VISIBLE_ROWS ) );
+	const page = Math.min( pages - 1, Math.max( 0, Math.floor( input.letterOffset / V1696_MAIL_VISIBLE_ROWS ) ) );
+	const first = page * V1696_MAIL_VISIBLE_ROWS;
+	const selected = rows.some( row => row.index === input.letterSelected );
+	for ( const key of MAIL_HIDDEN ) win.hide( key );
+	mailTabs( view );
+	win.setText( "17", input.copy( "UIIT_STT_LETTER" ) + " :" );
+	win.setText( "18", rows.length + " / " + input.letterLimit );
+	listRegion( view, MAIL_ROWS, "letter-list", input.copy( "UIIT_STT_LETTER" ) );
+	for ( const [index, key] of MAIL_ROWS.entries() ) mailRow( view, key, rows[first + index] );
+	button( view, "55", "letter-write" );
+	button( view, "41", "letter-delete", !selected );
+	win.setTint( "135", DISABLED_TINT );
+	caption( view, "135", input.copy( win.control( "135" )!.textKey ) );
+	win.setText( "150", page + 1 + " / " + pages );
+	button( view, "151", "letter-page:-1", page === 0 );
+	button( view, "152", "letter-page:1", page === pages - 1 );
+	return {
+		friendOffset: input.friendOffset,
+		friendSelected: input.friendSelected,
+		blockOffset: input.blockOffset,
+		blockSelected: input.blockSelected,
+		letterOffset: first
+	};
 }
 
 /*
@@ -364,18 +487,20 @@ drawWindow
 Collect the layout's overlays before drawing, then paint them above its art.
 ================
 */
-function drawWindow( view: CommunityView, page: "friend" | "block" | "tabs" ): V1696CommunityResult {
+function drawWindow( view: CommunityView, page: "friend" | "block" | "mail" | "tabs" ): V1696CommunityResult {
 	const frame = view.frame, input = view.input;
 	const quadStart = frame.quads.length, pathStart = frame.paths.length, controlStart = frame.controls.length;
 	let result: V1696CommunityResult = {
 		friendOffset: input.friendOffset,
 		friendSelected: input.friendSelected,
 		blockOffset: input.blockOffset,
-		blockSelected: input.blockSelected
+		blockSelected: input.blockSelected,
+		letterOffset: input.letterOffset
 	};
-	if ( page !== "block" ) communityTabs( view );
+	if ( page === "friend" || page === "tabs" ) communityTabs( view );
 	if ( page === "friend" ) result = friendPage( view );
 	if ( page === "block" ) result = blockPage( view );
+	if ( page === "mail" ) result = mailPage( view );
 	const quads = frame.quads.splice( quadStart ),
 		paths = frame.paths.splice( pathStart ),
 		controls = frame.controls.splice( controlStart );
@@ -391,13 +516,15 @@ function drawWindow( view: CommunityView, page: "friend" | "block" | "tabs" ): V
 drawV1696Community
 
 The community root shares the shell's origin; the block root is positioned
-by its authored difference from the guild shell root.
+by its authored difference from the guild shell root. The mailbox root is
+authored above the shell; it takes the community page's place (646).
 ================
 */
 export function drawV1696Community(
 	frame: UiFrame,
 	community: ResLayoutWindow,
 	block: ResLayoutWindow | null,
+	mail: ResLayoutWindow | null,
 	shell: UiRect,
 	shellRoot: UiRect,
 	input: V1696CommunityInput
@@ -408,6 +535,14 @@ export function drawV1696Community(
 	community.show( "646", input.tab === FRIEND_TAB );
 	const view: CommunityView = { frame, window: community, origin, input };
 	const result = drawWindow( view, input.tab === FRIEND_TAB ? "friend" : "tabs" );
+	if ( input.tab === NOTE_TAB && mail ) {
+		const page = community.control( "646" )!.rect;
+		const mailOrigin: readonly [number, number] = [
+			shell[0] + page[0] - shellRoot[0],
+			shell[1] + page[1] - shellRoot[1]
+		];
+		return drawWindow( { frame, window: mail, origin: mailOrigin, input }, "mail" );
+	}
 	if ( input.tab !== BLOCK_TAB || !block ) return result;
 	const blockRoot = block.layout.root.rect;
 	const blockOrigin: readonly [number, number] = [
