@@ -32,8 +32,17 @@ target: the seed's own build applies unchanged; another build whose
 code is byte-identical, only the wrapper differs); a build with an
 offsets table in the manifest applies with its addresses translated;
 a known build with neither is named by the error, with what to do
-next, instead of a bare refusal. The server seed likewise leaves a
-slot for the stock v1.188 build (#4478). An address from one build is
+next, instead of a bare refusal. The server seed describes the
+MaxiGuard guard build (#4478): the retail code under an added import
+section. At every byte where Edynu's privately patched copy
+(`71ce7915...`, a recorded build) differs, the seed build holds the
+original bytes, so the seed reads the original code - and `seed
+verify` names Edynu's copy as that known patched variant rather than
+a bare hash mismatch. The server seed likewise leaves a slot for the
+stock v1.188 build (#4478). Its ledger also carries short function
+descriptions imported from Edynu's checked function map (#4478), each
+credited to his research and re-checked against the seed build
+before import. An address from one build is
 never evidence about another until one of those three paths says so.
 
 The venv, the seed, the `.rzdb` project and revtool's own data
@@ -51,13 +60,14 @@ the checkout; the paths below are only the defaults.
    .state/re/re-venv/Scripts/python.exe -m pip install --only-binary=:all: pefile==2024.8.26 capstone==5.0.9 rzpipe==0.6.2
    ```
 
-3. The seed: release `revtool-seed-2026-11-13`, the one whose hashes
-   `seed-manifest.json` pins. Name the tag: `gh release download` without
-   one takes the release GitHub marks Latest, which can be an older seed,
-   and verify refuses it ("seed bytes do not match the released pin").
+3. The seed: the release `seed-manifest.json` pins - its `tag` field
+   names it, and the manifest is the only spelling of the tag. Name the
+   tag: `gh release download` without one takes the release GitHub marks
+   Latest, which can be an older seed, and verify refuses it ("seed
+   bytes do not match the released pin").
 
    ```
-   gh release download revtool-seed-2026-11-13 -R opensro-dev/opensro -p revtool-seed-client.xz
+   gh release download <tag> -R opensro-dev/opensro -p revtool-seed-client.xz
    ```
 
 4. Verify, apply, index. The lines are for Git Bash or another POSIX
