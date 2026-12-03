@@ -39,6 +39,7 @@ from content import styria_import
 from content import styria_items_import
 from content import switch_scroll_import
 from content import temple_entry_import
+from content import temple_quest_items_import
 from content import temple_talisman_import
 from content import temple_trigger_import
 from content import tomb_box_import
@@ -67,6 +68,9 @@ LATER_LAYERS = (
 	# the same SRO_FORGOTTEN_WORLD_ENTRY switch, after the entry content
 	# it dresses.
 	("templeTriggers", temple_trigger_import.add_temple_triggers),
+	# The Forgotten World quests' 47 items (#4933): the same switch,
+	# staged before the quests that collect and deliver them.
+	("templeQuestItems", temple_quest_items_import.add_temple_quest_items),
 	("muhan", muhan_import.add_muhan),
 	("hunting2", hunting2_import.add_hunting2),
 	# The Styria Clash arena map (#3272): its own switch, on the

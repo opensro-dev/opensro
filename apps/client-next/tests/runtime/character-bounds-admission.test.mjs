@@ -9,6 +9,7 @@ must cover new root motion on sources, existing assemblies and borrowed models.
 ===========================================================================
 */
 import "../helpers/native-source-loader.mjs";
+import { geometryFake } from "../helpers/geometry-commands.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
@@ -97,7 +98,7 @@ Only CPU palette and instance capabilities are needed by this fixture.
 */
 /** @returns {any} */
 function captureGeometry() {
-	return {
+	return geometryFake( {
 		/*
 		================
 		upload
@@ -128,14 +129,8 @@ function captureGeometry() {
 		*/
 		updateBones( draw, bones ) {
 			draw.bones = bones.slice();
-		},
-		/*
-		================
-		release
-		================
-		*/
-		release() {}
-	};
+		}
+	} );
 }
 
 /*

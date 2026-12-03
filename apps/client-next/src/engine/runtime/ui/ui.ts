@@ -285,6 +285,7 @@ import { createQuestList, QUEST_LIST_SLOTS } from "./hud/quest-list";
 import { createResLayoutResources } from "./res-layout/res-layout-resources";
 import { createInterfaceSkin } from "./hud/interface-skin";
 import { createV1696Resources } from "./hud/v1696-resources";
+import { createPartySummonV1696Views } from "./hud/party-summon-v1696";
 import { createReversePartyV1696Views } from "./hud/reverse-party-v1696";
 import { createCompanionPotions } from "./hud/companion-potions";
 import { drawV1696AutoPotion, type V1696PotionCombo } from "./hud/v1696-auto-potion-window";
@@ -2029,6 +2030,9 @@ export function createUi( ports: UiPorts ) {
 		stallCategories = createStallNetworkCategories( assets, base );
 	// Port-only, not native (v1.696 interface, #5118): one skin owner.
 	const skin = createInterfaceSkin( { experimental, resources: v1696Resources } );
+	// Port-only, not native (v1.696 interface, #5118): the later party summon
+	// window's view owner; nothing is built while its layout is away.
+	const partySummonV1696 = createPartySummonV1696Views();
 	// Port-only, not native (v1.696 interface, #5118): the later party move
 	// window's view owner; nothing is built while its layout is away.
 	const reversePartyV1696 = createReversePartyV1696Views();
@@ -2138,7 +2142,7 @@ export function createUi( ports: UiPorts ) {
 	let layoutResourcesRevision = 0;
 	let chatTab = 0;
 	let mapWorldLoading = false;
-	const title = createTitleUi( assets, base );
+	const title = createTitleUi( assets, base, () => skin.v1696() );
 	let serverList = false,
 		serverDraft = "",
 		serverOffset = 0,
@@ -28603,77 +28607,135 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 			// the Summon button. Non-modal: the party window and the
 			// world stay usable beside it.
 			if ( partySummonHud.visible() && game?.social?.summon && worldVisible ) {
-				const summon = game.social.summon,
-					layout = partySummonWindowLayout( w, h, summon.rows.length, partySummonHud.position() ),
-					remaining = summon.rows[0]?.remaining ?? Math.max( 0, summon.allowed - summon.summoned ),
-					minutes = Math.floor( summon.limitSeconds / 60 ),
-					seconds = String( summon.limitSeconds % 60 ).padStart( 2, "0" ),
-					headers = [
-						hudCopy( "UIIT_STT_PARTY_SUMMON" ).replace( "%d", String( summon.allowed ) ),
-						hudCopy( "UIIT_STT_PARTY_SUMMON_PERSONNEL" ).replace( "%d", String( summon.summoned ) ),
-						hudCopy( "UIIT_STT_PARTY_SUMMON_LIMIT_TIME" ) + ": " +
-						(summon.limitSeconds ? minutes + ":" + seconds : "-"),
-						hudCopy( "UIIT_STT_PARTY_SUMMON_LIMIT_COUNT" ) + ": " + remaining
-					];
-				paths.push( ...partyProposalAssets() );
-				controls.push( {
-					id: "party-summon-window-body",
-					label: hudCopy( "UIIT_PAG_PARTY_SUMMON" ),
-					kind: "region",
-					rect: layout.frame
-				}, {
-					id: "party-summon-window-drag",
-					label: hudCopy( "UIIT_PAG_PARTY_SUMMON" ),
-					kind: "region",
-					draggable: true,
-					rect: layout.drag
-				} );
-				quads.push(
-					...normalTile( layout.frame, MESSAGE_TILE, resources.size( MESSAGE_TILE ), full ),
-					...frameRing(
-						layout.frame,
-						MESSAGE_FRAME,
-						PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
-						full
-					),
-					...text.quads( hudCopy( "UIIT_PAG_PARTY_SUMMON" ), layout.title, full, white, {
-						hAlign: 1,
-						vAlign: 0
-					} )
-				);
-				for ( let i = 0; i < headers.length; i++ ) {
-					quads.push( ...text.quads( headers[i]!, layout.headers[i]!, full, white, { vAlign: 0 } ) );
-				}
-				quads.push(
-					...text.quads( hudCopy( "UIIT_STT_PARTY_SUMMON_MEMBER_NAME" ), layout.columns[0], full, white, {
-						vAlign: 0
-					} ),
-					...text.quads( hudCopy( "UIIT_STT_PARTY_SUMMON_ENTRANCE" ), layout.columns[1], full, white, {
-						vAlign: 0
-					} )
-				);
-				for ( let i = 0; i < summon.rows.length; i++ ) {
-					const row = summon.rows[i]!,
-						name = game.social.members.find( m => m.id === row.gid )?.name ?? String( row.gid ),
-						possible = row.eligibility === PARTY_SUMMON_POSSIBLE,
-						color: readonly [number, number, number, number] = row.entered ?
-							[ 0x99 / 255, 0x99 / 255, 0x99 / 255, 1 ] :
-							possible ?
-							[ 0x02 / 255, 0xda / 255, 0x11 / 255, 1 ] :
-							white;
+				// Port-only, not native (v1.696 interface, #5118): select the later summon layout on demand.
+				const later = skin.v1696() ? v1696Resources.resUiWindow( "nifsummonpartyuserwnd" ) : null;
+				if ( later ) {
+					const social = game.social,
+						summon = social.summon!,
+						origin = partySummonWindowLayout( w, h, summon.rows.length, partySummonHud.position() ).frame,
+						[px, py] = origin,
+						width = later.root.rect[2],
+						height = later.root.rect[3],
+						limit = summon.limitSeconds ?
+							Math.floor( summon.limitSeconds / 60 ) + ":" +
+							String( summon.limitSeconds % 60 ).padStart( 2, "0" ) :
+							"-",
+						copy = ( key: string ) => skin.text( key, hudCopy( key ) ),
+						rows = summon.rows.slice( 0, 8 ).map( row => {
+							const member = social.members.find( m => m.id === row.gid ),
+								possible = row.eligibility === PARTY_SUMMON_POSSIBLE;
+							return {
+								name: member?.name ?? String( row.gid ),
+								state: copy(
+									possible ? "UIIT_CTL_PARTY_SUMMON_POSSILBE" : "UIIT_CTL_PARTY_SUMMON_IMPOSSILBE"
+								),
+								stateColor: row.entered ?
+									[ 0x99 / 255, 0x99 / 255, 0x99 / 255, 1 ] as const :
+									possible ?
+									[ 0x02 / 255, 0xda / 255, 0x11 / 255, 1 ] as const :
+									white,
+								level: member ? String( member.level ) : "",
+								limit
+							};
+						} );
+					const rect: UiRect = [ px, py, width, height ];
+					controls.push( {
+						id: "party-summon-window-body",
+						label: copy( "UIIT_PAG_PARTY_SUMMON" ),
+						kind: "region",
+						rect
+					}, {
+						id: "party-summon-window-drag",
+						label: copy( "UIIT_PAG_PARTY_SUMMON" ),
+						kind: "region",
+						draggable: true,
+						rect: [ px, py, width, 30 ]
+					} );
+					blocks.push( rect );
+					// The four legacy header lines have no place in the later layout.
+					partySummonV1696.view( later ).draw( drawFrame, { x: px, y: py, copy, rows } );
+					closeButton( px + width - 19, py + 2, "party-summon-close" );
+				} else {
+					const summon = game.social.summon,
+						layout = partySummonWindowLayout( w, h, summon.rows.length, partySummonHud.position() ),
+						remaining = summon.rows[0]?.remaining ?? Math.max( 0, summon.allowed - summon.summoned ),
+						minutes = Math.floor( summon.limitSeconds / 60 ),
+						seconds = String( summon.limitSeconds % 60 ).padStart( 2, "0" ),
+						headers = [
+							hudCopy( "UIIT_STT_PARTY_SUMMON" ).replace( "%d", String( summon.allowed ) ),
+							hudCopy( "UIIT_STT_PARTY_SUMMON_PERSONNEL" ).replace( "%d", String( summon.summoned ) ),
+							hudCopy( "UIIT_STT_PARTY_SUMMON_LIMIT_TIME" ) + ": " +
+							(summon.limitSeconds ? minutes + ":" + seconds : "-"),
+							hudCopy( "UIIT_STT_PARTY_SUMMON_LIMIT_COUNT" ) + ": " + remaining
+						];
+					paths.push( ...partyProposalAssets() );
+					controls.push( {
+						id: "party-summon-window-body",
+						label: hudCopy( "UIIT_PAG_PARTY_SUMMON" ),
+						kind: "region",
+						rect: layout.frame
+					}, {
+						id: "party-summon-window-drag",
+						label: hudCopy( "UIIT_PAG_PARTY_SUMMON" ),
+						kind: "region",
+						draggable: true,
+						rect: layout.drag
+					} );
 					quads.push(
-						...text.quads( name, layout.rows[i]!.name, full, white, { vAlign: 0 } ),
-						...text.quads(
-							hudCopy( possible ? "UIIT_CTL_PARTY_SUMMON_POSSILBE" : "UIIT_CTL_PARTY_SUMMON_IMPOSSILBE" ),
-							layout.rows[i]!.state,
-							full,
-							color,
-							{ vAlign: 0 }
-						)
+						...normalTile( layout.frame, MESSAGE_TILE, resources.size( MESSAGE_TILE ), full ),
+						...frameRing(
+							layout.frame,
+							MESSAGE_FRAME,
+							PARTS.map( p => resources.size( MESSAGE_FRAME + p + ".png" ) ),
+							full
+						),
+						...text.quads( hudCopy( "UIIT_PAG_PARTY_SUMMON" ), layout.title, full, white, {
+							hAlign: 1,
+							vAlign: 0
+						} )
 					);
+					for ( let i = 0; i < headers.length; i++ ) {
+						quads.push( ...text.quads( headers[i]!, layout.headers[i]!, full, white, { vAlign: 0 } ) );
+					}
+					quads.push(
+						...text.quads( hudCopy( "UIIT_STT_PARTY_SUMMON_MEMBER_NAME" ), layout.columns[0], full, white, {
+							vAlign: 0
+						} ),
+						...text.quads( hudCopy( "UIIT_STT_PARTY_SUMMON_ENTRANCE" ), layout.columns[1], full, white, {
+							vAlign: 0
+						} )
+					);
+					for ( let i = 0; i < summon.rows.length; i++ ) {
+						const row = summon.rows[i]!,
+							name = game.social.members.find( m => m.id === row.gid )?.name ?? String( row.gid ),
+							possible = row.eligibility === PARTY_SUMMON_POSSIBLE,
+							color: readonly [number, number, number, number] = row.entered ?
+								[ 0x99 / 255, 0x99 / 255, 0x99 / 255, 1 ] :
+								possible ?
+								[ 0x02 / 255, 0xda / 255, 0x11 / 255, 1 ] :
+								white;
+						quads.push(
+							...text.quads( name, layout.rows[i]!.name, full, white, { vAlign: 0 } ),
+							...text.quads(
+								hudCopy(
+									possible ? "UIIT_CTL_PARTY_SUMMON_POSSILBE" : "UIIT_CTL_PARTY_SUMMON_IMPOSSILBE"
+								),
+								layout.rows[i]!.state,
+								full,
+								color,
+								{ vAlign: 0 }
+							)
+						);
+					}
+					button(
+						"party-summon",
+						hudCopy( "UIIT_CTL_PARTY_SUMMON" ),
+						layout.summon[0],
+						layout.summon[1],
+						96
+					);
+					button( "party-summon-close", hudCopy( "UIIT_CTL_CLOSE" ), layout.close[0], layout.close[1], 76 );
 				}
-				button( "party-summon", hudCopy( "UIIT_CTL_PARTY_SUMMON" ), layout.summon[0], layout.summon[1], 96 );
-				button( "party-summon-close", hudCopy( "UIIT_CTL_CLOSE" ), layout.close[0], layout.close[1], 76 );
 			}
 			// The Forgotten World recall prompt (S->C 0x751A, #4896): the
 			// member's 20 s confirm box with the leader's name (finding

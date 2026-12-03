@@ -16,6 +16,7 @@ replay tool loads a chosen tree's copy of this helper by path.
 ===========================================================================
 */
 import "./native-source-loader.mjs";
+import { geometryFake } from "./geometry-commands.mjs";
 import { goldDropModels } from "./gold-drop-models.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -206,7 +207,7 @@ export function presentationRig( spec ) {
 		...spec.port?.( characters )
 	};
 	const renderer = spec.wrap ? spec.wrap( port ) : port;
-	const gpu = {
+	const gpu = geometryFake( {
 		/*
 		================
 		upload
@@ -227,19 +228,13 @@ export function presentationRig( spec ) {
 		},
 		/*
 		================
-		updateBones
-		================
-		*/
-		updateBones() {},
-		/*
-		================
 		release
 		================
 		*/
 		release() {
 			released++;
 		}
-	};
+	} );
 	const presentation = createCharacterPresentation(
 		spec.assets,
 		renderer,

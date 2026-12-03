@@ -13,6 +13,7 @@ import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { defined } from "../helpers/defined.mjs";
+import { geometryFake } from "../helpers/geometry-commands.mjs";
 const { pickRay, pickGeometry, geometryPickBounds, palettePickBounds, rayIntersectsBounds } = await import(
 	"../../src/engine/foundation/rendering/picking.ts"
 );
@@ -91,7 +92,7 @@ test("renderer picking selects nearest submitted entity and invalidates on remov
 		loop: false,
 		scale: 1
 	});
-	const gpu = { upload: () => ({}), updateInstances: draw => draw, updateBones() {}, release() {} };
+	const gpu = geometryFake( { upload: () => ({}) } );
 	c.actors( [ actor( 2, .2 ), actor( 3, 0 ) ] );
 	c.prepare( gpu, { upload: () => ({}), release() {} }, 257 );
 	const ray = pickRay( identity(), .5, .5 );
@@ -158,7 +159,7 @@ test("the nearest box wins even when its mesh is off the ray and a farther mesh 
 		loop: false,
 		scale: 1
 	});
-	const gpu = { upload: () => ({}), updateInstances: draw => draw, updateBones() {}, release() {} };
+	const gpu = geometryFake( { upload: () => ({}) } );
 	c.actors( [ actor( 2, "front", 0 ), actor( 9, "back", .2 ) ] );
 	c.prepare( gpu, { upload: () => ({}), release() {} }, 257 );
 	const ray = pickRay( identity(), .5, .5 );
@@ -224,7 +225,7 @@ test("native COS bands retain conditional fields and reject every truncated pref
 test("dock selection uses the aggregate box in roster order, including empty silhouette and alpha regions", () => {
 	const c = createCharacters(),
 		g = geometry(),
-		gpu = { upload: () => ({}), updateInstances: draw => draw, updateBones() {}, release() {} };
+		gpu = geometryFake( { upload: () => ({}) } );
 	c.model( "m", {
 		nodes: [],
 		clips: [],

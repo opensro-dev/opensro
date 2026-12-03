@@ -10,6 +10,7 @@ modules the client ships, not a per-test bundle.
 ===========================================================================
 */
 import "../helpers/native-source-loader.mjs";
+import { geometryFake } from "../helpers/geometry-commands.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -39,7 +40,7 @@ test("character instance rotation converts native headings to radians", () => {
 			}
 		} ]
 	}, [] );
-	const gpu = {
+	const gpu = geometryFake( {
 		upload( data ) {
 			uploaded = data;
 			return {};
@@ -47,10 +48,8 @@ test("character instance rotation converts native headings to radians", () => {
 		updateInstances( draw, instances ) {
 			uploaded = { ...uploaded, instances };
 			return draw;
-		},
-		updateBones() {},
-		release() {}
-	};
+		}
+	} );
 	for ( const angle of [ 0, 16384, 32768, 49151, 65535 ] ) {
 		characters.actors( [ {
 			gid: 1,
@@ -95,7 +94,7 @@ test("a rider whose vehicle has no drawn row stands on its own placement", () =>
 			}
 		} ]
 	}, [] );
-	const gpu = {
+	const gpu = geometryFake( {
 		upload( data ) {
 			uploaded = data;
 			return {};
@@ -103,10 +102,8 @@ test("a rider whose vehicle has no drawn row stands on its own placement", () =>
 		updateInstances( draw, instances ) {
 			uploaded = { ...uploaded, instances };
 			return draw;
-		},
-		updateBones() {},
-		release() {}
-	};
+		}
+	} );
 	// 777F60 binds the ride before the vehicle (gid 99) has spawned or loaded.
 	characters.actors( [ {
 		gid: 1,
@@ -155,17 +152,15 @@ test("fading characters draw back-to-front by view-space depth", () => {
 			} ]
 		}, [] );
 	}
-	const gpu = {
+	const gpu = geometryFake( {
 		upload( data ) {
 			return { z: data.instances[14] };
 		},
 		updateInstances( draw, instances ) {
 			draw.z = instances[14];
 			return draw;
-		},
-		updateBones() {},
-		release() {}
-	};
+		}
+	} );
 	characters.actors( [
 		{
 			gid: 1,
@@ -233,17 +228,15 @@ test("groups draw opaque first, then fading, then blended and effect programs ba
 	// Borrowed, so its catalog can be extended in place below.
 	const glass = model( true );
 	characters.borrowModel( "glass", glass, [] );
-	const gpu = {
+	const gpu = geometryFake( {
 		upload( data ) {
 			return { z: data.instances[14] };
 		},
 		updateInstances( draw, instances ) {
 			draw.z = instances[14];
 			return draw;
-		},
-		updateBones() {},
-		release() {}
-	};
+		}
+	} );
 	const images = {
 		upload() {
 			return {};

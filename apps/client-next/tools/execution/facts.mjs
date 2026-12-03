@@ -43,6 +43,24 @@ import { sharedWarmCacheRoot } from "../warm-cache.mjs";
 import { isIdle } from "../../../../scripts/build/shared/cacheRetention.mjs";
 import { writeStateFileSync } from "../../../../scripts/build/shared/stateFile.mjs";
 
+// Array methods that run their callback synchronously, before the method
+// returns. A callback handed to any of them is the same execution, so
+// functionName names them all for the family (callback:array:<argument>),
+// never by the receiving method's spelling: `.map( cb )` and `.every( cb )`
+// must not key the execution contract differently (#4878). The frame
+// closure in check/verify-execution.mjs follows the same table.
+export const SYNCHRONOUS_ARRAY_METHODS = new Set( [
+	"map",
+	"forEach",
+	"filter",
+	"some",
+	"every",
+	"sort",
+	"reduce",
+	"find",
+	"flatMap"
+] );
+
 // 4: facts stored by content (keys/ and facts/).
 const FACTS_VERSION = 4;
 const THIS_FILE = fileURLToPath( import.meta.url );
@@ -166,11 +184,15 @@ function propertyKey( objectKey, name ) {
 calleeName
 
 The name a callback's callee goes by: a member's, an identifier's, or
-"call".
+"call". A synchronous array method (SYNCHRONOUS_ARRAY_METHODS) is named
+for the family, not the spelling, so the execution contract keys the
+callback the same however it is handed over (#4878).
 ================
 */
 function calleeName( callee ) {
-	if ( ts.isPropertyAccessExpression( callee ) ) return callee.name.text;
+	if ( ts.isPropertyAccessExpression( callee ) ) {
+		return SYNCHRONOUS_ARRAY_METHODS.has( callee.name.text ) ? "array" : callee.name.text;
+	}
 	return ts.isIdentifier( callee ) ? callee.text : "call";
 }
 
@@ -673,10 +695,11 @@ function listFolder( store, folder ) {
 storedEntries
 
 The key pointers and the facts files of a store, with their sizes, last
-use and (for a pointer) the digest it names; and its strays: anything
+use and (for a pointer) the digest it names; its dead entries: anything
 else at the root (the flat <key>.json entries of a store before version
-4) and a writer's leftover temporary file under keys/ or facts/.
-Unreadable entries are left out: a later prune or write settles them.
+4, which no reader reads) and non-facts junk under facts/; and its
+temporary files, at the root or under keys/ or facts/. Unreadable
+entries are left out: a later prune or write settles them.
 ================
 */
 function storedEntries( store ) {
@@ -684,28 +707,51 @@ function storedEntries( store ) {
 	const keys = pointers.filter( entry => !entry.name.endsWith( TEMP_SUFFIX ) );
 	for ( const key of keys ) key.digest = fs.readFileSync( key.file, "utf8" );
 	const facts = entries.filter( entry => entry.name.endsWith( FACTS_SUFFIX ) );
-	const strays = [
-		...listFolder( store, "" ).filter( entry => entry.name !== KEYS_FOLDER && entry.name !== FACTS_FOLDER ),
-		...pointers.filter( entry => entry.name.endsWith( TEMP_SUFFIX ) ),
-		...entries.filter( entry => !entry.name.endsWith( FACTS_SUFFIX ) )
+	const root = listFolder( store, "" ).filter( entry => entry.name !== KEYS_FOLDER && entry.name !== FACTS_FOLDER );
+	const dead = [
+		...root.filter( entry => !entry.name.endsWith( TEMP_SUFFIX ) ),
+		...entries.filter( entry => !entry.name.endsWith( FACTS_SUFFIX ) && !entry.name.endsWith( TEMP_SUFFIX ) )
 	];
-	return { keys, facts, strays };
+	const temps = [
+		...root.filter( entry => entry.name.endsWith( TEMP_SUFFIX ) ),
+		...pointers.filter( entry => entry.name.endsWith( TEMP_SUFFIX ) ),
+		...entries.filter( entry => entry.name.endsWith( TEMP_SUFFIX ) )
+	];
+	return { keys, facts, dead, temps };
+}
+
+/*
+================
+dropStrays
+
+Removes the store's dead entries and its idle temporary files; returns
+the bytes of the temporary files that stay. A dead entry goes at once:
+no reader reads the root, so an older checkout sharing the store sees a
+cache miss, never wrong facts. A temporary file goes only once idle
+past the shared retention: a fresh one may be a write in flight, or a
+running extraction's request or reply (extractInChild). One that stays
+still occupies the store, so its bytes count against the budget (#5067).
+================
+*/
+function dropStrays( { dead, temps }, now ) {
+	for ( const entry of dead ) fs.rmSync( entry.file, { recursive: true, force: true } );
+	let bytes = 0;
+	for ( const entry of temps ) {
+		if ( isIdle( entry.mtimeMs, now ) ) fs.rmSync( entry.file, { recursive: true, force: true } );
+		else bytes += entry.size;
+	}
+	return bytes;
 }
 
 /*
 ================
 removeIdle
 
-Removes the strays and the unused keys idle past the shared retention;
-returns the keys that stay. A stray goes only once idle: a fresh one may
-be a write in flight, a running extraction's request or reply
-(extractInChild), or a store an older checkout still reads.
+Removes the unused keys idle past the shared retention; returns the
+keys that stay.
 ================
 */
-function removeIdle( { keys, strays }, used, now ) {
-	for ( const stray of strays.filter( entry => isIdle( entry.mtimeMs, now ) ) ) {
-		fs.rmSync( stray.file, { recursive: true, force: true } );
-	}
+function removeIdle( { keys }, used, now ) {
 	const idle = key => !used.has( key.name ) && isIdle( key.mtimeMs, now );
 	for ( const key of keys.filter( idle ) ) fs.rmSync( key.file, { force: true } );
 	return keys.filter( key => !idle( key ) );
@@ -758,10 +804,12 @@ pruneEntries
 ================
 */
 function pruneEntries( stored, used, maxBytes, now ) {
+	const strayBytes = dropStrays( stored, now );
 	const live = removeIdle( stored, used, now );
 	const references = new Map();
 	for ( const key of live ) references.set( key.digest, (references.get( key.digest ) ?? 0) + 1 );
 	let { sizes, bytes } = sizeFacts( stored.facts, references );
+	bytes += strayBytes;
 	const evictable = live.filter( key => !used.has( key.name ) ).sort( ( a, b ) => a.mtimeMs - b.mtimeMs );
 	for ( const key of evictable ) {
 		if ( bytes <= maxBytes ) break;
@@ -773,10 +821,11 @@ function pruneEntries( stored, used, maxBytes, now ) {
 ================
 pruneStore
 
-Keeps this run's keys and their facts. Other keys and the store's strays
-go once idle past the shared cache retention (cacheRetention.mjs isIdle),
-then, while the facts still exceed maxBytes, the least recently used
-keys. Facts no remaining key names go with them. A cache, never an
+Keeps this run's keys and their facts. The store's dead entries go at
+once; other keys and its temporary files go once idle past the shared
+cache retention (cacheRetention.mjs isIdle), then, while the facts and
+the temporary files that stay still exceed maxBytes, the least recently
+used keys. Facts no remaining key names go with them. A cache, never an
 input: failures only warn.
 ================
 */

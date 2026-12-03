@@ -20,11 +20,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { main, root } from "../project.mjs";
 import { executionFlow } from "../execution/flow.mjs";
+import { SYNCHRONOUS_ARRAY_METHODS } from "../execution/facts.mjs";
 import { rules } from "./verify-capabilities.mjs";
 
 const RUNTIME = "src/engine/runtime/runtime.ts";
 // Array methods that run their callbacks before returning.
-const SYNCHRONOUS_CALLBACKS = /:(?:map|forEach|filter|some|every|sort|reduce|find)$/;
+const SYNCHRONOUS_CALLBACKS = new RegExp( `:(?:${[ ...SYNCHRONOUS_ARRAY_METHODS ].join( "|" )})$` );
 
 /*
 ================

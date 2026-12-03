@@ -15,7 +15,7 @@ refuse `SRO_CAP110_TEMPLE` without `SRO_CAP110_MONSTERS`.
 | --- | --- | --- |
 | `SRO_CAP110_TEMPLE` | Build and server | Forgotten World's worlds (the GOD temple worlds): their kinds, `cap110-temple.txt`, their regions' terrain, the talismans' Collection Book and its four theme-reward quests. No entrance on its own. Needs `SRO_CAP110_MONSTERS` |
 | `SRO_CAP110_MONSTERS` | Build and server | The cap-110 monster template the temple kinds join |
-| `SRO_FORGOTTEN_WORLD_ENTRY` | Build and server | The v1.188 way into Forgotten World, its in-world triggers, gates, notices and attendant NPCs; off by default, requires `SRO_CAP110_TEMPLE` |
+| `SRO_FORGOTTEN_WORLD_ENTRY` | Build and server | The v1.188 way into Forgotten World, its in-world triggers, gates, notices and attendant NPCs, and its quests' 47 items; off by default, requires `SRO_CAP110_TEMPLE` |
 
 The build reads the later client from `SRO_V1696_ROOT` (checked against `scripts/data/v1696_archive_pins.json`) and
 the population from the export folder `SRO_GOD_DATABASE` names. The export
@@ -193,9 +193,11 @@ Inferences and port choices (the finding marks them; each is recorded in code):
   stops a mover at its doorway and an open one lets it through (`movement/event_zone_gate.go`,
   `action/gate_blocking.go`, #4894), as the fortress gates do. The Shipwreck gates' doorways are named in
   the room meshes (`..._r<yaw>`: the zone codename plus the gate's yaw) and now stop a mover while shut,
-  whether or not the gate is in view. Flame Mountain's doorways are named the same way but sit in its
-  dungeon, whose cave clip carries no gate rule, so a shut Flame gate does not stop movement yet. The
-  browser client hides an opened gate rather than inventing an open animation.
+  whether or not the gate is in view. Flame Mountain's doorways are named the same way and sit in its
+  dungeon; the dungeon walk asks the gate rule at each cell crossing (`movement/dungeon_walk.go`), so a
+  shut big gate stops a mover there too. Only the three big gates have doorway cells in the shipped
+  meshes; no cell carries a small gate's name, so the small gates do not block, natively either.
+  The browser client hides an opened gate rather than inventing an open animation.
 - **`LOAD_MONSTER`.** `NUM_INPUT_1` is the spawn rarity (the low nibble: 0 normal, 1 champion, 6 elite);
   every shipped row holds its named monster's own rarity. The rarity applies the native HP multiplier
   (x2 for 1, x4 for 6), picks the champion tactics list, and decides the blocked-point rule: a blocked
@@ -373,6 +375,28 @@ its row stands. Off, the tool removes exactly what the marker records and restor
 replaced, so the server admits no Collection Book quest. A quest whose giver or rewards the build
 does not carry is left out whole: `QNO_FW_RS1_001` needs `SRO_ALEXANDRIA` (Senmute), and
 `QNO_FW_GS1_001` and `QNO_FW_RS1_001` need `SRO_CAP110_ITEMS` (the degree 10/11 weapons).
+
+## Forgotten World quests (#4933)
+
+The v1.188 server's Forgotten World has 98 `QNO_FW_*` quests, all Lua chunks in its `Quest.sct`.
+The census comes from the decoded script (`investigations/quest/quest-bytecode-dossier.json`,
+sha256 `bf8d6f31...`), whose 98 chunks match the vSRO 1.188 shard's 98 `_RefQuest` rows:
+
+- 43 kill missions, 41 gather-from-monster missions, 6 deliveries, 5 dialogs and the 4 talisman
+  missions above;
+- 35 quests require an earlier one;
+- 52 call `LuaSetRealTime`, the daily quests.
+
+**Items (slice 1).** The gather and delivery missions name 47 quest items (`ITEM_QNO_FW_*`,
+TypeID 3/3/9/0), exactly the shard's 47 rows. `scripts/content/temple_quest_items_import.py` stages
+them while `SRO_FORGOTTEN_WORLD_ENTRY` is on: the shared later-items pass, its own shard
+`itemdata_380001.txt`, identities kept in `.opensro-temple-quest-items.json`. The pinned v1.696 rows
+equal the VSRO 1.188 client's apart from the numeric id and the Korean name, the two cells the pass
+replaces. 28 of their 39 icons are v1.150 files; the other 11 come with the shared asset closure.
+The entry switch without the temple switch is refused before any archive opens, with the one error
+every entry layer shares (`god_import.require_entry_pairing`).
+
+The other 94 quests, their gather drops and the calendar-day reset are #4933's next slices.
 
 ## Attendants (#4891)
 

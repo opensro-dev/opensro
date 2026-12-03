@@ -145,6 +145,18 @@ def require_temple_pairing(env=None):
 	later_world_import.require_pairing(SPEC, env)
 
 
+# ================
+# require_entry_pairing
+#
+# The Forgotten World entry switch dresses the temple worlds: every
+# layer it gates refuses it without SRO_CAP110_TEMPLE, with this one
+# error, before anything is read.
+# ================
+def require_entry_pairing(env=None):
+	if not temple_enabled(env):
+		raise ValueError(f"{ENTRY_FLAG} requires {TEMPLE_FLAG}")
+
+
 #============================================================================
 # The GOD shape: admission, claims, population, summary, regions
 #============================================================================
