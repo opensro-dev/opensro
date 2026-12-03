@@ -43,6 +43,16 @@ import { sharedWarmCacheRoot } from "../warm-cache.mjs";
 import { isIdle } from "../../../../scripts/build/shared/cacheRetention.mjs";
 import { writeStateFileSync } from "../../../../scripts/build/shared/stateFile.mjs";
 
+// Array methods that run their callback synchronously, before the method
+// returns. A callback handed to any of them is the same execution, so
+// functionName names them all for the family (callback:array:<argument>),
+// never by the receiving method's spelling: `.map( cb )` and `.every( cb )`
+// must not key the execution contract differently (#4878). The frame
+// closure in check/verify-execution.mjs follows the same table.
+export const SYNCHRONOUS_ARRAY_METHODS = new Set( [
+	"map", "forEach", "filter", "some", "every", "sort", "reduce", "find", "flatMap"
+] );
+
 // 4: facts stored by content (keys/ and facts/).
 const FACTS_VERSION = 4;
 const THIS_FILE = fileURLToPath( import.meta.url );
@@ -166,11 +176,15 @@ function propertyKey( objectKey, name ) {
 calleeName
 
 The name a callback's callee goes by: a member's, an identifier's, or
-"call".
+"call". A synchronous array method (SYNCHRONOUS_ARRAY_METHODS) is named
+for the family, not the spelling, so the execution contract keys the
+callback the same however it is handed over (#4878).
 ================
 */
 function calleeName( callee ) {
-	if ( ts.isPropertyAccessExpression( callee ) ) return callee.name.text;
+	if ( ts.isPropertyAccessExpression( callee ) ) {
+		return SYNCHRONOUS_ARRAY_METHODS.has( callee.name.text ) ? "array" : callee.name.text;
+	}
 	return ts.isIdentifier( callee ) ? callee.text : "call";
 }
 
