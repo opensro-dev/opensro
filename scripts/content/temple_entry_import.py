@@ -28,7 +28,7 @@ from content import nasrun_import as nasrun
 from core import published_ids
 from core import sro_pk2
 from content import later_items_import as item_assets
-from core.prepare_client_resources import write_atomically
+from core.atomic_write import write_atomically
 from core.sro_paths import SCRIPTS_DATA, trees_overlap
 from core import build_env
 

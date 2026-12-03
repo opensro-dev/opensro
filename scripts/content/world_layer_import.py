@@ -53,7 +53,7 @@ from variant import variant_files as variant
 from vsro import import_vsro_alexandria as tables
 from core import sro_pk2
 from cap110.cap110_item_import import FOLDERS, copy_resource_closure, normalized_path
-from core.prepare_client_resources import write_atomically
+from core.atomic_write import write_atomically
 
 LAYER_DEFINITIONS = "layerobjdef.txt"
 LAYER_LIST = "layerobjectlist.ifo"

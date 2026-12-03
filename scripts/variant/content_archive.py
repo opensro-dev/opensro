@@ -25,7 +25,7 @@ import json
 from pathlib import Path
 import zipfile
 
-from core.prepare_client_resources import file_digest
+from core.atomic_write import file_digest
 from core.pin_file import pinned_sha256
 
 PIN_FORMAT = "opensro-content-archive-pin-v1"

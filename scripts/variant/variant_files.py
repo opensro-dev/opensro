@@ -27,7 +27,8 @@ from pathlib import Path
 from vsro import import_vsro_alexandria as stage1
 from core import sro_pk2
 from variant import variant_reuse
-from core.prepare_client_resources import log, safe_target, write_atomically
+from core.prepare_client_resources import log
+from core.atomic_write import safe_target, write_atomically
 
 TEXTDATA = stage1.TEXTDATA
 # The availability file's layout is stage 1's to name.

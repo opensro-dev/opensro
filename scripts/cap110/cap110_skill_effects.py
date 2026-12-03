@@ -36,7 +36,7 @@ from typing import Callable, Iterable
 
 from content import alexandria_npcs as characters
 from vsro import import_vsro_alexandria as tables
-from core.prepare_client_resources import write_atomically
+from core.atomic_write import write_atomically
 
 SECTION_HEADER = "#section"
 ANIMSET_SECTIONS = ("skillaniset", "skillaniset2")

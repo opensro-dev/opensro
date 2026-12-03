@@ -37,7 +37,7 @@ import json
 from pathlib import Path
 
 from variant import content_archive
-from core.prepare_client_resources import write_atomically
+from core.atomic_write import write_atomically
 from core import build_env
 from content import later_world_import
 from core.sro_paths import SCRIPTS_DATA

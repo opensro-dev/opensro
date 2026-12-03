@@ -78,7 +78,7 @@ from content import pet_inference
 from content import pet_rows
 from core import skilldata_enc as skill_tables
 from core import pin_file
-from core.prepare_client_resources import safe_target, write_atomically
+from core.atomic_write import safe_target, write_atomically
 from core import sro_pk2
 from content import later_tables
 from core.sro_paths import AVATARS_ARCHIVE_PINS, EXTRACTED_ROOT, REPO_ROOT, V1696_ARCHIVE_PINS, checkout_state_path

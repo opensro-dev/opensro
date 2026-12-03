@@ -61,7 +61,7 @@ from content import skytemple_import as sky
 from core import sro_pk2
 from content import later_tables
 from content.alexandria_map_tables import LOCALINFO_COLUMNS, MAPINFO_COLUMNS, later_zone_rows, native_text_row
-from core.prepare_client_resources import safe_target, write_atomically
+from core.atomic_write import safe_target, write_atomically
 from core.sro_paths import trees_overlap
 from core import build_env
 

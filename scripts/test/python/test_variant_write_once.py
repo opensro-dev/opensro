@@ -23,8 +23,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from core import prepare_client_resources
-from core.prepare_client_resources import write_atomically
+from core import atomic_write
+from core.atomic_write import write_atomically
 from variant import variant_blobs
 from variant import variant_recorder
 from variant import variant_snapshot
@@ -139,7 +139,7 @@ class WriteOnceTest(unittest.TestCase):
 		first, twin = self.tree / "table.txt", self.tree / "twin.txt"
 		rows, _ = self.record(lambda: write_atomically(first, FIRST))
 		blob = self.blob_of(rows, "table.txt")
-		with mock.patch.object(prepare_client_resources, "write_new", side_effect=AssertionError("the bytes were written again")):
+		with mock.patch.object(atomic_write, "write_new", side_effect=AssertionError("the bytes were written again")):
 			rows, tally = self.record(lambda: write_atomically(twin, FIRST))
 		self.assertTrue(os.path.samefile(blob, twin))
 		self.assertEqual((tally.named, tally.read_back, tally.relinked), (1, 0, []))

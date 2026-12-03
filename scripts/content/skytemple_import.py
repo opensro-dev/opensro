@@ -67,7 +67,7 @@ from core import skilldata_enc as skill_tables
 from core import sro_pk2
 from content import later_tables
 from content.alexandria_map_tables import later_zone_rows, native_text_row
-from core.prepare_client_resources import safe_target, write_atomically
+from core.atomic_write import safe_target, write_atomically
 from content.skytemple_gates import FIELD_WORLD, d_arrival, prepare_gates
 from core.sro_paths import V1696_ARCHIVE_PINS, trees_overlap
 from core import build_env

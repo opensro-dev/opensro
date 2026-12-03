@@ -4,7 +4,7 @@
 check_variant_writes.mjs - one writer for the files the importers lay
 
 Every file an importer lays in a game tree goes through one writer,
-prepare_client_resources.write_atomically (variant_files.replace_file
+atomic_write.write_atomically (variant_files.replace_file
 calls it). That writer does three things a raw write does not:
 
 	it names the bytes it holds (WROTE_EVENT), so the variant runner
@@ -176,7 +176,7 @@ export function main() {
 	if ( violations.length ) {
 		console.error( "variant-writes: these lay a file around the one writer." );
 		console.error(
-			"Write through prepare_client_resources.write_atomically (variant_files.replace_file calls it): it names the bytes, " +
+			"Write through atomic_write.write_atomically (variant_files.replace_file calls it): it names the bytes, " +
 				"replaces by rename and keeps an unchanged file."
 		);
 		for ( const violation of violations ) console.error( "  " + violation );
