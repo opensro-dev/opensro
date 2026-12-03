@@ -20,6 +20,7 @@ Buttons and checkboxes retain their existing interaction and face rules.
 ===========================================================================
 */
 
+import { imageUrlStem, nativeImageFile } from "@/engine/foundation/assets/native-image-path";
 import type { UiQuad, UiRect, UiControl } from "@/engine/contracts/ui";
 import { frameParts, frameRing } from "@/engine/foundation/ui/frame-ring";
 import { normalTile } from "@/engine/foundation/ui/normal-tile";
@@ -79,11 +80,6 @@ export const RES_LAYOUT_TYPE_PICTURE_CLIP = 24; // CNIFStaticWithPictureClip
 // A framed root window's flat body, the colour frame.ts windowChrome
 // lays under every authored window's ring.
 export const RES_LAYOUT_WINDOW_BODY: readonly [number, number, number, number] = [ .06, .075, .065, .96 ];
-// The extension every published layout image carries.
-const PNG_SUFFIX = ".png";
-// Stems are cleaned of either archive or published suffix before a face.
-const DDJ_SUFFIX_PATTERN = /\.ddj$/;
-const PNG_SUFFIX_PATTERN = /\.png$/;
 // The whole texture, for quads that draw an image unclipped.
 const FULL_UV: UiRect = [ 0, 0, 1, 1 ];
 // A root window's caption box: inset from the window's left, right and top
@@ -238,8 +234,8 @@ function drawWndFrame( frame: UiFrame, rect: UiRect, stem: string, images: ResLa
 	frame.quads.push(
 		...frameRing(
 			rect,
-			frameParts().map( part => prefix + part + PNG_SUFFIX ),
-			frameParts().map( part => frame.resources.size( prefix + part + PNG_SUFFIX ) ),
+			frameParts().map( part => nativeImageFile( prefix + part ) ),
+			frameParts().map( part => frame.resources.size( nativeImageFile( prefix + part ) ) ),
 			frame.full
 		)
 	);
@@ -485,8 +481,10 @@ function drawFrameRing( draw: ControlDraw ): boolean {
 	if ( control.parent === null && r[2] > 0 && r[3] > 0 ) {
 		frame.quads.push( { rect: r, color: RES_LAYOUT_WINDOW_BODY, texture: "", uv: FULL_UV, clip: frame.full } );
 	}
-	const sizes = frameParts().map( part => frame.resources.size( prefix + part + PNG_SUFFIX ) );
-	frame.quads.push( ...frameRing( r, frameParts().map( part => prefix + part + PNG_SUFFIX ), sizes, frame.full ) );
+	const sizes = frameParts().map( part => frame.resources.size( nativeImageFile( prefix + part ) ) );
+	frame.quads.push(
+		...frameRing( r, frameParts().map( part => nativeImageFile( prefix + part ) ), sizes, frame.full )
+	);
 	return true;
 }
 
@@ -763,6 +761,5 @@ face exists (one face is the base art itself).
 function buttonFacePath( stem: string, face: ButtonFace, images: ResLayoutImages | null ): string {
 	if ( !stem ) return "";
 	if ( !face ) return resLayoutImagePath( stem, images );
-	const cleaned = stem.toLowerCase().replace( DDJ_SUFFIX_PATTERN, "" ).replace( PNG_SUFFIX_PATTERN, "" );
-	return resLayoutImagePath( cleaned + face + PNG_SUFFIX, images );
+	return resLayoutImagePath( imageUrlStem( stem.toLowerCase() ) + face, images );
 }

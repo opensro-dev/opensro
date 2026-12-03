@@ -16,6 +16,7 @@ The asset build (scripts) and the asset worker read the same rules here.
 
 ===========================================================================
 */
+import { archiveImageRoot } from "@/engine/foundation/assets/native-image-path";
 
 // Where a variant set is published: TEXTURE_VARIANT_ROOT + format + the
 // original path below /assets.
@@ -23,7 +24,8 @@ export const TEXTURE_VARIANT_ROOT = "/assets/texture-variants/";
 // The UI archive's images (icons, windows, minimap, launcher) have no
 // variant: a device without BC decodes them on the CPU (native-texture.ts
 // decodeNativeTextureLevel), so the packs carry no second copy of each.
-const UI_IMAGE_ROOT = "/assets/images/Media_extracted/";
+// The UI archive whose images are excluded (native-image-path names its root).
+const UI_IMAGE_ARCHIVE = "Media";
 
 /*
 ================
@@ -93,7 +95,7 @@ export function textureVariantPath( path: string, variant: TextureVariant ): str
 	if ( !path.startsWith( "/assets/" ) || !path.endsWith( ".texture" ) || path.startsWith( TEXTURE_VARIANT_ROOT ) ) {
 		return null;
 	}
-	if ( path.startsWith( UI_IMAGE_ROOT ) ) return null;
+	if ( path.startsWith( archiveImageRoot( UI_IMAGE_ARCHIVE ) ) ) return null;
 	return TEXTURE_VARIANT_ROOT + variant + path.slice( "/assets".length );
 }
 

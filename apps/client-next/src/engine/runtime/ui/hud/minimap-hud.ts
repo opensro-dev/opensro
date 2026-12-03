@@ -8,7 +8,7 @@ minimap-hud.ts - draw the minimap and its markers
 import type { UiRect, UiQuad } from "@/engine/contracts/ui";
 import type { Pose } from "@/engine/contracts/gameplay";
 import { authoredRect, type AuthoredControl, type AuthoredLayout } from "@/engine/foundation/ui/authored-layout";
-import { nativeImage } from "@/engine/foundation/assets/native-image-path";
+import { imageFace, nativeImage } from "@/engine/foundation/assets/native-image-path";
 import {
 	anchorResLayout,
 	resLayoutImagePath,
@@ -169,7 +169,7 @@ export function createMinimapHud( deps: MinimapHudDeps ) {
 		label: string
 	) {
 		const r = authoredRect( node, x, y ), normal = node.texture;
-		const focus = normal.replace( ".png", "_focus.png" ), press = normal.replace( ".png", "_press.png" );
+		const focus = imageFace( normal, "_focus" ), press = imageFace( normal, "_press" );
 		frame.paths.push( normal, focus, press );
 		frame.controls.push( { id, label, rect: r, kind: "button", disabled: false } );
 		frame.blocks.push( r );

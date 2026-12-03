@@ -17,7 +17,7 @@ v1.150 tree.
 ===========================================================================
 */
 import type { AuthoredControl, AuthoredLayout } from "./authored-layout";
-import { nativeImage } from "@/engine/foundation/assets/native-image-path";
+import { nativeImage, nativeImagePrefix } from "@/engine/foundation/assets/native-image-path";
 import { frameParts } from "./frame-ring";
 import type { UiRect } from "@/engine/contracts/ui";
 
@@ -33,8 +33,7 @@ derivation as runtime/ui/ui.ts's MESSAGE_FRAME_TEXTURE).
 ================
 */
 function frameTexture( gamePrefix: string ): string {
-	const part = frameParts()[0];
-	return nativeImage( gamePrefix + part + ".ddj" ).slice( 0, -(part.length + ".png".length) );
+	return nativeImagePrefix( gamePrefix );
 }
 const BYTE = 255;
 const ALIGN_LEFT = 0;

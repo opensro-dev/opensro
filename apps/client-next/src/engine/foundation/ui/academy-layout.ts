@@ -12,7 +12,12 @@ returns.
 ===========================================================================
 */
 import { barChrome, barParts } from "./bar";
-import { nativeImage, nativeImageState } from "@/engine/foundation/assets/native-image-path";
+import {
+	imageFace,
+	nativeImage,
+	nativeImageFile,
+	nativeImageState
+} from "@/engine/foundation/assets/native-image-path";
 import { matchingSlots } from "./matching-slots";
 import type { AuthoredControl, AuthoredLayout } from "./authored-layout";
 import { authoredRect } from "./authored-layout";
@@ -143,14 +148,19 @@ export function academyLayout( args: AcademyLayoutArgs ) {
 			continue;
 		}
 		if ( node.type === "CIFStretchWnd" ) {
-			const ring = stretchRing( r, stretchRingParts().map( part => node.texture + part + ".png" ), size, clip );
+			const ring = stretchRing(
+				r,
+				stretchRingParts().map( part => nativeImageFile( node.texture + part ) ),
+				size,
+				clip
+			);
 			paths.push( ...ring.paths );
 			quads.push( ...ring.quads );
 		} else if ( node.type === "CIFFrame" ) {
-			const parts = frameParts().map( p => node.texture + p + ".png" );
+			const parts = frameParts().map( p => nativeImageFile( node.texture + p ) );
 			paths.push( ...parts );
 			quads.push(
-				...frameRing( r, frameParts().map( p => node.texture + p + ".png" ), parts.map( size ), clip )
+				...frameRing( r, frameParts().map( p => nativeImageFile( node.texture + p ) ), parts.map( size ), clip )
 			);
 		} else if ( node.type === "CIFNormalTile" ) {
 			paths.push( node.texture );
@@ -165,7 +175,7 @@ export function academyLayout( args: AcademyLayoutArgs ) {
 					id === "academy-register" && !!state.own ||
 					(id === "academy-modify" || id === "academy-delete") && !state.own;
 			const variants = (header ? [ "", "_focus", "_press", "" ] : [ "", "_focus", "_press", "_disable" ]).map(
-				s => node.texture.replace( ".png", s + ".png" )
+				s => imageFace( node.texture, s )
 			);
 			paths.push( ...variants );
 			image( variants[disabled ? 3 : pressed === id ? 2 : hover === id ? 1 : 0]!, r );
@@ -179,7 +189,12 @@ export function academyLayout( args: AcademyLayoutArgs ) {
 			if ( id ) controls.push( { id, label: caption, kind: "button", rect: r, disabled } );
 		} else if ( node.type === "CIFStatic" || node.type === "CIFBarWnd" ) {
 			if ( node.type === "CIFBarWnd" && node.texture ) {
-				const bar = barChrome( r, barParts().map( part => node.texture + part + ".png" ), size, clip );
+				const bar = barChrome(
+					r,
+					barParts().map( part => nativeImageFile( node.texture + part ) ),
+					size,
+					clip
+				);
 				paths.push( ...bar.paths );
 				quads.push( ...bar.quads );
 			}

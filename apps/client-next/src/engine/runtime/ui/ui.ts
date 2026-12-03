@@ -982,7 +982,13 @@ import {
 import { extPageSlot } from "@/engine/foundation/ui/under-menu-bar";
 import { itemActivation } from "@/engine/foundation/gameplay/item-activation";
 import { createIconPaths } from "@/engine/foundation/ui/icon";
-import { nativeImage, nativeImageState } from "@/engine/foundation/assets/native-image-path";
+import {
+	imageFace,
+	nativeImage,
+	nativeImageFile,
+	nativeImagePrefix,
+	nativeImageState
+} from "@/engine/foundation/assets/native-image-path";
 import { createLocalization } from "./localization/localization";
 import { createTitleUi } from "./title/title";
 import { serverListRefreshDue, titleStatusKey, titleStatusMessage } from "@/engine/foundation/ui/title-status";
@@ -1247,10 +1253,7 @@ const MESSAGE_TILE_URL = nativeImage( MESSAGE_TILE );
 // A nativeFrame texture field carries a published part prefix, not a
 // file: the msgbox frame's, cut from its first part's owner URL (the
 // same derivation as the icon lane's root in runtime/ui/resources).
-const MESSAGE_FRAME_TEXTURE = nativeImage( MESSAGE_FRAME + PARTS[0] + ".ddj" ).slice(
-	0,
-	-(PARTS[0].length + ".png".length)
-);
+const MESSAGE_FRAME_TEXTURE = nativeImagePrefix( MESSAGE_FRAME );
 // The Contributor login prompt's copy (port-only, not native; owner
 // 2026-11-14): the client has no text rows for it, so hudCopy serves
 // these keys. The account names stay off the wire, so the prompt names
@@ -3038,7 +3041,7 @@ export function createUi( ports: UiPorts ) {
 		}
 		for ( const icon of groups ) {
 			const path = iconPath( icon );
-			if ( path ) out.push( path, path.replace( ".png", "_focus.png" ) );
+			if ( path ) out.push( path, imageFace( path, "_focus" ) );
 		}
 		return out;
 	}
@@ -14402,7 +14405,7 @@ export function createUi( ports: UiPorts ) {
 						draggable: true,
 						rect: [ sx + 10, sy, 193, 34 ]
 					} );
-					paths.push( tile.texture, ...PARTS.map( p => inner.texture + p + ".png" ) );
+					paths.push( tile.texture, ...PARTS.map( p => nativeImageFile( inner.texture + p ) ) );
 					quads.push(
 						...frameRing(
 							layout.frame,
@@ -14415,8 +14418,8 @@ export function createUi( ports: UiPorts ) {
 					quads.push(
 						...frameRing(
 							layout.inner,
-							frameParts().map( p => inner.texture + p + ".png" ),
-							PARTS.map( p => resources.size( inner.texture + p + ".png" ) ),
+							frameParts().map( p => nativeImageFile( inner.texture + p ) ),
+							PARTS.map( p => resources.size( nativeImageFile( inner.texture + p ) ) ),
 							full
 						)
 					);
@@ -15093,12 +15096,12 @@ export function createUi( ports: UiPorts ) {
 						);
 						for ( const name of [ "GDR_AUTO_POTION_FRAME_1", "GDR_AUTO_POTION_FRAME_2" ] ) {
 							const node = layout[name]!, r = authoredRect( node, px, py );
-							paths.push( ...PARTS.map( p => node.texture + p + ".png" ) );
+							paths.push( ...PARTS.map( p => nativeImageFile( node.texture + p ) ) );
 							quads.push(
 								...frameRing(
 									r,
-									frameParts().map( p => node.texture + p + ".png" ),
-									PARTS.map( p => resources.size( node.texture + p + ".png" ) ),
+									frameParts().map( p => nativeImageFile( node.texture + p ) ),
+									PARTS.map( p => resources.size( nativeImageFile( node.texture + p ) ) ),
 									full
 								)
 							);
@@ -16718,7 +16721,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							}
 							if ( node.type === "CIFGauge" && !hasParty ) {
 								authoredImage(
-									{ ...node, texture: node.texture.replace( ".png", "_disable.png" ) },
+									{ ...node, texture: imageFace( node.texture, "_disable" ) },
 									ox,
 									oy
 								);
@@ -16964,25 +16967,25 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						[ex, ey] = authoredRect( main.GDR_EQUIPMENT!, px, py );
 					mainPopup( "Inventory", popup );
 					const frame = bag.GDR_INVENTORY_FRAME!;
-					paths.push( ...PARTS.map( p => frame.texture + p + ".png" ) );
+					paths.push( ...PARTS.map( p => nativeImageFile( frame.texture + p ) ) );
 					quads.push(
 						...frameRing(
 							authoredRect( frame, bx, by ),
-							frameParts().map( p => frame.texture + p + ".png" ),
-							PARTS.map( p => resources.size( frame.texture + p + ".png" ) ),
+							frameParts().map( p => nativeImageFile( frame.texture + p ) ),
+							PARTS.map( p => resources.size( nativeImageFile( frame.texture + p ) ) ),
 							full
 						)
 					);
 					const lattice = bag.GDR_INVENTORY_LATTICE!;
 					for ( const cell of inventoryLattice( bx + lattice.rect[0], by + lattice.rect[1] ) ) {
-						const path = lattice.texture + cell.part + ".png";
+						const path = nativeImageFile( lattice.texture + cell.part );
 						paths.push( path );
 						if ( resources.has( path ) ) rect( cell.rect, white, path );
 					}
 					const outline = bag.GDR_INVENTORY_LATTICE_OUTLINE!,
 						ring = stretchRing(
 							authoredRect( outline, bx, by ),
-							stretchRingParts().map( part => outline.texture + part + ".png" ),
+							stretchRingParts().map( part => nativeImageFile( outline.texture + part ) ),
 							resources.size,
 							full
 						);
@@ -17073,12 +17076,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					// 5952F9/59530D explicitly draw hidden equipment children 4 then 5.
 					const ef = Object.values( equipment ).find( n => n.id === 4 )!,
 						eb = Object.values( equipment ).find( n => n.id === 5 )!;
-					paths.push( eb.texture, ...PARTS.map( p => ef.texture + p + ".png" ) );
+					paths.push( eb.texture, ...PARTS.map( p => nativeImageFile( ef.texture + p ) ) );
 					quads.push(
 						...frameRing(
 							authoredRect( ef, ex, ey ),
-							frameParts().map( p => ef.texture + p + ".png" ),
-							PARTS.map( p => resources.size( ef.texture + p + ".png" ) ),
+							frameParts().map( p => nativeImageFile( ef.texture + p ) ),
+							PARTS.map( p => resources.size( nativeImageFile( ef.texture + p ) ) ),
 							full
 						)
 					);
@@ -17542,7 +17545,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							gi = iconPath( group.icon ),
 							gr: UiRect = [ gx + 7, gy + 8, 20, 20 ];
 						if ( gi ) {
-							const focus = gi.replace( ".png", "_focus.png" );
+							const focus = imageFace( gi, "_focus" );
 							paths.push( gi, focus );
 							if ( resources.has( gi ) ) {
 								rect( gr, white, hover === groupId && resources.has( focus ) ? focus : gi );
@@ -18769,7 +18772,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						} else if ( node.type === "CIFWnd" ) {
 							const bar = barChrome(
 								authoredRect( node, ox, oy ),
-								barParts().map( part => node.texture + part + ".png" ),
+								barParts().map( part => nativeImageFile( node.texture + part ) ),
 								resources.size,
 								full
 							);
@@ -18778,7 +18781,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						} else if ( node.type === "CIFStretchWnd" ) {
 							const out = stretchRing(
 								authoredRect( node, ox, oy ),
-								stretchRingParts().map( part => node.texture + part + ".png" ),
+								stretchRingParts().map( part => nativeImageFile( node.texture + part ) ),
 								resources.size,
 								full
 							);
@@ -18804,9 +18807,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						] ] as const
 					) {
 						const node = page["GDR_" + prefix + "_BLOCKING_" + suffix]!, r = authoredRect( node, ox, oy );
-						const family = [ "", "_focus", "_press", "_disable" ].map( s =>
-							node.texture.replace( ".png", s + ".png" )
-						);
+						const family = [ "", "_focus", "_press", "_disable" ].map( s => imageFace( node.texture, s ) );
 						paths.push( ...family );
 						if ( family.every( resources.has ) ) {
 							rect(
@@ -20139,12 +20140,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						}
 						if ( highlight ) image( highlight.rect, highlight.image, white, [ 0, 0, 1, 1 ], clip );
 						for ( const content of paths.slice( drawnMap ) ) contentImages.add( content );
-						paths.push( ...PARTS.map( part => frameNode.texture + part + ".png" ) );
+						paths.push( ...PARTS.map( part => nativeImageFile( frameNode.texture + part ) ) );
 						quads.push(
 							...frameRing(
 								r,
-								frameParts().map( part => frameNode.texture + part + ".png" ),
-								PARTS.map( part => resources.size( frameNode.texture + part + ".png" ) ),
+								frameParts().map( part => nativeImageFile( frameNode.texture + part ) ),
+								PARTS.map( part => resources.size( nativeImageFile( frameNode.texture + part ) ) ),
 								full
 							)
 						);
@@ -20476,7 +20477,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						// slots 6E8C10 creates draws its com_bar01_ bar, filled or not.
 						const bar = barChrome(
 							authoredRect( holder, px, py ),
-							barParts().map( part => holder.texture + part + ".png" ),
+							barParts().map( part => nativeImageFile( holder.texture + part ) ),
 							resources.size,
 							full
 						);
@@ -25510,12 +25511,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					const node = nodes[name]!;
 					const r = authoredRect( node, gx, gy );
 					if ( node.type === "CIFFrame" ) {
-						const family = PARTS.map( p => node.texture + p + ".png" );
+						const family = PARTS.map( p => nativeImageFile( node.texture + p ) );
 						paths.push( ...family );
 						quads.push(
 							...frameRing(
 								r,
-								frameParts().map( p => node.texture + p + ".png" ),
+								frameParts().map( p => nativeImageFile( node.texture + p ) ),
 								family.map( p => resources.size( p ) ),
 								full
 							)
@@ -25569,12 +25570,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							paths.push( node.texture );
 							quads.push( ...normalTile( r, node.texture, resources.size( node.texture ), full ) );
 						} else {
-							const family = PARTS.map( p => node.texture + p + ".png" );
+							const family = PARTS.map( p => nativeImageFile( node.texture + p ) );
 							paths.push( ...family );
 							quads.push(
 								...frameRing(
 									r,
-									frameParts().map( p => node.texture + p + ".png" ),
+									frameParts().map( p => nativeImageFile( node.texture + p ) ),
 									family.map( p => resources.size( p ) ),
 									full
 								)
@@ -30395,11 +30396,13 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						paths.push( ...renewalMallPictures( ops, PARTS ) );
 						for ( const op of ops ) {
 							if ( op.kind === "frame" ) {
-								const sizes = PARTS.map( part => resources.size( op.prefix + part + ".png" ) );
+								const sizes = PARTS.map( part =>
+									resources.size( nativeImageFile( op.prefix + part ) )
+								);
 								quads.push(
 									...frameRing(
 										op.rect,
-										frameParts().map( p => op.prefix + p + ".png" ),
+										frameParts().map( p => nativeImageFile( op.prefix + p ) ),
 										sizes,
 										full
 									)

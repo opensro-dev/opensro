@@ -7,6 +7,7 @@ Owns the menu state and draws the later layout at its bottom-centred origin.
 
 ===========================================================================
 */
+import { nativeImageFile } from "@/engine/foundation/assets/native-image-path";
 import type { UiControl, UiEvent, UiQuad, UiRect } from "@/engine/contracts/ui";
 import { createRetainedLayout } from "@/engine/foundation/ui/retained-layout";
 import { frameParts, frameRing } from "@/engine/foundation/ui/frame-ring";
@@ -204,12 +205,12 @@ export function createUnderMenuBarV1696( deps: UnderBarHudDeps ) {
 		const node = child( layout, layout.root, MENU_FRAME );
 		if ( !node ) return;
 		const rect = controlRect( layout, node, origin ), prefix = resLayoutFramePrefix( node.frame, layout.images );
-		const paths = frameParts().map( part => prefix + part + ".png" );
+		const paths = frameParts().map( part => nativeImageFile( prefix + part ) );
 		frame.paths.push( ...paths );
 		frame.quads.push(
 			...frameRing(
 				rect,
-				frameParts().map( part => prefix + part + ".png" ),
+				frameParts().map( part => nativeImageFile( prefix + part ) ),
 				paths.map( path => frame.resources.size( path ) ),
 				frame.full
 			)

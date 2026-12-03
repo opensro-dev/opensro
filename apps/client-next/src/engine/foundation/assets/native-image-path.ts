@@ -25,6 +25,33 @@ const EXTRACTED_SUFFIX = "_extracted";
 // The extension an archive image is served under today. The .texture
 // flip (#5302, later part) changes only this constant.
 const IMAGE_EXTENSION = ".png";
+// The extensions a caller's game path or a published URL may end in:
+// the archive's own (.ddj, .dds) and the published forms (.png, .texture).
+// Only these are dropped, so a dotted file name keeps its dots.
+const KNOWN_EXTENSIONS = [ ".ddj", ".dds", ".png", ".texture" ] as const;
+
+/*
+================
+knownExtension
+
+The known extension a path ends in (ASCII case folded), or "".
+================
+*/
+function knownExtension( path: string ): string {
+	const lower = path.toLowerCase();
+	return KNOWN_EXTENSIONS.find( extension => lower.endsWith( extension ) ) ?? "";
+}
+
+/*
+================
+dropExtension
+
+The path without its known extension; any other dot stays.
+================
+*/
+function dropExtension( path: string ): string {
+	return path.slice( 0, path.length - knownExtension( path ).length );
+}
 
 /*
 ================
@@ -40,7 +67,7 @@ passed with or without its game extension.
 function imageStem( gamePath: string ): string {
 	const slash = gamePath.indexOf( "/" );
 	const archive = gamePath.slice( 0, slash ), inner = gamePath.slice( slash + 1 );
-	return IMAGE_URL_ROOT + archive + EXTRACTED_SUFFIX + "/" + inner.replace( /\.[^/.]+$/, "" );
+	return IMAGE_URL_ROOT + archive + EXTRACTED_SUFFIX + "/" + dropExtension( inner );
 }
 
 /*
@@ -66,4 +93,78 @@ _disable faces the buttons publish. An empty state is the file itself.
 */
 export function nativeImageState( gamePath: string, state: string ): string {
 	return imageStem( gamePath ) + state + IMAGE_EXTENSION;
+}
+
+/*
+================
+nativeImagePrefix
+
+The published URL prefix of a family of parts (a frame stem ending in
+"_", a bar stem): the caller appends each part through nativeImageFile.
+================
+*/
+export function nativeImagePrefix( gamePrefix: string ): string {
+	const slash = gamePrefix.indexOf( "/" );
+	return IMAGE_URL_ROOT + gamePrefix.slice( 0, slash ) + EXTRACTED_SUFFIX + "/" + gamePrefix.slice( slash + 1 );
+}
+
+/*
+================
+nativeImageFile
+
+A published URL stem (a part prefix plus its part name) as the file the
+build publishes.
+================
+*/
+export function nativeImageFile( urlStem: string ): string {
+	return urlStem + IMAGE_EXTENSION;
+}
+
+/*
+================
+imageUrlStem
+
+A published image URL without its extension, whichever form it has.
+================
+*/
+export function imageUrlStem( url: string ): string {
+	return dropExtension( url );
+}
+
+/*
+================
+imageFace
+
+The state face (_focus, _press, _disable, or "") of a published image
+URL. The URL keeps its own extension, so a path the build published
+(a catalogue's publicPath) and one spelled here both work.
+================
+*/
+export function imageFace( url: string, state: string ): string {
+	const extension = knownExtension( url );
+	return dropExtension( url ) + state + (extension ? url.slice( -extension.length ) : IMAGE_EXTENSION);
+}
+
+/*
+================
+archiveImageRoot
+
+The published root of one archive's images ("Media" ->
+"/assets/images/Media_extracted/").
+================
+*/
+export function archiveImageRoot( archive: string ): string {
+	return IMAGE_URL_ROOT + archive + EXTRACTED_SUFFIX + "/";
+}
+
+/*
+================
+nativeImageName
+
+An archive image's name inside its folder as published (an effect's
+"x.ddj" texture key -> "x.png").
+================
+*/
+export function nativeImageName( gameName: string ): string {
+	return gameName.replace( /\.ddj$/i, IMAGE_EXTENSION );
 }

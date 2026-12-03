@@ -16,7 +16,7 @@ import type { ChatLine } from "@/engine/contracts/gameplay";
 import type { UiQuad, UiRect, UiControl } from "@/engine/contracts/ui";
 import type { AuthoredLayout } from "./authored-layout";
 import { chatScrollbar } from "./chat-scrollbar";
-import { nativeImage } from "@/engine/foundation/assets/native-image-path";
+import { imageFace, nativeImage } from "@/engine/foundation/assets/native-image-path";
 import { textLines } from "./text-lines";
 import { CHAT_TAB_LINES, chatTabShows } from "@/engine/foundation/gameplay/chat-tabs";
 import { type NoticeRowLink, noticeWrappedLinks, projectSpans } from "@/engine/foundation/gameplay/notice-links";
@@ -364,7 +364,7 @@ button
 ================
 	*/
 	function button( id: string, label: string, path: string, r: UiRect ) {
-		const variants = [ "", "_focus", "_press" ].map( s => path.replace( ".png", s + ".png" ) );
+		const variants = [ "", "_focus", "_press" ].map( s => imageFace( path, s ) );
 		paths.push( ...variants );
 		image( variants[pressed === id ? 2 : hover === id ? 1 : 0]!, r );
 		controls.push( { id, label, rect: r, kind: "button" } );

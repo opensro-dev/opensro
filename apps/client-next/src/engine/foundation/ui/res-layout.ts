@@ -18,10 +18,17 @@ and `flags`/`rootWord` pass through raw, uninterpreted (the format
 owner decodes nothing more; see scripts/vsro/res_ui_layout.py).
 ===========================================================================
 */
-import { nativeImage } from "@/engine/foundation/assets/native-image-path";
+import {
+	archiveImageRoot,
+	imageUrlStem,
+	nativeImage,
+	nativeImageFile
+} from "@/engine/foundation/assets/native-image-path";
 
 // Published texture roots and the identity quad (importer PR #5137).
-export const RES_LAYOUT_IMAGE_ROOT = "/assets/images/Media_extracted/";
+// The archive the v1.150 layouts name their art in (native-image-path
+// spells its published root).
+const RES_LAYOUT_ARCHIVE = "Media";
 export const RES_LAYOUT_V1696_IMAGE_ROOT = "/assets/images/v1696/";
 export const RES_LAYOUT_DEFAULT_UV = [ 0, 0, 1, 0, 1, 1, 0, 1 ] as const;
 // CNIFMinimap 0x7e46ac and CNIFMiniQuestWnd 173.
@@ -35,9 +42,8 @@ const UV_COMPONENTS = 8;
 const RECT_COMPONENTS = 4;
 // Every stem a layout publishes lives below the archive's interface folder.
 const INTERFACE_STEM_PREFIX = "interface/";
-// A stem as the archive names it, and as the build publishes it.
+// A stem as the archive names it.
 const DDJ_SUFFIX = ".ddj";
-const PNG_SUFFIX = ".png";
 // CNIFUnderMenuBar 0x7ed981 centres the bar in the viewport.
 const CENTRE_DIVISOR = 2;
 /*
@@ -73,10 +79,12 @@ The images of one set. Only the v1.696 set may share stems with v1.150.
 ================
 */
 export function resLayoutImages( root: string, shared: readonly string[] = [] ): ResLayoutImages {
-	if ( root !== RES_LAYOUT_IMAGE_ROOT && root !== RES_LAYOUT_V1696_IMAGE_ROOT ) {
+	if ( root !== archiveImageRoot( RES_LAYOUT_ARCHIVE ) && root !== RES_LAYOUT_V1696_IMAGE_ROOT ) {
 		throw Error( "Invalid res layout image root" );
 	}
-	if ( root === RES_LAYOUT_IMAGE_ROOT && shared.length ) throw Error( "Shared res layout stems outside v1.696" );
+	if ( root === archiveImageRoot( RES_LAYOUT_ARCHIVE ) && shared.length ) {
+		throw Error( "Shared res layout stems outside v1.696" );
+	}
 	if ( shared.some( stem => typeof stem !== "string" || !stem.startsWith( INTERFACE_STEM_PREFIX ) ) ) {
 		throw Error( "Invalid res layout shared stem" );
 	}
@@ -256,11 +264,13 @@ import publishes never leave interface/... .
 */
 export function resLayoutImagePath( stem: string, images: ResLayoutImages | null = null ): string {
 	if ( !stem ) return "";
-	const cleaned = stem.toLowerCase().replace( /\.ddj$|\.png$/, "" ).replaceAll( "\\", "/" );
+	const cleaned = imageUrlStem( stem.toLowerCase() ).replaceAll( "\\", "/" );
 	if ( !cleaned.startsWith( INTERFACE_STEM_PREFIX ) ) throw Error( "Foreign res layout texture " + stem );
-	const root = images && !images.shared.has( cleaned ) ? images.root : RES_LAYOUT_IMAGE_ROOT;
+	const root = images && !images.shared.has( cleaned ) ? images.root : archiveImageRoot( RES_LAYOUT_ARCHIVE );
 	// The v1.150 set is archive art: the native-image owner spells it.
-	return root === RES_LAYOUT_IMAGE_ROOT ? nativeImage( "Media/" + cleaned + ".ddj" ) : root + cleaned + PNG_SUFFIX;
+	return root === archiveImageRoot( RES_LAYOUT_ARCHIVE ) ?
+		nativeImage( "Media/" + cleaned + ".ddj" ) :
+		nativeImageFile( root + cleaned );
 }
 
 /*
@@ -289,7 +299,7 @@ resLayoutImagePath's ".png" path there names parts that do not exist.
 */
 export function resLayoutFramePrefix( frame: string, images: ResLayoutImages | null = null ): string {
 	if ( !frame ) return "";
-	return resLayoutImagePath( frame, images ).replace( /\.png$/, "" );
+	return imageUrlStem( resLayoutImagePath( frame, images ) );
 }
 
 /*

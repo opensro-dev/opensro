@@ -33,7 +33,7 @@ import { skillPointReadouts } from "@/engine/foundation/ui/hud-readouts";
 import { latticeCells } from "@/engine/foundation/ui/inventory-layout";
 import { normalTile } from "@/engine/foundation/ui/normal-tile";
 import { MESSAGE_FRAME, MESSAGE_TILE, partyProposalAssets } from "@/engine/foundation/ui/party-proposal";
-import { nativeImage, nativeImageState } from "@/engine/foundation/assets/native-image-path";
+import { nativeImage, nativeImageFile, nativeImageState } from "@/engine/foundation/assets/native-image-path";
 import { stretchRing, stretchRingParts } from "@/engine/foundation/ui/stretch-ring";
 import { narrowFace, textLines } from "@/engine/foundation/ui/text-lines";
 import { messageBoxLines, textMessageBoxLayout } from "@/engine/foundation/ui/text-message-box";
@@ -189,8 +189,8 @@ export function windowBox(
 	quads.push(
 		...frameRing(
 			r,
-			frameParts().map( part => FRAME + part + ".png" ),
-			PARTS.map( part => resources.size( FRAME + part + ".png" ) ),
+			frameParts().map( part => nativeImageFile( FRAME + part ) ),
+			PARTS.map( part => resources.size( nativeImageFile( FRAME + part ) ) ),
 			full
 		)
 	);
@@ -636,12 +636,12 @@ export function authoredChrome(
 		node.type === "CIFFrame" || node.type === "CIFSubFrame" || node.type === "CIF_NPCTalk" ||
 		node.type === "CIFScrollManager"
 	) {
-		paths.push( ...PARTS.map( p => node.texture + p + ".png" ) );
+		paths.push( ...PARTS.map( p => nativeImageFile( node.texture + p ) ) );
 		quads.push(
 			...frameRing(
 				r,
-				frameParts().map( p => node.texture + p + ".png" ),
-				PARTS.map( p => resources.size( node.texture + p + ".png" ) ),
+				frameParts().map( p => nativeImageFile( node.texture + p ) ),
+				PARTS.map( p => resources.size( nativeImageFile( node.texture + p ) ) ),
 				full
 			)
 		);
@@ -657,14 +657,19 @@ export function authoredChrome(
 			);
 		}
 	} else if ( node.type === "CIFBarWnd" ) {
-		const bar = barChrome( r, barParts().map( part => node.texture + part + ".png" ), resources.size, full );
+		const bar = barChrome(
+			r,
+			barParts().map( part => nativeImageFile( node.texture + part ) ),
+			resources.size,
+			full
+		);
 		paths.push( ...bar.paths );
 		quads.push( ...bar.quads );
 		if ( node.text ) authoredText( frame, { node, ox, oy, value: frame.copy( node.text ) } );
 	} else if ( node.type === "CIFStretchWnd" ) {
 		const ring = stretchRing(
 			r,
-			stretchRingParts().map( part => node.texture + part + ".png" ),
+			stretchRingParts().map( part => nativeImageFile( node.texture + part ) ),
 			resources.size,
 			full
 		);
@@ -679,7 +684,7 @@ export function authoredChrome(
 				Math.floor( r[3] / LATTICE_CELL )
 			)
 		) {
-			const path = node.texture + cell.part + ".png";
+			const path = nativeImageFile( node.texture + cell.part );
 			paths.push( path );
 			if ( resources.has( path ) ) {
 				rect( frame, { r: cell.rect, color: frame.white, textureId: path } );
@@ -858,12 +863,12 @@ export function nativeFrame(
 ) {
 	const r: UiRect = [ px, py, node.rect[2], node.rect[3] ];
 	frame.blocks.push( r );
-	frame.paths.push( ...FRAME_PARTS.map( p => node.texture + p + ".png" ) );
+	frame.paths.push( ...FRAME_PARTS.map( p => nativeImageFile( node.texture + p ) ) );
 	frame.quads.push(
 		...frameRing(
 			r,
-			frameParts().map( p => node.texture + p + ".png" ),
-			FRAME_PARTS.map( p => frame.resources.size( node.texture + p + ".png" ) ),
+			frameParts().map( p => nativeImageFile( node.texture + p ) ),
+			FRAME_PARTS.map( p => frame.resources.size( nativeImageFile( node.texture + p ) ) ),
 			frame.full
 		)
 	);

@@ -28,7 +28,7 @@ filter's item-mall-gender:<sex> (issue #4480).
 import type { UiRect } from "@/engine/contracts/ui";
 import type { MallGender, MallOffer, MallTab } from "@/engine/contracts/item-mall";
 import { mallTitle } from "@/engine/foundation/ui/commerce-tooltip";
-import { nativeImage, nativeImageState } from "@/engine/foundation/assets/native-image-path";
+import { nativeImage, nativeImageFile, nativeImageState } from "@/engine/foundation/assets/native-image-path";
 import { type MallCategoryList, mallTabCaptionLater } from "@/engine/foundation/ui/item-mall-layout";
 import { BONUS_SILK_CAPTION_KEY, EARNED_SILK_CAPTION, silkWalletHelp } from "@/engine/foundation/ui/mall-wallet";
 import {
@@ -694,7 +694,9 @@ export function renewalMallPictures( ops: readonly RenewalMallOp[], frameParts: 
 	for ( const op of ops ) {
 		if ( op.kind === "image" || op.kind === "tile" ) out.add( op.path );
 		else if ( op.kind === "button" && op.texture ) out.add( op.texture );
-		else if ( op.kind === "frame" ) { for ( const part of frameParts ) out.add( op.prefix + part + ".png" ); }
+		else if ( op.kind === "frame" ) {
+			for ( const part of frameParts ) out.add( nativeImageFile( op.prefix + part ) );
+		}
 	}
 	return [ ...out ];
 }

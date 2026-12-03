@@ -37,7 +37,7 @@ control caption.
 */
 
 import type { UiRect } from "@/engine/contracts/ui";
-import { nativeImage } from "@/engine/foundation/assets/native-image-path";
+import { imageFace, nativeImage } from "@/engine/foundation/assets/native-image-path";
 import {
 	ARENA_GUILD_ROSTER_MAX,
 	ARENA_OUTCOME_DRAW,
@@ -918,7 +918,7 @@ buttonFace
 ================
 */
 function buttonFace( texture: string, face: ButtonFace ): string {
-	return face ? texture.replace( /\.png$/, face + ".png" ) : texture;
+	return face ? imageFace( texture, face ) : texture;
 }
 
 /*
