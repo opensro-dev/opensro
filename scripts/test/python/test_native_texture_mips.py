@@ -35,14 +35,14 @@ DDPF_FOURCC = 0x4
 # A DDJ wrapper around a one-level DDS of the given RGBA image in DXT3.
 # ================
 def ddj_bytes(image):
-	header = bytearray(mips.DDS_HEADER_SIZE)
-	header[0:4] = mips.DDS_SIGNATURE
+	header = bytearray(mips.DDS_HEADER_BYTES)
+	header[0:4] = mips.DDS_MAGIC
 	struct.pack_into("<II", header, 4, 124, DDS_FLAGS)
 	struct.pack_into("<II", header, mips.DDS_HEIGHT_WIDTH_OFFSET, image.height, image.width)
 	struct.pack_into("<I", header, mips.DDS_MIP_COUNT_OFFSET, 0)
 	struct.pack_into("<I", header, 76, 32)
 	struct.pack_into("<II", header, mips.DDS_PIXEL_FORMAT_OFFSET, mips.DDPF_FOURCC, mips.D3DFMT_DXT3)
-	return mips.DDJ_SIGNATURE + bytes(8) + bytes(header) + mips.encode(mips.D3DFMT_DXT3, image)
+	return mips.DDJ_MAGIC + bytes(mips.DDJ_HEADER_BYTES - len(mips.DDJ_MAGIC)) + bytes(header) + mips.encode(mips.D3DFMT_DXT3, image)
 
 
 # ================

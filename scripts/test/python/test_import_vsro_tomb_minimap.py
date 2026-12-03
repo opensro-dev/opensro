@@ -44,7 +44,7 @@ class DungeonMinimapTests(unittest.TestCase):
 		self.assertEqual(floor["tiles"], ["126x125"])
 		self.assertEqual(
 			catalog["tilePaths"][0],
-			"/assets/images/Media_extracted/minimap_d/jinsi/qt_a01_floor01_126x125.png"
+			"/assets/images/Media_extracted/minimap_d/jinsi/qt_a01_floor01_126x125.texture"
 		)
 
 	def test_flame_mountains_floor_lands_on_its_own_region(self):
@@ -57,7 +57,7 @@ class DungeonMinimapTests(unittest.TestCase):
 		self.assertEqual(floor["floorLabel"], "FLAME_DUNGEON01")
 		self.assertEqual(floor["tiles"], ["127x126"])
 		self.assertIn(
-			"/assets/images/Media_extracted/minimap_d/flame_dungeon/flame_dungeon01_127x126.png",
+			"/assets/images/Media_extracted/minimap_d/flame_dungeon/flame_dungeon01_127x126.texture",
 			catalog["tilePaths"]
 		)
 		self.assertEqual(len([path for path in catalog["tilePaths"] if "minimap_d/jinsi/" in path]), 6)
