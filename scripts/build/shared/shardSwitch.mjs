@@ -48,6 +48,18 @@ function sourceSignature( serverRoot ) {
 
 /*
 ================
+shardRegistryPath
+
+The shard settings registry this module reads switch defaults from, for
+the release's data key (serverDataKey.mjs), which must move when it does.
+================
+*/
+export function shardRegistryPath() {
+	return path.join( serverSourceRoot(), SHARD_REGISTRY );
+}
+
+/*
+================
 shardSwitchPosture
 
 The switch's value as the deployment sets it when the build env does

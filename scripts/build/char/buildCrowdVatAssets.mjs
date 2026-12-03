@@ -541,8 +541,7 @@ export async function buildCrowdVatAssets( options = {} ) {
 				standFrameCap: CROWD_VAT_STAND_FRAME_CAP,
 				clipRoles: CROWD_VAT_CLIP_ROLES
 			};
-		},
-		refreshSidecars: true
+		}
 	} );
 	if ( result.failed > 0 ) {
 		throw new Error( `[crowd-vat] ${result.failed} required crowd VAT asset(s) failed to build` );

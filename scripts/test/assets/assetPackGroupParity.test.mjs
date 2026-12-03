@@ -132,11 +132,12 @@ const FIXTURE_FILES = [
 ];
 
 const UI_PRELOAD_PATHS = [ "/assets/ui/preload.png" ];
-// The v1.696 group: its image, then its JSON with a .json.gz standing in
-// for its source, and nothing of it in game-images or game-data.
+// The v1.696 group: its image, then its JSON named by its raw source
+// (a retired .json.gz twin beside it is never an input), and nothing of
+// it in game-images or game-data.
 const V1696_INTERFACE_PATHS = [
 	"/assets/images/v1696/interface/frame/tile.png",
-	"/assets/cif/layouts-v1696/ginterface.json.gz",
+	"/assets/cif/layouts-v1696/ginterface.json",
 	"/assets/data/res-ui-v1696/index.json",
 	"/assets/data/v1696-text/textuisystem.json"
 ];
@@ -187,12 +188,12 @@ function expectedGroups( { outdoorFiles } ) {
 		{
 			name: "game-data",
 			load: "startup",
-			files: [ "/assets/data/table.json.gz", "/assets/data/loose.json", "/assets/anim/clip.ban" ]
+			files: [ "/assets/data/loose.json", "/assets/data/table.json", "/assets/anim/clip.ban" ]
 		},
 		{
 			name: "developer-labs",
 			load: "manual",
-			files: [ "/assets/npc/animation-catalog.json.gz" ]
+			files: [ "/assets/npc/animation-catalog.json" ]
 		},
 		{ name: "game-audio", load: "manual", files: [ "/assets/audio/theme.mp3" ] },
 		{
@@ -227,12 +228,13 @@ test("the shared collector resolves the canonical group set and sweep exclusions
 	} );
 
 	// Pins the group names, load modes, per-group target bytes and every exclusion:
-	// VAT/lab json out of game-data, .json.gz sources out of the raw sweep, the
+	// VAT/lab json out of game-data, retired .json.gz twins out of everything
+	// (raw JSON packs as the derivation source), the
 	// loose web manifest and its sidecars out of everything, outdoor out of the
 	// generic groups, pack artifacts invisible everywhere.
 	assert.deepEqual(
 		collected.groups,
-		expectedGroups( { outdoorFiles: [ "/assets/world/outdoor/region.json.gz", "/assets/world/outdoor/tex.dds" ] } )
+		expectedGroups( { outdoorFiles: [ "/assets/world/outdoor/region.json", "/assets/world/outdoor/tex.dds" ] } )
 	);
 });
 

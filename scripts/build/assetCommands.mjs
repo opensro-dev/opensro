@@ -38,21 +38,20 @@ import path from "node:path";
 import { CLIENT_PUBLIC_ROOT } from "../lib/generatedRoot.mjs";
 import { isMainScript } from "../lib/fsUtils.mjs";
 import { withGeneratedAssetsLock } from "../lib/rebuildLock.mjs";
+import { DEFAULT_ARCHIVE_ROOT } from "./artifacts/generatedArtifactArchive.mjs";
 import { indexAliasFields, indexedPaths } from "./assetPackAliases.mjs";
 import { collectPackGarbage } from "./assetPackGarbage.mjs";
 import { reconcileAssetPackGroupFromLooseAuthority } from "./assetPackGroupAuthority.mjs";
 import { collectOutdoorWorldFiles } from "./assetPackGroups.mjs";
 import { collectDedicatedModelGroups, imagePackGroup, isImageAsset } from "./assetPackOwnership.mjs";
-import { buildAssetPacks, listPublicAssetFiles } from "./assetPacks.mjs";
+import { buildAssetPacks, listPublicAssetFiles, packedJsonSource } from "./assetPacks.mjs";
 import { buildEffectProgramsAsset } from "./effects/buildEffectPrograms.mjs";
 import { LOOSE_FAMILIES } from "./families/looseFamilies.mjs";
-import { refreshGeneratedManifestSidecars, refreshPrecompressedSidecars } from "./generatedManifestSidecars.mjs";
-import { minifyJsonBytes, optimizeJsonAssets } from "./jsonAssetCompression.mjs";
+import { optimizeJsonAssets } from "./jsonAssetCompression.mjs";
 import { packPublicTree } from "./packPublicTree.mjs";
 import { normalizePublicAssetPath } from "./shared/assetPaths.mjs";
 import { publishBytesAtomically } from "./shared/atomicPublish.mjs";
 import { buildWorldMapImageResources, imagePublicPath } from "./shared/cifResources.mjs";
-import { compressGzipSync, DEFAULT_GZIP_LEVEL } from "./shared/compressionUtils.mjs";
 import { runConvertImages } from "./shared/convertImagesRunner.mjs";
 import { buildFontResources } from "./shared/fontResources.mjs";
 import { publishLooseFamily } from "./shared/looseFamilyPublication.mjs";
@@ -65,9 +64,9 @@ import {
 	claimPublicPaths,
 	commitPublication,
 	currentClaims,
-	indexClaimReport,
 	isClaimed
 } from "./shared/publicationLedger.mjs";
+import { indexClaimReport } from "./shared/publicationAudit.mjs";
 import { compareText } from "./shared/textOrder.mjs";
 import { collectWorldMapImageReferences } from "./shared/worldMapImageReferences.mjs";
 import { patchAssetPackGroupFromLooseFiles } from "./sparseAssetPackGroupRefresh.mjs";
@@ -77,17 +76,15 @@ import { copyMissionMinimapTileImages } from "./world/assets/copyMissionMinimapT
 
 const MIB = 1048576;
 const GIB = 2 ** 30;
+// The exit code of a command the caller typed wrong (UsageError).
+const EXIT_USAGE = 2;
 
-// The compressed twin the packs carry for a JSON (jsonCompression).
-const COMPRESSED_TWIN = ".gz";
 // The full build's sweep for every model no dedicated group claims
 // (assetPackGroups.mjs).
 const GENERIC_MODEL_GROUP = "game-models";
 const MODEL_PATTERN = /\.(?:glb|vat\.bin)$/i;
 // The pack tail's own outputs: never pack members.
 const PACK_TAIL = [ "/assets/packs/", "/assets/manifest.json" ];
-
-const FONT_ATLAS_JSON = path.join( CLIENT_PUBLIC_ROOT, "assets", "fonts", "native-ui-font-atlas.json" );
 
 // This sub-index is a real content-addressed build cache. It deliberately
 // survives refreshes and compact releases; unchanged packs may point either
@@ -153,10 +150,10 @@ async function refreshFamily( [name, ...flags] ) {
 ================
 publicFiles
 
-The named files as the public paths the packs hold, each written loose in
-the public tree. members is the lower-cased paths of the pack index: a
-JSON the packs carry only as its compressed twin (teleportData.json ships
-as teleportData.json.gz) resolves to that twin. A leading slash is
+The named files as their loose source paths in the public tree: a JSON
+the packs carry as a derived .json.gz member (teleportData.json ships as
+teleportData.json.gz) is named by either spelling and resolves to the raw
+.json the packer derives the member from. A leading slash is
 optional (Git Bash rewrites "/assets/..." arguments into its install
 folder). Throws on a path outside /assets/, a pack tail output or a file
 that is not on disk.
@@ -168,8 +165,12 @@ export async function publicFiles( names, members, publicRoot = CLIENT_PUBLIC_RO
 	for ( const name of names ) {
 		// Throws on anything outside /assets/.
 		const named = normalizePublicAssetPath( name.startsWith( "/" ) ? name : "/" + name );
-		const twin = named + COMPRESSED_TWIN;
-		const file = !members.has( named.toLowerCase() ) && members.has( twin.toLowerCase() ) ? twin : named;
+		let file = named;
+		const source = packedJsonSource( named );
+		if ( source !== named ) {
+			const sourceInfo = await stat( path.join( publicRoot, source.slice( 1 ) ) ).catch( () => null );
+			if ( sourceInfo?.isFile() ) file = source;
+		}
 		if ( PACK_TAIL.some( prefix => file.toLowerCase().startsWith( prefix ) ) ) {
 			throw new Error( `${name}: the pack tail's own output, not a pack member` );
 		}
@@ -178,30 +179,6 @@ export async function publicFiles( names, members, publicRoot = CLIENT_PUBLIC_RO
 		files.push( file );
 	}
 	return files;
-}
-
-/*
-================
-refreshCompressedTwin
-
-The packs carry a JSON as its gzip twin, which the build's JSON pass
-(jsonAssetCompression.mjs) derives from the minified file. A builder run
-on its own rewrites only the JSON, so the twin is derived again here the
-same way (minified in place, gzip at the pass's level): packing the stale
-twin would ship the old content. Returns whether the twin changed.
-================
-*/
-export async function refreshCompressedTwin( twinPath ) {
-	const jsonPath = twinPath.slice( 0, -COMPRESSED_TWIN.length );
-	const raw = await readFile( jsonPath ).catch( () => null );
-	if ( !raw ) return false;
-	const minified = minifyJsonBytes( raw );
-	if ( !raw.equals( minified ) ) await writeFile( jsonPath, minified );
-	const compressed = compressGzipSync( minified, { level: DEFAULT_GZIP_LEVEL } );
-	const previous = await readFile( twinPath ).catch( () => null );
-	if ( previous?.equals( compressed ) ) return false;
-	await writeFile( twinPath, compressed );
-	return true;
 }
 
 /*
@@ -261,16 +238,10 @@ async function refreshFiles( names ) {
 	const members = new Set( indexedPaths( index ).map( row => row.toLowerCase() ) );
 	const files = await publicFiles( names, members );
 	const dedicated = await dedicatedOwners( files );
-	for ( const file of files.filter( file => file.toLowerCase().endsWith( ".json" + COMPRESSED_TWIN ) ) ) {
-		if ( await refreshCompressedTwin( path.join( CLIENT_PUBLIC_ROOT, file.slice( 1 ) ) ) ) {
-			console.log( `${file}: derived again from its JSON` );
-		}
-	}
 	const { updates } = await refreshOwnedPackFiles( {
 		name: "files",
 		files,
-		defaultGroup: file => newFileGroup( file, dedicated ),
-		manifestSidecars: {}
+		defaultGroup: file => newFileGroup( file, dedicated )
 	} );
 	const built = updates.reduce( ( count, update ) => count + (update.builtPackCount ?? 0), 0 );
 	console.log( `Repacked ${files.length} file(s); ${built} pack(s) rebuilt.` );
@@ -301,14 +272,13 @@ async function warnUnclaimed( files ) {
 ================
 refreshDelivery
 
-Derives the delivery products (web manifest, stale precompressed sidecars)
-from the installed publication and prints the stored totals.
+Derives the delivery products (the web manifest) from the installed
+publication and prints the stored totals.
 ================
 */
 async function refreshDelivery() {
 	console.log( "Deriving delivery products from the installed publication..." );
 	await buildWebAssetManifest();
-	await refreshGeneratedManifestSidecars( { onlyWhenStale: true } );
 	const index = JSON.parse( await readFile( PACK_INDEX_PATH, "utf8" ) );
 	const rows = index.assets.filter( entry => entry.stored );
 	console.log( JSON.stringify( {
@@ -377,15 +347,11 @@ startup-resident game-data and game-images groups.
 async function refreshFonts() {
 	const timed = timedStep( "native-font-refresh" );
 	await timed( "font publication", buildFontResources );
-	await timed(
-		"font JSON sidecars",
-		() => refreshPrecompressedSidecars( [ FONT_ATLAS_JSON ], { onlyWhenStale: true } )
-	);
 	const { totals, webManifest } = await refreshPackGroups( {
 		name: "native-font",
 		timed,
 		deltas: [
-			{ groupName: "game-data", startup: true, files: [ "/assets/fonts/native-ui-font-atlas.json.gz" ] },
+			{ groupName: "game-data", startup: true, files: [ "/assets/fonts/native-ui-font-atlas.json" ] },
 			{ groupName: "game-images", startup: true, files: [ "/assets/fonts/native-ui-font-atlas.png" ] }
 		]
 	} );
@@ -417,7 +383,7 @@ async function refreshTitleCrowd() {
 			{ groupName: "title-crowd-vat", files: vatFiles, sameMembership: true },
 			{
 				groupName: "game-data",
-				files: [ "/assets/char/roster.json.gz" ],
+				files: [ "/assets/char/roster.json" ],
 				sameMembership: true,
 				// The roster is reconciled from every loose authority of the group.
 				rebuild: ( previousIndex, outputRoot ) =>
@@ -498,13 +464,13 @@ async function refreshOutdoor() {
 				defaultGroup: family.defaultGroup
 			} ) );
 	}
-	// Only gzip is consumed by fetchJson's pack path. Keep this focused refresh
-	// cheap; a full production resource build still emits every encoding.
-	const compression = await timed( "JSON sidecar freshness", () =>
+	// The packs derive each .json.gz member from the minified raw file;
+	// this pass only keeps the outdoor JSON minified, as the full build's
+	// pass does for the whole tree.
+	const compression = await timed( "JSON minification", () =>
 		optimizeJsonAssets( {
 			root: path.join( CLIENT_PUBLIC_ROOT, "assets", "world", "outdoor" ),
-			publicRoot: CLIENT_PUBLIC_ROOT,
-			encodings: [ "gzip" ]
+			publicRoot: CLIENT_PUBLIC_ROOT
 		} ) );
 	const previous = JSON.parse( await readFile( PACK_INDEX_PATH, "utf8" ) );
 	await timed( "pack-cache seed", () => seedOutdoorPackCache( previous ) );
@@ -524,7 +490,7 @@ async function refreshOutdoor() {
 		`Refreshed ${outdoorFiles.length} outdoor files: ` +
 			`${refreshed.builtPackCount} pack(s) rebuilt, ${refreshed.reusedPackCount} reused; ` +
 			`${refreshed.changedAssetCount ?? 0} sparse delta(s), ${refreshed.hydratedAssetCount ?? 0} hydrated; ` +
-			`${compression.compressionJobs} gzip job(s), ${webManifest.files.length} web assets.`
+			`${compression.minifiedFiles} JSON file(s) minified, ${webManifest.files.length} web assets.`
 	);
 }
 
@@ -540,9 +506,11 @@ members patches only what is present.
 function rebuildOutdoorGroup( previous, outdoorFiles ) {
 	const group = requireGroup( previous, OUTDOOR_GROUP );
 	const present = new Set( outdoorFiles );
-	// Every path the group serves, its aliases' too (assetPackAliases.mjs).
+	// Every path the group serves, its aliases' too (assetPackAliases.mjs),
+	// compared by loose source: a derived .json.gz member is present when
+	// its raw .json is.
 	const served = [ ...previous.assets, ...(previous.aliases ?? []) ].filter( row => row.group === OUTDOOR_GROUP );
-	if ( !served.every( row => present.has( row.path ) ) ) {
+	if ( !served.every( row => present.has( packedJsonSource( row.path ) ) ) ) {
 		return patchAssetPackGroupFromLooseFiles( {
 			publicRoot: CLIENT_PUBLIC_ROOT,
 			outputRoot: OUTDOOR_PACK_CACHE_ROOT,
@@ -606,7 +574,7 @@ async function seedOutdoorPackCache( previous ) {
 collectGarbage
 
 Reports the pack outputs no published index uses, or with --apply moves
-them to temp/archives/generated-artifacts/ with their original path and a
+them to the build state's generated-artifacts-archive with their original path and a
 provenance record (assetPackGarbage.mjs); nothing is deleted. The web
 manifest lists every published file, so it is rebuilt after anything is
 archived.
@@ -622,7 +590,7 @@ async function collectGarbage( args ) {
 		} GB`
 	);
 	if ( !apply && garbage.length > 0 ) {
-		console.log( "run with --apply to move them to temp/archives/generated-artifacts/" );
+		console.log( `run with --apply to move them to ${DEFAULT_ARCHIVE_ROOT}` );
 	}
 	if ( apply && garbage.length > 0 ) await buildWebAssetManifest();
 }
@@ -784,13 +752,21 @@ export async function runAssetCommand( name, args ) {
 	if ( command.after ) await command.after( result );
 }
 
+/*
+================
+reportUsage
+
+A usage error is the caller's: its message and the usage exit code, no
+stack. Anything else is this tool's own failure and is thrown on.
+================
+*/
+function reportUsage( error ) {
+	if ( !(error instanceof UsageError) ) throw error;
+	console.error( error.message );
+	process.exitCode = EXIT_USAGE;
+}
+
 if ( isMainScript( import.meta.url ) ) {
 	const [name, ...args] = process.argv.slice( 2 );
-	try {
-		await runAssetCommand( name, args );
-	} catch ( error ) {
-		if ( !(error instanceof UsageError) ) throw error;
-		console.error( error.message );
-		process.exitCode = 2;
-	}
+	await runAssetCommand( name, args ).catch( reportUsage );
 }

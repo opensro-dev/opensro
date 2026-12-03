@@ -12,13 +12,14 @@ with their original spelling so Linux and Windows publish the same bytes.
 import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import { buildAssetPacks, validateAssetPackIndex } from "./assetPacks.mjs";
+import { buildAssetPacks, packedJsonMember, packedJsonSource, validateAssetPackIndex } from "./assetPacks.mjs";
 import { expandAliases, indexAliasFields } from "./assetPackAliases.mjs";
 import { decodeStoredMember, readPackPrefix, storedMemberBytes } from "./shared/packFormat.mjs";
 import { assertInsideRoot, containedPublicFile, normalizePublicAssetPath } from "./shared/assetPaths.mjs";
 import { mapWithConcurrency } from "./shared/asyncUtils.mjs";
 import { openFileHashCache } from "./shared/fileHashCache.mjs";
 import { sha256Hex } from "./shared/hash.mjs";
+import { openJsonMemberGzip } from "./shared/jsonMemberGzip.mjs";
 import { compareText } from "./shared/textOrder.mjs";
 
 const HASH_CONCURRENCY = 8;
@@ -46,6 +47,15 @@ export async function patchAssetPackGroupFromLooseFiles( options ) {
 		.filter( ( asset ) => asset.group === groupName )
 		.map( ( asset ) => structuredClone( asset ) );
 	const previousByPath = new Map( previousAssets.map( ( asset ) => [ asset.path.toLowerCase(), asset ] ) );
+	// Members are also keyed by their loose source: a JSON that crosses
+	// the derivation floor changes member identity (raw .json member <->
+	// derived .json.gz member), and the refresh must replace that member,
+	// not append a second one beside the stale first.
+	const previousBySource = new Map(
+		previousAssets.map( ( asset ) => [ packedJsonSource( asset.path ).toLowerCase(), asset ] )
+	);
+	const previousFor = ( row ) =>
+		previousByPath.get( row.memberPath.toLowerCase() ) ?? previousBySource.get( row.publicPath.toLowerCase() );
 	// The group's aliases (assetPackAliases.mjs): paths served by one of its
 	// members. Each alias's bytes are its member's.
 	const previousAliases = (previous.aliases ?? [])
@@ -53,25 +63,38 @@ export async function patchAssetPackGroupFromLooseFiles( options ) {
 		.map( ( alias ) => structuredClone( alias ) );
 	const aliasByPath = new Map( previousAliases.map( ( alias ) => [ alias.path.toLowerCase(), alias ] ) );
 	const hashCache = await openFileHashCache( options.hashCachePath );
+	const jsonMemberGzip = openJsonMemberGzip( { cacheRoot: options.jsonMemberCacheRoot } );
 	const loosePaths = uniquePublicPaths( options.looseFiles ?? [] );
+	// A loose row names its source file; its identity is the member it
+	// packs as (assetPacks.packedJsonMember), so a raw .json compares by
+	// its derived member's hash, never the raw file's.
 	const looseRows = await mapWithConcurrency( loosePaths, HASH_CONCURRENCY, async ( publicPath ) => {
 		const absolutePath = containedPublicFile( publicRoot, publicPath );
 		const fileStat = await stat( absolutePath );
 		if ( !fileStat.isFile() ) {
 			throw new Error( `Sparse pack input is not a file: ${publicPath}` );
 		}
-		return {
-			publicPath,
-			sha256: await hashCache.hashFile( absolutePath, fileStat )
-		};
+		const memberPath = packedJsonMember( publicPath, fileStat.size, absolutePath );
+		if ( !memberPath ) {
+			return {
+				publicPath,
+				memberPath: publicPath,
+				sha256: await hashCache.hashFile( absolutePath, fileStat )
+			};
+		}
+		const rawSha256 = await hashCache.hashFile( absolutePath, fileStat );
+		const known = await jsonMemberGzip.lookup( rawSha256 );
+		if ( known ) return { publicPath, memberPath, sha256: known.sha256 };
+		const derived = await jsonMemberGzip.derive( await readFile( absolutePath ), rawSha256 );
+		return { publicPath, memberPath, sha256: sha256Hex( derived ) };
 	} );
 	await hashCache.save();
-	const incomingPaths = new Map( looseRows.map( row => [ row.publicPath.toLowerCase(), row.publicPath ] ) );
+	const incomingPaths = new Map( looseRows.map( row => [ row.memberPath.toLowerCase(), row.memberPath ] ) );
 	// A loose file at an alias path: the same bytes as its member change
 	// nothing; other bytes end the alias, and the path becomes a member.
 	const endedAliases = new Set();
 	const servedRows = looseRows.filter( ( row ) => {
-		const alias = aliasByPath.get( row.publicPath.toLowerCase() );
+		const alias = aliasByPath.get( row.memberPath.toLowerCase() );
 		if ( !alias ) return true;
 		if ( previousByPath.get( alias.of.toLowerCase() )?.sha256 === row.sha256 ) return false;
 		endedAliases.add( alias.path.toLowerCase() );
@@ -79,14 +102,14 @@ export async function patchAssetPackGroupFromLooseFiles( options ) {
 	} );
 
 	const changedExisting = servedRows.filter( ( row ) => {
-		const previousAsset = previousByPath.get( row.publicPath.toLowerCase() );
+		const previousAsset = previousFor( row );
 		return previousAsset && previousAsset.sha256 !== row.sha256;
 	} );
 	const newPaths = servedRows
-		.filter( ( row ) => !previousByPath.has( row.publicPath.toLowerCase() ) )
+		.filter( ( row ) => !previousFor( row ) )
 		.map( ( row ) => row.publicPath );
 	const affectedPackPaths = new Set(
-		changedExisting.map( ( row ) => previousByPath.get( row.publicPath.toLowerCase() ).packPath )
+		changedExisting.map( ( row ) => previousFor( row ).packPath )
 	);
 
 	if ( affectedPackPaths.size === 0 && newPaths.length === 0 ) {
@@ -134,7 +157,8 @@ export async function patchAssetPackGroupFromLooseFiles( options ) {
 			previousPack,
 			members,
 			targetBytes: previousGroup.targetBytes,
-			hashCachePath: options.hashCachePath
+			hashCachePath: options.hashCachePath,
+			jsonMemberCacheRoot: options.jsonMemberCacheRoot
 		} );
 		nextPacks[packIndex] = rebuilt.groups[0].packs;
 		// The rebuild decides anew which of these rows are members and which
@@ -156,7 +180,7 @@ export async function patchAssetPackGroupFromLooseFiles( options ) {
 		// manifest on the next append. Give each delta its own immutable namespace.
 		const deltaHash = sha256Hex( Buffer.from( JSON.stringify(
 			servedRows
-				.filter( ( row ) => !previousByPath.has( row.publicPath.toLowerCase() ) )
+				.filter( ( row ) => !previousFor( row ) )
 				.sort( ( a, b ) => compareText( a.publicPath, b.publicPath ) )
 		) ) );
 		const newRoot = path.join( outputRoot, "slots", `new-${deltaHash}` );
@@ -164,6 +188,7 @@ export async function patchAssetPackGroupFromLooseFiles( options ) {
 			publicRoot,
 			outputRoot: newRoot,
 			hashCachePath: options.hashCachePath,
+			jsonMemberCacheRoot: options.jsonMemberCacheRoot,
 			targetBytes: previousGroup.targetBytes,
 			groups: [
 				{
@@ -221,12 +246,29 @@ async function rebuildExistingPackSlot( options ) {
 	const dataStart = packDataStart( identity, options.previousPack.path );
 	const hydratedPaths = [];
 	try {
+		// Each member rebuilds from its loose source when one exists: the
+		// raw .json a derived member is derived from (packedJsonSource),
+		// else the member's own loose file (a gzip-primary .json.gz, or a
+		// member kept packed-only). Only a member with neither is hydrated
+		// from the pack's own bytes, as before.
+		const memberSources = [];
 		for ( const member of options.members ) {
-			const targetPath = containedPublicFile( options.publicRoot, member.path );
-			const targetStats = await stat( targetPath ).catch( () => undefined );
-			if ( targetStats?.isFile() ) {
+			const sourcePath = packedJsonSource( member.path );
+			const sourceStats = await stat( containedPublicFile( options.publicRoot, sourcePath ) )
+				.catch( () => undefined );
+			if ( sourceStats?.isFile() ) {
+				memberSources.push( sourcePath );
 				continue;
 			}
+			if ( sourcePath !== member.path ) {
+				const memberStats = await stat( containedPublicFile( options.publicRoot, member.path ) )
+					.catch( () => undefined );
+				if ( memberStats?.isFile() ) {
+					memberSources.push( member.path );
+					continue;
+				}
+			}
+			const targetPath = containedPublicFile( options.publicRoot, member.path );
 			const bytes = decodeStoredMember(
 				storedMemberBytes( identity, dataStart, member, options.previousPack.path ),
 				member
@@ -234,19 +276,21 @@ async function rebuildExistingPackSlot( options ) {
 			await mkdir( path.dirname( targetPath ), { recursive: true } );
 			await writeFile( targetPath, bytes );
 			hydratedPaths.push( targetPath );
+			memberSources.push( member.path );
 		}
 
 		const rebuilt = await buildAssetPacks( {
 			publicRoot: options.publicRoot,
 			outputRoot: options.outputRoot,
 			hashCachePath: options.hashCachePath,
+			jsonMemberCacheRoot: options.jsonMemberCacheRoot,
 			targetBytes: options.targetBytes,
 			groups: [
 				{
 					name: options.members[0].group,
 					load: "manual",
 					targetBytes: options.targetBytes,
-					files: options.members.map( ( member ) => member.path )
+					files: memberSources
 				}
 			]
 		} );

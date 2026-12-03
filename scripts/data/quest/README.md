@@ -161,6 +161,10 @@ The calls are read the way the server's Lua bindings store them
 - **Delivery, `LuaSetDeliverMissionData`** (86AB00): the end NPC, (count, item)
   pairs, and the hand-over line.
 
-The 52 `LuaSetRealTime` quests are daily in the original. Until the calendar-day
-reset lands (#4933 slice 3), they keep their achievement limit of 1 for good.
-That interim rule is not native.
+The 52 `LuaSetRealTime` quests are daily in the original (#4933 slice 3): the
+script's flag projects as `DailyReset`, the server's daily owner
+(`apps/server/internal/game/quest/daily.go`) zeroes such a quest's completion
+count at the first offer on a new real calendar day, and the count-limit menu
+row projects as `CountLimitSymbol` for the day the quest is spent. 42 of the
+52 are among the projected 79 today; the rest project as dailies when they
+leave the audit.

@@ -256,6 +256,7 @@ UiEvent
 export type UiEvent =
 	| { kind: "whisper-target"; gid: number; }
 	| { kind: "world-select"; gid: number; }
+	| { kind: "player-menu"; gid: number; x: number; y: number; }
 	| {
 		kind: "quickslot-preferences";
 		value: import("@/engine/foundation/ui/extended-quickslot").ExtendedQuickslotOptions;

@@ -92,7 +92,10 @@ for ( const [width, height] of [ [ 1024, 768 ], [ 1920, 1080 ] ] ) {
 				f.ui.event( { kind: "activate", id: "ub-menu:83" } );
 				scene = settle( f, 31000 );
 				assert.equal( scene?.controls.some( c => c.id.startsWith( "ub-menu:" ) ), false );
-				assert.ok( scene?.controls.some( c => c.id === "main-popup-drag" ) );
+				// Party opens: the main popup, or the later party window once its layout loads (#5259).
+				assert.ok(
+					scene?.controls.some( c => c.id === "main-popup-drag" || c.id === "window-drag:party-v1696" )
+				);
 			} finally {
 				f.dispose();
 			}

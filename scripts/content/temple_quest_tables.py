@@ -39,8 +39,9 @@ quest no NPC offers. Their givers are native Hotan, Chinese and European
 NPCs and their four weapon rewards are native degree 6 to 9 rares; their
 gather and delivery items are the 47 ITEM_QNO_FW_* rows
 temple_quest_items_import.py stages under SRO_FORGOTTEN_WORLD_ENTRY, so they
-follow that switch. Their 52 daily quests run once only for now: interim
-until #4933 slice 3 (the calendar-day reset), not native.
+follow that switch. Their 52 daily quests reset on the server at the first
+offer on a new real calendar day (#4933 slice 3); the client rows carry only
+the per-day limit and the count-limit line, as native.
 
 A quest whose giver, rewards or items the build does not carry is left out
 whole, rows and text alike (the rewards join the questdata row, so a half

@@ -33,6 +33,9 @@ import (
 // objective (the other 15 wait in the audit for a direct skill-point reward).
 const (
 	forgottenWorldProjected = 79
+	// Projected dailies: 52 LuaSetRealTime quests in the snapshot, 42 of
+	// them among the 79 (the rest wait in the audit).
+	forgottenWorldDailies = 42
 	// The fixture questdata ids start above every shipped and imported id.
 	forgottenWorldFixtureID = 900000
 	// The first fixture RefObjID of the table's quest items and weapons.
@@ -191,6 +194,7 @@ func TestForgottenWorldQuestTableIsTheCensus(t *testing.T) {
 	}
 	seen := map[string]bool{}
 	objectives := map[ObjectiveKind]int{}
+	dailies := 0
 	for _, spec := range specs {
 		if !strings.HasPrefix(spec.Codename, "QNO_FW_") || talisman[spec.Codename] || seen[spec.Codename] {
 			t.Errorf("%s is not a new Forgotten World quest once", spec.Codename)
@@ -200,6 +204,17 @@ func TestForgottenWorldQuestTableIsTheCensus(t *testing.T) {
 		if spec.MaxCompletions != 1 || spec.DivideType != 5 || spec.KindByte != 1 {
 			t.Errorf("%s: limit %d divide %d kind %d", spec.Codename, spec.MaxCompletions, spec.DivideType, spec.KindByte)
 		}
+		// The LuaSetRealTime quests are dailies (#4933 slice 3): 52 in the
+		// snapshot, 42 of them projected here, each with its limit line.
+		if spec.DailyReset {
+			dailies++
+			if spec.CountLimitSymbol == "" {
+				t.Errorf("%s is a daily without its count-limit line", spec.Codename)
+			}
+		}
+	}
+	if dailies != forgottenWorldDailies {
+		t.Errorf("%d projected dailies, want %d", dailies, forgottenWorldDailies)
 	}
 	for kind, want := range forgottenWorldObjectives {
 		if objectives[kind] != want {

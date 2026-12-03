@@ -83,6 +83,9 @@ const UPDATE_NOTICE_TEXT = {
 const RELEASE_RELOAD_KEY = "sro-release-reload-ms";
 const RELEASE_RELOAD_GAP_MS = 60 * 1000;
 const V1696_QUICKSLOT_KEY = "sro:v1696:quickslots:1"; // Port-only, not native (v1.696 interface, #5118): scoped bindings.
+// Maximum right-click travel in CSS pixels before it is a camera drag.
+const PLAYER_MENU_CLICK_SLOP = 4;
+const SECONDARY_MOUSE_BUTTON = 2;
 
 /*
 ================
@@ -123,7 +126,8 @@ export function createPlatform(
 	blocksUi: ( x: number, y: number ) => boolean = () => false,
 	onWorldClick: ( x: number, y: number, click?: WorldClickInput ) => void = () => {},
 	onWorldHover: ( point: readonly [number, number] | null ) => void = () => {},
-	placementArmed: () => boolean = () => false
+	placementArmed: () => boolean = () => false,
+	onWorldPlayerMenu: ( x: number, y: number, uiX: number, uiY: number ) => void = () => {}
 ): Platform {
 	const lifetime = new AbortController();
 	let lastUi: UiSemantics | null = null;
@@ -626,6 +630,37 @@ export function createPlatform(
 		signal: lifetime.signal
 	} );
 	let uiPointer = false;
+	let playerMenuPress: { x: number; y: number; moved: boolean; } | null = null;
+	window.addEventListener( "blur", () => {
+		playerMenuPress = null;
+	}, { signal: lifetime.signal } );
+	window.addEventListener( "mousemove", event => {
+		if ( !playerMenuPress ) return;
+		if (
+			Math.hypot( event.clientX - playerMenuPress.x, event.clientY - playerMenuPress.y ) > PLAYER_MENU_CLICK_SLOP
+		) {
+			playerMenuPress.moved = true;
+		}
+	}, { signal: lifetime.signal } );
+	// Port-only, not native (v1.696 interface, #5118): release a stationary right-click as a player-menu pick.
+	window.addEventListener( "mouseup", event => {
+		if ( event.button !== SECONDARY_MOUSE_BUTTON || !playerMenuPress ) return;
+		const press = playerMenuPress;
+		playerMenuPress = null;
+		if ( press.moved || Math.hypot( event.clientX - press.x, event.clientY - press.y ) > PLAYER_MENU_CLICK_SLOP ) {
+			return;
+		}
+		if ( event.target !== canvas || !experimental.v1696Interface || bindings.mouseMode !== 0 || placementArmed() ) {
+			return;
+		}
+		const [uiX, uiY] = uiPoint( event ), box = canvas.getBoundingClientRect();
+		if ( blocksUi( uiX, uiY ) || box.width <= 0 || box.height <= 0 ) return;
+		if (
+			event.clientX < box.left || event.clientX >= box.right || event.clientY < box.top ||
+			event.clientY >= box.bottom
+		) return;
+		onWorldPlayerMenu( (event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height, uiX, uiY );
+	}, { signal: lifetime.signal } );
 	const timeMs = () => performance.timeOrigin + performance.now();
 	// Owner-authorized port-only mobile gestures. Only the game surface opts
 	// out of browser pan/zoom; DOM editors and UI controls keep their own input.
@@ -725,6 +760,13 @@ export function createPlatform(
 		// button (1 in mode 0, 2 in mode 1) must not also fire quickslot 0:
 		// a cancel sends nothing.
 		const actions = worldMousedownActions( bindings.mouseMode, event.button, blocked, placementArmed() );
+		// Port-only, not native (v1.696 interface, #5118): a right click can open a player menu.
+		if (
+			experimental.v1696Interface && event.button === SECONDARY_MOUSE_BUTTON && !blocked &&
+			!actions.cancel && !actions.shortcut && !placementArmed()
+		) {
+			playerMenuPress = { x: event.clientX, y: event.clientY, moved: false };
+		}
 		if ( actions.cancel ) onUi( { kind: "activate", id: "summon-flower-cancel" } );
 		// 67CCA0: the mode's shortcut button uses quickslot 0 (CIFUnderBar
 		// 0x204 in mode 1, 0x207 in mode 0); the other button orbits.
@@ -749,6 +791,7 @@ export function createPlatform(
 	canvas.addEventListener( "pointercancel", event => {
 		if ( event.pointerType === "touch" ) touchCamera.up( event.pointerId );
 		uiPointer = false;
+		playerMenuPress = null;
 		onInput( { kind: "release", timeMs: timeMs() } );
 	}, { signal: lifetime.signal } );
 	const layoutKeys = createLayoutKeys();
