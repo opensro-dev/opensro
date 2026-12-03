@@ -24,13 +24,16 @@ waits for its ground click). The worker arms and judges the click; the
 server's siege summon check (action/siege_tablet.go) stays authoritative.
 
 CIFInventory_ItemUsePredicate_5529E0 (read in asm) tests the item
-record's requirement bitmask (+0x2AC) against six character-state
-checks (827DB0..827EA0 on the 0xCED160 manager) and passes when any
-selected check passes. This port does not model the bitmask: it takes
-the predicate as a live ground position standing (its refusal is
-UIIT_STT_FORT_ITEMUSE_ERROR_POSITION), an approximation the server's
-own summon checks bound. The point a click picks is still the
-server's own range and ground checks to judge.
+record's requirement bitmask (+0x2AC, Param5) against six
+character-state checks (827DB0..827EA0 on the 0xCED160 manager) and
+passes when any selected check passes. The six checks are the
+fortress roles themselves (827DB0 = role 1, 827E10 = role 4, ...):
+each selected check compares the guild member record's role byte
+for equality, and a member holds one role, so the predicate is the
+member's role byte AND the item's mask - the same test the
+server's repair admission runs. Its refusal is
+UIIT_STT_FORT_ITEMUSE_ERROR_POSITION. The point a click picks is
+still the server's own range and ground checks to judge.
 
 ===========================================================================
 */
@@ -118,9 +121,12 @@ export interface SiegeGroundInput {
 	readonly guild: { readonly id: number; readonly name: string; };
 	// The item's Range (itemdata +0x23C).
 	readonly range: number;
-	// The port's stand-in for the 5529E0 predicate: a live ground
-	// position stands for the local player (see the banner).
-	readonly position: boolean;
+	// The item's requirement bitmask (itemdata +0x2AC, Param5): the
+	// fortress roles the item names (see the banner).
+	readonly roleMask: number;
+	// The local guild member's fortress role byte (0 when the member
+	// holds no fortress role).
+	readonly role: number;
 }
 
 /*
@@ -131,7 +137,7 @@ siegeGroundPlan
 record (0xE1); a tablet or flag with no fortress war running (0xE2; the
 flag's 5613E4 makes the tablet's test), a guard scroll
 with one running (0xEE); a guard scroll whose guild is not the
-fortress's occupying guild (0xE5); the position predicate (0xE0).
+fortress's occupying guild (0xE5); the 5529E0 role predicate (0xE0).
 ================
 */
 export function siegeGroundPlan( input: SiegeGroundInput ): SiegeGroundPlan {
@@ -144,7 +150,7 @@ export function siegeGroundPlan( input: SiegeGroundInput ): SiegeGroundPlan {
 		const holder = input.fortress.wars.find( row => row.id === here.id )?.name;
 		if ( !holder || holder !== input.guild.name ) return { refusal: SIEGE_GROUND_REFUSAL_NOT_HOLDER };
 	}
-	if ( !input.position ) return { refusal: SIEGE_GROUND_REFUSAL_POSITION };
+	if ( (input.role & input.roleMask) === 0 ) return { refusal: SIEGE_GROUND_REFUSAL_POSITION };
 	return { fortress: here.id, range: input.range };
 }
 

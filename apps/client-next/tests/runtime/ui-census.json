@@ -7522,7 +7522,7 @@
 					"writes": 0
 				},
 				"sendGameplay": {
-					"reads": 13,
+					"reads": 12,
 					"writes": 0
 				},
 				"sendGlobalChat": {
