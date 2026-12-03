@@ -17,60 +17,11 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { collectGuideImageReferences } from "../../../../scripts/build/shared/guideImageReferences.mjs";
 import { readGameText, TEXTDATA_FOLDER, imagePublicRoot } from "../../../../scripts/build/shared/resourceIo.mjs";
-import { gameImagePng } from "../../../../scripts/build/textures/gameImages.mjs";
+import { gameImageTexture } from "../../../../scripts/build/textures/gameImages.mjs";
 import path from "node:path";
 import { readGameLocalizedTextDataRows } from "../../../../scripts/build/shared/textDataIo.mjs";
 import { readPublishedAssetBytes, readPublishedAssetJson } from "../../../../scripts/lib/publishedAsset.mjs";
-import { inflateSync } from "node:zlib";
 
-/*
-================
-pngPixels
-
-A PNG's RGBA pixels, filters undone: two encoders of the same image
-write different bytes, so the published file and a fresh conversion
-compare by pixel, not by byte.
-================
-*/
-function pngPixels( bytes ) {
-	let offset = 8, width = 0, height = 0;
-	const compressed = [];
-	while ( offset < bytes.length ) {
-		const length = bytes.readUInt32BE( offset ), type = bytes.subarray( offset + 4, offset + 8 ).toString();
-		const data = bytes.subarray( offset + 8, offset + 8 + length );
-		if ( type === "IHDR" ) {
-			width = data.readUInt32BE( 0 );
-			height = data.readUInt32BE( 4 );
-		}
-		if ( type === "IDAT" ) compressed.push( data );
-		offset += 12 + length;
-	}
-	const raw = inflateSync( Buffer.concat( compressed ) ), stride = width * 4;
-	const pixels = Buffer.alloc( width * height * 4 );
-	let previous = Buffer.alloc( stride );
-	for ( let y = 0; y < height; y++ ) {
-		const row = raw.subarray( y * (stride + 1) + 1, (y + 1) * (stride + 1) ), filter = raw[y * (stride + 1)];
-		const current = Buffer.alloc( stride );
-		for ( let x = 0; x < stride; x++ ) {
-			const left = x >= 4 ? current[x - 4] : 0, up = previous[x], corner = x >= 4 ? previous[x - 4] : 0;
-			let value = row[x];
-			if ( filter === 1 ) value = (value + left) & 0xff;
-			else if ( filter === 2 ) value = (value + up) & 0xff;
-			else if ( filter === 3 ) value = (value + ((left + up) >> 1)) & 0xff;
-			else if ( filter === 4 ) {
-				const guess = left + up - corner,
-					dLeft = Math.abs( guess - left ),
-					dUp = Math.abs( guess - up ),
-					dCorner = Math.abs( guess - corner );
-				value = (value + (dLeft <= dUp && dLeft <= dCorner ? left : dUp <= dCorner ? up : corner)) & 0xff;
-			}
-			current[x] = value;
-		}
-		current.copy( pixels, y * stride );
-		previous = current;
-	}
-	return pixels;
-}
 /*
 ================
 load
@@ -86,7 +37,7 @@ const { createGameplay } = await load( "src/engine/runtime/simulation/worker/ses
 const { createEntities } = await load( "src/engine/runtime/simulation/worker/session/world/entities/entities.ts" );
 const { generalGuideArticles, CLOSING_ARTICLE } = await load( "src/engine/foundation/ui/guide-catalog.ts" );
 
-test("guide publication discovers inline images and preserves converted retail pixels", async () => {
+test("guide publication discovers inline images and publishes the retail containers", async () => {
 	assert.deepEqual(
 		collectGuideImageReferences(
 			'<IMG src="interface\\guide\\gd_start.ddj"><img src="interface/guide/gd_start.ddj">'
@@ -99,11 +50,11 @@ test("guide publication discovers inline images and preserves converted retail p
 	assert.ok( references.includes( "interface/image/eguide_minimap.ddj" ) );
 	for ( const reference of references ) {
 		const relative = path.join( "Media_extracted", reference.replace( /\.ddj$/, ".texture" ) );
-		// The published PNG is the archive image's own conversion now
-		// (textures/gameImages.mjs), not a staged copy: same pixels.
+		// The published image is the archive image's own native container
+		// (textures/gameImages.mjs), not a staged copy: the same bytes.
 		assert.deepEqual(
-			pngPixels( await readFile( path.join( imagePublicRoot, relative ) ) ),
-			pngPixels( await gameImagePng( `Media/${reference}` ) ),
+			await readFile( path.join( imagePublicRoot, relative ) ),
+			gameImageTexture( `Media/${reference}` ),
 			reference
 		);
 	}

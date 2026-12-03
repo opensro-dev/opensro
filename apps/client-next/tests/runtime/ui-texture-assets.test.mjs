@@ -51,7 +51,7 @@ test("a .texture path loads as its native texture, a .png path as an image", () 
 		"https://fixture.invalid/"
 	);
 	const tile = "/assets/images/Media_extracted/minimap/1x1.texture",
-		icon = "/assets/images/Media_extracted/icon/a.texture";
+		icon = "/assets/images/Media_extracted/icon/a.png";
 	loader.step( [ tile, icon ], 0 );
 	assert.deepEqual( requests.map( r => r.decode ), [ undefined, "png" ] );
 	results.set( 1, { kind: "bytes", buffer: ntx1( 256, 256 ) } );

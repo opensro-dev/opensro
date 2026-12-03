@@ -265,7 +265,7 @@ test("the Tomb page shows the beta roster's other players on its floor", () => {
 		{ gid: 2, regionId: 0x8007, ...at, name: "Peer" },
 		{ gid: 3, regionId: 0x8006, ...at, name: "Below" }
 	] );
-	assert.ok( textures.some( t => t.endsWith( "map_world_jinf01.texture" ) ), "the Tomb B1 page is shown" );
+	assert.ok( textures.some( t => t.endsWith( "map_world_jinf01.png" ) ), "the Tomb B1 page is shown" );
 	// The peer on B1 only: B2's player and the local player have no sign here.
 	assert.equal( count( textures ), 1 );
 	assert.equal( count( caveTextures( [] ) ), 0 );
@@ -290,7 +290,7 @@ test("a party member on the dungeon page wears one sign: the party's on their fl
 		members: [ member( 0x8006 ) ],
 		floor: "map-floor:" + 0x8006 + ":0"
 	} );
-	assert.ok( below.some( t => t.endsWith( "map_world_jinf02.texture" ) ), "the B2 page is shown" );
+	assert.ok( below.some( t => t.endsWith( "map_world_jinf02.png" ) ), "the B2 page is shown" );
 	assert.equal( count( below, "mm_sign_otherplayer.texture" ), 1, "the beta sign" );
 	assert.equal( count( below, "wmap_sign_party.texture" ), 0, "no party sign off the player's floor" );
 });

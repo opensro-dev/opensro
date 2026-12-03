@@ -88,7 +88,7 @@ test("an absent catalogue decodes to null, a foreign one throws", () => {
 	assert.equal( decodeRenewalMall( undefined ), null );
 	assert.throws( () => decodeRenewalMall( { format: "something-else", sections: {} } ), /Invalid renewal mall/ );
 	const file = catalogueFile();
-	file.sections.window[1].texture = "https://example.invalid/x.png";
+	file.sections.window[1].texture = "https://example.invalid/x.texture";
 	assert.throws( () => decodeRenewalMall( file ), /Foreign renewal mall texture/ );
 	const missing = catalogueFile();
 	delete /** @type {Record<string, unknown>} */ (missing.sections).myInfo;
@@ -100,7 +100,7 @@ test("the decoder keys controls by name and keeps the later strings", () => {
 	assert.deepEqual( data.window.GDR_RENEWAL_ITEM_MALL_MID_BG.rect, [ 137, 72, 424, 519 ] );
 	assert.equal( data.window.GDR_RENEWAL_ITEM_MALL_LEFT_FRAME.frame, true );
 	assert.equal( data.strings.UIIT_CTL_SILKMALL_INIT_ITEM, "Original" );
-	assert.deepEqual( data.images, [ LATER + "mall/mall_item_wnd.png" ] );
+	assert.deepEqual( data.images, [ LATER + "mall/mall_item_wnd.texture" ] );
 });
 
 test("the window centres on the screen and never leaves its top-left", () => {
@@ -595,7 +595,7 @@ test("the wallet rows stack Silk, Earned Silk and Bonus Silk, and draw no Point 
 	assert.equal( earnedCaption[1], rows[1][1] );
 	// The last row stays inside the box's background, above the buttons.
 	const bg = defined(
-		ops.find( op => op.kind === "image" && op.path.endsWith( "mall_charac_textbox.png" ) ),
+		ops.find( op => op.kind === "image" && op.path.endsWith( "mall_charac_textbox.texture" ) ),
 		"wallet background"
 	).rect;
 	const last = rows[rows.length - 1];
@@ -686,9 +686,9 @@ test("an empty main page says so, and the admission lists every picture and fram
 	const parts = [ "left_up", "right_up", "right_down", "left_down", "left_side", "mid_up", "right_side", "mid_down" ];
 	const pictures = renewalMallPictures( ops, parts );
 	assert.equal( new Set( pictures ).size, pictures.length );
-	assert.ok( pictures.includes( LATER + "frame/mall_wnd_left_up.png" ) );
-	assert.ok( pictures.includes( LATER + "mall/mall_back_wnd.png" ) );
-	assert.ok( pictures.includes( LATER + "mall/mall_item_tab_off.png" ) );
+	assert.ok( pictures.includes( LATER + "frame/mall_wnd_left_up.texture" ) );
+	assert.ok( pictures.includes( LATER + "mall/mall_back_wnd.texture" ) );
+	assert.ok( pictures.includes( LATER + "mall/mall_item_tab_off.texture" ) );
 	assert.ok( pictures.every( path => path.startsWith( LATER ) ) );
 });
 

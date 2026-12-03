@@ -18,7 +18,7 @@ for ( const [width, height] of [ [ 1024, 768 ], [ 1920, 1080 ] ] ) {
 	for ( const on of [ false, true ] ) {
 		test(`player and pet gauges at ${width}x${height}, later skin ${on}`, () => {
 			// The shared built data may predate the importer's code-placed emblem list.
-			const png = readServedBytes( "/assets/images/v1696/interface/minimap/mm_sign_character.texture" );
+			const png = readServedBytes( "/assets/images/Media_extracted/interface/minimap/mm_sign_character.texture" );
 			const f = uiFixture(
 				undefined,
 				undefined,
@@ -74,7 +74,7 @@ for ( const [width, height] of [ [ 1024, 768 ], [ 1920, 1080 ] ] ) {
 				assert.equal( quads.some( q => q.texture === THIEF ), false );
 				if ( on ) {
 					assert.deepEqual( quads.find( q => q.texture === HUNTER )?.rect, [ 208, 31, 32, 32 ] );
-					assert.ok( quads.some( q => q.texture.endsWith( "/pmi_select_02.png" ) ) );
+					assert.ok( quads.some( q => q.texture.endsWith( "/pmi_select_02.texture" ) ) );
 					f.state.entities = [ Object.assign( {}, f.state.entities[0], { activeJob: 2 } ) ];
 					for ( let i = 0; i < 30; i++ ) f.ui.step( f.state, 5000 + i * 50 );
 					quads = f.scenes.at( -1 )?.quads ?? [];
@@ -88,7 +88,7 @@ for ( const [width, height] of [ [ 1024, 768 ], [ 1920, 1080 ] ] ) {
 					for ( let i = 0; i < 30; i++ ) f.ui.step( f.state, 9000 + i * 50 );
 					quads = f.scenes.at( -1 )?.quads ?? [];
 					assert.ok( !quads.some( q => q.texture === HUNTER || q.texture === THIEF ) );
-					assert.ok( quads.some( q => q.texture.endsWith( "/pmi_select.png" ) ) );
+					assert.ok( quads.some( q => q.texture.endsWith( "/pmi_select.texture" ) ) );
 				}
 			} finally {
 				f.dispose();
