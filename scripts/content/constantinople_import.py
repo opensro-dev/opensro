@@ -36,10 +36,12 @@ What the source authors, and what this import does with it:
 	          reads siegefortress.txt, appendFortressStructures joins
 	          zones, placements and structure records, and
 	          Authority.ForWorld binds world 5 (INS_FORT_CT, already in
-	          the shipped gameworld catalogue) to fortress id 4. The
-	          three fortress staff NPCs npcpos places in the yard are
-	          shipped characters already; staging their spawns is a
-	          population change and stays a follow-up, not this import.
+	          the shipped gameworld catalogue) to fortress id 4.
+	staff     the v1.696 npcpos standings of the fortress official (in
+	          Constantinople town, where guilds apply for the war) and
+	          of the manager, battle aide and smith (in the yard) join
+	          npcpos.txt under the shipped character ids (#5340). The
+	          source never places the trainer.
 
 The engine is later_fortress_import.add_fortress; this module names the
 fortress (SPEC) and keeps the entry points the variant's later layers
@@ -87,6 +89,12 @@ SPEC = fortress.FortressSpec(
 	open_archive=lambda root, name: sky.open_archive(root, name),
 	verify_archives=lambda root: sky.verify_archives(root),
 	default_root=lambda: build_env.v1696_input_root(),
+	# The v1.696 npcpos stands the official in Constantinople town
+	# (region 27214) and the manager, battle aide and smith in the yard.
+	# It never places NPC_EU_FORTRESS_TRAINER, so the trainer stays
+	# unplaced here too.
+	staff_codes=("NPC_EU_FORTRESS_OFFICIAL", "NPC_EU_FORTRESS_MANAGER", "NPC_EU_FORTRESS_BATTLEAIDE",
+		"NPC_EU_FORTRESS_SMITH"),
 )
 
 
