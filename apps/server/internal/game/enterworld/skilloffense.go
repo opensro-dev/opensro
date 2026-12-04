@@ -121,6 +121,7 @@ decodeSkillOffense only validates them.
 	dru, odar, ru, hr,
 	rhru, dcmp           +0x3E4, +0x270, ...   SkillBuffModifiers
 	heal, mwhh, mwmh     +0x324..+0x32C        SkillHeal
+	kb                   +0x254                SkillKnockback
 	eshp                 +0x298                aura heals the lowest HP ratio
 	nmf, tele/tel2/tel3,
 	ao, pw, rpkt, qest,
@@ -188,6 +189,12 @@ func noteParameterIndex(fields []string, row *SkillRow) {
 			}
 		case 0x7265716e: // reqn
 			row.Reqi.All = true
+		case tagKnockback: // kb +0x254, indexed on every row: monsters and the fort stone knock back too
+			chance, chanceOK := word(i + 1)
+			distance, distanceOK := word(i + 2)
+			if chanceOK && distanceOK {
+				row.Knockback = SkillKnockback{Present: true, Chance: chance, Distance: distance}
+			}
 		case tagEfr: // efr; kind 1 is the action area at +0x28C, kind 2 a persistent area at +0x290, kind 3 at +0x294
 			kind, kindOK := word(i + 1)
 			radius, radiusOK := word(i + 3)
@@ -428,7 +435,6 @@ func decodeSkillOffense(fields []string, row *SkillRow) string {
 		// att or cm; the single record carries the status roll.
 		row.StatusCast = true
 		row.Threat = threat
-		row.Knockback = statusCastKnockback(fields)
 		row.OffensiveArea, row.Threat.Area = threat.Area, SkillOffensiveArea{}
 		row.Attack.ImpactCount = 1
 		row.OffensiveStagePinned = true
@@ -596,15 +602,14 @@ func decodeSkillOffense(fields []string, row *SkillRow) string {
 			if i+arity >= len(fields) {
 				return "offense:invalid-envelope-or-arguments"
 			}
-			var args [2]uint32
-			for j := range args {
+			// noteParameterIndex records the pair (row.Knockback); the
+			// attack only refuses a malformed one.
+			for j := range arity {
 				v, valid := textdataInt(fields[i+j+1])
 				if !valid || v < 0 || v > 0xffffffff {
 					return "offense:invalid-envelope-or-arguments"
 				}
-				args[j] = uint32(v)
 			}
-			row.Knockback = SkillKnockback{Present: true, Chance: args[0], Distance: args[1]}
 		case 0x746e7432: // tnt2: flat aggression, cumulative percentage
 			arity = 2
 			if i+arity >= len(fields) {
