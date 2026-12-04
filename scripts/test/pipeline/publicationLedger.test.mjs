@@ -352,8 +352,30 @@ test("an unclaimed non-ASCII name is a damaged copy, never archived", async () =
 		{ archiveRoot: path.join( root, "archive" ) }
 	)
 		.then( () => "", error => error.message );
-	assert.match( message, /non-ASCII names no build owner claims/ );
+	assert.match( message, /damaged non-ASCII names no build owner claims/ );
 	await stat( damagedFile );
+	await rm( damagedFile );
+});
+
+test("an unclaimed Hangul name is the source's spelling, not a damaged copy", async () => {
+	await publicFile( "/assets/images/live.png" );
+	// A BC7 variant of a Korean-named rock texture, left when the BC7 set
+	// was turned off (#5460): the r-4f7823eff release build stopped on it.
+	const stale = await publicFile( "/assets/texture-variants/bc7/rock mt/\uC911\uC2EC\uBCBD.texture" );
+	await commitEveryOwner( {
+		"resource-build": async () => {
+			await ledger.claimPublicPaths( [ "/assets/images/live.png" ] );
+		}
+	} );
+	const report = await audit.auditClaims(
+		[ { name: "game-images", files: [ "/assets/images/live.png" ] } ],
+		{ archiveRoot: path.join( root, "archive" ) }
+	);
+	// No refusal; a file no pack group sweeps is not packed and stays put.
+	assert.deepEqual( report.suspectNames, [] );
+	assert.equal( report.archived, true );
+	await stat( stale );
+	await rm( stale );
 });
 
 test("a named baseline refuses a still-claimed path the new index drops", async () => {
