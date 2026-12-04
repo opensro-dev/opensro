@@ -338,7 +338,10 @@ game exactly: the talismans do not exist and nothing is admitted, sent or shown.
 4. **Opening the window.** A system-menu entry with the book icon, only where the book is on.
 5. **One switch.** `SRO_CAP110_TEMPLE` covers the whole feature.
 
-Not in this PR: a casting bar and any removal of registrations.
+Not in this PR: any removal of registrations. Registration has no casting
+time natively: the v1.188 item-use packet handler calls the use inline and
+registers immediately, and the collection cast gauge (`0x30DA`) is sent only
+by the quest countdown command (#5285).
 
 ## Collection Book quests (#4933)
 
