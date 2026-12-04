@@ -32,7 +32,7 @@ export function fpsRow( result ) {
 		result.world.toFixed( 2 )
 	} ms/f${cpuRow( result )}${allocated}${counts ? "  | " + counts : ""}${gpuRow( result.gpuProcess )}${
 		gpuTimeRow( result.gpuTime )
-	}${poseRow( result.poseEligibility )}`;
+	}${poseRow( result.poseEligibility )}${poseWorkRow( result.poseWork )}`;
 }
 
 /*
@@ -49,6 +49,21 @@ function cpuRow( result ) {
 		result.cpuMax.toFixed( 1 )
 	} ms  missed ${(result.missedShare * 100).toFixed( 1 )}%`;
 }
+/*
+================
+poseWorkRow
+
+The window's held, deferred and forced poses, the forced ones' cost, and
+the pose age as it ended (--counts).
+================
+*/
+function poseWorkRow( work ) {
+	if ( !work ) return "";
+	return `  poses held ${work.held} deferred ${work.deferred} forced ${work.mandatory} (${
+		work.mandatoryMs.toFixed( 1 )
+	} ms) age max ${work.ageMaxMs.toFixed( 0 )} mean ${work.ageMeanMs.toFixed( 0 )} ms`;
+}
+
 /*
 ================
 poseRow

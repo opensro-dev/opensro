@@ -117,3 +117,24 @@ export function budgetFailures( rows, budget ) {
 	}
 	return failures;
 }
+
+/*
+================
+poseWorkWindow
+
+The pose work of one measurement window: the counters' growth from
+before to after, and the pose age as the window ended. Null when either
+reading is missing.
+================
+*/
+export function poseWorkWindow( before, after ) {
+	if ( !before || !after ) return null;
+	return {
+		held: after.held - before.held,
+		deferred: after.deferred - before.deferred,
+		mandatory: after.mandatory - before.mandatory,
+		mandatoryMs: after.mandatoryMs - before.mandatoryMs,
+		ageMaxMs: after.ageMaxMs,
+		ageMeanMs: after.ageMeanMs
+	};
+}

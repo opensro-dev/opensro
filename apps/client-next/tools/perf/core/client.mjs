@@ -21,7 +21,7 @@ import {
 import { resetMissionMovementFixture } from "../../../../../scripts/lib/missionMovementFixture.mjs";
 import { defaultVideoOptions, frameLimits } from "../../../src/engine/foundation/rendering/video-options.ts";
 import { bootPlayableSession } from "../../../tests/browser/helpers/playable-session.mjs";
-import { cpuFrameStats } from "./frame-budget.mjs";
+import { cpuFrameStats, poseWorkWindow } from "./frame-budget.mjs";
 
 export const CHARACTER = assertCharacterAllowed( process.env.SRO_PROBE_CHARACTER ?? "asd2", {
 	context: "frame benchmark"
@@ -344,8 +344,10 @@ export async function measure( page, name, ms, drive, frameLimit = 0 ) {
 		globalThis.__benchLoop = true;
 		globalThis.__benchLastFrame = undefined;
 	} );
+	const poseBefore = await poseWorkOf( page );
 	const started = Date.now();
 	await drive( () => Date.now() - started < ms );
+	const poseWork = poseWorkWindow( poseBefore, await poseWorkOf( page ) );
 	const [intervals, rows, movement, inputs, longFrames, timeOriginMs, lastFrameMs] = await page.evaluate( () => {
 		globalThis.__benchLoop = false;
 		return [
@@ -370,6 +372,7 @@ export async function measure( page, name, ms, drive, frameLimit = 0 ) {
 	return {
 		name,
 		timeOriginMs,
+		poseWork,
 		frames: intervals.length,
 		fps: 1000 / mean( intervals ),
 		// The span the counted intervals cover (page performance.now() ms):
@@ -767,4 +770,16 @@ export async function createCaptures(
 			await tracing.stop( { rawOutputPath: trace } );
 		}
 	};
+}
+
+/*
+================
+poseWorkOf
+
+The renderer's pose work counters (characters.ts stats().poseWork), or
+null when the page has no bench runtime or its renderer has none.
+================
+*/
+function poseWorkOf( page ) {
+	return page.evaluate( () => globalThis.__benchRuntime?.characterStats?.().poseWork ?? null );
 }

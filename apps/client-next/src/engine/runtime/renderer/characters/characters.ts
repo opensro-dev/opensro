@@ -329,6 +329,8 @@ const EQUIPMENT_SOCKET_PREFIX = "equipment:";
 // Missing-clip reports one renderer holds between takes: each pose evaluator
 // already reports a name once, so this only bounds an undrained owner.
 const MAX_POSE_DEGRADATIONS = 32;
+// Pose ages are reported in milliseconds of the presentation clock.
+const MS_PER_SECOND = 1000;
 // graphHolderTransform's result, consumed by advanceGraphEmitter before the
 // next emitter asks for it.
 const graphHolder = new Float32Array( 16 );
@@ -629,6 +631,11 @@ export function createCharacters( random?: import("@/engine/contracts/presentati
 	// stats add the live ones, so cpuEvaluations only grows: a measurement
 	// window may subtract two readings even when peers leave or change model.
 	let retiredCpuEvaluations = 0;
+	// The pose work since the renderer began, never reset, so a measurement
+	// window subtracts two readings (stats().poseWork): poses the crowd
+	// gate held, optional poses the frame budget deferred, evaluations an
+	// input forced past both gates, and the milliseconds those took.
+	const poseWork = { held: 0, deferred: 0, mandatory: 0, mandatoryMs: 0 };
 	// The culling sphere of the actor being tested, [x, y, z, radius]; reused.
 	const sphere = new Float64Array( 4 );
 	// The last main (non-preview) frame's culling inputs and
@@ -916,12 +923,16 @@ export function createCharacters( random?: import("@/engine/contracts/presentati
 			(frameWork?.remaining() === 0 || poseSeconds >= state.sampled && poseSeconds - state.sampled < interval)
 		) {
 			probe?.characterCount( "cosmetic-pose-deferred" );
+			poseWork.deferred++;
 			return state.pose;
 		}
 		// A cold evaluator contains only rest transforms. Resource replacement,
 		// action entry and protected actors must initialize before any LOD gate.
-		if ( !mustSample && !lodAllowed ) return state.pose;
-		const started = optional && frameWork ? performance.now() : 0;
+		if ( !mustSample && !lodAllowed ) {
+			poseWork.held++;
+			return state.pose;
+		}
+		const started = mustSample || optional && frameWork ? performance.now() : 0;
 		state.pose.bodyVolume( actor.bodyVolume?.index, actor.bodyVolume?.female );
 		state.pose.setBoneRotation( actor.boneRotation?.bone ?? "", actor.boneRotation?.rotation ?? null );
 		if (
@@ -947,7 +958,12 @@ export function createCharacters( random?: import("@/engine/contracts/presentati
 		}
 		state.sampled = poseSeconds;
 		state.clip = actor.clip;
-		if ( optional && frameWork ) frameWork.spend( performance.now() - started );
+		const spent = started ? performance.now() - started : 0;
+		if ( optional && frameWork ) frameWork.spend( spent );
+		if ( mustSample ) {
+			poseWork.mandatory++;
+			poseWork.mandatoryMs += spent;
+		}
 		if ( share ) {
 			let samples = framePoses!.get( actor.model );
 			if ( !samples ) {
@@ -959,6 +975,26 @@ export function createCharacters( random?: import("@/engine/contracts/presentati
 			else samples.set( actor.time, [ { actor, pose: state.pose } ] );
 		}
 		return state.pose;
+	}
+	/*
+	================
+	poseAges
+
+	How old the owned poses' last samples are at the last prepared frame,
+	in milliseconds: the largest and the mean. A pose the gates held keeps
+	its age; an evaluated one is 0.
+	================
+	*/
+	function poseAges(): { max: number; mean: number; } {
+		let max = 0, sum = 0, count = 0;
+		for ( const state of ownedPoses.values() ) {
+			if ( state.sampled === undefined ) continue;
+			const age = Math.max( 0, poseSeconds - state.sampled ) * MS_PER_SECOND;
+			max = Math.max( max, age );
+			sum += age;
+			count++;
+		}
+		return { max, mean: count ? sum / count : 0 };
 	}
 	/*
 	================
@@ -3888,6 +3924,7 @@ the next full prepare pass, so this may run between frames.
 			}
 			let liveOwnedCpuEvaluations = 0;
 			for ( const state of ownedPoses.values() ) liveOwnedCpuEvaluations += state.pose.cpuEvaluations();
+			const ages = poseAges();
 			return {
 				poseEligibility,
 				cullSlack,
@@ -3910,7 +3947,8 @@ the next full prepare pass, so this may run between frames.
 				residencyPasses,
 				gpuAnimation: gpuAnimation?.(),
 				liveOwnedCpuEvaluations,
-				cpuEvaluations: retiredCpuEvaluations + liveOwnedCpuEvaluations
+				cpuEvaluations: retiredCpuEvaluations + liveOwnedCpuEvaluations,
+				poseWork: { ...poseWork, ageMaxMs: ages.max, ageMeanMs: ages.mean }
 			};
 		},
 		/*
