@@ -23,12 +23,14 @@ marker-kept identity and its placeholder name cell, with the later
 client's English name and its icon.
 
 The granted skills are dormant codename strings here: nothing reads
-them until the skill import and the server socket rules land, which is
-why the stones may exist before either. Their name keys
-(SN_ITEM_ETC_SOCKET_STONE_*) sit in none of the later Media text
-tables, so an on-build against a tree that lacks them in its own text
-tables stops at the shared pass's name refusal rather than staging a
-nameless item. A switch off removes exactly what the marker records.
+them until the skill import and the server socket rules land. The
+Alexandria accessory packages stay parked (PENDING_USE) until the
+server slice gives the stones a use, so no build sells an inert stone
+ahead of the rules. Their name keys (SN_ITEM_ETC_SOCKET_STONE_*) sit
+in none of the later Media text tables, so an on-build against a tree
+that lacks them in its own text tables stops at the shared pass's
+name refusal rather than staging a nameless item. A switch off
+removes exactly what the marker records.
 The shard is this import's own (itemdata_370000.txt, free between the
 Battle Arena 360000 band and the temple 380000 band): one importer
 owns one shard.
@@ -116,8 +118,8 @@ SPEC = later_items_import.ItemsImport(
 	limits=(
 		"The socket stones (#3911): inert items until the server socket rules and the client "
 		"socket window land; their granted-skill params are dormant codenames.",
-		"Shops may sell the stones while SRO_SOCKET_ALCHEMY is on (the Alexandria packages "
-		"deferred on them stay deferred wherever the import is off).",
+		"The Alexandria accessory packages stay parked (PENDING_USE) until the server slice "
+		"gives the stones a use, so no build sells an inert stone ahead of the rules.",
 	),
 )
 

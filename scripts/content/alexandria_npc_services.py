@@ -32,10 +32,11 @@ GOODS_TAB = 2
 GOODS_SLOT = 4
 # Items the port has no use for yet, by code prefix, with the issue that
 # brings the use: a package of nothing else waits instead of selling a
-# dead item. Nothing is parked today: the last entry, the socket stones,
-# left when their item import landed (#3911); a package whose items a
-# build does not import waits through the missing-items report instead.
-PENDING_USE = {}
+# dead item. The socket stones stay parked even though their item import
+# landed (#3911): what un-parks them is the server slice that gives them
+# a use (make/insert/remove rules, promotion to the shard registry), so
+# no build sells an inert stone ahead of the rules.
+PENDING_USE = {"ITEM_ETC_SOCKET_STONE_": "#3911 socket alchemy"}
 
 
 # ================
