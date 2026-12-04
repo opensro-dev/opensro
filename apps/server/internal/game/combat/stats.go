@@ -47,6 +47,12 @@ type Stats struct {
 	// awake Devil's Spirit's stone option (port-only, UniqueDamage).
 	Unique              bool
 	UniqueDamagePercent uint32
+	// Rarity is the attacking monster's rarity byte (population kind in
+	// the high nibble, base grade in the low): the damage lane scales a
+	// monster attacker's attack-power range by it. Only a monster
+	// instance's projection sets it; a player's snapshot keeps zero,
+	// which the scale reads as an ordinary monster anyway.
+	Rarity uint8
 	// Structure is the defending fortress structure: the hit-outcome
 	// routine's target-side group replaces the lane formula for hits on
 	// it (StructureHitDamage, monster.MonsterRef.Structure).

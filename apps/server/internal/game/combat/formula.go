@@ -26,6 +26,12 @@ const (
 	// IgnoreDefenseResultFlag is the hit-record flag byte bit (0x20) set when
 	// MATTR_AVATAR_MDIA procs, skipping parry and defense in every lane.
 	IgnoreDefenseResultFlag uint8 = 0x20
+	// partyMonsterAttackScale is the attack-power multiplier routine's
+	// float32 1.2 for a party monster (population kind 1).
+	partyMonsterAttackScale = float32(1.2)
+	// monsterAttackPowerCap is the ceiling the native range getters
+	// hold each scaled range end to (their double 999999).
+	monsterAttackPowerCap = 999999.0
 )
 
 // Roll32767 returns one value in the same inclusive 0..32767 domain as the
@@ -339,6 +345,49 @@ func defenseAbsorption(defender Stats, calculation AttackCalculation) float32 {
 
 /*
 ================
+MonsterAttackPowerScale
+
+The monster attack-power multiplier the native range getters apply
+to a monster attacker's range ends: a party monster (population kind
+1) attacks at the float32 1.2, and a grade-6 elite at 1.5 more (the
+double 1.5 on the float32 base, stored back as a float32). Every
+other population kind keeps 1, and grades other than 6 keep the base:
+giants and titans scale in the damage tail instead
+(MonsterDamageScale).
+================
+*/
+func MonsterAttackPowerScale(rarity uint8) float32 {
+	base := float32(1)
+	if rarity>>4 == populationKindParty {
+		base = partyMonsterAttackScale
+	}
+	if rarity&0x0f == gradeElite {
+		return float32(float64(base) * largeMonsterDamageFactor)
+	}
+	return base
+}
+
+/*
+================
+monsterAttackPowerEnd
+
+One end of a monster attacker's range after the multiplier: the
+scaled sum held to the native getters' 0..999,999.
+================
+*/
+func monsterAttackPowerEnd(value float64, scale float32) float64 {
+	scaled := value * float64(scale)
+	if scaled < 0 {
+		return 0
+	}
+	if scaled > monsterAttackPowerCap {
+		return monsterAttackPowerCap
+	}
+	return scaled
+}
+
+/*
+================
 resolveLane
 ================
 */
@@ -358,6 +407,15 @@ func resolveLane(attacker, defender Stats, calculation AttackCalculation, lane l
 	}
 	attackMin += float64(attack.Min)
 	attackMax += float64(attack.Max)
+	// A monster attacker's range ends are the stat-plus-skill sum the
+	// native range getters scale by the attacker's kind and hold to
+	// their cap (#5283); a player's ends never pass through the
+	// monster multiplier.
+	if !calculation.Player {
+		scale := MonsterAttackPowerScale(attacker.Rarity)
+		attackMin = monsterAttackPowerEnd(attackMin, scale)
+		attackMax = monsterAttackPowerEnd(attackMax, scale)
+	}
 
 	// Mastery enhancement: absent MAAT is zero; each absent mastery ID
 	// contributes one, otherwise consume the learned level, and choose the
