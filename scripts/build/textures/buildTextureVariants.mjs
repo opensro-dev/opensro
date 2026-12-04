@@ -77,6 +77,7 @@ options
 ================
 */
 function options( argv ) {
+	/** @type {{ jobs: number, only: string, limit: number, out: string | null, roundtrip: string | null }} */
 	const out = {
 		jobs: buildJobs(),
 		only: "/assets/",
@@ -252,6 +253,10 @@ alone: a miss goes through the pass's worker, which stores what it wrote.
 ================
 */
 function textureVariantAction( publicPath, roots ) {
+	// The walk admits only paths textureVariantPath maps; anything else
+	// reaching here broke that rule, and has no output to name.
+	const variantPath = textureVariantPath( publicPath, VARIANT );
+	if ( !variantPath ) throw new Error( `texture variant ${publicPath} has no variant path` );
 	return defineAction( {
 		name: `texture-variant:${publicPath}`,
 		// The pass replaces a variant whole (it removes the target first):
@@ -260,7 +265,7 @@ function textureVariantAction( publicPath, roots ) {
 		inputRoot: roots.source,
 		inputs: [ publicPath.slice( 1 ) ],
 		outputRoot: roots.output,
-		outputs: [ textureVariantPath( publicPath, VARIANT ).replace( /^\//, "" ) ],
+		outputs: [ variantPath.replace( /^\//, "" ) ],
 		code: [ ENCODE_MODULE ],
 		params: { encoder: ENCODERS.astcenc.version, preset: PRESET },
 		run: async () => {
@@ -366,7 +371,7 @@ export async function buildTextureVariants( flags = {} ) {
 				const action = store ? textureVariantAction( publicPath, roots ) : null;
 				const key = store ? await keyOf( store, action ) : null;
 				const record = store ? await readRecord( store, key ) : undefined;
-				if ( record ) {
+				if ( record && store && action ) {
 					// Await first, then add: `placed += await ...` reads placed before the
 					// await, and a worker resuming in between loses its count.
 					const laid = await materialize( store, action, record );
@@ -403,7 +408,9 @@ export async function buildTextureVariants( flags = {} ) {
 				else encoded++;
 				if ( mask.length ) masked++;
 				const variant = Buffer.concat( [ levels, mask ] );
-				const target = path.join( outputRoot, ...textureVariantPath( publicPath, VARIANT ).split( "/" ) );
+				const variantPath = textureVariantPath( publicPath, VARIANT );
+				if ( !variantPath ) throw new Error( `texture variant ${publicPath} has no variant path` );
+				const target = path.join( outputRoot, ...variantPath.split( "/" ) );
 				mkdirSync( path.dirname( target ), { recursive: true } );
 				// A new file renamed over the target, never a write through the
 				// link a stored hit laid (publishVariant).

@@ -102,6 +102,7 @@ options
 ================
 */
 function options( argv ) {
+	/** @type {{ jobs: number, only: string, limit: number, out: string | null, roundtrip: string | null }} */
 	const out = {
 		jobs: buildJobs(),
 		only: "/assets/",
@@ -196,6 +197,10 @@ the two sets never collide in the store.
 ================
 */
 function bc7TextureVariantAction( publicPath, roots ) {
+	// The walk admits only paths textureVariantPath maps; anything else
+	// reaching here broke that rule, and has no output to name.
+	const variantPath = textureVariantPath( publicPath, VARIANT );
+	if ( !variantPath ) throw new Error( `BC7 texture variant ${publicPath} has no variant path` );
 	return defineAction( {
 		name: `texture-variant-bc7:${publicPath}`,
 		// The pass replaces a variant whole (it removes the target
@@ -204,7 +209,7 @@ function bc7TextureVariantAction( publicPath, roots ) {
 		inputRoot: roots.source,
 		inputs: [ publicPath.slice( 1 ) ],
 		outputRoot: roots.output,
-		outputs: [ textureVariantPath( publicPath, VARIANT ).replace( /^\//, "" ) ],
+		outputs: [ variantPath.replace( /^\//, "" ) ],
 		code: [ BC7_ENCODE_MODULE ],
 		params: { encoder: ENCODERS.texconv.version },
 		run: async () => {
@@ -339,7 +344,7 @@ export async function buildBc7TextureVariants( flags = {} ) {
 				const action = store ? bc7TextureVariantAction( publicPath, roots ) : null;
 				const key = store ? await keyOf( store, action ) : null;
 				const record = store ? await readRecord( store, key ) : undefined;
-				if ( record ) {
+				if ( record && store && action ) {
 					// The source bytes stay unread; the digest still
 					// reaches usedDigests so the encoder cache keeps
 					// the entry a later action miss falls back on.
@@ -369,7 +374,9 @@ export async function buildBc7TextureVariants( flags = {} ) {
 				else encoded++;
 				if ( mask.length ) masked++;
 				const variant = Buffer.concat( [ levels, mask ] );
-				const target = path.join( outputRoot, ...textureVariantPath( publicPath, VARIANT ).split( "/" ) );
+				const variantPath = textureVariantPath( publicPath, VARIANT );
+				if ( !variantPath ) throw new Error( `BC7 texture variant ${publicPath} has no variant path` );
+				const target = path.join( outputRoot, ...variantPath.split( "/" ) );
 				mkdirSync( path.dirname( target ), { recursive: true } );
 				// A new file renamed over the target, never a write through
 				// a link sharing the cache entry's bytes (publishVariant).
