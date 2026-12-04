@@ -86,8 +86,8 @@ test("the worker decodes a populated answer newest first, whole or not at all", 
 	const payload = new Uint8Array( snapshotBytes( 1_700_000_200_000, KILLS ) );
 	assert.equal( history.receive( { opcode: OP_UNIQUE_HISTORY_SNAPSHOT, payload } ), true );
 	const feed = history.current();
-	assert.equal( feed.serverNowMs, 1_700_000_200_000 );
-	assert.deepEqual( feed.kills, KILLS );
+	assert.equal( feed?.serverNowMs, 1_700_000_200_000 );
+	assert.deepEqual( feed?.kills, KILLS );
 	assert.throws(
 		() =>
 			history.receive( {
@@ -96,7 +96,7 @@ test("the worker decodes a populated answer newest first, whole or not at all", 
 			} ),
 		/Truncated|tail/
 	);
-	assert.deepEqual( history.current().kills, KILLS, "a refused frame changed nothing" );
+	assert.deepEqual( history.current()?.kills, KILLS, "a refused frame changed nothing" );
 });
 
 test("the row reads off by default and only on when turned on", () => {
