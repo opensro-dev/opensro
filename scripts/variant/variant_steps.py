@@ -860,11 +860,27 @@ class Runner:
 	# ================
 	def named_step(self, index: int):
 		"""One step settled, with the build's progress naming it while it runs."""
-		build_progress.begin_step(self.steps[index]["name"])
+		# The writer advance names for the paths this step's effect lays.
+		self.settling = self.steps[index]["name"]
+		build_progress.begin_step(self.settling)
 		try:
 			return self.settle_step(index)
 		finally:
+			self.follow_journal(index)
 			build_progress.end_step()
+
+	# ================
+	# follow_journal
+	#
+	# The journal's own tree past one more step: its recorded effect, as
+	# the build that wrote the journal left it. Without it the trail's
+	# "then" stayed empty, and every moved read was told as "gone"
+	# (#625: 18 steps rerun to the same effect, none naming the real read).
+	# ================
+	def follow_journal(self, index: int):
+		entry = self.recorded_entry(index)
+		if entry is not None:
+			self.journal_tree.apply(entry.get("effect") or [])
 
 	# ================
 	# settle_step
@@ -1087,7 +1103,19 @@ class Runner:
 	def advance(self, effect: list[list]):
 		self.state = chain(self.state, effect)
 		self.tree.apply(effect)
-		self.writers.update((relative.casefold(), self.settling) for relative, _ in effect)
+		for relative, _ in effect:
+			self.note_writer(relative.casefold())
+
+	# ================
+	# note_writer
+	#
+	# The settling step as the last writer of a path and of each folder
+	# above it: a step stale on a folder's listing names who moved it.
+	# ================
+	def note_writer(self, folded: str):
+		while folded:
+			self.writers[folded] = self.settling
+			folded = folded.rpartition("/")[0]
 
 	# ================
 	# write_journal
