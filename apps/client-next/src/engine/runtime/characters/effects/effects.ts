@@ -254,6 +254,27 @@ function importedProjectileBasis(
 		backZ = f( z * inverse );
 	return importedModelBasis( [ backZ, 0, f( -backX ), 0, 1, 0, backX, 0, backZ ] );
 }
+/*
+================
+programPlacementYaw
+
+The placement yaw that draws a flying .efp program as native does. Its
+mover keeps the native fYaw its Initialize caller hands it (SetYaw 8536C0
+stores it at +0x88), and transform event 3 (CIDecoMoveObj_OnTransformEvent
+8E0E20, rotation axis byte +0xD4 = 1) builds the program's matrix with
+451A10: m11 = cos, m13 = sin (CRT_sin 9C4680, fsin at 9C46ED), m31 = -sin,
+m33 = cos (CRT_cos 9C4550, fcos at 9C45BD). That is D3DX's RotationY of
+-fYaw, so the program's local +Z lands on (-sin, 0, cos) of the yaw.
+placement() lays local +Z on (sin, 0, cos) of its argument, so the program
+takes the negated yaw (#5534: an Ice Bolt drawn with +fYaw was mirrored
+about the flight by twice the yaw, a full quarter turn toward diagonal
+targets). The flight keeps the native fYaw for its own arc offset
+(projectile-time.ts); only the drawn pose is negated.
+================
+*/
+function programPlacementYaw( nativeYaw: number ): Radians {
+	return radians( -nativeYaw );
+}
 /** One decoded stage binding; see stageBinding. */
 type StageBinding = {
 	readonly bone: string | null;
@@ -4023,6 +4044,11 @@ export function createCharacterEffects(
 						continue;
 					}
 					let pose = flightPose ?? visual.actor.pose;
+					// Only a yaw-axis mover (+0xD4 = 1): an AT_TARGET program turns
+					// about X instead (8DE6C0 sets +0xD4 = 0; effectRotation).
+					if ( visual.flight && isEffectProgramModel( visual.actor.model ) && !visual.actor.effectRotation ) {
+						pose = { ...pose, yaw: programPlacementYaw( pose.yaw ) };
+					}
 					if ( visual.attachment.kind === "entity" && entity ) {
 						const anchor = entity.gid === gameplay?.localGid && localPose ?
 							localPose :
