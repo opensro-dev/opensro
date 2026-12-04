@@ -88,6 +88,7 @@
 		"SRO_REBUILD_LOCK_TOKEN": "lock hand-off between a holder and its children; carries no content (rebuild_lock.py, rebuildLock.mjs)",
 		"SRO_REQUIRE_GAME_DATA": "gate scope: which checks a local gate runs; the build reads none (check_go_server.mjs STEP_ENVIRONMENT)",
 		"SRO_RUN_TEMP": "where: names a folder or tool the build uses, never what it writes (lib/runTemp.mjs)",
+		"SRO_RUN_TEMP_ROOT": "where: names a folder or tool the build uses, never what it writes; it only steers where scratch goes (lib/generatedRoot.mjs resolveRunTempRoot)",
 		"SRO_SERVER_GAME_DATA_CACHE_ROOT": "where: names a folder or tool the build uses, never what it writes (check_go_server.mjs STEP_ENVIRONMENT)",
 		"SRO_SERVER_GAME_DATA_MANIFEST_DIGEST": "gate scope: which checks a local gate runs; the build reads none (check_go_server.mjs STEP_ENVIRONMENT)",
 		"SRO_SERVER_GAME_DATA_ROOT": "where: names a folder or tool the build uses, never what it writes (world/paths.mjs)",
