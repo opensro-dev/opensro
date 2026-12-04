@@ -133,6 +133,7 @@ type basicAttackIntent struct {
 	ResumeBasic    bool                  // transition resolves the current weapon after the explicit action closes
 	ResumeNotified bool                  // the skill-to-basic count transition has reached the actor
 	ComboRootID    uint32                // nonzero only after a root stage commits; never supplied by the client
+	ChainPercent   float32               // action percent captured when the chain root committed; zero until then
 	DivisionID     string
 	CharacterName  string
 	TargetGid      uint32
@@ -636,6 +637,12 @@ func (rt *Runtime) advanceBasicAttackIntent(character *enterworld.Character, int
 	if intent.SingleCast {
 		alive := rt.combatTargetExists(intent.DivisionID, snapshot, intent.TargetGid)
 		lifecycle, _ := skill.ActionLifecycleMs()
+		// The cast's motion plays at the caster's action rate, so the
+		// stage boundaries are the percent-scaled action times; an
+		// unscaled wait lets a sped cast's later stages flush at packet
+		// arrival, after the drawn swing (#5163).
+		percent := rt.chainActionPercent(intent.DivisionID, character, skill, intent)
+		lifecycle = scaledActionLifecycleMs(lifecycle, percent)
 		if intent.ComboRootID != 0 || skill.ChainNext != 0 {
 			// The root deco carries the chain's one authored clip, so the
 			// bracket closes only when the last performed stage's whole
@@ -647,6 +654,7 @@ func (rt *Runtime) advanceBasicAttackIntent(character *enterworld.Character, int
 		if skill.ChainNext != 0 && alive {
 			if intent.ComboRootID == 0 {
 				intent.ComboRootID = skill.ID
+				intent.ChainPercent = percent
 			}
 			intent.SkillID = skill.ChainNext
 			// Native stage pacing: the client sends the next stage when
@@ -705,6 +713,45 @@ func chainStageMark(intent basicAttackIntent, nowMs int64) int64 {
 		return nowMs
 	}
 	return intent.NextActionMs
+}
+
+/*
+==================
+chainActionPercent
+
+The action percent pacing a cast's stage schedule. A running chain
+keeps the percent its root committed with: the client captures its
+animation rate once when the cast's motion starts, so a status change
+mid-chain must not pull the later stage boundaries off the drawn clip.
+Any other cast reads the caster's live percent.
+==================
+*/
+func (rt *Runtime) chainActionPercent(division string, character *enterworld.Character, skill enterworld.SkillRow, intent basicAttackIntent) float32 {
+	if intent.ComboRootID != 0 && intent.ChainPercent != 0 {
+		return intent.ChainPercent
+	}
+	stats, _, err := rt.playerCombatStats(division, character)
+	if err != nil {
+		return 100
+	}
+	percent, _ := stats.Param(actionSpeedParameter)
+	return rt.playerSkillActionPercent(division, character, skill, percent)
+}
+
+/*
+==================
+scaledActionLifecycleMs
+
+An authored action lifetime at an action percent, with the same
+float32 scaling the action-recovery path applies: percent is a time
+scale, so 125 runs the action a quarter longer and 80 a fifth shorter.
+==================
+*/
+func scaledActionLifecycleMs(lifecycle uint64, percent float32) uint64 {
+	if percent <= 0 || percent == 100 {
+		return lifecycle
+	}
+	return uint64(int64(float32(float64(lifecycle) * float64(percent) / 100)))
 }
 
 /*
