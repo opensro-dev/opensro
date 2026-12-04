@@ -1,14 +1,14 @@
 /*
 ===========================================================================
 
-fortress_structure_aura.go - the fortress structures' holder-side auras
+fortress_structure_aura.go - the fortress structures' guild auras
 
 The defensive positions, the headquarters and the flags carry no
 attack: their authored skill is a standing area (efr kind 3, select 32)
 whose program is a buff - flat and percent attack and defense words
 (dru / odar), hit point and mana recovery rates (irgc), or, for the
 healing flag, a five-second share-of-maximum heal on its pulse. At war
-the lane keeps every holder-side resident inside a standing structure's
+the lane keeps every resident of the structure's guild inside its
 area holding an instance of its skill, retiring the instance of one
 that steps out, and pulses the healing flag's heal on the same clock
 the towers strike by. Off a war nothing stands: the native target
@@ -199,19 +199,22 @@ func (rt *Runtime) auraStructures(division string, world instance.ID) []monster.
 ================
 structureAuraSide
 
-Whether a resident's guild stands on the structure's side: a flag's
-owner guild and its union, else the fortress's holder and its allies.
-INFERENCE: the structure skills' native target check resolves the side
-through the casting object's owner guild; a flag belongs to the guild
-that placed it, a structure to the holder.
+Whether a resident's guild is the structure's guild: a flag's owner
+guild, a camp's builder, else the fortress's holder. The structure
+skills' area filter (select 32) admits members of the caster's guild
+alone: the native target check compares the player's guild with the
+flag's or the structure's guild and has no union test (#5327).
 ================
 */
-func (rt *Runtime) structureAuraSide(division string, record fortress.Record, structure monster.Instance, guildID int64) bool {
+func structureAuraSide(record fortress.Record, structure monster.Instance, guildID int64) bool {
 	owner := int64(structure.SiegeGuildID)
-	if owner == 0 {
-		return rt.fortressDefender(division, record, guildID)
+	if owner == 0 && structure.Owner != nil {
+		owner = int64(structure.Owner.GuildID)
 	}
-	return guildID != 0 && (guildID == owner || rt.Unions != nil && rt.Unions.Allied(division, owner, guildID))
+	if owner == 0 {
+		owner = record.Holder()
+	}
+	return guildID != 0 && guildID == owner
 }
 
 /*
@@ -251,11 +254,11 @@ func (rt *Runtime) structureAuraSkill(structure monster.Instance) (enterworld.Sk
 ================
 structureAuraBeneficiaries
 
-The holder-side residents standing in the structure's area - each
+The structure's guild members standing in its area - each
 player followed by its companions, in the candidate order the monster
 scans walk - bounded by the area's authored cap, which counts
-companions as the pulse's cap counts them. A guildless resident, an
-enemy of the holder and one past the reach (the area's radius with
+companions as the pulse's cap counts them. A guildless resident, a
+resident of another guild (its union included) and one past the reach (the area's radius with
 both body radii added, as the shape-1 selection measures) is refused,
 as the structure skills' native target checks refuse them; a resident
 in body modes 2..4 is refused, while a companion is judged by its
@@ -287,7 +290,7 @@ func (rt *Runtime) structureAuraBeneficiaries(division string, record fortress.R
 		if candidate.owner.GuildID != nil {
 			guildID = *candidate.owner.GuildID
 		}
-		if !rt.structureAuraSide(division, record, structure, guildID) {
+		if !structureAuraSide(record, structure, guildID) {
 			continue
 		}
 		if math.Hypot(simulation.WorldDistance2D(center, candidate.pose), candidate.pose.Y-center.Y) >
