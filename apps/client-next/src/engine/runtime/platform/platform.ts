@@ -518,6 +518,13 @@ export function createPlatform(
 	} );
 	document.addEventListener( "visibilitychange", () => {
 		if ( document.visibilityState === "visible" ) visibleAgain = true;
+		// A page that hides without a window blur (a Linux workspace switch
+		// can occlude without blurring) ends every held key, as blur does:
+		// the native client re-reads GetKeyState each frame, so a hold
+		// there cannot outlive the switch (BR-261204-0830-6ADC).
+		if ( document.visibilityState === "hidden" ) {
+			onInput( { kind: "release", timeMs: timeMs() } );
+		}
 	}, { signal: lifetime.signal } );
 	const loading = document.getElementById( "startup-loading" );
 	const loadingLabel = loading?.querySelector( ".sro-boot-loading__label" );
@@ -870,7 +877,15 @@ export function createPlatform(
 	window.addEventListener(
 		"keyup",
 		event => {
-			if ( !event.code ) return;
+			// A keyup the browser cannot name (an IME artifact on Linux)
+			// names no key to release, so it ends every hold, as blur does:
+			// a named hold (the blind key hid every player and monster for
+			// one reporter) must not outlive the release that ended it
+			// (BR-261204-0830-6ADC).
+			if ( !event.code ) {
+				onInput( { kind: "release", timeMs: timeMs() } );
+				return;
+			}
 			onInput( { kind: "key", code: layoutKeys.up( event.code, event.key ), down: false, timeMs: timeMs() } );
 		},
 		{ signal: lifetime.signal }
