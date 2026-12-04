@@ -81,7 +81,7 @@ from variant.variant_journal import (
 	EMPTY_STATE, JOURNAL_FIELD, JOURNAL_FORMAT, JOURNAL_VERSION, REACH_KEYING, STATE_PART,
 	arguments_digest, chain, effects_state, journal_path, moved_parts, parts_key, portable_journal,
 )
-from core.sro_paths import REPO_ROOT, tree_state_root
+from core.sro_paths import EXTRACTED_FOLDER, REPO_ROOT, tree_state_root
 from variant.variant_keys import CODE_COMPONENTS
 from core import build_env
 
@@ -108,6 +108,9 @@ SNAPSHOT_NOTE_SECONDS = 0.05
 # either (#5204).
 RECORD_NOTE_SECONDS = 1.0
 MEBIBYTE = 1048576
+# The journal argument naming the native client (build_alexandria_variant
+# runner.load).
+NATIVE_ARGUMENT = "native"
 
 
 #============================================================================
@@ -301,6 +304,29 @@ class StepReached(Exception):
 
 
 # ================
+# archive_root_native
+#
+# A journal's "native" argument as this build names the same client.
+# Before #5593 the native argument was the client's extraction
+# (<root>/extracted); since, it is the client root whose archives the
+# importers read in place. A journal recorded at <root>/extracted, loaded
+# with <root>, is the same client read a new way, not a moved input:
+# treated as moved, every variant built before #5593 refused its next
+# release (#5187's guard, no --force on the release road). The steps
+# that read the native tree still rerun, on their own source keys; a
+# different client still names the move.
+# ================
+def archive_root_native(recorded: dict, arguments: dict, variant: Path) -> dict:
+	was, now = recorded.get(NATIVE_ARGUMENT), arguments.get(NATIVE_ARGUMENT)
+	if not was or not now or was == now:
+		return recorded
+	old = variant_stamp.located_path(was, variant)
+	if old.name != EXTRACTED_FOLDER or old.parent != variant_stamp.located_path(now, variant):
+		return recorded
+	return {**recorded, NATIVE_ARGUMENT: now}
+
+
+# ================
 # Runner
 #
 # One build's walk over the registered steps. Register every step
@@ -457,6 +483,7 @@ class Runner:
 		if not isinstance(entries, list) or not all(isinstance(entry, dict) for entry in entries):
 			return False
 		recorded, entries = portable_journal(body["arguments"], entries)
+		recorded = archive_root_native(recorded, self.arguments, self.variant)
 		if recorded != self.arguments:
 			# Named, old and new, as the folders they are (located_text):
 			# "the journal's arguments differ" alone once sent a build
