@@ -123,6 +123,24 @@ async function upToDate( recorded ) {
 
 /*
 ================
+commitRefusingLanes
+
+Commits the publication. When it refuses kept outputs, the lane memo drops
+the records that kept them before the error goes on, so the next build
+reruns those lanes, as the refusal says.
+================
+*/
+async function commitRefusingLanes( laneMemo ) {
+	try {
+		await commitPublication();
+	} catch ( error ) {
+		if ( laneMemo && Array.isArray( error?.refused ) ) await laneMemo.forget( error.refused );
+		throw error;
+	}
+}
+
+/*
+================
 build
 
 One resource build under the generated-assets lock.
@@ -151,7 +169,7 @@ async function build() {
 	// The closing phases are timed too: 39 s after the prune said nothing
 	// in staging run 9 (#5204).
 	const timed = timedStep( "resource-build" );
-	await timed( "publicationCommit", () => commitPublication() );
+	await timed( "publicationCommit", () => commitRefusingLanes( results.laneMemo ) );
 	await timed( "laneMemoCommit", async () => results.laneMemo?.commit() );
 	for ( const line of formatResourceBuildSummary( results ) ) console.log( line );
 
