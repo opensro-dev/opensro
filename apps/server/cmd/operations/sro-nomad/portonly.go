@@ -157,12 +157,12 @@ func (settings portOnlySettings) comingSoonShards() string {
 ================
 jobVariables
 
-Adds the settings to the GameWorld job's variables.
+Adds the settings to the GameWorld job's variables as its one shard_env
+map (shardsettings.JobEnv, opensro-ops #683): the job declares no
+variable per row, and Nomad refuses an undeclared one.
 ================
 */
 func (settings portOnlySettings) jobVariables(variables map[string]any) map[string]any {
-	for name, value := range settings {
-		variables[name] = value
-	}
+	variables[shardsettings.JobEnvVariable] = shardsettings.JobEnv(settings)
 	return variables
 }

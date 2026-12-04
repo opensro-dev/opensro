@@ -33,9 +33,11 @@ func gameWorldJob(t *testing.T) string {
 ================
 TestTableMatchesTheJobFile
 
-Every table row has a job variable whose default is the row's, and the
-job passes it to the GameWorld as the row's environment variable: the job
-file, sro-nomad and the catalogue build cannot drift apart.
+The job takes every table-filled setting through its one shard_env map,
+merged into the GameWorld's env (opensro-ops #683), so a new table row
+needs no job edit. A Built row is still its own job variable, whose
+default is the row's and which the job passes as the row's environment
+variable: the job file, sro-nomad and the catalogue build cannot drift.
 ================
 */
 func TestTableMatchesTheJobFile(t *testing.T) {
@@ -44,23 +46,80 @@ func TestTableMatchesTheJobFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	job := string(data)
+	shardEnv := regexp.MustCompile(`(?s)variable "` + JobEnvVariable + `" \{(.*?)\n\}`).FindStringSubmatch(job)
+	if shardEnv == nil || !regexp.MustCompile(`type\s*=\s*map\(string\)`).MatchString(shardEnv[1]) {
+		t.Fatalf("the job file has no map(string) variable %q", JobEnvVariable)
+	}
+	if !regexp.MustCompile(`\},\s*var\.` + JobEnvVariable + `\)`).MatchString(job) {
+		t.Fatalf("the job does not merge var.%s into the GameWorld's env", JobEnvVariable)
+	}
 	seenEnv := map[string]bool{}
 	for _, s := range Settings {
 		if seenEnv[s.Env] {
 			t.Fatalf("%s is in the table twice", s.Env)
 		}
 		seenEnv[s.Env] = true
-		block := regexp.MustCompile(`(?s)variable "` + regexp.QuoteMeta(s.NomadVar) + `" \{(.*?)\n\}`).FindStringSubmatch(job)
-		if block == nil {
-			t.Fatalf("the job file has no variable %q", s.NomadVar)
+		if s.Source == Built {
+			requireJobVariable(t, job, s)
 		}
-		def := regexp.MustCompile(`default\s*=\s*"([^"]*)"`).FindStringSubmatch(block[1])
-		if def == nil || def[1] != s.Default {
-			t.Fatalf("variable %q default %v, table %q", s.NomadVar, def, s.Default)
+	}
+}
+
+/*
+================
+requireJobVariable
+
+A Built row's own job variable, its default the row's, passed to the
+GameWorld as the row's environment variable.
+================
+*/
+func requireJobVariable(t *testing.T, job string, s Setting) {
+	t.Helper()
+	block := regexp.MustCompile(`(?s)variable "` + regexp.QuoteMeta(s.NomadVar) + `" \{(.*?)\n\}`).FindStringSubmatch(job)
+	if block == nil {
+		t.Fatalf("the job file has no variable %q", s.NomadVar)
+	}
+	def := regexp.MustCompile(`default\s*=\s*"([^"]*)"`).FindStringSubmatch(block[1])
+	if def == nil || def[1] != s.Default {
+		t.Fatalf("variable %q default %v, table %q", s.NomadVar, def, s.Default)
+	}
+	if !regexp.MustCompile(`\n\s*` + regexp.QuoteMeta(s.Env) + `\s*=\s*var\.` + regexp.QuoteMeta(s.NomadVar) + `\s*\n`).MatchString(job) {
+		t.Fatalf("the job does not pass var.%s as %s", s.NomadVar, s.Env)
+	}
+}
+
+/*
+================
+TestJobEnvCarriesEveryTableRow
+
+The map the job merges holds every table-filled row, under its
+environment name, at its value; no Built row and nothing else.
+================
+*/
+func TestJobEnvCarriesEveryTableRow(t *testing.T) {
+	getenv := func(name string) string {
+		if name == "SRO_V1696_SOCIAL" {
+			return "on"
 		}
-		if !regexp.MustCompile(`\n\s*` + regexp.QuoteMeta(s.Env) + `\s*=\s*var\.` + regexp.QuoteMeta(s.NomadVar) + `\s*\n`).MatchString(job) {
-			t.Fatalf("the job does not pass var.%s as %s", s.NomadVar, s.Env)
+		return ""
+	}
+	env := JobEnv(JobVariables(getenv, map[string]any{"unrelated": "x"}))
+	rows := 0
+	for _, s := range Settings {
+		value, present := env[s.Env]
+		if present != (s.Source == FromTable) {
+			t.Fatalf("%s present=%v, source %v", s.Env, present, s.Source)
 		}
+		if !present {
+			continue
+		}
+		rows++
+		if value != s.Value(getenv) {
+			t.Fatalf("%s = %q, want %q", s.Env, value, s.Value(getenv))
+		}
+	}
+	if len(env) != rows || env["SRO_V1696_SOCIAL"] != "on" {
+		t.Fatalf("env has %d entries for %d rows, SRO_V1696_SOCIAL=%q", len(env), rows, env["SRO_V1696_SOCIAL"])
 	}
 }
 
