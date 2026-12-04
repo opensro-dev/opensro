@@ -67,8 +67,19 @@ function smithFixture( t, holder, member = { grade: 2, role: 1 } ) {
 		targetCapabilities: SMITH_CAPABILITY,
 		npcConversation: { phase: "menu", gid: SMITH },
 		fortressForge: [
-			{ refObjId: ITEM, gold: 100, gp: 10, minutes: 2, staff: "smith", name: "Siege Ram", maxStack: 5 },
-			{ refObjId: 9002, gold: 100, gp: 10, minutes: 2, staff: "trainer", name: "Cart" }
+			{
+				fortress: 1,
+				refObjId: ITEM,
+				gold: 100,
+				gp: 10,
+				minutes: 2,
+				staff: "smith",
+				name: "Siege Ram",
+				maxStack: 5
+			},
+			{ fortress: 1, refObjId: 9002, gold: 100, gp: 10, minutes: 2, staff: "trainer", name: "Cart" },
+			// Another fortress's row never shows here (5D7DF9 keys by fortress).
+			{ fortress: 6, refObjId: 9003, gold: 100, gp: 10, minutes: 2, staff: "smith", name: "Bandit Flag" }
 		],
 		fortress: {
 			...fortress.fortressBootstrap( {

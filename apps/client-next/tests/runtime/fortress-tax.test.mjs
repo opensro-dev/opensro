@@ -23,6 +23,13 @@ const TEXT_FILE = readPublishedAssetJsonSync( "/assets/text/textuisystem.en.json
 const TEXT = TEXT_FILE.entries ?? TEXT_FILE;
 
 const MANAGER = 23;
+// Jangan's forge group with a row in each staff vector, and Bandit's
+// smith-only group (#5433: the v1.188 Bandit list has no trainer items).
+const MANAGER_FORGE = [
+	{ fortress: 1, refObjId: 19231, gold: 1, gp: 1, minutes: 1, staff: "smith" },
+	{ fortress: 1, refObjId: 19569, gold: 1, gp: 1, minutes: 1, staff: "trainer" },
+	{ fortress: 6, refObjId: 19570, gold: 1, gp: 1, minutes: 1, staff: "trainer" }
+];
 const SELF = 5;
 const COPY = {
 	SN_FORTRESS_JANGAN: "Jangan",
@@ -62,7 +69,7 @@ managerFixture
 An open talk menu with a fortress manager (capability 0x400000).
 ================
 */
-function managerFixture( t, holder, alliances = [], role = 1 ) {
+function managerFixture( t, holder, alliances = [], role = 1, forge = MANAGER_FORGE ) {
 	const sent = [];
 	const f = uiFixture( message => {
 		if ( message.kind === "gameplay" ) sent.push( message.command );
@@ -73,6 +80,7 @@ function managerFixture( t, holder, alliances = [], role = 1 ) {
 		target: MANAGER,
 		targetCapabilities: 0x400000,
 		npcConversation: { phase: "menu", gid: MANAGER },
+		fortressForge: forge,
 		fortress: taxState( holder ),
 		social: {
 			...emptySocial( "Player" ),
@@ -320,6 +328,22 @@ test("the staff employ question grows to its widest line, as 52BCF0 grows the bo
 	const widest = Math.max( ...lines.map( advance ) );
 	assert.ok( widest + 60 > 360, "the employ text is wider than the minimum box's body" );
 	assert.equal( width, Math.ceil( widest ) + 60 );
+});
+
+test("a fortress whose forge group has no trainer rows offers no trainer hire, as 5D7AD0 skips it", t => {
+	const { f, step } = managerFixture( t, "Holders", [], 1, MANAGER_FORGE.filter( item => item.staff === "smith" ) );
+	step();
+	f.ui.event( { kind: "activate", id: "npc-fortress-staff" } );
+	const ids = step()?.controls.map( c => c.id ).filter( id => id.startsWith( "npc-fortress-hire:" ) );
+	assert.deepEqual( ids, [ "npc-fortress-hire:1", "npc-fortress-hire:2" ] );
+});
+
+test("a fortress the forge table does not name offers the battle aide alone", t => {
+	const { f, step } = managerFixture( t, "Holders", [], 1, MANAGER_FORGE.filter( item => item.fortress !== 1 ) );
+	step();
+	f.ui.event( { kind: "activate", id: "npc-fortress-staff" } );
+	const ids = step()?.controls.map( c => c.id ).filter( id => id.startsWith( "npc-fortress-hire:" ) );
+	assert.deepEqual( ids, [ "npc-fortress-hire:1" ] );
 });
 
 test("the staff hire rows quote the filled fee, as 5D7AD0 prints it", t => {

@@ -1221,7 +1221,8 @@ test("weather emission consumes shared RNG before star trials on the real world 
 	value.environment = { startTimeOfDay: 0, ratePerSecond: 0, tracks: { starAlpha: [ { t: 0, value: 1 } ] } };
 	world.scene( value );
 	world.prepare( geometry, textures, 1, 0 );
-	world.weather( { mode: 3, amount: 80 } );
+	// Snow emits a quarter a point (SNOW_EMISSION_RATE): 160 admits a flake in the traced frame.
+	world.weather( { mode: 3, amount: 160 } );
 	world.prepare( geometry, textures, 1, .2 );
 	world.prepare( geometry, textures, 1, .4 );
 	random.takeTrace();

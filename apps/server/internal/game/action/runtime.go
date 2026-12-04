@@ -393,9 +393,10 @@ type Runtime struct {
 	// Fortresses is the fortress occupation and war-mode authority
 	// (ConfigurePortals installs it from siegefortress.txt).
 	Fortresses *fortress.Authority
-	// fortressForges are the forge rows by item (fortressForgeRows, set by
-	// ConfigurePortals; fortress_production.go prices orders).
-	fortressForges map[uint32]fortressForgeRow
+	// fortressForges are the forge rows by fortress and item
+	// (loadFortressForges, set by ConfigurePortals; fortress_production.go
+	// prices orders).
+	fortressForges fortressForgeTable
 	// Unions is the guild union authority the fortress war asks for the
 	// holder's allies (fortress_allies.go).
 	Unions       *union.Authority

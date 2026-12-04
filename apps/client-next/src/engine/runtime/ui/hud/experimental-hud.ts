@@ -371,6 +371,13 @@ export const EXPERIMENTAL_TABS: readonly ExperimentalTab[] = [
 						id: "experimental-smooth-camera",
 						label: "Smooth camera",
 						description: "Ease small camera jumps and the return from a wall."
+					},
+					{
+						// Port-only, not native: the wheel zooms out past the rail.
+						key: "unlimitedZoom",
+						id: "experimental-unlimited-zoom",
+						label: "Unlimited zoom out",
+						description: "The mouse wheel zooms the camera out with no limit."
 					}
 				]
 			},

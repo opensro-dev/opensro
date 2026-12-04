@@ -194,7 +194,15 @@ const OPENERS = {
 		talkTo( f );
 		Object.assign( f.state.gameplay, {
 			targetCapabilities: 0x4000000,
-			fortressForge: [ { refObjId: 9001, gold: 1, gp: 1, minutes: 1, staff: "trainer", name: "Cart" } ],
+			fortressForge: [ {
+				fortress: 1,
+				refObjId: 9001,
+				gold: 1,
+				gp: 1,
+				minutes: 1,
+				staff: "trainer",
+				name: "Cart"
+			} ],
 			fortress: {
 				...f.state.gameplay.fortress,
 				worldId: 7,

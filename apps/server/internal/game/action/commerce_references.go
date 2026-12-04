@@ -154,7 +154,7 @@ func (rt *Runtime) CommerceReferenceSeed() []wire.Frame {
 ================
 prepareCommerceReferences
 
-The seed covers every shop content and every fortress forge item. The
+The seed covers every shop content and every fortress's forge items. The
 native client reads its own refobjitem; here the production window names
 and draws the forge items, which no shop sells, from this seed.
 ================
@@ -176,7 +176,7 @@ func (rt *Runtime) prepareCommerceReferences() {
 		}
 	}
 	if source := rt.deps.ItemReferences(); source != nil {
-		for id := range fortressForgeRows() {
+		for id := range rt.fortressForges.refs() {
 			if ref, ok := source.ItemRefByID(id); ok && ref != nil && !seen[id] {
 				seen[id] = true
 				items = append(items, inventory.Item{RefObjID: id, Codename: ref.Codename, TypeFlags: ref.TypeFlags()})

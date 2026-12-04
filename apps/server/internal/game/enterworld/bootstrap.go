@@ -365,7 +365,7 @@ func buildCharacterProjection(deps *Deps, divisionID string, character *Characte
 		SessionConstants:        constantsDigest,
 		OmitSessionConstants:    omitConstants,
 		AvatarMagicOptions:      buildAvatarMagicOptions(deps),
-		SiegeItemForgeGroups:    DefaultSiegeItemForgeGroups(),
+		SiegeItemForgeGroups:    deps.SiegeItemForgeGroups,
 		SiegeFortressData:       siegeFortressRows(deps),
 		SiegeStructUpgrades:     deps.SiegeStructUpgrades,
 		GameWorldData:           DefaultGameWorldDataRows(),

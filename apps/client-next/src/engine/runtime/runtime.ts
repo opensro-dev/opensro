@@ -237,6 +237,9 @@ export function startRuntime(
 							chatHistoryScope( sessionState?.divisionId ?? "", command.character )
 						)
 					} );
+					// This tab entered this character: keep the mark
+					// the restore gate reads after a reload (#5496).
+					platform.saveTabCharacter( command.character );
 					simulation.session( command );
 				}
 				return;
@@ -445,6 +448,8 @@ export function startRuntime(
 			if ( event.kind === "experimental-preferences" ) {
 				renderer.experimentalVideo( experimentalVideo( event.value ) );
 				assets.hdTextures( event.value.hdTextures );
+				// Port-only, not native: off keeps the native 150-unit rail.
+				input.zoomRail( !event.value.unlimitedZoom );
 				assets.wholeGameInstall( event.value.wholeGameInstall );
 				// Port-only, not native (#3921): the crowd step for other
 				// players' skill effects, live from this save.
@@ -1140,6 +1145,10 @@ export function startRuntime(
 		);
 		platform.setMovementDump( bugReport.dumpMovement );
 		platform.setAssetDump( () => ({ assets: assets.snapshot?.(), audio: audio.snapshot() }) );
+		// This tab's last-entered character, for the session's restore
+		// gate (#5496): offered before browser input is accepted, so it
+		// precedes any title command this page will send.
+		simulation.session( { kind: "tab-character", name: platform.tabCharacter() } );
 		// Offers a refresh once a newer client release is live (release-watch.ts).
 		const releaseWatch = own(
 			createReleaseWatch( assets, new URL( RELEASE_PAGE, location.origin ).href, platform.runningEntry() )

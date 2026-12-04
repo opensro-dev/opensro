@@ -119,7 +119,7 @@ test("max rain settles at the steady state the emission, fall law and cull set",
 
 test("interior weather gate pauses the drops; region rebases move old drops, not newborn ones", () => {
 	const f = fixture();
-	f.weather.set( { mode: 3, amount: 10 } );
+	f.weather.set( { mode: 3, amount: 20 } );
 	f.step( 0 );
 	f.step( 1, { enabled: false } );
 	assert.equal( f.calls(), 0 );
@@ -165,7 +165,7 @@ test("native texture decoder preserves every BGRA/BC2 mip and rejects malformed 
 test("camera zoom cannot relocate precipitation or change snow variant probabilities", () => {
 	function sample( eye, choice ) {
 		const f = fixture( { choice } ), view = { ...camera, eye };
-		f.weather.set( { mode: 3, amount: 10 } );
+		f.weather.set( { mode: 3, amount: 20 } );
 		for ( const time of [ 0, 1 ] ) f.step( time, { view, at: [ 10, 20, 30 ] } );
 		const region = choice === 0 ? 2 : 1;
 		return { image: f.pool.state.uploads[0]?.image, drop: f.pool.drop( region, 0 ) };
@@ -207,13 +207,39 @@ test("late texture arrival cannot consume a different shared random stream or fr
 	assert.deepEqual( run( true ), run( false ) );
 });
 
+/*
+================
+snow emits half the port's former flakes
+
+Port-only (owner, 2026-12-04): at one amount over one span, snow emits an
+eighth of rain's drops (0.25 a point to rain's 2), where the port's former
+rate (0.5) gave a quarter.
+================
+*/
+test("snow emits half its former flakes, rain keeps its rate", () => {
+	function spawned( mode ) {
+		const f = fixture();
+		f.weather.set( { mode, amount: 160 } );
+		for ( let frame = 0; frame <= 600; frame++ ) f.step( frame / 60, { textures: new Map() } );
+		const counts = f.weather.stats().spawned;
+		return counts[0] + counts[1] + counts[2];
+	}
+	const rain = spawned( 2 ), snow = spawned( 3 );
+	assert.ok( rain > 1000, "too few drops to compare" );
+	assert.ok( Math.abs( snow * 8 - rain ) <= 8, `snow ${snow} is not an eighth of rain ${rain}` );
+});
+
 test("Kerberos event rain preserves snow, targets density ten, and owns one ambient loop", () => {
 	const sounds = [], f = fixture( { sounds } );
 	f.weather.set( { mode: 3, amount: 80, eventRain: true } );
 	f.weather.set( { mode: 3, amount: 80, eventRain: true } );
 	for ( const time of [ 0, 1 ] ) f.step( time, { textures: new Map() } );
 	assert.equal( f.weather.stats().amount, 2 );
-	assert.equal( f.pool.alive(), 5 );
+	assert.equal( f.pool.alive( 0 ), 4, "event rain emits two drops a second per amount point" );
+	// Snow emits a quarter a point (SNOW_EMISSION_RATE): the event's amount
+	// 2 leaves its first flake for the next second.
+	f.step( 2, { textures: new Map() } );
+	assert.equal( f.pool.alive( 1 ) + f.pool.alive( 2 ), 1, "event rain dropped the snow" );
 	assert.equal( sounds.length, 1 );
 	assert.equal( sounds[0].loop, true );
 	assert.equal( sounds[0].spatial, false );

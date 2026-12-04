@@ -56,6 +56,8 @@ PushPayload, a 0x3B29 subOp-6 delta, or - when Reseed is set - the
 full 0x32C4 guild block of Guild and Members. ErrorPayload is the
 position grant's worded refusal (0xB65F result 2, codes 0x58-0x5D, as
 the reference server answers); the name grant's refusals stay silent.
+Role is the position granted to TargetName, which the players around
+that member hear as 0x37D4 (peerface.go).
 ================
 */
 type grantOutcome struct {
@@ -67,6 +69,7 @@ type grantOutcome struct {
 	Members      []enterworld.GuildMemberRecord
 	MemberNames  []string
 	TargetName   string
+	Role         uint8
 	Refusal      string
 }
 
@@ -359,6 +362,7 @@ func HandlePositionGrant(deps Dependencies, divisionID string, actor *enterworld
 		PushPayload: EncodeMemberFortressRole3B29(target.JID, request.Position),
 		MemberNames: memberNamesExcept(snapshot.Members, actor.ID),
 		TargetName:  target.Name,
+		Role:        request.Position,
 	}
 }
 
