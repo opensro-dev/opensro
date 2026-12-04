@@ -10,7 +10,7 @@ indexes the skill catalog once per catalog for per-frame UI lookups.
 ===========================================================================
 */
 import { createEffectiveHp } from "./effective-hp";
-import { ENTITY_MOTION_FIELDS, keepUnchanged } from "@/engine/foundation/world/record-identity";
+import { keepUnchanged } from "@/engine/foundation/world/record-identity";
 import { mergeGameplaySnapshots } from "@/engine/foundation/gameplay/gameplay-snapshot";
 import type { EntityState, WorldBatch, WorldEvent } from "@/engine/contracts/world";
 import type { GameplayState } from "@/engine/contracts/gameplay";
@@ -155,7 +155,7 @@ export function createPresentation() {
 					// Unchanged parts keep their objects (record-identity.ts): the
 					// update is a fresh clone, and identity is what retained
 					// presentation work compares.
-					const kept = keepUnchanged( next.get( event.entity.gid ), event.entity, ENTITY_MOTION_FIELDS );
+					const kept = keepUnchanged( next.get( event.entity.gid ), event.entity );
 					writable().set( event.entity.gid, Object.freeze( kept ) );
 				} else if ( event.kind === "despawn" ) { if ( next.has( event.gid ) ) writable().delete( event.gid ); }
 				else if ( event.kind === "native" ) {

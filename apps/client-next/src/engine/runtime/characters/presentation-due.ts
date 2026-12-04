@@ -24,7 +24,7 @@ import type {
 	RecordStamp
 } from "./internal/presentation-contract";
 import type { EntityState } from "@/engine/contracts/world";
-import { ENTITY_MOTION_FIELDS } from "@/engine/foundation/world/record-identity";
+import { ENTITY_MOTION_FIELDS, ENTITY_POSE_FIELDS, sameFieldsExcept } from "@/engine/foundation/world/record-identity";
 
 /*
 ================
@@ -62,25 +62,23 @@ later; the world keeps unchanged parts' objects (record-identity.ts).
 ================
 */
 export function sameAppearanceEntity( a: EntityState, b: EntityState ): boolean {
-	if ( a === b ) return true;
-	const fields = Object.keys( a );
-	if ( fields.length !== Object.keys( b ).length ) return false;
-	for ( const field of fields ) {
-		if ( Object.hasOwn( ENTITY_MOTION_FIELDS, field ) ) continue;
-		if ( !Object.is( a[field as keyof EntityState], b[field as keyof EntityState] ) ) return false;
-	}
-	return true;
+	return sameFieldsExcept( a, b, ENTITY_MOTION_FIELDS );
 }
 
 /*
 ================
 sameMotionStamp
 
-Every term compared by value or identity, none skipped.
+Every term compared by value or identity. The entity is compared but for
+its pose sample (ENTITY_POSE_FIELDS, record-identity.ts), which a reused
+decision takes again each frame: a walker is a new record every update
+and a new drawn copy every frame, and identity alone made every mover
+decide again, and publish a full copy, each frame.
 ================
 */
 export function sameMotionStamp( a: MotionStamp, b: MotionStamp ): boolean {
-	return a.entity === b.entity && a.glb === b.glb && a.codename === b.codename && a.clips === b.clips &&
+	return sameFieldsExcept( a.entity, b.entity, ENTITY_POSE_FIELDS ) && a.glb === b.glb && a.codename === b.codename &&
+		a.clips === b.clips &&
 		a.clipFacts === b.clipFacts && a.animationStates === b.animationStates && a.commit === b.commit &&
 		a.manifest === b.manifest && a.hpZero === b.hpZero && a.abnormal === b.abnormal &&
 		a.healthDead === b.healthDead && a.pendingDeath === b.pendingDeath && a.hitToken === b.hitToken &&

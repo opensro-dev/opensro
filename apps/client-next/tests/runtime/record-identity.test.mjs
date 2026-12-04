@@ -16,8 +16,12 @@ import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-const { keepUnchanged, sameValue } = await import( "../../src/engine/foundation/world/record-identity.ts" );
-const { sameAppearanceEntity } = await import( "../../src/engine/runtime/characters/presentation-due.ts" );
+const { keepUnchanged, sameFieldsExcept, sameValue } = await import(
+	"../../src/engine/foundation/world/record-identity.ts"
+);
+const { sameAppearanceEntity, sameMotionStamp } = await import(
+	"../../src/engine/runtime/characters/presentation-due.ts"
+);
 const { createPresentation } = await import( "../../src/engine/runtime/presentation/presentation.ts" );
 
 /*
@@ -107,5 +111,27 @@ test("records that differ only in motion are the same appearance input; anything
 		"a new list counts"
 	);
 	assert.ok( !sameAppearanceEntity( before, { ...after, refObjId: 1908 } ) );
+	world.dispose();
+});
+
+test("a motion input is the same while only the pose sample moves; a path or mode change is not", () => {
+	const world = createPresentation();
+	world.apply( { sequence: 1, events: [ { kind: "spawn", entity: walker( 1 ) } ] } );
+	const [before] = world.entities();
+	world.apply( { sequence: 2, events: [ { kind: "state", entity: walker( 1 ) } ] } );
+	const [after] = world.entities();
+	// The world keeps an equal path's object, so the motion input holds.
+	assert.equal( after.movementPath, before.movementPath );
+	const stamp = entity => /** @type {any} */ ({ entity, glb: "body", clips: [] });
+	const same = ( a, b ) => {
+		const x = stamp( a ), y = { ...stamp( b ), clips: x.clips };
+		return sameMotionStamp( x, y );
+	};
+	assert.ok( same( before, { ...after, x: 3, z: 4, heading: 9, regionId: 25001, poseAtMs: 77 } ) );
+	assert.ok( !same( before, { ...after, movementPath: [ { x: 99, z: 10 } ] } ), "a new path decides again" );
+	assert.ok( !same( before, { ...after, movementRevision: 2 } ) );
+	assert.ok( !same( before, { ...after, moving: false } ) );
+	assert.ok( sameFieldsExcept( { a: 1, b: 2 }, { a: 1, b: 3 }, { b: true } ) );
+	assert.ok( !sameFieldsExcept( { a: 1 }, { a: 1, b: 2 }, { b: true } ), "a new key counts" );
 	world.dispose();
 });

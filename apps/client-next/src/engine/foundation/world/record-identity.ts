@@ -21,8 +21,7 @@ portrait snapshot use.
 // sampled, and its movement state. A character's appearance resolve, and
 // every lookup it hands the entity to (appearance-lookup.ts), reads none of
 // them, so records that differ only here are the same appearance input
-// (presentation-due.ts sameAppearanceEntity); keepUnchanged does not compare
-// them, as nothing retains work on their identity.
+// (presentation-due.ts sameAppearanceEntity).
 export const ENTITY_MOTION_FIELDS = {
 	regionId: true,
 	x: true,
@@ -34,6 +33,19 @@ export const ENTITY_MOTION_FIELDS = {
 	movementPath: true,
 	movementRevision: true,
 	movementMode: true
+} as const;
+// An entity's pose sample: where it stands and faces, and when that was
+// sampled. The presentation redraws these every frame (presentation-events.ts
+// copies a mover at its drawn pose), and a retained motion decision takes
+// them again each frame (actor-motion.ts reuse reads logicalPose and the
+// drawn pose), so records that differ only here are the same motion input.
+export const ENTITY_POSE_FIELDS = {
+	regionId: true,
+	x: true,
+	y: true,
+	z: true,
+	heading: true,
+	poseAtMs: true
 } as const;
 
 /*
@@ -112,26 +124,40 @@ export function sameValue( a: unknown, b: unknown, skip?: ReadonlySet<string> ):
 
 /*
 ================
+sameFieldsExcept
+
+Two records with the same keys whose values are identical (Object.is) but
+for the keys in skip: the same input to work that reads none of those.
+================
+*/
+export function sameFieldsExcept( a: object, b: object, skip: Readonly<Record<string, true>> ): boolean {
+	if ( a === b ) return true;
+	const x = a as Record<string, unknown>, y = b as Record<string, unknown>, fields = Object.keys( x );
+	if ( fields.length !== Object.keys( y ).length ) return false;
+	for ( const field of fields ) {
+		if ( Object.hasOwn( skip, field ) ) continue;
+		if ( !Object.is( x[field], y[field] ) ) return false;
+	}
+	return true;
+}
+
+/*
+================
 keepUnchanged
 
 next, with each object-valued field that equals previous's (sameValue)
 replaced by previous's object, so its identity survives the update. A
-field that changed keeps next's object, and fields in skip are not
-compared. Returns a new plain object; the caller freezes it as it froze
+field that changed keeps next's object. Returns a new plain object; the caller freezes it as it froze
 next.
 ================
 */
-export function keepUnchanged<T extends object>(
-	previous: T | undefined,
-	next: T,
-	skip: Readonly<Record<string, true>> = {}
-): T {
+export function keepUnchanged<T extends object>( previous: T | undefined, next: T ): T {
 	const out = { ...next } as Record<string, unknown>;
 	if ( !previous ) return out as T;
 	const before = previous as Record<string, unknown>;
 	for ( const key in out ) {
 		const value = out[key];
-		if ( typeof value !== "object" || value === null || Object.hasOwn( skip, key ) ) continue;
+		if ( typeof value !== "object" || value === null ) continue;
 		if ( sameValue( value, before[key] ) ) out[key] = before[key];
 	}
 	return out as T;
