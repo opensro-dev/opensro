@@ -354,10 +354,11 @@ func newGameplayPlane(
 			items.UniqueRules.GapExempt, items.UniqueRules.PopTicket, items.UniqueRules.MaxLevelLoot, items.UniqueRules.SealDrops, levelCap,
 			progression.EnvUniqueGapExempt, progression.EnvUniquePopTicket, progression.EnvUniqueMaxLevelLoot, progression.EnvUniqueSealDrops)
 	}
-	// SRO_JANGAN_XL_POTIONS (port-only, not native; owner 2026-11-07):
-	// the X-Large potions join Jangan's potion tab at Hotan's price, as
-	// extra goods on the same catalogue. "off" is the native Jangan shop.
-	xlGoods, err := commerce.JanganXLPotionGoodsFromEnv()
+	// SRO_TOWN_XL_POTIONS (port-only, not native; owner 2026-12-03,
+	// replaces SRO_JANGAN_XL_POTIONS / #2771): the X-Large potions join
+	// every non-Hotan potion tab at Hotan's price, as extra goods on the
+	// same catalogue. "off" is the native shops.
+	xlGoods, err := commerce.TownXLPotionGoodsFromEnv()
 	if err != nil {
 		return nil, err
 	}

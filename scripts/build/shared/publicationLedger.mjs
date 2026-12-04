@@ -346,7 +346,11 @@ export { detachedString, namedPublicPaths };
 commitPublication
 
 Writes the open owner's record and closes it. A complete run replaces the
-previous record; a partial run merges into it.
+previous record; a partial run merges into it. A refusal throws an error
+whose refused field lists the kept outputs that are not their committed
+bytes, so the caller can drop the replay records that kept them
+(laneMemo.mjs forget): the message says "rerun their builders", and a
+replayed lane has no running marker to make that happen on its own.
 ================
 */
 export async function commitPublication() {
@@ -372,12 +376,12 @@ export async function commitPublication() {
 	}
 	if ( refused.length > 0 ) {
 		// The marker stays: the next run of this owner reruns their builders.
-		throw new Error(
+		const message =
 			`Publication ${owner} keeps ${refused.length} output(s) that are not its last committed bytes ` +
-				`(${refused.slice( 0, REFUSED_NAMED ).join( ", " )}${
-					refused.length > REFUSED_NAMED ? ", ..." : ""
-				}): rerun their builders`
-		);
+			`(${refused.slice( 0, REFUSED_NAMED ).join( ", " )}${
+				refused.length > REFUSED_NAMED ? ", ..." : ""
+			}): rerun their builders`;
+		throw Object.assign( new Error( message ), { refused } );
 	}
 	await mkdir( ledgerRoot(), { recursive: true } );
 	const temporary = `${target}.${process.pid}${TEMPORARY_SUFFIX}`;

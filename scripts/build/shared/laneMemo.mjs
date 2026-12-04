@@ -326,12 +326,45 @@ export function createLaneMemo( {
 		settings: settingsDigest(),
 		// The records of the lanes that ran, until commit writes them again.
 		pending: new Map(),
+		// The claims of the lanes that replayed: forget's map from a refused
+		// output back to the record that kept it.
+		replayed: new Map(),
 		hashCache: null
 	};
 	return {
 		lane: ( name, inputs, run ) => memoizedLane( memo, name, inputs, run ),
-		commit: () => commitLanes( memo )
+		commit: () => commitLanes( memo ),
+		forget: publicPaths => forgetLanes( memo, publicPaths )
 	};
+}
+
+/*
+================
+forgetLanes
+
+Drops the record of every replayed lane that kept one of publicPaths, so
+the next build runs it. Called when the publication commit refuses those
+outputs as not their committed bytes: a replay checks its outputs by size
+and mtime against signatures taken after the whole build, so an output
+another writer changed after the lane's claim replays forever while the
+ledger refuses it forever (the npc manifest, rewritten by the weather
+family before #5446, failed every release staging after it). Returns the
+names of the lanes dropped.
+================
+*/
+async function forgetLanes( memo, publicPaths ) {
+	const refused = new Set( publicPaths.map( file => file.toLowerCase() ) );
+	const dropped = [];
+	for ( const [name, claims] of memo.replayed ) {
+		const kept = claims.find( file => refused.has( file.toLowerCase() ) );
+		if ( kept === undefined ) continue;
+		await rm( path.join( memo.memoRoot, `${name}.json` ), { force: true } );
+		memo.log(
+			`[resource-build] lane ${name}: record dropped (kept ${kept}, not its committed bytes); the next build runs it`
+		);
+		dropped.push( name );
+	}
+	return dropped;
 }
 
 /*
@@ -422,6 +455,7 @@ async function replay( memo, name, { parts }, interrupted ) {
 	if ( interrupted ) return runs( memo, name, "its last run did not finish" );
 	await learnKeys( memo, name, { record, recorded, parts } );
 	claimKeptPublicPaths( claims );
+	memo.replayed.set( name, claims );
 	return decodeResult( record.result );
 }
 

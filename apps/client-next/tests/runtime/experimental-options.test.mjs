@@ -744,3 +744,20 @@ test("item links in chat are on unless explicitly false", () => {
 	assert.equal( experimentalOptions( { chatItemLinks: "no" } ).chatItemLinks, true );
 	assert.ok( EXPERIMENTAL_TABS.some( tab => experimentalRows( tab ).some( row => row.key === "chatItemLinks" ) ) );
 });
+
+test("other players' effects default to all; only an explicit step saves", () => {
+	// Port-only (#3921): "all" is the native frame.
+	for (
+		const value of [ undefined, null, {}, { otherPlayerEffects: "ALL" }, { otherPlayerEffects: 1 }, {
+			otherPlayerEffects: true
+		} ]
+	) {
+		assert.equal( experimentalOptions( value ).otherPlayerEffects, "all", JSON.stringify( value ) );
+	}
+	assert.equal( experimentalOptions( { otherPlayerEffects: "simplified" } ).otherPlayerEffects, "simplified" );
+	assert.equal( experimentalOptions( { otherPlayerEffects: "none" } ).otherPlayerEffects, "none" );
+	assert.equal( experimentalOptions( { otherPlayerEffects: "all" } ).otherPlayerEffects, "all" );
+	assert.ok(
+		EXPERIMENTAL_TABS.some( tab => experimentalRows( tab ).some( row => row.key === "otherPlayerEffects" ) )
+	);
+});
