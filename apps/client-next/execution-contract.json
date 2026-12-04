@@ -2439,9 +2439,10 @@
 			"consumer": "src/engine/runtime/characters/actor-advance.ts",
 			"provider": "src/engine/runtime/characters/presentation-due.ts",
 			"functions": [
-				"recordDue"
+				"recordDue",
+				"recordMoved"
 			],
-			"reason": "characters.ts lends the published actor's rule to the per-actor phase through its owner; a test passes its own rule at construction."
+			"reason": "characters.ts lends the published actor's rules (kept, or kept and moved) to the per-actor phase through its owner; a test passes its own rules at construction."
 		},
 		{
 			"consumer": "src/engine/foundation/animation/model-emission.ts",

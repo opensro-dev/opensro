@@ -508,6 +508,8 @@ export interface PresentationDue {
 	readonly appearance: AppearanceDue;
 	readonly motion: MotionDue;
 	readonly record: RecordDue;
+	// Absent, a moved steady actor is rebuilt as any due record is.
+	readonly moved?: RecordMoved;
 }
 
 /*
@@ -557,6 +559,9 @@ decision with the same stamp publishes it again with only its clocks
 export interface KeptRecord {
 	readonly actor: CharacterActor;
 	readonly stamp: RecordStamp;
+	// The actor this one was moved from (ActorClock.base), when it is a
+	// moved copy: the renderer's source for the row.
+	readonly base?: CharacterActor;
 	// Written once, by actor-motion present after advance has published:
 	// the record is that frame's own object, so it is not copied to add it.
 	retained: MotionRetained | undefined;
@@ -572,6 +577,16 @@ reused from the frame that published it.
 ================
 */
 export type RecordDue = ( kept: KeptRecord | undefined, stamp: RecordStamp | undefined ) => boolean;
+
+/*
+================
+RecordMoved
+
+True when the kept actor stands for this frame's in every field but its
+drawn pose: it is published moved (actor-advance.ts), not rebuilt.
+================
+*/
+export type RecordMoved = ( kept: KeptRecord | undefined, stamp: RecordStamp | undefined ) => boolean;
 
 /*
 ================

@@ -126,3 +126,14 @@ test("a saddle ride takes its rider's clocks from the entry, and the rider's cop
 	assert.equal( rider.mountedOn, ride.gid );
 	assert.equal( clocks.get( rider ), entry, "the seated rider is a copy that keeps its clocks" );
 });
+
+test("a copy with other fields changed keeps the clocks and drops the base", () => {
+	const base = Object.freeze( { gid: 3, time: 0 } ), moved = Object.freeze( { ...base, pose: { x: 1 } } );
+	const clocks = new Map( [ [ moved, { time: 5, base } ] ] );
+	const faded = republished( moved, { opacity: .5 }, clocks );
+	assert.deepEqual( clocks.get( faded ), { time: 5 }, "a fade is not its base moved" );
+	const held = createRepublisher()( moved, { opacity: .5 }, clocks );
+	assert.equal( clocks.get( held ).base, undefined );
+	assert.equal( "base" in clocked( moved, clocks ), false, "a query never sees the base" );
+	assert.equal( clocked( moved, clocks ).time, 5 );
+});

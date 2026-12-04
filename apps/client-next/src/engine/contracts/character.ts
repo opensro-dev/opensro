@@ -309,9 +309,17 @@ The clocks of a published actor: what changes on a frame its other fields
 hold. A producer that republishes the same frozen actor hands its clocks in
 an ActorClocks entry beside it, keyed by that actor object; an actor with
 no entry carries its own (foundation/animation/actor-clock.ts actorClock).
+
+An entry's base is the producer's promise that the actor equals that
+earlier frozen actor in every field but its clocks and its pose: a steady
+walker is published as its kept actor moved, and the renderer copies only
+the clocks and the pose. A copy that changes any other field never keeps
+the base (actor-clock.ts ownClock).
 ================
 */
-export type ActorClock = Pick<CharacterActor, "time" | "layers" | "modelAnimation">;
+export type ActorClock = Pick<CharacterActor, "time" | "layers" | "modelAnimation"> & {
+	readonly base?: CharacterActor;
+};
 export type ActorClocks = ReadonlyMap<CharacterActor, ActorClock>;
 /*
 ================
