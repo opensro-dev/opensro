@@ -243,10 +243,6 @@ export interface CharacterActor {
 	readonly absoluteEffectScale?: boolean;
 	/** Stop new particle births at this actor-local time; existing particles finish. */
 	readonly emissionEnd?: number;
-	/** Port-only, not native (#4754): this effect's emitted particles keep
-	 * their birth position (the later client's emission space), so a
-	 * moving holder leaves a trail. */
-	readonly trail?: true;
 	readonly effectRotation?: { readonly axis: "x" | "y" | "z"; readonly angle: number; };
 	readonly effectAnchor?: { readonly bone: string | null; readonly offset: readonly [number, number, number]; };
 	readonly height?: number;
