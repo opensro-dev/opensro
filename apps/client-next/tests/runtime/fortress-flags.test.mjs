@@ -20,7 +20,7 @@ const {
 	fortressFlagCrest,
 	fortressFlagRefresh
 } = await import( "../../src/engine/foundation/gameplay/fortress-flags.ts" );
-const { createFortressFlagPresentation, nearRegion } = await import(
+const { createFortressFlagPresentation } = await import(
 	"../../src/engine/runtime/characters/fortress-flags.ts"
 );
 const { createPresentationCatalog } = await import( "../../src/engine/runtime/characters/presentation-catalog.ts" );
@@ -123,14 +123,6 @@ test("placements reject malformed rows", () => {
 	assert.throws( () => decodeFortressFlagPlacements( [ { ...guildFlag, fortress: "" } ] ) );
 	assert.throws( () => decodeFortressFlagPlacements( [ { ...guildFlag, x: "800" } ] ) );
 	assert.throws( () => decodeFortressFlagPlacements( {} ) );
-});
-
-test("a banner is near while the player stands in its region or one beside it, never in a dungeon", () => {
-	assert.ok( nearRegion( GATE_REGION, GATE_REGION ) );
-	assert.ok( nearRegion( GATE_REGION, GATE_REGION + 1 ) );
-	assert.ok( nearRegion( GATE_REGION, GATE_REGION - (1 << 8) ) );
-	assert.ok( !nearRegion( GATE_REGION, GATE_REGION + 2 ) );
-	assert.ok( !nearRegion( GATE_REGION, GATE_REGION | 0x8000 ) );
 });
 
 /*

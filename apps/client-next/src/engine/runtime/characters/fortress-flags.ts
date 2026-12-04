@@ -26,15 +26,8 @@ import {
 	type FortressFlagRefresh
 } from "@/engine/foundation/gameplay/fortress-flags";
 import { guildCrestUrl } from "@/engine/foundation/ui/guild-crest";
+import { samePlaneAdjacent } from "@/engine/foundation/world/world-space";
 import type { FortressFlagModel } from "./internal/presentation-contract";
-
-// A dungeon region id has this bit; the banners stand outdoors.
-const DUNGEON_REGION = 0x8000;
-const REGION_AXIS_BITS = 8;
-const REGION_AXIS_MASK = 0xff;
-// Inference: a banner's cell is loaded while the player stands in its
-// region or one beside it (the native cell load ring is not read here).
-const NEAR_REGIONS = 1;
 
 /*
 ================
@@ -62,19 +55,6 @@ export interface FortressFlagBindings {
 
 /*
 ================
-nearRegion
-================
-*/
-export function nearRegion( regionId: number, playerRegion: number ): boolean {
-	if ( (regionId | playerRegion) & DUNGEON_REGION ) return false;
-	const dx = (regionId & REGION_AXIS_MASK) - (playerRegion & REGION_AXIS_MASK);
-	const dy = ((regionId >> REGION_AXIS_BITS) & REGION_AXIS_MASK) -
-		((playerRegion >> REGION_AXIS_BITS) & REGION_AXIS_MASK);
-	return Math.abs( dx ) <= NEAR_REGIONS && Math.abs( dy ) <= NEAR_REGIONS;
-}
-
-/*
-================
 createFortressFlagPresentation
 ================
 */
@@ -96,7 +76,9 @@ export function createFortressFlagPresentation( allocateActor: () => number ) {
 			const near = new Set<string>();
 			for ( const [f, flag] of bindings.flags.entries() ) {
 				for ( const [p, placement] of flag.placements.entries() ) {
-					if ( player === undefined || !nearRegion( placement.regionId, player ) ) continue;
+					// Inference: a banner's cell is loaded while the player stands in its
+					// region or one beside it (the native cell load ring is not read here).
+					if ( player === undefined || !samePlaneAdjacent( placement.regionId, player ) ) continue;
 					const key = `${f}:${p}`;
 					near.add( key );
 					let state = added.get( key );
