@@ -163,6 +163,9 @@ MALL_TAB = {
 LANE_KINDS = ("pickup", "attack", "transport", "vehicle", "fellow")
 # A skilldata row's identity and codename columns.
 SKILL_ID, SKILL_CODE = 1, 3
+# A skilldata row's icon (Media icon/), the skill bar's and the pet
+# window's picture.
+SKILL_ICON = 61
 # A later name-text row in the VSRO layout the name merge reads: the
 # later cell each of its cells takes (None leaves it empty), the
 # narrowest later row read, and a row's cells after its service and key.
@@ -396,7 +399,7 @@ def stage_pet_skills(client_skills, variant, skill_shard, char_rows, previous_sk
 	}
 	if not needed:
 		variant_tables.remove_shard(variant, SKILL_INDEX, skill_shard)
-		return char_rows, {}
+		return char_rows, {}, []
 	native_skills = cap110_monsters.tree_skills(variant, skill_shard)
 	client_skills = [row for row in client_skills if len(row) > SKILL_CODE and row[SKILL_ID].isdigit()]
 	added, skill_map = cap110_monsters.merge_skills(native_skills, client_skills, needed, previous_skills or {})
@@ -407,7 +410,7 @@ def stage_pet_skills(client_skills, variant, skill_shard, char_rows, previous_sk
 		]
 	variant.write(variant_tables.text_path(skill_shard), cap110_monsters.encode_rows(added))
 	variant_tables.list_shard_last(variant, SKILL_INDEX, skill_shard)
-	return char_rows, {row[SKILL_CODE]: int(row[SKILL_ID]) for row in added}
+	return char_rows, {row[SKILL_CODE]: int(row[SKILL_ID]) for row in added}, added
 
 
 def read_marker(output, source):
@@ -471,7 +474,7 @@ def _remove_icons(variant, marker):
 # "no image"). An icon the native tree has is never copied; one neither
 # holds is reported. A rebuild first removes what the last pass copied.
 # ================
-def _copy_icons(root, variant, rows, report):
+def _copy_icons(root, variant, names, report):
 	with open(Path(root) / "Media.pk2", "rb") as handle, mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as media:
 		index = tables.archive_index(media)
 
@@ -479,23 +482,37 @@ def _copy_icons(root, variant, rows, report):
 			entry = index.get("icon/" + name)
 			return None if entry is None else sro_pk2.payload(media, entry)
 
-		copy_icon_files(variant, rows, report, later_icon)
+		copy_icon_files(variant, names, report, later_icon)
+
+
+# ================
+# row_icons
+#
+# The icons rows name at one column, relative to Media icon/: column 54
+# of a character or item row, SKILL_ICON of a skill row. The Fellows'
+# innate skills (pet2/skill/*) are later-only pictures as much as their
+# portraits are; copying only the item and character icons left all of
+# them at icon_default (#5535).
+# ================
+def row_icons(rows, column):
+	return [
+		shared.normalized_path(row[column]) for row in rows
+		if len(row) > column and row[column] not in ("", items.UNUSED)
+	]
 
 
 # ================
 # copy_icon_files
 #
-# _copy_icons' rule over any later source: later_icon(name) answers the
-# bytes of Media icon/<name>, or None. report's "_prior" is the previous
+# _copy_icons' rule over any later source: names are the wanted icons
+# (row_icons), later_icon(name) answers the bytes of Media icon/<name>,
+# or None. report's "_prior" is the previous
 # marker, whose copies go first; report gains "icons" (what was copied)
 # and, when some icon exists nowhere, "missingIcons".
 # ================
-def copy_icon_files(variant, rows, report, later_icon):
+def copy_icon_files(variant, names, report, later_icon):
 	_remove_icons(variant, report.pop("_prior", {}))
-	wanted = sorted({
-		shared.normalized_path(row[items.ICON]) for row in rows
-		if len(row) > items.ICON and row[items.ICON] not in ("", items.UNUSED)
-	})
+	wanted = sorted(set(names))
 	copied, absent = [], []
 	for name in wanted:
 		if variant.native.exists(icon_path(name)):
@@ -802,6 +819,7 @@ def add_pets(root, variant, source=VSRO_SOURCE, earlier_codes=(), env=None):
 		client_skills = skill_tables.client_skill_rows(read) if source.get("fellows") else None
 		if client_skills is not None:
 			later_chars, later_items, _ = pet_fellows.fellow_tables(later_chars, later_items, client_skills)
+		skill_rows = []
 		has_model = lambda model: model.rsplit("/", 1)[-1] in models or f"res/{model}" in data_index
 		char_rows, item_rows, report = select_pets(
 			native_chars, native_items, set(earlier_codes), later_chars, later_items,
@@ -809,12 +827,12 @@ def add_pets(root, variant, source=VSRO_SOURCE, earlier_codes=(), env=None):
 			reserved_ids=reserved_objects(variant, source), pinned=published_ids.published(published_ids.OBJECTS))
 		if char_rows:
 			client_skills = client_skills if client_skills is not None else skill_tables.client_skill_rows(read)
-			char_rows, skills = stage_pet_skills(client_skills, variant, source["skill_shard"], char_rows, prior.get("skills", {}))
+			char_rows, skills, skill_rows = stage_pet_skills(client_skills, variant, source["skill_shard"], char_rows, prior.get("skills", {}))
 			report["skills"] = skills
 	if char_rows:
 		_merge_name_text(variant, char_rows, item_rows, later_text, report)
 	report["_prior"] = prior
-	_copy_icons(root, variant, char_rows + item_rows, report)
+	_copy_icons(root, variant, row_icons(char_rows + item_rows, items.ICON) + row_icons(skill_rows, SKILL_ICON), report)
 	native_goods = native_scrolls(native_chars, native_items) if source is VSRO_SOURCE else ()
 	_list_in_mall(variant, item_rows, report, prior, source, native_goods)
 	return _write_pass(variant, source, char_rows, item_rows, report)
@@ -870,7 +888,7 @@ def add_archive_pets(variant, earlier_codes=(), env=None):
 def stage_archive_kinds(variant, read, archives, selected, report, prior):
 	char_rows, item_rows, later_text = selected
 	if any(read.has(name) for name in ("skilldata.txt", "skilldataenc.txt")):
-		staged, skills = stage_pet_skills(
+		staged, skills, _ = stage_pet_skills(
 			skill_tables.client_skill_rows(read), variant, ARCHIVE_SOURCE["skill_shard"], char_rows, prior.get("skills", {}))
 		char_rows[:] = staged
 		report["skills"] = skills
