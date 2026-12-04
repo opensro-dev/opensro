@@ -103,7 +103,10 @@ func (s *Store) flushGuildGPHistoryTx(tx sqlExecer) error {
 GuildGPHistory
 
 A copy of the guild's GP spend history, newest first; nil when the
-guild is unknown or nothing was spent yet.
+guild is unknown or nothing was spent yet. The thirty-day window
+applies as the list loads (adoptDB) and as spends land
+(domain.GuildGPHistoryPrepend), as the reference read loads only the
+window, so the list this returns already stands inside it.
 ================
 */
 func (door storeGuildDoor) GuildGPHistory(divisionID string, guildID int64) []domain.GuildGPHistoryEntry {

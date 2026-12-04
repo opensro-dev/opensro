@@ -202,7 +202,7 @@ const (
 	OpGuildNoticeEditAck uint16 = 0xB77A
 	// OpGuildGpHistoryAck is the 0xB501 GP history answer (#3917):
 	// {u8 1}{u8 count}{count x [u32 unix time][u16-len ANSI spender]
-	// [u8 category][u32 GP]}, newest first - the reference server's own
+	// [u32 GP][u8 category]}, newest first - the reference server's own
 	// entry layout - or {u8 2}{u8 code} on refusal.
 	OpGuildGpHistoryAck uint16 = 0xB501
 	// OpGuildIntroduceEditAck is the port-only About edit answer:
@@ -672,9 +672,9 @@ func DecodeGpHistoryRequest(payload []byte) (GpHistoryRequest, error) {
 
 // EncodeGpHistoryAck composes the 0xB501 history answer in the
 // reference server's own layout: {u8 1}{u8 count} then per spend,
-// newest first, {u32 unix time}{u16-len ANSI spender}{u8 category}
-// {u32 GP}. The recorded history is capped at GuildGPHistoryRows, so
-// the count always fits its byte.
+// newest first, {u32 unix time}{u16-len ANSI spender}{u32 GP}
+// {u8 category}. The recorded history is capped at GuildGPHistoryRows,
+// so the count always fits its byte.
 func EncodeGpHistoryAck(entries []domain.GuildGPHistoryEntry) []byte {
 	writer := wire.NewWriter(2)
 	writer.U8(1)
@@ -682,8 +682,8 @@ func EncodeGpHistoryAck(entries []domain.GuildGPHistoryEntry) []byte {
 	for _, entry := range entries {
 		writer.U32(uint32(entry.AtMs / 1000))
 		writeGuildString(writer, entry.Name)
-		writer.U8(uint8(entry.Category))
 		writer.U32(entry.Amount)
+		writer.U8(uint8(entry.Category))
 	}
 	return writer.Payload()
 }

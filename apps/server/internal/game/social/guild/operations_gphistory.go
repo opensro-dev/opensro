@@ -8,8 +8,8 @@ at for the guild's recorded spends (#5484 keeps them). The reference
 server's handler, read this pass: it takes the selected NPC's gid,
 refuses anyone whose target offers no guild-history function or who
 holds no guild, and answers 0xB501 with one success byte, the entry
-count, and per spend the time, the spender's name, the category byte
-and the points - the layout EncodeGpHistoryAck composes. The port
+count, and per spend the time, the spender's name, the points and the
+category byte - the layout EncodeGpHistoryAck composes. The port
 gates the NPC through the same manager-in-range door every guild
 manager request uses (register.go).
 

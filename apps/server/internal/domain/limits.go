@@ -48,10 +48,13 @@ const (
 	GuildGrantNameMaxBytes = GuildNameMaxBytes
 	GuildMemberMaxCount    = 255
 	// GuildGPHistoryRows is how many spends a guild's GP history keeps
-	// (guild_gp_history.go, #3917): a port-chosen bound - the v1.696
-	// list's own retention is untraced - sized so the whole list stays
-	// one small row per guild.
+	// (guild_gp_history.go, #3917): the reference history read takes
+	// the newest hundred spends.
 	GuildGPHistoryRows = 100
+	// GuildGPHistoryWindowMs is how long a spend stays on the list:
+	// the reference history read keeps spends of the last thirty days
+	// (its loader's UsedTime >= GETDATE() - 30, #3917).
+	GuildGPHistoryWindowMs = 30 * 24 * 60 * 60 * 1000
 
 	LetterBodyMaxBytes    = 0x100
 	LetterMailboxMaxCount = 0x14

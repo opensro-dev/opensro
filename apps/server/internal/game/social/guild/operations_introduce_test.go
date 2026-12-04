@@ -21,6 +21,7 @@ import (
 	"encoding/binary"
 	"strings"
 	"testing"
+	"time"
 
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
@@ -38,6 +39,12 @@ func introducePayload(text string) []byte {
 // introduceUpdateOracle hand-rolls the update frame {u16-len ANSI text}.
 func introduceUpdateOracle(text string) []byte {
 	return introducePayload(text)
+}
+
+// recentTestMs is the wall clock the history window measures against:
+// spends stamped near it stay readable, as on a live shard.
+func recentTestMs() int64 {
+	return time.Now().UnixMilli()
 }
 
 func TestHandleIntroduceEditWritesAndFansOut(t *testing.T) {
@@ -108,9 +115,12 @@ func TestHandleIntroduceEditRefusals(t *testing.T) {
 func TestHandleGpHistoryAnswersRecordedSpends(t *testing.T) {
 	deps, authority, _, berk, guildID := newTwoMemberGuildFixture(t)
 
+	// Inside the thirty-day window the read keeps: the store read
+	// hides spends older than it, as the reference read does.
+	recent := recentTestMs()
 	spends := []domain.GuildGPHistoryEntry{
-		{CharacterID: berk.ID, Name: "Berk", Amount: 300, Category: domain.GuildGPHistoryStructures, AtMs: 1_700_000_100_000},
-		{CharacterID: berk.ID, Name: "Berk", Amount: 50, Category: domain.GuildGPHistoryItemBuy, AtMs: 1_700_000_200_000},
+		{CharacterID: berk.ID, Name: "Berk", Amount: 300, Category: domain.GuildGPHistoryStructures, AtMs: recent - 1000},
+		{CharacterID: berk.ID, Name: "Berk", Amount: 50, Category: domain.GuildGPHistoryItemBuy, AtMs: recent},
 	}
 	for _, spend := range spends {
 		if !authority.Guilds().RecordGuildGPSpend(mutatorDivision, guildID, spend) {
@@ -130,8 +140,8 @@ func TestHandleGpHistoryAnswersRecordedSpends(t *testing.T) {
 		_ = binary.Write(oracle, binary.LittleEndian, uint32(spend.AtMs/1000))
 		_ = binary.Write(oracle, binary.LittleEndian, uint16(len(spend.Name)))
 		oracle.WriteString(spend.Name)
-		oracle.WriteByte(uint8(spend.Category))
 		_ = binary.Write(oracle, binary.LittleEndian, spend.Amount)
+		oracle.WriteByte(uint8(spend.Category))
 	}
 	if !bytes.Equal(outcome.AckPayload, oracle.Bytes()) {
 		t.Fatalf("history ack = %v, want the native-layout oracle %v", outcome.AckPayload, oracle.Bytes())

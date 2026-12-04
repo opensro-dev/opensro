@@ -53,9 +53,10 @@ func TestIntroduceEditAndGpHistoryOverTheWire(t *testing.T) {
 	}) {
 		t.Fatal("fixture member join refused")
 	}
+	spendAtMs := recentTestMs()
 	if !server.authority.Guilds().RecordGuildGPSpend(guildE2EDivision, 1, domain.GuildGPHistoryEntry{
 		CharacterID: charlie.ID, Name: guildMutE2ENameC, Amount: 300,
-		Category: domain.GuildGPHistoryStructures, AtMs: 1_700_000_200_000,
+		Category: domain.GuildGPHistoryStructures, AtMs: spendAtMs,
 	}) {
 		t.Fatal("recording the fixture spend refused")
 	}
@@ -90,11 +91,11 @@ func TestIntroduceEditAndGpHistoryOverTheWire(t *testing.T) {
 	oracle := &bytes.Buffer{}
 	oracle.WriteByte(1)
 	oracle.WriteByte(1)
-	_ = binary.Write(oracle, binary.LittleEndian, uint32(1_700_000_200))
+	_ = binary.Write(oracle, binary.LittleEndian, uint32(spendAtMs/1000))
 	_ = binary.Write(oracle, binary.LittleEndian, uint16(len(guildMutE2ENameC)))
 	oracle.WriteString(guildMutE2ENameC)
-	oracle.WriteByte(uint8(domain.GuildGPHistoryStructures))
 	_ = binary.Write(oracle, binary.LittleEndian, uint32(300))
+	oracle.WriteByte(uint8(domain.GuildGPHistoryStructures))
 	if !bytes.Equal(ack, oracle.Bytes()) {
 		t.Fatalf("history ack = % X, want the native-layout oracle % X", ack, oracle.Bytes())
 	}
