@@ -26,6 +26,29 @@ import type {
 
 /*
 ================
+sameUnplacedRecord
+
+Every term of sameRecordStamp but the drawn pose (region, position, yaw).
+================
+*/
+function sameUnplacedRecord( a: RecordStamp, b: RecordStamp ): boolean {
+	return a.resolved === b.resolved && a.manifest === b.manifest && a.localGid === b.localGid &&
+		a.shadowSize === b.shadowSize && a.bloodEffects === b.bloodEffects && a.appearance === b.appearance &&
+		a.fraction === b.fraction && a.crowded === b.crowded && a.optional === b.optional &&
+		a.height === b.height && a.petResolve === b.petResolve && a.modifierId === b.modifierId;
+}
+
+/*
+================
+samePlacement
+================
+*/
+function samePlacement( a: RecordStamp, b: RecordStamp ): boolean {
+	return a.regionId === b.regionId && a.x === b.x && a.y === b.y && a.z === b.z && a.yaw === b.yaw;
+}
+
+/*
+================
 sameMotionStamp
 
 Every term compared by value or identity, none skipped.
@@ -92,11 +115,7 @@ Every term compared by value or identity, none skipped.
 ================
 */
 export function sameRecordStamp( a: RecordStamp, b: RecordStamp ): boolean {
-	return a.resolved === b.resolved && a.manifest === b.manifest && a.localGid === b.localGid &&
-		a.shadowSize === b.shadowSize && a.bloodEffects === b.bloodEffects && a.appearance === b.appearance &&
-		a.fraction === b.fraction && a.crowded === b.crowded &&
-		a.optional === b.optional && a.regionId === b.regionId && a.x === b.x && a.y === b.y && a.z === b.z &&
-		a.yaw === b.yaw && a.height === b.height && a.petResolve === b.petResolve && a.modifierId === b.modifierId;
+	return sameUnplacedRecord( a, b ) && samePlacement( a, b );
 }
 
 /*
@@ -110,9 +129,22 @@ export function recordDue( kept: KeptRecord | undefined, stamp: RecordStamp | un
 	return !kept || !stamp || !sameRecordStamp( kept.stamp, stamp );
 }
 
+/*
+================
+recordMoved
+
+The production rule for a moved steady actor: a kept actor whose stamp
+differs from this frame's in the drawn pose alone.
+================
+*/
+export function recordMoved( kept: KeptRecord | undefined, stamp: RecordStamp | undefined ): boolean {
+	return !!kept && !!stamp && sameUnplacedRecord( kept.stamp, stamp ) && !samePlacement( kept.stamp, stamp );
+}
+
 // The production rules, one frozen set for the presenter's lifetime.
 export const PRESENTATION_DUE: PresentationDue = Object.freeze( {
 	appearance: appearanceDue,
 	motion: motionDue,
-	record: recordDue
+	record: recordDue,
+	moved: recordMoved
 } );

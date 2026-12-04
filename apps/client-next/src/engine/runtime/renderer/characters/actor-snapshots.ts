@@ -14,6 +14,8 @@ references changes after publication (the character presentation's actors,
 actor-advance.ts). A producer that republishes the row's last source object
 hands its clocks in an ActorClocks entry (actor-clock.ts): that actor's
 clocks are copied from the entry, and nothing else is compared or copied.
+An entry whose base is the row's last source is the same promise for an
+actor moved since (a steady walker): its clocks and its pose are copied.
 Every other actor is copied in full: which fields changed is the
 producer's to know, never this owner's to infer (#4751).
 
@@ -219,6 +221,33 @@ export function createActorSnapshots() {
 	}
 	/*
 	================
+	copyPose
+	================
+	*/
+	function copyPose( target: Actor, source: CharacterActor ) {
+		const pose = target.pose as Mutable<CharacterActor["pose"]>;
+		pose.regionId = source.pose.regionId;
+		pose.x = source.pose.x;
+		pose.y = source.pose.y;
+		pose.z = source.pose.z;
+		pose.yaw = source.pose.yaw;
+	}
+	/*
+	================
+	republication
+
+	Whether an actor is its row's last source again, or a copy of it that
+	moved (the entry's base): its fields were validated with that source,
+	and only its clocks and pose are read.
+	================
+	*/
+	function republication( actor: CharacterActor, entries: ActorClocks | undefined ) {
+		const entry = entries?.get( actor ), last = sources.get( actor.gid );
+		if ( !entry || last === undefined ) return false;
+		return last === actor || last === entry.base;
+	}
+	/*
+	================
 	copy
 
 	Bring one owned snapshot up to its source actor, reusing nested storage.
@@ -253,12 +282,7 @@ export function createActorSnapshots() {
 		target.effectEntity = source.effectEntity;
 		target.mountedOn = source.mountedOn;
 		target.emissionEnd = source.emissionEnd;
-		const pose = target.pose as Mutable<CharacterActor["pose"]>;
-		pose.regionId = source.pose.regionId;
-		pose.x = source.pose.x;
-		pose.y = source.pose.y;
-		pose.z = source.pose.z;
-		pose.yaw = source.pose.yaw;
+		copyPose( target, source );
 		copyLayers( target, source, clock );
 		if ( source.attachment ) {
 			const old = target.attachment,
@@ -383,12 +407,11 @@ export function createActorSnapshots() {
 			seen = new Set();
 			// Validate the entire publication before changing any admitted snapshot.
 			// A clock copy is the row's last source object republished with
-			// a clock entry: its fields were validated with it, and only
-			// its clocks are read. Every other actor is validated in full.
+			// a clock entry, or that source moved (republication): its
+			// fields were validated with it, and only its clocks and pose
+			// are read. Every other actor is validated in full.
 			const clocks: boolean[] = [];
-			for ( const actor of value ) {
-				clocks.push( sources.get( actor.gid ) === actor && entries?.has( actor ) === true );
-			}
+			for ( const actor of value ) clocks.push( republication( actor, entries ) );
 			for ( let i = 0; i < value.length; i++ ) {
 				const actor = value[i]!;
 				if ( clocks[i] ) continue;
@@ -479,12 +502,15 @@ export function createActorSnapshots() {
 					copyModelAnimation( row, clock );
 					copyTime( row, source, clock );
 					copyLayers( row, source, clock );
+					copyPose( row, source );
 					clockCopies++;
 				} else {
 					copy( row, source, clock );
 					copies++;
 				}
-				sources.set( source.gid, source );
+				// A moved copy's base stays the row's source: the next copy
+				// names the same base.
+				sources.set( source.gid, entries?.get( source )?.base ?? source );
 				rows[i] = row;
 			}
 			rows.length = count;

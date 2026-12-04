@@ -19,8 +19,9 @@ import type { AnimationActivation } from "@/engine/foundation/animation/animatio
 import { blindableCharacter, blindableCompanion } from "@/engine/foundation/ui/name-visibility";
 import { cosScale, monsterScale } from "@/engine/foundation/rendering/monster-scale";
 import { jobWarScale } from "@/engine/foundation/gameplay/jobwar";
-import { characterHeadingYaw } from "@/engine/foundation/math/angles";
+import { characterHeadingYaw, radians } from "@/engine/foundation/math/angles";
 import type { EntityState } from "@/engine/contracts/world";
+import type { ActorClock, CharacterActor } from "@/engine/contracts/character";
 import { carriedLod, carriedPose, carriedTint } from "./actor-values";
 import { actorQueryRows } from "@/engine/foundation/animation/actor-query-rows";
 import type {
@@ -92,6 +93,54 @@ export function createActorAdvance( owner: ActorOwner ) {
 		stamp.petResolve = (entity.petResolve?.untilMs ?? 0) > seconds * 1000;
 		stamp.modifierId = state.modifierId;
 		return stamp;
+	}
+	/*
+	================
+	frameClock
+
+	The published actor's clocks this frame. A single WAIT/SHOT layer can
+	differ from the base clip: only a full-weight timed layer that the base
+	fields reproduce collapses into them (decide installs the locomotion
+	blend before it returns). Steps the model animation, so it runs once
+	per actor per frame.
+	================
+	*/
+	function frameClock(
+		resolved: ActorAppearance,
+		decision: MotionDecision,
+		dispatch: readonly AnimationDispatch[],
+		seconds: number
+	): ActorClock {
+		const { resource } = resolved, { state, layers, clip, looping, posture } = decision;
+		const single = layers.length === 1 ? layers[0]! : undefined;
+		const collapsed = !posture && single !== undefined && single.clip === clip && single.loop === looping &&
+			single.weight === 1 && single.lane !== "event" && !state.locomotion!.outgoing.length;
+		const bindings = resource.modifierBindings;
+		return {
+			modelAnimation: bindings?.length ?
+				(state.modelAnimation ??= createModelAnimation()).step(
+					dispatch,
+					bindings,
+					resource.modifierSelectors ?? []
+				) :
+				undefined,
+			layers: collapsed ? undefined : layers,
+			time: single?.clip === clip ? single.time : Math.max( 0, seconds - state.started )
+		};
+	}
+	/*
+	================
+	movedRecord
+
+	The kept actor moved to this frame's drawn pose: a frozen copy whose
+	every other field is the kept actor's, recorded with the actor it was
+	first moved from, so a walker's every copy names one base.
+	================
+	*/
+	function movedRecord( kept: Omit<KeptRecord, "retained">, stamp: RecordStamp ) {
+		const pose = { regionId: stamp.regionId, x: stamp.x, y: stamp.y, z: stamp.z, yaw: radians( stamp.yaw ) };
+		const actor: CharacterActor = Object.freeze( { ...kept.actor, pose } );
+		return { actor, stamp: { ...stamp }, base: kept.base ?? kept.actor };
 	}
 	return {
 		/*
@@ -233,36 +282,25 @@ export function createActorAdvance( owner: ActorOwner ) {
 			// stamp, published again with only its clocks advanced. Every
 			// other field is a function of the decision, the resolved
 			// appearance, the entity row (all three the same) and the stamp.
+			// A stamp that differs in the drawn pose alone publishes the kept
+			// actor moved, naming the actor it was moved from (movedRecord).
 			const stamp = decision.steady ? recordStamp( entity, resolved, decision, frame ) : undefined;
+			const clock = frameClock( resolved, decision, dispatch, seconds );
+			const same = !owner.due.record( kept, stamp );
+			const moved = !same && owner.due.moved?.( kept, stamp ) === true;
 			let record: Omit<KeptRecord, "retained"> | undefined;
-			if ( !owner.due.record( kept, stamp ) && kept && stamp ) {
+			if ( kept && stamp && (same || moved) ) {
 				displayedDependencies.set( entity.gid, dependencies );
 				if ( auxiliaryCommit !== undefined ) committedAuxiliary.set( entity.gid, auxiliaryCommit );
 				state.modifierResource = resource;
 				state.modifierLayers = layers;
 				state.lastDrawnPose = { ...renderPose };
-				// The kept actor itself is published again; its clocks travel in
-				// the frame's table (actor-clock.ts), so nothing is copied.
-				clocks.set( kept.actor, {
-					modelAnimation: resource.modifierBindings?.length ?
-						(state.modelAnimation ??= createModelAnimation()).step(
-							dispatch,
-							resource.modifierBindings,
-							resource.modifierSelectors ?? []
-						) :
-						undefined,
-					layers: posture || layers.length !== 1 || layers[0]!.clip !== clip ||
-							layers[0]!.loop !== looping || layers[0]!.weight !== 1 || layers[0]!.lane === "event" ||
-							state.locomotion!.outgoing.length ?
-						layers :
-						undefined,
-					time: layers.length === 1 && layers[0]!.clip === clip ?
-						layers[0]!.time :
-						Math.max( 0, seconds - state.started )
-				} );
-				next.set( entity.gid, kept.actor );
+				record = moved ? movedRecord( kept, stamp ) : { actor: kept.actor, stamp: kept.stamp, base: kept.base };
+				// The kept actor (or its moved copy) is published; its clocks
+				// travel in the frame's table (actor-clock.ts).
+				clocks.set( record.actor, record.base ? { ...clock, base: record.base } : clock );
+				next.set( entity.gid, record.actor );
 				if ( sampleActorDetails ) probe?.detailEnd( "actor-record" );
-				record = { actor: kept.actor, stamp: kept.stamp };
 			} else {
 				displayedDependencies.set( entity.gid, dependencies );
 				if ( auxiliaryCommit !== undefined ) committedAuxiliary.set( entity.gid, auxiliaryCommit );
@@ -280,13 +318,7 @@ export function createActorAdvance( owner: ActorOwner ) {
 					entity.gid,
 					Object.freeze( {
 						shadowSize: !entity.groundItem ? published.shadowSizes.get( entity.refObjId ) : undefined,
-						modelAnimation: resource.modifierBindings?.length ?
-							(state.modelAnimation ??= createModelAnimation()).step(
-								dispatch,
-								resource.modifierBindings,
-								resource.modifierSelectors ?? []
-							) :
-							undefined,
+						modelAnimation: clock.modelAnimation,
 						animationLod: carriedLod( last?.animationLod, {
 							fraction: entityLod.fraction( entity.gid ),
 							crowded: entityLod.crowded(),
@@ -333,17 +365,8 @@ export function createActorAdvance( owner: ActorOwner ) {
 							yaw: characterHeadingYaw( renderPose.angle )
 						} ),
 						clip,
-						// A single WAIT/SHOT layer can differ from the base clip. Only
-						// collapse a full-weight timed layer that the base fields reproduce.
-						// decide installs the locomotion blend before it returns.
-						layers: posture || layers.length !== 1 || layers[0]!.clip !== clip ||
-								layers[0]!.loop !== looping || layers[0]!.weight !== 1 || layers[0]!.lane === "event" ||
-								state.locomotion!.outgoing.length ?
-							layers :
-							undefined,
-						time: layers.length === 1 && layers[0]!.clip === clip ?
-							layers[0]!.time :
-							Math.max( 0, seconds - state.started ),
+						layers: clock.layers,
+						time: clock.time,
 						loop: looping,
 						scale: Math.fround(
 							baseScale * appearance.scale *
