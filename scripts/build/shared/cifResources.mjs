@@ -119,6 +119,7 @@ export async function buildCifResources() {
 	for (
 		const collect of [
 			collectItemDataIconDdjReferences,
+			collectPackageItemIconDdjReferences,
 			collectActionWndDataIconDdjReferences,
 			collectSkillDataIconDdjReferences,
 			collectCosCharacterIconDdjReferences,
@@ -273,20 +274,58 @@ named stand-ins of ITEM_ICON_SUBSTITUTES (#2790).
 ================
 */
 async function collectItemDataIconDdjReferences() {
+	return collectFirstDdjIcons( /^itemdata.*\.txt$/i );
+}
+
+/*
+================
+collectPackageItemIconDdjReferences
+
+Item Mall package icons: the mall's slots draw a package's own icon
+(CIFSlotWithHelpForPackage; ui.ts names the package's icon), which
+refpackageitem names apart from its item's. A package whose icon no
+itemdata row shares was never published, so the mall drew icon_default
+for it (#5535: the 20% damage scrolls).
+================
+*/
+async function collectPackageItemIconDdjReferences() {
+	return collectFirstDdjIcons( /^refpackageitem\.txt$/i );
+}
+
+/*
+================
+collectFirstDdjIcons
+
+The first .ddj column of every row of the textdata shards a pattern
+names, rooted under the native icon\ base (referenceData.mjs reads the
+same field).
+================
+*/
+async function collectFirstDdjIcons( shardPattern ) {
 	const iconPaths = new Set();
-	for ( const fileName of listGameTextDataShards( TEXTDATA_FOLDER, /^itemdata.*\.txt$/i ) ) {
+	for ( const fileName of listGameTextDataShards( TEXTDATA_FOLDER, shardPattern ) ) {
 		const raw = await readGameText( `${TEXTDATA_FOLDER}/${fileName}` );
-		for ( const line of raw.split( /\r?\n/ ) ) {
-			if ( !line || line.startsWith( "//" ) ) {
-				continue;
-			}
-			const icon = line.split( "\t" ).find( ( field ) => /\.ddj$/i.test( field.trim() ) );
-			if ( icon ) {
-				iconPaths.add( `icon/${normalizeAssetPath( icon.trim() )}` );
-			}
-		}
+		for ( const icon of firstDdjIcons( raw ) ) iconPaths.add( icon );
 	}
 	return [ ...iconPaths ].sort();
+}
+
+/*
+================
+firstDdjIcons
+
+The "icon/<path>" of the first .ddj field of each data row of one table's
+text; comments and blank lines name none.
+================
+*/
+export function firstDdjIcons( raw ) {
+	const icons = [];
+	for ( const line of raw.split( /\r?\n/ ) ) {
+		if ( !line || line.startsWith( "//" ) ) continue;
+		const icon = line.split( "\t" ).find( ( field ) => /\.ddj$/i.test( field.trim() ) );
+		if ( icon ) icons.push( `icon/${normalizeAssetPath( icon.trim() )}` );
+	}
+	return icons;
 }
 
 /*
