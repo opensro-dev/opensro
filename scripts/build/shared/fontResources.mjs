@@ -53,8 +53,9 @@ const GDI_PLATFORM = "win32";
 // The Windows folder when the environment does not name it.
 const DEFAULT_WINDOWS_ROOT = "C:\\Windows";
 // What GDI reads to render the atlas: the Arial faces native_ui_font_atlas.py
-// asks for (FACE_NAME, normal and bold), and the libraries that rasterize them.
-const GDI_FACE_FILES = Object.freeze( [ "Fonts/arial.ttf", "Fonts/arialbd.ttf" ] );
+// asks for (FACE_NAME, normal and bold), the symbol face its star is drawn
+// with (SYMBOL_FACE), and the libraries that rasterize them.
+const GDI_FACE_FILES = Object.freeze( [ "Fonts/arial.ttf", "Fonts/arialbd.ttf", "Fonts/seguisym.ttf" ] );
 const GDI_LIBRARIES = Object.freeze( [ "System32/gdi32.dll", "System32/gdi32full.dll" ] );
 
 export const PACKAGED_FONTS = Object.freeze( [
