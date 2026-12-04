@@ -101,15 +101,11 @@ def text_files(files):
 # native_client
 #
 # The native client a variant step reads (game_tree.variant_tree takes
-# the archives beside its native folder): files ({game path: bytes}) as
-# archives in native's parent, and the native folder itself. Returns
-# native.
+# the folder holding the archives): files ({game path: bytes}) as
+# archives in the client folder native names. Returns native.
 # ================
 def native_client(native, files):
-	native = Path(native)
-	write_archives(native.parent, files)
-	native.mkdir(parents=True, exist_ok=True)
-	return native
+	return write_archives(native, files)
 
 
 # ================

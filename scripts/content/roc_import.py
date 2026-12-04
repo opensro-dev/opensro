@@ -579,7 +579,7 @@ def main():
 	import argparse
 	parser = argparse.ArgumentParser(description=__doc__)
 	parser.add_argument("--vsro-root", default=build_env.setting(build_env.VSRO_ROOT_ENV) or None)
-	parser.add_argument("--native-extracted", required=True)
+	parser.add_argument("--native-root", required=True)
 	parser.add_argument("--output", required=True)
 	args = parser.parse_args()
-	print(json.dumps(add_roc(args.vsro_root, args.native_extracted, args.output), indent=2))
+	print(json.dumps(add_roc(args.vsro_root, args.native_root, args.output), indent=2))

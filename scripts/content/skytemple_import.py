@@ -756,8 +756,8 @@ def stage_skytemple(variant, open_later, prior, closure):
 # ================
 def main():
 	parser = argparse.ArgumentParser(description=__doc__)
-	parser.add_argument("--native-extracted", required=True)
+	parser.add_argument("--native-root", required=True)
 	parser.add_argument("--output", required=True)
 	parser.add_argument("--source-root")
 	args = parser.parse_args()
-	print(json.dumps(add_skytemple(args.native_extracted, args.output, args.source_root), indent=2))
+	print(json.dumps(add_skytemple(args.native_root, args.output, args.source_root), indent=2))

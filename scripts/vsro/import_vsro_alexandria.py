@@ -54,7 +54,7 @@ from core import state_document
 from core.build_env import log
 from core.atomic_write import safe_target, write_atomically
 from core import game_tree
-from core.sro_paths import EXTRACTED_ROOT, GAME_ARCHIVE_ROOT, VSRO_ARCHIVE_PINS, shared_cache_path
+from core.sro_paths import GAME_ARCHIVE_ROOT, GENERATED_ROOT, VSRO_ARCHIVE_PINS, shared_cache_path
 from core import build_env
 
 FLAG_ENV = "SRO_ALEXANDRIA"
@@ -775,16 +775,30 @@ def write_tables(output, media, index, regions):
 
 
 # ================
+# default_output_root
+#
+# Where a VSRO import writes when --output-root names none: its folder
+# under the generated tree's variant imports, beside the variant
+# staging trees. build_alexandria_variant's default imported root asks
+# here too, so a hand-run stage 1 feeds the next variant build. Until
+# #5204 lane G the folder sat in the game root's extracted tree.
+# ================
+def default_output_root(folder):
+	return GENERATED_ROOT / "variant-imports" / folder
+
+
+# ================
 # add_output_root_argument
 #
-# --output-root for a VSRO import: where it writes, by default its folder
-# beside the v1.150 extraction. The one definition every VSRO importer
-# shares, so a caller that isolates an import (the release road's stage
-# 1) names the folder instead of steering a game root (#5038).
+# --output-root for a VSRO import: where it writes, by default its
+# folder of the generated tree (default_output_root). The one
+# definition every VSRO importer shares, so a caller that isolates an
+# import (the release road's stage 1) names the folder instead of
+# steering a game root (#5038).
 # ================
 def add_output_root_argument(parser, folder):
-	parser.add_argument("--output-root", type=Path, default=EXTRACTED_ROOT / folder,
-		help=f"where the import writes (default: extracted/{folder} of this game root)")
+	parser.add_argument("--output-root", type=Path, default=default_output_root(folder),
+		help=f"where the import writes (default: {default_output_root(folder)})")
 
 
 def main():

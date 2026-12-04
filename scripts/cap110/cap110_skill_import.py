@@ -29,7 +29,7 @@ from content import later_tables
 from content import variant_tables
 from core import game_tree
 from core.atomic_write import write_atomically
-from core.sro_paths import EXTRACTED_ROOT, REPO_ROOT, checkout_state_path, trees_overlap
+from core.sro_paths import GAME_ARCHIVE_ROOT, REPO_ROOT, checkout_state_path, trees_overlap
 from core import build_env
 
 # One of three switches that must agree (#1746): this one publishes the
@@ -273,13 +273,13 @@ def stage_skill_effects(variant, vsro_root, marker):
 def main():
 	parser = argparse.ArgumentParser(description=__doc__)
 	parser.add_argument("--vsro-root", type=Path, required=True)
-	parser.add_argument("--native-extracted", type=Path, default=EXTRACTED_ROOT)
+	parser.add_argument("--native-root", type=Path, default=GAME_ARCHIVE_ROOT)
 	parser.add_argument("--output-extracted", type=Path, default=checkout_state_path(REPO_ROOT, "cap110-skills", "extracted"))
 	parser.add_argument("--database-export", type=Path, help="owner-supplied _RefSkill JSON snapshot")
 	args = parser.parse_args()
 	if enabled():
 		tables.require_vsro_pin(args.vsro_root, ("Media",))
-	summary = add_skills(args.vsro_root, args.native_extracted, args.output_extracted, args.database_export)
+	summary = add_skills(args.vsro_root, args.native_root, args.output_extracted, args.database_export)
 	print(f"Skills: {summary['added']}; enabled: {summary['enabled']}")
 	if summary["enabled"]:
 		print(f"Trainable: {summary['learnableRanks']}; chain-sub: {summary['chainSubRanks']}; "

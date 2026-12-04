@@ -135,8 +135,8 @@ class OutputRootTests(unittest.TestCase):
 		alex.add_output_root_argument(parser, "Some_extracted")
 		return parser
 
-	def test_the_default_is_the_folder_beside_this_game_roots_extraction(self):
-		self.assertEqual(self.parser().parse_args([]).output_root, alex.EXTRACTED_ROOT / "Some_extracted")
+	def test_the_default_is_the_folder_in_the_generated_trees_variant_imports(self):
+		self.assertEqual(self.parser().parse_args([]).output_root, alex.default_output_root("Some_extracted"))
 
 	def test_a_named_folder_wins_so_a_caller_isolates_an_import_without_a_game_root(self):
 		named = Path(tempfile.gettempdir()) / "stage1-output"

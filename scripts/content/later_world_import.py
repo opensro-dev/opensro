@@ -938,8 +938,8 @@ def monster_import_main(description, add_monsters, source_env):
 	import argparse
 	parser = argparse.ArgumentParser(description=description)
 	parser.add_argument("--v1696-root", default=build_env.setting(build_env.V1696_ROOT_ENV) or None)
-	parser.add_argument("--native-extracted", required=True)
+	parser.add_argument("--native-root", required=True)
 	parser.add_argument("--output", required=True)
 	parser.add_argument("--source-root", default=build_env.setting(source_env) or None)
 	args = parser.parse_args()
-	print(json.dumps(add_monsters(args.v1696_root, args.native_extracted, args.output, args.source_root), indent=2))
+	print(json.dumps(add_monsters(args.v1696_root, args.native_root, args.output, args.source_root), indent=2))

@@ -87,6 +87,19 @@ class GameTreeTests(unittest.TestCase):
 		self.assertEqual(sro_paths.game_archive_root(variant), client.resolve())
 		self.assertEqual(sro_paths.game_archive_root(client), client)
 
+	def test_a_variant_root_stamped_with_the_client_itself_reads_its_archives(self):
+		# Stamps since #5204 lane G record the native client, not its
+		# extracted tree: the recorded folder holds the archives itself.
+		staging = Path(self.enterContext(tempfile.TemporaryDirectory()))
+		client = staging / "client"
+		client.mkdir()
+		(client / "Media.pk2").write_bytes(sample_archive())
+		variant = staging / "variant"
+		stamp = variant / ".state" / "variant-stamp.json"
+		stamp.parent.mkdir(parents=True)
+		stamp.write_text(json.dumps({"inputs": {"arguments": {"native": "@staging/client"}}}), encoding="utf-8")
+		self.assertEqual(sro_paths.game_archive_root(variant), client.resolve())
+
 	def test_a_missing_file_names_the_game_path(self):
 		with self.assertRaisesRegex(FileNotFoundError, "Media/gone.txt"):
 			self.tree().read("Media/gone.txt")

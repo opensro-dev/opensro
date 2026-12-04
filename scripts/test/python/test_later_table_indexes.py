@@ -6,7 +6,7 @@ test_later_table_indexes.py - the checked-in shard-index census (#4762)
 scripts/data/later-table-indexes.json records which textdata files are
 shard indexes in the v1.150, v1.696 and VSRO clients, and what each
 lists. Its shape is checked everywhere. Each client whose files this
-machine holds (the native extraction, SRO_V1696_ROOT, SRO_VSRO_ROOT) is
+machine holds (the native client, SRO_V1696_ROOT, SRO_VSRO_ROOT) is
 read again and must match it exactly; a client the machine lacks is
 skipped by name.
 
@@ -17,10 +17,10 @@ import json
 import unittest
 from pathlib import Path
 
-from vsro import import_vsro_alexandria as tables
 from content_imports import require_native_tree
 from content import later_tables
 from core import build_env
+from core.sro_paths import GAME_ARCHIVE_ROOT
 
 CENSUS = Path(__file__).resolve().parents[2] / "data" / "later-table-indexes.json"
 CLIENTS = ("v1.150", "v1.696", "vsro")
@@ -69,10 +69,11 @@ class LiveCensusTests(unittest.TestCase):
 
 	def test_the_native_v1150_tree(self):
 		require_native_tree(self)
-		root = tables.EXTRACTED_ROOT / "Media_extracted" / tables.TEXTDATA
-		if not root.is_dir():
-			self.skipTest(f"no native extraction at {root}")
-		self.check("v1.150", later_tables.Archive.tree(root))
+		root = GAME_ARCHIVE_ROOT
+		if not (root / "Media.pk2").is_file():
+			self.skipTest(f"no native client at {root}")
+		with later_tables.Archive.open(root) as source:
+			self.check("v1.150", source)
 
 	def test_the_v1696_client(self):
 		root = build_env.setting(V1696_ENV).strip()

@@ -539,8 +539,8 @@ class ImportTests(unittest.TestCase):
 			native_ui = utf16([["1", "PARAM_REINFORCE", "ko", "", "tw", "cn", "de", "ja", "enhancement", "vi"]])
 			native_glow = b"ITEM_CH_SWORD_10_A\t1\r\n"
 			native_rare = b"ITEM_EU_SWORD_11_B_RARE\tsystem\\system_raretype_a_step2.efp\t175\tai_end\tnone\r\n"
-			# The native client: its archives beside the extraction the step is named by.
-			pk2_fixture.write_archives(root, {
+			# The native client: its archives in the folder the step is named by.
+			pk2_fixture.write_archives(native, {
 				importer.text_path("itemdata.txt"): original_manifest,
 				importer.text_path("itemdata_5000.txt"): utf16([weapon()]),
 				importer.text_path("textdataname.txt"): utf16([]),
@@ -582,7 +582,7 @@ class ImportTests(unittest.TestCase):
 			self.assertEqual(first["glowRowsAdded"], ["ITEM_EU_SWORD_11_A"])
 			self.assertEqual(
 				(glow_target / importer.GLOW_TABLE).read_bytes(), native_glow + b"ITEM_EU_SWORD_11_A\t1\r\n")
-			self.assertEqual(read_native(root, importer.glow_path(importer.GLOW_TABLE)), native_glow)
+			self.assertEqual(read_native(native, importer.glow_path(importer.GLOW_TABLE)), native_glow)
 			# Only the set symbols the table lacks are added; a symbol it has keeps its row.
 			self.assertEqual(first["setUiTexts"], ["PARAM_RARE_FIRST2", "PARAM_REINFORCE_ITEM_SET"])
 			ui_rows = {r[1]: r[8] for r in importer.tables.table_rows((target / "textuisystem.txt").read_bytes())}
@@ -609,8 +609,8 @@ class ImportTests(unittest.TestCase):
 			self.assertEqual(without["idMap"], first["idMap"])
 			self.assertEqual(first["setCatalogue"], {"groups": 1, "magicGroups": 3, "optionIds": [389], "setItems": 0})
 			self.assertEqual(importer.tables.table_rows((target / items.SET_GROUP_TABLE).read_bytes()), [set_group(13)])
-			self.assertEqual(read_native(root, importer.text_path("itemdata.txt")), original_manifest)
-			self.assertEqual(read_native(root, importer.text_path("textdataname.txt")), utf16([]))
+			self.assertEqual(read_native(native, importer.text_path("itemdata.txt")), original_manifest)
+			self.assertEqual(read_native(native, importer.text_path("textdataname.txt")), utf16([]))
 			with patch.dict(os.environ, {importer.FLAG: "off"}):
 				self.assertFalse(importer.add_items(later, native, output)["enabled"])
 			self.assertFalse((target / items.OUTPUT_SHARD).exists())
@@ -669,7 +669,7 @@ class ImportTests(unittest.TestCase):
 			native, output, later = root / "native", root / "variant", root / "later"
 			later.mkdir()
 			manifest = later_fixtures.index("itemdata_5000.txt")
-			pk2_fixture.write_archives(root, {
+			pk2_fixture.write_archives(native, {
 				importer.text_path("itemdata.txt"): manifest,
 				importer.text_path("itemdata_5000.txt"): utf16([weapon()]),
 				importer.text_path("textdataname.txt"): utf16([]),

@@ -160,8 +160,8 @@ def main():
 	import argparse
 	parser = argparse.ArgumentParser(description=__doc__)
 	parser.add_argument("--vsro-root", default=build_env.setting(build_env.VSRO_ROOT_ENV) or None)
-	parser.add_argument("--native-extracted", required=True)
+	parser.add_argument("--native-root", required=True)
 	parser.add_argument("--output", required=True)
 	args = parser.parse_args()
 	env = {**os.environ, FLAG: "on"}
-	print(json.dumps(add_tomb_boxes(args.vsro_root, args.native_extracted, args.output, env), indent=2))
+	print(json.dumps(add_tomb_boxes(args.vsro_root, args.native_root, args.output, env), indent=2))

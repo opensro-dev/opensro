@@ -57,7 +57,7 @@ class FlagOffMainTests(unittest.TestCase):
 			module.main()
 
 	def test_every_main_runs_off_without_a_client(self):
-		common = ["--vsro-root", str(self.vsro), "--native-extracted", str(self.native)]
+		common = ["--vsro-root", str(self.vsro), "--native-root", str(self.native)]
 		overlay = ["--output", str(self.output), "--source-root", str(self.native)]
 		cases = [
 			(cap110_monsters, common + overlay),
@@ -75,7 +75,7 @@ class FlagOffMainTests(unittest.TestCase):
 
 	def test_an_enabled_main_still_refuses_an_unpinned_root(self):
 		with mock.patch.dict(os.environ, {"SRO_CAP110_MONSTERS": "on"}):
-			argv = ["--vsro-root", str(self.vsro), "--native-extracted", str(self.native),
+			argv = ["--vsro-root", str(self.vsro), "--native-root", str(self.native),
 				"--output", str(self.output), "--source-root", str(self.native)]
 			with self.assertRaises(SystemExit):
 				self.run_main(cap110_monsters, argv)

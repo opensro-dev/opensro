@@ -132,7 +132,7 @@ class PackTests(unittest.TestCase):
 		base = later_fixtures.sharded("itemdata.txt", {"itemdata_5000.txt": native_items()})
 		# The packer reads the native archives where they lie: the folder
 		# that holds the client's .pk2 files.
-		return export, pk2_fixture.native_client(native, pk2_fixture.text_files(base)).parent
+		return export, pk2_fixture.native_client(native, pk2_fixture.text_files(base))
 
 	# ================
 	# packed_rows
@@ -372,7 +372,7 @@ class PetPackTests(unittest.TestCase):
 		base["skilldata.txt"] = utf16([])
 		base["textdataname.txt"] = utf16([])
 		base.update(later_fixtures.sharded("characterdata.txt", {"characterdata_5000.txt": wolf_chars}))
-		pk2_fixture.native_client(archive_root / "native", pk2_fixture.text_files(base))
+		pk2_fixture.native_client(archive_root, pk2_fixture.text_files(base))
 		return export, archive_root
 
 	# ================
@@ -384,7 +384,7 @@ class PetPackTests(unittest.TestCase):
 		with patch.object(packer.shared, "copy_asset_closure", fake_copy), \
 				patch.object(packer.shared, "copy_resource_closure", fake_pet_closure):
 			report = packer.pack(export, archive_root, output, screen=fake_screen(set()), completeness=fake_completeness())
-		return archive_root / "native", output, report
+		return archive_root, output, report
 
 	# ================
 	# test_pets_ride_the_archive_as_the_importer_selects_them

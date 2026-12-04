@@ -9,8 +9,10 @@ The asset pipeline binds to one game root (paths.mjs, sro_paths.py), so the
 safe way to build the city without touching the native extraction is a second
 game root. This tool makes it, from three inputs:
 
-	the native v1.150 extraction     SRO_GAME_ROOT/extracted
-	the stage 1 import               extracted/Alexandria_extracted
+	the native v1.150 client         its .pk2 archives, read in place
+	                                 (sro_paths.GAME_ARCHIVE_ROOT)
+	the stage 1 import               --imported-root, else the generated
+	                                 tree's variant imports
 	the VSRO client                  --vsro-root (Data.pk2 for the models)
 
 The VSRO archives are hash-pinned (vsro_archive_pins.json, checked
@@ -80,14 +82,14 @@ from core import build_progress
 from core import extraction_lock
 from core.build_parallelism import build_jobs
 from core.atomic_write import write_atomically
-from core.sro_paths import EXTRACTED_ROOT, GAME_ROOT
+from core.sro_paths import GAME_ARCHIVE_ROOT, GAME_ROOT
 from variant.variant_files import link_file, log
 from core import build_env
 
 VARIANT_MANIFEST = ".opensro-alexandria-variant.json"
 # The native navmesh table that names the regions the native tree holds.
 NATIVE_MAPINFO = "Data/navmesh/mapinfo.mfo"
-# Game-root files the build reads besides extracted/: the doctor and the
+# Game-root files the build reads besides the archives: the doctor and the
 # builders want the client and Particles.pk2 beside it.
 LINKED_FILES = ("SRO_Client.exe", "Particles.pk2")
 # environment.ifo: 45 native entries against the VSRO's 60. Keys 6 and 11
@@ -120,7 +122,7 @@ PORT_STOCK_FLAG = "SRO_ALEXANDRIA_PORT_STOCK"
 def clear_content(variant, native):
 	out = variant / "extracted"
 	if out.resolve() == Path(native).resolve() or Path(native).resolve() in out.resolve().parents:
-		raise SystemExit(f"{out} is inside the native extraction; refusing to clear it")
+		raise SystemExit(f"{out} is inside the native client; refusing to clear it")
 	if out.is_dir():
 		shutil.rmtree(out)
 	for name in (VARIANT_MANIFEST,) + LINKED_FILES:
@@ -139,7 +141,7 @@ def build_variant(vsro_root, native, variant, imported_root=None, force=False, e
 	after, whether a checkpoint must be resumed and the step to profile.
 	"""
 	control = control or BuildControl()
-	imported = Path(imported_root) if imported_root else native / stage1.OUTPUT_FOLDER
+	imported = Path(imported_root) if imported_root else stage1.default_output_root(stage1.OUTPUT_FOLDER)
 	# Stage 1 of this build hashed these archives minutes ago (#3590); an
 	# unchanged file with today's pinned digest is not hashed again.
 	stage1.admit_verified_archives(imported)
@@ -463,7 +465,7 @@ def log_verdicts(runner):
 # where the variant lacks them; refused when the native root lacks one.
 # ================
 def link_client_files(native, variant):
-	sources = [native.parent / name for name in LINKED_FILES]
+	sources = [native / name for name in LINKED_FILES]
 	missing = [source for source in sources if not source.is_file()]
 	if missing:
 		raise SystemExit(f"{missing[0]} is missing; the variant needs the v1.150 client files")
@@ -519,7 +521,7 @@ def stamped_build(args, vsro_root, imported, variant):
 	# tree, and the tree untouched since: nothing to do (variant_stamp.py).
 	phases.enter("inputs")
 	control.budget.arm("inputs")
-	inputs = variant_stamp.read_inputs(EXTRACTED_ROOT, imported, vsro_root, variant)
+	inputs = variant_stamp.read_inputs(GAME_ARCHIVE_ROOT, imported, vsro_root, variant)
 	stale = ["--force"] if args.force else variant_stamp.stale_parts(variant, inputs, (VARIANT_MANIFEST,) + LINKED_FILES)
 	control.budget.disarm()
 	phases.done()
@@ -528,7 +530,7 @@ def stamped_build(args, vsro_root, imported, variant):
 		return None
 	# A build over nothing stops here, before the stamp is cleared: with
 	# SRO_GAME_ROOT lost the game root resolves beside the checkout,
-	# whose extracted/ is not there, and the rebuild would clear a
+	# whose archives are not there, and the rebuild would clear a
 	# finished tree to build over the empty place (#5187).
 	missing = [name for name in game_tree.GAME_ARCHIVES if not (GAME_ROOT / f"{name}{game_tree.ARCHIVE_SUFFIX}").is_file()]
 	if missing:
@@ -540,7 +542,7 @@ def stamped_build(args, vsro_root, imported, variant):
 	variant_stamp.clear_stamp(variant)
 	phases.enter("steps")
 	try:
-		manifest = build_variant(vsro_root, EXTRACTED_ROOT, variant, args.imported_root, force=args.force, control=control)
+		manifest = build_variant(vsro_root, GAME_ARCHIVE_ROOT, variant, args.imported_root, force=args.force, control=control)
 	except variant_steps.StepReached as reached:
 		phases.done()
 		log(f"stopped after step {reached} as --step asked; the next build resumes after it")
@@ -561,7 +563,7 @@ def stamped_build(args, vsro_root, imported, variant):
 	# Stamped with what the build read before it started; a source that
 	# moved under it leaves no stamp, so the next run rebuilds.
 	phases.enter("stamp")
-	moved = variant_stamp.differences(inputs, variant_stamp.read_inputs(EXTRACTED_ROOT, imported, vsro_root, variant))
+	moved = variant_stamp.differences(inputs, variant_stamp.read_inputs(GAME_ARCHIVE_ROOT, imported, vsro_root, variant))
 	if moved:
 		log(f"not stamped: {', '.join(moved)} changed during the build")
 	else:
@@ -605,7 +607,7 @@ def main():
 	parser = argparse.ArgumentParser(description="Build the v1.150 + Alexandria game root (port-only, not native).")
 	parser.add_argument("--vsro-root", default=build_env.setting(build_env.VSRO_ROOT_ENV) or None, help="VSRO client folder")
 	parser.add_argument("--variant-root", required=True, help="the new game root to create")
-	parser.add_argument("--imported-root", type=Path, help="isolated stage-1 import instead of the native extraction's import folder")
+	parser.add_argument("--imported-root", type=Path, help="isolated stage-1 import instead of the default stage-1 import folder")
 	parser.add_argument("--force", action="store_true", help="rebuild even when the stamp says nothing changed")
 	parser.add_argument(
 		"--explain", action="store_true",
@@ -627,12 +629,12 @@ def main():
 	if not args.vsro_root:
 		raise SystemExit(f"Pass --vsro-root or set {build_env.VSRO_ROOT_ENV}.")
 	variant = Path(args.variant_root).resolve()
-	if variant == EXTRACTED_ROOT.parent.resolve() or EXTRACTED_ROOT.resolve() in variant.parents:
-		raise SystemExit("The variant root must be a different folder from the native game root.")
+	if variant == GAME_ARCHIVE_ROOT.resolve():
+		raise SystemExit("The variant root must be a different folder from the native client.")
 	vsro_root = Path(args.vsro_root)
-	imported = Path(args.imported_root) if args.imported_root else EXTRACTED_ROOT / stage1.OUTPUT_FOLDER
+	imported = Path(args.imported_root) if args.imported_root else stage1.default_output_root(stage1.OUTPUT_FOLDER)
 	if args.explain:
-		build_variant(vsro_root, EXTRACTED_ROOT, variant, args.imported_root, explain=True, control=control_of(args))
+		build_variant(vsro_root, GAME_ARCHIVE_ROOT, variant, args.imported_root, explain=True, control=control_of(args))
 		return
 	try:
 		manifest = locked_build(args, vsro_root, imported, variant)
