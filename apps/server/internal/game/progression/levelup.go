@@ -291,6 +291,32 @@ func (rt *Runtime) FixedSkillExperienceUpdater() func(*enterworld.Character, int
 
 /*
 ==================
+SkillPointsUpdater
+
+SkillPointsUpdater returns the door-free update that pays whole skill
+points as named: a quest reward row's direct SP payment (the Forgotten
+World RS quests), with no skill-EXP conversion and no growth rate. The
+balance clamps to the SP range; a payment the clamp absorbs whole (a
+balance already at the cap) applies nothing, as an EXP grant at the
+level cap does. Call it from inside Dependencies.Update.
+==================
+*/
+func (rt *Runtime) SkillPointsUpdater() func(*enterworld.Character, int64) ([]wire.Frame, bool) {
+	return func(character *enterworld.Character, skillPoints int64) ([]wire.Frame, bool) {
+		if skillPoints <= 0 {
+			return nil, false
+		}
+		balance := clampSkillPoints(coercePoints(character.SkillPoints) + skillPoints)
+		if balance == coercePoints(character.SkillPoints) {
+			return nil, false
+		}
+		character.SkillPoints = &balance
+		return []wire.Frame{{Opcode: wire.OpPointsUpdate, Payload: wire.EncodePointsSkillUpdate(uint32(balance), false)}}, true
+	}
+}
+
+/*
+==================
 OrdinaryDeathPenalty
 
 A monster kill of a non-murderer: two percent, leveldata cap * 100.

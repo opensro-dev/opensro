@@ -36,7 +36,7 @@ func TestGraespKillProducerMatchesClientFeedbackFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 	deps := &enterworld.Deps{Items: items}
-	rt, err := NewRuntime(deps, defs, func(*enterworld.Character, int64, int64, uint32) ([]wire.Frame, bool) { return nil, true })
+	rt, err := NewRuntime(deps, defs, func(*enterworld.Character, int64, int64, uint32) ([]wire.Frame, bool) { return nil, true }, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -24,7 +24,7 @@ func TestPaidTutorialStageSurvivesAuthorityReopen(t *testing.T) {
 	defs := loadTestDefinitions(t)
 	bind := func() *Runtime {
 		deps := &enterworld.Deps{Items: fakeItems{}, Characters: authority.Characters(), UpdateCharacter: authority.UpdateCharacter, MutateCharacter: authority.MutateCharacter}
-		rt, err := NewRuntime(deps, defs, func(*enterworld.Character, int64, int64, uint32) ([]wire.Frame, bool) { return nil, true })
+		rt, err := NewRuntime(deps, defs, func(*enterworld.Character, int64, int64, uint32) ([]wire.Frame, bool) { return nil, true }, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

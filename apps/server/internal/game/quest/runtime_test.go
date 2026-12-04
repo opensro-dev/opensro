@@ -28,7 +28,7 @@ func testRuntime(t *testing.T) *Runtime {
 	rt, err := NewRuntime(&enterworld.Deps{}, loadTestDefinitions(t),
 		func(character *enterworld.Character, expDelta, skillExpDelta int64, sourceGid uint32) ([]wire.Frame, bool) {
 			return []wire.Frame{{Opcode: wire.OpExpUpdate, Payload: []byte{byte(expDelta)}}}, true
-		})
+		}, nil)
 	if err != nil {
 		t.Fatalf("NewRuntime: %v", err)
 	}
@@ -49,7 +49,7 @@ func potionInventory(count int64) []enterworld.InventoryRow {
 func TestNewRuntimeRefusesExpRewardWithoutGranter(t *testing.T) {
 	clientdata.RequireGameData(t)
 	t.Parallel()
-	_, err := NewRuntime(&enterworld.Deps{}, loadTestDefinitions(t), nil)
+	_, err := NewRuntime(&enterworld.Deps{}, loadTestDefinitions(t), nil, nil)
 	if err == nil || !strings.Contains(err.Error(), "QNO_EU_TUTORIAL_1") {
 		t.Fatalf("the chef definition pays exp; a nil granter must refuse naming it, got %v", err)
 	}

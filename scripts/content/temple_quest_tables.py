@@ -32,10 +32,9 @@ it, absent keys are appended: native text never changes.
 The same import carries the rest of the Forgotten World's quests: every
 quest the server's compiled table holds
 (apps/server/internal/game/quest/.generated/forgotten_world_quests.json,
-generate_forgotten_world_quests.py), 79 of the 94 others. That table is the
-one list: a quest the server cannot run (the 15 RS quests that pay skill
-points directly wait in its audit) gets no row, so the client never lists a
-quest no NPC offers. Their givers are native Hotan, Chinese and European
+generate_forgotten_world_quests.py), all 94 others. That table is the
+one list: a quest the server cannot run (any the generator still audits)
+gets no row, so the client never lists a quest no NPC offers. Their givers are native Hotan, Chinese and European
 NPCs and their four weapon rewards are native degree 6 to 9 rares; their
 gather and delivery items are the 47 ITEM_QNO_FW_* rows
 temple_quest_items_import.py stages under SRO_FORGOTTEN_WORLD_ENTRY, so they

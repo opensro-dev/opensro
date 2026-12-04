@@ -135,10 +135,13 @@ is pinned by its sha256.
 `generate_forgotten_world_quests.py` compiles the snapshot into
 `apps/server/internal/game/quest/.generated/forgotten_world_quests.json`.
 Every quest it does not project, and why, goes to
-`forgotten_world_quests_audit.json`, which lists:
+`forgotten_world_quests_audit.json`, which lists only:
 
-- the four talisman quests, authored in `forgotten_world_collection_quests.go`;
-- 15 RS quests that pay skill points directly, which `QuestSpec` cannot carry yet.
+- the four talisman quests, authored in `forgotten_world_collection_quests.go`.
+
+The 15 RS quests pay skill points directly from their reward rows; the
+spec carries that payment as `RewardSkillPoints`, and progression pays it
+whole into the SP balance at the turn-in.
 
 `pnpm task check:forgotten-world-quests` checks the regeneration byte for byte.
 

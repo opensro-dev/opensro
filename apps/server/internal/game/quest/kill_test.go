@@ -128,7 +128,7 @@ func TestKillTakersAndSharedQuestCredit(t *testing.T) {
 		byCodename: map[string]*Definition{"QA": killDef, "QB": gatherDef}, ordered: []*Definition{killDef, gatherDef}}
 	// Hand-built definitions: the census reads no catalog, so the test
 	// runs where no game data is built (the shared fixture loader's do).
-	rt, err := NewRuntime(&enterworld.Deps{}, defs, nil)
+	rt, err := NewRuntime(&enterworld.Deps{}, defs, nil, nil)
 	if err != nil {
 		t.Fatalf("NewRuntime: %v", err)
 	}
@@ -176,7 +176,7 @@ func TestSharedKillRunsTheMemberExchange(t *testing.T) {
 		KillExchange: &KillExchange{TakeItem: "ITEM_TAKE", GrantItem: "ITEM_GRANT"}}, RefID: 903, CountryByte: 3}
 	defs := &Definitions{byRefID: map[uint32]*Definition{903: def},
 		byCodename: map[string]*Definition{"QX": def}, ordered: []*Definition{def}}
-	rt, err := NewRuntime(&enterworld.Deps{}, defs, nil)
+	rt, err := NewRuntime(&enterworld.Deps{}, defs, nil, nil)
 	if err != nil {
 		t.Fatalf("NewRuntime: %v", err)
 	}

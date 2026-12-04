@@ -68,7 +68,7 @@ func TestEveryLoadedQuestSurvivesRestartAndCompletesOnce(t *testing.T) {
 					t.Fatal(err)
 				}
 				deps := &enterworld.Deps{Characters: authority.Characters(), Items: items, Levels: enterworld.NewTextdataLevels(textdata), UpdateCharacter: authority.UpdateCharacter, MutateCharacter: authority.MutateCharacter}
-				rt, err = NewRuntime(deps, defs, progression.NewRuntime(deps).ExperienceUpdater())
+				rt, err = NewRuntime(deps, defs, progression.NewRuntime(deps).ExperienceUpdater(), progression.NewRuntime(deps).SkillPointsUpdater())
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -624,7 +624,7 @@ func TestUnimplementedCatalogQuestsArePreservedThroughLogin(t *testing.T) {
 	if !bytes.Equal(before, after) || seedCalls != 0 {
 		t.Fatal("login rewrote/reseeded unsupported quests")
 	}
-	rt, err := NewRuntime(&enterworld.Deps{Characters: authority.Characters(), UpdateCharacter: authority.UpdateCharacter}, defs, testRuntime(t).ApplyExperience)
+	rt, err := NewRuntime(&enterworld.Deps{Characters: authority.Characters(), UpdateCharacter: authority.UpdateCharacter}, defs, testRuntime(t).ApplyExperience, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

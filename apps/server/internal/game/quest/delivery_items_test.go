@@ -205,7 +205,7 @@ func TestSourceDeliveryAuthorityRestart(t *testing.T) {
 					t.Fatal(err)
 				}
 				deps := &enterworld.Deps{Items: tutorialFixtureItems(), Levels: enterworld.NewTextdataLevels(gamedatatest.TextdataDir(t)), Characters: authority.Characters(), UpdateCharacter: authority.UpdateCharacter, MutateCharacter: authority.MutateCharacter}
-				rt, err = NewRuntime(deps, defs, progression.NewRuntime(deps).ExperienceUpdater())
+				rt, err = NewRuntime(deps, defs, progression.NewRuntime(deps).ExperienceUpdater(), progression.NewRuntime(deps).SkillPointsUpdater())
 				if err != nil {
 					t.Fatal(err)
 				}

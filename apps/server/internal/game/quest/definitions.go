@@ -257,6 +257,11 @@ type QuestSpec struct {
 	RewardExp      int64
 	RewardGold     int64
 	RewardSkillExp int64
+	// RewardSkillPoints pays whole skill points straight into the SP
+	// balance (the Forgotten World RS quests' reward row). It is not
+	// RewardSkillExp: skill EXP feeds progression's conversion quotient,
+	// this names the points themselves.
+	RewardSkillPoints int64
 	// RewardHwanLevel is the Blue Berserk level the completion raises the
 	// character to (_RefQuestReward.Hwan; the Lua LuaSetHwanLevel call). Zero
 	// grants none. The character's level is the highest of its completed
@@ -641,7 +646,7 @@ func LoadDefinitions(catalog *Catalog, items enterworld.ItemRefSource) (*Definit
 			NextQuests:     contents.NextQuests,
 			TitleSymbol:    row.TitleSymbol,
 		}
-		if spec.RewardExp < 0 || spec.RewardGold < 0 || spec.RewardSkillExp < 0 {
+		if spec.RewardExp < 0 || spec.RewardGold < 0 || spec.RewardSkillExp < 0 || spec.RewardSkillPoints < 0 {
 			return nil, fmt.Errorf("quest %s negative reward", spec.Codename)
 		}
 		if spec.RewardHwanLevel > domain.HwanLevelMax {
