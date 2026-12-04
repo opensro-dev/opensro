@@ -17,6 +17,7 @@ const { createFrameWork } = await import( "../../src/engine/runtime/frame-work.t
 const CPU_BUDGET_SHARE = .72;
 const RECOVERY_SHARE = .55;
 const OPTIONAL_WORK_SHARE = .1;
+const MAX_LEVEL = 2;
 // RAF timestamps wobble by up to a tenth of a millisecond around vsync. Four
 // phases share no factor with the 15 refreshes of OVERLOADED_GAPS, so every
 // gap length meets every phase.
@@ -110,22 +111,53 @@ test("a limit faster than the display keeps the display's period", () => {
 	assertRate( work.stats().targetFps, 60 );
 });
 
-test("overloaded callbacks never lengthen a validated cadence until it is gone", () => {
+test("sustained overload past the resettle time never lengthens the display cadence", () => {
 	const work = createFrameWork(), display = createDisplay( work, 240 );
 	display.run( { ms: 500 } );
 	assertRate( work.stats().displayHz, 240 );
-	// Every callback now lands three refreshes apart.
-	display.run( { ms: 5000, gaps: [ 3 ] } );
+	// Missing every other refresh for 15 s: 8.33 ms gaps, as a 120 Hz display
+	// would give, but the frame's own work fills each one.
+	display.run( { ms: 15000, cpuMs: 6 } );
+	display.run( { ms: 0 } );
+	const twoApart = createDisplay( work, 120, display.now() );
+	twoApart.run( { ms: 15000, cpuMs: 6 } );
 	assertRate( work.stats().displayHz, 240 );
-	// The window moves to a 60 Hz monitor: once the 240 Hz cadence has been
-	// absent for the resettle time, the slower one is adopted.
-	const monitor = createFrameWork(), before = createDisplay( monitor, 240 );
+	assertRate( work.stats().callbackHz, 120 );
+	assert.equal( work.stats().cadenceValidated, true );
+	assert.equal( work.level(), MAX_LEVEL );
+	// Three refreshes apart for another 15 s.
+	const threeApart = createDisplay( work, 80, twoApart.now() );
+	threeApart.run( { ms: 15000, cpuMs: 10 } );
+	assertRate( work.stats().displayHz, 240 );
+	assertRate( work.stats().targetFps, 240 );
+});
+
+test("an overloaded 60 Hz start never reads as 30 Hz", () => {
+	const work = createFrameWork(), display = createDisplay( work, 30 );
+	// Every frame takes 20 ms on a 60 Hz display: callbacks 33 ms apart.
+	display.run( { ms: 15000, cpuMs: 20 } );
+	assertRate( work.stats().displayHz, 60 );
+	assert.equal( work.stats().cadenceValidated, false );
+});
+
+test("a slower monitor proves itself whenever the loop idles", () => {
+	const idle = createFrameWork(), before = createDisplay( idle, 240 );
 	before.run( { ms: 500 } );
-	const after = createDisplay( monitor, 60, before.now() );
+	const after = createDisplay( idle, 60, before.now() );
 	after.run( { ms: 9000 } );
-	assertRate( monitor.stats().displayHz, 240 );
+	assertRate( idle.stats().displayHz, 240 );
 	after.run( { ms: 3000 } );
-	assertRate( monitor.stats().displayHz, 60 );
+	assertRate( idle.stats().displayHz, 60 );
+	// Under load too: a 9 ms frame still leaves 7.7 ms of every 60 Hz refresh.
+	const busy = createFrameWork(), busyBefore = createDisplay( busy, 240 );
+	busyBefore.run( { ms: 500 } );
+	const busyAfter = createDisplay( busy, 60, busyBefore.now() );
+	busyAfter.run( { ms: 12000, cpuMs: 9 } );
+	assertRate( busy.stats().displayHz, 60 );
+	// Until the move settled, 9 ms overloaded the 240 Hz budget; at 60 Hz it
+	// is under the recovery share, so detail returns a level per 5 s.
+	busyAfter.run( { ms: 10500, cpuMs: 9 } );
+	assert.equal( busy.level(), 0 );
 });
 
 test("hidden-tab gaps neither reduce detail nor read as a refresh rate", () => {

@@ -29,10 +29,11 @@ const CADENCE_JITTER_MS = .5;
 const CADENCE_CONFIRMATIONS = 3;
 // Matching gaps must fall inside one window, so stale gaps never confirm.
 const CADENCE_WINDOW_MS = 2000;
-// A slower cadence replaces a validated one only after the old cadence has
-// not been seen for this long: an overloaded loop draws 2-4 refreshes apart
-// but still lands one refresh apart several times a second.
+// A slower cadence also waits until the old one has not been seen for this
+// long, so a monitor change is settled and not one stray idle stretch.
 const CADENCE_RESETTLE_MS = 10000;
+// Weight of the newest gap in the observed callback rate (diagnostics).
+const CALLBACK_SMOOTHING = .1;
 // CPU time a frame may use before it counts toward overload.
 const CPU_BUDGET_SHARE = .72;
 // A frame under this share counts toward restoring detail.
@@ -58,7 +59,9 @@ The diagnostics the frame owner publishes with its telemetry.
 export interface FrameWorkStats {
 	level: number;
 	longFrames: number;
+	callbackHz: number;
 	displayHz: number;
+	cadenceValidated: boolean;
 	targetFps: number;
 	cpuBudgetMs: number;
 	optionalLimitMs: number;
@@ -73,14 +76,20 @@ createCadence
 The display's refresh period, measured from RAF spacing. RAF fires on
 vsync, so its gaps are whole refreshes; a 2026-12-05 trace at 240 Hz drew
 every frame 1 to 4 refreshes apart, 107 of 1,488 one refresh apart. The
-shortest cluster of matching gaps is the period. A faster cadence is adopted
-as soon as it is confirmed; a slower one only after the current cadence has
-been absent for CADENCE_RESETTLE_MS, so an overloaded loop cannot lengthen
-its own budget.
+shortest cluster of matching gaps is the period.
+
+The callback cadence an overloaded loop observes is not the display's: a
+240 Hz display missing every other refresh gives 8.33 ms gaps, as 120 Hz
+does. A faster cadence is adopted as soon as it is confirmed, since RAF
+cannot outrun the display. A gap slower than the current cadence counts
+only as proof of idling: the loop finished its work and still waited more
+than one current period, which RAF never does while that refresh exists.
+An overloaded loop's work fills its gaps, so it can never lengthen its own
+budget; a slower monitor still proves itself whenever the loop idles.
 ================
 */
 function createCadence() {
-	let period = DEFAULT_PERIOD_MS, validated = false, lastSeen = 0;
+	let period = DEFAULT_PERIOD_MS, validated = false, lastSeen = 0, callbackGap = DEFAULT_PERIOD_MS;
 	let windowStart: number | undefined, clusterSum = 0, clusterCount = 0;
 	/*
 	================
@@ -99,11 +108,15 @@ function createCadence() {
 		/*
 		================
 		observe
+
+		idle is how long the loop waited after its previous callback's work.
 		================
 		*/
-		observe( now: number, gap: number ) {
+		observe( now: number, gap: number, idle: number ) {
 			if ( gap < MIN_PERIOD_MS || gap > MAX_OBSERVATION_GAP_MS ) return;
+			callbackGap += (gap - callbackGap) * CALLBACK_SMOOTHING;
 			if ( Math.abs( gap - period ) <= CADENCE_JITTER_MS ) lastSeen = now;
+			if ( gap > period + CADENCE_JITTER_MS && idle <= period + CADENCE_JITTER_MS ) return;
 			if ( windowStart === undefined || now - windowStart >= CADENCE_WINDOW_MS ) {
 				windowStart = now;
 				clusterSum = clusterCount = 0;
@@ -122,6 +135,14 @@ function createCadence() {
 		*/
 		period() {
 			return period;
+		},
+		/*
+		================
+		stats
+		================
+		*/
+		stats() {
+			return { callbackHz: 1000 / callbackGap, displayHz: 1000 / period, cadenceValidated: validated };
 		}
 	};
 }
@@ -141,6 +162,8 @@ export function createFrameWork( clock: () => number = () => performance.now() )
 	let level = 0, over = 0, headroom = 0, last: number | undefined;
 	let interval = 0, cpuStart = 0, optionalSpent = 0, mandatoryMs = 0;
 	let longFrames = 0, lastDisplay: number | undefined, limitPeriod = 0;
+	// When the last visible callback's own work ended, in RAF time.
+	let workEnd = 0;
 	const cadence = createCadence();
 	const recent: { atMs: number; cpuMs: number; level: number; }[] = [];
 	/*
@@ -169,8 +192,11 @@ export function createFrameWork( clock: () => number = () => performance.now() )
 		================
 		*/
 		display( now: number, visible: boolean ) {
-			if ( visible && lastDisplay !== undefined && now > lastDisplay ) cadence.observe( now, now - lastDisplay );
+			if ( visible && lastDisplay !== undefined && now > lastDisplay ) {
+				cadence.observe( now, now - lastDisplay, now - workEnd );
+			}
 			lastDisplay = visible ? now : undefined;
+			workEnd = now;
 		},
 		/*
 		================
@@ -206,7 +232,11 @@ export function createFrameWork( clock: () => number = () => performance.now() )
 		================
 		*/
 		recordCpu( cpuMs: number ) {
-			if ( !interval || !Number.isFinite( cpuMs ) || cpuMs < 0 ) return;
+			if ( !Number.isFinite( cpuMs ) || cpuMs < 0 ) return;
+			// From the callback's RAF time, not its later start: idling is
+			// understated, never invented.
+			if ( last !== undefined ) workEnd = Math.max( workEnd, last + cpuMs );
+			if ( !interval ) return;
 			if ( cpuMs > LONG_FRAME_MS ) {
 				longFrames++;
 				recent.push( { atMs: last!, cpuMs, level } );
@@ -243,7 +273,7 @@ export function createFrameWork( clock: () => number = () => performance.now() )
 			return {
 				level,
 				longFrames,
-				displayHz: 1000 / cadence.period(),
+				...cadence.stats(),
 				targetFps: 1000 / period,
 				cpuBudgetMs: period * CPU_BUDGET_SHARE,
 				optionalLimitMs: period * OPTIONAL_WORK_SHARE,
