@@ -164,10 +164,20 @@ test("the sweep takes week-old mkdtemp leftovers and nothing of another shape", 
 	}
 });
 
-test("the run root is the main checkout's shared .state, never the system temp", () => {
-	const root = defaultRunRoot();
-	assert.ok( root.endsWith( path.join( ".state", "cache", "run-temp" ) ), root );
-	assert.ok( !path.resolve( root ).toLowerCase().startsWith( path.resolve( os.tmpdir() ).toLowerCase() ), root );
+test("the run root is the system temp's sro-runs unless the workstation names one", () => {
+	const systemTemp = path.resolve( os.tmpdir(), "system" );
+	assert.equal( defaultRunRoot( {}, systemTemp ), path.join( systemTemp, "sro-runs" ) );
+	const named = path.resolve( os.tmpdir(), "project", "build", "temp", "run-temp" );
+	assert.equal( defaultRunRoot( { SRO_RUN_TEMP_ROOT: named }, systemTemp ), named );
+});
+
+test("a run root inside a checkout or a relative one is refused", () => {
+	const checkout = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), "..", "..", ".." );
+	assert.throws(
+		() => defaultRunRoot( { SRO_RUN_TEMP_ROOT: path.join( checkout, ".state", "run-temp" ) } ),
+		/outside every checkout/
+	);
+	assert.throws( () => defaultRunRoot( { SRO_RUN_TEMP_ROOT: "temp/run-temp" } ), /absolute/ );
 });
 
 test("a scratch folder takes the swept shape and its sink appends line by line", () => {

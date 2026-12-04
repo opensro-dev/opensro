@@ -184,6 +184,36 @@ export function resolveSharedCacheRoot( env = process.env ) {
 }
 
 export const SHARED_CACHE_ROOT = resolveSharedCacheRoot();
+export const RUN_TEMP_ROOT_ENV = "SRO_RUN_TEMP_ROOT";
+
+/*
+================
+resolveRunTempRoot
+
+The folder that holds one temp folder per run (runTemp.mjs), or null when
+SRO_RUN_TEMP_ROOT is unset and the system temp serves. A workstation whose
+system temp sits outside the project (the operator PC's D:\Temp, owner
+2026-12-04) points it inside. It must be absolute and outside every
+checkout: the build spells and keys a path inside a checkout as the
+checkout's own, so a test's "outside" scratch file there stops being
+outside (#5554's first head failed CI exactly so).
+================
+*/
+export function resolveRunTempRoot( env = process.env, checkouts = [ repositoryRoot, MAIN_CHECKOUT_ROOT ] ) {
+	const override = env[RUN_TEMP_ROOT_ENV];
+	if ( !override ) return null;
+	if ( !path.isAbsolute( override ) ) {
+		throw Error( RUN_TEMP_ROOT_ENV + " must be an absolute path, not " + JSON.stringify( override ) );
+	}
+	const root = foldedPath( override );
+	for ( const checkout of checkouts ) {
+		const folded = foldedPath( checkout );
+		if ( root === folded || root.startsWith( folded + path.sep ) ) {
+			throw Error( RUN_TEMP_ROOT_ENV + " must lie outside every checkout, not in " + checkout );
+		}
+	}
+	return path.resolve( override );
+}
 // The content caches named so far (sharedCachePath), as folded roots.
 const contentCacheRoots = new Set();
 // process.platform where two spellings name one folder.

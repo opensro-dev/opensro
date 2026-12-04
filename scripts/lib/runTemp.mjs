@@ -4,8 +4,8 @@
 runTemp.mjs - one temp folder per run, gone when the run is
 
 Every pnpm task and every client check or test run points TMP, TEMP and
-TMPDIR at a folder of its own under the main checkout's .state (the
-run-temp entry, shared by every worktree), so whatever a
+TMPDIR at a folder of its own under the run root (<system temp>/sro-runs,
+or SRO_RUN_TEMP_ROOT where a workstation sets it), so whatever a
 test, tool or child process makes with mkdtemp lands there and is removed
 when the run ends. Nothing depends on the agent or the test knowing this:
 the two entry points (scripts/tasks/task.mjs, scripts/lib/rebuildLock.mjs) call
@@ -19,10 +19,11 @@ temp more than a week ago. A hand-made folder there with another shape is
 never touched. On 2026-12-01 the workstation's temp held about 270 such
 leftovers from tests that removed their folder only on success.
 
-The run folders lived under <system temp>/sro-runs until 2026-12-04; on
-the operator PC that is another drive, and the owner's rule is that
-nothing of the project lives outside its folder. The sweep still drains
-that old root.
+On the operator PC the system temp is another drive, and the owner's rule
+(2026-12-04) is that nothing of the project lives outside its folder: that
+workstation sets SRO_RUN_TEMP_ROOT inside the project, outside every
+checkout (generatedRoot.mjs resolveRunTempRoot). The sweep also drains the
+system temp's sro-runs, so a move leaves nothing behind.
 
 ===========================================================================
 */
@@ -30,17 +31,12 @@ that old root.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { mainStatePath } from "./generatedRoot.mjs";
+import { resolveRunTempRoot } from "./generatedRoot.mjs";
 
 // The variable a nested run reads to find its parent's folder.
 export const RUN_TEMP_ENV = "SRO_RUN_TEMP";
-// The state-layout entry that holds one folder per run.
-const RUN_ROOT_ENTRY = "run-temp";
-// The run root's name under the system temp before 2026-12-04; swept.
-const LEGACY_RUN_ROOT_NAME = "sro-runs";
-// This checkout, whose main checkout's .state holds the run root.
-const REPO_ROOT = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), "..", ".." );
+// Under the system temp, when no run root is set; one folder per run.
+const RUN_ROOT_NAME = "sro-runs";
 const OWNER_FILE = "owner.json";
 // A run folder whose owner never wrote its record (killed in the first
 // instant) is swept after this long.
@@ -61,7 +57,7 @@ openRunTemp
 
 Gives this process (and everything it starts) its own temp folder and
 removes it at exit. Returns the folder, or null when a parent run already
-owns one (nothing changes then). options are for tests: runRoot,
+owns one (nothing changes then). options are for tests: runRoot, env,
 systemTemp, now, isAlive, log and pid replace the real ones.
 ================
 */
@@ -71,7 +67,7 @@ export function openRunTemp( options = {} ) {
 	const systemTemp = options.systemTemp ?? os.tmpdir();
 	const now = options.now ?? Date.now();
 	const pid = options.pid ?? process.pid;
-	const runRoot = options.runRoot ?? defaultRunRoot();
+	const runRoot = options.runRoot ?? defaultRunRoot( options.env, systemTemp );
 	sweepRunTemp( { runRoot, systemTemp, now, isAlive: options.isAlive, log: options.log } );
 	const folder = path.join( runRoot, `${pid}-${now.toString( 36 )}` );
 	fs.mkdirSync( folder, { recursive: true } );
@@ -122,7 +118,7 @@ sweepRunTemp
 
 Removes what earlier runs could not: run folders whose process is gone
 (or that are older than any run), in the run root and in the system
-temp's legacy one, and week-old mkdtemp leftovers in the system temp.
+temp's sro-runs, and week-old mkdtemp leftovers in the system temp.
 Returns the removed paths. A folder that cannot be removed
 yet (a file still open) is left for the next sweep.
 ================
@@ -133,7 +129,8 @@ export function sweepRunTemp( options = {} ) {
 	const isAlive = options.isAlive ?? processIsAlive;
 	const log = options.log ?? (() => {});
 	const removed = [];
-	const roots = [ options.runRoot ?? defaultRunRoot(), path.join( systemTemp, LEGACY_RUN_ROOT_NAME ) ];
+	const runRoot = options.runRoot ?? defaultRunRoot( options.env, systemTemp );
+	const roots = [ ...new Set( [ runRoot, path.join( systemTemp, RUN_ROOT_NAME ) ] ) ];
 	for (
 		const folder of roots.flatMap( ( root ) => listFolders( root ).map( ( name ) => path.join( root, name ) ) )
 	) {
@@ -152,11 +149,12 @@ export function sweepRunTemp( options = {} ) {
 ================
 defaultRunRoot
 
-The run root every worktree shares: the main checkout's .state.
+The run root: SRO_RUN_TEMP_ROOT where the workstation sets it, else
+<system temp>/sro-runs. Either way outside every checkout.
 ================
 */
-export function defaultRunRoot() {
-	return mainStatePath( REPO_ROOT, RUN_ROOT_ENTRY );
+export function defaultRunRoot( env = process.env, systemTemp = os.tmpdir() ) {
+	return resolveRunTempRoot( env ) ?? path.join( systemTemp, RUN_ROOT_NAME );
 }
 
 /*
