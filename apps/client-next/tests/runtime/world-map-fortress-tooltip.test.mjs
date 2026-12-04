@@ -19,9 +19,10 @@ import assert from "node:assert/strict";
 import { defined } from "../helpers/defined.mjs";
 const { decodeFortressMap } = await import( "../../src/engine/foundation/gameplay/fortress-map.ts" );
 const { fortressBootstrap } = await import( "../../src/engine/foundation/gameplay/fortress.ts" );
-const { fortressLocationTooltip, fortressOfPage, fortressOverlay, fortressZoneTooltip } = await import(
-	"../../src/engine/foundation/ui/world-map-fortress.ts"
-);
+const { fortressAideHolder, fortressLocationTooltip, fortressOfPage, fortressOverlay, fortressZoneTooltip } =
+	await import(
+		"../../src/engine/foundation/ui/world-map-fortress.ts"
+	);
 const { experimentalOptions } = await import( "../../src/engine/foundation/ui/experimental-options.ts" );
 const { createWorldMapHud } = await import( "../../src/engine/runtime/ui/hud/world-map.ts" );
 const { decodeMapIcons } = await import( "../../src/engine/foundation/ui/world-map.ts" );
@@ -37,6 +38,8 @@ const HQ_REF = 104;
 const TOWER_SKILL = 7001;
 const TOWER_HP = 5000;
 const OWN_GUILD = "Lancers";
+const TOWER_GOLD = 300000;
+const TOWER_GP = 1500;
 
 /*
 ================
@@ -58,7 +61,7 @@ function catalog() {
 		y: 0,
 		z: 960
 	});
-	const structure = ( name, level, maxHp, upgrades, skill = 0 ) => ({
+	const structure = ( name, level, maxHp, upgrades, skill = 0, cost = {} ) => ({
 		codeName: name,
 		name: "SN_" + name,
 		icon: "etc/strut_" + name.toLowerCase() + ".ddj",
@@ -68,9 +71,11 @@ function catalog() {
 		skill,
 		costRepair: 0,
 		costRevive: 0,
+		requiredLevel: level * 20,
 		upgradeGold: 0,
 		upgradeGuildPoints: 0,
-		upgrades
+		upgrades,
+		...cost
 	});
 	return decodeFortressMap( {
 		format: "sro-fortress-map",
@@ -93,7 +98,10 @@ function catalog() {
 		],
 		structures: {
 			[GATE_REF]: structure( "BARRICADE", 1, 100, null ),
-			[TOWER_REF]: structure( "GUARD_TOWER", 2, TOWER_HP, [ TOWER_TOP_REF ], TOWER_SKILL ),
+			[TOWER_REF]: structure( "GUARD_TOWER", 2, TOWER_HP, [ TOWER_TOP_REF ], TOWER_SKILL, {
+				upgradeGold: TOWER_GOLD,
+				upgradeGuildPoints: TOWER_GP
+			} ),
 			[TOWER_TOP_REF]: structure( "GUARD_TOWER_TOP", 3, TOWER_HP, [ 0 ], TOWER_SKILL ),
 			[HQ_REF]: structure( "HQ", 1, 9000, null )
 		}
@@ -123,10 +131,11 @@ function fortressState( holder, zones ) {
 	return { ...state, wars: [ { id: 1, name: holder, flags: 0 } ], zones };
 }
 
-const record = ( zone, ref, hp, guild = "" ) => ({ zone, ref, hp, state: 0, guild, minutes: 0 });
+const record = ( zone, ref, hp, guild = "", minutes = 0 ) => ({ zone, ref, hp, state: 0, guild, minutes });
 const lookup = ( key ) => "<" + key + ">";
-const viewer = ( holder, guild = OWN_GUILD ) => ({
+const viewer = ( holder, guild = OWN_GUILD, upgrade = false ) => ({
 	holder,
+	upgrade,
 	guild,
 	feature: ( skill ) => skill === TOWER_SKILL ? { name: "SN_SKILL_TOWER", text: "SN_SKILL_TOWER_TT" } : undefined
 });
@@ -208,6 +217,52 @@ test("the headquarters names its guild, defence and hit points to that guild onl
 	assert.deepEqual( fortressZoneTooltip( map, hq, camp, viewer( false, "" ), lookup ), [ "<SN_HQ>" ] );
 	// The holder's headquarters tooltip stops at its name (client 5776EC).
 	assert.deepEqual( fortressZoneTooltip( map, hq, camp, viewer( true ), lookup ), [ "<SN_HQ>" ] );
+});
+
+test("the battle aide's map adds the next level's terms under its guild match (#5547)", () => {
+	const map = catalog(), tower = map.zones[1];
+	const terms = ( key ) => key === "UIIT_STT_FORT_BATTLEAIDE_UPGRADE_TIME" ? "%d h %d min" : lookup( key );
+	const aide = viewer( true, OWN_GUILD, true );
+	// Client 577A6F-577CA6: heading, the target's level, gold, GP, a blank row, the time.
+	const lines = fortressZoneTooltip( map, tower, record( 2, TOWER_REF, 10, "", 125 ), aide, terms );
+	assert.deepEqual( lines?.slice( 11 ), [
+		"<PARAM_CONDITION_OF_NEXT_LEVEL>",
+		"<PARAM_REQ_LV> 60",
+		"<UIIT_STT_FORT_BATTLEAIDE_UPGRADE_GOLD> " + TOWER_GOLD + " <UIIT_STT_GOLD>",
+		"<UIIT_STT_FORT_BATTLEAIDE_UPGRADE_GP> " + TOWER_GP + " <UIIT_STT_GUILD_POINT_GP>",
+		"",
+		"2 h 5 min"
+	] );
+	// Zero gold, guild points and minutes drop their rows; the level stays.
+	const gate = fortressZoneTooltip( map, map.zones[0], record( 1, GATE_REF, 0 ), aide, lookup );
+	assert.deepEqual( gate?.slice( 7 ), [ "<PARAM_CONDITION_OF_NEXT_LEVEL>", "<PARAM_REQ_LV> 20" ] );
+	// The top rank has no next level.
+	const top = defined( fortressZoneTooltip( map, tower, record( 2, TOWER_TOP_REF, TOWER_HP ), aide, lookup ) );
+	assert.equal( top.length, 11 );
+	assert.ok( !top.includes( "<PARAM_CONDITION_OF_NEXT_LEVEL>" ) );
+	// The world map never sets the upgrade flag.
+	assert.equal( fortressZoneTooltip( map, tower, record( 2, TOWER_REF, 10 ), viewer( true ), lookup )?.length, 11 );
+});
+
+test("the battle aide's guild match compares the map fortress's occupying guild by name (#5547)", () => {
+	const map = catalog();
+	assert.equal( fortressAideHolder( map, fortressState( OWN_GUILD, [] ), 1001, OWN_GUILD ), true );
+	assert.equal( fortressAideHolder( map, fortressState( "Others", [] ), 1001, OWN_GUILD ), false );
+	assert.equal( fortressAideHolder( map, fortressState( "", [] ), 1001, OWN_GUILD ), false );
+	// Client 65ED46 compares exactly: no guild matches an unheld fortress.
+	assert.equal( fortressAideHolder( map, fortressState( "", [] ), 1001, "" ), true );
+	// Not matching: the name only, as anyone else sees it.
+	const tower = map.zones[1];
+	assert.deepEqual(
+		fortressZoneTooltip(
+			map,
+			tower,
+			record( 2, TOWER_REF, 10, "", 30 ),
+			viewer( false, OWN_GUILD, false ),
+			lookup
+		),
+		[ "<SN_GUARD_TOWER>" ]
+	);
 });
 
 /*

@@ -1008,6 +1008,7 @@ export function createWorldMapHud( options: MapHudOptions ) {
 					frame = worldMapFrame( mapPage, mapClip, mapPan, mapCenter ?? mapViewPose( pose ), mapLayout );
 				const viewer = {
 					holder: input.fortressHolder ?? false,
+					upgrade: false,
 					guild: game?.social?.guild?.name ?? "",
 					feature: ( skill: number ) => {
 						const row = hudData.tooltipSkills?.get( skill );

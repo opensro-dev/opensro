@@ -71,7 +71,7 @@ upgrade targets.
 */
 function structure( codeName, upgrades ) {
 	const fields = { name: codeName, icon: "", level: 0, maxHp: 0, defence: 0, skill: 0, costRepair: 0, costRevive: 0 };
-	return { ...fields, codeName, upgradeGold: 0, upgradeGuildPoints: 0, upgrades };
+	return { ...fields, codeName, requiredLevel: 0, upgradeGold: 0, upgradeGuildPoints: 0, upgrades };
 }
 
 const STRUCTURES = new Map( [

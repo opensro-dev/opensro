@@ -46,6 +46,7 @@ function rawCatalog() {
 		skill: 0,
 		costRepair: 0,
 		costRevive: 0,
+		requiredLevel: 20 * level,
 		upgradeGold: 1000 * (level + 1),
 		upgradeGuildPoints: 100 * (level + 1),
 		upgrades: null,

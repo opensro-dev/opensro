@@ -22,7 +22,8 @@ import {
 	type FortressMapZone,
 	type FortressZoneRecord,
 	fortressMapStatus,
-	fortressMarker
+	fortressMarker,
+	fortressUpgradeTarget
 } from "@/engine/foundation/gameplay/fortress-map";
 import { fortressWarFormat } from "./fortress-war-apply";
 import type { worldMapFrame } from "./world-map";
@@ -37,6 +38,9 @@ const MAP_REGION_UNITS = 192;
 
 // Client 577D4B / 5776EC: the zone type whose tooltip is the guild's.
 const ZONE_HEADQUARTERS = "HEADQUARTERS";
+
+// Client 577C9F: the upgrade time's minutes split into hours and minutes.
+const MINUTES_PER_HOUR = 60;
 
 /*
 ================
@@ -131,14 +135,16 @@ export function fortressLocationTooltip(
 ================
 FortressZoneViewer
 
-Who hovers: holder is the world map's +0x7DA flag (client 580222, set
-when the local guild is the occupying guild of the player's fortress);
-guild is the local guild's name; feature resolves a default skill to its
-name and description keys.
+Who hovers: holder is the map's +0x7DA flag (the world map's client
+580222, the battle aide's client 65ED4F, both set when the local guild
+occupies the fortress); upgrade is the +0x7D9 flag only the battle
+aide's map sets (client 65ED56); guild is the local guild's name;
+feature resolves a default skill to its name and description keys.
 ================
 */
 export interface FortressZoneViewer {
 	readonly holder: boolean;
+	readonly upgrade: boolean;
 	readonly guild: string;
 	readonly feature: ( skill: number ) => { readonly name: string; readonly text: string; } | undefined;
 }
@@ -154,9 +160,8 @@ Everyone else sees the name; at the headquarters the local guild's own
 camp adds its guild, defence and hit points (client 577D4B-577E77). The
 holder sees the name (with UIIT_STT_FORT_BATTLEAIDE_UPGRADE_MAX at the
 top rank), and outside the headquarters its condition, rank, hit points,
-defence and default skill (client 577727-5779F5). The next-level block
-after it (client 577A6F) asks the +0x7D9 flag only the battle aide's
-map sets (client 65ED56), so the world map never shows it.
+defence and default skill (client 577727-5779F5), then under the +0x7D9
+flag the next level's terms (fortressNextLevel).
 
 Inference: the feature's second line (record +0x5C, shown without a text
 lookup) is the default skill's description text; the record copies it
@@ -204,7 +209,75 @@ export function fortressZoneTooltip(
 	if ( featureName && featureText ) {
 		lines.push( lookup( "UIIT_STT_FORT_BATTLEAIDE_FEATURE" ), featureName, "", featureText );
 	}
+	if ( viewer.upgrade ) lines.push( ...fortressNextLevel( catalog, record, lookup ) );
 	return lines;
+}
+
+/*
+================
+fortressNextLevel
+
+Client 577A6F-577D11: the terms of the structure's next upgrade, none at
+the top rank (upgrade target 0, client 577A8F). The required level is
+the target's (+0xD8, client 577B2B); the gold and guild points are the
+standing structure's (+0x264 / +0x268, client 577B72 / 577C01) and the
+time the record's minutes (+0x1C, client 577C90), each skipped at 0. The
+time follows a blank row and is formatted "hours, minutes" by its text.
+
+Client 577B09 draws the heading with the bubble's leading widget; the
+port's tooltip is text lines, so it is a plain line.
+================
+*/
+function fortressNextLevel(
+	catalog: FortressMapCatalog,
+	record: FortressZoneRecord,
+	lookup: ( key: string ) => string
+): string[] {
+	const target = fortressUpgradeTarget( catalog, record.ref );
+	const structure = catalog.structures.get( record.ref );
+	if ( target === 0 || !structure ) return [];
+	const lines = [
+		lookup( "PARAM_CONDITION_OF_NEXT_LEVEL" ),
+		lookup( "PARAM_REQ_LV" ) + " " + (catalog.structures.get( target )?.requiredLevel ?? 0)
+	];
+	if ( structure.upgradeGold ) {
+		lines.push(
+			lookup( "UIIT_STT_FORT_BATTLEAIDE_UPGRADE_GOLD" ) + " " + structure.upgradeGold + " " +
+				lookup( "UIIT_STT_GOLD" )
+		);
+	}
+	if ( structure.upgradeGuildPoints ) {
+		lines.push(
+			lookup( "UIIT_STT_FORT_BATTLEAIDE_UPGRADE_GP" ) + " " + structure.upgradeGuildPoints + " " +
+				lookup( "UIIT_STT_GUILD_POINT_GP" )
+		);
+	}
+	if ( record.minutes ) {
+		const hours = Math.trunc( record.minutes / MINUTES_PER_HOUR ), minutes = record.minutes % MINUTES_PER_HOUR;
+		lines.push( "", fortressWarFormat( lookup( "UIIT_STT_FORT_BATTLEAIDE_UPGRADE_TIME" ), [ hours, minutes ] ) );
+	}
+	return lines;
+}
+
+/*
+================
+fortressAideHolder
+
+The battle aide map's guild match (client 65EC4C-65ED56): the map's
+fortress's occupying guild name, "" with none (client 7E22CC), compared
+exactly with the local guild's name. Both flags of FortressZoneViewer
+follow it. Inference: a guildless player's name is "", so on an unheld
+fortress it matches, as the exact compare does.
+================
+*/
+export function fortressAideHolder(
+	catalog: FortressMapCatalog,
+	state: FortressState | undefined,
+	page: number,
+	guild: string
+): boolean {
+	const fortress = fortressOfPage( catalog, state, page );
+	return (state?.wars.find( row => row.id === fortress?.id )?.name ?? "") === guild;
 }
 
 /*
