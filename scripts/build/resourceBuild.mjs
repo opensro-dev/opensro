@@ -113,7 +113,10 @@ import { dataRootsHash } from "./shared/resourceBuildFingerprint.mjs";
 import { serverRosterKey } from "./char/npcModelRoster.mjs";
 import { pruneSharedActionStore } from "./graph/store.mjs";
 import { timedStep } from "./shared/timedStep.mjs";
-import { pruneGeneratedArtifactArchive } from "./artifacts/generatedArtifactArchive.mjs";
+import { capGeneratedArtifactArchive, pruneGeneratedArtifactArchive } from "./artifacts/generatedArtifactArchive.mjs";
+
+// Bytes in a MiB, for the cache prune's log line.
+const MIB = 1024 * 1024;
 
 /*
 ================
@@ -122,14 +125,19 @@ pruneBuildCachesStep
 The build's last step: the shared action store keeps only what a build
 used in the retention period (swept at most once a day, #5204), and the
 shared archive of superseded output (the build state's
-generated-artifacts-archive) loses its day folders older than that.
+generated-artifacts-archive) loses its day folders older than that, then
+its oldest files past its size bound.
 ================
 */
 async function pruneBuildCachesStep() {
 	const swept = await pruneSharedActionStore();
 	const archiveDays = await pruneGeneratedArtifactArchive();
-	console.log( `build caches: superseded-output archive dropped ${archiveDays.length} day folder(s)` );
-	return { ...swept, archiveDays };
+	const capped = await capGeneratedArtifactArchive();
+	console.log(
+		`build caches: superseded-output archive dropped ${archiveDays.length} day folder(s) and ` +
+			`${capped.removed} file(s) past its size bound (${(capped.bytes / MIB).toFixed( 1 )} MiB)`
+	);
+	return { ...swept, archiveDays, archiveCapped: capped };
 }
 
 /*
