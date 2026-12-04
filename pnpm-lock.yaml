@@ -181,9 +181,6 @@ importers:
       '@babylonjs/loaders':
         specifier: 9.28.0
         version: 9.28.0(@babylonjs/core@9.28.0)(babylonjs-gltf2interface@9.18.1)
-      '@dprint/typescript':
-        specifier: 0.96.1
-        version: 0.96.1
       '@types/node':
         specifier: ^26.6.3
         version: 26.6.3
@@ -299,9 +296,6 @@ packages:
     cpu: [x64]
     os: [linux]
     libc: [musl]
-
-  '@dprint/typescript@0.96.1':
-    resolution: {integrity: sha512-mz/nINSFQh1R5i2Qy90SWOCCK4SgNGRkNhCZba7LYmUkE4Zi8/45p8l8pqc9yN1fb4XY5Muhrzdh5Q3jFsYimw==}
 
   '@dprint/win32-arm64@0.57.4':
     resolution: {integrity: sha512-bGEtcSjl6T4xjwr9nUF5kgd3174NP7yb338+Ulqq5DMYcSN4ibI62eVQKBTuyLWByz56aVOL06dj8pKTUzn+yQ==}
@@ -828,8 +822,6 @@ snapshots:
 
   '@dprint/linux-x64-musl@0.57.4':
     optional: true
-
-  '@dprint/typescript@0.96.1': {}
 
   '@dprint/win32-arm64@0.57.4':
     optional: true

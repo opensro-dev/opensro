@@ -152,6 +152,24 @@ async function enterWorld( simulation, name, label ) {
 
 /*
 ================
+openTab
+
+Starts a session the way the page does at boot (runtime.ts): the tab's
+own entry mark first, then the server list. The mark is what the tab
+keeps in sessionStorage, which survives its reload: undefined on a fresh
+tab, the character it entered after one. Since #5496 a restore resumes
+only that character, so a reload that omitted the mark stopped at
+character select and failed the gate's resume (2026-12-04 rehearsal of
+d1532a7a0).
+================
+*/
+export function openTab( simulation, apiBase, tabCharacter ) {
+	simulation.session( { kind: "tab-character", name: tabCharacter } );
+	simulation.session( { kind: "servers", apiBase } );
+}
+
+/*
+================
 moveConfirmed
 
 The server's answer to one move, read from the gameplay state: null until
@@ -259,7 +277,7 @@ async function flow( inputs, result, script ) {
 	const apiBase = origin + "/api";
 	let simulation = await startHeadlessSimulation( { origin, ...worker } ), reloaded = false;
 	try {
-		simulation.session( { kind: "servers", apiBase } );
+		openTab( simulation, apiBase, undefined );
 		await simulation.waitFor(
 			state => state.session?.servers?.some( row => row.id === credentials.shard ),
 			STEP_BUDGET_MS,
@@ -322,7 +340,9 @@ async function flow( inputs, result, script ) {
 		const cookies = simulation.cookies();
 		await simulation.stop();
 		simulation = await startHeadlessSimulation( { origin, ...worker, cookies } );
-		simulation.session( { kind: "servers", apiBase } );
+		// The same tab reloaded: its sessionStorage still names the
+		// character it entered.
+		openTab( simulation, apiBase, credentials.character );
 		await enterWorld( simulation, credentials.character, "resume" );
 		recordPhase( result, "resume" );
 	} finally {

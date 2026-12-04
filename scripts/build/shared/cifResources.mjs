@@ -32,22 +32,21 @@ import { discoverCifLayouts } from "./cifLayoutCatalog.mjs";
 import { applyCifPreprocessor, loadCifDefines } from "./cifPreprocessor.mjs";
 import { attachCifSpriteResources, copyCifSectionSprites } from "./cifSpriteResources.mjs";
 import { runtimeCifButtonImageReferences, runtimeCifImageReferences } from "./cifRuntimeImageCatalog.mjs";
-import { listGameTextDataShards } from "./textDataIo.mjs";
-import {
-	collectSkillGroupIconDdjReferencesFromRows,
-	collectSkillMasteryIconDdjReferencesFromRows
-} from "./skillPaneImageReferences.mjs";
 import { collectWorldMapImageReferences } from "./worldMapImageReferences.mjs";
-import { loadQinShiTombSkillRows, qinshiTombCombatEnabled } from "./qinshiTomb.mjs";
 import { collectGuideImageReferences } from "./guideImageReferences.mjs";
 import { mapWithConcurrency } from "./asyncUtils.mjs";
 import { buildPetItemIcons } from "./petItemIcons.mjs";
 import { buildSurvivalBuffIcons } from "./survivalBuffIcons.mjs";
 import {
-	fortressMapImageReferences,
-	fortressStructures,
-	readFortressMapSources
-} from "../data/buildFortressMapAsset.mjs";
+	collectActionWndDataIconDdjReferences,
+	collectCosCharacterIconDdjReferences,
+	collectFortressMapImageDdjReferences,
+	collectItemDataIconDdjReferences,
+	collectPackageItemIconDdjReferences,
+	collectSkillDataIconDdjReferences,
+	collectSkillGroupIconDdjReferences,
+	collectSkillMasteryIconDdjReferences
+} from "./textDataIconReferences.mjs";
 
 // Icon copies in flight at once; each is a stat, a compare and rarely a copy.
 const ICON_COPY_CONCURRENCY = 32;
@@ -120,6 +119,7 @@ export async function buildCifResources() {
 	for (
 		const collect of [
 			collectItemDataIconDdjReferences,
+			collectPackageItemIconDdjReferences,
 			collectActionWndDataIconDdjReferences,
 			collectSkillDataIconDdjReferences,
 			collectCosCharacterIconDdjReferences,
@@ -229,117 +229,6 @@ function buttonStateDdjPaths( ddjPath ) {
 
 /*
 ================
-collectItemDataIconDdjReferences
-
-Wire-item icons, data-driven: every icon the extracted itemdata rows can
-reference - the FIRST .ddj column per row (referenceData.mjs reads the
-same field), rooted under the native `icon\` base exactly like the wire
-snapshot emitters (`icon\${row.icon}`). The native client resolves any of
-these through the PK2 at draw time, so the browser build publishes them
-all instead of the hand-carried starter subset in
-runtimeCifImageReferences; referenced icons whose DDJ never shipped in
-this Media.pk2 stay absent and ride the native icon_default fallback
-(CIFSlotWithHelp_SetSpritePathWithFallback), same as retail, except the
-named stand-ins of ITEM_ICON_SUBSTITUTES (#2790).
-================
-*/
-async function collectItemDataIconDdjReferences() {
-	const iconPaths = new Set();
-	for ( const fileName of listGameTextDataShards( TEXTDATA_FOLDER, /^itemdata.*\.txt$/i ) ) {
-		const raw = await readGameText( `${TEXTDATA_FOLDER}/${fileName}` );
-		for ( const line of raw.split( /\r?\n/ ) ) {
-			if ( !line || line.startsWith( "//" ) ) {
-				continue;
-			}
-			const icon = line.split( "\t" ).find( ( field ) => /\.ddj$/i.test( field.trim() ) );
-			if ( icon ) {
-				iconPaths.add( `icon/${normalizeAssetPath( icon.trim() )}` );
-			}
-		}
-	}
-	return [ ...iconPaths ].sort();
-}
-
-/*
-================
-collectActionWndDataIconDdjReferences
-
-CIFAction record icons, data-driven: the icon .ddj column of every
-actionwnddata.txt record (the 0xcec870 action-data table the REAL
-CIFAction_OnCreate folds over). Natively these are runtime
-references the record loader resolves through the PK2 at
-SetupActionButton time, so the resinfo copy pass never sees them
-(ifaction.txt authors every slot with DDJ="") - publish them from the
-same shipped table the bridge record seed consumes. The commented-out
-record rows (// prefix, e.g. 1005 autotarget) are skipped exactly like
-the native parser skips them.
-================
-*/
-async function collectActionWndDataIconDdjReferences() {
-	const iconPaths = new Set();
-	const raw = await readGameText( `${TEXTDATA_FOLDER}/actionwnddata.txt` );
-	for ( const line of raw.split( /\r?\n/ ) ) {
-		if ( !line.trim() || line.trimStart().startsWith( "//" ) ) {
-			continue;
-		}
-		const icon = line.split( "\t" ).find( ( field ) => /\.ddj$/i.test( field.trim() ) );
-		if ( icon ) {
-			// Unlike itemdata rows, the actionwnddata icon column already carries
-			// the native icon\ root (icon\action\...).
-			iconPaths.add( normalizeAssetPath( icon.trim() ) );
-		}
-	}
-	return [ ...iconPaths ].sort();
-}
-
-/*
-================
-collectSkillDataIconDdjReferences
-
-CIFSkillSlot icons, data-driven: the UI icon-path column (source column
-61 -> CSkillData GetData()+0x108, the exact column buildSkillDataAsset.mjs
-ships) of every skilldata_*.txt record. Natively the slot bind CIFSkillSlot_BindSkill
-(@0x005891ca) assigns that path onto the slot's icon child and the sprite
-loader resolves it through the PK2 under the icon\ root, lowercased by the
-parse (RefData_AssignResourceStringA flag 1 @0x007f97e2) - publish every icon the shipped
-rows can reference instead of a hand-carried subset. Icons whose DDJ never
-shipped in this Media.pk2 (four europe *_base.ddj) stay absent and ride
-the native icon_default fallback, same as retail.
-
-(Plain block comment, not JSDoc: the checkJs parser reads the @0x...
-native offsets above as malformed JSDoc tags - TS1003.)
-================
-*/
-async function collectSkillDataIconDdjReferences() {
-	const iconPaths = new Set();
-	for ( const fileName of listGameTextDataShards( TEXTDATA_FOLDER, /^skilldata_.*\.txt$/i ) ) {
-		const raw = await readGameText( `${TEXTDATA_FOLDER}/${fileName}` );
-		for ( const line of raw.split( /\r?\n/ ) ) {
-			if ( !line || line.startsWith( "//" ) ) {
-				continue;
-			}
-			const icon = line.split( "\t" )[61]?.trim().toLowerCase();
-			if ( icon && icon.endsWith( ".ddj" ) ) {
-				iconPaths.add( `icon/${normalizeAssetPath( icon )}` );
-			}
-		}
-	}
-	// Port-only, not native: with SRO_QINSHI_TOMB on, the server skill
-	// overlay's icons ship too (the trap buff/debuff DDJs exist in this
-	// Media.pk2; only the table rows were missing).
-	if ( qinshiTombCombatEnabled() ) {
-		for ( const cols of loadQinShiTombSkillRows().rows ) {
-			const icon = cols[61]?.trim().toLowerCase();
-			if ( icon && icon.endsWith( ".ddj" ) ) {
-				iconPaths.add( `icon/${normalizeAssetPath( icon )}` );
-			}
-		}
-	}
-	return [ ...iconPaths ].sort();
-}
-
-/*
-================
 buildSkillDataIconResources
 
 Focused skill publication must carry its newly referenced icons, just as
@@ -365,75 +254,6 @@ export async function buildFortressMapIconResources() {
 	const copiedImages = new Set();
 	await copyItemDataIconImages( await collectFortressMapImageDdjReferences(), copiedImages );
 	return { copiedImages };
-}
-
-/*
-================
-collectFortressMapImageDdjReferences
-
-The fortress map's structure markers (CIFWorldMap_RefreshFortressOverlays
-57E250): every structure icon with its "_d" and "_r" variants, resolved
-under icon\ at refresh time, and the barricade zones' gate.ddj.
-================
-*/
-async function collectFortressMapImageDdjReferences() {
-	const sources = readFortressMapSources();
-	return fortressMapImageReferences( fortressStructures( sources.characterRows, sources.upgradeRows ) );
-}
-
-/*
-================
-collectCosCharacterIconDdjReferences
-
-COS character icons, data-driven: the RefObjCommon icon column (source
-column 54 -> +0x154) of every COS reference (TypeID 1/2/3, TID4 band 1..6).
-CIFCOSStatus_BindCompanion (6AA290) puts it on the status icon slot (id 11)
-and CIFPetMiniInfo (6B3AD0) on its picture (id 0x14); the sprite loader
-resolves it under the icon\ root at bind time, so the resinfo pass never
-sees it.
-================
-*/
-async function collectCosCharacterIconDdjReferences() {
-	const COLUMN_ICON = 54;
-	const iconPaths = new Set();
-	for ( const fileName of listGameTextDataShards( TEXTDATA_FOLDER, /^characterdata.*\.txt$/i ) ) {
-		const raw = await readGameText( `${TEXTDATA_FOLDER}/${fileName}` );
-		for ( const line of raw.split( /\r?\n/ ) ) {
-			if ( !line || line.startsWith( "//" ) ) {
-				continue;
-			}
-			const cols = line.split( "\t" );
-			const band = Number( cols[12] );
-			if ( cols[0] !== "1" || cols[9] !== "1" || cols[10] !== "2" || cols[11] !== "3" || band < 1 || band > 6 ) {
-				continue;
-			}
-			const icon = cols[COLUMN_ICON]?.trim().toLowerCase();
-			if ( icon && icon.endsWith( ".ddj" ) ) {
-				iconPaths.add( `icon/${normalizeAssetPath( icon )}` );
-			}
-		}
-	}
-	return [ ...iconPaths ].sort();
-}
-
-/*
-================
-collectSkillMasteryIconDdjReferences
-================
-*/
-async function collectSkillMasteryIconDdjReferences() {
-	const raw = await readGameText( `${TEXTDATA_FOLDER}/skillmasterydata.txt` );
-	return collectSkillMasteryIconDdjReferencesFromRows( raw.split( /\r?\n/ ) );
-}
-
-/*
-================
-collectSkillGroupIconDdjReferences
-================
-*/
-async function collectSkillGroupIconDdjReferences() {
-	const raw = await readGameText( `${TEXTDATA_FOLDER}/skillgroup.txt` );
-	return collectSkillGroupIconDdjReferencesFromRows( raw.split( /\r?\n/ ) );
 }
 
 /*

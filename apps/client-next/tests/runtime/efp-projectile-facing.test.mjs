@@ -28,6 +28,7 @@ const { createPresentationRandom } = await import( "../../src/engine/runtime/ran
 const { createEffectDecoder } = await import( "../../src/engine/runtime/assets/worker/effects/effects.ts" );
 const { characterHeadingYaw } = await import( "../../src/engine/foundation/math/angles.ts" );
 const { movementHeading } = await import( "../../src/engine/foundation/gameplay/native-movement.ts" );
+const { placement } = await import( "../../src/engine/foundation/rendering/world-math.ts" );
 
 const FROZEN_SPEAR = 8635;
 const BOLT = "skill/europe/wizard_cold_bolt_b.efp";
@@ -202,16 +203,18 @@ function spearCast() {
 test("every Frozen Spear bolt spawns facing its flight, leader and followers alike", () => {
 	const bolts = spearCast();
 	assert.equal( bolts.length, 3, "the three bolt stages did not all spawn" );
-	// The flight's native yaw (atan2(dz, dx) + pi/2, as projectile-facing
-	// pins it): what a bolt drawn across its line gets wrong by the angle
-	// between the caster's logical heading and the flight.
-	const travel = Math.atan2( TARGET.z, TARGET.x ) + Math.PI / 2;
+	// The flight's bearing. A program is drawn with 451A10's RotationY of
+	// minus its native yaw (#5534), which lays its local -Z, its native
+	// forward, along the flight; a bolt drawn across its line is off by
+	// the angle between the caster's logical heading and the flight.
+	const travel = Math.atan2( TARGET.z, TARGET.x );
 	const wrap = angle => Math.PI - (((Math.PI - angle) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
 	for ( const [index, bolt] of bolts.entries() ) {
 		// An .efp carries no travel basis; the mesh child (+0xE0) alone
 		// receives 8D9233's rows.
 		assert.equal( bolt.effectBasis, undefined, `bolt ${index + 1} carries a mesh basis` );
-		const error = wrap( bolt.pose.yaw - travel );
+		const drawn = placement( 257, 257, 0, 0, 0, bolt.pose.yaw );
+		const error = wrap( Math.atan2( -drawn[10], -drawn[8] ) - travel );
 		assert.ok(
 			Math.abs( error ) < YAW_EPSILON,
 			`bolt ${index + 1} yaw is ${error * 180 / Math.PI} deg off the flight line`

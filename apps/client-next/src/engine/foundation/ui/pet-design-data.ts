@@ -3305,7 +3305,7 @@ export const PET_DESIGN = {
 			"slots": [
 				"Collar"
 			],
-			"effect": "{v}% chance of a crushing blow (10% of current HP; 2.5% on bosses)",
+			"effect": "{v}% chance of a crushing blow (double damage)",
 			"tier": 1,
 			"minDegree": 4,
 			"min": 3,
@@ -3325,7 +3325,7 @@ export const PET_DESIGN = {
 			"slots": [
 				"Collar"
 			],
-			"effect": "{v}% chance of a crushing blow (10% of current HP; 2.5% on bosses)",
+			"effect": "{v}% chance of a crushing blow (double damage)",
 			"tier": 2,
 			"minDegree": 7,
 			"min": 6,

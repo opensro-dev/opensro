@@ -26,7 +26,13 @@ A persisted packed ID is only an admission request, never a live lease.
 ================
 */
 type populationAdmission struct {
-	session        uint64
+	session uint64
+	// displaced holds the sessions this admission replaced while they were
+	// still open (a second tab, a reload racing the first), oldest first:
+	// the newest one still open owns the character again if the current
+	// session retires first (#4780). A stack, not one slot: a third
+	// overlapping attach must not forget the live session underneath.
+	displaced      []uint64
 	gid            uint32
 	lease          instance.Lease
 	division, name string
@@ -79,6 +85,9 @@ func (rt *Runtime) admitPopulationSession(division, name string, session uint64)
 			return fmt.Errorf("world transfer requires retiring the previous membership")
 		}
 		// Replacing the socket does not insert a second PC or recheck capacity.
+		if owner.session != session {
+			owner.displaced = append(withoutSession(owner.displaced, session), owner.session)
+		}
 		owner.session = session
 		rt.characterAdmissions.Store(key, owner)
 		return nil
@@ -171,6 +180,66 @@ func (rt *Runtime) leavePopulationSession(division, name string) {
 	owner := previous.(populationAdmission)
 	rt.Monsters.LeavePopulationPC(division, owner.lease, owner.gid)
 	rt.noteInstanceOccupancy(division, owner.lease)
+}
+
+/*
+================
+settleDisplacedClose
+
+A close from a session that no longer owns the character's admission. A
+displaced session that closes leaves the stack, so nothing hands back to it;
+the other displaced sessions keep their places. Any other stale close
+changes nothing.
+================
+*/
+func (rt *Runtime) settleDisplacedClose(key string, owner populationAdmission, session uint64) {
+	kept := withoutSession(owner.displaced, session)
+	if len(kept) == len(owner.displaced) {
+		return
+	}
+	owner.displaced = kept
+	rt.characterAdmissions.Store(key, owner)
+}
+
+/*
+================
+withoutSession
+
+A fresh copy of sessions without one session. Admissions are stored by value
+in a sync.Map, so a stored stack is never appended to or cut in place.
+================
+*/
+func withoutSession(sessions []uint64, session uint64) []uint64 {
+	kept := make([]uint64, 0, len(sessions)+1)
+	for _, open := range sessions {
+		if open != session {
+			kept = append(kept, open)
+		}
+	}
+	return kept
+}
+
+/*
+================
+handBackAdmission
+
+The owner retires while a session it displaced is still open: it never went
+live, or failed before evicting that session (#4780). The newest open one
+takes the character; older ones stay displaced under it. The displaced
+session's scene is the live one, so the character, its membership and its
+pets go back to it instead of being torn down under it. Torn down, the live
+session kept its socket but lost its population lease, and the tick dropped
+it from every scope leg: no NPC, peer or monster reached it until a refresh.
+================
+*/
+func (rt *Runtime) handBackAdmission(division, name string, owner populationAdmission) {
+	last := len(owner.displaced) - 1
+	owner.session = owner.displaced[last]
+	owner.displaced = append([]uint64(nil), owner.displaced[:last]...)
+	rt.characterAdmissions.Store(simulation.WorldKey(division, name), owner)
+	if c := rt.findCharacter(division, name); c != nil {
+		rt.bindPetSession(division, c, owner.session, true)
+	}
 }
 
 /*

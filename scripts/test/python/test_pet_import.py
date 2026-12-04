@@ -419,6 +419,24 @@ class ArchiveTests(unittest.TestCase):
 			self.assertEqual([row[2] for row in listed], ["MALL_PET_B_SILK"])
 
 	# ================
+	# test_the_fortress_siege_engines_are_no_transport_kind
+	#
+	# #5211: v1.150's catapult and battering ram (COS_T_FORTRESS_*, their
+	# scrolls ITEM_COS_P_FORTRESS_*) are fortress-war weapons, not
+	# transports. The native mall never sells them, so the pass that lists
+	# unsold native kinds must not take them for carts.
+	# ================
+	def test_the_fortress_siege_engines_are_no_transport_kind(self):
+		chars = [char_row("COS_T_FORTRESS_CATAPULT", 33738), char_row("COS_T_FORTRESS_BATTERING_RAM", 33739),
+			char_row("COS_T_DONKEY", 23231)]
+		scrolls = [scroll("ITEM_COS_P_FORTRESS_CATAPULT", 33749, "COS_T_FORTRESS_CATAPULT"),
+			scroll("ITEM_COS_P_FORTRESS_BATTERING", 33750, "COS_T_FORTRESS_BATTERING_RAM"),
+			scroll("ITEM_COS_T_DONKEY_SCROLL", 23304, "COS_T_DONKEY")]
+		goods = importer.native_scrolls(chars, scrolls)
+		self.assertEqual([(row[items.CODENAME], kind) for row, kind, _ in goods],
+			[("ITEM_COS_T_DONKEY_SCROLL", "transport")])
+
+	# ================
 	# test_two_sources_rebuilt_on_a_kept_tree_keep_their_slots
 	#
 	# Each source strips only its own earlier listings; a later source's
@@ -693,8 +711,9 @@ class SkillStagingTests(unittest.TestCase):
 			client = {5001: self._skill_row(5001, "PSKILL_P_FOX_01_ATTACK01")}
 
 			with game_tree.variant_tree(native, output) as variant:
-				chars, skills = importer.stage_pet_skills([client[5001]], variant, "skilldata_140000.txt", [char])
+				chars, skills, added = importer.stage_pet_skills([client[5001]], variant, "skilldata_140000.txt", [char])
 			self.assertEqual(set(skills), {"PSKILL_P_FOX_01_ATTACK01"})
+			self.assertEqual([row[importer.SKILL_CODE] for row in added], ["PSKILL_P_FOX_01_ATTACK01"])
 			assigned = skills["PSKILL_P_FOX_01_ATTACK01"]
 			self.assertEqual(chars[0][characters.NATIVE_DEFAULT_SKILL_AT], str(assigned))
 			shard = importer.tables.table_rows((text_root / "skilldata_140000.txt").read_bytes())
@@ -713,8 +732,8 @@ class SkillStagingTests(unittest.TestCase):
 				self._skill_row(5001, "PSKILL_STALE")]))
 			char = ["0"] * characters.NATIVE_CHARACTER_COLUMNS
 			with game_tree.variant_tree(native, output) as variant:
-				chars, skills = importer.stage_pet_skills([], variant, "skilldata_140000.txt", [char])
-			self.assertEqual((skills, chars[0][characters.NATIVE_DEFAULT_SKILL_AT]), ({}, "0"))
+				chars, skills, added = importer.stage_pet_skills([], variant, "skilldata_140000.txt", [char])
+			self.assertEqual((skills, chars[0][characters.NATIVE_DEFAULT_SKILL_AT], added), ({}, "0", []))
 			self.assertFalse((text_root / "skilldata_140000.txt").exists())
 			manifest = [row[0] for row in importer.tables.table_rows((text_root / "skilldata.txt").read_bytes()) if row]
 			self.assertNotIn("skilldata_140000.txt", manifest)
@@ -742,7 +761,7 @@ class PetIconTest(unittest.TestCase):
 				self._row(items.UNUSED),
 			]
 			with game_tree.variant_tree(native, output) as variant:
-				importer.copy_icon_files(variant, rows, report, later.get)
+				importer.copy_icon_files(variant, importer.row_icons(rows, items.ICON), report, later.get)
 				self.assertEqual(report["icons"], ["cos/item_cos_p_event_winter_snowman.ddj"])
 				self.assertEqual(report["missingIcons"], ["cos/nowhere.ddj"])
 				self.assertEqual(variant.read(f"{importer.ICON_FOLDER}/cos/item_cos_p_event_winter_snowman.ddj"), b"snowman")
@@ -754,13 +773,22 @@ class PetIconTest(unittest.TestCase):
 			gone = f"{importer.ICON_FOLDER}/cos/gone.ddj"
 			first = {}
 			with game_tree.variant_tree(native, Path(folder) / "out") as variant:
-				importer.copy_icon_files(variant, [self._row("cos\\gone.ddj")], first, {"cos/gone.ddj": b"x"}.get)
+				importer.copy_icon_files(variant, ["cos/gone.ddj"], first, {"cos/gone.ddj": b"x"}.get)
 				self.assertIsNotNone(variant.laid_file(gone))
 				second = {"_prior": first}
 				importer.copy_icon_files(variant, [], second, {}.get)
 				self.assertFalse(variant.exists(gone))
 			self.assertEqual(second["icons"], [])
 			self.assertNotIn("_prior", second)
+
+	def test_a_staged_skill_names_its_icon(self):
+		# The Fellows' innate skills draw pet2/skill/* pictures v1.150
+		# lacks: the skill rows' icon column joins the wanted set (#5535).
+		skill = ["0"] * (importer.SKILL_ICON + 1)
+		skill[importer.SKILL_ICON] = "pet2\\skill\\pet2_skill_ass_short_a.ddj"
+		unused = ["0"] * (importer.SKILL_ICON + 1)
+		unused[importer.SKILL_ICON] = items.UNUSED
+		self.assertEqual(importer.row_icons([skill, unused, ["0"]], importer.SKILL_ICON), ["pet2/skill/pet2_skill_ass_short_a.ddj"])
 
 
 if __name__ == "__main__":
