@@ -239,6 +239,11 @@ export interface Platform extends Disposable {
 		scope: string,
 		lines: readonly import("@/engine/contracts/gameplay").ChatLine[]
 	): void;
+	// The character this tab last entered (sessionStorage, #5496):
+	// read once at boot for the session's restore gate, and kept on
+	// every entry. Absent when the tab never entered or cannot store.
+	tabCharacter(): string | undefined;
+	saveTabCharacter( name: string ): void;
 	saveExperimentalOptions( value: import("@/engine/foundation/ui/experimental-options").ExperimentalOptions ): void;
 	uniqueNotifyBook(): Readonly<
 		Record<string, import("@/engine/foundation/gameplay/unique-status").UniqueNotifySettings>

@@ -59,6 +59,11 @@ export function createSession(): SessionOwner {
 	let crestPrefix: number | undefined;
 	let restoreAttempted = false, browserBase: string | undefined, logoutPending = false;
 	let resumeCharacter: string | undefined, restoringWorld = false;
+	// The character this tab last entered (the page's sessionStorage
+	// mark, offered as a command): a restore resumes only it, so a
+	// second tab sharing the browser's remembered character is
+	// offered character select instead (#5496).
+	let tabCharacter: string | undefined;
 	// The character an entry attempt named, kept past the bounce back to
 	// character select that clears the name from the published state: the
 	// incident filed for that bounce (world_entry_rejected) must still say
@@ -476,6 +481,13 @@ baseUrl
 				world.chatHistory( command.name, command.lines );
 				return;
 			}
+			if ( command.kind === "tab-character" ) {
+				tabCharacter = typeof command.name === "string" && command.name.length > 0 &&
+						command.name.length <= 64 ?
+					command.name :
+					undefined;
+				return;
+			}
 			if ( command.kind === "game-options" ) {
 				world.options( command.value );
 				return;
@@ -567,6 +579,7 @@ baseUrl
 					if ( command.kind === "enter-world" ) {
 						if ( !identity ) throw new Error( "Authentication required" );
 						entryCharacter = command.character;
+						tabCharacter = command.character;
 						world.enter(
 							command.character,
 							identity.divisionId,
@@ -1004,7 +1017,10 @@ baseUrl
 									jobSuitHidesArmor: roster.jobSuitHidesArmor,
 									moonlitThiefSuit: roster.moonlitThiefSuit
 								} );
-								if ( resume ) {
+								// Only this tab's own entry resumes: the
+								// remembered character may name another
+								// tab's entry in the same browser (#5496).
+								if ( resume && resume.name === tabCharacter ) {
 									entryCharacter = resume.name;
 									world.enter(
 										resume.name,

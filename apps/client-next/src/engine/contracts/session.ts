@@ -59,6 +59,15 @@ export type SessionCommand =
 		readonly name: string;
 		readonly lines: readonly import("@/engine/foundation/gameplay/chat-history").StoredChatLine[];
 	}
+	// The character this tab last entered, as the page kept it in
+	// sessionStorage (the worker never touches storage itself). A
+	// session restore resumes only that character: a second tab of
+	// the same browser shares the Agent's remembered character but
+	// not this tab's entry (#5496).
+	| {
+		readonly kind: "tab-character";
+		readonly name: string | undefined;
+	}
 	| {
 		readonly kind: "experimental-gameplay";
 		readonly value: import("@/engine/foundation/ui/experimental-options").ExperimentalGameplay;
