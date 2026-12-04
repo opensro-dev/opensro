@@ -81,6 +81,8 @@ JEWEL_TYPE = ["3", "3", "10", "1"]
 RECIPE_TYPE = ["3", "3", "11", "3"]
 STONE_TYPE = ["3", "3", "11", "5"]
 
+JEWEL_CODE = "ITEM_ETC_NASRUN_ARCHEMY_UPGRADE_STONE"
+
 # The admitted rows and the type each must carry, in import order. The
 # VSRO client's ids are 24405-24412 and 24415-24422.
 ROWS = (
@@ -93,7 +95,7 @@ ROWS = (
 	("ITEM_MALL_AVATAR_M_NASRUN_UNIQUE", WEARABLE_TYPE),
 	("ITEM_MALL_AVATAR_W_NASRUN_UNIQUE", WEARABLE_TYPE),
 	("ITEM_MALL_NASRUN_EXTENSION", EXTENSION_TYPE),
-	("ITEM_ETC_NASRUN_ARCHEMY_UPGRADE_STONE", JEWEL_TYPE),
+	(JEWEL_CODE, JEWEL_TYPE),
 	("ITEM_ETC_NASRUN_ARCHEMY_RECIPE", RECIPE_TYPE),
 	("ITEM_ETC_NASRUN_ARCHEMY_STONE_01", STONE_TYPE),
 	("ITEM_ETC_NASRUN_ARCHEMY_STONE_02", STONE_TYPE),
@@ -107,14 +109,23 @@ ROWS = (
 # v1.150 item and would no longer be inert.
 SPIRIT_CLASS = 14
 
-# Bound rows (port-only, the owner's pick on #3456: the Spirit is earned
-# and bound, and the extension gear is sold bound). v1.150's own bound
+# Bound rows (port-only, the owner's pick on #3456: the extension gear is
+# sold bound; the Spirit and the jewel were bound too until they became
+# tradable, see TRADABLE_CODES). v1.150's own bound
 # goods, the honor shop's rows, clear CanTrade, CanBorrow and CanDrop
 # (honor_items.py); these also clear CanSell, so a token bought row never
 # turns into gold. The server reads each cell (exchange, stall, market,
 # warehouse, drop, merchant sale).
 BOUND_TYPES = (WEARABLE_TYPE, EXTENSION_TYPE)
 CAN_TRADE, CAN_SELL, CAN_BORROW, CAN_DROP = 16, 17, 19, 20
+
+# Tradable again (port-only, owner request): the Spirits, which the unique
+# drops and the token shop hand out, and Sabakun's jewel, which the unique
+# drops hand out. Only CanTrade opens (exchange, stall, market); CanSell,
+# CanBorrow and CanDrop keep the later client's own cells, so no merchant
+# turns either into gold. Mall copies stay bound by their seal and
+# earned-Silk marks, which the exchange checks beside CanTrade
+# (nasrun.MallCopy).
 ELIXIR_CLASS_PARAMS = (items.PARAM_FIRST, items.PARAM_FIRST + 4 * items.PARAM_STRIDE)
 
 
@@ -213,7 +224,8 @@ def add_nasrun(vsro_root, native, output):
 # ================
 # staged_item
 #
-# One admitted row under its identity, bound when its type is.
+# One admitted row under its identity, bound when its type is, except that
+# the Spirits and the jewel open CanTrade.
 # ================
 def staged_item(row, identity):
 	converted = list(row)
@@ -222,6 +234,8 @@ def staged_item(row, identity):
 	if converted[items.TYPE_FIRST:items.TYPE_FOURTH + 1] in BOUND_TYPES:
 		for column in (CAN_TRADE, CAN_SELL, CAN_BORROW, CAN_DROP):
 			converted[column] = "0"
+	if converted[items.TYPE_FIRST:items.TYPE_FOURTH + 1] == WEARABLE_TYPE or converted[items.CODENAME] == JEWEL_CODE:
+		converted[CAN_TRADE] = "1"
 	return converted
 
 
