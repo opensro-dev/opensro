@@ -3,10 +3,11 @@
 
 wiring_caravanlod_test.go - an agent nobody sees steps once a second
 
-caravanAgentResting: an agent with no player in range and nothing
-engaging it steps once per caravanFarStepIntervalMs, escorting or not;
-a player nearing it, a fight or a player's hire brings it back to
-every pass at once.
+caravanAgentResting: an agent no outdoor player stands near steps once
+per caravanFarStepIntervalMs, whatever it is doing - travelling, a
+fight or a hire; a player nearing it brings it back to every pass at
+once. caravanQuiet: with no player outdoors at all the whole hook runs
+once per that interval.
 
 ===========================================================================
 */
@@ -36,7 +37,7 @@ one far interval, the agent steps in.
 func lodTestSteps(game *gameplayPlane, unit *caravanai.AgentUnit) int {
 	steps := 0
 	for now := int64(lodTestNowMs); now < lodTestNowMs+caravanFarStepIntervalMs; now += caravanStepIntervalMs {
-		if !game.caravanAgentResting(unit, now) {
+		if !game.caravanAgentResting(unit.Name, game.caravanAgentObserved(unit), now) {
 			steps++
 		}
 	}
@@ -50,30 +51,54 @@ TestCaravanAgentRestsOnlyWhenNobodySeesIt
 */
 func TestCaravanAgentRestsOnlyWhenNobodySeesIt(t *testing.T) {
 	passes := int(caravanFarStepIntervalMs / caravanStepIntervalMs)
-	far := caravanai.Waypoint{RegionID: lodTestRegion, X: 900, Z: 900}
+	near := caravanai.Waypoint{RegionID: lodTestRegion, X: 900, Z: 900}
 	cases := []struct {
 		name    string
 		viewers []caravanai.Waypoint
 		state   caravanai.AgentState
-		escorts string
 		hirer   string
 		want    int
 	}{
-		{"nobody near", nil, caravanai.StateTraveling, "", "", 1},
-		{"escorting a Trader nobody sees", nil, caravanai.StateTraveling, "trader", "", 1},
-		{"a player in range", []caravanai.Waypoint{far}, caravanai.StateTraveling, "", "", passes},
-		{"in a fight", nil, caravanai.StateInCombat, "", "", passes},
-		{"hired by a player", nil, caravanai.StateTraveling, "", "player", passes},
+		{"nobody near", nil, caravanai.StateTraveling, "", 1},
+		{"in a fight nobody sees", nil, caravanai.StateInCombat, "", 1},
+		{"hired by a player who is away", nil, caravanai.StateTraveling, "player", 1},
+		{"a player in range", []caravanai.Waypoint{near}, caravanai.StateTraveling, "", passes},
+		{"in a fight a player sees", []caravanai.Waypoint{near}, caravanai.StateInCombat, "", passes},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			game := &gameplayPlane{}
 			game.caravanViewers = c.viewers
-			unit := &caravanai.AgentUnit{Name: "agent", State: c.state, EscortingTrader: c.escorts, HiredBy: c.hirer,
+			unit := &caravanai.AgentUnit{Name: "agent", State: c.state, HiredBy: c.hirer,
 				RegionID: lodTestRegion, X: 1000, Z: 1000}
 			if got := lodTestSteps(game, unit); got != c.want {
 				t.Fatalf("stepped %d of %d passes, want %d", got, passes, c.want)
 			}
 		})
+	}
+}
+
+/*
+================
+TestCaravanHookQuietWithNobodyOutdoors
+
+With no outdoor viewer the hook runs once per far interval; a viewer
+outdoors brings it back to every pass.
+================
+*/
+func TestCaravanHookQuietWithNobodyOutdoors(t *testing.T) {
+	game := &gameplayPlane{}
+	runs := 0
+	for now := int64(lodTestNowMs); now < lodTestNowMs+caravanFarStepIntervalMs; now += caravanStepIntervalMs {
+		if !game.caravanQuiet(now) {
+			runs++
+		}
+	}
+	if runs != 1 {
+		t.Fatalf("hook ran %d passes with nobody outdoors, want 1", runs)
+	}
+	game.caravanViewers = []caravanai.Waypoint{{RegionID: lodTestRegion}}
+	if game.caravanQuiet(lodTestNowMs + caravanStepIntervalMs) {
+		t.Fatal("hook stayed quiet with a player outdoors")
 	}
 }

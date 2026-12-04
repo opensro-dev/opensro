@@ -78,11 +78,14 @@ type caravanRuntimeState struct {
 	// marks it for a re-read after any agent acted.
 	caravanPreyAt    []caravanPreyCandidate
 	caravanPreyStale bool
-	// caravanViewers is where this pass's players in the default world
-	// stand, read once (caravanViewerPositions); caravanFarDueMs is when
-	// each resting agent steps next (caravanAgentResting).
+	// caravanViewers is where this pass's outdoor players in the default
+	// world stand, read once (caravanViewerPositions); caravanFarDueMs is
+	// when each resting agent steps next (caravanAgentResting), and
+	// caravanQuietDueMs when the hook next runs with nobody outdoors
+	// (caravanQuiet).
 	caravanViewers        []caravanai.Waypoint
 	caravanFarDueMs       map[string]int64
+	caravanQuietDueMs     int64
 	caravanChords         map[string]*caravanChord
 	caravanRoads          map[string]*caravanRoad
 	caravanRoadBudget     int
@@ -321,6 +324,10 @@ func (game *gameplayPlane) caravanAgentsTick(ticker *simulation.Ticker, nowMs in
 	game.caravanNextStepMs = nowMs + caravanStepIntervalMs
 
 	views := sessionViews(ticker.Source)
+	game.caravanViewers = game.caravanViewerPositions(views, nowMs)
+	if game.caravanQuiet(nowMs) {
+		return nil
+	}
 	var adminSessions []string
 	var adminInArena map[string]bool
 	var mapPlayers []wire.BetaMapPlayer
@@ -378,7 +385,6 @@ func (game *gameplayPlane) caravanAgentsTick(ticker *simulation.Ticker, nowMs in
 	game.pushCaravanLeads(ticker, views)
 	game.caravanRosterSnap = game.caravanAgents.SnapshotDivisionRosterInto(game.divisionID, game.caravanRosterSnap)
 	game.caravanPreyStale = true
-	game.caravanViewers = game.caravanViewerPositions(views, nowMs)
 	roster := game.caravanRosterSnap
 	ctx := context.Background()
 	game.caravanRoadBudgeted = true
@@ -404,7 +410,12 @@ func (game *gameplayPlane) caravanAgentsTick(ticker *simulation.Ticker, nowMs in
 	var nearbyBuf [24]caravanai.ObservedPlayer
 	for i := range roster {
 		unit := &roster[i]
-		if game.caravanAgentResting(unit, nowMs) {
+		observed := game.caravanAgentObserved(unit)
+		if game.caravanAgentResting(unit.Name, observed, nowMs) {
+			if needMapPush && !unit.IsDead(nowMs) {
+				mapPlayers = append(mapPlayers, caravanMapRow(i, unit))
+				mapInArena = append(mapInArena, false)
+			}
 			continue
 		}
 		nearby := nearbyBuf[:0]
@@ -473,7 +484,7 @@ func (game *gameplayPlane) caravanAgentsTick(ticker *simulation.Ticker, nowMs in
 		// Idle agents stroll in town, where no monster reaches them: no scan.
 		// A Hunter with an AI or player Thief in sight goes for the Thief
 		// before any of the world's own monsters.
-		if !unit.IsDead(nowMs) && !mustRejoin && unit.State != caravanai.StateIdleInTown && unit.State != caravanai.StateRecruiting && !(unit.Role == caravanai.RoleHunter && thiefInSight(nearby)) {
+		if observed && !unit.IsDead(nowMs) && !mustRejoin && unit.State != caravanai.StateIdleInTown && unit.State != caravanai.StateRecruiting && !(unit.Role == caravanai.RoleHunter && thiefInSight(nearby)) {
 			npcGID, npcAt = game.caravanNPCThreat(unit, nowMs)
 		}
 		decision, updatedVal, ok := game.caravanAgents.StepAgentTick(ctx, game.divisionID, unit.Name, nearby, npcGID != 0, casting, castingKnown, nowMs)
@@ -537,7 +548,7 @@ func (game *gameplayPlane) caravanAgentsTick(ticker *simulation.Ticker, nowMs in
 			}
 		}
 		if needMapPush && !deadNow {
-			mapPlayers = append(mapPlayers, wire.BetaMapPlayer{Gid: uint32(caravanActorIDBase+int64(i)) + domain.PlayerGIDBase, RegionID: updated.RegionID, X: updated.X, Z: updated.Z, Name: formatCaravanMapLabel(updated)})
+			mapPlayers = append(mapPlayers, caravanMapRow(i, updated))
 			mapInArena = append(mapInArena, false)
 		}
 	}
@@ -911,6 +922,11 @@ func (game *gameplayPlane) caravanViewerPositions(views []simulation.SessionView
 			continue
 		}
 		at := view.World.LiveSpawnAt(nowMs)
+		// A caravan never enters a cave (plane_features.go): a player in
+		// one sees none.
+		if worldgeom.IsDungeonRegion(at.RegionID) {
+			continue
+		}
 		viewers = append(viewers, caravanai.Waypoint{RegionID: at.RegionID, X: float32(at.X), Y: float32(at.Y), Z: float32(at.Z)})
 	}
 	return viewers
@@ -918,52 +934,63 @@ func (game *gameplayPlane) caravanViewerPositions(views []simulation.SessionView
 
 /*
 ================
-caravanAgentEngaged
-
-An agent whose step answers someone this pass: a fight, a parley, a
-player who hired it, or a respawn its publication must show.
-================
-*/
-func caravanAgentEngaged(unit *caravanai.AgentUnit) bool {
-	switch {
-	case unit.State == caravanai.StateInCombat, unit.State == caravanai.StateParleying:
-		return true
-	case unit.HiredBy != "", unit.RespawnPending:
-		return true
-	}
-	return false
-}
-
-/*
-================
 caravanAgentResting
 
-Port-only AI level of detail, not native (the agents are port-only):
-an agent no player stands within caravanObservedRange of and nothing
-engages steps once a second instead of every pass, and the check
-comes first, so a resting agent costs no sight scan either. Its whole
-step - AI, road planning, threat scan, publication - is what the hook
-spent with nobody to see it: 2.3 ms of every tick for 40 agents while
-a player stood in a cave (#4587). Agents travel in groups, so another
-agent in sight does not keep it awake: away from every player a Thief
-notices a Trader within a second instead of a tenth, and a fight it
-starts (caravanAgentEngaged) returns both to every pass. A player
-nearing returns it to every pass long before a client could draw it.
+Whether an agent sits this pass out. An agent no outdoor player stands
+within caravanObservedRange of steps once per caravanFarStepIntervalMs,
+whatever it is doing: a fight, a hire or a respawn nobody can see needs
+no 100 ms cadence, and the movement of a step scales with the time since
+the agent's last one (caravanai moveLocked), so its route comes out the
+same. Port-only, not native: the AI caravans are SRO_AI_CARAVANS.
 ================
 */
-func (game *gameplayPlane) caravanAgentResting(unit *caravanai.AgentUnit, nowMs int64) bool {
-	if caravanAgentEngaged(unit) || game.caravanAgentObserved(unit) {
-		delete(game.caravanFarDueMs, unit.Name)
+func (game *gameplayPlane) caravanAgentResting(name string, observed bool, nowMs int64) bool {
+	if observed {
+		delete(game.caravanFarDueMs, name)
 		return false
 	}
-	if nowMs < game.caravanFarDueMs[unit.Name] {
+	if nowMs < game.caravanFarDueMs[name] {
 		return true
 	}
 	if game.caravanFarDueMs == nil {
 		game.caravanFarDueMs = make(map[string]int64)
 	}
-	game.caravanFarDueMs[unit.Name] = nowMs + caravanFarStepIntervalMs
+	game.caravanFarDueMs[name] = nowMs + caravanFarStepIntervalMs
 	return false
+}
+
+/*
+================
+caravanQuiet
+
+True on the passes the whole hook skips: while no player stands
+outdoors in this world (caravanViewers is empty), every agent is unseen
+and steps at caravanFarStepIntervalMs, so the hook runs once per that
+interval and returns at once in between. The roster, prey and map work
+of a pass then happens once a second, not ten times.
+================
+*/
+func (game *gameplayPlane) caravanQuiet(nowMs int64) bool {
+	if len(game.caravanViewers) > 0 {
+		game.caravanQuietDueMs = 0
+		return false
+	}
+	if nowMs < game.caravanQuietDueMs {
+		return true
+	}
+	game.caravanQuietDueMs = nowMs + caravanFarStepIntervalMs
+	return false
+}
+
+/*
+================
+caravanMapRow
+
+An agent's row on the GM world map.
+================
+*/
+func caravanMapRow(index int, unit *caravanai.AgentUnit) wire.BetaMapPlayer {
+	return wire.BetaMapPlayer{Gid: uint32(caravanActorIDBase+int64(index)) + domain.PlayerGIDBase, RegionID: unit.RegionID, X: unit.X, Z: unit.Z, Name: formatCaravanMapLabel(unit)}
 }
 
 /*
