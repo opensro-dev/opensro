@@ -286,7 +286,7 @@ const COS_COMMAND_ICONS = [
 	"cos_cmd_ai_destruction",
 	"cos_cmd_aggressive",
 	"cos_cmd_defensive"
-];
+] as const;
 
 /*
 ================

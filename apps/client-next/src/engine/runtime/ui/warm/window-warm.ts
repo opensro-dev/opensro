@@ -204,7 +204,9 @@ Alchemy. ui.ts's gachaWindow demands the same set while it is open.
 function gachaArt(): string[] {
 	const art = ( name: string ) => nativeImage( "Media/interface/game/" + name + ".ddj" );
 	const paths: string[] = [];
-	for ( let frame = 0; frame <= 20; frame += 2 ) paths.push( art( "gacha_roll" + String( frame ).padStart( 4, "0" ) ) );
+	for ( let frame = 0; frame <= 20; frame += 2 ) {
+		paths.push( art( "gacha_roll" + String( frame ).padStart( 4, "0" ) ) );
+	}
 	for ( let frame = 1; frame <= 19; frame++ ) paths.push( art( "ga_effect_" + String( frame ).padStart( 2, "0" ) ) );
 	paths.push(
 		art( "gacha_roll_original" ),
@@ -226,9 +228,7 @@ export const WINDOW_WARM_ART: Partial<Record<UiPanel, readonly string[]>> = {
 		nativeImage( "Media/interface/alchemy/alcm_window_2.ddj" ),
 		...[ "_on", "_off" ].map( state => nativeImageState( "Media/interface/alchemy/alcm_tab.ddj", state ) ),
 		...[ "enchant", "reinforcement" ].flatMap( lamp =>
-			[ "_on", "_off" ].map( state =>
-				nativeImageState( `Media/interface/alchemy/alcm_lamp_${lamp}.ddj`, state )
-			)
+			[ "_on", "_off" ].map( state => nativeImageState( `Media/interface/alchemy/alcm_lamp_${lamp}.ddj`, state ) )
 		),
 		nativeImage( "Media/interface/alchemy/alcm_slot_closed.ddj" ),
 		nativeImage( "Media/interface/alchemy/alcm_effect_prepare.ddj" ),
@@ -245,8 +245,19 @@ export const WINDOW_WARM_ART: Partial<Record<UiPanel, readonly string[]>> = {
 		...BAR01_SELECT,
 		nativeImage( IFCOMMON + "com_blacksquare_mid_up.ddj" ),
 		nativeImage( IFCOMMON + "com_blacksquare_mid_down.ddj" ),
-		...[ "gil_red_dregon", "gil_blue_tiger", "gil_arena_dragon_team", "gil_arena_tiger_team", "gil_win",
-			"gil_lose", "gil_draw", "gil_list_frame", "gil_shape", "gil_right_arrow", "gil_left_arrow" ]
+		...[
+			"gil_red_dregon",
+			"gil_blue_tiger",
+			"gil_arena_dragon_team",
+			"gil_arena_tiger_team",
+			"gil_win",
+			"gil_lose",
+			"gil_draw",
+			"gil_list_frame",
+			"gil_shape",
+			"gil_right_arrow",
+			"gil_left_arrow"
+		]
 			.map( name => nativeImage( GUILD_ART + name + ".ddj" ) ),
 		...ARENA_DIGITS
 	],
@@ -306,6 +317,12 @@ export const WINDOW_WARM_ART: Partial<Record<UiPanel, readonly string[]>> = {
 		...DOWN_ARROW
 	],
 	"Party Matching": [ ...DOWN_ARROW, ...BAR02, ...BAR01 ],
+	"Stall network": [ ...DOWN_ARROW, ...BAR01 ]
+};
+
+// Windows the panel registry does not name (ui-panel-sweep.test.mjs
+// SERVICE_WINDOWS), declared the same way.
+const SERVICE_WARM_ART: Partial<Record<string, readonly string[]>> = {
 	// stall-hud.ts stallTradingPresentation / STALL_SLOT_IMAGES.
 	"Stall": [
 		...LONG_TABS,
@@ -313,8 +330,7 @@ export const WINDOW_WARM_ART: Partial<Record<UiPanel, readonly string[]>> = {
 		nativeImage( "Media/interface/stall/stl_condition_icon_02.ddj" ),
 		nativeImage( "Media/interface/stall/stl_slot_02.ddj" ),
 		nativeImage( "Media/interface/stall/stl_slot_05.ddj" )
-	],
-	"Stall network": [ ...DOWN_ARROW, ...BAR01 ]
+	]
 };
 
 /*
@@ -331,7 +347,12 @@ Experimental auto-select row, so its icon is warm under either flag).
 */
 export function windowWarmArt( actions: readonly ActionSlot[] ): string[] {
 	const paths = new Set<string>();
-	for ( const list of Object.values( WINDOW_WARM_ART ) ) for ( const path of list ) paths.add( path );
+	for ( const list of Object.values( WINDOW_WARM_ART ) ) if ( list ) { for ( const path of list ) paths.add( path ); }
+	for ( const list of Object.values( SERVICE_WARM_ART ) ) {
+		if ( list ) {
+			for ( const path of list ) paths.add( path );
+		}
+	}
 	for ( const path of cosCommandArt() ) paths.add( path );
 	for ( const path of itemCountArt() ) paths.add( path );
 	for ( const slot of offeredActions( actions, true ) ) paths.add( nativeImage( "Media/icon/" + slot.icon ) );
