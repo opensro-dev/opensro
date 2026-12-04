@@ -213,13 +213,14 @@ export const MACRO_HUNT_CHECKS: readonly { readonly byte: number; readonly capti
 	{ byte: 3, caption: "Use Energy of Life" },
 	{ byte: 6, caption: "Auto - Return when HP/MP potion remain less than 10" },
 	{ byte: 8, caption: "Auto-Pickup" },
-	// Engine indices: pillar = hunt[10] (00686720 → 68c3d0), VIP return =
-	// hunt[11] (006872d0). Byte 9 has no native engine reader; the port wakes
-	// a dormant Spirit there (SRO_NASRUN). Native UI captions swap TIME_FIN
-	// onto byte 9 and Spirit onto byte 11 — labels here follow the engine.
-	{ byte: 9, caption: "Use Devil's Spirit, Angel's Spirit" },
+	// Native UI bytes (caption slots in MacroWindowBuild -> MacroSettingsLoad
+	// entries): Spirit = hunt[11] (006872d0 casts the worn Spirit's granted
+	// skills), pillar = hunt[10] (00686720 → 68c3d0). Byte 9 (TIME_FIN_TOWN)
+	// has no v1.696 engine reader; the port's usage-time return reads the
+	// byte its caption writes.
+	{ byte: 11, caption: "Use Devil's Spirit, Angel's Spirit" },
 	{ byte: 10, caption: "Do not attack Dimension pillar" },
-	{ byte: 11, caption: "Whether to return to the town when the usage time ends" }
+	{ byte: 9, caption: "Whether to return to the town when the usage time ends" }
 ];
 
 export interface MacroHudState {

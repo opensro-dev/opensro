@@ -32,18 +32,21 @@ export const HUNT_BYTE_RETURN = 5;
 export const HUNT_BYTE_POTION_EMPTY = 6;
 export const HUNT_BYTE_REPAIR = 7;
 export const HUNT_BYTE_PICKUP = 8;
-// Byte 9: port Spirit wake (SRO_NASRUN). v1.696 has no engine reader of
-// 017b380f (only loader 00da8e20); native UI captions put TIME_FIN on this
-// byte and Spirit on byte 11, while the engine's VIP walker is byte 11
-// (006872d0) and pillar skip is byte 10 (00686720 → 68c3d0). The port keeps
-// engine VIP/pillar indices and wakes a dormant Devil's/Angel's Spirit here.
-export const HUNT_BYTE_SPIRIT = 9;
+// Byte 9 (017b380f): the usage-time return's checkbox — caption slot 3
+// (UIIT_STT_SRO_MACRO_TIME_FIN_TOWN) -> UI entry 8 in MacroSettingsLoad
+// (00da8e20, +0x474). No v1.696 engine step reads this byte (loader only);
+// the port's usage-time return further down reads the byte its caption
+// writes, as a port-only feature on the native byte.
+export const HUNT_BYTE_TIME_TOWN = 9;
 // 00686720 / 0068d280 read 017b3810 (hunt[10]) and skip via 68c3d0's
 // MOB_GOD_PILLAR_* codename prefixes (UIIT_STT_MACRO_NOT_ATTACK_HOLL).
 export const HUNT_BYTE_PILLAR = 10;
-// 006872d0 reads 017b3811 (hunt[11]) with skill-on, walks timed items, then
-// returns to town (UIIT_STT_SRO_MACRO_TIME_FIN_TOWN meaning).
-export const HUNT_BYTE_TIME_TOWN = 11;
+// Byte 11 (017b3811): "Use Devil's Spirit, Angel's Spirit" — caption slot 5
+// (UIIT_MSG_MACRO_USE_NAS_AMAL_RUNE) -> UI entry 10 in MacroSettingsLoad
+// (+0x4c8). Its engine step 006872d0 (with skill-on) casts the worn Spirit's
+// granted SKILL_*_NASRUN_/AMALRUN_ skills while the Spirit is awake; it
+// never wakes or equips a Spirit from the bag.
+export const HUNT_BYTE_SPIRIT = 11;
 
 // 0068e700 jump table: 0 = In place (0.f), 1..4 store metres*10 as the
 // float at +0x184: 300 / 500 / 700 / 1000. Same world units as pose x/z
@@ -128,7 +131,7 @@ export type MacroHuntAction =
 	}
 	| { readonly kind: "repair-hammer"; }
 	| { readonly kind: "energy-of-life"; }
-	| { readonly kind: "spirit-use"; }
+	| { readonly kind: "spirit-skill"; readonly skill: number; }
 	| { readonly kind: "berserk"; }
 	| { readonly kind: "pickup"; readonly gid: number; }
 	| { readonly kind: "select"; readonly gid: number; }
@@ -158,10 +161,11 @@ export interface MacroHuntFacts {
 	readonly hasRepairHammer: boolean;
 	readonly hasEnergyOfLife: boolean;
 	readonly equipmentBroken: boolean;
-	// 006872d0: VIP / usage-limit clock already exhausted (byte 11).
+	// Port usage-time return (byte 9): a timed board clock already exhausted.
 	readonly usageTimeEnded: boolean;
-	// Port Spirit wake (byte 9): a dormant Devil's/Angel's Spirit is in the bag.
-	readonly hasSpiritToWake: boolean;
+	// 006872d0: the worn Spirit's first granted skill that may be cast now
+	// (Spirit awake, its buff not already on, off cooldown), or undefined.
+	readonly spiritSkill: number | undefined;
 	// An attack-list entry the skill lane can cast exists (learned,
 	// catalogued, not ground-target or a basic-attack entry). Cooldown
 	// and weapon gates still apply per cast inside the lane.
@@ -200,24 +204,13 @@ export function wornEquipmentBroken(
 
 /*
 ================
-spiritNeedsWake
-
-nasrun/clock.go: Data word 0 is dormant; only a dormant Spirit wakes on use.
-The inventory record stores that word in durability for band-0x20 avatars.
-================
-*/
-export function spiritNeedsWake( data: number ): boolean {
-	return data === 0;
-}
-
-/*
-================
 macroUsageTimeEnded
 
-006872d0: a premium timed board row whose remaining clock is already at or
-below zero, by the board's own drain. Param jobs skip the port-only
-survival arena rows; count jobs are Gold Time packages. The worker also
-requires skill-on (native +0x181).
+Port-only (the byte-9 feature above; 006872d0 is the Spirit step, not this):
+a premium timed board row whose remaining clock is already at or below
+zero, by the board's own drain. Param jobs skip the port-only survival
+arena rows; count jobs are Gold Time packages. The worker also requires
+skill-on.
 ================
 */
 export function macroUsageTimeEnded(
@@ -350,7 +343,7 @@ export function pickMacroHuntAction(
 		return { kind: "return-scroll", reason: "timer", endHunt: true };
 	}
 
-	// 006872d0: skill-on is gated in the worker; byte 11 alone here.
+	// Port-only byte 9 (no v1.696 engine reader): skill-on is gated in the worker.
 	if ( (hunt[HUNT_BYTE_TIME_TOWN] ?? 0) !== 0 && facts.usageTimeEnded && facts.hasReturnScroll ) {
 		return { kind: "return-scroll", reason: "vip-time", endHunt: true };
 	}
@@ -387,9 +380,11 @@ export function pickMacroHuntAction(
 		return { kind: "energy-of-life" };
 	}
 
-	// Port-only Spirit wake (byte 9 unread in v1.696 engine; see HUNT_BYTE_SPIRIT).
-	if ( (hunt[HUNT_BYTE_SPIRIT] ?? 0) !== 0 && facts.hasSpiritToWake ) {
-		return { kind: "spirit-use" };
+	// 006872d0: byte 11 casts the worn Spirit's granted skill (the worker
+	// applies the step's gates: skill-on, Spirit awake, buff not already
+	// on, cooldown ready) — never a bag wake.
+	if ( (hunt[HUNT_BYTE_SPIRIT] ?? 0) !== 0 && facts.spiritSkill !== undefined ) {
+		return { kind: "spirit-skill", skill: facts.spiritSkill };
 	}
 
 	if ( (hunt[HUNT_BYTE_BERSERK] ?? 0) === HUNT_BERSERK_ALL && facts.berserkGauge === 5 ) {

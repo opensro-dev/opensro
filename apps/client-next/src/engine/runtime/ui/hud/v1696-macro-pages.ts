@@ -59,8 +59,8 @@ const HUNT_ROWS = [
 ] as const;
 // Leftover hunt state the layout cannot host: rows 57 and 61's right
 // halves (the Korean manner-mode caption and row 61's blank one) have no
-// MACRO_HUNT_CHECKS byte, and bytes 9 (Devil's Spirit), 10 (the
-// Dimension pillar) and 11 (the VIP usage-time return) have no row, so
+// MACRO_HUNT_CHECKS byte, and bytes 9 (the usage-time return), 10 (the
+// Dimension pillar) and 11 (Devil's Spirit) have no row, so
 // neither side draws anywhere.
 const HUNT_GROUP = "20", HUNT_RIGHT = "40", HUNT_CHECK = 44;
 // The page's own label tab 46 and its hidden scroll bar (five rows fit).
