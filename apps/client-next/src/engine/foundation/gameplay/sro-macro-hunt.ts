@@ -257,12 +257,11 @@ export function huntReturnDeadlineMs( returnByte: number, startedAtMs: number ):
 	return startedAtMs + returnByte * HUNT_HOUR_MS;
 }
 
-// 68c3d0: codename prefix match (character record +8).
-const PILLAR_CODENAME_PREFIXES = [
-	"MOB_GOD_PILLAR_FLAME_",
-	"MOB_GOD_PILLAR_TOGUI_",
-	"MOB_GOD_PILLAR_WRECK_"
-] as const;
+// 68c3d0: codename prefix match (character record +8). Native lists the
+// FLAME_, TOGUI_ and WRECK_ families it shipped; the live world also spawns
+// the later MOB_GOD_PILLAR_ENVY_* pillars, so the hunt matches the family's
+// common prefix and every Dimension pillar is skipped.
+const PILLAR_CODENAME_PREFIX = "MOB_GOD_PILLAR_";
 // 68c310: always skipped when selecting a hunt target (no checkbox).
 const SUMMON_FLOWER_CODENAME_PREFIX = "STRUCTURE_SUMMON_FLOWER_";
 
@@ -277,12 +276,7 @@ when no CodeName is fed (a catalog gap), not as the primary path.
 ================
 */
 export function isDimensionPillarTarget( name: string, codename = "" ): boolean {
-	if ( codename ) {
-		for ( const prefix of PILLAR_CODENAME_PREFIXES ) {
-			if ( codename.startsWith( prefix ) ) return true;
-		}
-		return false;
-	}
+	if ( codename ) return codename.startsWith( PILLAR_CODENAME_PREFIX );
 	const lower = name.toLowerCase();
 	return lower.includes( "dimension pillar" ) || lower.includes( "dimensional pillar" );
 }

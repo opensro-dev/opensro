@@ -27,7 +27,7 @@ func captureFixture(t *testing.T) (*Runtime, *enterworld.Character, *fakeClock, 
 	t.Helper()
 	template := monster.TemplateFromParts(
 		map[uint32]monster.MonsterRef{
-			19553: {RefObjID: 19553, MaxHP: 900, ScaleDenom: 100, Structure: true, TypeID4: structureKindFortStone},
+			19553: {RefObjID: 19553, MaxHP: 900, ScaleDenom: 100, Structure: true, TidWord: structureTestTidWord, TypeID4: structureKindFortStone},
 			19536: {RefObjID: 19536, MaxHP: 500, ScaleDenom: 100, Structure: true, TypeID4: structureKindGuardTower, CanRevive: true, CostRevive: 100},
 		},
 		[]monster.NestRow{
@@ -59,7 +59,8 @@ func captureFixture(t *testing.T) (*Runtime, *enterworld.Character, *fakeClock, 
 ================
 killStructure
 
-A fatal hit credited to c, then the death the combat owners queue.
+A fatal hit credited to c (and on the stone to c's guild, as the
+basic attack's commit does), then the death the combat owners queue.
 ================
 */
 func killStructure(t *testing.T, rt *Runtime, c *enterworld.Character, kind uint8, nowMs int64) []simulation.DivisionFrames {
@@ -75,6 +76,7 @@ func killStructure(t *testing.T, rt *Runtime, c *enterworld.Character, kind uint
 		if !ok || len(results) != 1 || !results[0].Fatal {
 			t.Fatalf("structure %d did not die", row.Ref.RefObjID)
 		}
+		rt.creditStoneHit(testDivision, c, row, results)
 		rt.queueMonsterDefeat(testDivision, row.Gid, nowMs)
 		return rt.drainStructureDeaths(nowMs)
 	}

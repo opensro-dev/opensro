@@ -30,6 +30,7 @@ import unittest
 from unittest import mock
 from pathlib import Path
 
+from core import build_env
 from core import published_ids
 from variant import variant_blobs
 from core.atomic_write import write_atomically
@@ -926,6 +927,8 @@ class VariantSteps(unittest.TestCase):
 	# one that hands out a fresh id reruns when the top id moves, one
 	# that iterated the whole pin reruns on any change, and pinning a
 	# code a step stages reruns that step.
+	# The pin is one of the build's source roots, so a step that read it
+	# answers only by those answers, not by the root's bytes.
 	# ================
 	def test_a_refreshed_pin_reruns_only_the_steps_whose_answers_moved(self):
 		pin = Path(self.temp.name) / "pin.json"
@@ -952,7 +955,8 @@ class VariantSteps(unittest.TestCase):
 
 		def build(items):
 			write_pin(items)
-			run_build(self.variant, steps)
+			# A source root, as the build names it (variant_stamp.named_sources).
+			run_build(self.variant, steps, roots=(pin,))
 			return counters["kept"], counters["fresh"], counters["whole"]
 
 		def written(name):
@@ -969,6 +973,38 @@ class VariantSteps(unittest.TestCase):
 			# C, which the kept step stages, is now pinned at another id.
 			self.assertEqual(build({"A": 100, "B": 101, "D": 90, "F": 300, "C": 60}), (2, 2, 4))
 			self.assertEqual(written("kept"), {"A": 100, "C": 60})
+
+	# ================
+	# test_a_new_settings_row_reruns_no_step
+	#
+	# A step reads the settings table through build_env (run_rows). Keyed
+	# by the table's bytes, one new row reran every variant step on the
+	# 2026-12-04 release; the rows a step reads key by their answers.
+	# ================
+	def test_a_new_settings_row_reruns_no_step(self):
+		repo = Path(self.temp.name) / "repo"
+		table = repo / "scripts" / "data" / "build-settings.json"
+		table.parent.mkdir(parents=True)
+		counters = {"n": 0}
+
+		def body():
+			counters["n"] += 1
+			build_env.run_rows()
+			out = self.variant / "extracted" / "step.txt"
+			out.parent.mkdir(parents=True, exist_ok=True)
+			out.write_text("same", encoding="utf-8")
+			return {"n": 1}
+
+		document = json.loads(build_env.BUILD_ROWS.read_text(encoding="utf-8"))
+
+		def build(run):
+			table.write_text(json.dumps({**document, build_env.RUN_BLOCK: {**document[build_env.RUN_BLOCK], **run}}), encoding="utf-8")
+			run_build(self.variant, [("step", body, ())], repository_root=repo)
+			return counters["n"]
+
+		with mock.patch.object(build_env, "BUILD_ROWS", table):
+			self.assertEqual(build({}), 1)
+			self.assertEqual(build({"SRO_NEW_KNOB": "steers how the build runs"}), 1)
 
 	# ================
 	# test_a_node_declaration_the_step_never_reaches_is_not_code

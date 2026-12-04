@@ -639,12 +639,8 @@ func newGameplayPlane(
 		Allied: func(holder, guildID int64) bool {
 			return unionAuthority.Allied(ownedShard.ID, holder, guildID)
 		},
-		GuildName: func(guildID int64) string {
-			guild, ok := deps.Guilds.GuildRecord(ownedShard.ID, guildID)
-			if !ok {
-				return ""
-			}
-			return guild.Name
+		Holder: func(guildID int64) siege.FortressHolder {
+			return items.FortressHolder(ownedShard.ID, guildID)
 		},
 		WarChanged: func(nowMs int64, active bool) []simulation.DivisionFrames {
 			return items.FortressWarChanged(ownedShard.ID, nowMs, active)

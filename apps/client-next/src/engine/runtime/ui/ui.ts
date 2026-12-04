@@ -1048,7 +1048,7 @@ import { createUiAssets } from "./resources/resources";
 import { frameParts, frameRing } from "@/engine/foundation/ui/frame-ring";
 import { normalTile } from "@/engine/foundation/ui/normal-tile";
 import { createHudResources } from "./hud/resources";
-import { createWindowWarm, skillWindowIcons } from "./warm/window-warm";
+import { createWindowWarm, skillWindowIcons, windowWarmArt } from "./warm/window-warm";
 import {
 	authoredRect,
 	authoredClientRect,
@@ -14202,7 +14202,9 @@ export function createUi( ports: UiPorts ) {
 			const noticeOn = experimental.state().saved.maintenanceNotice;
 			maintenanceHud.frame( apiBase, now, noticeOn && !worldVisible );
 			const maintenanceLine = noticeOn ? maintenanceHud.notice() ?? undefined : undefined;
-			if ( !(phase === "world" || retainedWorld) ) windowWarm.reset();
+			if ( !(phase === "world" || retainedWorld) ) {
+				windowWarm.reset();
+			}
 			// One unseen window build per idle frame; see window-warm.ts.
 			const warming = windowWarm.begin(
 				worldVisible && !!hud.data() && !!game?.progression && panel === "" && !carriedItem && !shopOpenRequest
@@ -14214,6 +14216,9 @@ export function createUi( ports: UiPorts ) {
 				if ( warming === "Skills" ) windowWarm.add( skillWindowWarmPaths() );
 			}
 			if ( worldVisible && hud.data() ) {
+				// Every window's declared chrome joins the session demand at
+				// world entry (#5467): no first open decodes its own art.
+				windowWarm.declare( windowWarmArt( hud.data()!.actions ) );
 				if ( chatFeedbackObserved < 0 ) {
 					chatFeedbackObserved = Math.max(
 						0,

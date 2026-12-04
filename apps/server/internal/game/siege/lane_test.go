@@ -20,7 +20,7 @@ func laneFixture(t *testing.T) (*Lane, *fortress.Authority, *time.Location) {
 	loc := time.FixedZone("shard", 8*3600)
 	authority := fortress.New([]fortress.Catalog{{ID: 1, CodeName: "FORTRESS_JANGAN", MaxEntrance: 300}})
 	lane, err := NewLane(LaneConfig{Division: "d", Fortresses: authority, Location: loc,
-		GuildName: func(int64) string { return "Owners" }})
+		Holder: func(id int64) FortressHolder { return FortressHolder{Name: "Owners", GuildID: uint32(id)} }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -255,6 +255,49 @@ func TestFortressListMatchesTheClientReadOrder(t *testing.T) {
 	}
 	if got := lane.WarGuilds(fortress.Record{ID: 1}); !bytes.Equal(got, append(append([]byte{0x10}, u32(1)...), 0)) {
 		t.Fatalf("empty war guild registry %x", got)
+	}
+}
+
+/*
+================
+TestFortressListNamesTheTemporaryHolderWithItsCrests
+
+During a war after a capture the row names the temporary holder, not the
+owner, with the holder's guild crest, union and union crest (the
+reference server's list row reads the temporary holder first). The
+player's own fortress field stays the owned one.
+================
+*/
+func TestFortressListNamesTheTemporaryHolderWithItsCrests(t *testing.T) {
+	const owner, captor = int64(7), int64(8)
+	authority := fortress.New([]fortress.Catalog{{ID: 1, CodeName: "FORTRESS_JANGAN", MaxEntrance: 300}})
+	holders := map[int64]FortressHolder{
+		owner:  {Name: "Owners", GuildID: uint32(owner), GuildCrest: 2},
+		captor: {Name: "Raiders", GuildID: uint32(captor), GuildCrest: 4, AllianceID: 30, AllianceCrest: 6},
+	}
+	lane, err := NewLane(LaneConfig{Division: "d", Fortresses: authority,
+		Holder: func(id int64) FortressHolder { return holders[id] }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	authority.Occupy("d", 1, owner)
+	authority.SetPeriod("d", fortress.PeriodWar, true)
+	if !authority.Capture("d", 1, captor, 0) {
+		t.Fatal("capture refused")
+	}
+	u32 := func(out []byte, v uint32) []byte { return binary.LittleEndian.AppendUint32(out, v) }
+	want := u32([]byte{SubtypeFortressList, 1}, 1)
+	want = append(want, byte(len("Raiders")), 0)
+	want = append(want, "Raiders"...)
+	for _, value := range []uint32{uint32(captor), 4, 30, 6} {
+		want = u32(want, value)
+	}
+	got := lane.FortressList(owner)
+	if len(got) < len(want) || !bytes.Equal(got[:len(want)], want) {
+		t.Fatalf("list row\n got %x\nwant %x...", got, want)
+	}
+	if guildFortress := binary.LittleEndian.Uint32(got[len(got)-4:]); guildFortress != 1 {
+		t.Fatalf("the owner's own fortress field is %d, want 1", guildFortress)
 	}
 }
 

@@ -443,6 +443,9 @@ type Runtime struct {
 	// (fortress_construction.go, siege_manual.go): the owner a
 	// demolition compares (fortress_dismantle.go).
 	fortressBarricades fortressCampLedger
+	// fortressStoneDamage owns each fort stone's damage per guild, credited
+	// at hit time (fortress_stone_damage.go).
+	fortressStoneDamage fortressStoneDamage
 	// siegeObjects is the stored-row registry of the summoned siege
 	// objects standing in the world (fortress_siege_objects.go): which
 	// stored row each live gid answers to. Guarded by fortressPersistMu,

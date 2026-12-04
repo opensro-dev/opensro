@@ -40,6 +40,7 @@ import {
 	expandedWorldMapOn,
 	worldMapDemand,
 	worldMapDungeonOf,
+	worldMapOverviewTilePaths,
 	MAP_LOCAL_MARKER,
 	worldMapDungeonPose,
 	worldMapFrame,
@@ -1141,10 +1142,20 @@ export function createWorldMapHud( options: MapHudOptions ) {
 			// native never waits, 53FF00/5405DF), and trim() releases what no
 			// frame demands. So all of the window's art, in every state, is
 			// demanded in the world, shut or open; demand is a set, so repeats
-			// are free. Chrome only: tiles stay out of the warm set (window-warm.ts).
+			// are free. The overview tiles join the chrome (#5467): native
+			// creates every tile at window build, and the whole grid decodes
+			// to 13 MiB, so a drag never waits either. The town pages stay
+			// content - each is a separate picture a pick loads (28 MiB for
+			// the nine published pages).
 			// Port-only, not native (v1.696 interface, #5118): the renewal
 			// chrome's one new piece is demanded only while the skin is on.
-			if ( pose ) paths.push( ...MAP_CHROME_ART, ...GUIDE_TREE_ART );
+			if ( pose ) {
+				paths.push( ...MAP_CHROME_ART, ...GUIDE_TREE_ART, ...worldMapOverviewTilePaths( mapLayout ) );
+				// The overview's markers stand on it wherever it opens; the
+				// town pages below them stay content (above).
+				for ( const icon of mapIcons ?? [] ) paths.push( icon.path );
+				paths.push( JOB_WAR_SIGN );
+			}
 			if ( pose && input.later ) paths.push( ...MAP_CHROME_V1696_ART );
 			if ( panel === "Map" && hudData ) {
 				// Map tiles and icons stream in as a pan reveals them (demanded above, and

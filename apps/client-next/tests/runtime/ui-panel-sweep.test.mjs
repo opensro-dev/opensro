@@ -313,6 +313,61 @@ for ( const panel of [ ...uiPanels(), ...Object.keys( SERVICE_WINDOWS ) ] ) {
 	});
 }
 
+/*
+================
+WARMTH_CONTENT
+
+The art a first open may still demand, named as content rather than
+chrome (#5467): item icons (the bag, COS and shop contents a window
+shows - they ride the item data, not the window), and the world map's
+town pages (each a separate picture a pick from the overview loads;
+the overview's tiles and markers are warm, hud/world-map.ts). Any
+other interface art first requested after a window opens is chrome
+that window forgot to declare (window-warm.ts WINDOW_WARM_ART).
+================
+*/
+const WARMTH_CONTENT = [
+	/^\/assets\/images\/Media_extracted\/icon\/item\//,
+	/^\/assets\/images\/Media_extracted\/interface\/worldmap\/map\/(?!map_world_\d+x\d+\.texture$)[^/]+\.texture$/
+];
+
+test("every window's interface art is warm at world entry", t => {
+	const cold = [];
+	for ( const panel of [ ...uiPanels(), ...Object.keys( SERVICE_WINDOWS ) ] ) {
+		const f = uiFixture();
+		try {
+			let now = 0;
+			const step = () => f.ui.step( f.state, now += 1600 );
+			// Settle: the world-entry demand (HUD and guide warm sets, the
+			// declared window art) has all been requested.
+			let last = -1, stable = 0;
+			for ( let i = 0; i < 120 && stable < 3; i++ ) {
+				step();
+				if ( f.requested.length === last ) stable++;
+				else {
+					stable = 0;
+					last = f.requested.length;
+				}
+			}
+			const warm = new Set( f.requested );
+			const open = OPENERS[panel] ?? SERVICE_WINDOWS[panel] ??
+				(() => f.ui.event( { kind: "activate", id: "open-window:" + panel } ));
+			open( f, step );
+			step();
+			step();
+			step();
+			for ( const path of new Set( f.requested.filter( path => !warm.has( path ) ) ) ) {
+				if ( !path.endsWith( ".texture" ) ) continue;
+				if ( WARMTH_CONTENT.some( pattern => pattern.test( path ) ) ) continue;
+				cold.push( `${panel}: ${path}` );
+			}
+		} finally {
+			f.dispose();
+		}
+	}
+	assert.deepEqual( cold, [], "interface art first demanded after a window opened:\n" + cold.join( "\n" ) );
+});
+
 test("the transport bag beside a shop closes the trade through its own control", t => {
 	const sent = [], f = uiFixture( command => sent.push( command ) );
 	t.after( () => f.dispose() );

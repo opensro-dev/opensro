@@ -35,6 +35,7 @@ from content import pharaoh_temple_import
 from content import reset_scroll_import
 from content import rigid_import
 from content import skytemple_import
+from content import socket_stone_items_import
 from content import styria_import
 from content import styria_items_import
 from content import switch_scroll_import
@@ -91,6 +92,10 @@ LATER_LAYERS = (
 	# v1.696 item the arena pays and its store charges, in its own item
 	# shard beside the maps.
 	("battleArenaItems", battle_arena_items_import.add_battle_arena_items),
+	# The socket stones (#3911): their own switch stages the 54 v1.696
+	# stone rows alone, ahead of the server socket rules and the client
+	# window that give them their use.
+	("socketStones", socket_stone_items_import.add_socket_stone_items),
 	# The Constantinople fortress: its own switch and source (the v1.696
 	# client), on the merge machinery the Sky Temple shares.
 	("constantinople", constantinople_import.add_constantinople),
