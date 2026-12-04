@@ -16,7 +16,8 @@ world/instance carry.
 
 This leaf owns only the identity table. The monster catalogue asks it
 which world a temple row joins, and the world catalogue asks it what
-to register, so the two can never disagree. It imports nothing.
+to register, so the two can never disagree. Only shipwreck90.go reads
+the environment, for its one port-only band rule.
 
 ===========================================================================
 */
@@ -155,13 +156,14 @@ func IsWorldCode(code string) bool {
 Band
 
 The level band (inclusive) a temple world admits, from its source
-world id. A source world that is not a temple band reports false.
+world id, with EnterMinimum's port-only minimum. A source world that
+is not a temple band reports false.
 ================
 */
 func Band(worldID int) (minLevel, maxLevel int, ok bool) {
 	for _, world := range worlds {
 		if world.ID == worldID {
-			return world.MinLevel, world.MaxLevel, true
+			return EnterMinimum(world.ID, world.MinLevel), world.MaxLevel, true
 		}
 	}
 	return 0, 0, false
