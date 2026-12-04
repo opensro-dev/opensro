@@ -391,6 +391,11 @@ var Settings = []Setting{
 	// composed from the same owners as the public API's uniques page
 	// (game/uniquestatus). Off, no frame is ever sent.
 	{Env: "SRO_UNIQUE_STATUS", NomadVar: "unique_status", Default: "off"},
+	// Port-only, not native (#4962): the Main Menu entries (Event
+	// Schedule, Achievements, Changelog) the client offers beside its
+	// Experimental row. Off, the world-entry bootstrap never names the
+	// menu and the entries stay absent whatever the client saved.
+	{Env: "SRO_MAIN_MENU", NomadVar: "main_menu", Default: "off"},
 	// Owner, 2026-10-15: a login inside a closed object (a tree trunk) is
 	// rescued to the nearest open ground.
 	{Env: "SRO_CLOSED_OBJECT_RESCUE", NomadVar: "closed_object_rescue", Default: "on"},

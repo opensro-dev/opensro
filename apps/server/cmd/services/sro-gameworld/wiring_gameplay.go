@@ -455,6 +455,9 @@ func newGameplayPlane(
 	}
 	// The client follows the server switch alone (the world-entry blob).
 	deps.BattleArena = battlearena.Enabled()
+	// SRO_MAIN_MENU likewise (port-only, not native, #4962): the blob
+	// names the Main Menu entries only while the shard runs them.
+	deps.MainMenu = enterworld.MainMenuFromEnv()
 	water.SetCaveSeamStep(movement.CaveSeamStepFromEnv())
 	water.SetCaveModernChase(movement.CaveModernChaseFromEnv())
 	water.SetCaveObstacleEscape(movement.CaveObstacleEscapeFromEnv())

@@ -154,6 +154,9 @@ export const OFF = Object.freeze( {
 	// Off by default (#3532): the Event Calendar is port-only; off, the
 	// System menu has no calendar entry.
 	eventCalendar: false,
+	// Off by default (#4962): the Main Menu entries are port-only; off,
+	// the menu offers none of them.
+	mainMenu: false,
 	jobHonor: false,
 	// Off by default (#3255): the Attendance Calendar is port-only; off,
 	// the System menu has no attendance entry.

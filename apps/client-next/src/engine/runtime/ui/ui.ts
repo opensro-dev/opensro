@@ -376,6 +376,8 @@ import {
 import { fitUiGroup } from "@/engine/foundation/ui/layout";
 import { createExperimentalHud, experimentalRows, experimentalTabs, installStatusText } from "./hud/experimental-hud";
 import { createEventCalendarHud } from "./hud/event-calendar-hud";
+// Port-only, not native (#4962): the Changelog window's catalogue state.
+import { createChangelogHud } from "./hud/changelog-hud";
 import { createMaintenanceNoticeHud } from "./hud/maintenance-notice-hud";
 import { createAttendanceHud } from "./hud/attendance-hud";
 import { ATTENDANCE_HEIGHT, ATTENDANCE_WIDTH, attendancePictures, attendanceView } from "./hud/attendance-view";
@@ -437,6 +439,13 @@ import {
 	eventCalendarPictures,
 	eventCalendarView
 } from "./hud/event-calendar-view";
+import { CHANGELOG_HEIGHT, CHANGELOG_WIDTH, changelogPictures, changelogView } from "./hud/changelog-view";
+import {
+	ACHIEVEMENTS_HEIGHT,
+	ACHIEVEMENTS_WIDTH,
+	achievementsPictures,
+	achievementsView
+} from "./hud/achievements-view";
 import {
 	EXPERIMENTAL_DESCRIPTION_WIDTH,
 	EXPERIMENTAL_HEAD_HEIGHT,
@@ -1210,7 +1219,10 @@ import {
 	UNIQUE_STATUS_MENU_ID,
 	JOB_HONOR_MENU_ID,
 	ATTENDANCE_CALENDAR_MENU_ID,
-	COLLECTION_BOOK_MENU_ID
+	COLLECTION_BOOK_MENU_ID,
+	EVENT_SCHEDULE_MENU_ID,
+	ACHIEVEMENTS_MENU_ID,
+	CHANGELOG_MENU_ID
 } from "@/engine/foundation/ui/system-menu";
 import {
 	bagTabRow,
@@ -1728,6 +1740,8 @@ export function createUi( ports: UiPorts ) {
 	const experimental = createExperimentalHud();
 	// Port-only, not native (#3532): the Event Calendar's feed state.
 	const eventCalendar = createEventCalendarHud();
+	// Port-only, not native (#4962): the Changelog's catalogue state.
+	const changelogHud = createChangelogHud();
 	// Port-only (#3925): the title screens' maintenance notice feed.
 	const maintenanceHud = createMaintenanceNoticeHud();
 	// Port-only, not native (#3530): the Job Honor Rank window's state.
@@ -1764,7 +1778,14 @@ export function createUi( ports: UiPorts ) {
 		// Every port row here carries a literal English label - the native
 		// rows resolve hudCopy(node.text) - so the entry keeps the caption's
 		// words ("Collection book", UIIT_PAG_COLLECTION_WINDOW) as its label.
-		[COLLECTION_BOOK_MENU_ID]: { label: "Collection book", action: "open-window:Collection Book" }
+		[COLLECTION_BOOK_MENU_ID]: { label: "Collection book", action: "open-window:Collection Book" },
+		// Port-only, not native (#4962): the Main Menu entries. Event
+		// Schedule hands off to the existing Event Calendar window (#3922);
+		// Achievements and Changelog are their own windows. All three appear
+		// only while the shard runs them (see systemMenuExtras).
+		[EVENT_SCHEDULE_MENU_ID]: { label: "Event Schedule", action: "open-window:Event Calendar" },
+		[ACHIEVEMENTS_MENU_ID]: { label: "Achievements", action: "open-window:Achievements" },
+		[CHANGELOG_MENU_ID]: { label: "Changelog", action: "open-window:Changelog" }
 	};
 
 	/*
@@ -1783,6 +1804,12 @@ export function createUi( ports: UiPorts ) {
 		// snapshot arrived, its catalogue is published and both windows'
 		// layouts decoded (#4898), so the row never opens an empty frame.
 		if ( collectionBook.on() && resLayoutResources.collection() ) extras.push( COLLECTION_BOOK_MENU_ID );
+		// Port-only, not native (#4962): the Main Menu entries need both the
+		// Experimental row and the shard's SRO_MAIN_MENU switch (published at
+		// world entry); off on either, the menu offers none of them.
+		if ( experimental.state().saved.mainMenu && view?.gameplay?.mainMenu === true ) {
+			extras.push( EVENT_SCHEDULE_MENU_ID, ACHIEVEMENTS_MENU_ID, CHANGELOG_MENU_ID );
+		}
 		return extras;
 	}
 	const companionPotions = createCompanionPotions( pageStorage() );
@@ -12767,6 +12794,8 @@ export function createUi( ports: UiPorts ) {
 			}
 			// Port-only (#3532): the calendar fetches only while its panel is open.
 			eventCalendar.frame( apiBase, Date.now(), panel === "Event Calendar" );
+			// Port-only (#4962): the changelog fetches only while its panel is open.
+			changelogHud.frame( Date.now(), panel === "Changelog" );
 			// Port-only (#3530): the honor window reads the worker's feed
 			// while the row is on; off, the feed is dropped.
 			jobHonor.reconcile(
@@ -12914,6 +12943,7 @@ export function createUi( ports: UiPorts ) {
 					uniqueRankHud.reset();
 					uniqueStatusHud.reset();
 					eventCalendar.reset();
+					changelogHud.reset();
 					jobHonor.reset();
 					attendance.reset();
 					styria.reset();
@@ -14763,6 +14793,68 @@ export function createUi( ports: UiPorts ) {
 								selected: op.selected,
 								disabled: false
 							} );
+						}
+					}
+					endWindow( admission );
+				}
+				if ( panel === "Achievements" && hudData ) {
+					const admission = beginWindow();
+					// Port-only, not native (#4962): the window's drawing is
+					// hud/achievements-view.ts's ops; admission, the chrome
+					// and the op-to-quad loop stay here.
+					const [px, py] = windowOrigin( "Achievements", [
+						(w - ACHIEVEMENTS_WIDTH) / 2,
+						(h - ACHIEVEMENTS_HEIGHT) / 2,
+						ACHIEVEMENTS_WIDTH,
+						ACHIEVEMENTS_HEIGHT
+					] );
+					windowBox( "Achievements", px, py, ACHIEVEMENTS_WIDTH, ACHIEVEMENTS_HEIGHT );
+					closeButton( px + ACHIEVEMENTS_WIDTH - 26, py + 10, panelCloseId( "Achievements" ) );
+					const ops = achievementsView( {
+						origin: [ px, py ],
+						tile: hudData.windows.ifoption!.GDR_OPTION_BGTILE!.texture,
+						level: game?.progression?.level ?? null
+					} );
+					paths.push( ...achievementsPictures( ops ) );
+					for ( const op of ops ) {
+						if ( op.kind === "tile" ) {
+							quads.push( ...normalTile( op.rect, op.path, resources.size( op.path ), full ) );
+						} else if ( op.kind === "text" ) {
+							quads.push( ...text.quads( op.value, op.rect, full, op.color, {
+								hAlign: op.hAlign,
+								vAlign: op.vAlign
+							} ) );
+						}
+					}
+					endWindow( admission );
+				}
+				if ( panel === "Changelog" && hudData ) {
+					const admission = beginWindow();
+					// Port-only, not native (#4962): the window's drawing is
+					// hud/changelog-view.ts's ops; admission, the chrome
+					// and the op-to-quad loop stay here.
+					const [px, py] = windowOrigin( "Changelog", [
+						(w - CHANGELOG_WIDTH) / 2,
+						(h - CHANGELOG_HEIGHT) / 2,
+						CHANGELOG_WIDTH,
+						CHANGELOG_HEIGHT
+					] );
+					windowBox( "Changelog", px, py, CHANGELOG_WIDTH, CHANGELOG_HEIGHT );
+					closeButton( px + CHANGELOG_WIDTH - 26, py + 10, panelCloseId( "Changelog" ) );
+					const ops = changelogView( {
+						origin: [ px, py ],
+						tile: hudData.windows.ifoption!.GDR_OPTION_BGTILE!.texture,
+						state: changelogHud.state()
+					} );
+					paths.push( ...changelogPictures( ops ) );
+					for ( const op of ops ) {
+						if ( op.kind === "tile" ) {
+							quads.push( ...normalTile( op.rect, op.path, resources.size( op.path ), full ) );
+						} else if ( op.kind === "text" ) {
+							quads.push( ...text.quads( op.value, op.rect, full, op.color, {
+								hAlign: op.hAlign,
+								vAlign: op.vAlign
+							} ) );
 						}
 					}
 					endWindow( admission );

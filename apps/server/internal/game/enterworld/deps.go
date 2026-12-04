@@ -175,6 +175,9 @@ type Deps struct {
 	// BattleArena publishes the port-only SRO_BATTLE_ARENA switch
 	// (world/battlearena); false is native.
 	BattleArena bool
+	// MainMenu publishes the port-only SRO_MAIN_MENU switch (mainmenu.go):
+	// the client then offers its Main Menu entries; false is native.
+	MainMenu bool
 	// RaisedGoldCaps publishes the port-only SRO_RAISED_GOLD_CAPS rule
 	// (action/goldcaps.go): the client's stall price editor and warehouse
 	// deposit dialog raise their native caps; false is native.

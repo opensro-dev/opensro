@@ -26,6 +26,12 @@ export const MARKET_MENU_ID = 18;
 export const JOB_HONOR_MENU_ID = 19;
 export const ATTENDANCE_CALENDAR_MENU_ID = 20;
 export const COLLECTION_BOOK_MENU_ID = 21;
+// Port-only, not native (#4962). The Main Menu entries are System-menu
+// rows in the same art as the other port-only rows; the shard sides them
+// with SRO_MAIN_MENU, and off on either setting no row is added.
+export const EVENT_SCHEDULE_MENU_ID = 22;
+export const ACHIEVEMENTS_MENU_ID = 23;
+export const CHANGELOG_MENU_ID = 24;
 const ROW_HEIGHT = 34;
 
 /*

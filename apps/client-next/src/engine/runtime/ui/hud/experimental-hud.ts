@@ -473,6 +473,16 @@ export const EXPERIMENTAL_TABS: readonly ExperimentalTab[] = [
 						description: "System menu: this week's events, in server time."
 					},
 					{
+						// Port-only, not native (#4962): these entries have
+						// no native counterpart; the row only adds the
+						// System-menu entries, over the shard's SRO_MAIN_MENU
+						// switch.
+						key: "mainMenu",
+						id: "experimental-main-menu",
+						label: "Main menu",
+						description: "System menu: event schedule, achievements and changelog."
+					},
+					{
 						// Port-only, not native (#3925): the title screens
 						// gain one notice line while a maintenance runs.
 						key: "maintenanceNotice",

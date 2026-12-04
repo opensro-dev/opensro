@@ -375,6 +375,11 @@ type BootstrapResult struct {
 	// client then reads the arena's notices and shows its manager row,
 	// windows and coin store. The server switch alone decides it.
 	BattleArena bool
+	// MainMenu tells the client the shard runs the Main Menu entries
+	// (SRO_MAIN_MENU, port-only, not native; false is native): beside
+	// its Experimental row the client then offers Event Schedule,
+	// Achievements and Changelog. The server switch alone decides it.
+	MainMenu bool
 	// RaisedGoldCaps tells the client's stall price editor and warehouse
 	// deposit dialog to raise their native caps (port-only, not native;
 	// false is native).
@@ -464,6 +469,7 @@ type bootstrapSuccessView struct {
 	JobWarGuide             bool                     `json:"jobWarGuide,omitempty"`
 	Alexandria              bool                     `json:"alexandria,omitempty"`
 	BattleArena             bool                     `json:"battleArena,omitempty"`
+	MainMenu                bool                     `json:"mainMenu,omitempty"`
 	RaisedGoldCaps          bool                     `json:"raisedGoldCaps,omitempty"`
 	StorageGoldDepositLimit uint64                   `json:"storageGoldDepositLimit,omitempty"`
 	WideTradeGold           bool                     `json:"wideTradeGold,omitempty"`
@@ -570,6 +576,7 @@ type bootstrapBlobSuccessView struct {
 	JobWarGuide             bool                     `json:"jobWarGuide,omitempty"`
 	Alexandria              bool                     `json:"alexandria,omitempty"`
 	BattleArena             bool                     `json:"battleArena,omitempty"`
+	MainMenu                bool                     `json:"mainMenu,omitempty"`
 	RaisedGoldCaps          bool                     `json:"raisedGoldCaps,omitempty"`
 	StorageGoldDepositLimit uint64                   `json:"storageGoldDepositLimit,omitempty"`
 	WideTradeGold           bool                     `json:"wideTradeGold,omitempty"`
@@ -633,6 +640,7 @@ type bootstrapReferenceBlobSuccessView struct {
 	JobWarGuide             bool                     `json:"jobWarGuide,omitempty"`
 	Alexandria              bool                     `json:"alexandria,omitempty"`
 	BattleArena             bool                     `json:"battleArena,omitempty"`
+	MainMenu                bool                     `json:"mainMenu,omitempty"`
 	RaisedGoldCaps          bool                     `json:"raisedGoldCaps,omitempty"`
 	StorageGoldDepositLimit uint64                   `json:"storageGoldDepositLimit,omitempty"`
 	WideTradeGold           bool                     `json:"wideTradeGold,omitempty"`
@@ -724,6 +732,7 @@ func (r *BootstrapResult) blobView() any {
 		JobWarGuide:               r.JobWarGuide,
 		Alexandria:                r.Alexandria,
 		BattleArena:               r.BattleArena,
+		MainMenu:                  r.MainMenu,
 		RaisedGoldCaps:            r.RaisedGoldCaps,
 		StorageGoldDepositLimit:   r.StorageGoldDepositLimit,
 		WideTradeGold:             r.WideTradeGold,
@@ -804,6 +813,7 @@ func (r *BootstrapResult) referenceBlobView() any {
 		JobWarGuide:               r.JobWarGuide,
 		Alexandria:                r.Alexandria,
 		BattleArena:               r.BattleArena,
+		MainMenu:                  r.MainMenu,
 		RaisedGoldCaps:            r.RaisedGoldCaps,
 		StorageGoldDepositLimit:   r.StorageGoldDepositLimit,
 		WideTradeGold:             r.WideTradeGold,
@@ -898,6 +908,7 @@ func (r *BootstrapResult) MarshalJSON() ([]byte, error) {
 		JobWarGuide:               r.JobWarGuide,
 		Alexandria:                r.Alexandria,
 		BattleArena:               r.BattleArena,
+		MainMenu:                  r.MainMenu,
 		RaisedGoldCaps:            r.RaisedGoldCaps,
 		StorageGoldDepositLimit:   r.StorageGoldDepositLimit,
 		WideTradeGold:             r.WideTradeGold,

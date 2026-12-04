@@ -827,3 +827,33 @@ func TestBootstrapPublishesBattleArena(t *testing.T) {
 		}
 	}
 }
+
+/*
+================
+TestBootstrapPublishesMainMenu
+
+SRO_MAIN_MENU reaches the client through the world-entry blob: the
+client offers the Main Menu entries only on a shard that runs them,
+beside its own Experimental row; off leaves the blob as the native one.
+================
+*/
+func TestBootstrapPublishesMainMenu(t *testing.T) {
+	for _, on := range []bool{false, true} {
+		result := BootstrapResult{
+			NativeResult: nativeResultSuccess, Character: &Character{Name: "keeper", AccountID: "a"},
+			LocalPlayerEntry: &LocalPlayerEntry{RaceKey: RaceKeyChina},
+			ChatMessages:     []string{}, SystemMessages: []string{}, Packets: []Packet{},
+			MainMenu: on,
+		}
+		blob, err := json.Marshal(&result)
+		if err != nil {
+			t.Fatalf("marshal: %v", err)
+		}
+		if got := strings.Contains(string(blob), `"mainMenu":true`); got != on {
+			t.Fatalf("MainMenu=%v: blob carries the switch %v", on, got)
+		}
+		if !on && strings.Contains(string(blob), `"mainMenu"`) {
+			t.Fatal("the native blob names the port-only switch")
+		}
+	}
+}
