@@ -268,27 +268,6 @@ func (a *Authority) AppliedFortress(divisionID string, guildID int64) (uint32, b
 
 /*
 ================
-OwnedFortress
-
-The fortress a guild occupies, if any.
-================
-*/
-func (a *Authority) OwnedFortress(divisionID string, guildID int64) (uint32, bool) {
-	if guildID == 0 {
-		return 0, false
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	for id, record := range a.divisionLocked(divisionID).records {
-		if record.GuildID == guildID {
-			return id, true
-		}
-	}
-	return 0, false
-}
-
-/*
-================
 SetApplication
 
 Adds (apply) or removes (cancel) a guild's request; reports whether the
