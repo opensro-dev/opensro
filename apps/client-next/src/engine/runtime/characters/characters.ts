@@ -36,7 +36,7 @@ import { createPresentationEvents } from "./presentation-events";
 import { holdSurvivesRevision, resolveDrawnPoses } from "./presentation-poses";
 import { createFootprints } from "./footprints";
 import { createSunDropMarkers } from "./sun-drop-markers";
-import { createCharacterStateIndex } from "./state-index";
+import { createCharacterStateIndex, createRowMemo } from "./state-index";
 import { createSkillObjects, SKILL_OBJECT_MANIFESTS } from "./skill-objects";
 import type { PresentationRandom } from "@/engine/contracts/presentation-random";
 import { createOrbs } from "./orbs/orbs";
@@ -111,6 +111,8 @@ const GOLD_DROP_MODELS = [
 // orbs.step's full detail: every orb flies. At 1 or below orbs are consumed
 // without visuals.
 const ORB_DETAIL_FULL = 3;
+// No vitals delivered yet: no character is dead by its hp.
+const NO_VITALS: GameplayState["vitals"] = Object.freeze( [] );
 
 /*
 ================
@@ -300,6 +302,10 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 	const posePresentation = createPosePresentation();
 	const selection = createCharacterSelection( CHARACTER_ACTORS, auxiliary.effectDistances );
 	const stateIndex = createCharacterStateIndex();
+	// The gids whose delivered hp is zero, per vitals batch (state-index.ts).
+	const deadVitals = createRowMemo( ( vitals: GameplayState["vitals"] ) =>
+		new Set( vitals.filter( vital => vital.hp === 0 ).map( vital => vital.gid ) )
+	);
 	const presentationActions = createPresentationActions();
 	const { appearanceRef, activeSkin, wornEquipment, resourceFor } = createAppearanceLookup(
 		{
@@ -851,7 +857,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		);
 		const active = new Set( entities.map( entity => entity.gid ) ), next = new Map<number, CharacterActor>();
 		// Admission order owns idle RNG, before distance/camera presentation selection.
-		const deadGids = new Set( gameplay?.vitals.filter( v => v.hp === 0 ).map( v => v.gid ) ?? [] );
+		const deadGids = deadVitals.of( gameplay?.vitals ?? NO_VITALS );
 		probe?.detailEnd( "presentation-events" );
 		return {
 			gameplay,
