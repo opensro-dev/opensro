@@ -73,13 +73,14 @@ class SpecsTest(unittest.TestCase):
 
 	def test_each_fortress_stages_its_own_staff(self):
 		# The Bandit fortress shares Jangan's official (v1.188 stands one);
-		# Hotan's official is its own. No staff code is staged twice.
+		# Hotan's and Constantinople's officials are their own (#5340).
+		# No staff code is staged twice.
 		self.assertNotIn("NPC_CH_FORTRESS_OFFICIAL", bandit.SPEC.staff_codes)
 		self.assertIn("NPC_KT_FORTRESS_OFFICIAL", hotan.SPEC.staff_codes)
-		for spec in (bandit.SPEC, hotan.SPEC):
-			self.assertEqual(len(spec.staff_codes), len(set(spec.staff_codes)))
-			self.assertTrue(all("FORTRESS_" in code for code in spec.staff_codes))
-		self.assertEqual(constantinople.SPEC.staff_codes, ())
+		self.assertIn("NPC_EU_FORTRESS_OFFICIAL", constantinople.SPEC.staff_codes)
+		codes = [code for spec in SPECS for code in spec.staff_codes]
+		self.assertEqual(len(codes), len(set(codes)))
+		self.assertTrue(all("FORTRESS_" in code for code in codes))
 
 	def test_model_fallbacks_name_backslash_paths(self):
 		for spec in (bandit.SPEC, hotan.SPEC):
