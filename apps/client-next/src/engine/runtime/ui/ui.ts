@@ -796,9 +796,10 @@ import { masteryTooltip } from "@/engine/foundation/ui/mastery-tooltip";
 import { petMiniInfo } from "@/engine/foundation/ui/pet-mini-info";
 import { mouseModeLabel } from "@/engine/foundation/ui/mouse-modes";
 import { tooltipDescription } from "@/engine/foundation/ui/tooltip-description";
-import { tooltipItems, actionTooltipKey } from "@/engine/foundation/ui/tooltip-target";
+import { tooltipItems, actionTooltipKey, fortressPortalTooltipLine } from "@/engine/foundation/ui/tooltip-target";
 import { AUTO_SELECT_ACTION_ID, offeredActions } from "@/engine/foundation/ui/action-layout";
 import { itemTooltip, weaponTypeSymbol } from "@/engine/foundation/ui/item-tooltip";
+import { fortressItemViewer } from "@/engine/foundation/ui/item-tooltip-fortress";
 import { wearerSex } from "@/engine/foundation/ui/item-equipment-overlay";
 import { itemTooltipSet, tooltipSetViewer } from "@/engine/foundation/ui/item-tooltip-set";
 import { holeClockSecond, HOLE_CLOCK_STILL } from "@/engine/foundation/ui/item-tooltip-hole";
@@ -2414,6 +2415,8 @@ export function createUi( ports: UiPorts ) {
 		setEquipment: unknown;
 		cooldownRows: unknown;
 		cooldownSecond: number;
+		fortressState: unknown;
+		social: unknown;
 		rows: readonly TooltipRow[];
 		side: readonly TooltipRow[];
 	} | null = null;
@@ -32410,6 +32413,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						next.entities.find( e => e.gid === game.localGid )?.movementMode
 					);
 					if ( action ) tooltip = [ { value: lookup( action ), color: 0xffffffff } ];
+					const portal = action && fortressPortalTooltipLine( id, game, next.simulationTimeMs ?? 0, lookup );
+					if ( portal ) tooltip = [ ...tooltip, { value: portal, color: 0xffffffff } ];
 					let skill = id.startsWith( "skill:" ) ? Number( id.slice( 6 ) ) : 0;
 					if ( id.startsWith( "hotbar:" ) ) {
 						const binding = quickslotState( game ).quickSlots?.find( row =>
@@ -32440,7 +32445,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							shipwreckFrom90 = game.shipwreckFrom90 === true,
 							// Its live whole second rides the memo key below, so a
 							// running clock ticks under a held hover.
-							cooldownSecond = item ? holeClockSecond( item, cooldowns ) : HOLE_CLOCK_STILL;
+							cooldownSecond = item ? holeClockSecond( item, cooldowns ) : HOLE_CLOCK_STILL,
+							// The fortress items' use restriction rows colour by these.
+							fortress = fortressItemViewer( game.fortress, game.social );
 						if (
 							tooltipMemo && tooltipMemo.item === item && tooltipMemo.skill === skill &&
 							tooltipMemo.progression === game.progression && tooltipMemo.learned === game.skills &&
@@ -32450,7 +32457,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							tooltipMemo.shipwreckFrom90 === shipwreckFrom90 &&
 							tooltipMemo.setGroups === setGroups && tooltipMemo.setEquipment === setEquipment &&
 							tooltipMemo.cooldownRows === game.itemCooldowns &&
-							tooltipMemo.cooldownSecond === cooldownSecond
+							tooltipMemo.cooldownSecond === cooldownSecond &&
+							tooltipMemo.fortressState === game.fortress && tooltipMemo.social === game.social
 						) {
 							tooltip = tooltipMemo.rows;
 							sideTooltip = tooltipMemo.side;
@@ -32460,7 +32468,16 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 									item,
 									game.progression ?? { masteries: [] },
 									lookup,
-									{ country, sex, sealUnderHeading, expansion, sets, cooldowns, shipwreckFrom90 }
+									{
+										country,
+										sex,
+										sealUnderHeading,
+										expansion,
+										sets,
+										cooldowns,
+										shipwreckFrom90,
+										fortress
+									}
 								) :
 								skillTooltip(
 									{
@@ -32490,6 +32507,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								setEquipment,
 								cooldownRows: game.itemCooldowns,
 								cooldownSecond,
+								fortressState: game.fortress,
+								social: game.social,
 								rows: tooltip,
 								side: sideTooltip
 							};
@@ -32501,7 +32520,16 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 									item,
 									game.progression ?? { masteries: [] },
 									lookup,
-									{ country, sex, sealUnderHeading, expansion, sets, cooldowns, shipwreckFrom90 }
+									{
+										country,
+										sex,
+										sealUnderHeading,
+										expansion,
+										sets,
+										cooldowns,
+										shipwreckFrom90,
+										fortress
+									}
 								)
 							);
 						}

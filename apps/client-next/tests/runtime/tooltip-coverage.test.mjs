@@ -170,12 +170,13 @@ test("a resolved exchange item produces its tooltip heading (BUG-084)", () => {
 });
 test("native actions replace sit/run help together with movement mode and preserve packed hotbar payload", () => {
 	const game = { quickSlots: [ { slot: 41, kind: 0x4a, payload: 0x010003e8 } ] },
-		actions = [ { id: 4000, name: "HELLO" }, { id: 1015, name: "NO_NATIVE_HELP" } ];
+		actions = [ { id: 4000, name: "HELLO" }, { id: 1015, name: "RETURN" } ];
 	assert.equal( actionTooltipKey( "hotbar:41", game, actions, 4 ), "UIIT_CTL_STAND" );
 	assert.equal( actionTooltipKey( "action:1000", game, actions, 0 ), "UIIT_CTL_SIT" );
 	assert.equal( actionTooltipKey( "action:1001", game, actions, 2 ), "UIIT_CTL_RUN" );
 	assert.equal( actionTooltipKey( "action:1001", game, actions, 3 ), "UIIT_CTL_WALK" );
-	assert.equal( actionTooltipKey( "action:1015", game, actions, 0 ), undefined );
+	// 558A90 heads the return action's help with its name.
+	assert.equal( actionTooltipKey( "action:1015", game, actions, 0 ), "RETURN" );
 	assert.equal( actionTooltipKey( "action:4000", game, actions, 0 ), "HELLO" );
 });
 test("every published mastery and skill-group description has authored help and images", () => {

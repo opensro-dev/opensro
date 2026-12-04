@@ -1811,6 +1811,20 @@
 			]
 		},
 		{
+			"consumer": "src/engine/foundation/ui/item-tooltip-fortress.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": [
+				"lookup"
+			]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/tooltip-target.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": [
+				"lookup"
+			]
+		},
+		{
 			"consumer": "src/engine/foundation/ui/item-tooltip-recovery.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": [

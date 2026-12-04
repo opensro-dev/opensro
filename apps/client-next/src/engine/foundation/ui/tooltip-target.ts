@@ -15,6 +15,10 @@ import { avatarSocket } from "@/engine/foundation/gameplay/avatar-socket";
 import type { GameplayState, InventoryItem } from "@/engine/contracts/gameplay";
 import type { ActionSlot } from "./action-layout";
 import { quickSlotItemSlot } from "../gameplay/quickslots";
+import { ACTION_FORTRESS_RETURN } from "../gameplay/fortress-return";
+
+const MS_PER_SECOND = 1000;
+const SECONDS_PER_MINUTE = 60;
 
 // Resolve the owning container, not an arbitrary item with the same reference.
 // Shop instances are supplied by the authoritative offer/buyback projection.
@@ -105,8 +109,22 @@ export function tooltipItems(
 	return item ? [ item ] : [];
 }
 
-// 58B720 explicitly excludes action 1015; 58BBC0 / 573B70 replace the
-// sit/run action help together with its icon as movement mode changes.
+/*
+================
+tooltipActionId
+
+The action an "action:<id>" control or a hotbar action binding names.
+================
+*/
+function tooltipActionId( id: string, game: GameplayState ): number | undefined {
+	if ( id.startsWith( "action:" ) ) return Number( id.slice( 7 ) );
+	if ( !id.startsWith( "hotbar:" ) ) return undefined;
+	const binding = game.quickSlots?.find( row => row.slot === Number( id.slice( 7 ) ) );
+	return binding?.kind === 0x4a ? binding.payload & 0xffffff : undefined;
+}
+
+// 58BBC0 / 573B70 replace the sit/run action help together with its icon
+// as movement mode changes.
 /*
 ================
 actionTooltipKey
@@ -118,16 +136,37 @@ export function actionTooltipKey(
 	actions: readonly ActionSlot[],
 	movementMode: number | undefined
 ): string | undefined {
-	const actionId = id.startsWith( "action:" ) ? Number( id.slice( 7 ) ) : id.startsWith( "hotbar:" ) ?
-		(() => {
-			const binding = game.quickSlots?.find( row => row.slot === Number( id.slice( 7 ) ) );
-			return binding?.kind === 0x4a ? binding.payload & 0xffffff : undefined;
-		})() :
-		undefined;
-	if ( actionId === 1015 ) return undefined;
+	const actionId = tooltipActionId( id, game );
 	if ( actionId === 1000 ) return movementMode === 4 ? "UIIT_CTL_STAND" : "UIIT_CTL_SIT";
 	if ( actionId === 1001 ) return movementMode === 2 ? "UIIT_CTL_RUN" : "UIIT_CTL_WALK";
 	return actions.find( row => row.id === actionId )?.name;
+}
+
+/*
+================
+fortressPortalTooltipLine
+
+The second help line of the "Return to fortress" action (1015) while its
+portal cooldown runs: "<UIIT_STT_ITEM_FORMAT_COOLTIME>: <minutes, seconds>"
+(client 558A90, CIFSlotWithHelp_FormatFortressPortalTooltip, joins the two
+with "%s: %s" under the action's name and redraws every 1000 ms). Without
+a cooldown the help is the name alone, so this is undefined.
+================
+*/
+export function fortressPortalTooltipLine(
+	id: string,
+	game: GameplayState,
+	nowMs: number,
+	text: ( key: string ) => string
+): string | undefined {
+	if ( tooltipActionId( id, game ) !== ACTION_FORTRESS_RETURN ) return undefined;
+	// The client counts whole seconds down (CIFActionTabPanel +0x390).
+	const seconds = Math.ceil( ((game.fortressPortalUntilMs ?? 0) - nowMs) / MS_PER_SECOND );
+	if ( seconds <= 0 ) return undefined;
+	const remain = text( "UIIT_STT_FORT_PORTALACTION_REMAINTIME" )
+		.replace( "%d", String( Math.floor( seconds / SECONDS_PER_MINUTE ) ) )
+		.replace( "%d", String( seconds % SECONDS_PER_MINUTE ) );
+	return `${text( "UIIT_STT_ITEM_FORMAT_COOLTIME" )}: ${remain}`;
 }
 
 /*
