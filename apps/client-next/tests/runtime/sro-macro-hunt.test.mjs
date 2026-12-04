@@ -349,6 +349,9 @@ test("Dimension pillar skip matches 68c3d0 CodeNames; English name is fallback o
 	assert.equal( isDimensionPillarTarget( "Flame", "MOB_GOD_PILLAR_FLAME_01" ), true );
 	assert.equal( isDimensionPillarTarget( "Togui", "MOB_GOD_PILLAR_TOGUI_A" ), true );
 	assert.equal( isDimensionPillarTarget( "Wreck", "MOB_GOD_PILLAR_WRECK_B" ), true );
+	// The live world's Envy pillars (later content) are Dimension pillars too.
+	assert.equal( isDimensionPillarTarget( "Envy", "MOB_GOD_PILLAR_ENVY_91_100" ), true );
+	assert.equal( isDimensionPillarTarget( "Envy", "MOB_GOD_PILLAR_ENVY_DROP_100_110" ), true );
 	assert.equal( isDimensionPillarTarget( "Tiger", "MOB_TIGER" ), false );
 	assert.equal(
 		isDimensionPillarTarget( "Dimension Pillar", "MOB_TIGER" ),
