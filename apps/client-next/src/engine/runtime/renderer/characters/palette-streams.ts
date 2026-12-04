@@ -114,7 +114,11 @@ export function createPaletteStreams( model: CharacterModel, capacity: number ) 
 
 	Hands a changed stream's samples to the GPU pass. A refused pose's slot
 	holds the identity palette (the bind pose): no CPU palette is ever built
-	for drawing while a GPU pass exists. A declined batch is named too.
+	for drawing while a GPU pass exists. A batch the pass declines (a rig or
+	clip set past its limits, a budget, an invalid sample) is named, and
+	every slot of it holds the identity palette: the stream's revision still
+	advances, so its data is uploaded as it stands, and stale or zero words
+	would draw a collapsed or old pose.
 	================
 	*/
 	function gpuStream(
@@ -127,9 +131,9 @@ export function createPaletteStreams( model: CharacterModel, capacity: number ) 
 		for ( let i = 0; i < ordered.length; i++ ) {
 			if ( samples[i] === null ) writeIdentity( stream.data, i * stride, stream.primitive.joints.length );
 		}
-		if ( !gpu( stream.data, source, stream.primitive, samples, stream.revision + 1 ) ) {
-			refusals.push( "batch declined" );
-		}
+		if ( gpu( stream.data, source, stream.primitive, samples, stream.revision + 1 ) ) return;
+		refusals.push( "batch declined" );
+		writeIdentity( stream.data, 0, ordered.length * stream.primitive.joints.length );
 	}
 	/*
 	================

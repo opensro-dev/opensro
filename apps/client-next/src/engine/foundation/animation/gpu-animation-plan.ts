@@ -23,7 +23,8 @@ import type { CharacterClip, CharacterModel, CharacterPrimitive } from "@/engine
 import { bodyBoneRange } from "./body-shape";
 
 // GPU workgroup storage is two matrices for each of at most 128 bones (16 KiB).
-// Larger rigs retain the full-rate CPU path. Static admission has its own cap;
+// A larger rig is declined: with a GPU pass its batch draws the bind pose and
+// is reported (palette-streams.ts gpuStream). Static admission has its own cap;
 // the device additionally limits the sum of resident GPU animation tables.
 export const GPU_ANIMATION_NODES = 128;
 // The largest clip set or skeleton admitted to one GPU buffer.

@@ -120,7 +120,7 @@ test("deferred poses preserve seeks, long clocks, CPU sockets, layers and failed
 	assert.equal( p.evaluate( "move", .25 ), false );
 	assert.equal( p.cpuEvaluations(), 1 );
 });
-test("retained palettes use the appended GPU catalog; a declined batch is named, not paletted on the CPU", () => {
+test("retained palettes use the appended GPU catalog; a declined batch is named and drawn in the bind pose", () => {
 	const m = model(), pose = createCharacterPose( m ), bank = createPaletteStreams( m, 1 );
 	const data = bank.streams[0].data;
 	const catalogs = [];
@@ -145,8 +145,12 @@ test("retained palettes use the appended GPU catalog; a declined batch is named,
 	assert.deepEqual( catalogs, [ m, extended ] );
 	assert.equal( bank.streams[0].data, data );
 	gpuAccepts = false;
+	// Stale words in the stream: a declined batch uploads its data as it
+	// stands, so every slot must be rewritten.
+	data.fill( 7 );
 	pose.evaluate( clip.name, .6, true, undefined, true );
 	assert.deepEqual( bank.update( [ pose ], prepareGpuBones, extended ), [ "batch declined" ] );
+	assert.deepEqual( data.subarray( 0, BIND_PALETTE.length ), BIND_PALETTE, "the bind pose, not stale words" );
 	assert.equal( pose.cpuEvaluations(), 0 );
 	assert.equal( bank.streams[0].cpuValid, false );
 });
