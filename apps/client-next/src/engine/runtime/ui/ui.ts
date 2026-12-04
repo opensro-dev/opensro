@@ -285,7 +285,13 @@ import {
 	skillTrainingReason
 } from "@/engine/foundation/gameplay/skill-catalog";
 import { alchemySelection, alchemySlotCapacity } from "@/engine/foundation/ui/alchemy-selection";
-import { EVENT_EXCHANGE_FUNCTION, npcTalkLayout, npcChoiceColor } from "@/engine/foundation/ui/npc-talk";
+import {
+	EVENT_EXCHANGE_FUNCTION,
+	FORTRESS_SMITH_REPAIR_ROW,
+	fortressShopTaxLine,
+	npcTalkLayout,
+	npcChoiceColor
+} from "@/engine/foundation/ui/npc-talk";
 import {
 	merchantBinding,
 	merchantSelection,
@@ -7109,6 +7115,12 @@ export function createUi( ports: UiPorts ) {
 				fortressScheduleHud.request( conversation.gid, state?.serviceSequence ?? 0 );
 				sendGameplay( { kind: "fortress-schedule", gid: conversation.gid, fortress: fortress.id } );
 			}
+		} else if ( id === FORTRESS_SMITH_REPAIR_ROW ) {
+			// 5D8C6F: the fortress smith's repair row is the shop's Repair All:
+			// the total cost asks first, or nothing needs repairing.
+			const cost = repairAllCost( view?.gameplay?.inventory ?? [] );
+			if ( cost ) repairHud.ask( cost );
+			else hudMessages.append( hudCopy( "UIIT_MSG_STRGERR_THERE_IS_NO_ITEM_TO_REPAIR" ), 0xffffffff );
 		} else if ( id.startsWith( "npc-fortress-production:" ) ) {
 			// 5D8C86: the smith's row checks that the player's guild holds the
 			// fortress (else notice 0x10/0x1E); the trainer's row does not. Each
@@ -11764,11 +11776,17 @@ export function createUi( ports: UiPorts ) {
 					next.session?.phase === "world" && !next.travel
 				)
 			) dirty = true;
+			// 5D8C6F: the fortress smith's talk row asks its Repair All with no
+			// shop open; that confirmation lives as long as the talk does.
+			const talkRepair = !repairHud.armed() && !next.gameplay?.shop &&
+				next.gameplay?.npcConversation?.phase === "menu" &&
+				next.gameplay.npcConversation.gid === next.gameplay.target;
 			if (
 				(repairHud.armed() || repairHud.confirmCost() !== null) &&
-				(next.session?.phase !== "world" || next.travel || !next.gameplay?.shop ||
-					next.gameplay.shop.npc !== next.gameplay.target || next.gameplay.shop.error ||
-					!((next.gameplay.targetCapabilities ?? 0) & 8))
+				(next.session?.phase !== "world" || next.travel ||
+					(!talkRepair && (!next.gameplay?.shop || next.gameplay.shop.npc !== next.gameplay.target ||
+						next.gameplay.shop.error)) ||
+					!((next.gameplay?.targetCapabilities ?? 0) & 8))
 			) {
 				repairHud.reset();
 				dirty = true;
@@ -19499,6 +19517,17 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							fortressStaffView().holder && !!(fortressStaffView().flags & FORTRESS_STAFF_SMITH_BIT),
 						canFortressTrainer: !!(capabilities & 0x4000000) &&
 							fortressStaffView().holder && !!(fortressStaffView().flags & FORTRESS_STAFF_TRAINER_BIT),
+						// 5D92B1: a talk context bound to a fortress prints its ratio.
+						taxLine: game.targetTaxFortress ?
+							fortressShopTaxLine(
+								copy( "SN_FORTRESS_SHOP_TAX" ),
+								copy(
+									game.fortress?.fortresses.find( row => row.id === game.targetTaxFortress )
+										?.nameStrId ?? ""
+								),
+								game.targetTaxRate ?? 0
+							) :
+							"",
 						// 5D7AD0 case 0x35: the pulley row belongs to the
 						// holding guild; its latch rides the select grant.
 						gatePulley: (capabilities & FORTRESS_GATE_PULLEY_CAPABILITY) &&
@@ -28478,7 +28507,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					}
 				}
 			}
-			if ( panel !== "Shop" ) repairHud.reset();
+			// 5D8C6F: the fortress smith's talk row asks with no shop window.
+			const talkRepairAsk = !repairHud.armed() && !view?.gameplay?.shop &&
+				view?.gameplay?.npcConversation?.phase === "menu";
+			if ( panel !== "Shop" && !talkRepairAsk ) repairHud.reset();
 			const repairCost = repairHud.confirmCost();
 			if ( worldVisible && repairCost !== null ) {
 				// 5B2B10 raises box 0x0C: Repair All's question and its total.

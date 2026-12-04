@@ -473,6 +473,12 @@ func (rt *Runtime) HandleObjectSelect(divisionID string, character *enterworld.C
 		if flags&simulation.NpcTalkFlagGatePulley != 0 {
 			payload = wire.AppendGatePulleyState(payload, rt.gatePulleyState(divisionID, *target.npc))
 		}
+		// A merchant bound to a fortress ends with its tax ratio: the
+		// client reads it whenever the NPC's reference names a fortress
+		// (client 764EF0) and prints SN_FORTRESS_SHOP_TAX from it.
+		if target.npc.FortressID != 0 {
+			payload = append(payload, wire.NewWriter(2).U16(rt.grantTaxRate(divisionID, *target.npc, character)).Payload()...)
+		}
 		outcome.Frames = []wire.Frame{{
 			Opcode:  wire.OpObjectSelectResult,
 			Payload: payload,
@@ -481,12 +487,7 @@ func (rt *Runtime) HandleObjectSelect(divisionID string, character *enterworld.C
 	if target.npc != nil && target.npc.Teleport != nil {
 		w := wire.NewWriter(11).U8(1).U32(gid).U32(flags)
 		if target.npc.Teleport.FortressID != 0 {
-			tax := rt.commerceTax(divisionID, *target.npc, character)
-			rate := tax.Percent
-			if rate > 0 && tax.Exempt {
-				rate = 0
-			}
-			w.U16(uint16(rate))
+			w.U16(rt.grantTaxRate(divisionID, *target.npc, character))
 		}
 		outcome.Frames = []wire.Frame{{Opcode: wire.OpObjectSelectResult, Payload: w.Payload()}}
 	}
@@ -513,6 +514,24 @@ func (rt *Runtime) HandleObjectSelect(divisionID string, character *enterworld.C
 		}
 	}
 	return outcome
+}
+
+/*
+================
+grantTaxRate
+
+The tax word a fortress-bound object's select grant ends with: the
+fortress's ratio, or 0 when a positive ratio spares the viewer (the
+holder guild and its allies). The reference server's grant asks the
+object's tax getter, which answers exactly that.
+================
+*/
+func (rt *Runtime) grantTaxRate(divisionID string, npc simulation.NpcDef, character *enterworld.Character) uint16 {
+	tax := rt.commerceTax(divisionID, npc, character)
+	if tax.Percent > 0 && tax.Exempt {
+		return 0
+	}
+	return uint16(tax.Percent)
 }
 
 /*
