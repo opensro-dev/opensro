@@ -1913,7 +1913,13 @@ test("mission overlay visibility follows the loading presentation, including its
 		let semantic = f.ui.step( { ...loading, worldReady: true, loadingProgress: 1 }, 100 );
 		assert.ok( !semantic?.controls.some( c => c.id === "academy-open" || c.id === "guide-indicator" ) );
 		const ready = { ...f.state, frontend: { phase: "world", generation: 1 } };
-		for ( let now = 200; now < 1200; now += 100 ) semantic = f.ui.step( ready, now ) ?? semantic;
+		// World entry first runs the unseen window builds (one per frame,
+		// window-warm.ts) while the declared window art settles (#5468);
+		// the first published world frame lands only after both, so step
+		// until it does instead of counting frames.
+		for ( let now = 200; now < 10000 && !semantic?.controls.some( c => c.id === "academy-open" ); now += 100 ) {
+			semantic = f.ui.step( ready, now ) ?? semantic;
+		}
 		assert.ok( semantic.controls.some( c => c.id === "academy-open" ) );
 		assert.ok( f.hasText( "Player" ) );
 		assert.ok( f.scenes.at( -1 ).quads.some( q => q.characterAnchor === 1 && q.texture === fontAtlas.image ) );

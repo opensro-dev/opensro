@@ -156,7 +156,10 @@ test("on: the friend, block and note pages share the shell", t => {
 	const { f, step, shell, sent } = open( t, true );
 	step( shell );
 	f.ui.event( { kind: "activate", id: "guild-tab:3" } );
-	let out = step( o => o.controls.some( c => c.id === "friend-row:9" ) );
+	// Each page's layout lands a step after its tab opens and the v1.150
+	// page paints the same rows meanwhile, so a page is read only once
+	// the shell is up (the guild page above waits the same way).
+	let out = step( o => o.controls.some( c => c.id === "friend-row:9" ) && shell( o ) );
 	const origin = control( out, SHELL_DRAG ).rect;
 	const rows = out.controls.filter( c => c.id.startsWith( "friend-row:" ) );
 	assert.equal( rows.length, 3, "three friends" );
@@ -174,11 +177,11 @@ test("on: the friend, block and note pages share the shell", t => {
 		control( out, id );
 	}
 	f.ui.event( { kind: "activate", id: "guild-tab:4" } );
-	out = step( o => o.controls.some( c => c.id === "blocking-tab:0" ) );
+	out = step( o => o.controls.some( c => c.id === "blocking-tab:0" ) && shell( o ) );
 	control( out, SHELL_DRAG );
 	control( out, "blocking-tab:1" );
 	f.ui.event( { kind: "activate", id: "guild-tab:5" } );
-	out = step( o => o.controls.some( c => c.id === "letter-open:0" ) );
+	out = step( o => o.controls.some( c => c.id === "letter-open:0" ) && shell( o ) );
 	control( out, SHELL_DRAG );
 	assert.ok( !out.controls.some( c => c.id === "letter-sort-sender" ), "not the v1.150 letter page" );
 	control( out, "letter-write" );
