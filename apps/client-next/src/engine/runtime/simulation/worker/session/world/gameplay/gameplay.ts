@@ -490,6 +490,7 @@ import { createStyria } from "./styria/styria";
 import { createBattleArena } from "./battle-arena/battle-arena";
 import { arenaApplyRequest, arenaCancelRequest } from "@/engine/foundation/gameplay/battle-arena";
 import { createUniqueStatus } from "./unique-status/unique-status";
+import { createUniqueHistory, OP_UNIQUE_HISTORY_REQUEST } from "./unique-history/unique-history";
 import { createHwanLevel } from "./hwan-level/hwan-level";
 import { createReverseUserPoint } from "./reverse-user-point/reverse-user-point";
 import {
@@ -934,6 +935,7 @@ export function createGameplay(
 		battleArena = createBattleArena(),
 		collectionBook = createCollectionBook(),
 		uniqueStatus = createUniqueStatus(),
+		uniqueHistory = createUniqueHistory(),
 		mostWanted = createMostWanted(),
 		hwanLevel = createHwanLevel(),
 		reverseUserPoint = createReverseUserPoint(),
@@ -2530,6 +2532,7 @@ clears it when another character enters.
 		collectionBook.clear();
 		collectionBookUseInFlight = null;
 		uniqueStatus.clear();
+		uniqueHistory.clear();
 		mostWanted.clear();
 		hwanLevel.clear();
 		reverseUserPoint.clear();
@@ -3423,6 +3426,12 @@ state here before a command can claim a native wire conversation.
 						encodeAttendanceClaimContinuity( command.tier ) :
 						encodeAttendanceClaimAccumulation( command.tier )
 				} );
+			}
+			if ( command.kind === "unique-history" ) {
+				// Port-only (#4961): 0x7FDA, the history window's ask.
+				// Not entered yet sends nothing.
+				if ( !localGid ) return null;
+				return sendFrame( { opcode: OP_UNIQUE_HISTORY_REQUEST, payload: new Uint8Array( 0 ) } );
 			}
 			if ( command.kind === "caravan-hire-close" ) {
 				caravanHire.clear();
@@ -5620,6 +5629,12 @@ Packet handling must not depend on which HUD panel is currently open.
 					return true;
 				}
 				if ( uniqueStatus.receive( frame ) ) {
+					dirty = true;
+					return true;
+				}
+				// Port-only (#4961): the Unique History answer
+				// (unique-history.ts), under SRO_UNIQUE_HISTORY.
+				if ( uniqueHistory.receive( frame ) ) {
 					dirty = true;
 					return true;
 				}
@@ -8004,6 +8019,9 @@ The published plane when something changed since the last take, else null.
 				// Port-only (#3531): the Unique Status feed
 				// (unique-status.ts), under SRO_UNIQUE_STATUS.
 				uniqueStatus: uniqueStatus.current(),
+				// Port-only (#4961): the Unique History answer
+				// (unique-history.ts), under SRO_UNIQUE_HISTORY.
+				uniqueHistory: uniqueHistory.current(),
 				mostWanted: mostWanted.current(),
 				hwanLevel: localGid === undefined ? undefined : hwanLevel.levelOf( localGid ) || undefined,
 				hwanLevels: hwanLevel.all(),

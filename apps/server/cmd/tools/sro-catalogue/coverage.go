@@ -131,6 +131,7 @@ var catalogueExempt = map[string]string{
 	"SRO_FAST_DEN_RETURN":                      "a scroll countdown at runtime; the catalogue publishes no timers",
 	"SRO_UNIQUE_DAMAGE_RANK":                   "a post-kill damage notice; the catalogue publishes no notices",
 	"SRO_UNIQUE_STATUS":                        "the in-game unique status feed at runtime; the catalogue publishes no live monster state (the public API reads the same owners either way)",
+	"SRO_UNIQUE_HISTORY":                       "the in-game unique history answer at runtime; the catalogue publishes no kill ledger (the public API reads the same owners either way)",
 	"SRO_MAIN_MENU":                            "which menu entries the client offers at runtime; the catalogue publishes no menu (its notes.json is what the Changelog entry reads, either way)",
 	"SRO_CLOSED_OBJECT_RESCUE":                 "a login placement rescue; monsters.json publishes nests, not login placement",
 	"SRO_CAVE_SEAM_STEP":                       "monster pathing at runtime; the catalogue publishes no pathing",

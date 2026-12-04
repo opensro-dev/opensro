@@ -89,7 +89,7 @@ func BenchmarkMonsterVisibilityKnown1000(b *testing.B) {
 		known[gid] = true
 	}
 	for gid := uint32(1); gid <= 1000; gid++ {
-		d.byRegion[0x6060] = append(d.byRegion[0x6060], gid)
+		d.listRegionGid(0x6060, gid)
 	}
 	viewer := worldgeom.RegionXZ{RegionID: 0x6060, X: 10, Z: 10}
 	for _, delta := range []bool{false, true} {

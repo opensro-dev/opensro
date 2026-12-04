@@ -329,8 +329,10 @@ every entity in full or count the rules' answers; options.actors, when
 given, sees every published actor list as the renderer receives it.
 options.source, when given, serves the published bytes in place of the
 built tree (pathname, as "/assets/...", to a Uint8Array or null for an
-absent file): a scene of its own needs no built assets. The harness owns
-Math.random until dispose.
+absent file): a scene of its own needs no built assets. options.gpuBones
+adds a GPU skeleton pass that takes every sample (prepareGpuBones true),
+so the CPU side defers poses as it does in a browser with WebGPU; its
+palettes are not computed. The harness owns Math.random until dispose.
 ================
 */
 export async function createPresentationHarness( root, session, options = {} ) {
@@ -467,11 +469,22 @@ export async function createPresentationHarness( root, session, options = {} ) {
 			} )
 	} );
 	const characters = rig.presentation;
+	const geometry = options.gpuBones ? { ...GEOMETRY, prepareGpuBones: () => true } : GEOMETRY;
 	const frameWork = { level: () => 0, remaining: () => 2, spend() {} };
 	let sequence = 0, camera = null, pitch, blindHeld = false;
 	return {
 		frames: session.frames.length,
 		missing,
+		/*
+		================
+		renderStats
+
+		The renderer CPU module's detailed stats after the last step: why
+		each pose stayed on the CPU (cpuSampleReasons, cpuModels), for a
+		census across a session.
+		================
+		*/
+		renderStats: () => rig.characters.stats( true ),
 		/*
 		================
 		step
@@ -535,7 +548,7 @@ export async function createPresentationHarness( root, session, options = {} ) {
 				drawnPose: characters.drawnPose( localGid )
 			};
 			rig.characters.prepare(
-				GEOMETRY,
+				geometry,
 				IMAGES,
 				camera?.regionId ?? 0,
 				camera ?
@@ -561,7 +574,7 @@ export async function createPresentationHarness( root, session, options = {} ) {
 		dispose() {
 			try {
 				characters.dispose();
-				rig.characters.dispose( GEOMETRY, IMAGES );
+				rig.characters.dispose( geometry, IMAGES );
 				world.dispose();
 				assets.dispose();
 			} finally {

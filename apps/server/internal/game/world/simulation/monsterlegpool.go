@@ -38,7 +38,9 @@ then publishes.
 package simulation
 
 import (
+	"context"
 	"os"
+	rtrace "runtime/trace"
 	"sort"
 	"strconv"
 	"strings"
@@ -480,6 +482,9 @@ func (ops *MonsterMoverOps) runPooledBatch(batch behaviorBatch, view *legSnapsho
 		wg.Add(1)
 		go func(bin *legPlanBin) {
 			defer wg.Done()
+			// On the tick while it runs (zone_labels.go); the pprof
+			// zone label is inherited from the leg.
+			defer rtrace.StartRegion(context.Background(), legPoolRegion).End()
 			ops.runLegPlanBin(bin, plans, work)
 		}(&bins[bin])
 	}

@@ -9,6 +9,10 @@ the frame's ActorClocks (contracts/character.ts). Every reader of a
 published actor's clocks asks here, so an entry is never missed; every
 copy of a published actor is made here, so its entry travels with it.
 
+An entry may name a base (contracts/character.ts ActorClock): the actor is
+that base moved. A copy with other fields changed is not, so every copy
+made here keeps the clocks and drops the base (ownClock).
+
 ===========================================================================
 */
 import type { ActorClock, ActorClocks, CharacterActor } from "@/engine/contracts/character";
@@ -18,6 +22,20 @@ import type { ActorClock, ActorClocks, CharacterActor } from "@/engine/contracts
 export type FrameClocks = Map<CharacterActor, ActorClock>;
 // A copy's changes never name a clock: the clock is the entry's.
 type ActorChanges = Partial<Omit<CharacterActor, keyof ActorClock>>;
+
+/*
+================
+ownClock
+
+The entry's clocks without its base, for a copy whose other fields differ
+from the base's. The entry itself when it names none.
+================
+*/
+export function ownClock( clock: ActorClock ): ActorClock {
+	if ( clock.base === undefined ) return clock;
+	const { base: _base, ...own } = clock;
+	return own;
+}
 
 /*
 ================
@@ -55,7 +73,7 @@ entry is copied to it.
 export function republished( actor: CharacterActor, changes: ActorChanges, clocks: FrameClocks ): CharacterActor {
 	const copy = Object.freeze( { ...actor, ...changes } );
 	const clock = clocks.get( actor );
-	if ( clock ) clocks.set( copy, clock );
+	if ( clock ) clocks.set( copy, ownClock( clock ) );
 	return copy;
 }
 
@@ -97,7 +115,7 @@ export function createRepublisher(): Republisher {
 		const held = copies.get( actor );
 		if ( held && sameChanges( held.changes, changes ) ) {
 			const clock = clocks.get( actor );
-			if ( clock ) clocks.set( held.copy, clock );
+			if ( clock ) clocks.set( held.copy, ownClock( clock ) );
 			return held.copy;
 		}
 		const copy = republished( actor, changes, clocks );
@@ -117,5 +135,5 @@ are resolved (actor-query-rows.ts), never a whole table.
 */
 export function clocked( actor: CharacterActor, clocks: ActorClocks | undefined ): CharacterActor {
 	const clock = clocks?.get( actor );
-	return clock ? { ...actor, ...clock } : actor;
+	return clock ? { ...actor, ...ownClock( clock ) } : actor;
 }

@@ -13,7 +13,7 @@ whole again before it is retained.
 ===========================================================================
 */
 import type { SessionState } from "@/engine/contracts/session";
-import { PROTOCOL_VERSION, readSnapshot } from "@/engine/contracts/simulation";
+import { PROTOCOL_VERSION, checkSnapshot, type SimulationSnapshot } from "@/engine/contracts/simulation";
 import { createWalkingPathMemory, restoreWalkingPaths } from "@/engine/foundation/gameplay/walking-path-wire";
 import type { WorkerMessage, HostMessage } from "@/engine/contracts/simulation";
 import type { SimulationHost, SimulationObservation } from "@/engine/contracts/runtime";
@@ -32,7 +32,7 @@ export function createSimulationHost(): SimulationHost {
 		type: "module",
 		name: "sro-simulation"
 	} );
-	let disposed = false, failure: string | null = null, pending: ArrayBuffer | null = null, sequence = 0;
+	let disposed = false, failure: string | null = null, pending: SimulationSnapshot | null = null, sequence = 0;
 	let worldBatch: import("@/engine/contracts/world").WorldBatch | null = null, worldSequence = 0;
 	// The walking paths as the worker's port last sent them, one per character.
 	const receivedWalkingPaths = createWalkingPathMemory();
@@ -57,7 +57,6 @@ tab; worker messages do not.
 		for ( const resolve of waiters ) resolve();
 	};
 	const send = ( message: HostMessage, transfer: Transferable[] = [] ) => worker.postMessage( message, transfer );
-	const recycle = ( buffer: ArrayBuffer ) => send( { kind: "recycle", buffer }, [ buffer ] );
 	worker.onmessage = ( event: MessageEvent<WorkerMessage> ) => {
 		if ( disposed ) {
 			return;
@@ -97,10 +96,8 @@ tab; worker messages do not.
 			}
 			return;
 		}
-		if ( pending ) {
-			recycle( pending );
-		}
-		pending = event.data.buffer;
+		// The host reads only the newest step; an unread one is replaced.
+		pending = event.data.snapshot;
 		clock = event.data.clock;
 		receivedAtMs = performance.timeOrigin + performance.now();
 	};
@@ -203,10 +200,10 @@ poll
 			if ( !pending || disposed ) {
 				return null;
 			}
-			const buffer = pending;
+			const snapshot = pending;
 			pending = null;
 			try {
-				const data = readSnapshot( buffer );
+				const data = checkSnapshot( snapshot );
 				if ( data.sequence <= sequence ) {
 					return null;
 				}
@@ -224,8 +221,6 @@ poll
 			} catch ( error ) {
 				failure = String( error );
 				return null;
-			} finally {
-				recycle( buffer );
 			}
 		},
 		error: () => failure,

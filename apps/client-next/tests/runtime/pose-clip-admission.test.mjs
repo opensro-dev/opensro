@@ -168,7 +168,7 @@ test("admission preserves pending CPU work and duplicate names never replace act
 	assert.equal( actual.admitClip( { ...added, name: old.name } ), false );
 	assert.equal( actual.revision(), revision );
 	assert.equal( actual.cpuEvaluations(), 0 );
-	assert.equal( actual.gpuSample()?.clip, old );
+	assert.equal( actual.gpuSample()?.layers[0]?.clip, old );
 	comparePose( actual, expected, model );
 	assert.equal( actual.cpuEvaluations(), 1 );
 	actual.evaluate( old.name, .8 );
@@ -188,6 +188,6 @@ test("an initially empty clip catalog admits its first animated branch", () => {
 	assert.equal( actual.admitClip( added ), true );
 	actual.evaluate( added.name, .5, true, undefined, true );
 	expected.evaluate( added.name, .5 );
-	assert.equal( actual.gpuSample()?.clip, added );
+	assert.equal( actual.gpuSample()?.layers[0]?.clip, added );
 	comparePose( actual, expected, model );
 });

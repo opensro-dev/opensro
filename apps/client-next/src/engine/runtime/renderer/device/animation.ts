@@ -41,11 +41,17 @@ import { animationShader } from "./animation-shader";
 import { destroyNow, type Retire } from "./retirement";
 import { createStagedSlabs, type BufferSlice } from "./buffer-slabs";
 import { isCharacterAnimationExtension } from "@/engine/foundation/animation/character-render-plan";
+import { MAX_GPU_LAYERS } from "@/engine/foundation/animation/gpu-pose-layers";
 type Sample = CharacterGpuSample;
-// One sample's input words (animation-shader.ts): the first clip's time,
-// clip and palette slot and the mix share, then the second clip's time and
-// clip (-1 for none).
-const SAMPLE_WORDS = 8;
+// One sample's input words (animation-shader.ts): a header of three vec4s
+// (palette slot, layer count, body volume, female; the rotated node; the
+// rotator's quaternion), then MAX_GPU_LAYERS layer records (time, clip,
+// weight, event lane), four words each.
+const SAMPLE_HEADER_WORDS = 12;
+const HEADER_ROTATED_NODE = 4;
+const HEADER_ROTATION = 8;
+const LAYER_WORDS = 4;
+const SAMPLE_WORDS = SAMPLE_HEADER_WORDS + MAX_GPU_LAYERS * LAYER_WORDS;
 /*
 ================
 ClipSet
@@ -114,6 +120,53 @@ authored f32 key.
 function writePhase( row: { data: Float32Array; words: Uint32Array; }, at: number, time: number ) {
 	row.data[at] = time;
 	if ( row.data[at]! > time ) row.words[at]!--;
+}
+
+/*
+================
+validSample
+
+Whether the pass can take sample: one to MAX_GPU_LAYERS layers, each at a
+finite, non-negative time with a finite, positive weight.
+================
+*/
+function validSample( sample: Sample ): boolean {
+	if ( !sample.layers.length || sample.layers.length > MAX_GPU_LAYERS ) return false;
+	if ( !Number.isFinite( sample.volume ) || !Array.from( sample.rotation ).every( Number.isFinite ) ) return false;
+	return sample.layers.every( layer =>
+		Number.isFinite( layer.time ) && layer.time >= 0 && Number.isFinite( layer.weight ) && layer.weight > 0
+	);
+}
+
+/*
+================
+writeSample
+
+One sample's words at at: its palette slot and layer count, then each
+layer's time (writePhase), clip index, weight and event lane.
+================
+*/
+function writeSample(
+	row: { data: Float32Array; words: Uint32Array; },
+	at: number,
+	slot: number,
+	sample: Sample,
+	index: ReadonlyMap<CharacterClip, number>
+) {
+	if ( sample.layers.length > MAX_GPU_LAYERS ) throw Error( "GPU sample has too many layers" );
+	row.data[at] = slot;
+	row.data[at + 1] = sample.layers.length;
+	row.data[at + 2] = sample.volume;
+	row.data[at + 3] = sample.female ? 1 : 0;
+	row.data[at + HEADER_ROTATED_NODE] = sample.rotatedNode;
+	row.data.set( sample.rotation, at + HEADER_ROTATION );
+	for ( let k = 0; k < sample.layers.length; k++ ) {
+		const layer = sample.layers[k]!, base = at + SAMPLE_HEADER_WORDS + k * LAYER_WORDS;
+		writePhase( row, base, layer.time );
+		row.data[base + 1] = index.get( layer.clip )!;
+		row.data[base + 2] = layer.weight;
+		row.data[base + 3] = layer.event ? 1 : 0;
+	}
 }
 
 export function createGpuAnimationResources( device: GPUDevice, retire: Retire = destroyNow ) {
@@ -341,11 +394,7 @@ export function createGpuAnimationResources( device: GPUDevice, retire: Retire =
 				!streams.has( source ) && source.byteLength > output.size
 			) throw Error( "GPU animation palette capacity exceeded" );
 			if (
-				samples.some( s =>
-					s !== null &&
-					(!Number.isFinite( s.time ) || s.time < 0 ||
-						s.next && (!Number.isFinite( s.nextTime ) || s.nextTime < 0))
-				)
+				samples.some( s => s !== null && !validSample( s ) )
 			) return false;
 			if ( !model.primitives.includes( primitive ) ) throw Error( "Unknown GPU palette binding" );
 			if (
@@ -360,9 +409,7 @@ export function createGpuAnimationResources( device: GPUDevice, retire: Retire =
 				return false;
 			}
 			if (
-				samples.some( s =>
-					s !== null && (!clipPlan.eligible.has( s.clip ) || s.next && !clipPlan.eligible.has( s.next ))
-				)
+				samples.some( s => s !== null && s.layers.some( layer => !clipPlan.eligible.has( layer.clip ) ) )
 			) {
 				return false;
 			}
@@ -431,13 +478,7 @@ export function createGpuAnimationResources( device: GPUDevice, retire: Retire =
 			for ( let i = 0; i < samples.length; i++ ) {
 				const sample = samples[i];
 				if ( !sample ) continue;
-				const at = count++ * SAMPLE_WORDS;
-				writePhase( row, at, sample.time );
-				row.data[at + 1] = clipPlan.index.get( sample.clip )!;
-				row.data[at + 2] = i;
-				row.data[at + 3] = sample.share;
-				writePhase( row, at + 4, sample.nextTime );
-				row.data[at + 5] = sample.next ? clipPlan.index.get( sample.next )! : -1;
+				writeSample( row, count++ * SAMPLE_WORDS, i, sample, clipPlan.index );
 			}
 			row.count = count;
 			inputs.write( row.input, row.data, count * SAMPLE_WORDS * 4 );

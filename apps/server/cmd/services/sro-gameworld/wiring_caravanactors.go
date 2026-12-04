@@ -510,28 +510,15 @@ func (game *gameplayPlane) publishCaravanActor(ticker *simulation.Ticker, views 
 		game.caravanLook[c.Name] = unit.AvailableForHire && !unit.RespawnPending
 		return
 	}
-	c = game.items.SyncServerActorCargo(game.divisionID, c, at, unit.RespawnPending, unit.CargoStacks, unit.CargoStars, unit.OriginTown == caravanai.TownDonwhang)
+	game.items.SyncServerActorTick(game.divisionID, c, at, unit.RespawnPending, unit.CargoStacks, unit.CargoStars, unit.OriginTown == caravanai.TownDonwhang)
 	if unit.RespawnPending {
 		game.caravanAgents.ActorSynchronized(game.divisionID, c.Name)
 	}
-	appearance := simulation.PeerAppearance{RefObjID: uint32(*c.ModelRef), Name: c.Name, JobType: c.Job.Type, JobGrade: c.Job.Grade, Run: unit.RunSpeed}
 	// An agent waiting for hire wears no job suit and carries a guild-row
 	// label ("[Hunter for hire]"), so players can tell who is free.
 	forHire := unit.AvailableForHire && !unit.RespawnPending
-	if forHire {
-		appearance.JobType, appearance.JobGrade = 0, 0
-		appearance.GuildName = unit.Role.Title() + " for hire"
-	}
-	for slot := int64(0); slot <= int64(enterworld.JobSuitSlot); slot++ {
-		if forHire && slot == int64(enterworld.JobSuitSlot) {
-			continue
-		}
-		for _, row := range c.MissionInventory {
-			if row.Slot == slot {
-				appearance.Equipment = append(appearance.Equipment, wire.PlayerEquipItem{RefObjID: row.RefObjID, TypeFlags: row.TypeFlags})
-			}
-		}
-	}
+	look := game.readCaravanActorLook(c, unit, forHire)
+	appearance := look.appearance
 	if game.caravanLook == nil {
 		game.caravanLook = make(map[string]bool)
 	}
@@ -543,8 +530,8 @@ func (game *gameplayPlane) publishCaravanActor(ticker *simulation.Ticker, views 
 	}
 	gid := enterworld.ObjectIDForCharacter(c)
 	moveGID := gid
-	if c.ActiveCOS != nil && c.ActiveCOS.Mounted {
-		moveGID = c.ActiveCOS.GID
+	if look.hasPet && look.pet.Mounted {
+		moveGID = look.pet.GID
 	}
 	for _, view := range views {
 		if view.DivisionID != game.divisionID {
@@ -575,7 +562,7 @@ func (game *gameplayPlane) publishCaravanActor(ticker *simulation.Ticker, views 
 			delete(game.caravanMovePub, moveKey)
 			frames = append(frames, game.items.PeerItemReferences(appearance.ItemIDs())...)
 			frames = append(frames, simulation.Frame{Opcode: wire.OpSingleObjectSpawn, Payload: simulation.BuildPeerSpawnRow(appearance, gid, at), ScopeGID: gid, ScopeVisible: true})
-			if !enterworld.CharacterAlive(c) {
+			if !look.alive {
 				frames = append(frames, simulation.Frame{Opcode: wire.OpObjectStateRefresh, Payload: (wire.ObjectStateRefresh{Gid: gid, StateType: wire.StateChannelLife, Value: wire.LifeStateDead}).Encode()})
 			}
 		} else if !visible && shown {
@@ -638,8 +625,8 @@ func (game *gameplayPlane) publishCaravanActor(ticker *simulation.Ticker, views 
 				game.caravanMovePub[moveKey] = pub
 			}
 		}
-		if c.ActiveCOS != nil {
-			pet := c.ActiveCOS
+		if look.hasPet {
+			pet := &look.pet
 			petShown := false
 			for _, id := range view.PublishedObjects {
 				if id == pet.GID {
@@ -655,7 +642,7 @@ func (game *gameplayPlane) publishCaravanActor(ticker *simulation.Ticker, views 
 				row := wire.CosSpawnBand2{Band: 2, RefObjID: pet.RefObjID, Gid: pet.GID, Position: wire.Position{RegionID: at.RegionID, X: unit.X, Y: unit.Y, Z: unit.Z}, Walk: 20, Run: unit.RunSpeed, Scale: 100, Name: pet.Name, OwnerName: c.Name, OwnerGid: gid,
 					// The owner's job marks the transport for the client's hostility
 					// test (a Thief's plain click on a Trader's), as on the agent itself.
-					HoldType: enterworld.DressedJob(c)}
+					HoldType: look.holdType}
 				frames = append(frames, simulation.Frame{Opcode: wire.OpSingleObjectSpawn, Payload: wire.EncodeCosSpawnBand2(row), ScopeGID: pet.GID, ScopeVisible: true})
 			} else if !visible && petShown {
 				frames = append(frames, simulation.Frame{Opcode: wire.OpObjectDespawn, Payload: (wire.ObjectDespawn{Gid: pet.GID}).Encode(), ScopeGID: pet.GID})
@@ -665,8 +652,8 @@ func (game *gameplayPlane) publishCaravanActor(ticker *simulation.Ticker, views 
 			if visible && pet.Mounted && (!petShown || !shown || snapped) {
 				frames = append(frames, simulation.Frame{Opcode: wire.OpCosRideState, Payload: wire.EncodeCosRideState(gid, true, pet.GID)})
 			}
-		} else if c.RuntimeTransportGID != 0 && slices.Contains(view.PublishedObjects, c.RuntimeTransportGID) {
-			frames = append(frames, simulation.Frame{Opcode: wire.OpObjectDespawn, Payload: (wire.ObjectDespawn{Gid: c.RuntimeTransportGID}).Encode(), ScopeGID: c.RuntimeTransportGID})
+		} else if look.transportGID != 0 && slices.Contains(view.PublishedObjects, look.transportGID) {
+			frames = append(frames, simulation.Frame{Opcode: wire.OpObjectDespawn, Payload: (wire.ObjectDespawn{Gid: look.transportGID}).Encode(), ScopeGID: look.transportGID})
 		}
 		if len(frames) > 0 {
 			ticker.Push.PushToSession(view.SessionID, frames)
@@ -676,10 +663,84 @@ func (game *gameplayPlane) publishCaravanActor(ticker *simulation.Ticker, views 
 
 /*
 ================
+caravanActorLook
+
+What an agent's publication shows of it, read in one locked pass
+(readCaravanActorLook). pet holds the transport's scalar fields only:
+its pointers are the live row's and are never followed.
+================
+*/
+type caravanActorLook struct {
+	appearance   simulation.PeerAppearance
+	alive        bool
+	holdType     uint8
+	transportGID uint32
+	hasPet       bool
+	pet          enterworld.CharacterCOS
+}
+
+/*
+================
+readCaravanActorLook
+
+The fields of a live agent its publication reads, copied under the
+division's read lock. It replaces a whole-character snapshot per
+agent per pass: the deep clone of inventory, skills and storage
+cost 0.4 ms of every tick a player stood in the division to read a
+dozen fields (#4587).
+================
+*/
+func (game *gameplayPlane) readCaravanActorLook(c *enterworld.Character, unit *caravanai.AgentUnit, forHire bool) caravanActorLook {
+	var look caravanActorLook
+	game.deps.Read(game.divisionID, func() {
+		look.appearance = simulation.PeerAppearance{RefObjID: uint32(*c.ModelRef), Name: c.Name, JobType: c.Job.Type, JobGrade: c.Job.Grade, Run: unit.RunSpeed}
+		if forHire {
+			look.appearance.JobType, look.appearance.JobGrade = 0, 0
+			look.appearance.GuildName = unit.Role.Title() + " for hire"
+		}
+		look.appearance.Equipment = caravanActorEquipment(c.MissionInventory, forHire)
+		look.alive = enterworld.CharacterAlive(c)
+		look.holdType = enterworld.DressedJob(c)
+		look.transportGID = c.RuntimeTransportGID
+		if c.ActiveCOS != nil {
+			look.hasPet, look.pet = true, *c.ActiveCOS
+		}
+	})
+	return look
+}
+
+/*
+================
+caravanActorEquipment
+
+The worn rows an agent shows, in slot order up to the job suit; an
+agent for hire shows no suit.
+================
+*/
+func caravanActorEquipment(rows []enterworld.InventoryRow, forHire bool) []wire.PlayerEquipItem {
+	var equipment []wire.PlayerEquipItem
+	for slot := int64(0); slot <= int64(enterworld.JobSuitSlot); slot++ {
+		if forHire && slot == int64(enterworld.JobSuitSlot) {
+			continue
+		}
+		for _, row := range rows {
+			if row.Slot == slot {
+				equipment = append(equipment, wire.PlayerEquipItem{RefObjID: row.RefObjID, TypeFlags: row.TypeFlags})
+			}
+		}
+	}
+	return equipment
+}
+
+/*
+================
 publishCaravanAction
 ================
 */
 func (game *gameplayPlane) publishCaravanAction(c *enterworld.Character, result action.OpResult) {
+	// The agent acted: a player may have moved or changed, so the
+	// pass's prey list is read again (caravanPreyCandidates).
+	game.caravanPreyStale = true
 	if len(result.Broadcast) == 0 && len(result.Around) == 0 && len(result.Recipients) == 0 {
 		return
 	}

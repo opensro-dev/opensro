@@ -36,23 +36,23 @@ const SWORD = typeFlags( 3, 1, 6, 2 );
 
 test("the four v1.150 avatars socket by TID4", () => {
 	assert.deepEqual( [ HAT, DRESS, ATTACHMENT, FLAG ].map( socket.avatarSocket ), [ 1, 2, 3, 4 ] );
-	for ( const item of [ HAT, DRESS, ATTACHMENT, FLAG ] ) assert.equal( socket.isAvatarItem( item ), true );
+	for ( const item of [ HAT, DRESS, ATTACHMENT, FLAG ] ) assert.equal( socket.isAvatarItem( item, undefined ), true );
 });
 
 test("a Spirit takes the fifth socket, not the hat's, though it shares the hat's TID4", () => {
-	assert.equal( socket.isAvatarItem( SPIRIT ), true );
+	assert.equal( socket.isAvatarItem( SPIRIT, undefined ), true );
 	assert.equal( socket.avatarSocket( SPIRIT ), socket.SPIRIT_SOCKET );
 	assert.notEqual( socket.avatarSocket( SPIRIT ), socket.avatarSocket( HAT ) );
 });
 
 test("anything else has no socket", () => {
-	assert.equal( socket.isAvatarItem( SWORD ), false );
+	assert.equal( socket.isAvatarItem( SWORD, undefined ), false );
 	assert.equal( socket.avatarSocket( SWORD ), 0 );
 	assert.equal( socket.avatarSocket( typeFlags( 3, 1, 13, 5 ) ), 0 );
 });
 
 test("a balloon takes the sixth socket past the Spirit's, not the hat's, though it shares the hat's TID4 (#4668)", () => {
-	assert.equal( socket.isAvatarItem( BALLOON ), true );
+	assert.equal( socket.isAvatarItem( BALLOON, "ITEM_MALL_BALLOON_A_EDENP_DMG_UP" ), true );
 	assert.equal( socket.isBalloonItem( BALLOON, "ITEM_MALL_BALLOON_A_EDENP_DMG_UP" ), true );
 	assert.equal( socket.isBalloonItem( SPIRIT, "ITEM_MALL_BALLOON_A_EDENP_DMG_UP" ), false );
 	assert.equal( socket.avatarSocket( BALLOON ), socket.BALLOON_SOCKET );
@@ -64,6 +64,9 @@ test("a 3/3/13 consumable is no balloon without the mall balloon codename: the s
 	// (3/3/13/1); the kind alone is the native misc-consumable group.
 	assert.equal( socket.isBalloonItem( BALLOON, "ITEM_ETC_SPEED_UP_BASIC" ), false );
 	assert.equal( socket.isBalloonItem( BALLOON, undefined ), false );
+	// Nor does avatar storage take one: its use runs instead (Gold Time, mall-use.test.mjs).
+	assert.equal( socket.isAvatarItem( BALLOON, "ITEM_ETC_SPEED_UP_BASIC" ), false );
+	assert.equal( socket.isAvatarItem( BALLOON, undefined ), false );
 });
 
 test("storage slot 5 holds only the balloon, and the balloon only slot 5", () => {

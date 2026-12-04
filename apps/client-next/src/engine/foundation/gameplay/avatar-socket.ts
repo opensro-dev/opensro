@@ -53,12 +53,15 @@ export const BALLOON_SOCKET_RECT = [ 41, 172, 32, 32 ] as const;
 ================
 isAvatarItem
 
-A v1.150 avatar or a Devil's Spirit: an item avatar storage can hold.
+A v1.150 avatar, a Devil's Spirit or a mall balloon: an item avatar
+storage can hold. A balloon is its codename too (isBalloonItem): with
+the kind alone every 3/3/13 consumable (Gold Time, the speed potions)
+went to avatar storage on a double-click instead of its use (#5614).
 ================
 */
-export function isAvatarItem( typeFlags: number ): boolean {
+export function isAvatarItem( typeFlags: number, codename: string | undefined ): boolean {
 	const kind = typeFlags & TYPE_KIND_MASK;
-	return kind === AVATAR_KIND || kind === SPIRIT_KIND || kind === BALLOON_KIND;
+	return kind === AVATAR_KIND || kind === SPIRIT_KIND || isBalloonItem( typeFlags, codename );
 }
 
 /*

@@ -88,7 +88,18 @@ test( "shipping GPU pose owner matches CPU palettes across clocks, bindings, rel
 							// Weights under one: the timed share is its weight over the sum.
 							[ [ m.clips[0], .15, .3, "event" ], [ other, .35, .4, "timed" ] ],
 							[ [ m.clips[0], .45, .5, "timed" ] ],
-							[ [ step, .25, .5, "timed" ], [ m.clips[0], .6, .5, "timed" ] ]
+							[ [ step, .25, .5, "timed" ], [ m.clips[0], .6, .5, "timed" ] ],
+							// Past a crossfade (MAX_GPU_LAYERS): an action over a
+							// crossfade, two event layers, and four layers whose
+							// lanes exhaust the headroom part way.
+							[ [ m.clips[0], .3, .6, "timed" ], [ other, .7, .4, "timed" ], [ step, .5, .8, "event" ] ],
+							[ [ m.clips[0], .2, .5, "event" ], [ other, .6, .3, "event" ], [ step, .4, .7, "timed" ] ],
+							[
+								[ m.clips[0], .1, .4, "event" ],
+								[ other, .3, .3, "timed" ],
+								[ step, .5, .9, "event" ],
+								[ m.clips[0], .8, .2, "timed" ]
+							]
 						]
 					) {
 						cases.push( {
@@ -101,6 +112,25 @@ test( "shipping GPU pose owner matches CPU palettes across clocks, bindings, rel
 							}) )
 						} );
 					}
+					// Body volume (thin, thick, a blend between, either sex) and a
+					// bone rotator, on the first clip: the GPU applies both.
+					const spine = m.nodes.find( node => node.name === "Bip01 Spine" )?.name ?? m.nodes[1].name;
+					for ( const [volume, female] of [ [ 0, false ], [ 4, false ], [ 1.25, true ], [ 3.5, true ] ] ) {
+						cases.push( { clip: m.clips[0], time: .4, loop: true, body: { volume, female } } );
+					}
+					cases.push( {
+						clip: m.clips[0],
+						time: .6,
+						loop: true,
+						rotator: { bone: spine, rotation: [ 0, .3826834, 0, .9238795 ] }
+					} );
+					cases.push( {
+						clip: m.clips[0],
+						time: .2,
+						loop: true,
+						body: { volume: 3, female: false },
+						rotator: { bone: spine, rotation: [ .2588190, 0, 0, .9659258 ] }
+					} );
 					let maxError = 0, compared = 0, worst = null;
 					for (
 						const [model, primitive] of [
@@ -121,9 +151,16 @@ test( "shipping GPU pose owner matches CPU palettes across clocks, bindings, rel
 						const cpu = new Float32Array( source.length ),
 							samples = cases.map( ( c, i ) => {
 								const pose = createCharacterPose( model );
+								if ( c.body ) pose.bodyVolume( c.body.volume, c.body.female );
+								if ( c.rotator ) pose.setBoneRotation( c.rotator.bone, c.rotator.rotation );
 								if ( c.layers ) pose.evaluate( "", 0, false, c.layers );
 								else pose.evaluate( c.clip.name, c.time, c.loop );
-								if ( c.layers && !pose.gpuSample() ) throw Error( "A crossfade was refused the GPU" );
+								if ( (c.body || c.rotator) && !pose.gpuSample() ) {
+									throw Error( "A shaped or rotated pose was refused the GPU: " + pose.gpuRefusal() );
+								}
+								if ( c.layers && !pose.gpuSample() ) {
+									throw Error( "A layered pose was refused the GPU: " + pose.gpuRefusal() );
+								}
 								pose.palette( primitive, cpu, i * primitive.joints.length * 16 );
 								return pose.gpuSample();
 							} );

@@ -8,7 +8,6 @@ monsterstate_lifecycle.go - native hive and nest population lifecycle
 package simulation
 
 import (
-	"math"
 	"os"
 	"strings"
 	"time"
@@ -142,6 +141,9 @@ type nestRuntime struct {
 	// tickMs is the hive callback phase of a nest outside an overwrite hive.
 	tickMs    int64
 	scheduled int64
+	// parked: no callback is armed because none could place anything
+	// (scheduleNest); tickMs is caught up when one is armed again.
+	parked bool
 	// vacant and occupant are a fortress structure zone's stored occupant
 	// (SetStructureOccupant): a vacant zone spawns nothing, and a nonzero
 	// occupant replaces the nest's authored reference.
@@ -182,6 +184,9 @@ type hiveRuntime struct {
 	live      int
 	selected  int
 	scheduled int64
+	// parked: an ordinary hive with no eligible member arms no callback
+	// (scheduleHive); tickMs is caught up when one is armed again.
+	parked bool
 }
 
 // spawnGroup is one hive callback: an overwrite hive, or a single nest.
@@ -419,7 +424,7 @@ func (s *MonsterState) materializeNest(state *divisionMonsterState, index int, n
 	}
 	n := s.newNestRuntime(index)
 	state.nests[index] = n
-	s.scheduleNest(state, index)
+	s.scheduleNest(state, index, nowMs)
 	// A hive member is visited as its hive, which materializeHive awaits; a
 	// vacant structure site has nothing to fill.
 	if s.template.Nests[index].HiveKey == "" && !n.vacant {
@@ -442,7 +447,7 @@ func (s *MonsterState) materializeHive(state *divisionMonsterState, key string, 
 	for _, index := range members {
 		state.nests[index] = s.newNestRuntime(index)
 	}
-	s.scheduleHive(state, key)
+	s.scheduleHive(state, key, nowMs)
 	state.awaitFill(populationFillKey{hive: key}, h.scheduled, nowMs)
 }
 
@@ -536,93 +541,6 @@ func (s *MonsterState) caveWindowUnit(key populationFillKey) bool {
 	return false
 }
 
-/*
-================
-scheduleNest
-================
-*/
-func (s *MonsterState) scheduleNest(state *divisionMonsterState, index int) {
-	if key := s.template.Nests[index].HiveKey; key != "" {
-		s.scheduleHive(state, key)
-		return
-	}
-	n := state.nests[index]
-	state.schedule(spawnGroup{nest: index}, &n.scheduled, n.tickMs+monster.NestHiveTickMs)
-}
-
-/*
-================
-scheduleHive
-================
-*/
-func (s *MonsterState) scheduleHive(state *divisionMonsterState, key string) {
-	h := state.hives[key]
-	limit := s.template.Nests[s.template.HiveNestIndexAt(key, 0)].HiveMaxCount
-	if limit == 0 {
-		// Ordinary callbacks advance their phase even when every nest is full.
-		// Skipping idle callbacks changes the first eligible tick after a death.
-		state.schedule(spawnGroup{hive: key}, &h.scheduled, h.tickMs+monster.NestHiveTickMs)
-		return
-	}
-	if limit > 0 && h.live >= limit {
-		return
-	}
-	members := s.template.HiveNestIndexes(key)
-	if h.selected >= 0 {
-		members = []int{h.selected}
-	}
-	due, found := int64(math.MaxInt64), false
-	for _, index := range members {
-		n := state.nests[index]
-		if limit == 0 && !n.ordinaryEligible(s.template.Nests[index].InstanceLimit()) {
-			continue
-		}
-		if n.live >= s.template.Nests[index].InstanceLimit() {
-			continue
-		}
-		if next := n.lastMs + int64(n.intervalMs); next < due {
-			due, found = next, true
-		}
-	}
-	if found {
-		state.schedule(spawnGroup{hive: key}, &h.scheduled, nextHiveTick(h.tickMs, due))
-	}
-}
-
-/*
-================
-runDueHiveTicks
-================
-*/
-func (s *MonsterState) runDueHiveTicks(state *divisionMonsterState, nowMs int64) {
-	for state.due.Len() > 0 && state.due[0].dueMs <= nowMs {
-		tick := state.due.popTick()
-		if tick.group.hive != "" {
-			h := state.hives[tick.group.hive]
-			if h == nil || h.scheduled != tick.dueMs {
-				continue
-			}
-			h.scheduled = 0
-			spawns := state.spawns
-			if s.template.Nests[s.template.HiveNestIndexAt(tick.group.hive, 0)].HiveMaxCount == 0 {
-				s.tickOrdinaryHive(state, tick.group.hive, nowMs)
-			} else {
-				s.tickOverwriteHive(state, tick.group.hive, nowMs)
-			}
-			s.visitedFillUnit(state, populationFillKey{hive: tick.group.hive}, spawns, h.scheduled != 0)
-			continue
-		}
-		n := state.nests[tick.group.nest]
-		if n == nil || n.scheduled != tick.dueMs {
-			continue
-		}
-		n.scheduled = 0
-		spawns := state.spawns
-		s.tickNest(state, tick.group.nest, nowMs)
-		s.visitedFillUnit(state, populationFillKey{nest: tick.group.nest}, spawns, n.scheduled != 0)
-	}
-}
-
 // The native ordinary hive visits members in the same authored order
 // as overwrite hives. A single callback phase owns every member's
 // admission.
@@ -642,7 +560,7 @@ func (s *MonsterState) tickOrdinaryHive(state *divisionMonsterState, key string,
 			}
 		}
 	}
-	s.scheduleHive(state, key)
+	s.scheduleHive(state, key, nowMs)
 }
 
 // tickNest is the ordinary-hive tick for one nest.
@@ -659,7 +577,7 @@ func (s *MonsterState) tickNest(state *divisionMonsterState, index int, nowMs in
 			s.attemptNestSpawn(state, index, nowMs)
 		}
 	}
-	s.scheduleNest(state, index)
+	s.scheduleNest(state, index, nowMs)
 }
 
 // tickOverwriteHive ticks an overwrite hive.
@@ -687,7 +605,7 @@ func (s *MonsterState) tickOverwriteHive(state *divisionMonsterState, key string
 			}
 		}
 	}
-	s.scheduleHive(state, key)
+	s.scheduleHive(state, key, nowMs)
 }
 
 type spawnPlacement uint8
@@ -897,6 +815,7 @@ func (s *MonsterState) Defeat(divisionID string, gid uint32, at time.Time) bool 
 	state.movers.remove(gid)
 	state.behavior.remove(gid)
 	delete(state.aiTimers, gid)
+	delete(state.sightQuiet, gid)
 	delete(state.gidNests, gid)
 	state.removeRegionGid(instance.Spawn.RegionID, gid)
 	if attached {
@@ -940,7 +859,7 @@ func (state *divisionMonsterState) removeRegionGid(regionID uint16, gid uint32) 
 		if candidate != gid {
 			continue
 		}
-		state.byRegionGeneration++
+		state.dropRegionStatics(regionID)
 		gids[index] = gids[len(gids)-1]
 		gids = gids[:len(gids)-1]
 		if len(gids) == 0 {
@@ -948,6 +867,7 @@ func (state *divisionMonsterState) removeRegionGid(regionID uint16, gid uint32) 
 		} else {
 			state.byRegion[regionID] = gids
 		}
+		state.forgetListing(regionID, gid)
 		return
 	}
 }
@@ -956,11 +876,12 @@ func (state *divisionMonsterState) removeRegionGid(regionID uint16, gid uint32) 
 ================
 listRegionGid
 
-The one way into byRegion: the interest scan's static lists key on
-byRegionGeneration.
+The one way into byRegion: the interest scan's static rows are dropped
+per region on its listing changes (monster_statics.go).
 ================
 */
 func (state *divisionMonsterState) listRegionGid(regionID uint16, gid uint32) {
-	state.byRegionGeneration++
+	state.dropRegionStatics(regionID)
+	state.noteListing(regionID, gid)
 	state.byRegion[regionID] = append(state.byRegion[regionID], gid)
 }

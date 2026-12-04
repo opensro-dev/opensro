@@ -11,6 +11,7 @@ package simulation
 import (
 	"context"
 	"runtime/debug"
+	"strconv"
 	"sync"
 	"time"
 
@@ -442,6 +443,11 @@ type Ticker struct {
 	orderValues    []SessionSnapshot
 	done           chan struct{}
 	once           sync.Once
+	// labels is the tick goroutine's open-zone pprof label
+	// (zone_labels.go); stepRestores caches, per label a step
+	// replaces, the closer that puts it back (tick goroutine only).
+	labels       labelScope
+	stepRestores map[context.Context]func()
 }
 
 /*
@@ -591,10 +597,10 @@ func (t *Ticker) run(ctx context.Context) {
 	workers.Add(shardCount)
 	for i := range inboxes {
 		inboxes[i] = make(chan shardTickBatch)
-		go func(inbox <-chan shardTickBatch) {
+		go func(index int, inbox <-chan shardTickBatch) {
 			defer workers.Done()
-			t.runShard(ctx, inbox)
-		}(inboxes[i])
+			t.runShard(ctx, index, inbox)
+		}(i, inboxes[i])
 	}
 
 	go t.watchStalls(ctx)
@@ -616,14 +622,17 @@ func (t *Ticker) run(ctx context.Context) {
 runShard
 ================
 */
-func (t *Ticker) runShard(ctx context.Context, inbox <-chan shardTickBatch) {
+func (t *Ticker) runShard(ctx context.Context, index int, inbox <-chan shardTickBatch) {
+	// This worker's own open-zone label and timeline lane
+	// (zone_labels.go).
+	scope := labelScope{track: shardTrackPrefix + strconv.Itoa(index)}
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case batch := <-inbox:
 			for _, work := range batch.work {
-				t.runDivision(work, batch.tick, batch.nowMs)
+				t.runDivision(&scope, work, batch.tick, batch.nowMs)
 			}
 			close(batch.done)
 		}
@@ -676,7 +685,7 @@ func (t *Ticker) RunTick(nowMs int64) {
 	t.clock.enterDivisions(t.timingNow())
 	span = t.zone(ZoneKindPhase, "divisions")
 	for _, division := range work {
-		t.runDivision(division, tick, nowMs)
+		t.runDivision(&t.labels, division, tick, nowMs)
 	}
 	span.End()
 	t.watch.phase.Store(tickPhaseHooks)
@@ -794,12 +803,12 @@ func cloneMonsterMoverOps(source *MonsterMoverOps) *MonsterMoverOps {
 runDivision
 ================
 */
-func (t *Ticker) runDivision(work divisionTickWork, tick, nowMs int64) {
+func (t *Ticker) runDivision(scope *labelScope, work divisionTickWork, tick, nowMs int64) {
 	defer recoverTickPanic("division " + work.divisionID)
 	started := t.timingNow()
 	defer func() { t.clock.timeDivision(work.divisionID, t.timingNow().Sub(started)) }()
 
-	defer t.zone(ZoneKindDivision, work.divisionID).End()
+	defer t.zoneIn(scope, ZoneKindDivision, work.divisionID).End()
 
 	live := make(map[string]bool, len(work.sessions))
 	for _, session := range work.sessions {
@@ -807,19 +816,19 @@ func (t *Ticker) runDivision(work divisionTickWork, tick, nowMs int64) {
 	}
 	// Each leg is a watchdog step: a starved tick that still finishes legs
 	// is slow, not stuck (tick_watchdog.go).
-	span := t.zone(ZoneKindSub, "peerVisibility")
+	span := t.zoneIn(scope, ZoneKindSub, "peerVisibility")
 	t.runPeerVisibility(work.state, nowMs, work.sessions, live)
 	span.End()
 	t.watch.step()
-	span = t.zone(ZoneKindSub, "peerCOSVisibility")
+	span = t.zoneIn(scope, ZoneKindSub, "peerCOSVisibility")
 	t.runPeerCOSVisibility(work.state, nowMs, work.sessions, live)
 	span.End()
 	t.watch.step()
-	span = t.zone(ZoneKindSub, "playerMap")
+	span = t.zoneIn(scope, ZoneKindSub, "playerMap")
 	t.runPlayerMap(work.state, nowMs, work.sessions)
 	span.End()
 	t.watch.step()
-	span = t.zone(ZoneKindSub, "sessionLegs")
+	span = t.zoneIn(scope, ZoneKindSub, "sessionLegs")
 	for _, session := range work.sessions {
 		t.runSessionLegs(work.state, session, tick, nowMs)
 		t.watch.step()
@@ -834,14 +843,14 @@ func (t *Ticker) runDivision(work divisionTickWork, tick, nowMs int64) {
 			delete(work.state.settled, sessionID)
 		}
 	}
-	span = t.zone(ZoneKindSub, "monsterLeg")
+	span = t.zoneIn(scope, ZoneKindSub, "monsterLeg")
 	work.state.monsters.RunMonsterLeg(nowMs, work.sessions, t.Push)
 	span.End()
 	t.watch.step()
 	// Last, on purpose: the resumed viewer's re-push (resume.go) reads the
 	// shown sets the legs above just refreshed, and its ordered frames land
 	// behind everything this tick already queued for that viewer.
-	span = t.zone(ZoneKindSub, "repush")
+	span = t.zoneIn(scope, ZoneKindSub, "repush")
 	for _, session := range work.sessions {
 		if work.resumed[session.SessionID] {
 			t.repushResumedViewer(work, session, tick, nowMs)

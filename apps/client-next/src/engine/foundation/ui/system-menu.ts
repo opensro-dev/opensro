@@ -7,7 +7,9 @@ Native 5D1920 removes customer support and compacts four controls. The
 approved Experimental entry adds one row below Options using the same art.
 Port-only entries (the Event Calendar's, #3532; the Unique Status window's,
 #3531; the Consignment Market's, #3529; the Job Honor Rank window's, #3530;
-the Attendance Calendar's, #3255) add their rows below that while their Experimental rows are on, in the same
+the Attendance Calendar's, #3255; the Main Menu's, #4961 - shown while any
+Main Menu child's Experimental row is on; the Main Menu entries',
+#4962) add their rows below that while their Experimental rows are on, in the same
 art; with none on, the menu is exactly the native-plus-Experimental one.
 The Collection Book's row (#4898, a v1.188 port, not a port-only feature)
 stands in the same place whenever the shard runs the book: its own icon
@@ -26,12 +28,15 @@ export const MARKET_MENU_ID = 18;
 export const JOB_HONOR_MENU_ID = 19;
 export const ATTENDANCE_CALENDAR_MENU_ID = 20;
 export const COLLECTION_BOOK_MENU_ID = 21;
-// Port-only, not native (#4962). The Main Menu entries are System-menu
-// rows in the same art as the other port-only rows; the shard sides them
-// with SRO_MAIN_MENU, and off on either setting no row is added.
-export const EVENT_SCHEDULE_MENU_ID = 22;
-export const ACHIEVEMENTS_MENU_ID = 23;
-export const CHANGELOG_MENU_ID = 24;
+export const MAIN_MENU_MENU_ID = 22;
+// Port-only, not native (#4962). The Main Menu entries (Event Schedule,
+// Achievements, Changelog) are System-menu rows in the same art as the
+// other port-only rows; the shard sides them with SRO_MAIN_MENU, and off
+// on either setting no row is added. They stand after the Main Menu's own
+// row (#4961), which took 22 first.
+export const EVENT_SCHEDULE_MENU_ID = 23;
+export const ACHIEVEMENTS_MENU_ID = 24;
+export const CHANGELOG_MENU_ID = 25;
 const ROW_HEIGHT = 34;
 
 /*

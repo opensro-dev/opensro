@@ -20,6 +20,7 @@ async function load( file ) {
 }
 const { createClock } = await load( "src/engine/runtime/simulation/worker/clock/clock.ts" );
 const { createSimulation } = await load( "src/engine/runtime/simulation/worker/simulation.ts" );
+const { PROTOCOL_VERSION } = await load( "src/engine/contracts/simulation.ts" );
 // Camera input stays on the display thread (contracts/input.ts); the worker
 // receives keys and focus release only.
 test("worker acknowledges input without owning or returning camera state", t => {
@@ -27,7 +28,7 @@ test("worker acknowledges input without owning or returning camera state", t => 
 	const simulation = createSimulation( ( message, transfer ) =>
 		messages.push( structuredClone( message, { transfer } ) )
 	);
-	simulation.receive( { kind: "start", version: 3 } );
+	simulation.receive( { kind: "start", version: PROTOCOL_VERSION } );
 	simulation.receive( {
 		kind: "input",
 		batch: {
@@ -48,7 +49,7 @@ test("worker acknowledges input without owning or returning camera state", t => 
 	timers.wake( 32 );
 	assert.equal( messages.filter( m => m.kind === "snapshot" )[1].clock.steps, 1 );
 	assert.equal( snapshot.camera, undefined );
-	assert.equal( new DataView( snapshot.buffer ).getUint32( 24, true ), 3 );
+	assert.equal( snapshot.snapshot.acceptedInputSequence, 3 );
 	simulation.receive( { kind: "stop" } );
 });
 function scheduler( t ) {
@@ -88,20 +89,17 @@ test("simulation clock is independent of display updates and does not discard el
 	clock.dispose();
 	assert.equal( timers.jobs.size, 0 );
 });
-test("worker bounds transferred snapshots and resumes with current state after backpressure", t => {
+test("worker publishes every step as plain fields, the newest one current", t => {
 	const timers = scheduler( t ), messages = [];
 	const simulation = createSimulation( ( message, transfer ) =>
 		messages.push( structuredClone( message, { transfer } ) )
 	);
-	simulation.receive( { kind: "start", version: 3 } );
-	for ( let tick = 1; tick <= 8; tick++ ) timers.wake( tick * 16 );
-	assert.equal( messages.length, 3, "only three pooled buffers can be outstanding" );
-	const buffer = messages.shift().buffer;
-	simulation.receive( { kind: "recycle", buffer } );
-	timers.wake( 144 );
-	const newest = new DataView( messages.at( -1 ).buffer );
-	assert.equal( newest.getUint32( 4, true ), 9 );
-	assert.equal( newest.getFloat64( 8, true ), 144 );
+	simulation.receive( { kind: "start", version: PROTOCOL_VERSION } );
+	for ( let tick = 1; tick <= 9; tick++ ) timers.wake( tick * 16 );
+	assert.equal( messages.length, 9, "every step publishes, with nothing to send back" );
+	const newest = messages.at( -1 ).snapshot;
+	assert.equal( newest.sequence, 9 );
+	assert.equal( newest.timeMs, 144 );
 	simulation.receive( { kind: "stop" } );
 	assert.equal( timers.jobs.size, 0 );
 });
@@ -113,22 +111,21 @@ test("worker rejects incompatible protocol before starting", t => {
 	assert.equal( timers.jobs.size, 0 );
 });
 
-test("worker input acknowledgement is committed on a tick and survives snapshot backpressure", t => {
+test("worker input acknowledgement is committed on a tick", t => {
 	const timers = scheduler( t ), messages = [];
 	const simulation = createSimulation( ( message, transfer ) =>
 		messages.push( structuredClone( message, { transfer } ) )
 	);
-	simulation.receive( { kind: "start", version: 3 } );
+	simulation.receive( { kind: "start", version: PROTOCOL_VERSION } );
 	for ( let tick = 1; tick <= 3; tick++ ) timers.wake( tick * 16 );
 	simulation.receive( {
 		kind: "input",
 		batch: { first: 1, last: 1, commands: [ { kind: "release", timeMs: 49, sequence: 1 } ] }
 	} );
 	timers.wake( 64 );
-	assert.equal( messages.length, 3 );
-	simulation.receive( { kind: "recycle", buffer: messages.shift().buffer } );
+	assert.equal( messages.length, 4 );
 	timers.wake( 80 );
-	assert.equal( new DataView( messages.at( -1 ).buffer ).getUint32( 24, true ), 1 );
+	assert.equal( messages.at( -1 ).snapshot.acceptedInputSequence, 1 );
 	simulation.receive( { kind: "stop" } );
 });
 
@@ -137,15 +134,14 @@ test("worker resumes with current elapsed time without replaying missing simulat
 	const simulation = createSimulation( ( message, transfer ) =>
 		messages.push( structuredClone( message, { transfer } ) )
 	);
-	simulation.receive( { kind: "start", version: 3 } );
+	simulation.receive( { kind: "start", version: PROTOCOL_VERSION } );
 	timers.wake( 3600000 );
-	assert.equal( messages.filter( m => m.kind === "snapshot" ).length, 3 );
-	const first = messages[0], last = messages.at( -1 );
-	assert.equal( new DataView( first.buffer ).getFloat64( 8, true ), 3600000 - 48 );
-	simulation.receive( { kind: "recycle", buffer: last.buffer } );
+	assert.equal( messages.filter( m => m.kind === "snapshot" ).length, 4 );
+	const first = messages[0];
+	assert.equal( first.snapshot.timeMs, 3600000 - 48 );
 	timers.wake( 3600016 );
-	assert.equal( new DataView( messages.at( -1 ).buffer ).getFloat64( 8, true ), 3600016 );
-	assert.equal( new DataView( messages.at( -1 ).buffer ).getUint32( 4, true ), 5 );
+	assert.equal( messages.at( -1 ).snapshot.timeMs, 3600016 );
+	assert.equal( messages.at( -1 ).snapshot.sequence, 5 );
 	simulation.receive( { kind: "stop" } );
 });
 
@@ -154,11 +150,10 @@ test("between-tick session commands under worker clock debt do not jump ahead of
 	const simulation = createSimulation( ( message, transfer ) =>
 		messages.push( structuredClone( message, { transfer } ) )
 	);
-	simulation.receive( { kind: "start", version: 3 } );
+	simulation.receive( { kind: "start", version: PROTOCOL_VERSION } );
 	timers.wake( 16 );
 	const firstSnapshot = messages.find( m => m.kind === "snapshot" );
 	assert.ok( firstSnapshot.clock.originMs > 0 );
-	simulation.receive( { kind: "recycle", buffer: firstSnapshot.buffer } );
 	// Advance wall time to create 688 ms of worker clock debt before the next wake runs.
 	simulation.receive( { kind: "session", command: { kind: "world-ready" } } );
 	timers.wake( 16 + 16 + 688 );
@@ -167,7 +162,7 @@ test("between-tick session commands under worker clock debt do not jump ahead of
 	// If worker debt accumulates during a walk (e.g. 688.2 ms ahead of timeMs) and a between-tick
 	// move command arrives, clamping its timestamp to timeMs prevents world.now from jumping ahead
 	// of subsequent fixed ticks and freezing movement for 43 ticks.
-	const scheduledTimeMs = new DataView( afterReady.buffer ).getFloat64( 8, true );
+	const scheduledTimeMs = afterReady.snapshot.timeMs;
 	simulation.receive( {
 		kind: "session",
 		command: {
@@ -175,11 +170,10 @@ test("between-tick session commands under worker clock debt do not jump ahead of
 			command: { kind: "move", destination: { regionId: 25000, x: 100, y: 0, z: 100, angle: 0 } }
 		}
 	} );
-	simulation.receive( { kind: "recycle", buffer: afterReady.buffer } );
 	timers.wake( 16 + 16 + 688 + 16 + 688.2 );
 	const afterMoveTick = messages.filter( m => m.kind === "snapshot" ).at( -1 );
 	assert.ok(
-		new DataView( afterMoveTick.buffer ).getFloat64( 8, true ) > scheduledTimeMs,
+		afterMoveTick.snapshot.timeMs > scheduledTimeMs,
 		"subsequent fixed tick advances simulation time past the clamped command timestamp"
 	);
 	simulation.receive( { kind: "stop" } );

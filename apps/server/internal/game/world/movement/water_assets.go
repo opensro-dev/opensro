@@ -160,7 +160,7 @@ func (v *WaterValidator) resolveSurfaceForRegion(regionID uint16) *groundSurface
 	if len(entries) == 0 {
 		return nil
 	}
-	entry := selectCatalogEntry(entries, requestedHex)
+	entry := selectCatalogEntry(entries, regionID)
 	worldRegionsPath := entry.worldRegionsPath()
 	if worldRegionsPath == "" {
 		return nil
@@ -172,7 +172,7 @@ func (v *WaterValidator) resolveSurfaceForRegion(regionID uint16) *groundSurface
 	}
 	bundlePublicPath := entry.bundlePath()
 	for _, indexed := range index.Regions {
-		if normalizeRegionID(indexed.ID) == requestedHex {
+		if regionIDMatches(indexed.ID, regionID) {
 			if indexed.bundlePath() != "" {
 				bundlePublicPath = indexed.bundlePath()
 			}
@@ -223,14 +223,14 @@ selectCatalogEntry ports selectMissionWorldCatalogEntry's preference order:
 seedRegionId match, then id match, then the first entry.
 ================
 */
-func selectCatalogEntry(entries []catalogEntry, requestedHex string) catalogEntry {
+func selectCatalogEntry(entries []catalogEntry, regionID uint16) catalogEntry {
 	for _, entry := range entries {
-		if normalizeRegionID(entry.SeedRegionID) == requestedHex {
+		if regionIDMatches(entry.SeedRegionID, regionID) {
 			return entry
 		}
 	}
 	for _, entry := range entries {
-		if normalizeRegionID(entry.ID) == requestedHex {
+		if regionIDMatches(entry.ID, regionID) {
 			return entry
 		}
 	}

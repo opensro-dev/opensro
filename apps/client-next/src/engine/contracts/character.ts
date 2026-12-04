@@ -42,22 +42,40 @@ export interface CharacterChannel {
 }
 /*
 ================
+CharacterGpuLayer
+
+One live layer of a GPU-sampled pose: its clip, local time, weight and
+whether it is an event layer (event layers commit before timed ones).
+================
+*/
+export interface CharacterGpuLayer {
+	readonly clip: CharacterClip;
+	readonly time: number;
+	readonly weight: number;
+	readonly event: boolean;
+}
+
+/*
+================
 CharacterGpuSample
 
-One pose as the GPU skeleton pass samples it (CharacterPose.gpuSample): a
-clip at a time, and optionally a second clip mixed in by share. Per node
-and path the pass takes the first clip's value, mixed toward the second by
-share where both animate it, the one that animates it alone, or the rest
-pose: the CPU mixer's result for two layers (animation-pose.ts
-sampleLayers), with the event layer first.
+One pose as the GPU skeleton pass samples it (CharacterPose.gpuSample): its
+live layers, event layers first, each lane in the CPU mixer's order. Per
+node and path the pass mixes the layers of one lane that animate it by
+weight, then commits each lane into the headroom the earlier left, from
+the rest pose: the CPU mixer's result (animation-pose.ts sampleLayers).
 ================
 */
 export interface CharacterGpuSample {
-	readonly clip: CharacterClip;
-	readonly time: number;
-	readonly next: CharacterClip | null;
-	readonly nextTime: number;
-	readonly share: number;
+	readonly layers: readonly CharacterGpuLayer[];
+	// Body volume index (0 to 4, 2 the default) and sex: the radial scale of
+	// each bone's global matrix (body-shape.ts bodyBoneScale).
+	readonly volume: number;
+	readonly female: boolean;
+	// The node a bone rotator turns (-1 for none) and its quaternion, applied
+	// after the sampled local rotation.
+	readonly rotatedNode: number;
+	readonly rotation: ArrayLike<number>;
 }
 
 /*
@@ -309,9 +327,17 @@ The clocks of a published actor: what changes on a frame its other fields
 hold. A producer that republishes the same frozen actor hands its clocks in
 an ActorClocks entry beside it, keyed by that actor object; an actor with
 no entry carries its own (foundation/animation/actor-clock.ts actorClock).
+
+An entry's base is the producer's promise that the actor equals that
+earlier frozen actor in every field but its clocks and its pose: a steady
+walker is published as its kept actor moved, and the renderer copies only
+the clocks and the pose. A copy that changes any other field never keeps
+the base (actor-clock.ts ownClock).
 ================
 */
-export type ActorClock = Pick<CharacterActor, "time" | "layers" | "modelAnimation">;
+export type ActorClock = Pick<CharacterActor, "time" | "layers" | "modelAnimation"> & {
+	readonly base?: CharacterActor;
+};
 export type ActorClocks = ReadonlyMap<CharacterActor, ActorClock>;
 /*
 ================

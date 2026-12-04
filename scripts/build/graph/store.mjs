@@ -39,6 +39,7 @@ import { linkRefused, placeObject, replaceWithLink, sameFile } from "../shared/f
 import { link, mkdir, readdir, rename, rm, stat, utimes } from "node:fs/promises";
 import path from "node:path";
 import { buildStatePath, sharedCachePath } from "../../lib/generatedRoot.mjs";
+import { mapWithConcurrency } from "../shared/asyncUtils.mjs";
 import { isIdle } from "../shared/cacheRetention.mjs";
 import { codeClosure, codeHash } from "../shared/codeStamp.mjs";
 import { pythonToolchain } from "../shared/pythonRun.mjs";
@@ -68,6 +69,11 @@ const PRUNE_STAMP_NAME = "last-prune.json";
 // object to drop what had crossed the bound since the last one: 77 s on
 // the hub's 39,809 records and 28,425 objects, dropping nothing.
 const PRUNE_INTERVAL_MS = DAY_MS;
+// Files a sweep stats or reads at once. One at a time, the 164,240 records
+// and 51,960 objects of the shared store took 262 s at the end of a release
+// rehearsal's asset build (2026-12-05), and a 5,000-record sample read
+// 10x faster with 64 in flight.
+const SWEEP_CONCURRENCY = 64;
 // A code closure holding one of these runs under the installed Python
 // toolchain, which joins its hash (pythonToolchain).
 const PYTHON_SOURCE = ".py";
@@ -212,34 +218,68 @@ once idle itself (the idle age spares an object another build stored a
 moment ago and is about to record). Until 2026-12-02 neither ever left:
 every action of every build stayed, whatever replaced it (#5087).
 Returns { records, objects, bytes } removed.
+
+Only an idle object can go, so the live records are read for the objects
+they name only when some object is idle: a store younger than the
+retention period has none, and its sweep stats files without reading one.
 ================
 */
 export async function pruneActionStore( store, now = Date.now() ) {
 	const swept = { records: 0, objects: 0, bytes: 0 };
-	const named = new Set();
-	for ( const file of await filesBelow( path.join( store.root, "records" ) ) ) {
-		const info = await statOrUndefined( file );
-		if ( !info ) continue;
-		if ( isIdle( info.mtimeMs, now ) ) {
-			await rm( file, { force: true } );
-			swept.records += 1;
-			continue;
-		}
-		// A file that does not parse and is not idle yet is a write in
-		// progress (stateFile.mjs temp name): left for a later sweep.
-		const record = file.endsWith( ".json" ) ? await readJsonOrUndefined( file ) : undefined;
-		if ( record?.format !== RECORD_FORMAT || !Array.isArray( record.outputs ) ) continue;
-		for ( const output of record.outputs ) named.add( output.sha256 );
-	}
-	for ( const file of await filesBelow( path.join( store.root, "objects" ) ) ) {
-		if ( named.has( path.basename( file ) ) ) continue;
-		const info = await statOrUndefined( file );
-		if ( !info || !isIdle( info.mtimeMs, now ) ) continue;
+	const live = await sweepIdleRecords( path.join( store.root, "records" ), now, swept );
+	const idleObjects = (await mapWithConcurrency(
+		await filesBelow( path.join( store.root, "objects" ) ),
+		SWEEP_CONCURRENCY,
+		async file => ({ file, info: await statOrUndefined( file ) })
+	)).filter( ( { info } ) => info && isIdle( info.mtimeMs, now ) );
+	if ( idleObjects.length === 0 ) return swept;
+	const named = await namedObjects( live );
+	await mapWithConcurrency( idleObjects, SWEEP_CONCURRENCY, async ( { file, info } ) => {
+		if ( named.has( path.basename( file ) ) ) return;
 		await rm( file, { force: true } );
 		swept.objects += 1;
 		swept.bytes += info.size;
-	}
+	} );
 	return swept;
+}
+
+/*
+================
+sweepIdleRecords
+
+Removes the records under root no build hit for the retention period,
+counting them in swept.records, and returns the files left.
+================
+*/
+async function sweepIdleRecords( root, now, swept ) {
+	const kept = await mapWithConcurrency( await filesBelow( root ), SWEEP_CONCURRENCY, async file => {
+		const info = await statOrUndefined( file );
+		if ( !info ) return null;
+		if ( !isIdle( info.mtimeMs, now ) ) return file;
+		await rm( file, { force: true } );
+		swept.records += 1;
+		return null;
+	} );
+	return kept.filter( Boolean );
+}
+
+/*
+================
+namedObjects
+
+The object names (sha256) the given record files name. A file that does
+not parse is a write in progress (stateFile.mjs temp name) and names
+nothing yet: a later sweep reads it.
+================
+*/
+async function namedObjects( files ) {
+	const named = new Set();
+	await mapWithConcurrency( files, SWEEP_CONCURRENCY, async file => {
+		const record = file.endsWith( ".json" ) ? await readJsonOrUndefined( file ) : undefined;
+		if ( record?.format !== RECORD_FORMAT || !Array.isArray( record.outputs ) ) return;
+		for ( const output of record.outputs ) named.add( output.sha256 );
+	} );
+	return named;
 }
 
 /*

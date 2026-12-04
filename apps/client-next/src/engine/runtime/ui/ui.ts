@@ -638,6 +638,9 @@ import { compositeItemCaption, compositeItemLayout, createCompositeItemHud } fro
 import { createUniqueRankHud } from "./hud/unique-rank-hud";
 import { createUniqueStatusHud, notifyBrowserUnique } from "./hud/unique-status-hud";
 import { UNIQUE_STATUS_HEIGHT, UNIQUE_STATUS_WIDTH, uniqueStatusView } from "./hud/unique-status-view";
+import { createUniqueHistoryHud } from "./hud/unique-history-hud";
+import { UNIQUE_HISTORY_HEIGHT, UNIQUE_HISTORY_WIDTH, uniqueHistoryView } from "./hud/unique-history-view";
+import { MAIN_MENU_WIDTH, mainMenuEntries, mainMenuHeight, mainMenuView } from "./hud/main-menu-view";
 import {
 	createServerEventHud,
 	gaugeRatio,
@@ -1220,6 +1223,7 @@ import {
 	JOB_HONOR_MENU_ID,
 	ATTENDANCE_CALENDAR_MENU_ID,
 	COLLECTION_BOOK_MENU_ID,
+	MAIN_MENU_MENU_ID,
 	EVENT_SCHEDULE_MENU_ID,
 	ACHIEVEMENTS_MENU_ID,
 	CHANGELOG_MENU_ID
@@ -1773,6 +1777,9 @@ export function createUi( ports: UiPorts ) {
 		[MARKET_MENU_ID]: { label: "Consignment Market", action: "system-menu-market" },
 		[JOB_HONOR_MENU_ID]: { label: "Job Honor Rank", action: "open-window:Job Honor Rank" },
 		[ATTENDANCE_CALENDAR_MENU_ID]: { label: "Attendance Calendar", action: "open-window:Attendance Calendar" },
+		// Port-only (#4961): the Main Menu shell (#3256); its entries
+		// live in main-menu-view.ts, one per child feature's row.
+		[MAIN_MENU_MENU_ID]: { label: "Main Menu", action: "open-window:Main Menu" },
 		// The v1.188 Collection Book (#4898): offered only on a shard that
 		// runs the book, so it is no Experimental row (see systemMenuExtras).
 		// Every port row here carries a literal English label - the native
@@ -1800,6 +1807,9 @@ export function createUi( ports: UiPorts ) {
 		if ( experimental.state().saved.consignmentMarket ) extras.push( MARKET_MENU_ID );
 		if ( experimental.state().saved.jobHonor ) extras.push( JOB_HONOR_MENU_ID );
 		if ( experimental.state().saved.attendanceCalendar ) extras.push( ATTENDANCE_CALENDAR_MENU_ID );
+		// The Main Menu stands while any of its children's rows is on
+		// (today Unique History's, #4961; later children extend this).
+		if ( experimental.state().saved.uniqueHistory ) extras.push( MAIN_MENU_MENU_ID );
 		// The shard's own switch, not an Experimental row: the book's
 		// snapshot arrived, its catalogue is published and both windows'
 		// layouts decoded (#4898), so the row never opens an empty frame.
@@ -2155,6 +2165,7 @@ export function createUi( ports: UiPorts ) {
 	// Port-only, not native: a unique kill's damage ranking (SRO_UNIQUE_DAMAGE_RANK).
 	const uniqueRankHud = createUniqueRankHud();
 	const uniqueStatusHud = createUniqueStatusHud( () => extensions.uniqueNotifyBook?.() ?? {} );
+	const uniqueHistoryHud = createUniqueHistoryHud();
 	// Port-only (#3531): the Unique Status window's last drawn list (its
 	// wheel and thumb drag find it here) and the server clock's base: the
 	// last feed's server time and the local time it landed, so the Died
@@ -3491,6 +3502,11 @@ export function createUi( ports: UiPorts ) {
 				sendGameplay( { kind: "academy-page", page: 1 } );
 			}
 		}
+		if ( next === "Unique History" ) {
+			// Port-only (#4961): opening the window asks the shard for
+			// its latest kills (0x7FDA); the answer draws when it comes.
+			sendGameplay( { kind: "unique-history" } );
+		}
 		// 69C150 sounds the resulting visible window, including a hotkey retarget.
 		// Sidebar selection calls 589960 directly and keeps its button-click cue.
 		if ( panel && (!wasOpen || intent !== "select") ) sound( "open" );
@@ -3655,7 +3671,7 @@ export function createUi( ports: UiPorts ) {
 		const bag = game.inventory,
 			avatars = game.avatarInventory ?? [],
 			item = (equip ? bag : avatars).find( i => i.slot === source );
-		if ( !item || !isAvatarItem( item.typeFlags ) ) return;
+		if ( !item || !isAvatarItem( item.typeFlags, item.codename ) ) return;
 		// Port-only (SRO_NASRUN, #4364): a Spirit arrives dormant and the
 		// server wears only an awake one, so an equip gesture on a dormant
 		// Spirit sends the use that wakes it (the v1.188 server's 3/1/14/1
@@ -6924,6 +6940,9 @@ export function createUi( ports: UiPorts ) {
 				}
 				dirty = true;
 			}
+		} else if ( id.startsWith( "unique-history-" ) ) {
+			// Port-only (#4961): the window's list steps.
+			if ( uniqueHistoryHud.click( id ) ) dirty = true;
 		} else if ( id === "server-event-close" ) {
 			serverEventHud.close();
 		} else if ( id.startsWith( MACRO_ID ) || id === "sro-macro-close" ) {
@@ -9613,6 +9632,16 @@ export function createUi( ports: UiPorts ) {
 					return;
 				}
 			}
+			if (
+				(event.kind === "scroll" || event.kind === "drag" || event.kind === "drag-end") &&
+				panel === "Unique History"
+			) {
+				// Port-only (#4961): the list's wheel and thumb live in the hud.
+				if ( uniqueHistoryHud.pointer( event ) ) {
+					dirty = true;
+					return;
+				}
+			}
 			if ( event.kind === "scroll" && panel === "Blocking" ) {
 				const area = controls.find( c => c.id === "blocking-list" );
 				if ( area && containsPoint( area.rect, event.x, event.y ) ) {
@@ -11405,7 +11434,7 @@ export function createUi( ports: UiPorts ) {
 						dirty = true;
 						return;
 					}
-					if ( item && isAvatarItem( item.typeFlags ) ) moveAvatar( true, item.slot );
+					if ( item && isAvatarItem( item.typeFlags, item.codename ) ) moveAvatar( true, item.slot );
 					else if ( item && useInventorySlot( item.slot ) ) dirty = true;
 					return;
 				}
@@ -11446,7 +11475,7 @@ export function createUi( ports: UiPorts ) {
 				}
 				if ( event.id.startsWith( "slot:" ) && view?.gameplay ) {
 					const avatar = view.gameplay.inventory.find( i =>
-						i.slot === Number( event.id.slice( 5 ) ) && isAvatarItem( i.typeFlags )
+						i.slot === Number( event.id.slice( 5 ) ) && isAvatarItem( i.typeFlags, i.codename )
 					);
 					if ( avatar ) {
 						moveAvatar( true, avatar.slot );
@@ -12942,6 +12971,7 @@ export function createUi( ports: UiPorts ) {
 					guildWarHud.reset( true );
 					uniqueRankHud.reset();
 					uniqueStatusHud.reset();
+					uniqueHistoryHud.reset();
 					eventCalendar.reset();
 					changelogHud.reset();
 					jobHonor.reset();
@@ -18849,6 +18879,97 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						}
 					}
 					endWindow( admission, "unique-status" );
+				}
+				if ( panel === "Main Menu" && game ) {
+					// Port-only, not native (#3256): the shell the epic's
+					// features open from, drawn from the operations
+					// main-menu-view.ts shapes; its buttons carry the
+					// open-window ids this page already dispatches.
+					const entries = mainMenuEntries( experimental.state().saved );
+					const height = mainMenuHeight( entries.length );
+					const admission = beginWindow();
+					const menuOps = mainMenuView( {
+						origin: windowOrigin( "MainMenu", [
+							(w - MAIN_MENU_WIDTH) / 2,
+							Math.max( 0, (h - height) / 3 ),
+							MAIN_MENU_WIDTH,
+							height
+						] ),
+						entries
+					} );
+					for ( const op of menuOps ) {
+						if ( op.kind === "box" ) {
+							windowBox( op.title, op.rect[0], op.rect[1], op.rect[2], op.rect[3] );
+							closeButton(
+								op.rect[0] + op.rect[2] - 26,
+								op.rect[1] + 10,
+								panelCloseId( "Main Menu" )
+							);
+						} else if ( op.kind === "button" ) {
+							button( op.id, op.label, op.rect[0], op.rect[1], op.rect[2], op.disabled, op.selected );
+						}
+					}
+					endWindow( admission, "main-menu" );
+				}
+				const uniqueHistoryState = uniqueHistoryHud.state();
+				if ( panel === "Unique History" && game ) {
+					// Port-only, not native (#4961): the window is drawn
+					// from the operations unique-history-view.ts shapes;
+					// this loop only paints them with the ordinary
+					// window primitives. The ask went out when the panel
+					// opened (setPanel); until the answer comes the
+					// window only waits.
+					const feed = next.gameplay?.uniqueHistory ?? null;
+					const admission = beginWindow();
+					const historyView = uniqueHistoryView( {
+						origin: windowOrigin( "UniqueHistory", [
+							(w - UNIQUE_HISTORY_WIDTH) / 2,
+							Math.max( 0, (h - UNIQUE_HISTORY_HEIGHT) / 3 ),
+							UNIQUE_HISTORY_WIDTH,
+							UNIQUE_HISTORY_HEIGHT
+						] ),
+						feed,
+						firstRow: uniqueHistoryState.firstRow,
+						serverNowMs: uniqueHistoryHud.serverNowMs( feed, next.simulationTimeMs ?? 0 )
+					} );
+					uniqueHistoryHud.noteDrawn( historyView.list );
+					for ( const op of historyView.ops ) {
+						if ( op.kind === "box" ) {
+							windowBox( op.title, op.rect[0], op.rect[1], op.rect[2], op.rect[3] );
+							closeButton(
+								op.rect[0] + op.rect[2] - 26,
+								op.rect[1] + 10,
+								panelCloseId( "Unique History" )
+							);
+						} else if ( op.kind === "text" ) {
+							quads.push(
+								...text.quads( op.value, op.rect, op.rect, op.color, {
+									hAlign: op.hAlign,
+									vAlign: op.vAlign,
+									overflow: "ellipsis"
+								} )
+							);
+						} else if ( op.kind === "rect" ) {
+							rect( op.rect, op.color );
+						} else if ( op.kind === "scrollbar" ) {
+							const bar = chatScrollbar(
+								op.id,
+								op.rect,
+								op.total,
+								op.page,
+								op.value,
+								resources.size,
+								full,
+								hover,
+								pressed
+							);
+							paths.push( ...bar.paths );
+							quads.push( ...bar.quads );
+							controls.push( ...bar.controls );
+							uniqueHistoryHud.noteDrawn( historyView.list, bar.travel );
+						}
+					}
+					endWindow( admission, "unique-history" );
 				}
 				// The bag scroll's box (561D50 opens type 0x21 at 562251) and
 				// 6AD990's type 0x24 box are one box: 52F460 runs 53259C for both,

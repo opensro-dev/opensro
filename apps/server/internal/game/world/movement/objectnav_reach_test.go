@@ -56,7 +56,7 @@ func reachScans(v *WaterValidator, from, to simulation.Spawn) string {
 	t, key, found, point := v.objectChordFirstContact(fromGrid.X, fromGrid.Z, from.Y, toGrid.X, toGrid.Z, to.Y, walk, simulation.GateRule{})
 	contact := fmt.Sprintf("%v %v %v %+v", t, key, found, point)
 	entry := "none"
-	if stand, at, visit := v.terrainOutlineEntry(fromGrid.X, fromGrid.Z, toGrid.X, toGrid.Z, 0); stand != nil {
+	if stand, at, visit, _ := v.terrainOutlineEntry(fromGrid.X, fromGrid.Z, toGrid.X, toGrid.Z, 0); stand != nil {
 		entry = fmt.Sprintf("%v %v %v %v %v %v %v %v", at, visit, stand.surface.seedRegionID, stand.setDX, stand.setDZ, stand.objectIndex, stand.meshIndex, stand.cellIndex)
 	}
 	// The deck-stand arbitration skips by point (objectnav_stand.go): the

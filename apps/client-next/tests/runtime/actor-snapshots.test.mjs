@@ -634,3 +634,32 @@ test("a spine aim in a new object is copied in full; the last source with an ent
 	assert.deepEqual( owner.update( [ aim( [ 0, .1, 0, .99 ] ) ] )[0].boneRotation.rotation, [ 0, .1, 0, .99 ] );
 	assert.equal( owner.update( [ base ] )[0].boneRotation, undefined, "a released aim clears the row" );
 });
+
+test("a moved copy whose entry names the row's source copies only its clocks and pose", () => {
+	const owner = createActorSnapshots(), base = Object.freeze( actor( 6, 4 ) );
+	owner.update( [ base ] );
+	const step = x => Object.freeze( { ...base, pose: { ...base.pose, x } } );
+	const first = step( 41 ), second = step( 42 );
+	assert.equal( owner.update( [ first ], new Map( [ [ first, { time: 1, base } ] ] ) )[0].pose.x, 41 );
+	const row = owner.update( [ second ], new Map( [ [ second, { time: 2, base } ] ] ) )[0];
+	assert.equal( row.pose.x, 42, "every copy names the same base" );
+	assert.equal( row.time, 2 );
+	assert.equal( owner.stats().copies, 1, "only the base was copied in full" );
+	assert.equal( owner.stats().clockCopies, 2 );
+	// The base itself, republished, is a clock copy and brings the pose back.
+	assert.equal( owner.update( [ base ], new Map( [ [ base, { time: 3 } ] ] ) )[0].pose.x, base.pose.x );
+	assert.equal( owner.stats().clockCopies, 3 );
+});
+
+test("a base the row did not come from does not skip the full copy, and the row adopts it", () => {
+	const owner = createActorSnapshots(), other = Object.freeze( actor( 8, 6 ) );
+	owner.update( [ other ] );
+	const base = Object.freeze( { ...other, opacity: .25 } );
+	const moved = Object.freeze( { ...base, pose: { ...base.pose, x: 70 } } );
+	const row = owner.update( [ moved ], new Map( [ [ moved, { time: 1, base } ] ] ) )[0];
+	assert.equal( row.opacity, .25, "a new base is copied in full" );
+	assert.equal( owner.stats().copies, 2 );
+	const next = Object.freeze( { ...base, pose: { ...base.pose, x: 71 } } );
+	assert.equal( owner.update( [ next ], new Map( [ [ next, { time: 2, base } ] ] ) )[0].pose.x, 71 );
+	assert.equal( owner.stats().clockCopies, 1, "the next copy of that base reads only clocks and pose" );
+});

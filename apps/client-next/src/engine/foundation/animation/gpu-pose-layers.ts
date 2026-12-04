@@ -11,11 +11,14 @@ pass's CharacterGpuSample; animation-pose.ts owns the layers themselves.
 
 ===========================================================================
 */
-import type { CharacterClip, CharacterGpuSample } from "@/engine/contracts/character";
+import type { CharacterClip, CharacterGpuLayer, CharacterGpuSample } from "@/engine/contracts/character";
 
 // The layers the GPU skeleton pass mixes (CharacterGpuSample): a
-// crossfade's two. More fall back to the CPU mixer.
-export const MAX_GPU_LAYERS = 2;
+// crossfade's two, and an action layered over a crossfade or a second
+// event layer. More are refused (gpuPoseRefusal).
+export const MAX_GPU_LAYERS = 4;
+// The body volume index that scales no bone (body-shape.ts).
+export const DEFAULT_BODY_VOLUME = 2;
 
 /*
 ================
@@ -31,71 +34,93 @@ export type PoseLayer = { clip: CharacterClip | undefined; time: number; weight:
 gpuPoseRefusal
 
 Why the GPU sampler cannot take these layers (null when it can): it
-samples at most MAX_GPU_LAYERS resident clips on the default body with no
-rotated bone.
+samples at most MAX_GPU_LAYERS clips, none of them a clip clipRefusals
+names (with the clip's cause). Body volume and a bone rotator ride the
+sample (CharacterGpuSample).
 ================
 */
 export function gpuPoseRefusal(
 	layers: readonly PoseLayer[],
-	gpuClips: ReadonlySet<CharacterClip>,
-	defaultBody: boolean,
-	rotatedNode: number
+	clipRefusals: ReadonlyMap<CharacterClip, string>
 ): string | null {
-	if ( !defaultBody ) return "body volume";
-	if ( rotatedNode >= 0 ) return "bone rotation";
 	// The mixer skips a layer without a clip or weight (sampleLayers):
 	// only the layers that contribute count.
 	let live = 0;
 	for ( const layer of layers ) {
 		if ( !layer.clip || layer.weight === 0 ) continue;
 		if ( ++live > MAX_GPU_LAYERS ) return "layers";
-		if ( !gpuClips.has( layer.clip ) ) return "clip not on gpu";
+		const clipRefusal = clipRefusals.get( layer.clip );
+		if ( clipRefusal ) return "clip not on gpu: " + clipRefusal;
 	}
 	return live ? null : "no clip";
 }
 
 /*
 ================
-gpuPoseSample
+GpuSampleRequest
 
-The layers gpuPoseRefusal accepted, written into request: the first clip
-and time, the second (or none) and how far toward it the mix goes.
+A pose's reusable sample (CharacterGpuSample): MAX_GPU_LAYERS layer records
+it rewrites, and the list of the live ones.
 ================
 */
-export function gpuPoseSample(
-	layers: readonly PoseLayer[],
-	request: { -readonly [K in keyof CharacterGpuSample]: CharacterGpuSample[K]; }
-): CharacterGpuSample {
-	let first: PoseLayer | undefined, second: PoseLayer | undefined;
-	for ( const layer of layers ) {
-		if ( !layer.clip || layer.weight === 0 ) continue;
-		if ( first ) second = layer;
-		else first = layer;
-	}
-	if ( !first?.clip ) throw Error( "No GPU pose layer" );
-	// Event tracks commit before timed ones (sampleLayers): the event layer
-	// of a split pair goes first.
-	if ( second && first.lane === "timed" && second.lane === "event" ) [first, second] = [ second, first ];
-	request.clip = first.clip!;
-	request.time = first.time;
-	request.next = second?.clip ?? null;
-	request.nextTime = second?.time ?? 0;
-	request.share = second ? layerMixShare( first, second ) : 0;
+export type GpuSampleRequest = {
+	layers: CharacterGpuLayer[];
+	volume: number;
+	female: boolean;
+	rotatedNode: number;
+	readonly rotation: Float32Array;
+	readonly slots: { clip: CharacterClip; time: number; weight: number; event: boolean; }[];
+};
+
+/*
+================
+createGpuSampleRequest
+================
+*/
+export function createGpuSampleRequest( clip: CharacterClip ): GpuSampleRequest {
+	const slots = Array.from( { length: MAX_GPU_LAYERS }, () => ({ clip, time: 0, weight: 0, event: false }) );
+	return {
+		layers: [],
+		slots,
+		volume: DEFAULT_BODY_VOLUME,
+		female: false,
+		rotatedNode: -1,
+		rotation: new Float32Array( 4 )
+	};
+}
+
+/*
+================
+gpuPoseSample
+
+The layers gpuPoseRefusal accepted, written into request: the live ones,
+event layers before timed ones (sampleLayers commits the event lane
+first), each lane in its own order.
+================
+*/
+export function gpuPoseSample( layers: readonly PoseLayer[], request: GpuSampleRequest ): CharacterGpuSample {
+	request.layers.length = 0;
+	writeLane( layers, "event", request );
+	writeLane( layers, "timed", request );
+	if ( !request.layers.length ) throw Error( "No GPU pose layer" );
 	return request;
 }
 
 /*
 ================
-layerMixShare
+writeLane
 
-How far toward the second layer a node both animate is mixed, as the CPU
-mixer computes it: one lane accumulates by w/(sum+w); across lanes the
-event layer commits min(w, 1) first and the timed one gets only the
-remaining headroom.
+Appends lane's live layers to request's list, in their order.
 ================
 */
-export function layerMixShare( first: PoseLayer, second: PoseLayer ): number {
-	if ( first.lane === second.lane ) return second.weight / (first.weight + second.weight);
-	const committed = Math.min( first.weight, 1 ), weight = Math.min( second.weight, 1 - committed );
-	return weight > 0 ? weight / (committed + weight) : 0;
+function writeLane( layers: readonly PoseLayer[], lane: PoseLayer["lane"], request: GpuSampleRequest ) {
+	for ( const layer of layers ) {
+		if ( layer.lane !== lane || !layer.clip || layer.weight === 0 ) continue;
+		const slot = request.slots[request.layers.length]!;
+		slot.clip = layer.clip;
+		slot.time = layer.time;
+		slot.weight = layer.weight;
+		slot.event = lane === "event";
+		request.layers.push( slot );
+	}
 }

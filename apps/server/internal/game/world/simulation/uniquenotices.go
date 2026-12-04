@@ -14,6 +14,11 @@ An instance layer speaks only when its world announces its uniques
 no control, and the data-driven worlds read a per-world switch the port
 does not model, so every other layer keeps its notices to itself.
 
+The one switch the port does model is the Forgotten World's: its 22 band
+worlds take the shard's notices over (temple.SilencesUniqueNotices), so a
+boss slain there is not recorded either. The shard never hears of it, and
+the community kill record and leaderboard follow (#5632).
+
 ===========================================================================
 */
 
@@ -22,6 +27,7 @@ package simulation
 import (
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/instance"
+	"opensro.online/server/internal/game/world/temple"
 )
 
 // The 0x3058 kinds: a unique appeared, a unique fell.
@@ -63,6 +69,9 @@ func (s *MonsterState) RecordUniqueKiller(division string, gid uint32, name stri
 	if !ok || instance.Arena || instance.CurrentHP != 0 || !instance.Announces() || state.uniqueDeaths[gid] {
 		return 0, false
 	}
+	if populationSilencesUniques(state) {
+		return 0, false
+	}
 	if state.uniqueDeaths == nil {
 		state.uniqueDeaths = map[uint32]bool{}
 	}
@@ -76,6 +85,22 @@ func (s *MonsterState) RecordUniqueKiller(division string, gid uint32, name stri
 	state.uniqueKillers[gid] = name
 	state.uniqueNotices = append(state.uniqueNotices, uniqueNotice(uniqueNoticeDeath, instance.Ref.RefObjID, name))
 	return instance.Ref.RefObjID, true
+}
+
+/*
+================
+populationSilencesUniques
+
+Whether the world that owns a population takes the unique notices over
+(temple.SilencesUniqueNotices): its uniques' deaths are not recorded. A
+population whose lease names no world (the zero state
+populationForObject answers with when nothing holds the gid) is not
+silenced.
+================
+*/
+func populationSilencesUniques(state *divisionMonsterState) bool {
+	definition, ok := instance.Lookup(state.lease.ID.Definition())
+	return ok && temple.SilencesUniqueNotices(definition.CodeName)
 }
 
 /*

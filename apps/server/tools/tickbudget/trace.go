@@ -57,6 +57,11 @@ milliseconds; the caller divides by the trace window's tick count.
 ================
 */
 type traceStats struct {
+	// Regioned: read by the server's zone regions (regions.go); Ticks
+	// and TickWallMs are then the trace's own phase:total regions.
+	Regioned    bool
+	Ticks       int64
+	TickWallMs  float64
 	Goroutines  int
 	DurationMs  float64
 	RunningMs   float64
@@ -222,6 +227,11 @@ func reduceTrace(path string) (*traceStats, error) {
 	tick, first, last, err := findTickGoroutines(path)
 	if err != nil {
 		return nil, err
+	}
+	if regioned, err := traceHasRegions(path); err != nil {
+		return nil, err
+	} else if regioned {
+		return reduceRegionTrace(path, first, last)
 	}
 	if len(tick) == 0 {
 		return nil, fmt.Errorf("%s: no goroutine stack passes through a tick entry (%s)", path, strings.Join(tickStackMarkers, ", "))
