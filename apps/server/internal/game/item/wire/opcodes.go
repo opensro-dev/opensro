@@ -332,6 +332,11 @@ const (
 	// durability attribute (instance blob (+0xc0)[5]; itemdata Dur_U > 0)
 	// refuses to equip while its current durability reads 0.
 	ErrCodeCantEquipRazed uint8 = 0x37
+	// ErrCodeFortressPosition is UIIT_STT_FORT_ITEMUSE_ERROR_POSITION
+	// (01:e0, guide type 5), the low byte of the server's 0x18E0: a
+	// fortress siege weapon equipped without a guild, a member record or
+	// a fortress role its role mask names.
+	ErrCodeFortressPosition uint8 = 0xE0
 	// ErrCodeTargetGone is UIIT_MSG_STRGERR_INVALID_TARGET (01:03, "Cannot
 	// find target"): the ground item is already gone. The v1.188 server's
 	// pickup gate sets 3 before its object lookup and returns it when the

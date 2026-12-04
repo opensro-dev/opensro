@@ -343,6 +343,7 @@ import {
 	withoutSummonPrompt,
 	type SocialCommand
 } from "@/engine/foundation/gameplay/social";
+import { guildSelf } from "@/engine/foundation/gameplay/social-roster";
 import { partySummonRefusalKey } from "@/engine/foundation/gameplay/party-summon";
 import {
 	attendantExitRequest,
@@ -1089,6 +1090,7 @@ sent. A cost whose vital inputs are unknown waits for the server's answer.
 			mounted: !!local.mountedOn,
 			seated: local.movementMode === MOVEMENT_SEATED,
 			equipped: inventory.state().inventory,
+			fortressRole: guildSelf( social )?.role,
 			// 59D870 reads the effects on the caster and its running cast.
 			effects: combat.state().attachedEffects.filter( effect => effect.gid === localGid ).map( effect =>
 				catalog.find( row => row.id === effect.skill )?.admit?.replace
@@ -8189,6 +8191,7 @@ runs (native 00687520).
 			mounted: !!local.mountedOn,
 			seated: local.movementMode === MOVEMENT_SEATED,
 			equipped: bag,
+			fortressRole: guildSelf( social )?.role,
 			effects: replaceEffects,
 			casting
 		} );
@@ -8229,6 +8232,7 @@ runs (native 00687520).
 					mounted: !!local.mountedOn,
 					seated: local.movementMode === MOVEMENT_SEATED,
 					equipped: macroInventoryAfterSwap( bag, swap.source, swap.destination ),
+					fortressRole: guildSelf( social )?.role,
 					effects: replaceEffects,
 					casting
 				} );

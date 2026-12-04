@@ -379,10 +379,10 @@ func skillEquipmentRefusal(c *enterworld.Character, items enterworld.ItemRefSour
 		code = 0x300d
 	case tid4 == 0x10:
 		// The fortress siege check runs at every cast: the worn
-		// weapon's role mask (media column 124) must share a bit
-		// with the caster's fortress-guild role. Without a member
-		// record the role reads 0 and shares nothing, so a guild-less
-		// or role-less caster is refused like a mismatched one.
+		// weapon's role mask (Param5, itemdata column 126) must share
+		// a bit with the caster's fortress-guild role. Without a guild
+		// or member record the role reads 0 and shares nothing, so a
+		// guild-less or role-less caster is refused like a mismatched one.
 		ref, _, worn := eq.Item(6)
 		if !worn || ref == nil || fortressRole&uint8(ref.FortressRoleMask) == 0 {
 			code = 0x3047

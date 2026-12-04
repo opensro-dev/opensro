@@ -34,6 +34,8 @@ needs the switch, and taking one off never does.
 */
 func (rt *Runtime) applyAvatarTransfer(divisionID string, c *enterworld.Character, q wire.ItemMoveRequest) OpResult {
 	result := failureResult(wire.ErrCodeInvalidRequest)
+	// Read before the commit door: the guild store has its own lock.
+	fortressRole := rt.guildFortressRole(divisionID, c)
 	rt.deps.Update(c, "avatar-transfer", func() bool {
 		if c.DeletePending {
 			return false
@@ -105,7 +107,7 @@ func (rt *Runtime) applyAvatarTransfer(divisionID string, c *enterworld.Characte
 			if socket == avatarAttachmentSocket && !dress {
 				return false
 			}
-			requirements := equipRequirements(rt.deps.ItemReferences(), c, rt.FortressGuildRole, rt.Now().Unix())
+			requirements := equipRequirements(rt.deps.ItemReferences(), c, fortressRole, rt.Now().Unix())
 			if requirements != nil {
 				if requirements.PreExclusivity(item) != nil || requirements.PostExclusivity(item) != nil {
 					return false

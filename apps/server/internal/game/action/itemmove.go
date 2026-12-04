@@ -190,6 +190,8 @@ func (rt *Runtime) applyInventoryMove(
 	// ended effects, after the same door.
 	var dismissed []*enterworld.CharacterCOS
 
+	// Read before the commit door: the guild store has its own lock.
+	fortressRole := rt.guildFortressRole(divisionID, character)
 	rt.deps.Update(character, "inv-move", func() bool {
 		if character.DeletePending {
 			return false
@@ -202,7 +204,7 @@ func (rt *Runtime) applyInventoryMove(
 		inv.Requirements = equipRequirements(
 			rt.deps.ItemReferences(),
 			character,
-			rt.FortressGuildRole,
+			fortressRole,
 			rt.Now().Unix(),
 		)
 

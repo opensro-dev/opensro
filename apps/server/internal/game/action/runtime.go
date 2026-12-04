@@ -1016,10 +1016,6 @@ type Runtime struct {
 	// reports nothing.
 	NoteQuestKillSite func(character *enterworld.Character, monsterCodename string, fell simulation.Spawn)
 
-	// FortressGuildRole supplies the optional fortress membership role used
-	// by siege-weapon equip requirements. Nil means no member record.
-	FortressGuildRole FortressGuildRoleResolver
-
 	// InsideClosedObject reports a pose inside an object no walk can enter
 	// (movement.WaterValidator.InsideClosedObject); nil disables the
 	// placement guard (placementguard.go).

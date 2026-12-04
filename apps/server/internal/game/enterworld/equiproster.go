@@ -158,10 +158,10 @@ type ItemRef struct {
 	CureChance   int64
 	CureGradeSub int64
 	CureLevels   [6]int64
-	// FortressRoleMask is media column 124 (native +0x2ac / ref[0xab],
-	// LOW BYTE compared): the fortress-guild role bits allowed to wield a
-	// fortress siege weapon (client 789C60 bit 0x400). Only the 14
-	// TID-(3,1,6,16) hammer/axe rows carry it, all -1 (0xff = any role).
+	// FortressRoleMask is Param5, itemdata column 126 (client ref +0x2AC,
+	// LOW BYTE compared): the fortress-guild role bits allowed to equip
+	// and use a fortress siege weapon. The 14 TID-(3,1,6,16) hammer/axe
+	// rows all carry 35 = 0x23 (commander 1 | deputy 2 | engineer 0x20).
 	// Default 0 - non-fortress items never reach the compare (the TID
 	// gate refuses the leg first).
 	FortressRoleMask int64
