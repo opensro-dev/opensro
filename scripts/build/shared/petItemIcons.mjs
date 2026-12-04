@@ -4,6 +4,7 @@
 petItemIcons.mjs - publish owned pet gear icons and the skill-family atlas
 
 Port-only: original painted gear and skill atlases exported to native UI sizes.
+The gear icons publish as .texture, the name the item icon column asks for.
 Full CIF builds and the focused pet-loot family share this publication step.
 
 ===========================================================================
@@ -15,6 +16,13 @@ import { runDeclaredPython } from "./declaredPython.mjs";
 import { copyIntoPublicTree, writeIntoPublicTree } from "./publicWrite.mjs";
 import { publicRoot, rebuildRoot } from "../world/paths.mjs";
 import { PORT_ITEMS } from "./portItemRows.mjs";
+import { toPublicImagePath } from "./assetPaths.mjs";
+import { bgraOf } from "../textures/gameImages.mjs";
+import { D3DFMT_A8R8G8B8 } from "../textures/nativeTextureSource.mjs";
+import { ntxContainer } from "../textures/textureContainers.mjs";
+
+// pet_item_icons.py draws each icon at this size.
+const ICON_SIZE = 32;
 
 // The painted sources pet_item_icons.py opens (pet-gear-<slot>[-10].png).
 const PET_ART_ROOT = path.join( rebuildRoot, "docs", "pet-expansion", "assets" );
@@ -39,9 +47,11 @@ export async function buildPetItemIcons() {
 		const degree = String( icon.degree ).padStart( 2, "0" );
 		const nativePath = `item\\pet\\${icon.slot}_${degree}.ddj`;
 		if ( !paths.delete( nativePath ) ) throw Error( `Unexpected pet icon ${nativePath}` );
-		const publicPath = "/assets/images/Media_extracted/icon/" +
-			nativePath.replaceAll( "\\", "/" ).replace( ".ddj", ".png" );
-		await writeIntoPublicTree( path.join( publicRoot, publicPath.slice( 1 ) ), Buffer.from( icon.png, "base64" ) );
+		// The path the item icon column names: every archive icon publishes as .texture.
+		const publicPath = toPublicImagePath( "Media_extracted", `icon\\${nativePath}` );
+		const level = bgraOf( Buffer.from( icon.rgba, "base64" ) );
+		const texture = ntxContainer( ICON_SIZE, ICON_SIZE, D3DFMT_A8R8G8B8, [ level ] );
+		await writeIntoPublicTree( path.join( publicRoot, publicPath.slice( 1 ) ), texture );
 		files.push( publicPath );
 	}
 	if ( paths.size ) throw Error( "Incomplete pet icon export: " + [ ...paths ].join( ", " ) );

@@ -41,10 +41,6 @@ const SELF = "scripts/checks/check_native_images.mjs";
 const ARCHIVE_TO_PNG = /\.(?:ddj|dds|tga|bmp)\b[^\n]{0,24}["'`]\.png["'`]/i;
 const PYTHON_PNG_WRITERS = /\b(?:write_png|png_bytes)\s*\(|import[^\n]*\b(?:write_png|png_bytes)\b/;
 const PIXEL_DECODE = /\bgameImagePng(?:Sync)?\s*\(/;
-// The modules that name a port-drawn image after its archive source, and why.
-const DRAWN_NAMES = new Map( [
-	[ "scripts/build/shared/petItemIcons.mjs", "pet item icons are drawn by the port, named after the DDJ slot" ]
-] );
 // The modules that decode an archive image to pixels, and why.
 const DECODERS = new Map( [
 	[ "scripts/build/textures/gameImages.mjs", "the owner: defines the decoders" ],
@@ -193,7 +189,7 @@ function fileProblems( file ) {
 	const lines = readFileSync( file, "utf8" ).split( "\n" );
 	for ( const [index, line] of lines.entries() ) {
 		const at = `${file}:${index + 1}: `;
-		if ( ARCHIVE_TO_PNG.test( line ) && !DRAWN_NAMES.has( file ) ) {
+		if ( ARCHIVE_TO_PNG.test( line ) ) {
 			problems.push( at + "maps an archive image to a .png name" );
 		}
 		if ( file.endsWith( ".py" ) && PYTHON_PNG_WRITERS.test( line ) ) {
