@@ -22,8 +22,8 @@ import (
 const (
 	// censusTestNow is the reschedule clock, well past the grace a
 	// first prepareDormancy with no players leaves.
-	censusTestNow int64 = 100000
-	censusTestGid       = 123
+	censusTestNow int64  = 100000
+	censusTestGid uint32 = 123
 )
 
 /*
