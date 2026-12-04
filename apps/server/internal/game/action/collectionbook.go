@@ -13,8 +13,9 @@ consuming one item from the stack. An already-registered talisman is
 refused with the native error 0x1818 and kept; a codename the book does
 not name is refused with error 2. Success is the ordinary item-use reply
 followed by the port's own snapshot frame of the new state (section 3,
-port choice 3). No casting time: the native 0x30DA gauge belongs to quest
-scripts, not to this path (follow-up in the finding).
+port choice 3). No casting time: the v1.188 item-use packet handler calls
+the use inline and registers immediately, and the 0x30DA cast gauge is only
+ever sent by the quest countdown command (#5285).
 
 ===========================================================================
 */
