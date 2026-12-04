@@ -18,6 +18,8 @@ const { partyMatchColumnCell, PARTY_MATCH_CENTER_ALIGN } = await import(
 	"../../src/engine/foundation/ui/party-match-columns.ts"
 );
 
+/** @typedef {import("../../src/engine/contracts/ui").UiRect} UiRect */
+
 // ifpartymatch.txt header buttons (window coordinates) and the window's left edge.
 const WINDOW_X = 200;
 const header = rect => ({ rect });
@@ -28,6 +30,7 @@ const PAGE = {
 	GDR_PARTYMATCH_SLOTLIST_NUM_BTN: header( [ 635, 122, 0, 0 ] )
 };
 // The authored race cell of the first slot: x 101 in a slot at window x 28.
+/** @type {UiRect} */
 const RACE_CELL = [ WINDOW_X + 28 + 101, 151, 31, 11 ];
 
 test("the race spans its header column, centered, on the slot's row", () => {
@@ -37,11 +40,12 @@ test("the race spans its header column, centered, on the slot's row", () => {
 });
 
 test("the purpose spans its header column too", () => {
-	const cell = partyMatchColumnCell( "OBJECT", [ 794, 151, 37, 11 ], 0, PAGE, WINDOW_X );
+	const cell = partyMatchColumnCell( "OBJECT", /** @type {UiRect} */ ([ 794, 151, 37, 11 ]), 0, PAGE, WINDOW_X );
 	assert.deepEqual( cell.rect, [ WINDOW_X + 587, 151, 48, 11 ] );
 });
 
 test("other columns, and a window without the headers, keep the authored cell", () => {
+	/** @type {UiRect} */
 	const name = [ 378, 151, 78, 11 ];
 	assert.deepEqual( partyMatchColumnCell( "NAME", name, 0, PAGE, WINDOW_X ), { rect: name, hAlign: 0 } );
 	assert.deepEqual( partyMatchColumnCell( "RACE", RACE_CELL, 0, {}, WINDOW_X ), { rect: RACE_CELL, hAlign: 0 } );

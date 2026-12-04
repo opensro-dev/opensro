@@ -20,7 +20,6 @@ the row's top and height. Every other column keeps its authored cell.
 */
 
 import type { UiRect } from "@/engine/contracts/ui";
-import type { AuthoredControl } from "@/engine/foundation/ui/authored-layout";
 
 // The slot value whose cell becomes its header column: the header button
 // that starts the column, and the one that starts the next column.
@@ -45,7 +44,7 @@ export function partyMatchColumnCell(
 	key: string,
 	cell: UiRect,
 	hAlign: number,
-	page: Readonly<Record<string, AuthoredControl | undefined>>,
+	page: Readonly<Record<string, { readonly rect: UiRect; } | undefined>>,
 	windowX: number
 ): { rect: UiRect; hAlign: number; } {
 	const column: readonly [string, string] | undefined =
