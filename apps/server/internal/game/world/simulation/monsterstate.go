@@ -67,15 +67,18 @@ type divisionMonsterState struct {
 	// static lists change.
 	interestMemo map[worldgeom.InterestBlock]*interestMemoEntry
 	// interestStatics holds, per region, the byRegion entries that have
-	// no mover; a region's row is built on its first read under the
-	// current interestStaticsStamp and dropped when the stamp moves.
-	interestStatics      map[uint16][]uint32
-	interestStaticsStamp interestStaticsStamp
-	// byRegionGeneration advances on every byRegion write
-	// (listRegionGid, removeRegionGid).
-	byRegionGeneration uint64
-	uniqueNotices      []Frame
-	uniqueDeaths       map[uint32]bool
+	// no mover; a region's row is built on its first read and dropped
+	// when its region changes (monster_statics.go). staticsGeneration
+	// moves on every drop; staticsMovers is the storage whose roster
+	// journal the rows have absorbed; listedRegion and listedTwice say
+	// which region lists a gid.
+	interestStatics   map[uint16][]uint32
+	staticsGeneration uint64
+	staticsMovers     *moverStorage
+	listedRegion      map[uint32]uint16
+	listedTwice       map[uint32]struct{}
+	uniqueNotices     []Frame
+	uniqueDeaths      map[uint32]bool
 	// uniqueKillers retains each slain unique's killer name for
 	// owners that judge a kill after the fact (the EventBot's
 	// Random Unique, #3537); cleared with the death record.

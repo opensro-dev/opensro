@@ -858,7 +858,7 @@ func (state *divisionMonsterState) removeRegionGid(regionID uint16, gid uint32) 
 		if candidate != gid {
 			continue
 		}
-		state.byRegionGeneration++
+		state.dropRegionStatics(regionID)
 		gids[index] = gids[len(gids)-1]
 		gids = gids[:len(gids)-1]
 		if len(gids) == 0 {
@@ -866,6 +866,7 @@ func (state *divisionMonsterState) removeRegionGid(regionID uint16, gid uint32) 
 		} else {
 			state.byRegion[regionID] = gids
 		}
+		state.forgetListing(regionID, gid)
 		return
 	}
 }
@@ -874,11 +875,12 @@ func (state *divisionMonsterState) removeRegionGid(regionID uint16, gid uint32) 
 ================
 listRegionGid
 
-The one way into byRegion: the interest scan's static lists key on
-byRegionGeneration.
+The one way into byRegion: the interest scan's static rows are dropped
+per region on its listing changes (monster_statics.go).
 ================
 */
 func (state *divisionMonsterState) listRegionGid(regionID uint16, gid uint32) {
-	state.byRegionGeneration++
+	state.dropRegionStatics(regionID)
+	state.noteListing(regionID, gid)
 	state.byRegion[regionID] = append(state.byRegion[regionID], gid)
 }

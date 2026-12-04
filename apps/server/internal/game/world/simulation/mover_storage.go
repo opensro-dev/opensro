@@ -171,6 +171,12 @@ type moverStorage struct {
 	// blocks keeps interest-block membership between scans
 	// (mover_block_index.go).
 	blocks moverBlockIndex
+
+	// rosterJournal lists the gids whose row arrived or left since the
+	// statics last read it (takeRosterJournal); past
+	// maxRosterJournal entries only rosterOverflow is kept.
+	rosterJournal  []uint32
+	rosterOverflow bool
 }
 
 /*
@@ -220,7 +226,7 @@ func (s *moverStorage) set(gid uint32, row monster.MoverState) {
 	}
 	slot, exists := s.slotOf(gid)
 	if !exists {
-		s.blocks.rosterGeneration++
+		s.noteRoster(gid)
 		slot = uint32(len(s.slots))
 		s.slots = append(s.slots, moverSlot{gid: gid})
 		s.byGID[gid] = slot
@@ -959,7 +965,7 @@ func (s *moverStorage) remove(gid uint32) {
 		return
 	}
 	s.blocks.leaveSlot(slot, gid, s.slotOf)
-	s.blocks.rosterGeneration++
+	s.noteRoster(gid)
 	s.spatial.remove(gid, s.slots[slot].rec.interestBounds())
 	last := uint32(len(s.slots) - 1)
 	if slot != last {
