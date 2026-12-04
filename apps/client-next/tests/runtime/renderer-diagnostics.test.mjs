@@ -176,7 +176,11 @@ test("texture features are empty once no device will learn them, so texture read
 	assert.equal( devices.length, 9, "eight recoveries are attempted" );
 	devices[8].phase = "failed";
 	renderer.frame( { width: 1024, height: 768 } );
-	assert.equal( devices.length, 9, "then the renderer gives up" );
+	// One more recovery remains: the software-adapter attempt (#4882).
+	assert.equal( devices.length, 10, "the software attempt follows the ladder" );
+	devices[9].phase = "failed";
+	renderer.frame( { width: 1024, height: 768 } );
+	assert.equal( devices.length, 10, "then the renderer gives up" );
 	assert.deepEqual( await renderer.textureFeatures(), [] );
 	renderer.dispose();
 });

@@ -473,10 +473,13 @@ export function createRenderer(
 		characters.invalidate();
 		world.invalidate();
 		device.dispose();
+		// Read which attempt this is before began() counts it: the
+		// software attempt asks the browser for its fallback adapter.
+		const fallbackAdapter = deviceRecovery.fallback();
 		deviceRecovery.began();
 		residentUi.clear();
 		residentUiProduct = null;
-		device = createDevice( diagnostics.gpuTiming, diagnostics.gpuAnimation !== false, true );
+		device = createDevice( diagnostics.gpuTiming, diagnostics.gpuAnimation !== false, true, fallbackAdapter );
 		startWatch.replaced( performance.now() );
 		followFeatures( device );
 		device.textureOptions( video.records[video.active][8] === 1, video.records[video.active][9]! );

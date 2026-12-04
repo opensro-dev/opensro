@@ -3,8 +3,9 @@
 
 device-recovery.test.mjs - the paced device recovery budget
 
-Pins device-recovery.ts on its own: eight paced attempts, then the budget
-renewed after a stable minute of running. Split from lifecycle.test.mjs,
+Pins device-recovery.ts on its own: eight paced attempts, one
+software-adapter attempt after them (#4882), then the budget renewed
+after a stable minute of running. Split from lifecycle.test.mjs,
 which drives the same owner through the renderer.
 
 ===========================================================================
@@ -24,7 +25,9 @@ load
 async function load( file ) {
 	return import( sourceFileUrl( path.join( root, file ) ).href );
 }
-const { createDeviceRecovery } = await load( "src/engine/foundation/rendering/device-recovery.ts" );
+const { createDeviceRecovery, isDeviceCreationRefusal } = await load(
+	"src/engine/foundation/rendering/device-recovery.ts"
+);
 test("device recovery paces eight attempts and renews after a stable minute", () => {
 	const recovery = createDeviceRecovery();
 	// The first attempt is due at once; each later one waits out its
@@ -42,7 +45,14 @@ test("device recovery paces eight attempts and renews after a stable minute", ()
 		assert.equal( recovery.due( failedAt + wait ), true );
 		recovery.began();
 	}
-	assert.equal( recovery.pending(), false, "eight attempts bound the budget" );
+	// The ladder is spent, but one software-adapter attempt remains
+	// (#4882): due at once, and only once.
+	assert.equal( recovery.fallback(), true, "the software attempt is next" );
+	assert.equal( recovery.pending(), true, "the software attempt remains" );
+	assert.equal( recovery.due( 999999 ), true, "the software attempt is due at once" );
+	recovery.began();
+	assert.equal( recovery.fallback(), false );
+	assert.equal( recovery.pending(), false, "eight attempts and the software one bound the budget" );
 	assert.equal( recovery.due( 999999 ), false );
 
 	const renewed = createDeviceRecovery();
@@ -54,4 +64,27 @@ test("device recovery paces eight attempts and renews after a stable minute", ()
 	renewed.running( 70001 );
 	renewed.running( 130001 );
 	assert.equal( renewed.due( 140000 ), true, "a stable minute restores the immediate attempt" );
+
+	// Renewal restores the software attempt too, behind the ladder.
+	const spent = createDeviceRecovery();
+	for ( let attempt = 0; attempt < 9; attempt++ ) spent.began();
+	assert.equal( spent.pending(), false, "ladder and software attempt spent" );
+	spent.running( 10000 );
+	spent.running( 70001 );
+	assert.equal( spent.pending(), true, "a stable minute restores the budget" );
+	assert.equal( spent.fallback(), false, "hardware attempts come first again" );
+});
+
+test("the device-creation refusals are the ones only a browser restart cures", () => {
+	assert.equal(
+		isDeviceCreationRefusal(
+			"OperationError: Failed to execute 'requestDevice' on 'GPUAdapter': ID3D12Device::CreateCommandQueue failed"
+		),
+		true
+	);
+	assert.equal( isDeviceCreationRefusal( "OperationError: D3D12CreateDevice failed (0x887A0005)" ), true );
+	assert.equal( isDeviceCreationRefusal( new Error( "ID3D12Device::CreateTexture2D failed" ) ), true );
+	assert.equal( isDeviceCreationRefusal( "Device lost (destroyed): Device was destroyed." ), false );
+	assert.equal( isDeviceCreationRefusal( "OperationError: Not enough memory left." ), false );
+	assert.equal( isDeviceCreationRefusal( null ), false );
 });

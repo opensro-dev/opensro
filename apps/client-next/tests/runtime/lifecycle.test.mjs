@@ -530,25 +530,37 @@ test("device loss rebuilds only renderer resources and bounds repeated recovery"
 		for ( let attempt = 3; attempt < 10; attempt++ ) {
 			await loseAndRecover( attempt );
 		}
-		assert.equal( configured, 11 );
-		assert.equal( unconfigured, 10 );
-		assert.equal( submissions, 12 );
-		assert.equal( mipSubmissions, 11 );
-		devices[10].lose( { reason: "unknown", message: "repeated loss" } );
+		// The budget's last attempt is the software-adapter one (#4882):
+		// due at once, it replaces like the hardware ones, and only its
+		// loss is final. No clock jump here: a start still building when
+		// the clock leaps reads as stalled, and a stalled software start
+		// is final too, so this step keeps the paced helper's clock still.
+		devices[10].lose( { reason: "unknown", message: "fixture loss" } );
+		await settle();
+		renderer.frame( { width: 100, height: 100 } );
+		assert.ok( devices[10].device.destroyed );
+		await settle();
+		renderer.frame( { width: 100, height: 100 } );
+		assert.equal( renderer.phase(), "running" );
+		assert.equal( configured, 12 );
+		assert.equal( unconfigured, 11 );
+		assert.equal( submissions, 13 );
+		assert.equal( mipSubmissions, 12 );
+		devices[11].lose( { reason: "unknown", message: "repeated loss" } );
 		await settle();
 		renderer.frame( { width: 100, height: 100 } );
 		assert.equal( renderer.phase(), "failed" );
-		assert.equal( devices.length, 11 );
-		assert.equal( uploads, 11 );
+		assert.equal( devices.length, 12 );
+		assert.equal( uploads, 12 );
 		assert.equal( imageDisposals, 0 );
 		renderer.dispose();
 		assert.equal( imageDisposals, 1 );
 		// The sun cascade's 1x1 dummy depth view (bindings 13/14) is one
 		// more texture a generation; the cascade itself stays unbuilt while
 		// the stage is off.
-		assert.equal( textureDisposals, 55 );
+		assert.equal( textureDisposals, 60 );
 		renderer.dispose();
-		assert.equal( textureDisposals, 55 );
+		assert.equal( textureDisposals, 60 );
 		assert.equal( imageDisposals, 1 );
 	} finally {
 		if ( old ) Object.defineProperty( globalThis, "navigator", old );
