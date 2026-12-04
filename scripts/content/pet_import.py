@@ -18,7 +18,8 @@ Selection is by codename family (the codename minus its trailing level
 number): COS_P_ kinds with leveled rows are attack (growth) pets, COS_P_
 kinds with one level are pickup pets, COS_T_ are transports, COS_C_ are
 vehicles and trade animals. COS_GUARD_ and COS_GUILD_ rows are mercenary
-and guild systems, not pets, and never candidates. Fellow kinds
+and guild systems, and COS_T_FORTRESS_ rows siege weapons: not pets, and
+never candidates. Fellow kinds
 (COS_F_) ride the attack-pet lane (#3328, inference recorded there):
 the persistent summoner admits them by their rows' own band and they
 fight with their native per-level rows, like every summonable kind
@@ -140,7 +141,10 @@ NAME_KEY_TYPOS = {
 	"SN_ITEM_PET2_SCROLL_ASS__GRYPHON_A": "SN_ITEM_PET2_SCROLL_ASS_GRYPHON_A",
 	"SN_ITEM_PET2_SCROLL_ASS__GRYPHON_A_TT_DESC": "SN_ITEM_PET2_SCROLL_ASS_GRYPHON_A_TT_DESC",
 }
-EXCLUDED_PREFIXES = ("COS_GUARD_", "COS_GUILD_")
+# v1.150's catapult and battering ram (COS_T_FORTRESS_*) are fortress-war
+# weapons that strike only gates and towers, not transports; the native
+# mall never sells their scrolls (#5211, pet_inference's siege note).
+EXCLUDED_PREFIXES = ("COS_GUARD_", "COS_GUILD_", "COS_T_FORTRESS_")
 # A developer's test row (v1.696 COS_T_BEHEMOTH_TEST: no scroll, a copy
 # of the Behemoth) is no kind at all (mall_avatar_import's _TEST rule).
 EXCLUDED_SUFFIXES = ("_TEST",)
