@@ -74,6 +74,7 @@
 		"external-item-effects.test.mjs",
 		"flight-effect-life.test.mjs",
 		"fortress-map.test.mjs",
+		"fortress-npc-tax.test.mjs",
 		"fortress-production.test.mjs",
 		"fortress-structure-delete.test.mjs",
 		"fortress-tax.test.mjs",
