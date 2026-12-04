@@ -189,6 +189,9 @@ func (s *MonsterState) ReinstallStructures(divisionID string, world instance.ID,
 		if s.attemptNestSpawn(state, index, nowMs) {
 			installed++
 		}
+		// A zone the spawn refused stays eligible: re-arm its callback
+		// (scheduleNest parks the ones that stand again).
+		s.scheduleNest(state, index, nowMs)
 	}
 	return installed
 }
@@ -251,9 +254,12 @@ func (s *MonsterState) SetStructureOccupant(divisionID string, world instance.ID
 		n.occupant = refObjID
 	}
 	if n.vacant {
+		s.scheduleNest(state, index, nowMs)
 		return true
 	}
-	return s.attemptNestSpawn(state, index, nowMs)
+	placed := s.attemptNestSpawn(state, index, nowMs)
+	s.scheduleNest(state, index, nowMs)
+	return placed
 }
 
 /*

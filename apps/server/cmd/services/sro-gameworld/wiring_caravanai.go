@@ -76,8 +76,13 @@ type caravanRuntimeState struct {
 	// caravanPreyAt is this pass's entered players and where they
 	// stand, read once (caravanPreyCandidates); caravanPreyStale
 	// marks it for a re-read after any agent acted.
-	caravanPreyAt         []caravanPreyCandidate
-	caravanPreyStale      bool
+	caravanPreyAt    []caravanPreyCandidate
+	caravanPreyStale bool
+	// caravanViewers is where this pass's players in the default world
+	// stand, read once (caravanViewerPositions); caravanFarDueMs is when
+	// each resting agent steps next (caravanAgentResting).
+	caravanViewers        []caravanai.Waypoint
+	caravanFarDueMs       map[string]int64
 	caravanChords         map[string]*caravanChord
 	caravanRoads          map[string]*caravanRoad
 	caravanRoadBudget     int
@@ -106,6 +111,14 @@ type caravanChatLine struct {
 
 const (
 	caravanStepIntervalMs int64 = 100
+	// caravanFarStepIntervalMs is how often an agent steps that no player
+	// could see and nothing engages (caravanAgentResting). Its movement
+	// scales with the time since its last step (advanceAlongRouteLocked,
+	// up to 2 s), so it keeps its pace along the road.
+	caravanFarStepIntervalMs int64 = 1000
+	// caravanObservedRange is how near a player brings an agent back to
+	// every pass: two sectors, past any distance a client draws it at.
+	caravanObservedRange = 3840
 )
 
 /*
@@ -365,6 +378,7 @@ func (game *gameplayPlane) caravanAgentsTick(ticker *simulation.Ticker, nowMs in
 	game.pushCaravanLeads(ticker, views)
 	game.caravanRosterSnap = game.caravanAgents.SnapshotDivisionRosterInto(game.divisionID, game.caravanRosterSnap)
 	game.caravanPreyStale = true
+	game.caravanViewers = game.caravanViewerPositions(views, nowMs)
 	roster := game.caravanRosterSnap
 	ctx := context.Background()
 	game.caravanRoadBudgeted = true
@@ -401,6 +415,9 @@ func (game *gameplayPlane) caravanAgentsTick(ticker *simulation.Ticker, nowMs in
 			}
 		}
 		nearby = game.appendNearbyPrey(nearby, views, unit)
+		if game.caravanAgentResting(unit, nearby, nowMs) {
+			continue
+		}
 		var mustRejoin, casting, castingKnown bool
 		if i < len(game.caravanActors) {
 			c := game.caravanActors[i]
@@ -877,4 +894,89 @@ func (game *gameplayPlane) appendNearbyPrey(nearby []caravanai.ObservedPlayer, v
 		}
 	}
 	return nearby
+}
+
+/*
+================
+caravanViewerPositions
+
+Where the division's players in the default world stand this pass,
+read once for every agent (caravanAgentResting).
+================
+*/
+func (game *gameplayPlane) caravanViewerPositions(views []simulation.SessionView, nowMs int64) []caravanai.Waypoint {
+	viewers := game.caravanViewers[:0]
+	for _, view := range views {
+		if view.DivisionID != game.divisionID || view.WorldInstance != domain.DefaultWorldInstance {
+			continue
+		}
+		at := view.World.LiveSpawnAt(nowMs)
+		viewers = append(viewers, caravanai.Waypoint{RegionID: at.RegionID, X: float32(at.X), Y: float32(at.Y), Z: float32(at.Z)})
+	}
+	return viewers
+}
+
+/*
+================
+caravanAgentEngaged
+
+An agent whose step answers someone this pass: a fight, a parley, a
+hirer or an escorted Trader, or a respawn its publication must show.
+================
+*/
+func caravanAgentEngaged(unit *caravanai.AgentUnit) bool {
+	switch {
+	case unit.State == caravanai.StateInCombat, unit.State == caravanai.StateParleying:
+		return true
+	case unit.HiredBy != "", unit.EscortingTrader != "", unit.RespawnPending:
+		return true
+	}
+	return false
+}
+
+/*
+================
+caravanAgentResting
+
+Port-only AI level of detail, not native (the agents are port-only):
+an agent no player stands within caravanObservedRange of, with no
+other agent or player in sight and nothing engaging it, steps once a
+second instead of every pass. Its whole step - AI, road planning,
+threat scan, publication - is what the hook spent with nobody to see
+it: 2.3 ms of every tick for 40 agents while a player stood in a cave
+(#4587). Anything that could make it visible or busy - a player
+nearing, another agent in sight, a fight - returns it to every pass
+before a client could draw it.
+================
+*/
+func (game *gameplayPlane) caravanAgentResting(unit *caravanai.AgentUnit, nearby []caravanai.ObservedPlayer, nowMs int64) bool {
+	if len(nearby) > 0 || caravanAgentEngaged(unit) || game.caravanAgentObserved(unit) {
+		delete(game.caravanFarDueMs, unit.Name)
+		return false
+	}
+	if nowMs < game.caravanFarDueMs[unit.Name] {
+		return true
+	}
+	if game.caravanFarDueMs == nil {
+		game.caravanFarDueMs = make(map[string]int64)
+	}
+	game.caravanFarDueMs[unit.Name] = nowMs + caravanFarStepIntervalMs
+	return false
+}
+
+/*
+================
+caravanAgentObserved
+
+Whether a player of this pass stands within caravanObservedRange.
+================
+*/
+func (game *gameplayPlane) caravanAgentObserved(unit *caravanai.AgentUnit) bool {
+	at := caravanai.Waypoint{RegionID: unit.RegionID, X: unit.X, Z: unit.Z}
+	for _, viewer := range game.caravanViewers {
+		if caravanai.WaypointDistance(at, viewer) <= caravanObservedRange {
+			return true
+		}
+	}
+	return false
 }

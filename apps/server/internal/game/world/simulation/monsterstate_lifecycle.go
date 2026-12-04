@@ -142,6 +142,9 @@ type nestRuntime struct {
 	// tickMs is the hive callback phase of a nest outside an overwrite hive.
 	tickMs    int64
 	scheduled int64
+	// parked: no callback is armed because none could place anything
+	// (scheduleNest); tickMs is caught up when one is armed again.
+	parked bool
 	// vacant and occupant are a fortress structure zone's stored occupant
 	// (SetStructureOccupant): a vacant zone spawns nothing, and a nonzero
 	// occupant replaces the nest's authored reference.
@@ -182,6 +185,9 @@ type hiveRuntime struct {
 	live      int
 	selected  int
 	scheduled int64
+	// parked: an ordinary hive with no eligible member arms no callback
+	// (scheduleHive); tickMs is caught up when one is armed again.
+	parked bool
 }
 
 // spawnGroup is one hive callback: an overwrite hive, or a single nest.
@@ -419,7 +425,7 @@ func (s *MonsterState) materializeNest(state *divisionMonsterState, index int, n
 	}
 	n := s.newNestRuntime(index)
 	state.nests[index] = n
-	s.scheduleNest(state, index)
+	s.scheduleNest(state, index, nowMs)
 	// A hive member is visited as its hive, which materializeHive awaits; a
 	// vacant structure site has nothing to fill.
 	if s.template.Nests[index].HiveKey == "" && !n.vacant {
@@ -442,7 +448,7 @@ func (s *MonsterState) materializeHive(state *divisionMonsterState, key string, 
 	for _, index := range members {
 		state.nests[index] = s.newNestRuntime(index)
 	}
-	s.scheduleHive(state, key)
+	s.scheduleHive(state, key, nowMs)
 	state.awaitFill(populationFillKey{hive: key}, h.scheduled, nowMs)
 }
 
@@ -538,30 +544,70 @@ func (s *MonsterState) caveWindowUnit(key populationFillKey) bool {
 
 /*
 ================
-scheduleNest
+caughtUpPhase
+
+The callback phase a unit holds at now had its once-a-second callback
+kept running while it was parked: an idle callback only restamps the
+phase, one period after the last, so the phase is the last whole
+period at or before now. The live callbacks ride a wall-clock tick and
+land up to one tick late each; the arithmetic phase is the one an
+on-time clock gives (an inference: neither binary shows a full nest's
+idle visit doing anything but the restamp).
 ================
 */
-func (s *MonsterState) scheduleNest(state *divisionMonsterState, index int) {
+func caughtUpPhase(tickMs, nowMs int64) int64 {
+	if nowMs-tickMs < monster.NestHiveTickMs {
+		return tickMs
+	}
+	return tickMs + (nowMs-tickMs)/monster.NestHiveTickMs*monster.NestHiveTickMs
+}
+
+/*
+================
+scheduleNest
+
+Arms a nest outside any hive for its next callback, or parks it when
+no callback could place anything (full, disabled or spent). The
+ordinary callback advances its phase even on a full nest, and the
+first eligible tick after a death depends on that phase, so a parked
+nest is not forgotten: its phase is caught up when it is armed again
+(caughtUpPhase). Polling every full nest each second was the whole
+population step: 2,400 callbacks a tick in a 24,742-nest shard, all
+of them restamps (#4587). Every write that can make a nest eligible
+again re-arms it here: a death (nestDeath), a structure zone's
+removal or new occupant, a temple nest's enable.
+================
+*/
+func (s *MonsterState) scheduleNest(state *divisionMonsterState, index int, nowMs int64) {
 	if key := s.template.Nests[index].HiveKey; key != "" {
-		s.scheduleHive(state, key)
+		s.scheduleHive(state, key, nowMs)
 		return
 	}
 	n := state.nests[index]
+	if !n.ordinaryEligible(s.template.Nests[index].InstanceLimit()) {
+		n.scheduled, n.parked = 0, true
+		return
+	}
+	if n.parked {
+		n.tickMs, n.parked = caughtUpPhase(n.tickMs, nowMs), false
+	}
 	state.schedule(spawnGroup{nest: index}, &n.scheduled, n.tickMs+monster.NestHiveTickMs)
 }
 
 /*
 ================
 scheduleHive
+
+An ordinary hive parks as a nest does (scheduleNest) when no member
+could place anything; an overwrite hive keeps its native rule (a full
+hive neither ticks nor advances its phase).
 ================
 */
-func (s *MonsterState) scheduleHive(state *divisionMonsterState, key string) {
+func (s *MonsterState) scheduleHive(state *divisionMonsterState, key string, nowMs int64) {
 	h := state.hives[key]
 	limit := s.template.Nests[s.template.HiveNestIndexAt(key, 0)].HiveMaxCount
 	if limit == 0 {
-		// Ordinary callbacks advance their phase even when every nest is full.
-		// Skipping idle callbacks changes the first eligible tick after a death.
-		state.schedule(spawnGroup{hive: key}, &h.scheduled, h.tickMs+monster.NestHiveTickMs)
+		s.scheduleOrdinaryHive(state, key, h, nowMs)
 		return
 	}
 	if limit > 0 && h.live >= limit {
@@ -623,6 +669,32 @@ func (s *MonsterState) runDueHiveTicks(state *divisionMonsterState, nowMs int64)
 	}
 }
 
+/*
+================
+scheduleOrdinaryHive
+
+The ordinary hive's callback: armed one period after its phase while
+any member could place something, parked otherwise.
+================
+*/
+func (s *MonsterState) scheduleOrdinaryHive(state *divisionMonsterState, key string, h *hiveRuntime, nowMs int64) {
+	eligible := false
+	for index := range s.template.HiveNestIndexSequence(key) {
+		if state.nests[index].ordinaryEligible(s.template.Nests[index].InstanceLimit()) {
+			eligible = true
+			break
+		}
+	}
+	if !eligible {
+		h.scheduled, h.parked = 0, true
+		return
+	}
+	if h.parked {
+		h.tickMs, h.parked = caughtUpPhase(h.tickMs, nowMs), false
+	}
+	state.schedule(spawnGroup{hive: key}, &h.scheduled, h.tickMs+monster.NestHiveTickMs)
+}
+
 // The native ordinary hive visits members in the same authored order
 // as overwrite hives. A single callback phase owns every member's
 // admission.
@@ -642,7 +714,7 @@ func (s *MonsterState) tickOrdinaryHive(state *divisionMonsterState, key string,
 			}
 		}
 	}
-	s.scheduleHive(state, key)
+	s.scheduleHive(state, key, nowMs)
 }
 
 // tickNest is the ordinary-hive tick for one nest.
@@ -659,7 +731,7 @@ func (s *MonsterState) tickNest(state *divisionMonsterState, index int, nowMs in
 			s.attemptNestSpawn(state, index, nowMs)
 		}
 	}
-	s.scheduleNest(state, index)
+	s.scheduleNest(state, index, nowMs)
 }
 
 // tickOverwriteHive ticks an overwrite hive.
@@ -687,7 +759,7 @@ func (s *MonsterState) tickOverwriteHive(state *divisionMonsterState, key string
 			}
 		}
 	}
-	s.scheduleHive(state, key)
+	s.scheduleHive(state, key, nowMs)
 }
 
 type spawnPlacement uint8
