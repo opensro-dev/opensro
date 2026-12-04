@@ -393,7 +393,9 @@ export function createWeather( random?: PresentationRandom, sound?: ( event: Sou
 			amount = advanceWeatherAmount( amount, options.eventRain ? 10 : options.amount, dt );
 			for ( const mode of [ 2, 3 ] ) {
 				if ( !(mode === 2 ? (options.mode === 2 || options.eventRain) : options.mode === 3) ) continue;
-				const emission = Math.fround( remainder + amount.value * dt * (mode === 2 ? RAIN_EMISSION_RATE : SNOW_EMISSION_RATE) ),
+				const emission = Math.fround(
+						remainder + amount.value * dt * (mode === 2 ? RAIN_EMISSION_RATE : SNOW_EMISSION_RATE)
+					),
 					count = Math.trunc( emission );
 				remainder = Math.fround( emission - count );
 				if ( count > MAX_FRAME_EMISSION ) throw Error( "Weather frame exceeds emission budget" );

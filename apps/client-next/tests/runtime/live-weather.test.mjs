@@ -209,14 +209,14 @@ test("late texture arrival cannot consume a different shared random stream or fr
 
 /*
 ================
-snow emits half the native flakes
+snow emits half the port's former flakes
 
 Port-only (owner, 2026-12-04): at one amount over one span, snow emits an
-eighth of rain's drops (0.25 a point to rain's 2), where the native rate
-(0.5) gave a quarter.
+eighth of rain's drops (0.25 a point to rain's 2), where the port's former
+rate (0.5) gave a quarter.
 ================
 */
-test("snow emits half the native flakes, rain keeps its native rate", () => {
+test("snow emits half its former flakes, rain keeps its rate", () => {
 	function spawned( mode ) {
 		const f = fixture();
 		f.weather.set( { mode, amount: 160 } );
