@@ -763,3 +763,45 @@ test("the member card asks on the port-only opcode and fills from the reply (SRO
 		assert.throws( () => partyMatchCardPacket( asked.state, { opcode: 0x3fd7, payload: Uint8Array.from( bad ) } ) );
 	}
 });
+
+test("a reply to an older right-click never fills a newer card (SRO_V1696_SOCIAL)", () => {
+	const row = ( id, name ) => ({
+		id,
+		party: 0,
+		name,
+		race: 0,
+		members: 1,
+		type: 0,
+		purpose: 0,
+		min: 1,
+		max: 90,
+		title: "Row"
+	});
+	const listed = { ...emptyPartyMatching(), rows: [ row( 7, "First" ), row( 9, "Second" ) ] };
+	const first = Uint8Array.from( [ 1, 1, ...memberRecord( 11, "First", 60, 0, 0 ) ] );
+	const second = Uint8Array.from( [ 1, 1, ...memberRecord( 21, "Second", 40, 0, 0 ) ] );
+	// Right-click 7, then 9 before 7's reply: 7's reply only answers 7.
+	const asked = partyMatchCardRequest(
+		partyMatchCardRequest( listed, { kind: "party-match-card", id: 7 } ).state,
+		{ kind: "party-match-card", id: 9 }
+	).state;
+	const stale = partyMatchCardPacket( asked, { opcode: 0x3fd7, payload: first } );
+	assert.deepEqual( stale.card, { listing: 9, members: null }, "the first list does not fill the second card" );
+	const filled = partyMatchCardPacket( stale, { opcode: 0x3fd7, payload: second } );
+	assert.deepEqual( filled.card.members.map( m => m.name ), [ "Second" ] );
+	// A refusal of the older request does not close the newer card either.
+	const refusedOld = partyMatchCardPacket( asked, { opcode: 0x3fd7, payload: Uint8Array.from( [ 2, 2, 0 ] ) } );
+	assert.deepEqual( refusedOld.card, { listing: 9, members: null } );
+	// Closing keeps the count: a reply still in flight cannot fill a later card.
+	const closed = partyMatchCardRequest( asked, { kind: "party-match-card-close" } ).state;
+	const reopened = partyMatchCardRequest( closed, { kind: "party-match-card", id: 7 } ).state;
+	const late = partyMatchCardPacket(
+		partyMatchCardPacket( reopened, { opcode: 0x3fd7, payload: first } ),
+		{ opcode: 0x3fd7, payload: second }
+	);
+	assert.deepEqual( late.card, { listing: 7, members: null }, "two older replies, still waiting for the third" );
+	assert.deepEqual(
+		partyMatchCardPacket( late, { opcode: 0x3fd7, payload: first } ).card.members.map( m => m.name ),
+		[ "First" ]
+	);
+});
