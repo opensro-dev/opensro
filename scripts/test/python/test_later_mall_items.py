@@ -92,7 +92,7 @@ class LaterMallItemsTest(unittest.TestCase):
 	# ================
 	# fixture
 	#
-	# A scratch world: a fake v1.696 Media.pk2 holding the nineteen
+	# A scratch world: a fake v1.696 Media.pk2 holding the twenty-two
 	# items, the nine skills and their texts, and an output tree
 	# with one native item, one native skill and a name table.
 	# ================
