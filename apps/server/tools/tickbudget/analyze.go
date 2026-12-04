@@ -574,7 +574,8 @@ func printLegCensus(w io.Writer, win window) {
 		}
 		fmt.Fprintf(w, "  rest guards (share of steps): %s\n", strings.Join(parts, ", "))
 	}
-	printSleepCensus(w, win, ticks)
+	printKeyedCensus(w, win, ticks, "sleep.", "dormancy verdicts")
+	printKeyedCensus(w, win, ticks, "scan.", "sight scans")
 	modes := []string{"idle", "wandering", "chasing", "attacking", "returning", "pending", "other"}
 	seen := make(map[string]bool, len(modes))
 	parts := make([]string, 0, len(modes)+2)
@@ -598,17 +599,19 @@ func printLegCensus(w io.Writer, win window) {
 
 /*
 ================
-printSleepCensus
+printKeyedCensus
 
-The dormancy verdicts of the window per tick, largest first: why each
-due actor stayed in the behaviour queue (sleep.* keys, the server's
-monster_dormancy_census.go). Absent from a server that predates them.
+One leg census of the window per tick, largest first: the keys under
+prefix (sleep.* - why each due actor stayed in the behaviour queue,
+monster_dormancy_census.go; scan.* - where the nearest player stood
+when a sight scan ran, monsteracquisition_census.go). Absent from a
+server that predates them.
 ================
 */
-func printSleepCensus(w io.Writer, win window, ticks float64) {
+func printKeyedCensus(w io.Writer, win window, ticks float64, prefix, title string) {
 	var verdicts []string
 	for key := range win.LegDeltas {
-		if name, ok := strings.CutPrefix(key, "sleep."); ok {
+		if name, ok := strings.CutPrefix(key, prefix); ok {
 			verdicts = append(verdicts, name)
 		}
 	}
@@ -616,7 +619,7 @@ func printSleepCensus(w io.Writer, win window, ticks float64) {
 		return
 	}
 	sort.Slice(verdicts, func(i, j int) bool {
-		left, right := win.LegDeltas["sleep."+verdicts[i]], win.LegDeltas["sleep."+verdicts[j]]
+		left, right := win.LegDeltas[prefix+verdicts[i]], win.LegDeltas[prefix+verdicts[j]]
 		if left != right {
 			return left > right
 		}
@@ -624,7 +627,7 @@ func printSleepCensus(w io.Writer, win window, ticks float64) {
 	})
 	parts := make([]string, 0, len(verdicts))
 	for _, verdict := range verdicts {
-		parts = append(parts, fmt.Sprintf("%s %.2f", verdict, float64(win.LegDeltas["sleep."+verdict])/ticks))
+		parts = append(parts, fmt.Sprintf("%s %.2f", verdict, float64(win.LegDeltas[prefix+verdict])/ticks))
 	}
-	fmt.Fprintf(w, "  dormancy verdicts (per tick): %s\n", strings.Join(parts, ", "))
+	fmt.Fprintf(w, "  %s (per tick): %s\n", title, strings.Join(parts, ", "))
 }
