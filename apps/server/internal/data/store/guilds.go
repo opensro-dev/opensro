@@ -280,7 +280,8 @@ func (door storeGuildDoor) CreateGuild(divisionID string, guild domain.GuildReco
 	}
 	if len(guild.Name) > domain.GuildNameMaxBytes ||
 		len(guild.NoticeSubject) > domain.GuildNoticeSubjectBytes ||
-		len(guild.NoticeContents) > domain.GuildNoticeBodyBytes {
+		len(guild.NoticeContents) > domain.GuildNoticeBodyBytes ||
+		len(guild.Introduce) > domain.GuildIntroduceMaxBytes {
 		return 0, fmt.Errorf("guild record exceeds native string bounds")
 	}
 	s.mu.Lock()

@@ -27,7 +27,8 @@ type Presence interface {
 // Register wires the guild lane onto the hub: eight REAL mutators -
 // create 0x7663, notice edit 0x777A, kick 0x74B1, leave 0x756E, break
 // 0x766E, name grant 0x72BC, position grant 0x765F and GP donate
-// 0x740F. 0x73AD (invite) registers on the InviteRuntime instead
+// 0x740F - plus the v1.696 About edit (port-only 0x7FD8) and GP
+// history read (0x7501) of #3917. 0x73AD (invite) registers on the InviteRuntime instead
 // (invite.go - the consent handshake; wiring.go constructs and hooks
 // it).
 //
@@ -141,6 +142,55 @@ func Register(hub *transport.Hub, deps Dependencies, presence Presence, managers
 		_ = s.Send(OpGuildNoticeEditAck, outcome.AckPayload)
 		sendToOnlineMembers(presence, divisionID, guildID, outcome.MemberNames, outcome.PushPayload)
 		log.Debugf("guild: %s edited the guild notice (%d member(s) named for the subOp-5 fan-out)", actor.Name, len(outcome.MemberNames))
+	})
+	hub.Handle(OpGuildIntroduceEditRequest, func(s *transport.Session, opcode uint16, payload []byte) {
+		actor, divisionID, bound := enterworld.SessionCharacter(deps, s)
+		if !bound {
+			log.Debugf("guild: 0x%04X (introduce-edit) from unbound session %d discarded", opcode, s.ID)
+			return
+		}
+		// The edit writes player text: the chat restriction gates it,
+		// as it gates the notice edit.
+		if restriction.Report(s, transport.CommandRestrictionChat) {
+			return
+		}
+		guildID := characterGuild(actor)
+		outcome := HandleIntroduceEdit(deps, divisionID, actor, payload)
+		if outcome.Refusal != "" {
+			if outcome.ErrorPayload != nil {
+				_ = s.Send(OpGuildIntroduceEditAck, outcome.ErrorPayload)
+			}
+			log.Debugf("guild: 0x7FD8 (introduce-edit) refused for %s: %s", actor.Name, outcome.Refusal)
+			return
+		}
+		_ = s.Send(OpGuildIntroduceEditAck, outcome.AckPayload)
+		sendIntroduceToOnlineMembers(presence, divisionID, guildID, outcome.MemberNames, outcome.PushPayload)
+		log.Debugf("guild: %s edited the guild introduce (%d member(s) named for the update fan-out)", actor.Name, len(outcome.MemberNames))
+	})
+	hub.Handle(OpGuildGpHistoryRequest, func(s *transport.Session, opcode uint16, payload []byte) {
+		actor, divisionID, bound := enterworld.SessionCharacter(deps, s)
+		if !bound {
+			log.Debugf("guild: 0x%04X (gp-history) from unbound session %d discarded", opcode, s.ID)
+			return
+		}
+		// The native read stands at the guild manager: the selected
+		// manager in range, as every guild manager request, before the
+		// store read runs.
+		if request, err := DecodeGpHistoryRequest(payload); err == nil && managers != nil &&
+			!managers.GuildManagerInRange(divisionID, actor, request.SelectedTargetGid) {
+			_ = s.Send(OpGuildGpHistoryAck, EncodeGuildErrorResult(GuildErrManagerOutOfReach))
+			log.Debugf("guild: 0x7501 (gp-history) refused for %s: no guild manager %d in range", actor.Name, request.SelectedTargetGid)
+			return
+		}
+		outcome := HandleGpHistory(deps, divisionID, actor)
+		if outcome.Refusal != "" {
+			if outcome.ErrorPayload != nil {
+				_ = s.Send(OpGuildGpHistoryAck, outcome.ErrorPayload)
+			}
+			log.Debugf("guild: 0x7501 (gp-history) refused for %s: %s", actor.Name, outcome.Refusal)
+			return
+		}
+		_ = s.Send(OpGuildGpHistoryAck, outcome.AckPayload)
 	})
 	hub.Handle(OpGuildKickRequest, func(s *transport.Session, opcode uint16, payload []byte) {
 		actor, divisionID, bound := enterworld.SessionCharacter(deps, s)
@@ -300,6 +350,27 @@ func sendToOnlineMembers(presence Presence, divisionID string, guildID int64, na
 	for _, name := range names {
 		if peer, online := presence.SessionByName(divisionID, name); online {
 			SendDelta(peer, guildID, func() error { return peer.Send(OpGuildUpdatePush, payload) })
+		}
+	}
+}
+
+/*
+================
+sendIntroduceToOnlineMembers
+
+The About update's fan-out: sendToOnlineMembers under the port-only
+introduce opcode instead of the 0x3B29 guild push, behind the same
+baseline guard, so a member who left between commit and send is not
+told the text of a guild they no longer hold.
+================
+*/
+func sendIntroduceToOnlineMembers(presence Presence, divisionID string, guildID int64, names []string, payload []byte) {
+	if presence == nil {
+		return
+	}
+	for _, name := range names {
+		if peer, online := presence.SessionByName(divisionID, name); online {
+			SendDelta(peer, guildID, func() error { return peer.Send(OpGuildIntroduceUpdate, payload) })
 		}
 	}
 }
