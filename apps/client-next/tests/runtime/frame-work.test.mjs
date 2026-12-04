@@ -28,6 +28,8 @@ const HZ_120 = 120;
 const HZ_144 = 144;
 const HZ_240 = 240;
 const HZ_360 = 360;
+// Callbacks of a 240 Hz display a 60 FPS limit admits: one in four.
+const PACED_ADMIT_EVERY = HZ_240 / HZ_60;
 const DISPLAY_RATES = [ HZ_60, HZ_120, HZ_144, HZ_240, HZ_360 ];
 const FRAME_LIMITS = [ HZ_60, HZ_120, HZ_240, 0 ];
 // RAF timestamps wobble by up to a tenth of a millisecond around vsync. Four
@@ -106,19 +108,21 @@ function assertNear( actual, expected ) {
 createDisplay
 
 A synthetic display whose RAF callbacks arrive `gaps` refreshes apart, in
-turn. Each callback reaches frame-work's display hook and draws a frame
-costing `cpuMs`; a hidden run breaks the chain as a background tab does.
+turn. Each callback reaches frame-work's display hook; one in `admitEvery`
+draws a frame costing `cpuMs`, as runtime.ts draws only the callbacks
+frame pacing admits. A hidden run breaks the chain as a background tab does.
 ================
 */
 function createDisplay( work, hz, start = 0 ) {
 	let refresh = 0, callback = 0;
 	const at = () => start + refresh * MS_PER_SECOND / hz + JITTER_MS[refresh % JITTER_MS.length];
 	return {
-		run( { ms, gaps = [ 1 ], cpuMs = 0, visible = true } ) {
+		run( { ms, gaps = [ 1 ], cpuMs = 0, visible = true, admitEvery = 1 } ) {
 			const end = at() + ms;
 			while ( at() < end ) {
 				refresh += gaps[callback++ % gaps.length];
 				work.display( at(), visible );
+				if ( callback % admitEvery !== 0 ) continue;
 				work.begin( at(), visible );
 				work.recordCpu( cpuMs );
 			}
@@ -166,6 +170,17 @@ for ( const limit of FRAME_LIMITS ) {
 		assertRate( work.stats().targetFps, limit || HZ_360 );
 	});
 }
+
+test("a 60 FPS limit on a 240 Hz display keeps the cadence from callbacks pacing skips", () => {
+	const work = createFrameWork(), display = createDisplay( work, HZ_240 );
+	work.setFrameLimit( HZ_60 );
+	display.run( { ms: LONG_STEADY_MS, cpuMs: ACCEPTANCE_CPU_MS, admitEvery: PACED_ADMIT_EVERY } );
+	const stats = work.stats();
+	assertRate( stats.displayHz, HZ_240 );
+	assertRate( stats.targetFps, HZ_60 );
+	// 9 ms fits a 60 FPS frame's budget, though not a 240 Hz refresh's.
+	assert.equal( work.level(), 0 );
+});
 
 test("a limit faster than the display keeps the display's period", () => {
 	const work = createFrameWork(), display = createDisplay( work, HZ_60 );
