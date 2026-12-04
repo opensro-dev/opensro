@@ -18,6 +18,7 @@ const { createAuxiliaryPresentation } = await import(
 	"../../src/engine/runtime/characters/presentation-auxiliary.ts"
 );
 const { radians } = await import( "../../src/engine/foundation/math/angles.ts" );
+const { clocked } = await import( "../../src/engine/foundation/animation/actor-clock.ts" );
 
 const WING_GLB = "/assets/wings.glb";
 const STAND_MS = 2000;
@@ -111,9 +112,11 @@ function fixture( ready = () => true, sets = [ standSet() ] ) {
 			animationHolders
 		};
 		auxiliary.step( /** @type {any} */ (frame), /** @type {any} */ (bindings) );
-		const wingActor = [ ...frame.next.values() ].find( a => a.model === WING_GLB );
-		assert.ok( wingActor, "the wing handle has an actor" );
-		return { animationHolders, wingActor };
+		const wingRow = [ ...frame.next.values() ].find( a => a.model === WING_GLB );
+		assert.ok( wingRow, "the wing handle has an actor" );
+		// Its model animation travels in the frame's clock table
+		// (actor-clock.ts), as every reader of the row resolves it.
+		return { animationHolders, wingRow, wingActor: clocked( wingRow, frame.clocks ) };
 	}
 	return { step };
 }
@@ -121,11 +124,12 @@ function fixture( ready = () => true, sets = [ standSet() ] ) {
 test("a wing handle's stand set is selected and dispatched on its own clock", () => {
 	const f = fixture();
 	f.step( 1 );
-	const { animationHolders, wingActor } = f.step( 2.9 );
+	const { animationHolders, wingRow, wingActor } = f.step( 2.9 );
 	assert.equal( animationHolders.length, 1 );
-	assert.equal( animationHolders[0].actor, wingActor );
+	assert.equal( animationHolders[0].actor, wingRow );
 	assert.equal( animationHolders[0].sets[0].particles[0].triggerMs, 1800 );
 	const frame = wingActor.modelAnimation;
+	assert.ok( frame, "the wing's model animation travels in its clock entry" );
 	assert.deepEqual( frame.selected, { set: "default", state: 0 } );
 	// 1.9 s of stand: the dispatched range reaches past the 1800 ms key.
 	const ranges = frame.dispatch.flatMap( d => d.ranges );

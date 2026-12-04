@@ -68,6 +68,54 @@ interface AuxiliaryChild {
 	readonly delta: ReturnType<typeof createModifierDelta>;
 	readonly dispatch: ReturnType<typeof createAnimationDispatch>;
 	readonly selection: ReturnType<typeof createModelAnimation>;
+	// The published actor, kept while what it was built from holds; only
+	// its clocks move (publishChild).
+	kept?: { actor: CharacterActor; pose: CharacterActor["pose"]; tint: unknown; bone: string; clip: string; };
+}
+
+/*
+================
+publishChild
+
+The auxiliary child's actor this frame. Its fields come from the owner's
+pose and tint, the entry's bone and model, and the child's clip
+(compoundPart); while those hold, the actor published last frame is
+published again, and its time, layers and model animation travel in the
+frame's clock table (actor-clock.ts), so the renderer copies only its
+clocks. An owner that stands still is republished as the same object, so
+its pose and tint keep their identity.
+================
+*/
+function publishChild(
+	child: AuxiliaryChild,
+	part: { owner: CharacterActor; ownerGid: number; bone: string; seconds: number; },
+	clock: { layers: CharacterActor["layers"]; modelAnimation: CharacterActor["modelAnimation"]; },
+	clocks: FrameClocks
+): CharacterActor {
+	const { owner, ownerGid, bone, seconds } = part, clip = child.motion.clip, held = child.kept;
+	const time = seconds - child.motion.started;
+	const reusable = held !== undefined && held.pose === owner.pose && held.tint === owner.materialTint &&
+		held.bone === bone && held.clip === clip && held.actor.model === child.model;
+	if ( !reusable ) {
+		const actor = Object.freeze( {
+			...compoundPart( owner, ownerGid, bone ),
+			shadowAttachment: true,
+			gid: child.gid,
+			model: child.model,
+			clip,
+			time,
+			layers: clock.layers
+		} );
+		child.kept = { actor, pose: owner.pose, tint: owner.materialTint, bone, clip };
+	}
+	const actor = child.kept!.actor;
+	// A child without its own animation has no model animation field at all.
+	const { modelAnimation } = clock;
+	clocks.set(
+		actor,
+		modelAnimation ? { time, layers: clock.layers, modelAnimation } : { time, layers: clock.layers }
+	);
+	return actor;
 }
 
 /*
@@ -717,24 +765,6 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 					}
 					const layers = locomotionLayers( child.motion, seconds );
 					if ( next.size >= CHARACTER_ACTORS ) continue;
-					// Auxiliary BSR skeletons use the same AB5870 attach-root frame as Hwan hair.
-					next.set( child.gid, {
-						...compoundPart( owner, entity.gid, entry.bone ),
-						shadowAttachment: true,
-						gid: child.gid,
-						model: entry.glb,
-						clip: child.motion.clip,
-						time: seconds - child.motion.started,
-						layers
-					} );
-					// The resource's own ambient set rides its animated bones
-					// (the EU shoulder crystals' glow).
-					let particles = auxiliaryParticles.get( entry );
-					if ( !particles ) {
-						particles = modelAmbientParticles( entry.particleModifiers );
-						auxiliaryParticles.set( entry, particles );
-					}
-					if ( particles.length ) particleHolders.push( { actor: next.get( child.gid )!, particles } );
 					let animation = auxiliaryAnimations.get( entry );
 					if ( !animation ) {
 						animation = auxiliaryAnimation( entry );
@@ -744,21 +774,36 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 					// (the fairy wings' state 0 and 7 programs). Like a booth, its
 					// dispatch starts only once the programs are resident, so
 					// admission cannot consume a time-zero key.
-					if (
-						animation.sets.length && animation.paths.every( path => resources.ready( path ) )
-					) {
-						const dispatch = child.dispatch.step(
-							layers,
-							child.delta( seconds ),
-							name => Math.trunc( resources.duration( entry.glb, name ) * 1000 )
-						);
-						const actor = {
-							...next.get( child.gid )!,
-							modelAnimation: child.selection.step( dispatch, animation.bindings, animation.selectors )
-						};
-						next.set( child.gid, actor );
-						animationHolders.push( { actor, sets: animation.sets } );
+					const animated = animation.sets.length > 0 &&
+						animation.paths.every( path => resources.ready( path ) );
+					const modelAnimation = animated ?
+						child.selection.step(
+							child.dispatch.step(
+								layers,
+								child.delta( seconds ),
+								name => Math.trunc( resources.duration( entry.glb, name ) * 1000 )
+							),
+							animation.bindings,
+							animation.selectors
+						) :
+						undefined;
+					// Auxiliary BSR skeletons use the same AB5870 attach-root frame as Hwan hair.
+					const actor = publishChild(
+						child,
+						{ owner, ownerGid: entity.gid, bone: entry.bone, seconds },
+						{ layers, modelAnimation },
+						clocks
+					);
+					next.set( child.gid, actor );
+					// The resource's own ambient set rides its animated bones
+					// (the EU shoulder crystals' glow).
+					let particles = auxiliaryParticles.get( entry );
+					if ( !particles ) {
+						particles = modelAmbientParticles( entry.particleModifiers );
+						auxiliaryParticles.set( entry, particles );
 					}
+					if ( particles.length ) particleHolders.push( { actor, particles } );
+					if ( animated ) animationHolders.push( { actor, sets: animation.sets } );
 				}
 				for ( const id of children.keys() ) if ( !alive.has( id ) ) children.delete( id );
 			}
