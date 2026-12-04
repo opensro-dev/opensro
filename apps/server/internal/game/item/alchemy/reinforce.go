@@ -53,6 +53,12 @@ type Outcome struct {
 	// false for it, exactly as for a failure that never rolled
 	// destruction, so the save needs its own mark.
 	ImmortalSaved bool
+	// ProofSaved marks a destruction outcome a Magic Proof Stone in
+	// the bag answered instead (#4573): Destroyed is false and the
+	// item stands one plus below the attempt, not at the failure
+	// reset. Mutually exclusive with ImmortalSaved, which is spent
+	// first (proofstone.go).
+	ProofSaved bool
 	// CubeConsume records the elixir spent out of a Magic Cube's linked
 	// storage so ResultFrames emits 0xB06D 0x29 instead of 0x3645 (#3906).
 	CubeConsume *CubeConsumption
@@ -538,13 +544,18 @@ func (c *Catalog) Reinforce(items []inventory.Item, slots []uint8, bonus int, ro
 					result.Destroyed = false
 					result.ImmortalSaved = true
 				}
+				// The stone answers only the destruction the Immortal
+				// charge did not (proofstone.go).
+				c.saveWithProofStone(&result, out, item, ref)
 			} else if !c.charge(item, MagicTagSteady) {
 				if err = c.curse(item, roll); err != nil {
 					return zero, err
 				}
 			}
 		}
-		if !result.Destroyed {
+		// A proof save already set the kept plus (-1); the reset below
+		// is for the failures no protection answered.
+		if !result.Destroyed && !result.ProofSaved {
 			if item.Plus >= ReinforceAstralFloor && c.charge(item, MagicTagAstral) {
 				item.Plus = ReinforceAstralFloor
 			} else {

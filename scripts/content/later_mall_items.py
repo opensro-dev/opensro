@@ -10,7 +10,7 @@ these items in their scraps; with the rows in the tree the goods list
 at their v1.696 silk prices, and without them they stay unlisted
 (later_mall_goods.py's "item not in the tree").
 
-Eighteen items in five families, each admitted only because a lane
+Twenty-one items in six families, each admitted only because a lane
 the server already runs, or one landing beside this import, serves
 its type:
 
@@ -34,6 +34,12 @@ its type:
 - 3/3/13/17, the inventory and warehouse additions: the expansion
   lane (action/expansion.go) grows the persisted capacities their
   tooltips promise (+32 once per character, +30 twice per account).
+- 3/3/10/8, the twelfth-grade Magic Proof Stones: the reinforce
+  lane (item/alchemy/proofstone.go) spends a stone whose first
+  parameter names the target's class on a destruction outcome, so
+  the kept item drops one plus instead of being destroyed (#4573).
+  Only the mall's three grades are goods; the family's event and
+  premium rows stay unimported until a source hands them out.
 
 Left out on purpose, so no good sells an item nothing can serve:
 the dungeon free-entry tickets (3/3/13/22 and 23 - the port has no
@@ -41,13 +47,12 @@ Forgotten World content at all, and the Pharaoh tomb ticket's free
 entry is its own evidence job), the OptLevel upgrade scrolls
 (3/3/3/14 - a timed equipment-plus buff with no lane yet) and the
 premium quest ticket (3/3/3/15 - the ticket case is unported).
-The miscellaneous alchemy tab's four families are left out on the
-same ground: the degree-3 Destruction Rondo (3/3/11/9), the
-12th-grade Magic Proof Stones (3/3/10/8), the 11th-grade Special
-Awaken Stones (3/3/11/15) and the trade seals and statement
-(3/3/9/0, 3/3/11/12) - later_mall_goods places their goods in the
-Athanasia tab, so each lists the day its family is imported here
-with a lane to serve it.
+The miscellaneous alchemy tab's other three families are left out
+on the same ground: the degree-3 Destruction Rondo (3/3/11/9), the
+11th-grade Special Awaken Stones (3/3/11/15) and the trade seals
+and statement (3/3/9/0, 3/3/11/12) - later_mall_goods places their
+goods in the Athanasia tab, so each lists the day its family is
+imported here with a lane to serve it.
 Their goods stay unlisted until those land.
 
 Identities come from published_ids, above every object (items) and
@@ -115,10 +120,12 @@ RESURRECTION_TYPE = ["3", "3", "13", "6"]
 EXPERT_PACKAGE_TYPE = ["3", "3", "13", "14"]
 EXP_SCROLL_TYPE = ["3", "3", "13", "21"]
 EXPANSION_TYPE = ["3", "3", "13", "17"]
+PROOF_STONE_TYPE = ["3", "3", "10", "8"]
 
 # The admitted rows and the type each must carry, in import order:
 # first the skill-carrying consumables, then the resurrection scroll,
-# the expert package, the EXP scrolls and the two additions.
+# the expert package, the EXP scrolls, the two additions and the
+# three Magic Proof Stones.
 ITEMS = (
 	("ITEM_MALL_DAMAGE_INC_10P_SCROLL", SKILL_ITEM_TYPE),
 	("ITEM_MALL_DAMAGE_ABS_10P_SCROLL", SKILL_ITEM_TYPE),
@@ -138,6 +145,9 @@ ITEMS = (
 	("ITEM_MALL_200_SKILL_EXP_SCROLL_2TIME", EXP_SCROLL_TYPE),
 	("ITEM_MALL_INVENTORY_ADDITION", EXPANSION_TYPE),
 	("ITEM_MALL_WAREHOUSE_ADDITION", EXPANSION_TYPE),
+	("ITEM_MALL_GOOD_LUCK_CHARM_12_MAGIC", PROOF_STONE_TYPE),
+	("ITEM_MALL_GOOD_LUCK_CHARM_12_RARE", PROOF_STONE_TYPE),
+	("ITEM_MALL_GOOD_LUCK_CHARM_12_LEGEND", PROOF_STONE_TYPE),
 )
 
 # The skills the rows name: each 3/3/13/1 row's Desc1 buff, and the
@@ -422,6 +432,7 @@ def stage_mall_items(variant, root, marker, prior):
 		"limits": [
 			"The dungeon free-entry tickets (3/3/13/22, 3/3/13/23) are not imported: no Forgotten World content stands in the port, and the Pharaoh tomb ticket's free entry is unported.",
 			"The OptLevel upgrade scrolls (3/3/3/14) and the premium quest ticket (3/3/3/15) are not imported: neither case has a lane yet.",
+			"Only the twelfth-grade mall Magic Proof Stones are imported: the family's other degrees and its event and premium rows wait for a source that hands them out, though the reinforce lane would serve any of them by class.",
 			"No drop or event reward names these rows; they arrive by mall purchase or GM grant alone.",
 		],
 	}
