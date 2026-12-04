@@ -275,6 +275,16 @@ export const CHECK_TASKS = [
 		args: [ "scripts/lib/runMain.mjs", "scripts/checks/check_published_reads.mjs" ]
 	} ),
 	commandTask( {
+		name: "check:game-reads",
+		description: "Code reads game files through the game tree, not by joining a game root",
+		kind: "check",
+		ci: true,
+		requires: [],
+		timeoutClass: "short",
+		command: "node",
+		args: [ "scripts/lib/runMain.mjs", "scripts/checks/check_game_reads.mjs" ]
+	} ),
+	commandTask( {
 		name: "check:source-encoding",
 		description: "Enforce UTF-8 without BOM and LF line endings on maintained source",
 		kind: "check",
@@ -443,6 +453,7 @@ const sourceTasks = [
 	"check:doc-links",
 	"check:doc-commands",
 	"check:published-reads",
+	"check:game-reads",
 	"check:generated-root",
 	"check:python-imports",
 	"check:later-table-reads",
@@ -500,6 +511,7 @@ export const CHECK_PIPELINES = Object.freeze( {
 		{ id: "doc-links", task: "check:doc-links", after: [] },
 		{ id: "doc-commands", task: "check:doc-commands", after: [] },
 		{ id: "published-reads", task: "check:published-reads", after: [] },
+		{ id: "game-reads", task: "check:game-reads", after: [] },
 		{ id: "generated-root", task: "check:generated-root", after: [] },
 		{ id: "python-imports", task: "check:python-imports", after: [] },
 		{ id: "later-table-reads", task: "check:later-table-reads", after: [] },
