@@ -76,3 +76,48 @@ func TestInvisiblePeerSpawnsOnlyForPartyMembers(t *testing.T) {
 		t.Fatalf("former member despawns after the state dropped = %v, want no new despawn", got)
 	}
 }
+
+/*
+================
+TestInvisibleOwnersPetSpawnsOnlyForPartyMembers
+
+A GM-invisible owner's pet shares the owner's audience: its party is
+shown the pet, a stranger is not, and dropping the state shows the pet
+to the stranger too. The pet row names its owner, so a pet left visible
+gives the invisible GM away.
+================
+*/
+func TestInvisibleOwnersPetSpawnsOnlyForPartyMembers(t *testing.T) {
+	gm := peerSession("gm", "DIV_A", 1, "GM")
+	gm.NativeBodyStatus = gmInvisibleBodyStatus
+	gmGid := PlayerObjectID(1)
+	const petGid = 900
+	gm.Companions = []*PeerCOS{{Row: wire.CosSpawnBand2{Band: 2, Gid: petGid, RefObjID: 10, OwnerGid: gmGid}, World: gm.World, Session: 1, Generation: 1}}
+	mate := peerSession("mate", "DIV_A", 2, "Mate")
+	solo := peerSession("solo", "DIV_A", 3, "Solo")
+	parties := []PeerParty{{Order: 7, Members: []uint32{gmGid, PlayerObjectID(2)}}}
+	source := &fakeSource{sessions: []SessionSnapshot{gm, mate, solo}}
+	push := &fakePusher{}
+	ticker := newTestTicker(source, push)
+	ticker.Parties = func(string) []PeerParty { return parties }
+
+	ticker.RunTick(1000)
+	if !slices.Contains(scopeGIDsTo(push, "mate", wire.OpSingleObjectSpawn), petGid) {
+		t.Fatal("party member was not shown the invisible GM's pet")
+	}
+	if slices.Contains(scopeGIDsTo(push, "solo", wire.OpSingleObjectSpawn), petGid) {
+		t.Fatal("stranger was shown the invisible GM's pet")
+	}
+
+	source.sessions[0].NativeBodyStatus = 0
+	ticker.RunTick(1100)
+	if !slices.Contains(scopeGIDsTo(push, "solo", wire.OpSingleObjectSpawn), petGid) {
+		t.Fatal("stranger was not shown the pet once the GM became visible")
+	}
+
+	source.sessions[0].NativeBodyStatus = gmInvisibleBodyStatus
+	ticker.RunTick(1200)
+	if !slices.Contains(scopeGIDsTo(push, "solo", wire.OpObjectDespawn), petGid) {
+		t.Fatal("stranger kept the pet after the GM turned invisible again")
+	}
+}
