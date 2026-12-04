@@ -12376,7 +12376,7 @@ export function createUi( ports: UiPorts ) {
 				dirty = true;
 				tooltipMemo = null;
 			}
-			if ( resources.step( paths, now ) ) {
+			if ( resources.step( paths, now, windowMissing ) ) {
 				dirty = true;
 				layoutResourcesRevision++;
 			}
@@ -32894,7 +32894,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 			// Publication: the demand is final for this layout. Frozen, it lets
 			// resources.step skip re-reading it on the frames until the next layout.
 			Object.freeze( paths );
-			dirty = resources.step( paths, now );
+			// The art open windows wait on goes first (#5595).
+			dirty = resources.step( paths, now, windowMissing );
 			if ( dirty ) layoutResourcesRevision++;
 			if ( guideIconsChanged ) dirty = true;
 			if ( windowWarm.active() ) {

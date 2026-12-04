@@ -129,6 +129,40 @@ export function createUiAssets(
 		return true;
 	}
 
+	/*
+	================
+	load
+
+	Requests one demanded image on the interface lane unless it is resident,
+	known absent, in flight or waiting out a retry. "full" when the lane has
+	no slot left, so the caller stops walking its list.
+	================
+	*/
+	function load( path: string, now: number ): "full" | "failed" | "skipped" | "requested" {
+		if (
+			missing.has( path ) || loaded.has( path ) || pending.has( path ) ||
+			(failures.get( path )?.retryAt ?? -Infinity) > now
+		) return "skipped";
+		if ( assets.available( "interface" ) === 0 ) return "full";
+		const request = fallback.has( path ) ? DEFAULT_ICON : path;
+		try {
+			pending.set(
+				path,
+				assets.request(
+					new URL( request, base ).href,
+					crest( request ) ? GUILD_CREST_BYTES : 4 * 1024 * 1024,
+					// A native texture arrives as its container bytes.
+					crest( request ) ? "crest" : isNativeTexture( request ) ? undefined : "png",
+					{ lane: "interface" }
+				)
+			);
+			return "requested";
+		} catch ( error ) {
+			fail( path, String( error ), now );
+			return "failed";
+		}
+	}
+
 	return {
 		/*
 		================
@@ -138,9 +172,14 @@ export function createUiAssets(
 		between steps; that is noticed. A caller that publishes a frozen array
 		(the UI does, at the end of each layout) lets an unchanged frame skip
 		the walk, because a frozen array cannot have changed.
+
+		drawn names the demanded images an open window is waiting on. They are
+		requested before the rest of the demand: native shows a window on the
+		frame its answer arrives (client 75518D -> 69EA10), so the world-entry
+		warm-up must not queue an open window's art behind it (#5595).
 		================
 		*/
-		step( paths: readonly string[], now: number ) {
+		step( paths: readonly string[], now: number, drawn: readonly string[] = [] ) {
 			if ( disposed ) return false;
 			let demandChanged = paths.length !== previousPaths.length;
 			// The same array, frozen since it was adopted, cannot have changed; any
@@ -233,28 +272,16 @@ export function createUiAssets(
 					changed = true;
 				}
 			}
+			for ( const path of drawn ) {
+				if ( !wanted.has( path ) ) continue;
+				const outcome = load( path, now );
+				if ( outcome === "full" ) break;
+				if ( outcome === "failed" ) changed = true;
+			}
 			for ( const path of wanted ) {
-				if (
-					missing.has( path ) || loaded.has( path ) || pending.has( path ) ||
-					(failures.get( path )?.retryAt ?? -Infinity) > now
-				) continue;
-				if ( assets.available( "interface" ) === 0 ) break;
-				const request = fallback.has( path ) ? DEFAULT_ICON : path;
-				try {
-					pending.set(
-						path,
-						assets.request(
-							new URL( request, base ).href,
-							crest( request ) ? GUILD_CREST_BYTES : 4 * 1024 * 1024,
-							// A native texture arrives as its container bytes.
-							crest( request ) ? "crest" : isNativeTexture( request ) ? undefined : "png",
-							{ lane: "interface" }
-						)
-					);
-				} catch ( error ) {
-					fail( path, String( error ), now );
-					changed = true;
-				}
+				const outcome = load( path, now );
+				if ( outcome === "full" ) break;
+				if ( outcome === "failed" ) changed = true;
 			}
 			settled = pending.size === 0 && failures.size === 0;
 			if ( settled ) {

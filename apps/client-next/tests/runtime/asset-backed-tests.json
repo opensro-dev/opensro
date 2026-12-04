@@ -79,6 +79,7 @@
 		"fortress-structure-delete.test.mjs",
 		"fortress-tax.test.mjs",
 		"fortress-war-apply-help.test.mjs",
+		"fortress-war-open-during-warm.test.mjs",
 		"friend-list-native.test.mjs",
 		"frontend.test.mjs",
 		"fw-recall-window.test.mjs",
