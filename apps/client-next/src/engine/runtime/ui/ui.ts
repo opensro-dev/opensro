@@ -1046,7 +1046,7 @@ import { createUiAssets } from "./resources/resources";
 import { frameParts, frameRing } from "@/engine/foundation/ui/frame-ring";
 import { normalTile } from "@/engine/foundation/ui/normal-tile";
 import { createHudResources } from "./hud/resources";
-import { createWindowWarm, skillWindowIcons } from "./warm/window-warm";
+import { createWindowWarm, skillWindowIcons, windowWarmArt } from "./warm/window-warm";
 import {
 	authoredRect,
 	authoredClientRect,
@@ -2203,6 +2203,9 @@ export function createUi( ports: UiPorts ) {
 	const mallNoticeStorage = extensions.mallNoticeStorage === undefined ? pageStorage() : extensions.mallNoticeStorage;
 	const mallNoticeRevision = extensions.clientRevision ?? stampedClientRevision();
 	const windowWarm = createWindowWarm();
+	// The declared window art (window-warm.ts WINDOW_WARM_ART) joins the
+	// session demand once, when the HUD data it reads is admitted.
+	let windowArtWarmed = false;
 
 	let guideThumbTravel = 0, guideScrollMax = 0, guideIndexMax = 0;
 	let guideX: number | null = null, guideY: number | null = null;
@@ -14194,7 +14197,10 @@ export function createUi( ports: UiPorts ) {
 			const noticeOn = experimental.state().saved.maintenanceNotice;
 			maintenanceHud.frame( apiBase, now, noticeOn && !worldVisible );
 			const maintenanceLine = noticeOn ? maintenanceHud.notice() ?? undefined : undefined;
-			if ( !(phase === "world" || retainedWorld) ) windowWarm.reset();
+			if ( !(phase === "world" || retainedWorld) ) {
+				windowWarm.reset();
+				windowArtWarmed = false;
+			}
 			// One unseen window build per idle frame; see window-warm.ts.
 			const warming = windowWarm.begin(
 				worldVisible && !!hud.data() && !!game?.progression && panel === "" && !carriedItem && !shopOpenRequest
@@ -14206,6 +14212,12 @@ export function createUi( ports: UiPorts ) {
 				if ( warming === "Skills" ) windowWarm.add( skillWindowWarmPaths() );
 			}
 			if ( worldVisible && hud.data() ) {
+				// Every window's declared chrome joins the session demand at
+				// world entry (#5467): no first open decodes its own art.
+				if ( !windowArtWarmed ) {
+					windowArtWarmed = true;
+					windowWarm.add( windowWarmArt( hud.data()!.actions ) );
+				}
 				if ( chatFeedbackObserved < 0 ) {
 					chatFeedbackObserved = Math.max(
 						0,
