@@ -250,7 +250,7 @@ export const EXPERIMENTAL_TABS: readonly ExperimentalTab[] = [
 						key: "otherPlayerEffects",
 						id: "experimental-other-player-effects",
 						label: "Other players' effects",
-						description: "Crowds: all, marks only, or none. Yours and monsters' always show."
+						description: "All, marks or none; yours and monsters' always show."
 					}
 				]
 			}

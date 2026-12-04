@@ -355,13 +355,29 @@ Scrolling
 
 /*
 ================
+rowOf
+
+The Experimental row a control belongs to: a toggle paints under its
+row's own id, while a step row (render scale, the effects crowd step)
+paints only its row:step buttons.
+================
+*/
+function rowOf( control ) {
+	const id = control.id.split( ":" )[ 0 ];
+	return ROW_IDS.has( id ) ? id : undefined;
+}
+
+/*
+================
 lastRow
 
 The last Experimental row the view paints.
 ================
 */
 function lastRow( view ) {
-	return view.controls.filter( control => ROW_IDS.has( control.id ) ).at( -1 )?.id;
+	let last;
+	for ( const control of view.controls ) last = rowOf( control ) ?? last;
+	return last;
 }
 
 test("every wheel notch moves the open list by one row", () => {
@@ -373,7 +389,7 @@ test("every wheel notch moves the open list by one row", () => {
 		const seen = [ firstRow( view ) ];
 		for (
 			let notch = 0;
-			notch < 40 && !view.controls.some( c => c.id === GRAPHICS_LAST_ROW );
+			notch < 40 && !view.controls.some( c => rowOf( c ) === GRAPHICS_LAST_ROW );
 			notch++
 		) {
 			view = f.wheel( 1 );
