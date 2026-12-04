@@ -265,20 +265,36 @@ func (rt *Runtime) captureSide(division string, record fortress.Record, fresh fo
 
 /*
 ================
+FortressHolder
+
+A holding guild as the fortress list and conquest rows name it: its
+name and crest revision, and its union's id and crest revision. A guild
+the store does not know is sent by id alone.
+================
+*/
+func (rt *Runtime) FortressHolder(division string, guild int64) siege.FortressHolder {
+	holder := siege.FortressHolder{GuildID: uint32(guild)}
+	if rt.Guilds != nil {
+		if record, ok := rt.Guilds.GuildRecord(division, guild); ok {
+			holder.Name, holder.GuildCrest = record.Name, record.CrestParam
+		}
+	}
+	if alliance, ok := rt.Unions.Of(division, guild); ok {
+		holder.AllianceID, holder.AllianceCrest = uint32(alliance.AllianceID), alliance.Crest
+	}
+	return holder
+}
+
+/*
+================
 conquestFrames
 
 0x3887 subtype 8 to the whole division, naming the holding guild.
 ================
 */
 func (rt *Runtime) conquestFrames(division string, fortressID uint32, guild int64) []simulation.DivisionFrames {
-	row := siege.FortressRow{FortressID: fortressID}
-	row.Discarded[0] = uint32(guild)
-	if rt.Guilds != nil {
-		if record, ok := rt.Guilds.GuildRecord(division, guild); ok {
-			row.OwnerName = record.Name
-		}
-	}
-	return []simulation.DivisionFrames{{DivisionID: division, Frames: []simulation.Frame{{Opcode: opFortressWarState, Payload: siege.EncodeConquest3887(row)}}}}
+	payload := siege.EncodeConquest3887(fortressID, rt.FortressHolder(division, guild))
+	return []simulation.DivisionFrames{{DivisionID: division, Frames: []simulation.Frame{{Opcode: opFortressWarState, Payload: payload}}}}
 }
 
 /*
@@ -308,9 +324,10 @@ func (rt *Runtime) beginFortressWar(division string) {
 finishFortressWar
 
 The native occupation restore for every fortress: the holder
-occupies it, its structures are settled, and a change of hands is
-announced. An unoccupied fortress after its war is not announced: the
-v1.150 notice names a guild.
+occupies it, its structures are settled, and its holder is announced,
+whether it changed hands or was defended. An unoccupied fortress after
+its war is not announced: the v1.150 notice names a guild, and the
+reference server's "[] guild occupied" line for it is left out.
 ================
 */
 func (rt *Runtime) finishFortressWar(division string, nowMs int64) []simulation.DivisionFrames {
@@ -335,8 +352,9 @@ settleFortressWar
 One fortress's war end, the native _SiegeFortressFinished: the
 holder occupies it, the barricades and the attackers' camps go, a
 fortress that stayed with its holder keeps its structures as they
-stand while one that changed hands starts again at base level, and a
-change of hands is announced.
+stand while one that changed hands starts again at base level, and the
+holder is announced. The reference server sends the conquest message
+on every war-end path, a defended fortress included.
 ================
 */
 func (rt *Runtime) settleFortressWar(division string, definition instance.Definition, fortressID uint32, nowMs int64) []simulation.DivisionFrames {
@@ -356,7 +374,7 @@ func (rt *Runtime) settleFortressWar(division string, definition instance.Defini
 		rt.sweepFortressSiegeObjects(division, fortressID, world, false)
 	}
 	rt.forceFortressSave(division)
-	if changed && owner != 0 {
+	if owner != 0 {
 		return rt.conquestFrames(division, fortressID, owner)
 	}
 	return nil

@@ -64,25 +64,57 @@ const OpSiegeRelationList uint16 = 0x341e
 
 /*
 ================
+FortressHolder
+
+The guild that holds a fortress as one list or conquest row names it:
+its name, id and crest revision, and its union's id and crest revision.
+The v1.150 client hands the four u32s to its crest manager under the
+fortress id (client 76C870 -> 688EE0 -> 833D40), which loads
+G<prefix>_<guild>_<crest>.crb and A<prefix>_<union>_<crest>.crb; a zero
+revision clears that crest. The reference server writes the holder's
+guild crest, union id and union crest revision after the guild id, and
+zeros when no guild holds the fortress.
+================
+*/
+type FortressHolder struct {
+	Name          string
+	GuildID       uint32
+	GuildCrest    uint32
+	AllianceID    uint32
+	AllianceCrest uint32
+}
+
+/*
+================
 FortressRow
 
-One fortress of the list, in the server's list-row write order.
-Discarded are four u32s the v1.150 client reads and drops
-(CNetProcessSecond_OnFortressWarState3887); the server writes the
-occupying guild id first. CaptureWait is the siege
-world's post-capture wait in seconds (sent only while the gates are closed,
-slot 41/42); EndCountdown the war-end countdown (sent while it runs, slots
-44/45).
+One fortress of the list, in the server's list-row write order. Holder
+is the guild holding it: the temporary holder during a war, else the
+owner. CaptureWait is the siege world's post-capture wait in seconds
+(sent only while the gates are closed, slot 41/42); EndCountdown the
+war-end countdown (sent while it runs, slots 44/45).
 ================
 */
 type FortressRow struct {
 	FortressID      uint32
-	OwnerName       string
-	Discarded       [4]uint32
+	Holder          FortressHolder
 	HasCaptureWait  bool
 	CaptureWait     uint32
 	HasEndCountdown bool
 	EndCountdown    uint32
+}
+
+/*
+================
+writeHolder
+
+The holder's part of a list or conquest row: the name, then the guild
+id, guild crest, union id and union crest.
+================
+*/
+func writeHolder(writer *wire.Writer, holder FortressHolder) {
+	writeSizedString(writer, holder.Name)
+	writer.U32(holder.GuildID).U32(holder.GuildCrest).U32(holder.AllianceID).U32(holder.AllianceCrest)
 }
 
 /*
@@ -100,10 +132,7 @@ func EncodeFortressList3887(rows []FortressRow, periods uint8, guildFortressID u
 	writer.U8(uint8(len(rows)))
 	for _, row := range rows {
 		writer.U32(row.FortressID)
-		writeSizedString(writer, row.OwnerName)
-		for _, value := range row.Discarded {
-			writer.U32(value)
-		}
+		writeHolder(writer, row.Holder)
 		if row.HasCaptureWait {
 			writer.U8(1).U32(row.CaptureWait)
 		} else {
@@ -155,19 +184,16 @@ func EncodeEdge3887(subtype uint8) []byte {
 ================
 EncodeConquest3887
 
-Subtype 8 (case 8): u32 the fortress, the holding guild's name and
-the row's four discarded u32s, the guild id first as in the list; the
-client prints UIIT_MSG_FORT_WAR_CONQUER and refreshes the fortress.
+Subtype 8 (case 8): u32 the fortress and its holder as in the list
+row; the client prints UIIT_MSG_FORT_WAR_CONQUER, renames the fortress
+and hands the crests to its crest manager.
 ================
 */
-func EncodeConquest3887(row FortressRow) []byte {
-	writer := wire.NewWriter(23 + len(row.OwnerName))
+func EncodeConquest3887(fortressID uint32, holder FortressHolder) []byte {
+	writer := wire.NewWriter(23 + len(holder.Name))
 	writer.U8(SubtypeConquest)
-	writer.U32(row.FortressID)
-	writeSizedString(writer, row.OwnerName)
-	for _, value := range row.Discarded {
-		writer.U32(value)
-	}
+	writer.U32(fortressID)
+	writeHolder(writer, holder)
 	return writer.Payload()
 }
 

@@ -74,8 +74,9 @@ type LaneConfig struct {
 	Fortresses *fortress.Authority
 	Schedules  map[string]Schedule
 	Location   *time.Location
-	// GuildName names an occupying guild for the list; empty when unknown.
-	GuildName func(guildID int64) string
+	// Holder names a holding guild for the list: its name and crests.
+	// Nil sends the guild id alone.
+	Holder func(guildID int64) FortressHolder
 	// Allied reports whether a guild stands in the holder's union, the
 	// defending side of a fortress (WarGuilds). Nil counts nobody allied,
 	// so an unwired lane names the holder alone rather than an attacker.
@@ -261,8 +262,10 @@ func (l *Lane) warBegun() bool {
 ================
 FortressList
 
-The subtype-0 list for one player: every fortress with its occupying guild,
-the period flags, and the fortress the player's guild holds or applied to.
+The subtype-0 list for one player: every fortress with its holding guild
+(the temporary holder during a war, as the reference server's list row
+reads it), the period flags, and the fortress the player's guild owns or
+applied to.
 ================
 */
 func (l *Lane) FortressList(guildID int64) []byte {
@@ -282,11 +285,11 @@ func (l *Lane) FortressList(guildID int64) []byte {
 		if record.CountdownUntilMs > nowMs {
 			row.HasEndCountdown, row.EndCountdown = true, uint32((record.CountdownUntilMs-nowMs)/1000)
 		}
-		if record.GuildID != 0 {
-			if l.config.GuildName != nil {
-				row.OwnerName = l.config.GuildName(record.GuildID)
+		if holder := record.Holder(); holder != 0 {
+			row.Holder = FortressHolder{GuildID: uint32(holder)}
+			if l.config.Holder != nil {
+				row.Holder = l.config.Holder(holder)
 			}
-			row.Discarded[0] = uint32(record.GuildID)
 		}
 		rows = append(rows, row)
 		_, applied := record.Applicants[guildID]
