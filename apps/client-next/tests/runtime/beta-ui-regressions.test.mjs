@@ -14,7 +14,7 @@ import "../helpers/native-source-loader.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { defined } from "../helpers/defined.mjs";
-import { readServedBytes } from "../helpers/ui-fixture.mjs";
+import { PUBLISHED_LEVEL_CAP, readServedBytes } from "../helpers/ui-fixture.mjs";
 import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAsset.mjs";
 
 const { createUi } = await import( "../../src/engine/runtime/ui/ui.ts" );
@@ -88,7 +88,9 @@ function createFixture( held = [] ) {
 			inventoryPending: false,
 			vitals: [],
 			casts: [],
-			error: null
+			error: null,
+			// The published tree's cap, as the server sends it (#5594).
+			levelCap: PUBLISHED_LEVEL_CAP
 		},
 		entities: [ {
 			gid: 1,
