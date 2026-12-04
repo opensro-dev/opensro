@@ -4,6 +4,8 @@
 party-matching-ui.test.mjs - current party order and color in the production HUD.
 
 Leaders and members share the pinned row without sharing listing ownership.
+The list scrolls with its own bar, and under the v1.696 interface option
+the window takes the later client's captions.
 
 ===========================================================================
 */
@@ -110,6 +112,52 @@ for ( const leader of [ true, false ] ) {
 			f.ui.event( { kind: "activate", id: "party-match:60" } );
 			const rows = draw().controls.filter( control => control.id.startsWith( "party-match-row:" ) );
 			assert.equal( rows[0].id, "party-match-row:3" );
+		}
+	});
+}
+
+/*
+================
+listing
+================
+*/
+function listing( id, race ) {
+	return { id, party: 0, name: "P" + id, race, members: 1, type: 0, purpose: 0, min: 1, max: 90, title: "Row " + id };
+}
+
+for ( const on of [ false, true ] ) {
+	test(`matching scrolls with its bar and names races, later skin ${on}`, t => {
+		const f = uiFixture();
+		t.after( () => f.dispose() );
+		const rows = Array.from( { length: 20 }, ( _, i ) => listing( 100 + i, i & 1 ) );
+		Object.assign( f.state.gameplay, {
+			partyMatching: { auto: [], page: 1, pages: 1, rows, own: null, request: null, pending: null, result: null }
+		} );
+		let now = 0, frame;
+		const draw = () => {
+			for ( let i = 0; i < 20; i++ ) frame = f.ui.step( f.state, now += 100 ) ?? frame;
+			assert.ok( frame );
+			return frame;
+		};
+		f.ui.event( /** @type {any} */ ({ kind: "experimental-preferences", value: { v1696Interface: on } }) );
+		draw();
+		f.ui.event( { kind: "activate", id: "open-window:Party Matching" } );
+		const first = () => draw().controls.find( c => c.id.startsWith( "party-match-row:" ) )?.id;
+		assert.equal( first(), "party-match-row:100" );
+		const listed = draw();
+		for ( const id of [ "party-match-scroll-up", "party-match-scroll-thumb", "party-match-scroll-down" ] ) {
+			assert.ok( listed.controls.some( c => c.id === id ), id );
+		}
+		f.ui.event( { kind: "activate", id: "party-match-scroll-down" } );
+		assert.equal( first(), "party-match-row:101" );
+		f.ui.event( { kind: "activate", id: "party-match-scroll-up" } );
+		assert.equal( first(), "party-match-row:100" );
+		// org_ss/party_matching.png: the later client reads "No.", "CHN" and "EUR".
+		// A caption that does not fit its button drops to the smaller font 1.
+		const shown = value => f.hasText( value ) || f.hasText( value, "1" );
+		for ( const [retail, later] of [ [ "Number", "No." ], [ "Chinese", "CHN" ], [ "Europe", "EUR" ] ] ) {
+			assert.equal( shown( later ), on, later );
+			assert.equal( shown( retail ), !on, retail );
 		}
 	});
 }

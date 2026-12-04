@@ -90,14 +90,31 @@ for ( const [width, height] of [ [ 1024, 768 ], [ 1920, 1080 ] ] ) {
 				] );
 				assert.ok( !semantics.controls.some( c => /union/i.test( c.id ) || /appoint/i.test( c.id ) ) );
 				const quads = f.scenes.at( -1 )?.quads ?? [];
+				// Appoint keeps the original's face (org_ss/party_menu.png), with no action.
 				assert.ok(
 					quads.some( q =>
-						q.texture.endsWith( "/com_button_disable.texture" ) &&
+						q.texture.endsWith( "/com_button.texture" ) &&
 						q.rect[0] === x + 293 && q.rect[1] === y + 374 && q.rect[2] === 76 && q.rect[3] === 24
 					),
-					"appoint is drawn disabled without an action"
+					"appoint is drawn without an action"
 				);
-				assert.ok( !quads.some( q => q.texture.endsWith( "/pt_tabicon_uni.png" ) ) );
+				// The union tab draws as in the original, with no control.
+				assert.ok( quads.some( q =>
+					q.texture.endsWith( "/pt_tabicon_uni.texture" ) && q.color[3] === 1 &&
+					q.rect[0] === x - 28 && q.rect[1] === y + 125
+				) );
+				// All seven slots draw their CNIFBarWnd (slot child 312, com_bar01), filled or empty.
+				for ( let slot = 0; slot < 7; slot++ ) {
+					assert.ok(
+						quads.some( q =>
+							q.texture.endsWith( "/com_bar01_mid.texture" ) && q.rect[1] === y + 106 + slot * 33
+						),
+						"slot " + slot
+					);
+				}
+				// The leader is Chinese, the member European: both race marks show.
+				assert.ok( quads.some( q => q.texture.endsWith( "/com_kindred_china16.texture" ) ), "china mark" );
+				assert.ok( quads.some( q => q.texture.endsWith( "/com_kindred_europe16.texture" ) ), "europe mark" );
 				assert.ok( quads.some( q =>
 					q.portraitGid === f.state.gameplay.localGid &&
 					q.rect[0] === x + 23 && q.rect[1] === y + 71

@@ -14,6 +14,8 @@ import type { SocialState, PartyMember } from "@/engine/foundation/gameplay/soci
 import type { AuthoredControl } from "@/engine/foundation/ui/authored-layout";
 import { panelCloseId } from "@/engine/foundation/ui/panels";
 import {
+	resLayoutBarParts,
+	resLayoutBarRects,
 	resLayoutFramePrefix,
 	resLayoutImagePath,
 	resLayoutUvRect,
@@ -29,11 +31,21 @@ const FIRST_SLOT = 400, SLOT_COUNT = 7, STATUS_MASK = 15, STATUS_MP_SHIFT = 4, S
 const EXP_SHARE = 1, ITEM_SHARE = 2;
 const COLOR_MASK = 255, COLOR_SCALE = 255, COLOR_RED = 16, COLOR_GREEN = 8, COLOR_ALPHA = 24;
 const GREY = [ .6, .6, .6, 1 ] as const;
+// The retail window's no-party tint (0xffa79b7a): the empty leader name,
+// the distribution text and its diamonds while no party exists.
+const NO_PARTY = [ 167 / 255, 155 / 255, 122 / 255, 1 ] as const;
+// displayOptions bit 2: anyone may join, shown after the header caption.
+const JOIN_ANYONE = 4;
 const WINDOW_DRAG_ID = "window-drag:party-v1696";
 // Shared mframe caption and close insets.
 const CAPTION_X = 10, CAPTION_Y = 7, CAPTION_HEIGHT = 18, CLOSE_RIGHT = 26, CLOSE_TOP = 10;
 const DRAG_RIGHT = 30, DRAG_HEIGHT = 30;
 const RACE_STEM = "interface/ifcommon/com_kindred_";
+// Slot child 312 is the slot's CNIFBarWnd (com_bar01): the original draws
+// all seven rows, filled or empty (org_ss/party_menu.png).
+const SLOT_BAR = "312";
+// The union tab (control 4) draws as in the original; union party is not ported.
+const UNION_TAB = "4";
 
 /*
 ================
@@ -72,7 +84,11 @@ partyNode
 Convert designer-canvas coordinates and art into an authored drawing node.
 ================
 */
-function partyNode( control: ResLayoutControl, images: ResLayoutImages | null, type = "CIFStatic" ): AuthoredControl {
+export function partyNode(
+	control: ResLayoutControl,
+	images: ResLayoutImages | null,
+	type = "CIFStatic"
+): AuthoredControl {
 	const color = control.color, uv = resLayoutUvRect( control.uv );
 	const texture = type === "CIFFrame" ?
 		resLayoutFramePrefix( control.frame, images ) :
@@ -126,7 +142,7 @@ export function createPartyWindowV1696( deps: {
 	================
 	*/
 	function copy( paint: PartyPaint, key: string ): string {
-		return paint.input.hudCopy( key );
+		return deps.skin.text( key, paint.input.hudCopy( key ) );
 	}
 
 	/*
@@ -144,9 +160,15 @@ export function createPartyWindowV1696( deps: {
 	text
 	================
 	*/
-	function text( paint: PartyPaint, key: string, value: string, grey = false ) {
+	function text(
+		paint: PartyPaint,
+		key: string,
+		value: string,
+		color?: readonly [number, number, number, number],
+		clip = true
+	) {
 		const node = partyNode( paint.input.layout.controls[key]!, paint.input.layout.images );
-		authoredText( paint.frame, grey ? { ...node, color: GREY } : node, paint.ox, paint.oy, value, true );
+		authoredText( paint.frame, color ? { ...node, color: [ ...color ] } : node, paint.ox, paint.oy, value, clip );
 	}
 
 	/*
@@ -184,14 +206,41 @@ export function createPartyWindowV1696( deps: {
 			frame.controls.push( { id, label, kind: "button", rect: r, disabled } );
 			frame.blocks.push( r );
 		}
-		const face = disabled ? off : frame.pressed === id && frame.hover === id ?
+		// A button with no action never takes the hover or press face.
+		const face = disabled ? off : !id ? normal : frame.pressed === id && frame.hover === id ?
 			press :
 			frame.pressed === null && (frame.hover === id || frame.focus === id) ?
 			focus :
 			normal;
 		const shown = frame.resources.has( face ) ? face : normal;
 		if ( frame.resources.has( shown ) ) rect( frame, r, frame.white, shown );
-		authoredText( frame, disabled ? { ...node, color: GREY } : node, paint.ox, paint.oy, label, true );
+		// The original lets a long caption run past the button ("Appoint
+		// Party master", org_ss/party_menu.png); it is not cut short.
+		authoredText( frame, disabled ? { ...node, color: [ ...GREY ] } : node, paint.ox, paint.oy, label );
+	}
+
+	/*
+	================
+	bar
+
+	CNIFBarWnd: its left, middle and right pieces (0x538330), as the
+	layout runtime draws them.
+	================
+	*/
+	function bar( paint: PartyPaint, key: string ) {
+		const { frame } = paint,
+			control = paint.input.layout.controls[key]!,
+			parts = resLayoutBarParts( control.texture, paint.input.layout.images );
+		if ( !parts ) return image( paint, key );
+		frame.paths.push( ...parts );
+		const rects = resLayoutBarRects(
+			partyRect( paint, key ),
+			frame.resources.size( parts[0] )?.[0] ?? 0,
+			frame.resources.size( parts[2] )?.[0] ?? 0
+		);
+		for ( let i = 0; i < parts.length; i++ ) {
+			if ( frame.resources.has( parts[i]! ) ) rect( frame, rects[i]!, frame.white, parts[i]! );
+		}
 	}
 
 	/*
@@ -201,11 +250,9 @@ export function createPartyWindowV1696( deps: {
 	*/
 	function race( paint: PartyPaint, key: string, country: number | undefined ) {
 		if ( country !== 0 && country !== 1 ) return;
-		image(
-			paint,
-			key,
-			resLayoutImagePath( RACE_STEM + (country === 0 ? "china" : "europe") + "16", paint.input.layout.images )
-		);
+		// The marks are v1.150 art the later index lists only when a layout
+		// names it (europe alone), so the china mark is read from v1.150.
+		image( paint, key, resLayoutImagePath( RACE_STEM + (country === 0 ? "china" : "europe") + "16" ) );
 	}
 
 	/*
@@ -215,65 +262,98 @@ export function createPartyWindowV1696( deps: {
 	*/
 	function guild( paint: PartyPaint, key: string, name: string | undefined ) {
 		const shown = paint.input.social?.jobParty ? "" : name;
-		text( paint, key, shown || copy( paint, "UIIT_STT_NO_GUILD" ), !shown );
+		text( paint, key, shown || copy( paint, "UIIT_STT_NO_GUILD" ), shown ? undefined : GREY );
+	}
+
+	/*
+	================
+	gauge
+
+	A row's HP or MP gauge: the disabled face while no party exists (the
+	retail window's rule), else the fraction filled.
+	================
+	*/
+	function gauge( paint: PartyPaint, key: string, fraction: number | null ) {
+		if ( fraction === null ) {
+			const node = partyNode( paint.input.layout.controls[key]!, paint.input.layout.images );
+			return authoredImage( paint.frame, node, paint.ox, paint.oy, imageFace( node.texture, "_disable" ) );
+		}
+		image( paint, key, undefined, Math.max( 0, Math.min( 1, fraction ) ) );
 	}
 
 	/*
 	================
 	drawHeader
+
+	The leader's row, as the retail window draws it: with no party, the
+	empty portrait frame, the grey no-leader text, disabled gauges and
+	the disabled row button ("Leave", org_ss/party_menu.png).
 	================
 	*/
 	function drawHeader( paint: PartyPaint ) {
 		const { input } = paint,
 			social = input.social,
-			self = social?.members.find( member => member.id === social.self );
-		const leader = !!social?.leader && social.leader === social.self;
+			leader = social?.members.find( member => member.id === social.leader ),
+			self = !!leader && leader.id === social?.self;
 		image( paint, "711/112" );
-		input.memberPortrait( social?.self ?? 0, partyRect( paint, "711/113" ) );
-		text( paint, "711/114", (social?.jobParty ? "*" : "") + (self?.name || input.localName) );
 		image( paint, "711/116" );
-		const hp = input.local?.maxHp ? (input.local.hp ?? 0) / input.local.maxHp : 0;
-		const mp = input.local?.maxMp ? (input.local.mp ?? 0) / input.local.maxMp : 0;
-		image( paint, "711/117", undefined, Math.max( 0, Math.min( 1, hp ) ) );
-		image( paint, "711/118", undefined, Math.max( 0, Math.min( 1, mp ) ) );
 		image( paint, "711/119" );
-		guild( paint, "711/120", self?.guild || social?.guild?.name );
+		guild( paint, "711/120", leader?.guild || (self ? social?.guild?.name : undefined) );
+		if ( !leader ) {
+			text( paint, "711/114", copy( paint, "UIIT_STT_NO_PARTY_LEADER" ), NO_PARTY, false );
+			gauge( paint, "711/117", null );
+			gauge( paint, "711/118", null );
+			button( paint, "711/124", null, copy( paint, "UIIT_CTL_LEAVE_PARTY" ) || "Leave", true );
+			return;
+		}
+		input.memberPortrait( leader.id, partyRect( paint, "711/113" ) );
+		text( paint, "711/114", (social?.jobParty ? "*" : "") + leader.name );
+		const vitals = input.local;
+		gauge(
+			paint,
+			"711/117",
+			self ? (vitals?.maxHp ? (vitals.hp ?? 0) / vitals.maxHp : 0) : (leader.status & STATUS_MASK) / STATUS_SCALE
+		);
+		gauge(
+			paint,
+			"711/118",
+			self ?
+				(vitals?.maxMp ? (vitals.mp ?? 0) / vitals.maxMp : 0) :
+				((leader.status >> STATUS_MP_SHIFT) & STATUS_MASK) / STATUS_SCALE
+		);
 		text( paint, "711/121", copy( paint, "UIIT_STT_LEVEL_LV" ) || "Lv" );
-		text( paint, "711/122", String( self?.level ?? input.localLevel ?? "" ) );
-		if ( leader ) image( paint, "711/115" );
-		race( paint, "711/123", self?.country ?? input.localCountry );
-		const inParty = !!social?.leader;
-		const action = !inParty || leader ? "party-disband" : "party-leave";
-		const label = action === "party-leave" ?
-			copy( paint, "UIIT_CTL_LEAVE_PARTY" ) || "Leave" :
-			copy( paint, "UIIT_STT_PARTY_DISSOLVE" ) || "Disband";
-		button( paint, "711/124", action, label, !inParty );
+		text( paint, "711/122", String( leader.level ) );
+		image( paint, "711/115" );
+		race( paint, "711/123", leader.country );
+		// Only the leader dismisses; a member leaves from its own slot.
+		if ( self ) button( paint, "711/124", "party-disband", copy( paint, "UIIT_STT_PARTY_DISSOLVE" ) || "Dismiss" );
+		else button( paint, "711/124", null, copy( paint, "UIIT_CTL_LEAVE_PARTY" ) || "Leave", true );
 	}
 
 	/*
 	================
 	drawMember
+
+	A member's slot: the local player's own slot carries Leave, the
+	leader sees Ban on the others (the retail CIFPartySlot rule).
 	================
 	*/
 	function drawMember( paint: PartyPaint, member: PartyMember, index: number ) {
-		const key = "711/" + (FIRST_SLOT + index) + "/";
+		const key = "711/" + (FIRST_SLOT + index) + "/", social = paint.input.social;
 		paint.input.memberPortrait( member.id, partyRect( paint, key + "302" ) );
 		race( paint, key + "301", member.country );
 		image( paint, key + "303" );
-		image( paint, key + "304", undefined, Math.min( 1, (member.status & STATUS_MASK) / STATUS_SCALE ) );
-		image(
-			paint,
-			key + "305",
-			undefined,
-			Math.min( 1, ((member.status >> STATUS_MP_SHIFT) & STATUS_MASK) / STATUS_SCALE )
-		);
+		gauge( paint, key + "304", (member.status & STATUS_MASK) / STATUS_SCALE );
+		gauge( paint, key + "305", ((member.status >> STATUS_MP_SHIFT) & STATUS_MASK) / STATUS_SCALE );
 		// CIFPartySlot formats a job-party name with an asterisk (0x5B93A0).
-		text( paint, key + "306", (paint.input.social?.jobParty ? "*" : "") + member.name );
+		text( paint, key + "306", (social?.jobParty ? "*" : "") + member.name );
 		text( paint, key + "307", copy( paint, "UIIT_STT_LEVEL_LV" ) || "Lv" );
 		text( paint, key + "308", String( member.level ) );
 		image( paint, key + "309" );
 		guild( paint, key + "310", member.guild );
-		if ( paint.input.social?.leader && paint.input.social.leader === paint.input.social.self ) {
+		if ( member.id === social?.self ) {
+			button( paint, key + "311", "party-leave", copy( paint, "UIIT_CTL_LEAVE_PARTY" ) || "Leave" );
+		} else if ( social?.leader && social.leader === social.self ) {
 			button(
 				paint,
 				key + "311",
@@ -286,21 +366,28 @@ export function createPartyWindowV1696( deps: {
 	/*
 	================
 	drawDistribution
+
+	The share settings; tinted, with their diamonds, while no party exists.
 	================
 	*/
 	function drawDistribution( paint: PartyPaint ) {
+		const options = paint.input.options, tint = paint.input.social?.leader ? undefined : NO_PARTY;
 		image( paint, "711/101" );
-		image( paint, "711/104" );
-		image( paint, "711/105" );
+		for ( const key of [ "711/104", "711/105" ] ) {
+			const node = partyNode( paint.input.layout.controls[key]!, paint.input.layout.images );
+			authoredImage( paint.frame, node, paint.ox, paint.oy, undefined, 1, tint );
+		}
 		text(
 			paint,
 			"711/102",
-			copy( paint, paint.input.options & EXP_SHARE ? "UIIT_STT_PARTY_EXP_SHARE" : "UIIT_STT_PARTY_EXP_SELF" )
+			copy( paint, options & EXP_SHARE ? "UIIT_STT_PARTY_EXP_SHARE" : "UIIT_STT_PARTY_EXP_SELF" ),
+			tint
 		);
 		text(
 			paint,
 			"711/103",
-			copy( paint, paint.input.options & ITEM_SHARE ? "UIIT_STT_PARTY_ITEM_SHARE" : "UIIT_STT_PARTY_ITEM_SELF" )
+			copy( paint, options & ITEM_SHARE ? "UIIT_STT_PARTY_ITEM_SHARE" : "UIIT_STT_PARTY_ITEM_SELF" ),
+			tint
 		);
 	}
 
@@ -343,12 +430,22 @@ export function createPartyWindowV1696( deps: {
 		// The selected party tab has no action; union party is not ported.
 		const tab = partyNode( input.layout.controls["3"]!, input.layout.images );
 		authoredImage( frame, tab, paint.ox, paint.oy, imageFace( tab.texture, "_press" ) );
+		image( paint, UNION_TAB );
 		frame.blocks.push( partyRect( paint, "2" ) );
 		chrome( paint, "711", "CIFFrame" );
 		chrome( paint, "711/106", "CIFNormalTile" );
-		text( paint, "711/111", input.layout.controls["711/111"]!.text );
+		// The retail caption: the info text, then the join setting in brackets.
+		text(
+			paint,
+			"711/111",
+			copy( paint, "UIIT_STT_PARTY_INFO" ) +
+				(input.options & JOIN_ANYONE ? " (" + copy( paint, "UIIT_STT_PARTY_JOIN_ANYONE" ) + ")" : ""),
+			undefined,
+			false
+		);
+		const members = input.social?.members.filter( member => member.id !== input.social?.leader ) ?? [];
+		for ( let i = 0; i < SLOT_COUNT; i++ ) bar( paint, "711/" + (FIRST_SLOT + i) + "/" + SLOT_BAR );
 		drawHeader( paint );
-		const members = input.social?.members.filter( member => member.id !== input.social?.self ) ?? [];
 		for ( let i = 0; i < Math.min( SLOT_COUNT, members.length ); i++ ) drawMember( paint, members[i]!, i );
 		drawDistribution( paint );
 		button( paint, "711/107", "party-invite", copy( paint, "UIIT_CTL_INVITE_PARTY" ) || "Invite" );
@@ -365,8 +462,9 @@ export function createPartyWindowV1696( deps: {
 			"open-window:Party Matching",
 			copy( paint, "UIIT_CTL_PARTYMATCH_MAINBUTTEN" ) || "Party match"
 		);
-		// Leader appoint sends 0x706e, which the server does not implement (#5118 backlog).
-		button( paint, "711/110", null, copy( paint, "UIIT_CTL_PARTY_APPOINT_MASTER" ) || "Appoint party", true );
+		// Leader appoint sends 0x706e, which the server does not implement (#5118
+		// backlog): drawn with the original's face, with no action.
+		button( paint, "711/110", null, copy( paint, "UIIT_CTL_PARTY_APPOINT_MASTER" ) || "Appoint party" );
 		return window;
 	}
 	return { draw };

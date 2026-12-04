@@ -156,6 +156,8 @@ import {
 	partyMatchAckNotice,
 	partyMatchAutoNotice,
 	partyMatchAutoStartNotice,
+	partyMatchCardPacket,
+	partyMatchCardRequest,
 	partyMatchCompletionNotice,
 	partyMatchDeleteNotice,
 	partyMatchNoResultNotice,
@@ -839,6 +841,7 @@ export function createGameplay(
 	let shipwreckFrom90Rule = false; // Port-only SRO_SHIPWRECK_FROM_90: the 91-100 Shipwreck Hole band prints from 90.
 	let activityHonorRule = false; // Port-only SRO_ACTIVITY_HONOR: the buy confirm lists each currency.
 	let jobWarGuideRule = false; // Port-only SRO_JOB_WAR: the H guide lists the Job War articles.
+	let v1696SocialRule = false; // Port-only SRO_V1696_SOCIAL: the v1.696 social actions answer.
 	// The port-only reverse return map table (reverse-return-map.ts).
 	let reverseMapPoints: readonly ReverseMapPoint[] = [];
 	let warnings = [ false, false ];
@@ -2781,6 +2784,7 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 			shipwreckFrom90Rule = (value as { shipwreckFrom90?: unknown; } | null)?.shipwreckFrom90 === true;
 			activityHonorRule = (value as { activityHonor?: unknown; } | null)?.activityHonor === true;
 			jobWarGuideRule = (value as { jobWarGuide?: unknown; } | null)?.jobWarGuide === true;
+			v1696SocialRule = (value as { v1696Social?: unknown; } | null)?.v1696Social === true;
 			reverseMapPoints = decodeReverseMapPoints(
 				(value as { reverseMapPoints?: unknown; } | null)?.reverseMapPoints
 			);
@@ -3973,6 +3977,16 @@ state here before a command can claim a native wire conversation.
 				return null;
 			}
 
+			// Port-only (SRO_V1696_SOCIAL): the v1.696 member card. Only a shard
+			// that publishes the switch answers, so nothing is sent without it.
+			if ( command.kind === "party-match-card" || command.kind === "party-match-card-close" ) {
+				if ( command.kind === "party-match-card" && !v1696SocialRule ) return null;
+				const next = partyMatchCardRequest( partyMatching, command );
+				if ( next.frame ) send( next.frame );
+				partyMatching = next.state;
+				dirty = true;
+				return next.frame;
+			}
 			if (
 				command.kind === "party-match-page" || command.kind === "party-match-join" ||
 				command.kind === "party-match-register" || command.kind === "party-match-modify" ||
@@ -5791,6 +5805,16 @@ Packet handling must not depend on which HUD panel is currently open.
 					new DataView( frame.payload.buffer, frame.payload.byteOffset, 6 ).getUint32( 0, true ) === localGid
 				) {
 					dirty = true;
+				}
+				const card = partyMatchCardPacket( partyMatching, frame );
+				if ( card ) {
+					// The card's race marks read the members' model countries, as the roster's do.
+					const shown = card.card?.members;
+					partyMatching = shown ?
+						{ ...card, card: withMemberCountries( { listing: card.card!.listing, members: shown } ) } :
+						card;
+					dirty = true;
+					return true;
 				}
 				const matched = partyMatchPacket( partyMatching, frame, social.localName, now, {
 					race: localCountry ?? 0,
@@ -7862,6 +7886,7 @@ The published plane when something changed since the last take, else null.
 				...(shipwreckFrom90Rule ? { shipwreckFrom90: true } : {}),
 				...(activityHonorRule ? { activityHonor: true } : {}),
 				...(jobWarGuideRule ? { jobWarGuide: true } : {}),
+				...(v1696SocialRule ? { v1696Social: true } : {}),
 				...(homingProjectiles ? { homingProjectiles } : {}),
 				...(reverseMapPoints.length ? { reverseMapPoints } : {}),
 				...(reverseUserPoint.point() ? { reverseUserPoint: reverseUserPoint.point()! } : {}),

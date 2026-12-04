@@ -173,3 +173,33 @@ func (r *Runtime) matchPartyJobClass(divisionID string, owner *enterworld.Charac
 	}
 	return enterworld.PartyJobClass(owner)
 }
+
+/*
+==================
+MatchListingMembers
+
+Port-only, not native (SRO_V1696_SOCIAL). The member records a party
+match listing's member card shows: every member of the owner's party in
+roster order (leader first), or the owner alone while partyless. Each is
+the masked member-info record the 0x35D6 roster rows carry, the record
+v1.696's member list reply 0xB06F parses (the v1.696 client's parser
+0xcb4fe0, client side, is the party update's). A member whose record
+vanished is left out.
+==================
+*/
+func (r *Runtime) MatchListingMembers(divisionID, ownerName string) [][]byte {
+	names := []string{ownerName}
+	if snapshot, partied := r.registry.PartyOf(divisionID, ownerName); partied {
+		names = names[:0]
+		for _, member := range snapshot.Members {
+			names = append(names, member.Name)
+		}
+	}
+	rows := make([][]byte, 0, len(names))
+	for _, name := range names {
+		if row, ok := r.MaskedMemberInfoFor(divisionID, name); ok {
+			rows = append(rows, row)
+		}
+	}
+	return rows
+}

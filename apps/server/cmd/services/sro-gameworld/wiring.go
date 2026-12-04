@@ -29,6 +29,7 @@ import (
 	"opensro.online/server/internal/game/action"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/moderation"
+	livepresence "opensro.online/server/internal/game/social"
 	"opensro.online/server/internal/game/social/chatlog"
 	"opensro.online/server/internal/game/tunables"
 	"opensro.online/server/internal/game/world/simulation"
@@ -417,6 +418,8 @@ func newGameWorldApplication(
 		ReverseMapPoints: gameplay.items.ReverseReturnMapPoints(),
 		// Nil unless the v1.696 Magic POP tables are active.
 		GachaPool: gameplay.items.GachaPoolReference(),
+		// Port-only, not native (SRO_V1696_SOCIAL).
+		V1696Social: livepresence.V1696SocialFromEnv(),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("browser references: %w", err)

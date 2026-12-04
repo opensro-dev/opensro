@@ -21,10 +21,13 @@ const LATER_PATHS = [
 	"/assets/cif/layouts-v1696/pscharacterselect.json",
 	"/assets/data/v1696-text/textuisystem.json",
 	"/assets/data/res-ui-v1696/niflobbycharinfo.json",
-	"/assets/data/res-ui-v1696/index.json"
+	"/assets/data/res-ui-v1696/index.json",
+	"/assets/text/textzonename.en.json"
 ];
 // The slot of the v1.696 index, which names the stems shared with v1.150 (#5148).
 const LATER_INDEX_SLOT = 10;
+// The slot of the zone names: the lobby panel names the character's town.
+const LATER_ZONES_SLOT = 11;
 /*
 ================
 decodeLaterImages
@@ -119,7 +122,8 @@ export function createTitleResources(
 					...(values[8] as Record<string, string>)
 				};
 			}
-			const laterReady = !laterFailed && values[6] && values[7] && values[9] && values[LATER_INDEX_SLOT];
+			const laterReady = !laterFailed && values[6] && values[7] && values[9] && values[LATER_INDEX_SLOT] &&
+				values[LATER_ZONES_SLOT];
 			return values[0] && values[1] && values[2] && values[3] ?
 				{
 					creation: [ values[4], values[5] ] as (TitleLayout | undefined)[],
@@ -136,7 +140,8 @@ export function createTitleResources(
 							dockSections: (values[7] as TitleLayout).sections,
 							text: laterText,
 							charInfo: values[9] as TitleLater["charInfo"],
-							images: values[LATER_INDEX_SLOT] as ResLayoutImages
+							images: values[LATER_INDEX_SLOT] as ResLayoutImages,
+							zones: (values[LATER_ZONES_SLOT] as { entries: Record<string, string>; }).entries
 						} satisfies TitleLater :
 						undefined
 				} :

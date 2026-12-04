@@ -247,12 +247,15 @@ function configureWindow( view: PotionView, combos: V1696PotionCombo[] ) {
 		const r = win.control( key )!.rect;
 		win.setRect( key, [ QUICK_CAPTION_X, r[1], QUICK_CAPTION_W, r[3] ] );
 	}
-	// The tabs 48 / 49 exist only while the transport row is on; the
-	// authored faces carry no text keys, so the port words label them.
+	// The tabs 48 / 49 exist only while the transport row is on. Their
+	// faces are icons (pet_character_tab, pet_pet2_tab) with no text key:
+	// the port words name them for the semantics only, never over the art.
 	for ( const key of POTION_TABS ) win.show( key, view.input.companionEnabled );
 	if ( !view.input.companionEnabled ) return;
 	win.setId( POTION_TABS[0], "potion-tab:character" );
 	win.setId( POTION_TABS[1], "potion-tab:companion" );
+	win.setLabel( POTION_TABS[0], "Character" );
+	win.setLabel( POTION_TABS[1], "Companion" );
 	win.setChecked( POTION_TABS[0], true );
 	win.setChecked( POTION_TABS[1], false );
 }
@@ -262,7 +265,7 @@ function configureWindow( view: PotionView, combos: V1696PotionCombo[] ) {
 windowContent
 
 The words and the sliders over the drawn art: the OK / Cancel captions,
-the tab labels, each row's thumb with its range and step controls, and
+each row's thumb with its range and step controls, and
 the delay's region control.
 ================
 */
@@ -270,10 +273,6 @@ function windowContent( view: PotionView ) {
 	const win = view.window;
 	for ( const key of [ POTION_SAVE, POTION_CANCEL ] ) {
 		caption( view, key, view.input.copy( win.control( key )!.textKey ) );
-	}
-	if ( view.input.companionEnabled ) {
-		caption( view, POTION_TABS[0], "Character" );
-		caption( view, POTION_TABS[1], "Companion" );
 	}
 	for ( const row of POTION_ROWS ) potionSlider( view, row );
 	helpText( view );

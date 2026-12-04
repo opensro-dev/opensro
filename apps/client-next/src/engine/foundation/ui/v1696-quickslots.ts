@@ -49,8 +49,10 @@ defaultV1696QuickslotRecord
 ================
 */
 export function defaultV1696QuickslotRecord(): V1696QuickslotRecord {
-	// Port-only, not native (v1.696 interface, #5118): browser-only second-bar defaults.
-	return { rows: [], second: { enabled: false, open: true, vertical: false, double: false, position: null } };
+	// Port-only, not native (v1.696 interface, #5118): browser-only second-bar
+	// defaults. The second bar starts shown, as the original client shows it
+	// (org_ss/bottem_menu.png); its option still turns it off.
+	return { rows: [], second: { enabled: true, open: true, vertical: false, double: false, position: null } };
 }
 
 /*

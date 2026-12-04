@@ -134,6 +134,12 @@ export const QUEST_GATHER_CANCEL_OPCODE = 0x775d;
 export const TC_LEAVE_REQUEST_OPCODE = 0x7785;
 export const TC_DISBAND_REQUEST_OPCODE = 0x77c5;
 export const BUYBACK_REQUEST_OPCODE = 0x77e7;
+// Port-only, not native (SRO_V1696_SOCIAL): the v1.696 party match member
+// card (v1.696 0x706F / 0xB06F on the port's free numbers, party-matching.ts).
+// Only a shard with the switch answers; the reply rides the current protocol
+// unbumped, and a tab that predates it never asks.
+export const PARTY_MATCH_MEMBERS_REQUEST_OPCODE = 0x7fd7;
+export const PARTY_MATCH_MEMBERS_REPLY_OPCODE = 0x3fd7;
 
 // 0xBxxx: server answers to those requests
 export const TC_BUFF_LIST_OPCODE = 0xb00c;

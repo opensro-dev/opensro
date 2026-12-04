@@ -39,9 +39,12 @@ export interface TitleLater {
 			rect: readonly [number, number, number, number];
 			texture: string;
 			textKey: string;
+			flags: number;
 		}[];
 	};
 	images: ResLayoutImages;
+	// textzonename: a region id's town or field name.
+	zones: Record<string, string>;
 }
 export interface TitleInteraction {
 	hover: string | null;

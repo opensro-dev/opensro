@@ -262,6 +262,10 @@ export interface CharacterRecord {
 	readonly bodyShapeByte?: number;
 	readonly experiencePercent?: number;
 	readonly skillPoints?: number;
+	// The unspent stat points (ST) and the region the character stands in,
+	// read by the later client's lobby panel (#5118).
+	readonly statPoints?: number;
+	readonly regionId?: number;
 	readonly currentHp?: number;
 	readonly currentMp?: number;
 	readonly deleteReservedAt?: string;

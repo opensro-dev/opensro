@@ -104,6 +104,7 @@
 	"SRO_HIGH_LEVEL_SEALS": "on",
 	"SRO_ATTENDANCE": "on",
 	"SRO_UNIQUE_STATUS": "on",
+	"SRO_V1696_SOCIAL": "off",
 	"SRO_WIDE_TRADE_GOLD": "on",
 	"SRO_STYRIA_CLASH": "on",
 	"SRO_GM_MODERATION": "on",

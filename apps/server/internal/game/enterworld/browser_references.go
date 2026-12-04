@@ -88,6 +88,9 @@ type BrowserReferenceSources struct {
 	// GachaPool is the v1.696 Magic POP pool (gacha_pool_reference.go);
 	// nil unless that catalog is active.
 	GachaPool *GachaPoolReference
+	// V1696Social publishes v1696Social: true while the port-only
+	// SRO_V1696_SOCIAL switch is on (social/v1696.go); absent is native.
+	V1696Social bool
 }
 
 // maxReverseMapNameBytes bounds a published point name.
@@ -186,7 +189,8 @@ func NewBrowserReferences(sources BrowserReferenceSources) (*BrowserReferences, 
 		ItemCommandReferences []ItemCommandReference `json:"itemCommandReferences,omitempty"`
 		ReverseMapPoints      []ReverseMapPoint      `json:"reverseMapPoints,omitempty"`
 		GachaPool             *GachaPoolReference    `json:"gachaPool,omitempty"`
-	}{releaseprotocol.ReferencesContract, 1, rows, itemRows, objectRows, commandRows, sources.ReverseMapPoints, sources.GachaPool})
+		V1696Social           bool                   `json:"v1696Social,omitempty"`
+	}{releaseprotocol.ReferencesContract, 1, rows, itemRows, objectRows, commandRows, sources.ReverseMapPoints, sources.GachaPool, sources.V1696Social})
 	if err != nil {
 		return nil, err
 	}

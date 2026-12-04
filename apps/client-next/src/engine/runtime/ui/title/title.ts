@@ -514,7 +514,7 @@ export function createTitleUi(
 					// Port-only, not native (v1.696 interface, #5118): draw the later lobby panel.
 					if ( selectedLater ) {
 						v1696Title.drawLaterCharacterInfo(
-							{ image, text, data, later: selectedLater, w, top },
+							{ image, text, data, later: selectedLater, top },
 							chosen
 						);
 					} else {
@@ -557,7 +557,8 @@ export function createTitleUi(
 							if ( value ) authoredText( node, value, area, 1 );
 						}
 					}
-					fitUiGroup( quads, controls, q, c, playfield, full );
+					const fit = v1696Title.lobbyBounds( selectedLater, playfield, w, top, bottom );
+					fitUiGroup( quads, controls, q, c, fit, full );
 				}
 				if ( state.camera ) {
 					roster.slice( 0, 4 ).forEach( ( row, index ) => {
@@ -772,10 +773,12 @@ export function createTitleUi(
 						], mainAlpha );
 						// Port-only, not native (v1.696 interface, #5118): the later box uses its authored size.
 						const login = v1696Title.loginBox( selectedLater, nodes!.GDR_STA_LOGINWINDOW!, cx, cy );
-						picture( "GDR_STA_LOGINWINDOW", login, mainAlpha );
+						const loginLocal = ( name: string ) =>
+							v1696Title.loginRow( selectedLater, nodes!, name, local( name, login ) );
+						v1696Title.drawLoginArt( selectedLater, nodes!.GDR_STA_LOGINWINDOW!, login, mainAlpha, image );
 						for ( const name of [ "GDR_STATIC1", "GDR_STATIC2", "GDR_STATIC3" ] ) {
 							const n = nodes![name]!;
-							authoredText( n, data.text[n.text!] ?? "", local( name, login ), mainAlpha );
+							authoredText( n, data.text[n.text!] ?? "", loginLocal( name ), mainAlpha );
 						}
 						for (
 							const [name, id, value, caption, kind] of [ [
@@ -787,7 +790,7 @@ export function createTitleUi(
 							], [ "GDR_EDIT_PASS", "password", password, "Password", "password" ] ] as const
 						) {
 							const n = nodes![name]!,
-								r = local( name, login ),
+								r = loginLocal( name ),
 								c = n.clientRect,
 								display = kind === "password" ? "*".repeat( Math.min( value.length, 24 ) ) : value;
 							const area: UiRect = c ?
@@ -852,7 +855,7 @@ export function createTitleUi(
 						button(
 							"GDR_BTN_SERVER",
 							"native:servers",
-							local( "GDR_BTN_SERVER", login ),
+							loginLocal( "GDR_BTN_SERVER" ),
 							mainAlpha,
 							interactive,
 							input.credentialsLocked === true
@@ -860,7 +863,7 @@ export function createTitleUi(
 						authoredText(
 							nodes!.GDR_STA_SERVER!,
 							servers.find( s => s.id === selected )?.name ?? "",
-							local( "GDR_STA_SERVER", login ),
+							loginLocal( "GDR_STA_SERVER" ),
 							mainAlpha
 						);
 						for (

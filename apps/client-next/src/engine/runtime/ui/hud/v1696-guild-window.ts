@@ -60,9 +60,24 @@ const ROLE_KEYS: Readonly<Record<number, string>> = {
 };
 const SELECTED_TINT = [ 1, 1, 1, 1 ] as const;
 const UNSELECTED_TINT = [ 0.75, 0.75, 0.75, 1 ] as const;
-const DISABLED_TINT = [ 0.5, 0.5, 0.5, 1 ] as const;
+// The archive's disabled button face suffix (com_mid_button02_disable).
+const DISABLED_FACE = "_disable";
 const GRANT_CHECK_FIRST = 105;
 const HIDDEN_ROW_CHILDREN = [ 69, 70, 1818 ] as const;
+// The header values a player without a guild sees blank: level, master,
+// member count, GP and the notice subject.
+const NO_GUILD_BLANK = [ "47/115", "47/124", "47/126", "47/116", "47/222/117" ] as const;
+// The guild group's caption: the original's title bar reads "Guild"
+// (org_ss/guild_menu.png), the root's authored text.
+const GUILD_CAPTION = "UIIT_CTL_GUILD";
+// The command buttons and their captions, in layout order.
+const COMMANDS = [
+	[ "47/37", "UIIT_STT_GUILD_JOIN" ],
+	[ "47/38", "UIIT_CTL_GUILD_UNION_CHAT_CONFIRM" ],
+	[ "47/39", "UIIT_STT_GUILD_EXPULSION" ],
+	[ "47/40", "UIIT_STT_GUILD_NAME_GRANT" ],
+	[ "47/41", "UIIT_CTL_GUILD_POSITION_GRANT" ]
+] as const;
 const INVITE_RIGHT = 1;
 const EXPEL_RIGHT = 2;
 const NOTICE_RIGHT = 16;
@@ -77,6 +92,19 @@ const NOTE_TAB = 5;
 const AUTHORITY_GRANT = "UIIT_CTL_GUILD_UNION_CHAT_GRANT";
 const AUTHORITY_CONFIRM = "UIIT_CTL_GUILD_UNION_CHAT_CONFIRM";
 export const V1696_GRANT_VISIBLE_ROWS = 9; // guild_ko CNIFGuildGrantPow rows 1100..1108.
+// The page layouts a tab switch can need, requested with the shell so a
+// switch never waits on a fetch (port-only: the original reads its 2dt
+// files from the local archive).
+const PAGE_LAYOUTS = [
+	"guild_r_ko",
+	"guild_w_ko",
+	"cumunity_friend_ko",
+	"community_cut_ko",
+	"community_note_mailbox"
+] as const;
+// The side buttons: the guild group and the community group.
+const SIDE_GUILD = "220";
+const SIDE_COMMUNITY = "221";
 // Inference: the slot's 16-pixel race mark (231, x 157) runs 3 pixels into the
 // name static (68, x 170), so the name starts past the mark's right edge.
 const NAME_MARK_CLEARANCE = 6;
@@ -207,9 +235,22 @@ function interaction( view: GuildView, key: string, id: string, label: string, o
 		focus: !options.disabled && view.frame.hover === id,
 		press: !options.disabled && view.frame.pressed === id && view.frame.hover === id
 	} );
-	if ( view.window.control( key )!.type === RES_LAYOUT_TYPE_BUTTON ) {
-		view.window.setTint( key, options.disabled ? DISABLED_TINT : null );
-	}
+	buttonFace( view, key, !!options.disabled );
+}
+
+/*
+================
+buttonFace
+
+A disabled button draws its archive "_disable" face, as the original does
+(org_ss/guild_menu.png greys the commands without a guild); an enabled one
+its authored face.
+================
+*/
+function buttonFace( view: GuildView, key: string, disabled: boolean ) {
+	const node = view.window.control( key )!;
+	if ( node.type !== RES_LAYOUT_TYPE_BUTTON ) return;
+	view.window.setImage( key, disabled ? node.texture.replace( /\.ddj$/i, DISABLED_FACE + ".ddj" ) : "" );
 }
 
 /*
@@ -242,6 +283,32 @@ function button( view: GuildView, key: string, id: string, label: string, disabl
 
 /*
 ================
+sideButton
+
+The tab and side button art carries no caption, so each names itself in
+a hover tooltip (org_ss/union_menu.png: "Guild rel." over the second
+tab). The current group's button stays inert; a disabled control keeps
+its tooltip without a click.
+================
+*/
+function sideButton( view: GuildView, key: string, id: string, label: string ) {
+	const win = view.window;
+	win.setId( key, id );
+	win.setLabel( key, label );
+	win.setHelp( key, label );
+	if ( id ) return;
+	view.frame.controls.push( {
+		id: "v1696-guild-side:" + key,
+		label,
+		rect: placedRect( view, key ),
+		kind: "button",
+		disabled: true,
+		helpText: label
+	} );
+}
+
+/*
+================
 configureShell
 ================
 */
@@ -249,7 +316,7 @@ function configureShell( view: GuildView ) {
 	const win = view.window, input = view.input;
 	const caption = input.tab >= FRIEND_TAB ?
 		view.frame.hud?.root.GDR_COMMUNITY?.text ?? "UIIT_CTL_FRIEND" :
-		"UIIT_STT_GUILD_INFO";
+		GUILD_CAPTION;
 	win.setText( win.layout.root.key, input.copy( caption ) );
 	for ( const key of [ "178", "179", "180" ] ) win.hide( key );
 	for ( const [index, [key, text]] of GUILD_TABS.entries() ) {
@@ -257,14 +324,13 @@ function configureShell( view: GuildView ) {
 		win.setChecked( key, input.tab === index );
 		win.setId( key, "guild-tab:" + index );
 		win.setLabel( key, input.copy( text ) );
+		win.setHelp( key, input.copy( text ) );
 	}
 	// The side buttons switch between the guild and community groups; the
 	// current group's button stays inert, so its id never repeats a page tab's.
 	const community = input.tab >= FRIEND_TAB;
-	win.setId( "220", community ? "guild-tab:0" : "" );
-	win.setLabel( "220", input.copy( "UIIT_STT_GUILD_INFO" ) );
-	win.setId( "221", community ? "" : "guild-tab:3" );
-	win.setLabel( "221", input.copy( "UIIT_CTL_FRIEND" ) );
+	sideButton( view, SIDE_GUILD, community ? "guild-tab:0" : "", input.copy( GUILD_CAPTION ) );
+	sideButton( view, SIDE_COMMUNITY, community ? "" : "guild-tab:3", input.copy( "UIIT_CTL_FRIEND" ) );
 }
 
 /*
@@ -527,6 +593,24 @@ function guildCommands( view: GuildView ) {
 
 /*
 ================
+noGuild
+
+The original keeps the whole page without a guild (org_ss/guild_menu.png):
+the header reads "<No guild>" over empty values, the member list shows its
+headers over empty slots, and the commands show their disabled faces.
+================
+*/
+function noGuild( view: GuildView ) {
+	const win = view.window;
+	win.hide( "47/150" );
+	win.setText( "47/66", view.input.copy( "UIIT_STT_NO_GUILD" ) );
+	for ( const key of NO_GUILD_BLANK ) win.setText( key, "" );
+	for ( const key of win.control( "47/222" )!.children ) win.show( key, key !== "47/222/81" );
+	memberRows( view, [], 0 );
+}
+
+/*
+================
 guildInfo
 ================
 */
@@ -537,10 +621,7 @@ function guildInfo( view: GuildView ): number {
 	win.hide( "47/120" );
 	win.hide( "47/121" );
 	if ( !guild ) {
-		for ( const key of win.control( "47" )!.children ) win.hide( key );
-		win.show( "47/79" );
-		win.show( "47/66" );
-		win.setText( "47/66", input.copy( "UIIT_STT_NO_GUILD" ) );
+		noGuild( view );
 		return 0;
 	}
 	const leader = guild.members.find( member => member.grade === 0 );
@@ -595,7 +676,16 @@ Draw after the layout so its art cannot cover captions and scrollbars.
 */
 function guildInfoControls( view: GuildView ) {
 	const guild = view.input.social?.guild;
-	if ( !guild ) return;
+	if ( !guild ) {
+		// With no guild the commands have nothing to act on: they keep
+		// their captions over the disabled face, with no action.
+		for ( const [key, text] of COMMANDS ) {
+			buttonFace( view, key, true );
+			buttonCaption( view, key, view.input.copy( text ) );
+		}
+		for ( const key of HEADERS ) buttonCaption( view, key, view.input.copy( view.window.control( key )!.textKey ) );
+		return;
+	}
 	interaction( view, "47/222", "guild-notice-read", guild.subject, { disabled: !guild.contents } );
 	guildCommands( view );
 	if ( view.input.grantOpen || view.input.noticeOpen ) return;
@@ -617,7 +707,9 @@ function guildInfoControls( view: GuildView ) {
 drawV1696Guild
 
 The guild info, union, war, friend, block and note tabs; any other tab, or
-a layout still loading, returns drawn false and the caller keeps v1.150.
+the shell layout still loading, returns drawn false and the caller keeps
+v1.150. A page layout still loading draws the shell alone: falling back
+there swapped in the v1.150 window for a frame on every first tab switch.
 ================
 */
 export function drawV1696Guild( frame: UiFrame, input: V1696GuildInput ): V1696GuildResult {
@@ -635,17 +727,23 @@ export function drawV1696Guild( frame: UiFrame, input: V1696GuildInput ): V1696G
 	if ( input.tab < 0 || input.tab > NOTE_TAB ) return fallback;
 	const window = input.windows.window( "guild_ko" );
 	if ( !window ) return fallback;
+	for ( const name of PAGE_LAYOUTS ) input.windows.layout( name );
 	const relations = input.tab === RELATION_TAB || input.tab === WAR_TAB;
 	const page = relations ? input.windows.window( input.tab === RELATION_TAB ? "guild_r_ko" : "guild_w_ko" ) : null;
-	if ( relations && !page ) return fallback;
 	const community = input.tab >= FRIEND_TAB ? input.windows.window( "cumunity_friend_ko" ) : null;
 	const block = input.tab === BLOCK_TAB ? input.windows.window( "community_cut_ko" ) : null;
 	const mail = input.tab === NOTE_TAB ? input.windows.window( "community_note_mailbox" ) : null;
-	if ( input.tab >= FRIEND_TAB && !community || input.tab === BLOCK_TAB && !block ) return fallback;
-	if ( input.tab === NOTE_TAB && !mail ) return fallback;
+	const loading = relations && !page || input.tab >= FRIEND_TAB && !community ||
+		input.tab === BLOCK_TAB && !block || input.tab === NOTE_TAB && !mail;
 	const rect = input.windows.place( frame, "v1696-guild", window.layout );
 	const view: GuildView = { frame, input, window, rect };
 	configureShell( view );
+	if ( loading ) {
+		window.hide( "47" );
+		if ( input.tab >= FRIEND_TAB ) { for ( const [key] of GUILD_TABS ) window.hide( key ); }
+		window.draw( frame, rect[0], rect[1] );
+		return { ...fallback, drawn: true, rect };
+	}
 	if ( community ) {
 		window.hide( "47" );
 		for ( const [key] of GUILD_TABS ) window.hide( key );

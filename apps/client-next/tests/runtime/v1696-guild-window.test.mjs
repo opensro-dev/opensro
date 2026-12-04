@@ -15,7 +15,7 @@ letter wire, and a skin switch closes the window.
 import "../helpers/native-source-loader.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { uiFixture } from "../helpers/ui-fixture.mjs";
+import { fontAtlas, uiFixture } from "../helpers/ui-fixture.mjs";
 import { defined } from "../helpers/defined.mjs";
 
 const { emptySocial } = await import( "../../src/engine/foundation/gameplay/social.ts" );
@@ -28,6 +28,10 @@ const SHELL = [ 721, 504 ];
 const INFO_TAB = [ 128, 122, 72, 24 ];
 const FIRST_FRIEND_ROW = [ 133, 200, 646, 24 ];
 const GUILD_LAYOUT = "/assets/data/res-ui-v1696/guild_ko.json";
+const UNION_LAYOUT = "/assets/data/res-ui-v1696/guild_r_ko.json";
+// The page layouts a tab switch can need, requested with the shell.
+const PAGE_LAYOUTS = [ "guild_r_ko", "guild_w_ko", "cumunity_friend_ko", "community_cut_ko", "community_note_mailbox" ]
+	.map( name => "/assets/data/res-ui-v1696/" + name + ".json" );
 const SHELL_DRAG = "window-drag:v1696-guild";
 const STEPS = 80;
 
@@ -55,15 +59,25 @@ function member( id, name, grade ) {
 ================
 open
 
-A 1024x768 world with a guild of three and three friends, the option set,
+A 1024x768 world with a guild of three (or none) and three friends, the option set,
 the Guild window opened and stepped until the later shell (or the v1.150
-window) settles.
+window) settles. published replaces served files (uiFixture's argument).
 ================
 */
-function open( t, on ) {
+function open( t, on, inGuild = true, published = {} ) {
 	/** @type {any[]} */
 	const sent = [];
-	const f = uiFixture( command => sent.push( command ) );
+	const f = uiFixture(
+		command => sent.push( command ),
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		published
+	);
 	t.after( () => f.dispose() );
 	f.state.width = 1024;
 	f.state.height = 768;
@@ -72,7 +86,9 @@ function open( t, on ) {
 		social: {
 			...emptySocial( "Alpha" ),
 			self: 1,
-			guild: { id: 7, name: "Later Guild", level: 5, gp: 100, subject: "", contents: "", crest: 0, members },
+			guild: inGuild ?
+				{ id: 7, name: "Later Guild", level: 5, gp: 100, subject: "", contents: "", crest: 0, members } :
+				null,
 			alliances: [],
 			wars: []
 		},
@@ -152,6 +168,26 @@ test("on: the guild page draws in the v1.696 shell over the v1.150 ids", t => {
 	assert.ok( !out.controls.some( c => c.id === "guild-tab:5" ), "guild pages show the guild tabs only" );
 });
 
+test("on: without a guild the page keeps the original's layout", t => {
+	const { f, step, shell } = open( t, true, false );
+	const out = step( shell );
+	// org_ss/guild_menu.png: the "Guild" title, the "<No guild>" header, the
+	// member list headers and the five command captions, with no actions.
+	for (
+		const text of [ "Guild", "<No guild>", "Guild Master", "Number", "Member", "Donate GP", "Join", "Withdraw" ]
+	) {
+		assert.ok( f.hasText( text ), text );
+	}
+	assert.ok( !f.hasText( "Guild info" ), "the title is not the tab's caption" );
+	for ( const id of [ "guild-invite", "guild-kick", "guild-dialog:role", "guild-sort:121" ] ) {
+		assert.ok( !out.controls.some( c => c.id === id ), id );
+	}
+	control( out, "guild-list" );
+	// The five commands draw the archive's disabled face, as the original greys them.
+	const faces = f.scenes.at( -1 ).quads.filter( q => q.texture.endsWith( "/com_mid_button02_disable.texture" ) );
+	assert.equal( faces.length, 5 );
+});
+
 test("on: the friend, block and note pages share the shell", t => {
 	const { f, step, shell, sent } = open( t, true );
 	step( shell );
@@ -195,6 +231,49 @@ test("on: the friend, block and note pages share the shell", t => {
 		sent.some( c => c.kind === "gameplay" && c.command.kind === "letter-read" && c.command.index === 0 ),
 		"opening a row reads it"
 	);
+});
+
+test("on: the shell requests every page layout before a tab switch", t => {
+	const { f, step, shell } = open( t, true );
+	step( shell );
+	for ( const path of PAGE_LAYOUTS ) assert.ok( f.requested.includes( path ), path );
+});
+
+test("on: a page layout still loading keeps the shell, never the v1.150 window", t => {
+	const { f, step, shell } = open( t, true, true, { [UNION_LAYOUT]: { error: "stalled" } } );
+	step( shell );
+	f.ui.event( { kind: "activate", id: "guild-tab:1" } );
+	for ( let i = 0; i < 4; i++ ) {
+		const out = step();
+		control( out, SHELL_DRAG );
+		assert.ok( !out.controls.some( c => c.id === "guild-tab:5" ), "not the v1.150 window" );
+		assert.equal( control( out, "guild-tab:1" ).selected ?? true, true );
+	}
+});
+
+test("on: the icon tabs and side buttons name themselves in a tooltip", t => {
+	const { f, step, shell } = open( t, true );
+	step( shell );
+	let out = step( shell );
+	// org_ss/union_menu.png: the tab art has no caption; hover shows its name.
+	assert.equal( control( out, "guild-tab:0" ).helpText, "Guild info" );
+	assert.ok( control( out, "guild-tab:1" ).helpText, "the relations tab" );
+	assert.ok( control( out, "guild-tab:2" ).helpText, "the war tab" );
+	assert.equal( control( out, "guild-tab:3" ).helpText, control( out, "guild-tab:3" ).label, "the community button" );
+	const current = control( out, "v1696-guild-side:220" );
+	assert.equal( current.disabled, true, "the current group's button is inert" );
+	assert.equal( current.helpText, "Guild", "and still names itself" );
+	f.ui.event( { kind: "activate", id: "guild-tab:1" } );
+	out = step( o => o.controls.some( c => c.id === "war-relation:0" ) );
+	const union = control( out, "war-relation:0" ), hostility = control( out, "war-relation:1" );
+	assert.ok( union.helpText && hostility.helpText, "the sub-tabs name themselves on hover" );
+	// The sub-tab art is an icon: no glyph draws over either tab.
+	const glyphs = f.scenes.at( -1 ).quads.filter( q => q.texture === fontAtlas.image );
+	for ( const tab of [ union, hostility ] ) {
+		const [x, y, w, h] = tab.rect;
+		const over = glyphs.filter( q => q.rect[0] >= x && q.rect[0] < x + w && q.rect[1] >= y && q.rect[1] < y + h );
+		assert.equal( over.length, 0, tab.id );
+	}
 });
 
 test("a skin switch closes the open window", t => {

@@ -334,6 +334,10 @@ function hostilePage( view: RelationsView ) {
 /*
 ================
 relationTabs
+
+The union and hostility sub-tab art (gil_union_sub_tab, gil_hostility_sub_tab)
+is an icon with no caption (org_ss/union_menu.png); the name is the tab's
+hover tooltip, never text over the icon.
 ================
 */
 function relationTabs( view: RelationsView ) {
@@ -343,13 +347,7 @@ function relationTabs( view: RelationsView ) {
 		view.window.setChecked( key, view.input.warState.relation === index );
 		view.window.setId( key, id );
 		view.window.setLabel( key, label );
-		view.frame.quads.push(
-			...view.frame.text.quads( label, rect( view, key ), view.frame.full, view.frame.white, {
-				hAlign: 1,
-				vAlign: 1,
-				overflow: "clip"
-			} )
-		);
+		view.window.setHelp( key, label );
 	}
 }
 
@@ -438,22 +436,33 @@ function warDetails( view: RelationsView, selected: GuildWar | undefined ) {
 
 /*
 ================
+warTabHelp
+
+A disabled control: hover reports it for its tooltip, a click does nothing.
+================
+*/
+function warTabHelp( view: RelationsView, label: string ) {
+	view.frame.controls.push( {
+		id: "v1696-war-tab",
+		label,
+		rect: rect( view, "87" ),
+		kind: "button",
+		disabled: true,
+		helpText: label
+	} );
+}
+
+/*
+================
 warPage
 ================
 */
 function warPage( view: RelationsView ) {
 	const input = view.input, state = input.warState, rows = input.warRows, members = input.warMembers;
+	// The war sub-tab (gil_war_sub_tab) is icon art too; it names itself on
+	// hover. It is the page's only tab, so it carries no click.
 	view.window.setChecked( "87", true );
-	const tabRect = rect( view, "87" );
-	view.frame.quads.push(
-		...view.frame.text.quads(
-			input.copy( "UIIT_CTL_WARSIT_WARSITUATION" ),
-			tabRect,
-			view.frame.full,
-			view.frame.white,
-			{ hAlign: 1, vAlign: 1, overflow: "clip" }
-		)
-	);
+	warTabHelp( view, input.copy( "UIIT_CTL_WARSIT_WARSITUATION" ) );
 	const first = Math.min( Math.max( 0, state.offset ), Math.max( 0, rows.length - WAR_VISIBLE ) );
 	const memberFirst = Math.min(
 		Math.max( 0, state.contributionOffset ),

@@ -1105,6 +1105,9 @@ export interface GameplayState extends MoverPublication {
 	// Port-only SRO_JOB_WAR, published at world entry: the H guide lists the
 	// Job War articles (job-war-guide.ts); absent is native.
 	readonly jobWarGuide?: boolean;
+	// Port-only SRO_V1696_SOCIAL, published in the world references: the
+	// v1.696 interface's party, guild and community actions answer; absent is native.
+	readonly v1696Social?: boolean;
 	// The Experimental "Homing projectiles" row (port-only, default off):
 	// target-bone projectiles re-read the victim's socket in flight instead of
 	// flying to the launch-captured endpoint (effects.ts).

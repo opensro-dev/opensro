@@ -3268,6 +3268,21 @@
 			"functions": [ "quads" ]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/hud/v1696-party-match-card.ts",
+			"functions": [ "createPartyMatchCardV1696", "draw" ]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/v1696-party-match-card.ts",
+			"provider": "src/engine/runtime/ui/hud/hud-draw.ts",
+			"functions": [ "authoredChrome", "authoredImage", "authoredText" ]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/v1696-party-match-card.ts",
+			"provider": "src/engine/runtime/ui/hud/party-window-v1696.ts",
+			"functions": [ "partyNode" ]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/target-menu-hud.ts",
 			"provider": "src/engine/runtime/ui/resources/resources.ts",
 			"functions": [ "has" ]
@@ -3644,6 +3659,13 @@
 			"reason": "chat-hud.ts calls text.quads, which ui.ts lends it (through its deps, the frame or the HUD view); the flow cannot follow a value lent across the owner boundary."
 		},
 		{
+			"file": "src/engine/runtime/ui/hud/v1696-party-match-card.ts",
+			"expression": "input.masteryIcon",
+			"function": "slot",
+			"kind": "callback",
+			"reason": "The UI resolves mastery icons from its skill catalogue for the member card."
+		},
+		{
 			"file": "src/engine/runtime/ui/hud/party-window-v1696.ts",
 			"expression": "paint.input.hudCopy",
 			"function": "copy",
@@ -3691,6 +3713,20 @@
 			"function": "button",
 			"kind": "callback",
 			"reason": "The party window checks later button faces through the UI frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/party-window-v1696.ts",
+			"expression": "frame.resources.size",
+			"function": "bar",
+			"kind": "callback",
+			"reason": "The party window's slot bars read their end pieces' widths through the UI frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/party-window-v1696.ts",
+			"expression": "frame.resources.has",
+			"function": "bar",
+			"kind": "callback",
+			"reason": "The party window's slot bars check their pieces through the UI frame."
 		},
 		{
 			"file": "src/engine/runtime/ui/hud/party-window-v1696.ts",

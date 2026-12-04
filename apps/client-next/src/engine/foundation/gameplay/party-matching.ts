@@ -16,12 +16,19 @@ import { NATIVE_LEVEL_CAP } from "./level-cap";
 import {
 	PARTY_JOIN_ACK_OPCODE,
 	PARTY_JOIN_ANSWER_OPCODE,
+	PARTY_MATCH_MEMBERS_REPLY_OPCODE,
+	PARTY_MATCH_MEMBERS_REQUEST_OPCODE,
 	PARTY_MODIFY_ACK_OPCODE,
 	PARTY_REGISTER_ACK_OPCODE
 } from "@/engine/contracts/opcodes";
 import { viewOf } from "@/engine/foundation/binary/byte-view";
 const PARTY_JOIN_TIMEOUT_MS = 10000;
 const PARTY_JOIN_NO_REPLY = 2;
+// The member card reply's status byte (v1.696 0xB06F, handler 0xcbce60).
+const MEMBERS_LISTED = 1, MEMBERS_REFUSED = 2;
+// CNIFPartyToolTip has eight member rows (party_tooltip_ptinfo 175..73).
+export const PARTY_MATCH_CARD_ROWS = 8;
+const U32_MAX = 0xffffffff;
 
 /*
 ================
@@ -79,6 +86,18 @@ export interface PartyMatching {
 	readonly request: PartyJoinRequest | null;
 	readonly pending: "page" | "join" | "register" | "modify" | "delete" | null;
 	readonly result: number | null;
+	// Port-only (SRO_V1696_SOCIAL): the v1.696 member card of a right-clicked
+	// listing; members is null until the reply arrives.
+	readonly card?: PartyMatchCard | null;
+}
+/*
+================
+PartyMatchCard
+================
+*/
+export interface PartyMatchCard {
+	readonly listing: number;
+	readonly members: readonly PartyMember[] | null;
 }
 /*
 ================
@@ -104,6 +123,8 @@ export type PartyMatchCommand =
 		readonly registration: Omit<PartyRegistration, "id">;
 	}
 	| { readonly kind: "party-match-delete"; }
+	| { readonly kind: "party-match-card"; readonly id: number; }
+	| { readonly kind: "party-match-card-close"; }
 	| { readonly kind: "party-match-answer"; readonly a: number; readonly b: number; readonly answer: 0 | 1 | 2; };
 /*
 ================
@@ -183,6 +204,8 @@ export function partyMatchRequest(
 		// A search commits in the worker (one answer over the rows);
 		// it composes no frame, so reaching the composer is a bug.
 		throw Error( "Party matching search sends no request" );
+	} else if ( command.kind === "party-match-card" || command.kind === "party-match-card-close" ) {
+		throw Error( "The member card composes through partyMatchCardRequest" );
 	} else {
 		const r = command.registration, modify = command.kind === "party-match-modify";
 		if ( modify ? !state.own : !!state.own ) throw Error( "Party registration ownership mismatch" );
@@ -729,4 +752,63 @@ export function partyMatchButtons( input: {
 			(!input.inParty && input.level >= 5 || input.inParty && input.leader && !full),
 		owned = !!input.own && input.ownName === input.localName;
 	return { 15: open, 16: input.rows > 0, 17: open, 18: form, 19: owned, 20: owned };
+}
+
+/*
+================
+partyMatchCardRequest
+
+Port-only, not native (SRO_V1696_SOCIAL). The v1.696 right-click on a
+listing (CIFPartyMatchSlot sends 0x706F {u32 listing}) on the port's own
+number. It is independent of the native request latch: the card only
+reads, and a newer right-click replaces an unanswered one.
+================
+*/
+export function partyMatchCardRequest(
+	state: PartyMatching,
+	command: Extract<PartyMatchCommand, { kind: "party-match-card" | "party-match-card-close"; }>
+): { state: PartyMatching; frame: WireFrame | null; } {
+	if ( command.kind === "party-match-card-close" ) return { state: { ...state, card: null }, frame: null };
+	const id = command.id;
+	if ( !Number.isInteger( id ) || id <= 0 || id > U32_MAX || !state.rows.some( row => row.id === id ) ) {
+		throw Error( "Missing party listing" );
+	}
+	const payload = new Uint8Array( 4 );
+	viewOf( payload ).setUint32( 0, id, true );
+	return {
+		state: { ...state, card: { listing: id, members: null } },
+		frame: { opcode: PARTY_MATCH_MEMBERS_REQUEST_OPCODE, payload }
+	};
+}
+
+/*
+================
+partyMatchCardPacket
+
+The member card reply: u8 1, u8 count and count member records (the
+0x35D6 roster record, as v1.696's parser 0xcb4fe0 reads), or u8 2 and a
+u16 code. A reply nobody waits for is dropped; a refusal closes the
+card. Decodes completely before committing.
+================
+*/
+export function partyMatchCardPacket( state: PartyMatching, frame: WireFrame ): PartyMatching | null {
+	if ( frame.opcode !== PARTY_MATCH_MEMBERS_REPLY_OPCODE ) return null;
+	const p = frame.payload;
+	if ( !p.length ) throw Error( "Truncated party member card" );
+	if ( p[0] === MEMBERS_REFUSED ) {
+		if ( p.length !== 3 ) throw Error( "Invalid party member card refusal" );
+		return state.card ? { ...state, card: null } : state;
+	}
+	if ( p[0] !== MEMBERS_LISTED || p.length < 2 ) throw Error( "Invalid party member card" );
+	const count = p[1]!, members: PartyMember[] = [];
+	if ( count > PARTY_MATCH_CARD_ROWS ) throw Error( "Invalid party member card count" );
+	let at = 2;
+	for ( let i = 0; i < count; i++ ) {
+		const decoded = readPartyMember( p, at );
+		members.push( decoded.member );
+		at = decoded.end;
+	}
+	if ( at !== p.length ) throw Error( "Trailing party member card bytes" );
+	if ( !state.card || state.card.members ) return state;
+	return { ...state, card: { listing: state.card.listing, members } };
 }

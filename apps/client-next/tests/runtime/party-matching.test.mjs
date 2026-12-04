@@ -26,6 +26,8 @@ const {
 	partyMatchNoResultNotice,
 	partyMatchRequest,
 	partyMatchPacket,
+	partyMatchCardRequest,
+	partyMatchCardPacket,
 	partyMatchRows,
 	partyMatchButtons,
 	partyAutoCandidates,
@@ -675,4 +677,89 @@ test("a sent auto round prints progress at once; an empty one prints no-result",
 	const emptyNotices = empty.gameplay( empty.flush() ).notices ?? [];
 	assert.equal( emptyNotices.at( -1 )?.key, "UIIT_MSG_PARTYMATCH_PSEARCH_NORESULT" );
 	assert.ok( !emptyNotices.some( notice => notice.key === "UIIT_MSG_PARTYMATCH_AUTO_PROGRESS" ) );
+});
+
+/*
+================
+memberRecord
+
+One masked member record (mask 0x3F: id, name and model, level, status,
+position, masteries), the shape the server's EncodeMaskedMemberRow writes.
+================
+*/
+function memberRecord( id, name, level, primary, secondary ) {
+	const u32 = n => [ n & 255, (n >>> 8) & 255, (n >>> 16) & 255, n >>> 24 ];
+	return [
+		0x3f,
+		...u32( id ),
+		Buffer.byteLength( name ),
+		0,
+		...Buffer.from( name ),
+		...u32( 1907 ),
+		level,
+		0xab,
+		1,
+		1,
+		10,
+		0,
+		0,
+		0,
+		20,
+		0,
+		...u32( 0 ),
+		...u32( primary ),
+		...u32( secondary )
+	];
+}
+
+test("the member card asks on the port-only opcode and fills from the reply (SRO_V1696_SOCIAL)", () => {
+	const listed = {
+		...emptyPartyMatching(),
+		rows: [ {
+			id: 7,
+			party: 0,
+			name: "Owner",
+			race: 0,
+			members: 2,
+			type: 0,
+			purpose: 0,
+			min: 1,
+			max: 90,
+			title: "Row"
+		} ]
+	};
+	assert.throws(
+		() => partyMatchCardRequest( listed, { kind: "party-match-card", id: 8 } ),
+		/Missing party listing/
+	);
+	const asked = partyMatchCardRequest( listed, { kind: "party-match-card", id: 7 } );
+	assert.deepEqual( asked.frame, { opcode: 0x7fd7, payload: Uint8Array.from( [ 7, 0, 0, 0 ] ) } );
+	assert.deepEqual( asked.state.card, { listing: 7, members: null } );
+	// The native request latch is untouched: the card only reads.
+	assert.equal( asked.state.pending, null );
+	const reply = Uint8Array.from( [
+		1,
+		2,
+		...memberRecord( 11, "Owner", 60, 257, 258 ),
+		...memberRecord( 12, "Mate", 20, 0, 0 )
+	] );
+	const filled = partyMatchCardPacket( asked.state, { opcode: 0x3fd7, payload: reply } );
+	assert.equal( filled.card.listing, 7 );
+	assert.deepEqual( filled.card.members.map( m => [ m.id, m.name, m.level, m.primaryMastery, m.secondaryMastery ] ), [
+		[ 11, "Owner", 60, 257, 258 ],
+		[ 12, "Mate", 20, 0, 0 ]
+	] );
+	// A late duplicate leaves the shown card alone; a refusal closes it.
+	assert.equal( partyMatchCardPacket( filled, { opcode: 0x3fd7, payload: reply } ), filled );
+	assert.equal(
+		partyMatchCardPacket( asked.state, { opcode: 0x3fd7, payload: Uint8Array.from( [ 2, 2, 0 ] ) } ).card,
+		null
+	);
+	// Nobody waiting: a reply decodes but changes nothing.
+	assert.equal( partyMatchCardPacket( listed, { opcode: 0x3fd7, payload: reply } ), listed );
+	assert.equal( partyMatchCardRequest( filled, { kind: "party-match-card-close" } ).state.card, null );
+	assert.equal( partyMatchCardPacket( listed, { opcode: 0xb588, payload: reply } ), null );
+	for ( const bad of [ [], [ 1 ], [ 1, 9 ], [ 1, 1 ], [ 2, 2 ], [ 3, 0, 0 ], [ ...reply, 0 ] ] ) {
+		assert.throws( () => partyMatchCardPacket( asked.state, { opcode: 0x3fd7, payload: Uint8Array.from( bad ) } ) );
+	}
 });

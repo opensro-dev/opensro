@@ -196,6 +196,7 @@ async function loadWorldReferences(
 	huntingGuide?: import("@/engine/contracts/hunting-guide").HuntingGuideSource;
 	reverseMapPoints?: unknown[];
 	gachaPool?: import("@/engine/foundation/gameplay/gacha-pool").GachaPool;
+	v1696Social?: true;
 }> {
 	const ref = value as { spawnAtlas?: unknown; huntingGuide?: unknown; } | null;
 	const source = referenceSource( value, base, REFERENCE_BYTES_LIMIT );
@@ -213,14 +214,17 @@ async function loadWorldReferences(
 		reverseMapPoints?: unknown;
 		// Present only while the server's v1.696 Magic POP pool is active.
 		gachaPool?: unknown;
+		// Port-only: present only when the server's SRO_V1696_SOCIAL is on.
+		v1696Social?: unknown;
 	};
 	if (
 		!parsed ||
 		Object.keys( parsed ).some( key =>
 			key !== "referencesVersion" && key !== "skillLifecycleVersion" && key !== "refSkillSnapshot" &&
 			key !== "refItemSnapshot" && key !== "refObjSnapshot" && key !== "itemCommandReferences" &&
-			key !== "reverseMapPoints" && key !== "gachaPool"
+			key !== "reverseMapPoints" && key !== "gachaPool" && key !== "v1696Social"
 		) ||
+		(parsed.v1696Social !== undefined && parsed.v1696Social !== true) ||
 		!Array.isArray( parsed.refSkillSnapshot ) || parsed.refSkillSnapshot.length > REFERENCE_ROWS_LIMIT
 	) throw Error( "Invalid world references" );
 	if ( parsed.skillLifecycleVersion !== 1 ) {
@@ -258,7 +262,8 @@ async function loadWorldReferences(
 			{} :
 			{ itemCommandReferences: parsed.itemCommandReferences as unknown[] }),
 		...(reverseMapPoints.length ? { reverseMapPoints: [ ...reverseMapPoints ] } : {}),
-		...(gachaPool ? { gachaPool } : {})
+		...(gachaPool ? { gachaPool } : {}),
+		...(parsed.v1696Social === true ? { v1696Social: true as const } : {})
 	};
 }
 
