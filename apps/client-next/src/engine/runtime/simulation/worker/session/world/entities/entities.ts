@@ -9,6 +9,7 @@ import {
 	AVATAR_STORAGE_CAPACITY,
 	avatarSlotFits,
 	isAvatarItem,
+	isBalloonItem,
 	isSpiritItem
 } from "@/engine/foundation/gameplay/avatar-socket";
 import { petNameUpdate } from "@/engine/foundation/gameplay/pet-name";
@@ -167,7 +168,8 @@ function localAvatarSeed(
 		if (
 			!Number.isInteger( row.slot ) || row.slot < 0 || row.slot >= AVATAR_STORAGE_CAPACITY ||
 			seen.has( row.slot ) ||
-			typeFlags === undefined || !equipmentBand( typeFlags ) || !isAvatarItem( typeFlags ) ||
+			typeFlags === undefined || !(equipmentBand( typeFlags ) || isBalloonItem( typeFlags )) ||
+			!isAvatarItem( typeFlags ) ||
 			!avatarSlotFits( typeFlags, row.slot )
 		) throw new Error( "Invalid local avatar" );
 		seen.add( row.slot );
@@ -1605,7 +1607,8 @@ export function createEntities(
 				if ( equip && typeFlags === undefined ) throw new Error( "Unknown peer equipment reference" );
 				// 777980: a missing reference is the ordinary clear-by-slot arm.
 				// Avatar removal alone is addressed by an existing item reference.
-				const avatar = typeFlags !== undefined && equipmentBand( typeFlags ) && (typeFlags & 0x780) === 0x680;
+				const avatar = typeFlags !== undefined &&
+					(equipmentBand( typeFlags ) && (typeFlags & 0x780) === 0x680 || isBalloonItem( typeFlags ));
 				if ( p.length !== (equip && equipmentBand( typeFlags! ) ? 10 : 9) || equip && p[4] !== 0 ) {
 					throw new Error( "Invalid equipment visual" );
 				}

@@ -214,6 +214,7 @@ func (rt *Runtime) RestoreTimedSkillJobs(division, name string) {
 	defer unlock()
 	rt.restoreCharacterCOS(division, name)
 	rt.restoreSpirit(division, name)
+	rt.restoreBalloon(division, name)
 	rt.restoreSkillJobs(division, name)
 	rt.repairBagTradeGoods(division, name)
 }
@@ -233,6 +234,7 @@ func (rt *Runtime) AdmitCharacterSession(division, name string, session uint64) 
 	}
 	rt.restoreCharacterCOS(division, name)
 	rt.restoreSpirit(division, name)
+	rt.restoreBalloon(division, name)
 	rt.restoreSkillJobs(division, name)
 	rt.restorePKRecord(division, name)
 	if character := rt.findCharacter(division, name); character != nil {

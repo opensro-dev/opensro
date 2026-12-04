@@ -878,5 +878,6 @@ class ArchiveTests(unittest.TestCase):
 				importer.add_source(path, native, output, source)
 
 
+
 if __name__ == "__main__":
 	unittest.main()
