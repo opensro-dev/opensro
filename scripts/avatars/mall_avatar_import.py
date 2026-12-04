@@ -17,6 +17,15 @@ absent from both the later archives and the native tree, or whose name text
 is missing, is skipped and reported, never half imported (the Nasrun mounts
 are the known case).
 
+The same pass imports the mall balloons (#4668): service-enabled rows of
+the balloon item type (3/3/13) named ITEM_MALL_BALLOON_*. A balloon row
+authors no worn model; the client dresses the family pair
+(res/item/etc/mall_balloon_l_<family>.bsr and _r_) by codename, so the
+import writes the right-hand resource into the model column, checks both
+resources exist, and imports the buff skill each balloon links (the item
+parameter column the summon scrolls use for their creature) into its own
+skill shard. The later mall's balloon tab is carried over with its label.
+
 A third source (owner ask #3254) reads the v2.355 export's avatars from
 one optional pinned archive named by SRO_AVATARS_ZIP, packed by
 pack_avatars.py and never committed: the game builds byte-identically
@@ -51,13 +60,19 @@ from avatars import avatar_effects
 from cap110 import cap110_item_import as shared
 from cap110 import cap110_items as items
 from vsro import import_vsro_alexandria as tables
+from avatars import balloon_import
+from avatars.balloon_import import (  # noqa: F401  (re-exported: the tests and callers read them here)
+	BALLOON_LABEL, BALLOON_MODEL, BALLOON_PREFIX, BALLOON_SKILL_SHARD, BALLOON_TAB, SKILL_INDEX,
+	balloon_family, balloon_left_rows, is_balloon,
+)
+from avatars.later_texts import V1696_ABSENT, VSRO_TEXT_COLUMNS, later_text_rows, vsro_text_row  # noqa: F401  (re-exported: callers read them here)
 from core import pin_file
 from core import published_ids
 from core import sro_pk2
 from content import later_tables
 from content.mall_tables import (  # noqa: F401  (re-exported: the tests and callers read them here)
-	MALL_PRICE_AMOUNT, MALL_SLOTS, MALL_TABLES, NATIVE_SOURCE, PACKAGE_FLAG_COLUMN, SILK_CURRENCY,
-	LaterPackage, copy_later_package, in_packages, strip_mall, without_packages,
+	MALL_PRICE_AMOUNT, MALL_SLOTS, MALL_TABLES, NATIVE_SOURCE, PACKAGE_FLAG_COLUMN, SHOP_TAB_TABLE, SILK_CURRENCY,
+	LaterPackage, copy_later_package, in_packages, strip_listing, strip_mall, strip_tabs, without_packages,
 )
 from content.mall_tables import (
 	GOODS_PACKAGE, GOODS_SLOT, GOODS_TAB, GOODS_WIDTH, PACKAGE_CODE, PACKAGE_ID, PACKAGE_WIDTH, PARAM_PAIRS,
@@ -110,13 +125,14 @@ HAT_SUFFIX = "_HAT"
 # (UIIT_STT_SILKMALL_ATTACH) but not its refshoptab row, so the import
 # carries the row over from the later client.
 ATTACH_TAB = "MALL_AVATAR_ATTACH"
-SHOP_TAB_TABLE = "refshoptab.txt"
-MALL_TAB_FOR = {"MALL_AVATAR_DRESS": "MALL_AVATAR_DRESS", "MALL_AVATAR_HAT": "MALL_AVATAR_HAT", ATTACH_TAB: ATTACH_TAB}
+MALL_TAB_FOR = {"MALL_AVATAR_DRESS": "MALL_AVATAR_DRESS", "MALL_AVATAR_HAT": "MALL_AVATAR_HAT", ATTACH_TAB: ATTACH_TAB,
+	BALLOON_TAB: BALLOON_TAB}
 # The silk price of every listed avatar is the v1.150 mall's own tier, not the
 # later client's authored amount (owner, 2026-11-04: "same as the others"):
 # the European wedding dress sells at 130 and its hat at 30, and the native
 # Halloween attachment is priced 15 (mallextra.go carries the same figures).
-SILK_PRICE = {"dress": "130", "hat": "30", "attach": "15"}
+# A balloon takes the attachment tier; the native mall has no balloon tier.
+SILK_PRICE = {"dress": "130", "hat": "30", "attach": "15", "balloon": "15"}
 HAT_CODE = re.compile(r"_HAT(_|$)")
 ATTACH_CODE = re.compile(r"_ATTACH(_|$)")
 # Port-only, not native (owner 2026-11-12: "we need it all"): an imported
@@ -125,7 +141,7 @@ ATTACH_CODE = re.compile(r"_ATTACH(_|$)")
 # authorMallPackage): a package drawn as the item, one plain scrap, the
 # native silk tier. Off lists only what the later mall sold.
 LIST_ALL_FLAG = "SRO_MALL_AVATARS_LIST_ALL"
-KIND_TAB = {"dress": "MALL_AVATAR_DRESS", "hat": "MALL_AVATAR_HAT", "attach": ATTACH_TAB}
+KIND_TAB = {"dress": "MALL_AVATAR_DRESS", "hat": "MALL_AVATAR_HAT", "attach": ATTACH_TAB, "balloon": BALLOON_TAB}
 PACKAGE_PREFIX = "PACKAGE_"
 SCRAP_ZERO_COLUMNS = 16
 SCRAP_SERIAL = 28
@@ -168,10 +184,10 @@ def list_all_enabled(env=None):
 # ================
 def candidate(row, any_prefix=False):
 	code = row[items.CODENAME]
-	return (
-		row[items.SERVICE] == later_tables.SERVICE_ON and row[items.TYPE_FIRST:items.TYPE_THIRD + 1] == AVATAR_TYPES
-		and (any_prefix or code.startswith(CODE_PREFIX)) and not any(word in code for word in EXCLUDED_WORDS)
-	)
+	if row[items.SERVICE] != later_tables.SERVICE_ON or any(word in code for word in EXCLUDED_WORDS):
+		return False
+	avatar = row[items.TYPE_FIRST:items.TYPE_THIRD + 1] == AVATAR_TYPES and (any_prefix or code.startswith(CODE_PREFIX))
+	return avatar or is_balloon(row)
 
 
 # ================
@@ -275,6 +291,8 @@ def fresh_identity(previous, taken):
 # avatar_kind
 # ================
 def avatar_kind(code):
+	if code.startswith(BALLOON_PREFIX):
+		return "balloon"
 	if ATTACH_CODE.search(code):
 		return "attach"
 	return "hat" if HAT_CODE.search(code) else "dress"
@@ -344,34 +362,24 @@ def mall_rows(later, avatars, current, native_package_ids, list_all=False):
 
 
 # ================
-# attach_tab_row
+# carried_tab
 #
-# The attachment tab's refshoptab row as the later client authors it (its
-# group, label and identity), or None when the tree already has the tab.
-# The later identity is kept unless the tree uses it, then the next free
-# one. Appended last, it is the avatar shop's fourth tab, as in the later
-# clients, and shifts no other tab's index (mallcatalog.go numbers tabs
-# by row order within a shop).
+# A tab's refshoptab row as the later client authors it (its group, label
+# and identity), or None when the tree already has the tab. The later
+# identity is kept unless the tree uses it, then the next free one.
+# Appended last, it shifts no other tab's index (mallcatalog.go numbers
+# tabs by row order within a shop).
 # ================
-def attach_tab_row(current, later):
-	if any(len(row) > TAB_CODE and row[TAB_CODE] == ATTACH_TAB for row in current):
+def carried_tab(current, later, tab):
+	if any(len(row) > TAB_CODE and row[TAB_CODE] == tab for row in current):
 		return None
-	return carried_tab_row(current, later, ATTACH_TAB)
+	return carried_tab_row(current, later, tab)
 
 
-# ================
-# strip_tabs
-#
-# Drops the refshoptab rows a previous run added, by tab code.
-# ================
-def strip_tabs(variant, codes):
-	game_path = variant_tables.text_path(SHOP_TAB_TABLE)
-	if not codes or variant.laid_file(game_path) is None:
-		return
-	lines = tables.records(tables.decode_table(variant.read(game_path)))
-	kept = [line for line in lines if not (len(line.split("\t")) > TAB_CODE and line.split("\t")[TAB_CODE] in codes)]
-	if len(kept) != len(lines):
-		variant.write(game_path, variant_tables.UTF16_MARK + ("\r\n".join(kept) + "\r\n").encode("utf-16-le"))
+def attach_tab_row(current, later):
+	return carried_tab(current, later, ATTACH_TAB)
+
+
 
 
 # ================
@@ -545,16 +553,6 @@ def board_label_rows(boards):
 	]
 
 
-# ================
-# strip_listing
-#
-# The mall rows, shop tabs and tab labels a previous build listed (its
-# marker's "mall" record).
-# ================
-def strip_listing(variant, mall):
-	strip_mall(variant, set(mall.get("packages", [])))
-	strip_tabs(variant, set(mall.get("tabs", [])))
-	variant_tables.strip_records(variant, UI_TABLE, set(mall.get("tabLabels", [])))
 
 
 # ================
@@ -565,8 +563,12 @@ def strip_listing(variant, mall):
 # ================
 def remove_import(variant, marker, shard):
 	if marker.exists():
-		strip_listing(variant, json.loads(marker.read_text(encoding="utf-8")).get("mall", {}))
+		strip_listing(variant, json.loads(marker.read_text(encoding="utf-8")).get("mall", {}), UI_TABLE)
 	variant_tables.remove_shard(variant, ITEM_MANIFEST, shard)
+	# The balloon skills belong to the first source's pass, the only one
+	# whose client sells balloons; another source's off path keeps them.
+	if shard == OUTPUT_SHARD:
+		balloon_import.remove_balloon_skills(variant)
 	marker.unlink(missing_ok=True)
 
 
@@ -577,14 +579,17 @@ def remove_import(variant, marker, shard):
 # or the native tree. Deeper dependencies (meshes, textures) are verified by
 # copy_asset_closure afterwards, which fails the build if one is absent.
 # ================
-def resource_check(archives, native_paths):
+def resource_check(archives, native_paths, balloons_enabled=True):
 	def has(archive, path):
 		return path in archives[archive][1] or path in native_paths[archive]
 	def missing(row):
 		absent = []
-		model = row[items.MODEL].split(",")[0].strip()
-		if model in ("", items.UNUSED) or not has("Data", "res/" + shared.normalized_path(model)):
-			absent.append("model")
+		if balloons_enabled and is_balloon(row):
+			absent += balloon_import.balloon_missing(row, has)
+		else:
+			model = row[items.MODEL].split(",")[0].strip()
+			if model in ("", items.UNUSED) or not has("Data", "res/" + shared.normalized_path(model)):
+				absent.append("model")
 		if row[items.DROP_MODEL] in ("", items.UNUSED) or not has("Data", "res/" + shared.normalized_path(row[items.DROP_MODEL])):
 			absent.append("drop model")
 		if row[items.ICON] in ("", items.UNUSED) or not has("Media", "icon/" + shared.normalized_path(row[items.ICON])):
@@ -593,52 +598,6 @@ def resource_check(archives, native_paths):
 	return missing
 
 
-# ================
-# later_text_rows
-#
-# The rows of one later text table. The VSRO client keeps each table in
-# one file; the v1.696 client keeps a short index of shard names
-# (textdata_equip&skill_150.txt, ...) under the table's own name, as
-# itemdata.txt indexes its shards. A table the client does not ship
-# contributes no rows (v1.696 has no textdata_new.txt).
-# ================
-def later_text_rows(source, name):
-	return [vsro_text_row(row) for row in source.rows(name, optional=True)]
-
-
-# The VSRO text layout: service, key, then 13 language cells; 8 is the
-# English one the port reads, and the VSRO client repeats English in 6,
-# 10, 12, 13 and 14 where it has no translation.
-VSRO_TEXT_COLUMNS = 15
-V1696_TEXT_COLUMNS = 17
-V1696_ABSENT = "0"
-# A v1.696 text row's first cell after its numeric text id: VSRO cell i
-# is v1.696 cell i+1 from the service cell on.
-V1696_AFTER_ID = 2
-# The VSRO cell an absent translation leaves empty; every later one takes
-# the English, as the VSRO client authors its own rows.
-VSRO_EMPTY_CELL = 3
-
-
-# ================
-# vsro_text_row
-#
-# One text row in the VSRO layout. A v1.696 row carries a numeric text id
-# after the service cell, one more language cell at the end, and "0" in
-# every cell it has no translation for (read 2026-11-11 off
-# SN_ITEM_MALL_AVATAR_M_TURKEY in both clients: v1.696 cell i+1 is VSRO
-# cell i). The id goes, the cells shift back, and an absent translation
-# takes the English name, as the VSRO client authors it. VSRO rows pass
-# through unchanged.
-# ================
-def vsro_text_row(row):
-	if len(row) != V1696_TEXT_COLUMNS or not row[1].strip().isdigit():
-		return row
-	cells = [row[0]] + row[V1696_AFTER_ID:V1696_AFTER_ID + VSRO_TEXT_COLUMNS - 1]
-	english = cells[text_tables.TEXT_ENGLISH_COLUMN]
-	for column in range(VSRO_EMPTY_CELL, VSRO_TEXT_COLUMNS):
-		if cells[column] == V1696_ABSENT:
-			cells[column] = "" if column == VSRO_EMPTY_CELL else english
 	return cells
 
 
@@ -738,19 +697,27 @@ def import_avatars(variant, vsro_root, source, marker, prior):
 		known_text = {row[1] for row in tables.table_rows(base_text) if len(row) > 1} | {row[1] for row in later_texts if len(row) > 1}
 		avatars, summary = select_avatars(
 			native_rows, later_rows, reserved, previous_targets(prior),
-			resource_check(archives, native_paths), known_text,
+			resource_check(archives, native_paths, balloons_enabled=not source.get("boards")), known_text,
 			any_prefix=bool(source.get("boards")), pinned=published_ids.published(published_ids.OBJECTS),
 		)
 		merged_text, missing_descriptions = items.merge_texts(base_text, later_texts, avatars)
-		assets = shared.copy_asset_closure(avatars, variant, archives)
+		balloons = [row for row in avatars if is_balloon(row)] if not source.get("boards") else []
+		for row in balloons:
+			row[items.MODEL] = BALLOON_MODEL.format(family=balloon_family(row[items.CODENAME]))
+		assets = shared.copy_asset_closure(avatars + balloon_left_rows(balloons), variant, archives)
 		# An earlier source's avatars take this client's auras too; native ones never do.
 		effects, refused_effects, effect_assets = avatar_effects.import_effects(
 			read_later.rows(avatar_effects.EFFECT_TABLE, optional=True), imported_before + avatars,
 			variant, archives, native_paths["Particles"],
 		)
 		assets += effect_assets
-		strip_listing(variant, prior.get("mall", {}))
+		strip_listing(variant, prior.get("mall", {}), UI_TABLE)
 		mall_summary = list_avatars(variant, source, read_later, avatars)
+		skill_summary, skill_texts = balloon_import.import_balloon_skills(
+			variant, read_later, balloons, later_texts, merged_text, prior.get("skills", {}), fresh_identity,
+		)
+		if skill_texts:
+			merged_text = text_tables.append_rows(merged_text, skill_texts)
 	raw_shard = variant_tables.UTF16_MARK + text_tables.table_text(avatars).encode("utf-16-le")
 	variant.write(variant_tables.text_path(source["shard"]), raw_shard)
 	variant.write(variant_tables.text_path("textdataname.txt"), merged_text)
@@ -759,6 +726,7 @@ def import_avatars(variant, vsro_root, source, marker, prior):
 		"enabled": True, "format": "opensro-mall-avatars-v1", "portOnly": True, "source": source["name"],
 		"laterArchiveHashes": identities, "shardSha256": sro_pk2.digest(raw_shard),
 		"absentAuthoredDescriptions": missing_descriptions,
+		"balloons": len(balloons), "skills": skill_summary,
 		"assets": assets, "mall": mall_summary,
 		"effects": effects, "refusedEffects": refused_effects,
 		"limits": [
@@ -846,13 +814,27 @@ def list_as_sold(variant, source, read_later, avatars):
 	)
 	for name, _ in MALL_TABLES:
 		append_table(variant, name, mall[name])
-	if not any(row[GOODS_TAB] == ATTACH_TAB for row in mall["refshopgoods.txt"]):
+	used = {row[GOODS_TAB] for row in mall["refshopgoods.txt"]}
+	needed = [tab for tab in (ATTACH_TAB, BALLOON_TAB) if tab in used]
+	if not needed:
 		return mall_summary
 	tabs = tables.table_rows(variant.read(variant_tables.text_path(SHOP_TAB_TABLE)))
-	row = attach_tab_row(tabs, read_later.rows(SHOP_TAB_TABLE, optional=True))
-	if row is not None:
-		append_table(variant, SHOP_TAB_TABLE, [row])
-		mall_summary["tabs"] = [ATTACH_TAB]
+	later_tabs = read_later.rows(SHOP_TAB_TABLE, optional=True)
+	carried = []
+	for tab in needed:
+		row = carried_tab(tabs, later_tabs, tab)
+		if row is not None:
+			append_table(variant, SHOP_TAB_TABLE, [row])
+			carried.append(tab)
+	if carried:
+		mall_summary["tabs"] = carried
+	if BALLOON_TAB not in carried:
+		return mall_summary
+	label = [row for row in later_text_rows(read_later, UI_TABLE) if len(row) > 1 and row[1] == BALLOON_LABEL]
+	if not label:
+		raise ValueError(f"balloon tab label absent from the later client: {BALLOON_LABEL}")
+	append_table(variant, UI_TABLE, label[:1])
+	mall_summary["tabLabels"] = [BALLOON_LABEL]
 	return mall_summary
 
 

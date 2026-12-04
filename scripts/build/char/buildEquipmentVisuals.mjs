@@ -34,7 +34,7 @@ import { openStore } from "../graph/store.mjs";
 import { claimPublicFile } from "../shared/publicationLedger.mjs";
 import { buildStatePath } from "../../lib/generatedRoot.mjs";
 import { parseCharacterBsr } from "./formats.mjs";
-import { loadEquipmentRecords } from "./equipmentVisualRecords.mjs";
+import { balloonLeftModel, loadEquipmentRecords } from "./equipmentVisualRecords.mjs";
 import { loadVisualChanges, NASRUN_SKILL_MARKER } from "./visualChanges.mjs";
 import { laterTransformAuras, loadLaterAnimationSources } from "./laterAnimationSets.mjs";
 import { wornEffectRows } from "./equipmentParticles.mjs";
@@ -488,6 +488,18 @@ export async function buildEquipmentVisuals( dress, options = {} ) {
 				record.bodies[body] = entry;
 			}
 		}
+	}
+	// Port-only, not native (#4668): a worn balloon is a pair of animated
+	// handles on the spine. The record's own entry carries the right-hand
+	// one (animatedEquipmentEntry); the left hangs as the item's auxiliary
+	// avatar beside it, as an override's second handle does.
+	for ( const row of rows.values() ) {
+		if ( !row.balloon || !row.resolvedModel ) continue;
+		dress.avatarAuxiliary[row.id] = await buildAuxiliarySet(
+			balloonLeftModel( row.resolvedModel ),
+			`/assets/char/equipment/avatar_aux_${row.id}.glb`,
+			"AVATAR_AUX"
+		);
 	}
 	// Port-only (SRO_NASRUN, #4407): the lent Spirit skills' costume pieces,
 	// avatar records under reserved ids (visualChanges.mjs).

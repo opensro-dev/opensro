@@ -381,9 +381,13 @@ export function assembleEquipmentAppearance( input: AppearanceInput ): Appearanc
 		// The avatar resource's own ambient set (the noblesse and halloween
 		// dresses' fires), socketed under the avatar's own slot.
 		particles.push( ...branchAmbientParticles( visual.avatarSlot, entry.branches ) );
-		if ( dress.avatarVisualOverrides?.[item.refObjId]?.additionalBsr ) {
-			const extra = dress.avatarAuxiliary?.[item.refObjId];
-			if ( !extra ) throw Error( "Missing auxiliary avatar " + item.refObjId );
+		// A second handle beside the item's own: an override's additional
+		// resource, or a worn balloon's left half (#4668).
+		const extra = dress.avatarAuxiliary?.[item.refObjId];
+		if ( dress.avatarVisualOverrides?.[item.refObjId]?.additionalBsr && !extra ) {
+			throw Error( "Missing auxiliary avatar " + item.refObjId );
+		}
+		if ( extra ) {
 			auxiliary.push( { id: item.refObjId, entry: extra } );
 			// Reserve resource/coverage with the body transaction. The animated
 			// geometry is published as a private-skeleton socket child.

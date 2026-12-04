@@ -1,10 +1,12 @@
 /*
 ===========================================================================
 
-nasrun.go - the Devil's Spirit (Nasrun) switch and its avatar socket
+nasrun.go - the Devil's Spirit (Nasrun) switch and the extra avatar sockets
 
 Port-only, not native (#3348, #3456). v1.150 knows avatars of type 3/1/13
-only; the later clients' Devil's Spirit is a wearable of type 3/1/14 whose
+only; the later clients' mall balloon (3/3/13, #4668) likewise owns a
+socket of its own past the Spirit's, storage slot 5. The later clients'
+Devil's Spirit is a wearable of type 3/1/14 whose
 TID4 is 1, the hat's. Socketing it by TID4, as every v1.150 avatar is,
 would put it in the hat socket, so the Spirit is keyed on its TID3 and
 owns a fifth socket of its own, storage slot 4 (the spawn block's
@@ -40,6 +42,10 @@ const (
 	// wire.IsDevilSpirit).
 	avatarKind uint16 = 0x6ac
 
+	// balloonKind is 3/3/13, the later clients' mall balloon (#4668):
+	// port-only like the Spirit, with a socket of its own past it.
+	balloonKind uint16 = 0x6ec
+
 	tid4Shift = 11
 
 	// Sockets 1..4 are the v1.150 avatar sockets, numbered by TID4 (hat,
@@ -48,11 +54,19 @@ const (
 	LastAvatarSocket  = 4
 	SpiritSocket      = 5
 
+	// BalloonSocket is the balloon's own socket, past the Spirit's.
+	BalloonSocket = 6
+
 	// AvatarStorageSlots is the v1.150 avatar storage (slots 0..3);
 	// SpiritSlot is the fifth storage slot the Spirit alone may hold.
 	AvatarStorageSlots       = 4
 	SpiritSlot         uint8 = 4
 	StorageSlots             = 5
+
+	// BalloonSlot is the sixth storage slot the balloon alone may hold,
+	// and BalloonStorageSlots the avatar storage grown past it.
+	BalloonSlot         uint8 = 5
+	BalloonStorageSlots       = 6
 )
 
 /*
@@ -86,6 +100,13 @@ IsSpirit - the item is a Devil's Spirit wearable (3/1/14).
 ================
 */
 func IsSpirit(typeFlags uint16) bool { return wire.IsDevilSpirit(typeFlags) }
+
+/*
+================
+IsBalloon - the item is a mall balloon wearable (3/3/13, #4668).
+================
+*/
+func IsBalloon(typeFlags uint16) bool { return typeFlags&typeKindMask == balloonKind }
 
 /*
 ================
@@ -147,6 +168,9 @@ Spirit on the switch; Socket only classifies.
 ================
 */
 func Socket(typeFlags uint16) (int, bool) {
+	if IsBalloon(typeFlags) {
+		return BalloonSocket, true
+	}
 	if IsSpirit(typeFlags) {
 		return SpiritSocket, true
 	}

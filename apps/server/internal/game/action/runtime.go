@@ -69,6 +69,7 @@ type Runtime struct {
 	ServerActorHit          func(division, victim, attacker string, damage int, fatal bool, nowMs int64)
 	berserkActors           sync.Map         // derived expiry index; character store owns state
 	spiritActors            sync.Map         // attached Devil's Spirit lapse index (spiritability.go)
+	balloonActors           sync.Map         // worn balloon buff watch (ballooneffect.go)
 	battleActors            sync.Map         // battle-state expiry index (battlestate.go)
 	cosRefusalLog           sync.Map         // cosground.go: cosRefusalKey -> *cosRefusalWindow (refusal log rollup)
 	cosRefusalTotals        sync.Map         // cosground.go: cause string -> *atomic.Uint64 (refusal metric)
