@@ -41,6 +41,7 @@ package action
 import (
 	"sync"
 
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 )
 
@@ -185,69 +186,243 @@ any tick hook opens the bracket above, so each read cloned the cast
 copy again: 0.82 s of a 30 s live profile at 120 sessions, about 2.7 ms
 a tick, for records that almost never change between two ticks.
 
-The bracket's invariant is what makes this sound outside a bracket
-too: a copy is served only while the live record still reports the
-write epoch read before it was cloned, and every write passes a door
-that moves the epoch. The bracket bounds a copy's lifetime, not its
-validity. Lifetime here is two generations: rotateKeptCasts (once a
-tick, from TickHook) drops the copies no read touched over the last
-full tick, so a character that leaves the world is released.
+Validity used to be the write epoch (#3427): sound, but an active
+player's epoch moves almost every tick - a ground step and a vitals
+pulse are real persisted changes - so the copies re-cloned anyway
+(#4587, 0.82 s of the 2026-11-27 profile). The key is now the set of
+inputs the entry read consumes (castCopyKey below): a copy is served
+while every one of them stands on the live record, which steps and
+vitals never move, and retired the first tick one does. The runtime
+inputs of the same read (the installed effects, the abnormal block,
+the howl and arcane grant tables, the town verdict from the live
+world) are looked up fresh on every read either way, so they are no
+part of the key. Lifetime stays two generations: rotateKeptCasts
+(once a tick, from TickHook) drops the copies no read touched over
+the last full tick, so a character that leaves the world is
+released.
 
 Copies stay read-only, as every snapshot root's do.
 ================
 */
 type keptCastCopies struct {
 	mu   sync.Mutex
-	cur  map[*enterworld.Character]tickSnapshotEntry
-	prev map[*enterworld.Character]tickSnapshotEntry
+	cur  map[*enterworld.Character]keptCastEntry
+	prev map[*enterworld.Character]keptCastEntry
+}
+
+/*
+================
+keptCastEntry
+
+One kept cast copy and the key its live record reported just before
+the copy was cloned.
+================
+*/
+type keptCastEntry struct {
+	key      castCopyKey
+	snapshot *enterworld.Character
+}
+
+// The FNV-1a 64-bit constants (the FNV hash spec) for the companion
+// fold in castCompanionsKey; the fold must not allocate, so the hash
+// runs by hand instead of through hash/fnv.
+const (
+	castKeyFNVOffset = 14695981039346656037
+	castKeyFNVPrime  = 1099511628211
+)
+
+// The companion fold's fact markers (castCompanionsKey): each names
+// one companion fact in the fold, clear of the identity bytes it
+// neighbours.
+const (
+	castKeySummoned         = 0xa1
+	castKeyCompanionDead    = 0xb0
+	castKeyCompanionAlive   = 0xb1
+	castKeyExpansionAllowed = 0xc1
+)
+
+/*
+================
+castKeyMix
+
+One FNV-1a fold step.
+================
+*/
+func castKeyMix(h, v uint64) uint64 {
+	h ^= v
+	h *= castKeyFNVPrime
+	return h
+}
+
+/*
+================
+castCopyKey
+
+Every value EntryActionSpeed's chain reads from the character record,
+at the granularity it reads it at - the audit the cast-root banner in
+skillcooldown.go keeps: the projection core (the level by value; the
+high-water level's presence and below-level verdict, and the base
+stats' presence - the projection validates those and builds its base
+writes from the level alone, so a stat-point spend moves nothing it
+consumes), the wanted streak level, the dressed
+job, the worn suit tier, the slot-8 relation verdicts (job, cape,
+suit), the body status, the life verdict, the attack-pet world
+verdict, and per companion the identity, summoned and alive facts
+and expansion verdict the wolf and penguin writers consult. The
+verdicts are computed by the very helpers the writers call, so the
+key cannot drift from them by paraphrase. A new read of the record
+from this chain must add its input here, or the kept copy would
+silently serve the old value; TestKeptCastCopySpeedAcrossStepDoors
+and TestEntryActionSpeedCastCopyMatchesFullCopy guard the set.
+================
+*/
+type castCopyKey struct {
+	level         int64
+	hasLevel      bool
+	hasMaxLevel   bool
+	maxBelowLevel bool
+	hasStrength   bool
+	hasIntellect  bool
+	bodyStatus    uint8
+	alive         bool
+	dressedJob    uint8
+	suitTier      int
+	streakLevel   int64
+	relationJob   uint8
+	relationCape  uint8
+	wearsSuit     bool
+	petWorld      bool
+	companionsKey uint64
+}
+
+/*
+================
+castCopyKeyOf
+
+The live record's castCopyKey: the level by value, the other
+projection-core fields at the granularity the projection consumes
+them - the high-water level by whether it stands, and whether it
+stands below the level (the projection's one error over it; without
+it the mark resolves to the level itself), the base stats by
+whether they stand.
+================
+*/
+func (rt *Runtime) castCopyKeyOf(division string, c *enterworld.Character) castCopyKey {
+	var key castCopyKey
+	if c.Level != nil {
+		key.level, key.hasLevel = *c.Level, true
+	}
+	if c.MaxLevel != nil {
+		key.hasMaxLevel = true
+		if c.Level != nil && *c.MaxLevel < *c.Level {
+			key.maxBelowLevel = true
+		}
+	}
+	if c.Strength != nil {
+		key.hasStrength = true
+	}
+	if c.Intellect != nil {
+		key.hasIntellect = true
+	}
+	key.bodyStatus = c.NativeBodyStatus
+	key.alive = enterworld.CharacterAlive(c)
+	key.dressedJob = enterworld.DressedJob(c)
+	key.suitTier = rt.jobSuitTier(c)
+	key.streakLevel = mostWantedLevel(c)
+	key.relationJob, key.relationCape = rt.playerRelationEquipment(c)
+	key.wearsSuit = wearsJobSuit(c, rt.deps.ItemReferences())
+	key.petWorld = petExpansionWorld(c)
+	key.companionsKey = rt.castCompanionsKey(division, c)
+	return key
+}
+
+/*
+================
+castCompanionsKey
+
+The companion fold of castCopyKey, in the canonical companion
+order: identity and codename, the summoned and alive facts, and
+the expansion verdict. FNV-1a by hand; allocates nothing.
+================
+*/
+func (rt *Runtime) castCompanionsKey(division string, c *enterworld.Character) uint64 {
+	h := uint64(castKeyFNVOffset)
+	count := uint64(0)
+	c.VisitCompanions(func(pet *domain.CharacterCOS) bool {
+		count++
+		h = castKeyMix(h, uint64(pet.GID))
+		for i := 0; i < len(pet.Codename); i++ {
+			h = castKeyMix(h, uint64(pet.Codename[i]))
+		}
+		if pet.Summoned {
+			h = castKeyMix(h, castKeySummoned)
+		}
+		if pet.CurrentHP == 0 {
+			h = castKeyMix(h, castKeyCompanionDead)
+		} else {
+			h = castKeyMix(h, castKeyCompanionAlive)
+		}
+		if rt.petExpansionAllowed(c, pet) {
+			h = castKeyMix(h, castKeyExpansionAllowed)
+		}
+		return true
+	})
+	return castKeyMix(h, count)
 }
 
 /*
 ================
 keptCastCopy
 
-The cast copy for one EntryActionSpeed read: the kept copy while the
-record's write epoch has not moved, else a fresh cast root whose copy
-is kept under the epoch read before it. A composition without the
-write epoch wired, and the castCopy test seam, never keep anything.
+The cast copy for one EntryActionSpeed read: the kept copy while
+every input it is read for stands on the live record (castCopyKey),
+else a fresh cast root whose copy is kept under the key read before
+it. A composition without the write epoch wired, and the castCopy
+test seam, never keep anything.
 ================
 */
 func (rt *Runtime) keptCastCopy(divisionID string, character *enterworld.Character) *enterworld.Character {
 	if character == nil {
 		return nil
 	}
-	epoch, wired := rt.deps.WriteEpoch(character)
-	if !wired || rt.castCopy != nil {
+	if _, wired := rt.deps.WriteEpoch(character); !wired || rt.castCopy != nil {
 		return rt.characterSnapshotCast(divisionID, character)
 	}
+	// The key walks the live record's fields: hold the read door for
+	// that walk, as a miss's clone does, and let it go before the
+	// cache lookup and any clone.
+	guard := rt.deps.AcquireRead(divisionID)
+	key := rt.castCopyKeyOf(divisionID, character)
+	guard.Release()
 	kept := &rt.keptCasts
 	kept.mu.Lock()
 	entry, found := kept.cur[character]
 	if !found {
 		if entry, found = kept.prev[character]; found {
 			if kept.cur == nil {
-				kept.cur = make(map[*enterworld.Character]tickSnapshotEntry)
+				kept.cur = make(map[*enterworld.Character]keptCastEntry)
 			}
 			kept.cur[character] = entry
 			delete(kept.prev, character)
 		}
 	}
 	kept.mu.Unlock()
-	if found && entry.epoch == epoch {
+	if found && entry.key == key {
 		return entry.snapshot
 	}
-	// A write landing between the epoch read and this clone keeps a
-	// newer copy under the older epoch; the next read sees the epoch
-	// moved and clones again, as tickSnapshot's callers do.
+	// A write landing between the key read and this clone keeps a
+	// newer copy under the older key; the next read recomputes the
+	// key and clones again whenever the write moved a consumed
+	// input, as tickSnapshot's callers rely on.
 	snapshot := rt.characterSnapshotCast(divisionID, character)
 	if snapshot == nil {
 		return nil
 	}
 	kept.mu.Lock()
 	if kept.cur == nil {
-		kept.cur = make(map[*enterworld.Character]tickSnapshotEntry)
+		kept.cur = make(map[*enterworld.Character]keptCastEntry)
 	}
-	kept.cur[character] = tickSnapshotEntry{epoch: epoch, snapshot: snapshot}
+	kept.cur[character] = keptCastEntry{key: key, snapshot: snapshot}
 	kept.mu.Unlock()
 	return snapshot
 }

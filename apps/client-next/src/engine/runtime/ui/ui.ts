@@ -122,7 +122,11 @@ const EDIT_CARET_WIDTH = 2;
 import {
 	AVATAR_STORAGE_SLOTS,
 	avatarSocket,
+	BALLOON_SLOT,
+	BALLOON_SOCKET,
+	BALLOON_SOCKET_RECT,
 	isAvatarItem,
+	isBalloonItem,
 	isDormantSpirit,
 	isSpiritItem,
 	SPIRIT_SLOT,
@@ -3647,8 +3651,11 @@ export function createUi( ports: UiPorts ) {
 				hudMessages.append( hudCopy( "UIIT_STT_AVATAR_MAIL_ONLY_WEAR" ), 0xffff7070 );
 				return;
 			}
-			// The Spirit has storage slot 4 to itself (avatar-socket.ts, port-only).
-			destination = socket === SPIRIT_SOCKET ?
+			// The Spirit has storage slot 4 to itself, the balloon slot 5
+			// (avatar-socket.ts, port-only).
+			destination = socket === BALLOON_SOCKET ?
+				BALLOON_SLOT :
+				socket === SPIRIT_SOCKET ?
 				SPIRIT_SLOT :
 				Array.from( { length: AVATAR_STORAGE_SLOTS }, ( _, i ) => i ).find( i =>
 					!avatars.some( a => a.slot === i )
@@ -17435,6 +17442,24 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								]
 							} );
 						}
+						// Port-only, not native (#4668): a mall balloon, worn or
+						// carried, gets its own socket right of the Spirit's, so
+						// a player holding one sees where it goes.
+						const balloonShown = sockets.length >= 4 && (
+							game?.avatarInventory?.some( i => isBalloonItem( i.typeFlags ) ) ||
+							game?.inventory.some( i => isBalloonItem( i.typeFlags ) )
+						);
+						if ( balloonShown ) {
+							sockets.push( {
+								type: BALLOON_SOCKET,
+								r: [
+									ex + BALLOON_SOCKET_RECT[0],
+									ey + BALLOON_SOCKET_RECT[1],
+									BALLOON_SOCKET_RECT[2],
+									BALLOON_SOCKET_RECT[3]
+								]
+							} );
+						}
 						// Port-only (SRO_NASRUN, #4384): the worn Spirit's lent skills in
 						// the later clients' strip under its socket (GDR_AVATAR_SKILL_WND,
 						// CIFEquipSkillSlotWnd). A slot casts its skill on a right-click
@@ -17505,7 +17530,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							const item = game?.avatarInventory?.find( i => avatarSocket( i.typeFlags ) === type ),
 								path = nativeImage(
 									ROOT + "interface/equipment/equip_slot_" +
-										[ "helm", "cloth", "pandernt", "plag", "extraneous" ][type - 1] + ".ddj"
+										// The two port-only sockets (Spirit, balloon) share
+										// the generic plate; the v1.150 art has none of theirs.
+										[ "helm", "cloth", "pandernt", "plag", "extraneous", "extraneous" ][type - 1] +
+										".ddj"
 								);
 							paths.push( path );
 							if ( resources.has( path ) ) {

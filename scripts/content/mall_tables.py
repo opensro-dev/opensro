@@ -49,6 +49,8 @@ PACKAGE_WIDTH, SCRAP_WIDTH, GOODS_WIDTH = 9, 20, 5
 PARAM_PAIRS = 4
 # A refshoptab row's identity, code and group columns.
 TAB_ID, TAB_CODE, TAB_GROUP = 2, 3, 4
+# The shop-tab table a listing adds rows to and a rebuild strips again.
+SHOP_TAB_TABLE = "refshoptab.txt"
 
 
 # ================
@@ -79,6 +81,33 @@ def strip_mall(variant, packages):
 		kept = [line for line in lines if not in_packages(line.split(variant_tables.CELL), column, packages)]
 		if len(kept) != len(lines):
 			variant.write(game_path, variant_tables.UTF16_MARK + ("\r\n".join(kept) + "\r\n").encode("utf-16-le"))
+
+
+# ================
+# strip_tabs
+#
+# Drops the refshoptab rows a previous run added, by tab code.
+# ================
+def strip_tabs(variant, codes):
+	game_path = variant_tables.text_path(SHOP_TAB_TABLE)
+	if not codes or variant.laid_file(game_path) is None:
+		return
+	lines = tables.records(tables.decode_table(variant.read(game_path)))
+	kept = [line for line in lines if not (len(line.split("\t")) > TAB_CODE and line.split("\t")[TAB_CODE] in codes)]
+	if len(kept) != len(lines):
+		variant.write(game_path, variant_tables.UTF16_MARK + ("\r\n".join(kept) + "\r\n").encode("utf-16-le"))
+
+
+# ================
+# strip_listing
+#
+# The mall rows, shop tabs and tab labels a previous build listed (its
+# marker's "mall" record).
+# ================
+def strip_listing(variant, mall, ui_table):
+	strip_mall(variant, set(mall.get("packages", [])))
+	strip_tabs(variant, set(mall.get("tabs", [])))
+	variant_tables.strip_records(variant, ui_table, set(mall.get("tabLabels", [])))
 
 
 # ================

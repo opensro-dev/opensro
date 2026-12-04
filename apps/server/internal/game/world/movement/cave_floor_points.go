@@ -4,7 +4,7 @@
 cave_floor_points.go - every walkable cell centre of one cave floor
 
 A read-only view of a cave floor's walkable meshes for offline tools: the
-Jangan cave generator (cmd/tools/jangan-cave-nests) places the extra
+extra-nest generator (cmd/tools/extra-nests) places the extra
 Ch'in Tomb nests (port-only, not native) among these points, so every
 anchor stands on a cell the movers can walk.
 

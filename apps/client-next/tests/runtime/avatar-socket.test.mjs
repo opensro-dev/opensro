@@ -3,8 +3,9 @@
 
 avatar-socket.test.mjs - which socket and storage slot an avatar item takes
 
-The four v1.150 avatar sockets by TID4, and the Devil's Spirit's fifth
-socket (port-only, SRO_NASRUN, #3456) with storage slot 4 to itself.
+The four v1.150 avatar sockets by TID4, the Devil's Spirit's fifth
+socket (port-only, SRO_NASRUN, #3456) with storage slot 4 to itself,
+and the mall balloon's sixth (port-only, #4668) with slot 5.
 
 ===========================================================================
 */
@@ -30,6 +31,7 @@ const DRESS = typeFlags( 3, 1, 13, 2 );
 const ATTACHMENT = typeFlags( 3, 1, 13, 3 );
 const FLAG = typeFlags( 3, 1, 13, 4 );
 const SPIRIT = typeFlags( 3, 1, 14, 1 );
+const BALLOON = typeFlags( 3, 3, 13, 1 );
 const SWORD = typeFlags( 3, 1, 6, 2 );
 
 test("the four v1.150 avatars socket by TID4", () => {
@@ -47,6 +49,28 @@ test("anything else has no socket", () => {
 	assert.equal( socket.isAvatarItem( SWORD ), false );
 	assert.equal( socket.avatarSocket( SWORD ), 0 );
 	assert.equal( socket.avatarSocket( typeFlags( 3, 1, 13, 5 ) ), 0 );
+});
+
+test("a balloon takes the sixth socket past the Spirit's, not the hat's, though it shares the hat's TID4 (#4668)", () => {
+	assert.equal( socket.isAvatarItem( BALLOON ), true );
+	assert.equal( socket.isBalloonItem( BALLOON ), true );
+	assert.equal( socket.isBalloonItem( SPIRIT ), false );
+	assert.equal( socket.avatarSocket( BALLOON ), socket.BALLOON_SOCKET );
+	assert.notEqual( socket.avatarSocket( BALLOON ), socket.avatarSocket( HAT ) );
+});
+
+test("storage slot 5 holds only the balloon, and the balloon only slot 5", () => {
+	for ( let slot = 0; slot < socket.AVATAR_STORAGE_CAPACITY; slot++ ) {
+		assert.equal( socket.avatarSlotFits( BALLOON, slot ), slot === socket.BALLOON_SLOT, `balloon ${slot}` );
+	}
+	assert.equal( socket.avatarSlotFits( HAT, socket.BALLOON_SLOT ), false );
+	assert.equal( socket.avatarSlotFits( SPIRIT, socket.BALLOON_SLOT ), false );
+	assert.equal( socket.avatarSlotFits( BALLOON, socket.SPIRIT_SLOT ), false );
+});
+
+test("a worn balloon is dressed, a worn Spirit is not", () => {
+	const worn = [ { typeFlags: BALLOON }, { typeFlags: SPIRIT }, { typeFlags: DRESS } ];
+	assert.deepEqual( socket.dressedAvatars( worn ).map( i => i.typeFlags ), [ BALLOON, DRESS ] );
 });
 
 test("storage slot 4 holds only the Spirit, and the Spirit only slot 4", () => {
