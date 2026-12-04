@@ -135,8 +135,9 @@ the potion sparkle, the scroll glow, the firework. The native client holds
 every item record; the browser holds only the references it was sent, so
 both audiences, the user and the observers, get the item's reference right
 before the visual names it (peer_references.go). The user's copy matters
-when the used row was the last of its kind the browser knew of: a repeat
-of a known reference is harmless.
+when the used row was the last of its kind the browser knew of. The row is
+keyed, so a session whose scene already has it is not sent it again: a
+party drinking potions used to re-send the same 2 KB row with every sip.
 ================
 */
 func (rt *Runtime) publishItemUseVisual(character *enterworld.Character, ref *enterworld.ItemRef, target uint32, result *OpResult) {
@@ -150,14 +151,15 @@ func (rt *Runtime) publishItemUseVisual(character *enterworld.Character, ref *en
 	if at < 0 {
 		return
 	}
-	reference := rt.commerceReferences([]inventory.Item{{RefObjID: ref.RefObjID, Codename: ref.Codename, TypeFlags: ref.TypeFlags()}}, nil)
+	reference := rt.itemReferenceFrames([]inventory.Item{{RefObjID: ref.RefObjID, Codename: ref.Codename, TypeFlags: ref.TypeFlags()}})
 	if target == 0 {
 		target = enterworld.ObjectIDForCharacter(character)
 	}
 	visual := wire.Frame{Opcode: wire.OpItemUseVisual,
 		Payload: wire.NewWriter(8).U32(target).U32(ref.RefObjID).Payload()}
-	result.Frames = append(result.Frames[:at+1], append([]wire.Frame{reference, visual}, result.Frames[at+1:]...)...)
-	result.Broadcast = append(result.Broadcast, reference, visual)
+	burst := append(append([]wire.Frame{}, reference...), visual)
+	result.Frames = append(result.Frames[:at+1], append(burst, result.Frames[at+1:]...)...)
+	result.Broadcast = append(result.Broadcast, burst...)
 }
 
 /*

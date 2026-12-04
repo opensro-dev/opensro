@@ -25,11 +25,13 @@ import (
 PeerReferenceCatalog
 
 Only public item metadata is retained, not combat records or inventories.
-Rows are immutable after construction. Every returned frame owns its bytes.
+Each item's reference delta is kept encoded, one row per payload, as
+itemReferenceFrames sends it. Payloads are immutable after construction;
+every returned frame owns a copy.
 ================
 */
 type PeerReferenceCatalog struct {
-	rows map[uint32]json.RawMessage
+	payloads map[uint32][]byte
 }
 
 /*
@@ -43,7 +45,7 @@ An incomplete projection is a startup error, never a silent runtime fallback.
 ================
 */
 func (rt *Runtime) PreparePeerItemReferences(items []enterworld.ItemCommandReference) (*PeerReferenceCatalog, error) {
-	catalog := &PeerReferenceCatalog{rows: make(map[uint32]json.RawMessage, len(items))}
+	catalog := &PeerReferenceCatalog{payloads: make(map[uint32][]byte, len(items))}
 	seen := make(map[uint32]bool, len(items))
 	for len(items) > 0 {
 		n := min(len(items), maxReferencesPerFrame)
@@ -57,23 +59,20 @@ func (rt *Runtime) PreparePeerItemReferences(items []enterworld.ItemCommandRefer
 		}
 		for _, frame := range rt.itemReferencesByID(ids) {
 			var delta struct {
-				Items []json.RawMessage `json:"items"`
+				Items []struct {
+					ID uint32 `json:"refObjId"`
+				} `json:"items"`
 			}
 			if err := json.Unmarshal(frame.Payload, &delta); err != nil {
 				return nil, fmt.Errorf("prepare peer item references: %w", err)
 			}
-			for _, row := range delta.Items {
-				var identity struct {
-					ID uint32 `json:"refObjId"`
-				}
-				if err := json.Unmarshal(row, &identity); err != nil {
-					return nil, fmt.Errorf("prepare peer item identity: %w", err)
-				}
-				catalog.rows[identity.ID] = row
+			if len(delta.Items) != 1 {
+				return nil, fmt.Errorf("prepare peer item references: %d rows in one keyed frame", len(delta.Items))
 			}
+			catalog.payloads[delta.Items[0].ID] = frame.Payload
 		}
 		for _, id := range ids {
-			if _, ok := catalog.rows[id]; !ok {
+			if _, ok := catalog.payloads[id]; !ok {
 				return nil, fmt.Errorf("peer item reference %d could not be resolved", id)
 			}
 		}
@@ -87,32 +86,21 @@ func (rt *Runtime) PreparePeerItemReferences(items []enterworld.ItemCommandRefer
 Frames
 
 No disk access, reference lookup, or retained mutable output in the tick.
-Keep first-seen order, deduplication and the existing per-frame row bound.
+One keyed frame per demanded item, in first-seen order without repeats:
+the transport queues each row to a session once per scene (OnceKey).
 ================
 */
 func (c *PeerReferenceCatalog) Frames(ids []uint32) []simulation.Frame {
-	rows := make([]json.RawMessage, 0, len(ids))
+	var frames []simulation.Frame
 	seen := make(map[uint32]bool, len(ids))
 	for _, id := range ids {
-		if row, ok := c.rows[id]; ok && !seen[id] {
-			seen[id] = true
-			rows = append(rows, row)
+		payload, ok := c.payloads[id]
+		if !ok || seen[id] {
+			continue
 		}
-	}
-	var frames []simulation.Frame
-	for len(rows) > 0 {
-		n := min(len(rows), maxReferencesPerFrame)
-		// The rows were marshalled and parsed during construction; they are
-		// immutable valid JSON, so this encoding cannot fail.
-		payload, err := json.Marshal(struct {
-			Version int               `json:"version"`
-			Items   []json.RawMessage `json:"items"`
-		}{1, rows[:n]})
-		if err != nil {
-			panic(err)
-		}
-		frames = append(frames, simulation.Frame{Opcode: opCommerceItemReferences, Payload: payload})
-		rows = rows[n:]
+		seen[id] = true
+		frames = append(frames, simulation.Frame{Opcode: opCommerceItemReferences,
+			Payload: append([]byte(nil), payload...), OnceKey: simulation.ItemReferenceOnceKey(id)})
 	}
 	return frames
 }

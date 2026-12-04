@@ -602,5 +602,5 @@ simulationFrame
 ================
 */
 func simulationFrame(f wire.Frame) simulation.Frame {
-	return simulation.Frame{Opcode: f.Opcode, Payload: f.Payload, Current: f.Current, Scope: f.Scope}
+	return simulation.Frame{Opcode: f.Opcode, Payload: f.Payload, Current: f.Current, OnceKey: f.OnceKey, Scope: f.Scope}
 }

@@ -6,7 +6,9 @@ ground_references.go - item reference deltas for newly dropped ground items
 A viewer can only parse a ground item whose reference it holds. The static
 set (StaticRefItemCodenames) is already in every browser from the published
 reference file; anything else is sent as a reference delta ahead of the
-spawn, to the actor and observers alike.
+spawn, to the actor and observers alike. The rows are keyed
+(itemReferenceFrames), so the transport sends each to a session once per
+scene, however many drops of the item it sees.
 
 ===========================================================================
 */
@@ -22,7 +24,8 @@ import (
 	"opensro.online/server/internal/game/item/wire"
 )
 
-// maxReferencesPerFrame bounds one reference delta frame.
+// maxReferencesPerFrame bounds the ids PreparePeerItemReferences resolves
+// at a time.
 const maxReferencesPerFrame = 64
 
 /*

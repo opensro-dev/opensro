@@ -514,14 +514,14 @@ func (rt *Runtime) advanceMonsterAbnormalInPass(division string, gid uint32, now
 	if len(public) > 0 {
 		batch := simulation.DivisionFrames{DivisionID: division, SourceGID: gid}
 		for _, f := range public {
-			batch.Frames = append(batch.Frames, simulation.Frame{Opcode: f.Opcode, Payload: f.Payload, Current: f.Current, Scope: f.Scope})
+			batch.Frames = append(batch.Frames, simulation.Frame{Opcode: f.Opcode, Payload: f.Payload, Current: f.Current, OnceKey: f.OnceKey, Scope: f.Scope})
 		}
 		out = append(out, batch)
 	}
 	for _, p := range private {
 		batch := simulation.DivisionFrames{DivisionID: division, OnlyCharacterID: p.id}
 		for _, f := range p.frames {
-			batch.Frames = append(batch.Frames, simulation.Frame{Opcode: f.Opcode, Payload: f.Payload, Current: f.Current, Scope: f.Scope})
+			batch.Frames = append(batch.Frames, simulation.Frame{Opcode: f.Opcode, Payload: f.Payload, Current: f.Current, OnceKey: f.OnceKey, Scope: f.Scope})
 		}
 		out = append(out, batch)
 	}

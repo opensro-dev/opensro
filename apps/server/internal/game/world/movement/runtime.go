@@ -316,7 +316,7 @@ func (rt *Runtime) handleNativeMove(s *transport.Session, payload []byte) {
 		}).Info("movement: 0x7738 refused")
 	}
 	for _, frame := range outcome.Frames {
-		if err := s.SendBatch([]transport.Frame{{Opcode: frame.Opcode, Payload: frame.Payload, Current: frame.Current, Scope: transport.ScopeChanges(frame.Scope)}}); err != nil {
+		if err := s.SendBatch([]transport.Frame{{Opcode: frame.Opcode, Payload: frame.Payload, Current: frame.Current, OnceKey: frame.OnceKey, Scope: transport.ScopeChanges(frame.Scope)}}); err != nil {
 			return
 		}
 	}

@@ -39,6 +39,9 @@ type Frame struct {
 	// Current is a delivery-time admission predicate for replaceable movement.
 	// Such frames use the ordered lane so death/rebirth cannot be overtaken.
 	Current func() bool `json:"-"`
+	// OnceKey is delivery metadata (transport.Frame.OnceKey): content the
+	// client keeps for the scene crosses to each session once.
+	OnceKey uint64 `json:"-"`
 }
 
 // DefaultTickInterval is the single entity/AI coordination cadence. The
@@ -451,7 +454,6 @@ type divisionTickState struct {
 	npcScope            NpcScopeBuffer
 	shownPeers          map[string]map[uint32]bool
 	peerPaths           map[string]map[uint32]peerPath
-	peerReferences      map[string]map[uint32]bool
 	peerVisibilityKeys  []peerVisibilityKey
 	peerVisibilityValid bool
 	shownCOS            map[string]map[uint32]shownCOS

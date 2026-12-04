@@ -196,15 +196,55 @@ func TestPeerSpawnCarriesItsItemReferencesFirst(t *testing.T) {
 
 /*
 ================
+ledgerPusher
+
+A Pusher with the transport's OnceKey record (transport.Session): it keeps
+the keys each session was pushed and answers OnceQueued from them.
+================
+*/
+type ledgerPusher struct {
+	*fakePusher
+	queued map[string]map[uint64]bool
+}
+
+/*
+================
+ledgerPusher.PushToSession
+================
+*/
+func (p *ledgerPusher) PushToSession(sessionID string, frames []Frame) {
+	for _, frame := range frames {
+		if frame.OnceKey == 0 {
+			continue
+		}
+		if p.queued[sessionID] == nil {
+			p.queued[sessionID] = make(map[uint64]bool)
+		}
+		p.queued[sessionID][frame.OnceKey] = true
+	}
+	p.fakePusher.PushToSession(sessionID, frames)
+}
+
+/*
+================
+ledgerPusher.OnceQueued
+================
+*/
+func (p *ledgerPusher) OnceQueued(sessionID string, key uint64) bool {
+	return p.queued[sessionID][key]
+}
+
+/*
+================
 TestPeerReferencesCrossToAViewerOnce
 
 #2148: a viewer's client keeps every reference row for the whole
-session, so the tick must send each row to a viewer once - not again
-for the second peer wearing it, and not again when a peer is evicted
-and shown once more. Two peers share item 11459; the second also
-wears 22001. Across the first show of both, the departure of one, and
-its return, the reference requests to the catalogue name 11459 once
-and 22001 once, while every spawn row still rides.
+scene, so a row crosses to a viewer once - not again for the second
+peer wearing it, and not again when a peer is evicted and shown once
+more. Two peers share item 11459; the second also wears 22001. Across
+the first show of both, the departure of one, and its return, the tick
+asks the catalogue for 11459 once and 22001 once for s1, every row
+carries its OnceKey, and every spawn row still rides.
 ================
 */
 func TestPeerReferencesCrossToAViewerOnce(t *testing.T) {
@@ -217,16 +257,20 @@ func TestPeerReferencesCrossToAViewerOnce(t *testing.T) {
 	third.Appearance.Equipment = []wire.PlayerEquipItem{{RefObjID: 11459}, {RefObjID: 22001}}
 	all := []SessionSnapshot{viewer, second, third}
 	source := &fakeSource{sessions: all}
-	push := &fakePusher{}
+	push := &ledgerPusher{fakePusher: &fakePusher{}, queued: make(map[string]map[uint64]bool)}
 	ticker := newTestTicker(source, push)
-	// The stub echoes the demanded ids as the frame payload, so the
-	// pushed frames themselves carry what crossed to each viewer.
+	// The stub keys one frame per demanded id, as the catalogue does,
+	// and carries the id as the payload.
 	ticker.ItemReferences = func(ids []uint32) []Frame {
-		payload, err := json.Marshal(ids)
-		if err != nil {
-			t.Fatal(err)
+		var frames []Frame
+		for _, id := range ids {
+			payload, err := json.Marshal(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			frames = append(frames, Frame{Opcode: referenceOpcode, Payload: payload, OnceKey: ItemReferenceOnceKey(id)})
 		}
-		return []Frame{{Opcode: referenceOpcode, Payload: payload}}
+		return frames
 	}
 
 	ticker.RunTick(startMs)
@@ -240,20 +284,35 @@ func TestPeerReferencesCrossToAViewerOnce(t *testing.T) {
 	ticker.RunTick(startMs + 750)
 
 	counts := make(map[uint32]int)
-	for _, payload := range peerFramesTo(push, "s1", referenceOpcode) {
-		var ids []uint32
-		if err := json.Unmarshal(payload, &ids); err != nil {
+	for _, payload := range peerFramesTo(push.fakePusher, "s1", referenceOpcode) {
+		var id uint32
+		if err := json.Unmarshal(payload, &id); err != nil {
 			t.Fatalf("reference payload: %v", err)
 		}
-		for _, id := range ids {
-			counts[id]++
-		}
+		counts[id]++
 	}
 	if counts[11459] != 1 || counts[22001] != 1 || len(counts) != 2 {
 		t.Fatalf("references sent to s1 = %v, want 11459 and 22001 exactly once each", counts)
 	}
-	if rows := peerFramesTo(push, "s1", wire.OpSingleObjectSpawn); len(rows) != 3 {
+	if rows := peerFramesTo(push.fakePusher, "s1", wire.OpSingleObjectSpawn); len(rows) != 3 {
 		t.Fatalf("s1 spawn rows = %d, want 3 (two first shows and the return)", len(rows))
+	}
+}
+
+/*
+================
+TestPeerReferencesWithoutALedgerLeaveDedupToTheTransport
+
+A Pusher that keeps no OnceKey record (a test double, a bridge without
+sessions) is asked nothing: every show requests its rows, keyed, and the
+transport's own record drops the repeats.
+================
+*/
+func TestPeerReferencesWithoutALedgerLeaveDedupToTheTransport(t *testing.T) {
+	ticker := newTestTicker(&fakeSource{}, &fakePusher{})
+	ids := ticker.unsentReferenceIDs("s1", []uint32{11459, 0, 22001})
+	if len(ids) != 2 || ids[0] != 11459 || ids[1] != 22001 {
+		t.Fatalf("unsent ids = %v, want 11459 and 22001", ids)
 	}
 }
 

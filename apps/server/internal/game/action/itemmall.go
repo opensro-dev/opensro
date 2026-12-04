@@ -305,6 +305,7 @@ func (rt *Runtime) HandleMallPurchase(division string, character *enterworld.Cha
 	var delivery []shopInventoryRow
 	var response []byte
 	var reference wire.Frame
+	var public []wire.Frame
 	balance, err := rt.mallAuthority.PurchaseMall(character, quote.Cost, func(rows []domain.InventoryRow, earnedOnly bool) ([]domain.InventoryRow, error) {
 		// The one delivery decision (#4133): what paid is stamped on
 		// the items - the earned mark records the payment, the seal
@@ -331,6 +332,7 @@ func (rt *Runtime) HandleMallPurchase(division string, character *enterworld.Cha
 			return nil, err
 		}
 		reference = rt.commerceReferences(after, before)
+		public = rt.publicCommerceReferences(after, before)
 		return rowsFromInvItems(after), nil
 	})
 	if err != nil {
@@ -340,5 +342,5 @@ func (rt *Runtime) HandleMallPurchase(division string, character *enterworld.Cha
 	if err != nil {
 		return failureResult(wire.ErrCodeInvalidRequest)
 	}
-	return OpResult{Frames: []wire.Frame{reference, frame, {Opcode: wire.OpItemMoveResponse, Payload: response}}, Broadcast: []wire.Frame{reference}}
+	return OpResult{Frames: []wire.Frame{reference, frame, {Opcode: wire.OpItemMoveResponse, Payload: response}}, Broadcast: public}
 }

@@ -106,17 +106,17 @@ frames due now, for the caller to publish from the monster.
 func (rt *Runtime) monsterUntargetedCast(divisionID string, gid uint32, skill enterworld.SkillRow, duration uint64, nowMs int64) []simulation.Frame {
 	token := atomic.AddUint32(&rt.castTokenCounter, 1)
 	start := wire.SkillCastUntargetedFrame(wire.SkillCastSuccess{SkillId: skill.ID, CasterGid: gid, InstanceToken: token})
-	frames := []simulation.Frame{{Opcode: start.Opcode, Payload: start.Payload, Current: start.Current}}
+	frames := []simulation.Frame{{Opcode: start.Opcode, Payload: start.Payload, Current: start.Current, OnceKey: start.OnceKey}}
 	key := monsterCastOwner(gid)
 	if skill.ActionCastingTimeMs == 0 {
 		release := wire.SkillCastReleaseFrame(token, 0)
-		frames = append(frames, simulation.Frame{Opcode: release.Opcode, Payload: release.Payload, Current: release.Current})
+		frames = append(frames, simulation.Frame{Opcode: release.Opcode, Payload: release.Payload, Current: release.Current, OnceKey: release.OnceKey})
 	} else {
 		rt.queueSkillFinalize(divisionID, key, gid, nowMs+int64(skill.ActionCastingTimeMs), wire.SkillCastReleaseFrame(token, 0))
 	}
 	if duration == 0 {
 		finalize := wire.SkillCastFinalizeFrame(token)
-		frames = append(frames, simulation.Frame{Opcode: finalize.Opcode, Payload: finalize.Payload, Current: finalize.Current})
+		frames = append(frames, simulation.Frame{Opcode: finalize.Opcode, Payload: finalize.Payload, Current: finalize.Current, OnceKey: finalize.OnceKey})
 	} else {
 		rt.queueSkillFinalize(divisionID, key, gid, nowMs+int64(duration), wire.SkillCastFinalizeFrame(token))
 	}

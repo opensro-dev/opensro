@@ -53,7 +53,7 @@ func (rt *Runtime) releaseMonsterSelfEffect(division string, instance monster.In
 	}
 	frames = append(frames, rt.landMonsterSelfCast(division, instance.Gid, skill, token, effectToken, now)...)
 	for _, f := range frames {
-		result.Frames = append(result.Frames, simulation.Frame{Opcode: f.Opcode, Payload: f.Payload, Current: f.Current, Scope: f.Scope})
+		result.Frames = append(result.Frames, simulation.Frame{Opcode: f.Opcode, Payload: f.Payload, Current: f.Current, OnceKey: f.OnceKey, Scope: f.Scope})
 	}
 	result.Accepted = true
 	return result

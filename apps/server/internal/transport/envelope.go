@@ -164,6 +164,11 @@ type Frame struct {
 	// Current is checked by the ordered writer after dequeue, outside session
 	// locks. It may only read authority; it must not mutate or send packets.
 	Current func() bool `json:"-"`
+	// OnceKey, when not zero, names content the client keeps for the whole
+	// scene once it has it: a frame whose key the session's current scene
+	// already queued is not queued again (Session.admitOnceLocked). The game
+	// plane owns the key space; transport only compares keys.
+	OnceKey uint64 `json:"-"`
 }
 
 // IsControl reports whether the frame belongs to the transport itself rather

@@ -92,7 +92,7 @@ func observedDivisionFrames(division string, around []ObservedFrames) []simulati
 		}
 		batch := simulation.DivisionFrames{DivisionID: division, SourceGID: route.SourceGID}
 		for _, f := range route.Frames {
-			batch.Frames = append(batch.Frames, simulation.Frame{Opcode: f.Opcode, Payload: f.Payload, Current: f.Current, Scope: f.Scope})
+			batch.Frames = append(batch.Frames, simulation.Frame{Opcode: f.Opcode, Payload: f.Payload, Current: f.Current, OnceKey: f.OnceKey, Scope: f.Scope})
 		}
 		out = append(out, batch)
 	}

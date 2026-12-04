@@ -356,7 +356,7 @@ func (rt *Runtime) advanceProjectileCastInDivision(p pendingProjectileCast, now 
 	if len(result.Broadcast) > 0 {
 		batch := simulation.DivisionFrames{DivisionID: p.divisionID, SourceGID: simulation.PlayerObjectID(p.characterID)}
 		for _, f := range result.Broadcast {
-			batch.Frames = append(batch.Frames, simulation.Frame{Opcode: f.Opcode, Payload: f.Payload, Current: f.Current, Scope: f.Scope})
+			batch.Frames = append(batch.Frames, simulation.Frame{Opcode: f.Opcode, Payload: f.Payload, Current: f.Current, OnceKey: f.OnceKey, Scope: f.Scope})
 		}
 		out = append(out, batch)
 	}
@@ -364,7 +364,7 @@ func (rt *Runtime) advanceProjectileCastInDivision(p pendingProjectileCast, now 
 	if len(result.ActorPrivate) > 0 && c != nil {
 		batch := simulation.DivisionFrames{DivisionID: p.divisionID, OnlyCharacterID: c.ID}
 		for _, f := range result.ActorPrivate {
-			batch.Frames = append(batch.Frames, simulation.Frame{Opcode: f.Opcode, Payload: f.Payload, Current: f.Current, Scope: f.Scope})
+			batch.Frames = append(batch.Frames, simulation.Frame{Opcode: f.Opcode, Payload: f.Payload, Current: f.Current, OnceKey: f.OnceKey, Scope: f.Scope})
 		}
 		out = append(out, batch)
 	}
