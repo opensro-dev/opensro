@@ -476,9 +476,10 @@ test("close and release barrier retire a conversation before the same NPC opens 
 });
 
 test("a gate pulley grant seeds the operate latch and the operate command flips it", () => {
-	// 764E82: the pulley bit's grant ends with the gate's state word,
-	// seeded into the talk latch; a pulley command latches the state it
-	// sends (5D8E45), so the next row offers the opposite action.
+	// 764E82: the pulley bit's word is followed by the gate's state word
+	// (764E8C), seeded into the talk latch, and only then the event byte
+	// (764EAC, #5504); a pulley command latches the state it sends
+	// (5D8E45), so the next row offers the opposite action.
 	const f = fixture();
 	try {
 		f.select();
@@ -486,11 +487,13 @@ test("a gate pulley grant seeds the operate latch and the operate command flips 
 		grant[0] = 1;
 		grant.writeUInt32LE( NPC_GID, 1 );
 		grant.writeUInt32LE( 0x40000000, 6 );
-		grant.writeUInt16LE( 0, 11 );
+		grant.writeUInt16LE( 0x0300, 10 );
+		grant[12] = 1;
 		f.game.receive( { opcode: SELECT_RESULT, payload: grant }, 1 );
 		let state = f.snapshot();
 		assert.equal( state.npcConversation.phase, "menu" );
-		assert.equal( state.targetGateState, 0 );
+		assert.equal( state.targetGateState, 0x0300, "the state word at offsets 10..11" );
+		assert.equal( state.targetFlagWarMode, 1, "the event byte at offset 12" );
 		f.game.command( { kind: "fortress-gate", gid: NPC_GID, fortress: 1, state: 2 }, 2, undefined );
 		const frame = f.sent.find( row => row.opcode === 0x71e1 );
 		assert.deepEqual(

@@ -74,6 +74,27 @@ func TestEncodeNpcObjectSelectResultPinsTheFieldOrder(t *testing.T) {
 	}
 }
 
+// TestEncodeGatePulleySelectResultWritesTheStateBeforeTheEventByte pins
+// the native order of a pulley grant (#5504): the u16 gate state at
+// offsets 10..11, then the event byte at 12 (client 764E8C, then 764EAC).
+func TestEncodeGatePulleySelectResultWritesTheStateBeforeTheEventByte(t *testing.T) {
+	const (
+		gid      uint32 = 0xA1B2C3D4
+		flags    uint32 = 0x40000000
+		state    uint16 = 0x0302
+		npcExtra uint8  = 0x01
+	)
+	want := []byte{0x01}
+	want = binary.LittleEndian.AppendUint32(want, gid)
+	want = append(want, 0x00)
+	want = binary.LittleEndian.AppendUint32(want, flags)
+	want = binary.LittleEndian.AppendUint16(want, state)
+	want = append(want, npcExtra)
+	if got := EncodeGatePulleySelectResult(gid, flags, state, npcExtra); !bytes.Equal(got, want) {
+		t.Errorf("pulley grant\n got % X\nwant % X", got, want)
+	}
+}
+
 func TestEncodeMonsterObjectSelectResultPinsCurrentHPShape(t *testing.T) {
 	const (
 		gid       uint32 = 400001
