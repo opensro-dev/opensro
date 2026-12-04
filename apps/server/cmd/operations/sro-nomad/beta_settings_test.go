@@ -76,7 +76,7 @@ func betaSettingsVariables(t *testing.T) map[string]any {
 	if err := json.Unmarshal([]byte(payload), &variables); err != nil {
 		t.Fatalf("decode job variables: %v", err)
 	}
-	return variables
+	return jobSettings(variables)
 }
 
 /*
@@ -183,7 +183,7 @@ func TestBetaSettingsDeploymentOff(t *testing.T) {
 			t.Errorf("%s = %#v, want explicit off", name, got)
 		}
 	}
-	if got := variables["beta_mastery"]; got != "off" {
+	if got := jobSetting(variables, "beta_mastery"); got != "off" {
 		t.Fatalf("durable mastery default = %#v, want native off", got)
 	}
 }
@@ -315,10 +315,10 @@ func TestBetaSettingsSnapshotOwnsValidatedValues(t *testing.T) {
 		t.Fatalf("captured valid snapshot rejected after environment change: %v", err)
 	}
 	variables := (&deployment{PortOnly: settings}).gameVariables(shardDeployment{})
-	if got := variables["beta_drop_rate"]; got != "7" {
+	if got := jobSetting(variables, "beta_drop_rate"); got != "7" {
 		t.Fatalf("captured beta_drop_rate = %#v, want 7", got)
 	}
-	if got := variables["gm_setspeed"]; got != "operator-specific" {
+	if got := jobSetting(variables, "gm_setspeed"); got != "operator-specific" {
 		t.Fatalf("unchecked setting = %#v, want unchanged operator value", got)
 	}
 }

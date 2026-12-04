@@ -281,7 +281,7 @@ func TestNomadJobsShareOneMaintenanceMessage(t *testing.T) {
 		if got := deployment.agentVariables()["maintenance_message"]; got != want {
 			t.Fatalf("SRO_MAINTENANCE_MESSAGE=%q: Agent maintenance_message = %#v, want %q", value, got, want)
 		}
-		if got := deployment.gameVariables(shardDeployment{})["maintenance_message"]; got != want {
+		if got := jobSetting(deployment.gameVariables(shardDeployment{}), "maintenance_message"); got != want {
 			t.Fatalf("SRO_MAINTENANCE_MESSAGE=%q: GameWorld maintenance_message = %#v, want %q", value, got, want)
 		}
 		// The Agent may name the maintenance only while a window is

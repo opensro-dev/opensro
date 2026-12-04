@@ -10,8 +10,10 @@ variables from it, and sro-catalogue resolves the settings it publishes
 from it, so the site describes the shard a default deploy runs. The
 GameWorld itself never reads this table: its own unset value stays native.
 
-The job file repeats each default in its variable block (for a manual
-"nomad job run"); a test pins the two equal.
+The table-filled values reach the job as one map, JobEnvVariable (env
+name to value), which the job merges into the GameWorld's environment
+(opensro-ops #683): a new row needs no edit to the private job file,
+which this repository cannot see. Built settings stay job variables.
 
 Port-only beta rules (SRO_BETA_*) default native here (#606): off, rate 1,
 no bands. A deployment names its own beta values in its environment; ours
@@ -22,6 +24,11 @@ are config/shard-settings.json, which the release passes to sro-nomad.
 package shardsettings
 
 import "strings"
+
+// The GameWorld job's variable that carries every table-filled setting
+// as environment name to value (opensro-ops #683, gameworld.nomad.hcl
+// merges it into the task's env).
+const JobEnvVariable = "shard_env"
 
 /*
 ================
@@ -911,6 +918,27 @@ func JobVariables(getenv func(string) string, variables map[string]any) map[stri
 		}
 	}
 	return variables
+}
+
+/*
+================
+JobEnv
+
+The table-filled values (JobVariables' map, keyed by Nomad variable) as
+the GameWorld's environment, name to value: the job's JobEnvVariable.
+================
+*/
+func JobEnv(values map[string]any) map[string]string {
+	env := map[string]string{}
+	for _, s := range Settings {
+		if s.Source != FromTable {
+			continue
+		}
+		if value, ok := values[s.NomadVar].(string); ok {
+			env[s.Env] = value
+		}
+	}
+	return env
 }
 
 /*
