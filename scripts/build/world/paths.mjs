@@ -22,6 +22,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export { normalizeAssetPath } from "../shared/assetPaths.mjs";
+import { toHex16 } from "../shared/hex16.mjs";
+export { toHex16 };
 
 const scriptDir = path.dirname( fileURLToPath( import.meta.url ) );
 // An archive every client root holds (game_tree.GAME_ARCHIVES).
@@ -161,15 +163,6 @@ toGameRelative
 */
 export function toGameRelative( value, sourceGameRoot = gameRoot ) {
 	return gameRelativePath( value, { checkout: rebuildRoot, mainCheckout: mainCheckoutRoot, game: sourceGameRoot } );
-}
-
-/*
-================
-toHex16
-================
-*/
-export function toHex16( value ) {
-	return `0x${value.toString( 16 ).padStart( 4, "0" )}`;
 }
 
 /*

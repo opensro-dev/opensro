@@ -19,13 +19,11 @@ import { loadEquipmentRecords } from "./equipmentVisualRecords.mjs";
 import { vsroItemGlowRoot } from "./equipmentGlowMetadata.mjs";
 import { dataAssetExists, loadDataAsset, readDataAssetSync } from "../shared/jmxAssetIO.mjs";
 import { parseCharacterBsr, parseBsk } from "./formats.mjs";
+import { AMBIENT_MODIFIER_KIND, equipmentSources, HARP_TYPE, WEAPON_TYPE } from "./equipmentSources.mjs";
 
 // Game path of the native rare-item table, read in place (#5294).
 const ITEMRARE_GAME_PATH = `${RESINFO_FOLDER}/itemrare.txt`;
 
-const WEAPON_TYPE = 6;
-const DUAL_WEAPON_TYPES = new Set( [ 9, 13 ] );
-const HARP_TYPE = 14;
 const SHIELD_TYPE = 4;
 // Weapon TypeID4 classes that carry their own enchant spark program.
 const BOW_TYPES = new Set( [ 6, 12 ] );
@@ -40,24 +38,7 @@ const SPARK_ROOT = "system/system_enchant";
 const ENCHANT_SPARK_PLUS = 8;
 // The item data's rarity column: 2 is sealed, 6 is a sealed set piece (`_SET_A_RARE` / `_SET_B_RARE`).
 const SEALED_STATES = new Set( [ 2, 6 ] );
-// ModDataParticle set kind of the always-on ambient set (model-particles.ts).
-export const AMBIENT_MODIFIER_KIND = 2;
-// The animation-keyed set: stateId is the animation state that fires it.
-export const ANIMATION_MODIFIER_KIND = 1;
 
-/*
-================
-isAnimatedHandle
-
-A worn resource with its own skeleton, socket AND animation is drawn as
-its own animated handle (buildEquipmentVisuals animatedEquipmentEntry,
-itemAttachments buildAuxiliarySet). Only such a handle has animation
-states of its own, so only it can fire kind-1 particle sets.
-================
-*/
-export function isAnimatedHandle( bsr ) {
-	return !!(bsr.skeletonPath && bsr.skeletonAttachBone && bsr.animationPaths.length);
-}
 // The mall avatar import's per-source markers (mall_avatar_import.py SOURCES).
 const MALL_AVATAR_MARKERS = [
 	".opensro-mall-avatars.json",
@@ -281,26 +262,6 @@ export function wornEffectRows( code, rows ) {
 			trail: true
 		};
 	} );
-}
-
-/*
-================
-equipmentSources
-
-The native resources of one item on one body: 870040 pairs EU axes and
-daggers, and a female harp uses its authored _f resource.
-================
-*/
-export function equipmentSources( record, female ) {
-	const model = record.resolvedModel;
-	if ( !model ) return [];
-	if ( record.tid[2] === WEAPON_TYPE && DUAL_WEAPON_TYPES.has( record.tid[3] ) ) {
-		return [ model.replace( /\.bsr$/, "_r.bsr" ), model.replace( /\.bsr$/, "_l.bsr" ) ];
-	}
-	if ( record.tid[2] === WEAPON_TYPE && record.tid[3] === HARP_TYPE && female ) {
-		return [ model.replace( /\.bsr$/, "_f.bsr" ) ];
-	}
-	return [ model ];
 }
 
 /*
