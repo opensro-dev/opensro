@@ -230,8 +230,9 @@ function foreignFrames( rawStack: string, scripts: ReadonlySet<string> ): string
 	for ( const line of rawStack.split( "\n" ) ) {
 		const match = STACK_FRAME_LOCATION.exec( line );
 		let kind: string | undefined;
-		if ( match ) kind = frameLabel( match[1] ?? match[4] ?? "", match[2] ?? match[5], match[3] ?? match[6], scripts );
-		else if ( /^\s+at\s/.test( line ) ) kind = "<native>";
+		if ( match ) {
+			kind = frameLabel( match[1] ?? match[4] ?? "", match[2] ?? match[5], match[3] ?? match[6], scripts );
+		} else if ( /^\s+at\s/.test( line ) ) kind = "<native>";
 		if ( kind ) classes.push( kind );
 	}
 	const folded: string[] = [];
@@ -273,7 +274,11 @@ A frame on the page's own origin as an incident keeps it:
 and never the function name, as stackFrames keeps a listed script's.
 ================
 */
-function sameOriginFrame( url: string, line: string | number | undefined, column: string | number | undefined ): string {
+function sameOriginFrame(
+	url: string,
+	line: string | number | undefined,
+	column: string | number | undefined
+): string {
 	const path = pagePath( url );
 	return line === undefined || column === undefined ?
 		`<${SAME_ORIGIN_CLASS}> ${path}` :
@@ -337,7 +342,9 @@ function sourceFields(
 	if ( !source?.filename ) return {};
 	const kind = frameClass( source.filename, scripts );
 	const line = Math.trunc( source.lineno ), column = Math.trunc( source.colno );
-	if ( kind === SAME_ORIGIN_CLASS ) return { foreign: [ `    at ${sameOriginFrame( source.filename, line, column )}` ] };
+	if ( kind === SAME_ORIGIN_CLASS ) {
+		return { foreign: [ `    at ${sameOriginFrame( source.filename, line, column )}` ] };
+	}
 	if ( kind ) return { foreign: [ `    at <${kind}>` ] };
 	return { frames: [ `    at ${pagePath( source.filename )}:${line}:${column}` ] };
 }
