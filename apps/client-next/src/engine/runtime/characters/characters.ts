@@ -64,6 +64,7 @@ import { createViewerQueries } from "./viewer-queries";
 import { uncensoredShard } from "@/engine/foundation/animation/default-wear-policy";
 import { initialCameraPitch } from "@/engine/foundation/rendering/camera-options";
 import { createAuxiliaryPresentation } from "./presentation-auxiliary";
+import { createFortressFlagPresentation, type FortressFlagBindings } from "./fortress-flags";
 import {
 	selectCameraTarget,
 	applyCharacterVisibility,
@@ -261,6 +262,9 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 	const states = new Map<number, CharacterPresentationState>();
 	const animationEmission = createAnimationEmission( allocateActor );
 	const auxiliary = createAuxiliaryPresentation( allocateActor );
+	const fortressFlags = createFortressFlagPresentation( allocateActor );
+	// The session's crest source for the fortress banners (crestSource).
+	let crests: FortressFlagBindings["crests"];
 	const modelEmission = createModelEmission( allocateActor );
 	// The Item Mall mannequin's glow steps in the same frame as the world
 	// pass, so its emitters get their own lane: one emission owner sees
@@ -388,6 +392,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		modelEmission.reset();
 		portraitEmission.reset();
 		structureVisuals.reset();
+		fortressFlags.reset();
 		animationEmission.reset();
 		auxiliary.resetStages();
 		groundClocks.clear();
@@ -1064,6 +1069,10 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 			{ entities, seconds, next, animationHolders, particleHolders, clocks },
 			{ boothModels: published.boothModels, items: published.items, resources, renderer }
 		);
+		fortressFlags.present(
+			{ gameplay, next },
+			{ flags: [ ...published.fortressFlags.values() ], crests, resources, renderer }
+		);
 		for ( const gid of avatarOverrides.keys() ) if ( !active.has( gid ) ) avatarOverrides.delete( gid );
 		sounds.retain( active );
 		posePresentation.retain( active );
@@ -1170,6 +1179,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 					modelEmission.reset();
 					portraitEmission.reset();
 					structureVisuals.reset();
+					fortressFlags.reset();
 					animationEmission.reset();
 					auxiliary.resetStages();
 					groundClocks.clear();
@@ -1332,6 +1342,17 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 				events,
 				actors
 			);
+		},
+		/*
+		================
+		crestSource
+
+		Where the fortress banners' crests load from: the session's /marks/
+		base and crest prefix (guildCrestFiles); none before a shard.
+		================
+		*/
+		crestSource( marksBase: string | undefined, prefix: number | undefined ) {
+			crests = marksBase && prefix !== undefined ? { marksBase, prefix } : undefined;
 		},
 		/*
 		================

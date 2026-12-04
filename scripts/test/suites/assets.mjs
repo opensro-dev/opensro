@@ -77,6 +77,7 @@ export default {
 		"scripts/test/assets/generatedAssetMembership.test.mjs",
 		"scripts/test/assets/npcModelPublication.test.mjs",
 		"scripts/test/assets/boothModelAssets.test.mjs",
+		"scripts/test/assets/fortressFlagRosterShipped.test.mjs",
 		"scripts/test/assets/cifSpriteCatalog.test.mjs",
 		"scripts/test/assets/slotEffectPublication.test.mjs",
 		"scripts/test/assets/actionIconPublication.test.mjs",

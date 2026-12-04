@@ -4828,6 +4828,27 @@
 			"reason": "Character resource owner admits the clock's BAN phases against the caster's current body before the cast publishes layers; synchronously borrowed from characters.ts at the original action-phase position."
 		},
 		{
+			"file": "src/engine/runtime/characters/fortress-flags.ts",
+			"expression": "resources.ready",
+			"function": "flagActor",
+			"kind": "callback",
+			"reason": "Banner models and crests borrow the parent resource admission barrier."
+		},
+		{
+			"file": "src/engine/runtime/characters/fortress-flags.ts",
+			"expression": "resources.plan",
+			"function": "flagActor",
+			"kind": "callback",
+			"reason": "Banner model and crest residency is planned before the banner publishes."
+		},
+		{
+			"file": "src/engine/runtime/characters/fortress-flags.ts",
+			"expression": "renderer.setCharacterAssembly",
+			"function": "flagActor",
+			"kind": "callback",
+			"reason": "Fortress banners use the parent renderer's model assembly path; a crest part skins the cloth."
+		},
+		{
 			"file": "src/engine/runtime/characters/presentation-auxiliary.ts",
 			"expression": "renderer.setCharacterAssembly",
 			"function": "presentStages",
@@ -6696,7 +6717,7 @@
 		{
 			"file": "src/engine/runtime/runtime.ts",
 			"function": "frame",
-			"sourceSha256": "3a75d620e13d8763a6533da10c3b9816627383635e67b6c6927f172ad6e14428",
+			"sourceSha256": "cbaef6598b2f6578ad4d2ca0defe6816189b3e3bb6a5a5aa6d3482451b3c08e6",
 			"reason": "AEBD90 synchronously waits for visibility before AEC180 advances EFP ticks. The browser issues the GPU readback from the frame, but the answer is delivered between frames and folded into the next frame's advance: AEC0D0 ramps alpha at 1.5 per ms, so consuming it a frame late changes nothing visible, and no frame waits for the queue to drain (#2573). Ordinary frames issue no readback at all. A hidden frame renders only while a load awaits scene admission - a world entry awaiting game-ready, or a post-login frontend loading phase (loading-dock, loading-create, loading-race: their completion gate waits on the stage the renderer admits, and the frontend's stall watch runs on the step clock these frames advance) - under the same delivery: native keeps updating while inactive (A0F430 OnUpdate; A11650 skips drawing) and finishes loading in CPSMission_OnUpdate (728E10). A visible window that gets no RAF for STARVED_FRAME_MS runs the same delivery-paced maintenance frames. Device disposal cancels pending mapping. Startup also hands the asset owner the device texture features once (port-only texture variants), outside the frame.",
 			"evidence": "tests/fixtures/native/bsr-query-native.json",
 			"nativeFunction": 11451792,

@@ -171,6 +171,7 @@
     "src/engine/runtime/characters/actor-presentation.ts": "src/engine/runtime/characters/characters.ts",
     "src/engine/runtime/characters/presentation-samples.ts": "src/engine/runtime/characters/characters.ts",
     "src/engine/runtime/characters/structure-visuals.ts": "src/engine/runtime/characters/characters.ts",
+    "src/engine/runtime/characters/fortress-flags.ts": "src/engine/runtime/characters/characters.ts",
     "src/engine/runtime/characters/skill-objects.ts": "src/engine/runtime/characters/characters.ts",
     "src/engine/runtime/renderer/characters/portrait.ts": "src/engine/runtime/renderer/renderer.ts",
     "src/engine/runtime/renderer/characters/animation/animation.ts": "src/engine/runtime/renderer/characters/characters.ts",

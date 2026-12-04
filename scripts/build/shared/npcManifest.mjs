@@ -39,7 +39,9 @@ const REFERENCE_FIELDS = new Set( [
 	"riderTransformModes",
 	"structureStages",
 	"structureSounds",
-	"structureDamageEffects"
+	"structureDamageEffects",
+	// The fortress crest banners' force_addobject.txt rows (fortressFlagRoster.mjs).
+	"placements"
 ] );
 
 /*

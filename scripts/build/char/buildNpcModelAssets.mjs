@@ -43,6 +43,7 @@ is written (shared/nativeCharacterTextures.mjs).
 
 import { publishCrowEgg } from "./crowEgg.mjs";
 import { loadBoothModelRoster } from "./boothModelRoster.mjs";
+import { loadFortressFlagRoster } from "./fortressFlagRoster.mjs";
 import { bakeNpcSecondaryResources } from "./npcSecondaryResources.mjs";
 import { preserveFreshNpcVatReferences } from "./buildNpcVatAssets.mjs";
 import fs from "node:fs";
@@ -440,7 +441,8 @@ async function publishNpcModels( options, store ) {
 			requiredStates: DEATH_REQUIRED_STATES,
 			fields: { requiredBy: death.requiredBy }
 		}) ),
-		...loadBoothModelRoster()
+		...loadBoothModelRoster(),
+		...loadFortressFlagRoster()
 	];
 	const secondary = await bakeNpcSecondaryResources( {
 		publicAssetsRoot: publicAssets,

@@ -42,10 +42,12 @@ import type {
 	ItemPresentation,
 	LinkedRide,
 	Resource,
+	FortressFlagModel,
 	SecondaryModel,
 	SoundRule
 } from "./internal/presentation-contract";
 import { effectProgramModel } from "@/engine/foundation/assets/effect-programs";
+import { decodeFortressFlagPlacements } from "@/engine/foundation/gameplay/fortress-flags";
 
 /*
 ================
@@ -330,6 +332,8 @@ export function createPresentationCatalog( owners: CatalogOwners, demanded?: rea
 	// characterInfo death models: the dying codename -> the mesh 8E64F0 loads.
 	const deathModels = new Map<string, DeathModel>();
 	const boothModels = new Map<string, SecondaryModel>();
+	// force_addobject.txt's fortress crest banners by BSR (fortress-flags.ts).
+	const fortressFlags = new Map<string, FortressFlagModel>();
 	let manifest = 0;
 	return {
 		recoveryByCodename,
@@ -347,6 +351,7 @@ export function createPresentationCatalog( owners: CatalogOwners, demanded?: rea
 		ridesByRider,
 		deathModels,
 		boothModels,
+		fortressFlags,
 		get dress() {
 			return dress;
 		},
@@ -453,7 +458,9 @@ export function createPresentationCatalog( owners: CatalogOwners, demanded?: rea
 					nextProfiles = new Map( soundProfiles ),
 					nextMotionUrls = new Map( nativeMotionUrls );
 				const rows = Object.values( value.models ?? {} ).filter( row => row.refObjId !== undefined );
-				const nextRides = new Map( ridesByRider ), nextDeaths = new Map( deathModels );
+				const nextRides = new Map( ridesByRider ),
+					nextDeaths = new Map( deathModels ),
+					nextFlags = new Map( fortressFlags );
 				for (
 					const row of Object.values( value.models ?? {} ) as (Resource & {
 						kind?: string;
@@ -462,6 +469,13 @@ export function createPresentationCatalog( owners: CatalogOwners, demanded?: rea
 				) {
 					if ( row.kind === "death" ) {
 						admitDeathModel( row, nextDeaths );
+						continue;
+					}
+					if ( row.kind === "fortress-flag" ) {
+						nextFlags.set( row.codename, {
+							resource: admitSecondaryModel( row ),
+							placements: decodeFortressFlagPlacements( (row as { placements?: unknown; }).placements )
+						} );
 						continue;
 					}
 					if ( row.kind !== "ride" ) continue;
@@ -824,6 +838,8 @@ export function createPresentationCatalog( owners: CatalogOwners, demanded?: rea
 				for ( const [key, row] of nextDeaths ) deathModels.set( key, row );
 				boothModels.clear();
 				for ( const [key, row] of nextBooths ) boothModels.set( key, row );
+				fortressFlags.clear();
+				for ( const [key, row] of nextFlags ) fortressFlags.set( key, row );
 				animationStates.clear();
 				for ( const [key, row] of nextAnimations ) animationStates.set( key, row );
 				nativeMotionUrls.clear();
