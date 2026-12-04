@@ -118,6 +118,42 @@ class VariantSteps(unittest.TestCase):
 		return (name, body, ())
 
 	# ================
+	# test_a_moved_listing_is_told_from_what_the_journal_left
+	#
+	# A step stale on a folder it listed names that folder's names as the
+	# journal's build left them and as this build left them. The journal's
+	# tree used to stay empty, so every moved read was told as "gone" and
+	# none said what really moved (#625).
+	# ================
+	def test_a_moved_listing_is_told_from_what_the_journal_left(self):
+		counters: dict = {}
+		folder = self.variant / "extracted" / "textdata"
+
+		def body(*names):
+			counters["writer"] = counters.get("writer", 0) + 1
+			folder.mkdir(parents=True, exist_ok=True)
+			for name in names:
+				(folder / name).write_bytes(b"x")
+			return {"names": list(names)}
+
+		def writer(names):
+			# The names are the step's arguments, which its key holds.
+			return ("writer", body, tuple(names))
+
+		def lister():
+			counters["lister"] = counters.get("lister", 0) + 1
+			(self.variant / "extracted" / "count.txt").write_bytes(str(len(os.listdir(folder))).encode())
+			return {}
+
+		run_build(self.variant, [writer(["a.txt", "b.txt"]), ("lister", lister, ())])
+		output = io.StringIO()
+		with contextlib.redirect_stdout(output):
+			run_build(self.variant, [writer(["a.txt", "b.txt", "c.txt"]), ("lister", lister, ())])
+		self.assertEqual(counters, {"writer": 2, "lister": 2})
+		self.assertIn("tree extracted/textdata/: 2 names -> 3 names (written by writer)", output.getvalue())
+		self.assertNotIn("gone ->", output.getvalue())
+
+	# ================
 	# test_unchanged_build_replays_every_step
 	# ================
 	def test_unchanged_build_replays_every_step(self):
