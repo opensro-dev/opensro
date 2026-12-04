@@ -1,7 +1,8 @@
 /*
 ===========================================================================
 
-nasrun_test.go - the Spirit is classified by TID3, the avatars by TID4
+nasrun_test.go - the Spirit is classified by TID3, the avatars by TID4,
+and a balloon by its kind and codename (#5621)
 
 ===========================================================================
 */
@@ -21,23 +22,28 @@ TestSocketClassifiesAvatarsAndTheSpirit
 */
 func TestSocketClassifiesAvatarsAndTheSpirit(t *testing.T) {
 	cases := []struct {
-		name   string
-		flags  uint16
-		socket int
-		ok     bool
+		name     string
+		flags    uint16
+		codename string
+		socket   int
+		ok       bool
 	}{
-		{"hat", wire.PackTypeFlags(3, 1, 13, 1), 1, true},
-		{"dress", wire.PackTypeFlags(3, 1, 13, 2), 2, true},
-		{"attachment", wire.PackTypeFlags(3, 1, 13, 3), 3, true},
-		{"flag", wire.PackTypeFlags(3, 1, 13, 4), 4, true},
+		{"hat", wire.PackTypeFlags(3, 1, 13, 1), "", 1, true},
+		{"dress", wire.PackTypeFlags(3, 1, 13, 2), "", 2, true},
+		{"attachment", wire.PackTypeFlags(3, 1, 13, 3), "", 3, true},
+		{"flag", wire.PackTypeFlags(3, 1, 13, 4), "", 4, true},
 		// The Spirit's TID4 is 1, the hat's: TID3 decides.
-		{"spirit", wire.PackTypeFlags(3, 1, 14, 1), SpiritSocket, true},
-		{"avatar with no socket", wire.PackTypeFlags(3, 1, 13, 0), 0, false},
-		{"armor", wire.PackTypeFlags(3, 1, 1, 1), 0, false},
-		{"potion", wire.PackTypeFlags(3, 3, 1, 1), 0, false},
+		{"spirit", wire.PackTypeFlags(3, 1, 14, 1), "", SpiritSocket, true},
+		{"avatar with no socket", wire.PackTypeFlags(3, 1, 13, 0), "", 0, false},
+		{"armor", wire.PackTypeFlags(3, 1, 1, 1), "", 0, false},
+		{"potion", wire.PackTypeFlags(3, 3, 1, 1), "", 0, false},
+		{"balloon", wire.PackTypeFlags(3, 3, 13, 1), "ITEM_MALL_BALLOON_A_EDENP_DMG_UP", BalloonSocket, true},
+		// The speed potion shares the balloons' whole type word, TID4
+		// included (#5621): only the codename tells them apart.
+		{"speed potion", wire.PackTypeFlags(3, 3, 13, 1), "ITEM_ETC_SPEED_UP_BASIC", 0, false},
 	}
 	for _, c := range cases {
-		socket, ok := Socket(c.flags)
+		socket, ok := Socket(c.flags, c.codename)
 		if socket != c.socket || ok != c.ok {
 			t.Errorf("%s: Socket(%#x) = %d, %v; want %d, %v", c.name, c.flags, socket, ok, c.socket, c.ok)
 		}

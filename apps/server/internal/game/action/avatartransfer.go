@@ -59,7 +59,7 @@ func (rt *Runtime) applyAvatarTransfer(divisionID string, c *enterworld.Characte
 		if !ok {
 			return false
 		}
-		socket, avatar := nasrun.Socket(item.TypeFlags)
+		socket, avatar := nasrun.Socket(item.TypeFlags, item.Codename)
 		if !avatar {
 			return false
 		}
@@ -102,7 +102,7 @@ func (rt *Runtime) applyAvatarTransfer(divisionID string, c *enterworld.Characte
 		if equip {
 			dress := false
 			for _, worn := range avatars.Items() {
-				wornSocket, _ := nasrun.Socket(worn.TypeFlags)
+				wornSocket, _ := nasrun.Socket(worn.TypeFlags, worn.Codename)
 				if wornSocket == socket {
 					return false
 				}
@@ -129,7 +129,7 @@ func (rt *Runtime) applyAvatarTransfer(divisionID string, c *enterworld.Characte
 		var attachmentDestination uint8
 		if !equip && socket == avatarDressSocket {
 			for _, worn := range avatars.Items() {
-				if wornSocket, _ := nasrun.Socket(worn.TypeFlags); wornSocket != avatarAttachmentSocket {
+				if wornSocket, _ := nasrun.Socket(worn.TypeFlags, worn.Codename); wornSocket != avatarAttachmentSocket {
 					continue
 				}
 				free, ok := player.FirstFreeBagSlot()

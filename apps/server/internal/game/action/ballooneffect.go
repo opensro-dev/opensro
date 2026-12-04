@@ -79,7 +79,7 @@ func (rt *Runtime) wornBalloonSkill(avatars *domain.AvatarInventory) (enterworld
 		return enterworld.SkillRow{}, false
 	}
 	for _, row := range avatars.Rows {
-		if row.Slot != int64(nasrun.BalloonSlot) || !nasrun.IsBalloon(row.TypeFlags) {
+		if row.Slot != int64(nasrun.BalloonSlot) || !nasrun.IsBalloon(row.TypeFlags, row.Codename) {
 			continue
 		}
 		ref, found := rt.deps.ItemReferences().ItemRefByCodename(row.Codename)
