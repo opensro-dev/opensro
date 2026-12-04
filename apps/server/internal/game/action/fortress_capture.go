@@ -337,8 +337,9 @@ func (rt *Runtime) settleFortressWar(division string, definition instance.Defini
 	former, _ := rt.Fortresses.Get(division, fortressID)
 	owner, changed := rt.Fortresses.FinishWar(division, fortressID)
 	rt.fortressStoneDamage.take(stoneDamageKey{division, fortressID})
+	var staff []simulation.DivisionFrames
 	if changed {
-		rt.resetFormerHolderStaff(division, former.GuildID)
+		staff = rt.resetFormerHolderStaff(division, former.GuildID)
 	}
 	world := instance.Pack(definition.ID, portalWorldLayer)
 	settle := structureSettle{division: division, fortressID: fortressID, world: world, holder: owner, nowMs: nowMs, base: true}
@@ -352,9 +353,9 @@ func (rt *Runtime) settleFortressWar(division string, definition instance.Defini
 	}
 	rt.forceFortressSave(division)
 	if owner != 0 {
-		return rt.conquestFrames(division, fortressID, owner)
+		return append(staff, rt.conquestFrames(division, fortressID, owner)...)
 	}
-	return nil
+	return staff
 }
 
 /*
@@ -366,17 +367,20 @@ that lost it, the native war-end settle's role reset: every member
 holding a position from the engineer up (4, 8, 0x10, the mercenary
 0x20) is stored with no position, while the commander (1) and the
 deputy (2) keep theirs. The guild hears one batch frame naming every
-member reset, as the v1.188 server sends it.
+member reset, as the v1.188 server sends it; the players around each
+reset member who is online hear 0x37D4 with role 0, the same send as a
+role grant's (guild/peerface.go), so their overhead title goes at once
+(#5439). The returned frames carry those sends.
 ================
 */
-func (rt *Runtime) resetFormerHolderStaff(division string, guildID int64) {
+func (rt *Runtime) resetFormerHolderStaff(division string, guildID int64) []simulation.DivisionFrames {
 	store := rt.Guilds
 	if guildID == 0 || store == nil {
-		return
+		return nil
 	}
 	_, members, ok := store.Guild(division, guildID)
 	if !ok {
-		return
+		return nil
 	}
 	// The guild door edits as a member; the master stands for the war-end settle.
 	master := int64(0)
@@ -386,23 +390,36 @@ func (rt *Runtime) resetFormerHolderStaff(division string, guildID int64) {
 		}
 	}
 	var reset []uint32
+	var resetMembers []domain.GuildMemberRecord
 	snapshot, refusal := store.UpdateGuildAs(division, master, "fortress-staff-reset", domain.GuildAuthorization{},
 		func(record domain.GuildRecord, members []domain.GuildMemberRecord) (domain.GuildRecord, []domain.GuildMemberRecord, bool) {
-			reset = nil
+			reset, resetMembers = nil, nil
 			next := append([]domain.GuildMemberRecord(nil), members...)
 			for i := range next {
 				if next[i].FortressRole >= guild.FortressRoleEngineer {
 					next[i].FortressRole = guild.FortressRoleNone
 					reset = append(reset, next[i].JID)
+					resetMembers = append(resetMembers, next[i])
 				}
 			}
 			return record, next, len(reset) > 0
 		})
 	if refusal.Refused() {
-		return
+		return nil
 	}
 	frame := wire.Frame{Opcode: guild.OpGuildUpdatePush, Payload: guild.EncodeMemberFortressRoleReset3B29(reset)}
 	rt.pushGuildMembers(division, guildID, snapshot.Members, 0, []wire.Frame{frame})
+	var out []simulation.DivisionFrames
+	for _, member := range resetMembers {
+		// An offline member has no character to send around.
+		if _, online := rt.characterAdmissions.Load(simulation.WorldKey(division, member.Name)); !online {
+			continue
+		}
+		payload := guild.EncodePeerFortressRole(uint32(guildID), member.Name, guild.FortressRoleNone)
+		out = append(out, simulation.DivisionFrames{DivisionID: division, SourceGID: simulation.PlayerObjectID(member.CharID),
+			Frames: []simulation.Frame{{Opcode: guild.OpPeerFortressRole, Payload: payload}}})
+	}
+	return out
 }
 
 /*

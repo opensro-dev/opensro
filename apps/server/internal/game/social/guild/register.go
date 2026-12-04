@@ -242,6 +242,7 @@ func Register(hub *transport.Hub, deps Dependencies, presence Presence, managers
 		}
 		_ = s.Send(OpGuildPositionGrantAck, outcome.AckPayload)
 		sendToOnlineMembers(presence, divisionID, guildID, outcome.MemberNames, outcome.PushPayload)
+		faces.fortressRole(divisionID, guildID, outcome.TargetName, outcome.Role)
 		log.Debugf("guild: %s granted a fortress position to %s (0xB65F acked; subOp-6 &0x40 fanned to %d named member(s))", actor.Name, outcome.TargetName, len(outcome.MemberNames))
 	})
 	hub.Handle(OpGuildPermissionRequest, func(s *transport.Session, opcode uint16, payload []byte) {

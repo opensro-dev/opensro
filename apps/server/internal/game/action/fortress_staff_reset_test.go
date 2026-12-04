@@ -23,6 +23,7 @@ import (
 	"opensro.online/server/internal/game/social/guild"
 	"opensro.online/server/internal/game/world/fortress"
 	"opensro.online/server/internal/game/world/instance"
+	"opensro.online/server/internal/game/world/simulation"
 )
 
 const (
@@ -213,5 +214,50 @@ func TestFortressStaffResetOnOwnerChange(t *testing.T) {
 				t.Fatalf("orders live=%d stored=%d, want %d", live, stored, wantOrders)
 			}
 		})
+	}
+}
+
+/*
+================
+TestFortressStaffResetTellsTheViewers
+
+#5439: the war-end reset sends 0x37D4 with role 0 around each reset
+member who is online (the frame routes through the member's object, so
+everyone in view hears it, the member included); an offline member's
+reset sends nothing.
+================
+*/
+func TestFortressStaffResetTellsTheViewers(t *testing.T) {
+	d, guildID := staffResetFixture(t)
+	rt := d.rt
+	// Staff1 (the engineer) is online; Staff2 and Staff3 are not.
+	rt.characterAdmissions.Store(simulation.WorldKey(testDivision, "Staff1"), populationAdmission{division: testDivision, name: "Staff1"})
+	_, members, _ := d.authority.Guilds().Guild(testDivision, guildID)
+	online := domain.GuildMemberRecord{}
+	for _, member := range members {
+		if member.Name == "Staff1" {
+			online = member
+		}
+	}
+	now := rt.Now().UnixMilli()
+	rt.Fortresses.SetPeriod(testDivision, fortress.PeriodWar, true)
+	if !rt.Fortresses.Capture(testDivision, fortressTaxTestID, staffResetCaptorGuild, now) {
+		t.Fatal("capture refused")
+	}
+	var heard []simulation.DivisionFrames
+	for _, batch := range rt.settleFortressWar(testDivision, instance.Definition{}, fortressTaxTestID, now) {
+		for _, frame := range batch.Frames {
+			if frame.Opcode == guild.OpPeerFortressRole {
+				heard = append(heard, batch)
+			}
+		}
+	}
+	if len(heard) != 1 {
+		t.Fatalf("%d 0x37D4 sends, want 1 (the online member only): %+v", len(heard), heard)
+	}
+	want := wire.NewWriter(16).U32(uint32(guildID)).Str("Staff1").U8(0).Payload()
+	if heard[0].SourceGID != simulation.PlayerObjectID(online.CharID) || !bytes.Equal(heard[0].Frames[0].Payload, want) {
+		t.Fatalf("0x37D4 around gid %d = %x, want around %d: %x", heard[0].SourceGID, heard[0].Frames[0].Payload,
+			simulation.PlayerObjectID(online.CharID), want)
 	}
 }
