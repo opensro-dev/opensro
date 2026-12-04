@@ -53,10 +53,17 @@ test("anything else has no socket", () => {
 
 test("a balloon takes the sixth socket past the Spirit's, not the hat's, though it shares the hat's TID4 (#4668)", () => {
 	assert.equal( socket.isAvatarItem( BALLOON ), true );
-	assert.equal( socket.isBalloonItem( BALLOON ), true );
-	assert.equal( socket.isBalloonItem( SPIRIT ), false );
+	assert.equal( socket.isBalloonItem( BALLOON, "ITEM_MALL_BALLOON_A_EDENP_DMG_UP" ), true );
+	assert.equal( socket.isBalloonItem( SPIRIT, "ITEM_MALL_BALLOON_A_EDENP_DMG_UP" ), false );
 	assert.equal( socket.avatarSocket( BALLOON ), socket.BALLOON_SOCKET );
 	assert.notEqual( socket.avatarSocket( BALLOON ), socket.avatarSocket( HAT ) );
+});
+
+test("a 3/3/13 consumable is no balloon without the mall balloon codename: the speed potion (#5621)", () => {
+	// 24198 ITEM_ETC_SPEED_UP_BASIC shares the balloon's whole type word
+	// (3/3/13/1); the kind alone is the native misc-consumable group.
+	assert.equal( socket.isBalloonItem( BALLOON, "ITEM_ETC_SPEED_UP_BASIC" ), false );
+	assert.equal( socket.isBalloonItem( BALLOON, undefined ), false );
 });
 
 test("storage slot 5 holds only the balloon, and the balloon only slot 5", () => {
