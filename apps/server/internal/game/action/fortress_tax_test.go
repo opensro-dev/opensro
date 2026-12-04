@@ -270,6 +270,9 @@ func TestFortressTaxCollectNpcAdmissionPrecedesAuthority(t *testing.T) {
 				d.rt.Fortresses.SetPeriod(testDivision, fortress.PeriodTax, !closed)
 				out := d.rt.HandleFortressInteraction(testDivision, d.character, fortressTaxCollectPayload(fortressTaxTestID, 100))
 				want := []byte{siege.ActionTaxCollect, 2, fortressErrInvalid}
+				if admission == "out of range" {
+					want[2] = hitRangeTooFar
+				}
 				if len(out.Frames) != 1 || out.Frames[0].Opcode != opFortressInteractionResult || !bytes.Equal(out.Frames[0].Payload, want) {
 					t.Fatalf("closed=%v NPC admission = %+v, want %x", closed, out.Frames, want)
 				}

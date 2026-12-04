@@ -38,7 +38,15 @@ func (rt *Runtime) fortressServiceQuery(division string, c *enterworld.Character
 		return fortressRefusal(request.Action, fortressErrInvalid)
 	}
 	npc, ok := rt.npcForCurrentViewer(division, c, request.Target)
-	if !ok || !npc.Services.Has(siege.InteractionService(request.Action)) || !rt.npcWithinHitRange(division, c, npc) {
+	if !ok {
+		return fortressRefusal(request.Action, fortressErrInvalid)
+	}
+	// The reference server's NPC function admission refuses a distant NPC
+	// with the hit-range code before it reads the NPC's function option.
+	if !rt.npcWithinHitRange(division, c, npc) {
+		return fortressRefusal(request.Action, hitRangeTooFar)
+	}
+	if !npc.Services.Has(siege.InteractionService(request.Action)) {
 		return fortressRefusal(request.Action, fortressErrInvalid)
 	}
 	// The visible-service filter's re-check (fortress_services.go): a
