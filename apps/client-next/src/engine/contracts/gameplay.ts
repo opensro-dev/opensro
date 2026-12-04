@@ -136,7 +136,10 @@ export interface MovementPath {
 MovementTransition
 
 Navigation owns permission to glide. A relocation generation survives
-coalesced publications so a teleport cannot look like an ordinary receipt.
+coalesced publications so a teleport cannot look like an ordinary receipt;
+it moves on worker-chosen discontinuities (the reset transitions) and on a
+server correction into another coordinate frame, never on a same-frame
+correction, whose glide verdict rides eligible instead (#5310).
 ================
 */
 export interface MovementTransition {

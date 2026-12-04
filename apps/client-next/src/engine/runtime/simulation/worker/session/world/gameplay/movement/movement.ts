@@ -336,6 +336,17 @@ admitCorrection
 
 Only complete, non-sliding navigation coverage permits a cosmetic glide.
 This query does not change the authoritative pose or its surface owner.
+
+The verdict is glide permission only, never a snap order: a server
+correction (a mid-walk stop, 0xB2F5) inside one coordinate frame is not
+a relocation the worker chose, so it does not move the relocation
+generation even when its corridor cannot be clipped clean - the
+presenters give the residual back within the shared cap instead of
+seating the body at the stop in one frame (#5310). A correction into
+another frame cannot be glided at all (no corridor crosses the plane),
+so it stays a relocation; worker-chosen discontinuities (spawn, death,
+displacement, clear) bump the generation through beginTransition's
+reset.
 ================
 	*/
 	function admitCorrection( before: Pose, after: Pose ) {
@@ -345,16 +356,13 @@ This query does not change the authoritative pose or its surface owner.
 			sourceTerrainRetained: transitionTerrainRetained,
 			status: 0
 		};
-		const resolved = sameNavigationSpace( before, after ) ?
-			navigation.clip( before, after, query ) :
-			null;
+		const sameSpace = sameNavigationSpace( before, after );
+		const resolved = sameSpace ? navigation.clip( before, after, query ) : null;
 		const eligible = !!resolved && !(query.status & NAVIGATION_REJECT) &&
 			Math.hypot( poseDistance( resolved, after ), resolved.y - after.y ) < ENDPOINT_EPSILON;
-		// A newer input can replace the reason before publication, but cannot
-		// erase a discontinuity through disconnected navigation.
 		transition = {
 			...transition,
-			relocation: transition.relocation + Number( !eligible ),
+			relocation: transition.relocation + Number( !sameSpace ),
 			eligible,
 			corridor: eligible ? { from: before, to: after } : undefined
 		};
