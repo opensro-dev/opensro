@@ -1,3 +1,18 @@
+/*
+===========================================================================
+
+archive.go - the verified game-data archive and its content cache
+
+The server boots from one gzip'd bundle (SROGDB1) whose bytes hash to
+the cache directory .game-data-cache/<digest> beside it (or under
+SRO_SERVER_GAME_DATA_CACHE_ROOT): an archive already unpacked there is
+used as-is, a new one is extracted to a temporary sibling and renamed
+into place. Which digests stay behind is digestlock.go's business: the
+cache keeps only the archive in use (#5005).
+
+===========================================================================
+*/
+
 package gamedata
 
 import (
@@ -52,8 +67,20 @@ func materializeArchive(filename string) (string, error) {
 	if err := os.MkdirAll(cacheRoot, 0o700); err != nil {
 		return "", fmt.Errorf("create game-data cache: %w", err)
 	}
+	// Hold this digest's lock before its directory is read or published,
+	// so a peer's sweep (digestlock.go) can never claim it under us. A
+	// failed materialize holds nothing and drops the lock again.
+	holdDigestLock(cacheRoot, digest)
+	keepLock := false
+	defer func() {
+		if !keepLock {
+			releaseDigestLock(cacheRoot, digest)
+		}
+	}()
 	target := filepath.Join(cacheRoot, digest)
 	if info, statErr := os.Stat(filepath.Join(target, ManifestFilename)); statErr == nil && info.Mode().IsRegular() {
+		keepLock = true
+		sweepOtherDigests(cacheRoot, digest)
 		return target, nil
 	}
 
@@ -74,9 +101,13 @@ func materializeArchive(filename string) (string, error) {
 		if info, statErr := os.Stat(filepath.Join(target, ManifestFilename)); statErr != nil || !info.Mode().IsRegular() {
 			return "", fmt.Errorf("publish extracted game data: %w", err)
 		}
+		keepLock = true
+		sweepOtherDigests(cacheRoot, digest)
 		return target, nil
 	}
 	keepTemporary = true
+	keepLock = true
+	sweepOtherDigests(cacheRoot, digest)
 	return target, nil
 }
 
