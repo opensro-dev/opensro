@@ -391,6 +391,12 @@ var Settings = []Setting{
 	// composed from the same owners as the public API's uniques page
 	// (game/uniquestatus). Off, no frame is ever sent.
 	{Env: "SRO_UNIQUE_STATUS", NomadVar: "unique_status", Default: "off"},
+	// Port-only, not native (#4961): the in-game Unique History window's
+	// answer - the latest recorded unique kills (name, killer, time)
+	// from the same ledger the public API's uniques page reads
+	// (game/uniquehistory). Off, the request is ignored and no frame is
+	// sent. No respawn data is ever published.
+	{Env: "SRO_UNIQUE_HISTORY", NomadVar: "unique_history", Default: "off"},
 	// Owner, 2026-10-15: a login inside a closed object (a tree trunk) is
 	// rescued to the nearest open ground.
 	{Env: "SRO_CLOSED_OBJECT_RESCUE", NomadVar: "closed_object_rescue", Default: "on"},

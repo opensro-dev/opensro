@@ -681,6 +681,8 @@ func newGameplayPlane(
 	}
 	// The Unique Status feed (port-only, #3531; nil while off).
 	wireUniqueStatus(game, authorityStore)
+	// The Unique History answer (port-only, #4961; uninstalled while off).
+	wireUniqueHistory(game, authorityStore)
 	// The Activity Honor engine (port-only, SRO_ACTIVITY_HONOR; nil while off).
 	if game.honorEngine, err = openHonorEngine(game, authorityStore); err != nil {
 		return nil, err
