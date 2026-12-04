@@ -12,9 +12,8 @@ the session preserves monotonic time when a queued tick catches up.
 import { createSession } from "./session/session";
 import { createSimulationInput } from "./input/input";
 import { createClock } from "./clock/clock";
-import { PROTOCOL_VERSION, SNAPSHOT_BYTES, SIMULATION_STEP_MS, writeSnapshot } from "@/engine/contracts/simulation";
+import { PROTOCOL_VERSION, SIMULATION_STEP_MS } from "@/engine/contracts/simulation";
 import type { HostMessage, WorkerMessage } from "@/engine/contracts/simulation";
-const MAX_SNAPSHOTS = 3;
 
 // How often the transport's frame journal goes to the host (simulation ms).
 const NET_JOURNAL_PUSH_MS = 1000;
@@ -27,11 +26,6 @@ createSimulation
 export function createSimulation( send: ( message: WorkerMessage, transfer: Transferable[] ) => void ) {
 	const session = createSession();
 	const input = createSimulationInput();
-	const pool: ArrayBuffer[] = [
-		new ArrayBuffer( SNAPSHOT_BYTES ),
-		new ArrayBuffer( SNAPSHOT_BYTES ),
-		new ArrayBuffer( SNAPSHOT_BYTES )
-	];
 	let sequence = 0, timeMs = 0, started = false, stopped = false, journalSentAtMs = 0;
 	/*
 	================
@@ -70,17 +64,9 @@ export function createSimulation( send: ( message: WorkerMessage, transfer: Tran
 		const acceptedInputSequence = input.commit();
 		timeMs += SIMULATION_STEP_MS;
 		sequence++;
-		const buffer = pool.pop();
-		if ( buffer ) {
-			writeSnapshot(
-				buffer,
-				sequence,
-				timeMs,
-				performance.timeOrigin + performance.now(),
-				acceptedInputSequence
-			);
-			send( { kind: "snapshot", buffer, clock: clock.sample() }, [ buffer ] );
-		}
+		const publishedAtMs = performance.timeOrigin + performance.now();
+		const snapshot = { sequence, timeMs, publishedAtMs, acceptedInputSequence };
+		send( { kind: "snapshot", snapshot, clock: clock.sample() }, [] );
 	}
 	const clock = createClock( step, fail );
 	return {
@@ -133,12 +119,6 @@ export function createSimulation( send: ( message: WorkerMessage, transfer: Tran
 				} catch ( error ) {
 					fail( error );
 				}
-			} else if ( message.kind === "recycle" ) {
-				if ( message.buffer.byteLength !== SNAPSHOT_BYTES || pool.length >= MAX_SNAPSHOTS ) {
-					fail( "Invalid recycled snapshot buffer" );
-					return;
-				}
-				pool.push( message.buffer );
 			} else {
 				stopped = true;
 				clock.dispose();

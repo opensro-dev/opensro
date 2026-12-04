@@ -45,7 +45,7 @@ const GPU_LIMITS = {
 const { createFrame } = await load( "src/engine/runtime/renderer/frame/frame.ts" );
 const { createSurface } = await load( "src/engine/runtime/renderer/surface/surface.ts" );
 const { createDevice } = await load( "src/engine/runtime/renderer/device/device.ts" );
-const { writeSnapshot, readSnapshot, SNAPSHOT_BYTES } = await load( "src/engine/contracts/simulation.ts" );
+const { checkSnapshot } = await load( "src/engine/contracts/simulation.ts" );
 test("one pass ends before one submit", () => {
 	const log = [];
 	const frame = createFrame( {
@@ -247,13 +247,11 @@ test("deferred frames acquire the swapchain only after readback and present in t
 		surface.dispose();
 	}
 });
-test("snapshot contract rejects wrong version and size", () => {
-	const b = new ArrayBuffer( SNAPSHOT_BYTES );
-	writeSnapshot( b, 12, 192, 200 );
-	assert.deepEqual( readSnapshot( b ), { sequence: 12, timeMs: 192, publishedAtMs: 200, acceptedInputSequence: 0 } );
-	new DataView( b ).setUint32( 0, 99, true );
-	assert.throws( () => readSnapshot( b ) );
-	assert.throws( () => readSnapshot( new ArrayBuffer( 1 ) ) );
+test("snapshot contract rejects a time that is not finite and non-negative", () => {
+	const snapshot = { sequence: 12, timeMs: 192, publishedAtMs: 200, acceptedInputSequence: 0 };
+	assert.equal( checkSnapshot( snapshot ), snapshot );
+	assert.throws( () => checkSnapshot( { ...snapshot, timeMs: -1 } ) );
+	assert.throws( () => checkSnapshot( { ...snapshot, publishedAtMs: Number.NaN } ) );
 });
 test("device resolved after disposal is destroyed, never activated", async () => {
 	const old = Object.getOwnPropertyDescriptor( globalThis, "navigator" );
