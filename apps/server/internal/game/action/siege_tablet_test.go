@@ -20,6 +20,7 @@ import (
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/fortress"
 	"opensro.online/server/internal/game/world/monster"
+	"opensro.online/server/internal/testsupport/clientdata"
 	"opensro.online/server/internal/testsupport/gamedatatest"
 )
 
@@ -271,9 +272,12 @@ The Bandit fortress (id 6, imported from v1.188) lists its own nine
 families at the shipped ids: the four Chinese guards and five silver
 tablets, and no gold tablet, so a Bandit-listed tablet passes 0x18E7
 there and the gold one is refused (#5320). Jangan's list is unchanged.
+Only the bandit-fortress import writes these rows (v1.150 lists Jangan
+alone), so a native tree skips (#5576).
 ================
 */
 func TestSiegeSummonTableListsTheBanditFamilies(t *testing.T) {
+	clientdata.RequireGameDataImport(t, "bandit-fortress")
 	dir := gamedatatest.TextdataDir(t)
 	table, err := loadSiegeSummons(dir)
 	if err != nil {
@@ -294,6 +298,9 @@ func TestSiegeSummonTableListsTheBanditFamilies(t *testing.T) {
 	)
 	families := []string{"COS_GUARD_CH_SPEAR_01", "COS_GUARD_CH_SPEAR_02", "COS_GUARD_CH_BOW_01", "COS_GUARD_CH_BOW_02",
 		"MOB_FW_WHITETIGER", "MOB_FW_HYEONGCHEON", "MOB_FW_MUJIGI", "MOB_FW_KYKLOPES", "MOB_FW_BATTLEGOLEM"}
+	if len(table[bandit]) == 0 {
+		t.Fatal("Bandit lists no summons: the game data predates the import's summon rows (#5435); rebuild it")
+	}
 	for _, family := range families {
 		if !table[bandit][id(family+"_001")] || !table[bandit][id(family+fmt.Sprintf("_%03d", familyLevels))] {
 			t.Fatalf("Bandit does not list %s", family)
