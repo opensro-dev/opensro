@@ -2225,14 +2225,15 @@ repair
 
 0x746F at the shop's smith: one inventory slot, or every item. The answer
 is 0xB46F; each repaired item's durability and the balance ride their own
-packets.
+packets. npc names a smith with no shop open (the fortress smith's talk
+row, 5D8C6F); it defaults to the open shop's.
 ================
 		*/
-		repair( mode: 1 | 2, slot: number, now: number ) {
-			if ( busy() || !shop || shop.error ) throw Error( "Repair is unavailable" );
-			const frame = repairRequest( shop.npc, mode, mode === REPAIR_ONE_SLOT ? slot : 0 );
+		repair( mode: 1 | 2, slot: number, now: number, npc = shop?.npc ) {
+			if ( busy() || !npc || shop?.error ) throw Error( "Repair is unavailable" );
+			const frame = repairRequest( npc, mode, mode === REPAIR_ONE_SLOT ? slot : 0 );
 			send( frame );
-			pending = { opcode: REPAIR_RESPONSE_OPCODE, source: slot, npc: shop.npc, deadline: now + 10000 };
+			pending = { opcode: REPAIR_RESPONSE_OPCODE, source: slot, npc, deadline: now + 10000 };
 			error = null;
 			return frame;
 		},

@@ -1154,6 +1154,9 @@ export interface GameplayState extends MoverPublication {
 	// The flag-war timer and carrier, owned by the gameplay worker.
 	readonly flagWar?: { readonly timerEndsAt: number; readonly carrierGid: number; };
 	readonly targetTaxRate?: number;
+	// The fortress whose ratio targetTaxRate is (a bound merchant's or
+	// gate's); absent for an unbound target. It names the tax line.
+	readonly targetTaxFortress?: number;
 	// targetGateRows is a quest exit gate's rows (talk bit 0x8000000):
 	// each a row of action 0x2A whose click sends 0x7495 type 3.
 	readonly targetGateRows?: readonly GateRow[];

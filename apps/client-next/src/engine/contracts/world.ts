@@ -115,6 +115,9 @@ export interface EntityState {
 	readonly skillObject?: { readonly skillId: number; readonly appear?: number; };
 	readonly spawnAppearance?: number;
 	readonly teleport?: { readonly radius: number; readonly height: number; readonly fortressId?: number; };
+	// An NPC's bound fortress (its reference's column 55 codename, record
+	// +0x118 in the client): its select grant ends with that tax ratio.
+	readonly fortressId?: number;
 	readonly nameColor?: number;
 	readonly holdType?: number;
 	readonly merchantBranches?: readonly MerchantBranch[];

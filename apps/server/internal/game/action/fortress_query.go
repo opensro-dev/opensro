@@ -20,6 +20,7 @@ import (
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/siege"
 	"opensro.online/server/internal/game/world/fortress"
+	"opensro.online/server/internal/game/world/simulation"
 )
 
 const fortressMaxApplicants = 255
@@ -171,6 +172,12 @@ func (rt *Runtime) fortressTaxService(division string, c *enterworld.Character, 
 	if !rt.Fortresses.SetTaxRate(division, record.ID, rate) {
 		return fortressRefusal(request.Action, fortressErrUnknown)
 	}
+	// The reference server stores the ratio and sends 0x3887 subtype 7 to
+	// every player, so an open talk pane bound to this fortress redraws its
+	// tax line. The tick delivers it to the whole division.
+	payload := siege.EncodeTaxRate3887(record.ID, rate)
+	rt.queueMonsterLegFrames([]simulation.DivisionFrames{{DivisionID: division,
+		Frames: []simulation.Frame{{Opcode: opFortressWarState, Payload: payload}}}})
 	w.U16(uint16(rate))
 	return OpResult{Frames: []wire.Frame{{Opcode: opFortressInteractionResult, Payload: w.Payload()}}}
 }

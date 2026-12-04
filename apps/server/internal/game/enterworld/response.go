@@ -48,6 +48,10 @@ type RefObjRow struct {
 	// type -1). Nil means no row, which resolves to this reference; zero is
 	// a named target with no character reference, not a fallback.
 	FortressUpgradeRef *uint32 `json:"fortressUpgradeRef,omitempty"`
+	// FortressID is an NPC's bound fortress (the reference row's column 55
+	// codename; a gate carries its own in Teleport). The client reads its
+	// select grant's tax word by it (client 764EF0) and prints the tax line.
+	FortressID uint32 `json:"fortressId,omitempty"`
 	// BodyRadius is the row's RefObjChar BCRadius: the body combat spacing
 	// adds around the action's reach. A monster's instance grades it (the
 	// client applies the grade from the live spawn's rarity byte); a
