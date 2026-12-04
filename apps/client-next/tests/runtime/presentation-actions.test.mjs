@@ -109,6 +109,8 @@ function fixture() {
 				seconds,
 				simulationMs: seconds * 1000,
 				castTokens: new Set( casts.map( cast => cast.token ) ),
+				structures: [],
+				adoptingTokens: new Set( casts.map( cast => cast.predictedToken ) ),
 				vitalsByGid: new Map(),
 				groundClocks: new Map(),
 				combatStanceEnds: new Map(),

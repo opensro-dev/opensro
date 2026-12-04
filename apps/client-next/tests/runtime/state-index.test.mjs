@@ -11,14 +11,13 @@ read; an array edited in place is still noticed and indexed again.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import "../helpers/native-source-loader.mjs";
-const { createCharacterStateIndex, createRowMemo } = await import(
-	"../../src/engine/runtime/characters/state-index.ts"
-);
+const { createCharacterStateIndex } = await import( "../../src/engine/runtime/characters/state-index.ts" );
 
 const FIRST_GID = 7;
 const SECOND_GID = 9;
 const CAST_TOKEN = 41;
 const FULL_HP = 120;
+const PREDICTED_TOKEN = 40;
 
 /*
 ================
@@ -55,19 +54,16 @@ test("an array edited in place is indexed again", () => {
 	assert.equal( index.update( entities, null ).entitiesByGid.size, 2 );
 });
 
-test("a row memo derives once per frozen array and every time otherwise", () => {
-	let derived = 0;
-	const memo = createRowMemo( rows => {
-		derived++;
-		return rows.length;
-	} );
-	const frozen = Object.freeze( [ FIRST_GID ] );
-	memo.of( frozen );
-	memo.of( frozen );
-	assert.equal( derived, 1 );
-	const open = [ FIRST_GID ];
-	memo.of( open );
-	open.push( SECOND_GID );
-	assert.equal( memo.of( open ), 2 );
-	assert.equal( derived, 3 );
+test("the per-batch sets follow their rows", () => {
+	const index = createCharacterStateIndex();
+	const structure = { gid: SECOND_GID, kind: "structure" };
+	const entities = Object.freeze( [ { gid: FIRST_GID, kind: "player" }, structure ] );
+	const casts = Object.freeze( [ { caster: FIRST_GID, token: CAST_TOKEN, predictedToken: PREDICTED_TOKEN } ] );
+	const vitals = Object.freeze( [ { gid: FIRST_GID, hp: 0 }, { gid: SECOND_GID, hp: FULL_HP } ] );
+	const sets = index.update( entities, gameplayOf( casts, vitals ) );
+	assert.deepEqual( sets.structures, [ structure ] );
+	assert.ok( sets.adoptingTokens.has( PREDICTED_TOKEN ) );
+	assert.deepEqual( [ ...sets.deadGids ], [ FIRST_GID ] );
+	const revived = Object.freeze( [ { gid: FIRST_GID, hp: FULL_HP } ] );
+	assert.equal( index.update( entities, gameplayOf( casts, revived ) ).deadGids.size, 0 );
 });

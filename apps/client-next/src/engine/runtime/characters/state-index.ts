@@ -11,7 +11,10 @@ An index is rebuilt only when its rows change. The presentation owner
 publishes frozen arrays (presentation.ts), so the same frozen array proves
 unchanged rows without being read. Any other array (tests and non-journal
 producers may edit one in place) is compared row by row, as before.
-createRowMemo applies the same rule to any other per-batch derivation.
+
+Each index carries the per-batch sets later phases read from it: the
+structures among the entities, the prediction tokens the server's casts
+adopt, and the gids whose delivered hp is zero.
 
 A rebuilt index is a new map, never the old one cleared and refilled: V8
 allocates a long-lived map's next table in the old generation, so every
@@ -40,31 +43,6 @@ function unchangedFrozen<T>( rows: readonly T[] | undefined, adopted: readonly T
 
 /*
 ================
-createRowMemo
-
-One derivation of a row array, kept while the same frozen array arrives
-again: a frozen array cannot have changed. Any other array is derived anew.
-================
-*/
-export function createRowMemo<Row, Value>( derive: ( rows: readonly Row[] ) => Value ) {
-	let source: readonly Row[] | undefined, value: Value | undefined;
-	return {
-		/*
-		================
-		of
-		================
-		*/
-		of( rows: readonly Row[] ): Value {
-			if ( unchangedFrozen( rows, source ) ) return value!;
-			source = rows;
-			value = derive( rows );
-			return value;
-		}
-	};
-}
-
-/*
-================
 createCharacterStateIndex
 ================
 */
@@ -77,7 +55,10 @@ export function createCharacterStateIndex() {
 		entitiesByGid: new Map<number, EntityState>(),
 		castByActor: new Map<number, Cast>(),
 		vitalsByGid: new Map<number, Vital>(),
-		castTokens: new Set<number>()
+		castTokens: new Set<number>(),
+		structures: [] as EntityState[],
+		adoptingTokens: new Set<number | undefined>(),
+		deadGids: new Set<number>()
 	};
 	/*
 	================
@@ -117,7 +98,9 @@ export function createCharacterStateIndex() {
 	*/
 	function indexEntities( next: readonly EntityState[] ) {
 		value.entitiesByGid = new Map();
+		value.structures = [];
 		for ( const entity of next ) value.entitiesByGid.set( entity.gid, entity );
+		for ( const entity of next ) if ( entity.kind === "structure" ) value.structures.push( entity );
 		entities = next;
 	}
 	/*
@@ -130,10 +113,12 @@ export function createCharacterStateIndex() {
 	function indexCasts( next: readonly Cast[] | undefined ) {
 		value.castByActor = new Map();
 		value.castTokens = new Set();
+		value.adoptingTokens = new Set();
 		tokens.length = 0;
 		for ( const cast of next ?? [] ) {
 			if ( !cast.resultOnly ) value.castByActor.set( cast.caster, cast );
 			value.castTokens.add( cast.token );
+			value.adoptingTokens.add( cast.predictedToken );
 			tokens.push( cast.token );
 		}
 		casts = next;
@@ -145,7 +130,9 @@ export function createCharacterStateIndex() {
 	*/
 	function indexVitals( next: readonly Vital[] | undefined ) {
 		value.vitalsByGid = new Map();
+		value.deadGids = new Set();
 		for ( const vital of next ?? [] ) value.vitalsByGid.set( vital.gid, vital );
+		for ( const vital of next ?? [] ) if ( vital.hp === 0 ) value.deadGids.add( vital.gid );
 		vitals = next;
 	}
 	return {
@@ -172,6 +159,9 @@ export function createCharacterStateIndex() {
 			value.castByActor.clear();
 			value.vitalsByGid.clear();
 			value.castTokens.clear();
+			value.structures = [];
+			value.adoptingTokens.clear();
+			value.deadGids.clear();
 		}
 	};
 }
