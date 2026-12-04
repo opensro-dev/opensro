@@ -29,6 +29,14 @@ import {
 	PET_SHIELD_BURST_SOUND
 } from "@/engine/foundation/animation/sound-selectors";
 import { trimToEffectBudget } from "@/engine/foundation/animation/effect-room";
+import {
+	classifyEffectOwner,
+	effectStageIsHit,
+	effectVisualMark,
+	otherPlayerEffectDraws,
+	type EffectMark,
+	type OtherPlayerEffects
+} from "@/engine/foundation/animation/effect-owner";
 import type { FrameClocks } from "@/engine/foundation/animation/actor-clock";
 import {
 	petGearChainDelay,
@@ -142,6 +150,9 @@ type EffectGameplay = Pick<
 	| "movementPath"
 	| "movementTransition"
 	| "hwanLevels"
+	// Port-only (#3921): the party roster, so the crowd step can tell a
+	// party member's cast from a stranger's.
+	| "social"
 >;
 // Port-only (Blue Berserk, not native): the 2nd Hwan body record the owner wears from Blue level 1.
 const HWAN2_MODE_RECORD = "SYSTEM_CH_HWAN2MODE";
@@ -521,6 +532,14 @@ export function createCharacterEffects(
 		}
 	}
 	const visualStarts = new Map<number, number>();
+	// Port-only (#3921): the caster each cast token's live visuals belong
+	// to, remembered at spawn. A damage stage's visual owner is its struck
+	// target, and the frame's cast list forgets a cast before its visuals
+	// end, so neither names the caster for the crowd step.
+	const visualCasters = new Map<number, number>();
+	// Port-only (#3921): the actor gids spawned as hit marks, remembered
+	// at spawn for the same reason (effectStageIsHit).
+	const visualHits = new Set<number>();
 	const system = new Map<
 		number,
 		{ gid: number; skill: number; actors: AttachedVisual[] | null; started: number | null; }
@@ -1272,7 +1291,11 @@ export function createCharacterEffects(
 			// The frame's clock table (actor-clock.ts): republished visuals
 			// publish their times into it. Absent in direct test drives,
 			// which read the copies' own fields as before.
-			clocks?: FrameClocks
+			clocks?: FrameClocks,
+			// Port-only, not native (#3921): the crowd step for other
+			// players' skill effects (effect-owner.ts). Absent in direct
+			// test drives, which draw all.
+			otherPlayerEffects: OtherPlayerEffects = "all"
 		) {
 			/*
 			================
@@ -1397,6 +1420,93 @@ export function createCharacterEffects(
 					}
 				}
 				const byGid = new Map( entities.map( entity => [ entity.gid, entity ] ) );
+				// Port-only (#3921): the remembered casters and hit marks
+				// forget visuals that have ended, whatever the step.
+				const liveTokens = new Set<number>();
+				for ( const visual of active.values() ) {
+					if ( visual.token !== undefined ) liveTokens.add( visual.token );
+				}
+				for ( const token of visualCasters.keys() ) {
+					if ( !liveTokens.has( token ) ) visualCasters.delete( token );
+				}
+				for ( const gid of visualHits ) if ( !active.has( gid ) ) visualHits.delete( gid );
+				// Port-only (#3921): the crowd step's ruling table, built
+				// once per step from the live collections and only read
+				// when the step withholds (step's return). Cast visuals
+				// take their remembered caster (visualCasters) and mark
+				// (visualHits); attached and system visuals are buff
+				// marks on their wearer.
+				let crowd: {
+					info: Map<number, { owner: number; mark: EffectMark; }>;
+					party: ReadonlySet<string>;
+				} | null = null;
+				/*
+				================
+				crowdStep
+				================
+				*/
+				function crowdStep() {
+					if ( crowd ) return crowd;
+					const info = new Map<number, { owner: number; mark: EffectMark; }>();
+					for ( const [gid, visual] of active ) {
+						const cast = visual.token === undefined ? undefined : castStates.get( visual.token );
+						const owner = cast?.caster ??
+							(visual.token === undefined ? undefined : visualCasters.get( visual.token )) ??
+							visual.owner;
+						const mark = visual.attachment.kind !== "entity" && !visual.flight && visualHits.has( gid ) ?
+							"hit" :
+							effectVisualMark( visual );
+						info.set( gid, { owner, mark } );
+						for ( const auxiliary of visual.auxiliary ?? [] ) {
+							info.set( auxiliary.actor.gid, { owner, mark } );
+						}
+					}
+					for ( const row of attached.values() ) {
+						for ( const visual of row.visuals ) {
+							info.set( visual.actor.gid, { owner: row.effect.gid, mark: "buff" } );
+						}
+					}
+					for ( const event of system.values() ) {
+						for ( const visual of event.actors ?? [] ) {
+							info.set( visual.actor.gid, { owner: event.gid, mark: "buff" } );
+						}
+					}
+					const party = new Set<string>();
+					for ( const member of gameplay?.social?.members ?? [] ) party.add( member.name );
+					crowd = { info, party };
+					return crowd;
+				}
+				/*
+				================
+				effectActorDraws
+
+				An actor the table does not know keeps drawing unless it
+				is a known entity's own actor (item-effect hosts carry
+				allocated gids and are never the crowd step's business).
+				================
+				*/
+				function effectActorDraws( actor: CharacterActor ) {
+					const { info, party } = crowdStep();
+					const entry = info.get( actor.gid );
+					if ( entry ) {
+						return otherPlayerEffectDraws(
+							otherPlayerEffects,
+							classifyEffectOwner(
+								entry.owner,
+								gameplay?.localGid ?? 0,
+								byGid.get( entry.owner ),
+								party
+							),
+							entry.mark
+						);
+					}
+					if ( !byGid.has( actor.gid ) ) return true;
+					return otherPlayerEffectDraws(
+						otherPlayerEffects,
+						classifyEffectOwner( actor.gid, gameplay?.localGid ?? 0, byGid.get( actor.gid ), party ),
+						"particle"
+					);
+				}
 				// All effect anchors sit on the body as drawn (#1442): the local
 				// player's anchor is the frame's drawn pose when the frame
 				// resolved one, else the movement owner's logical pose. The map
@@ -2282,6 +2392,14 @@ export function createCharacterEffects(
 										castStates.get( cast.token )?.cancelledAtMs === undefined
 									) {
 										weaponOwners.set( cast.token, cast.caster );
+									}
+									// Port-only (#3921): remember the caster while
+									// the cast is current (visualCasters), and a
+									// placed stage struck on its target as a hit
+									// mark (visualHits).
+									visualCasters.set( cast.token, cast.caster );
+									if ( !flight && effectStageIsHit( stage ) ) {
+										visualHits.add( gid );
 									}
 									active.set( gid, {
 										auxiliary,
@@ -4361,8 +4479,13 @@ export function createCharacterEffects(
 				}
 				hiddenWeapons.clear();
 				for ( const gid of weaponOwners.values() ) hiddenWeapons.add( gid );
-				budgetActors = result.length;
-				return result;
+				// Port-only (#3921): the crowd step withholds other
+				// players' actors here, after every lifecycle has run.
+				const visible = otherPlayerEffects === "all" ?
+					result :
+					result.filter( actor => effectActorDraws( actor ) );
+				budgetActors = visible.length;
+				return visible;
 			} catch ( error ) {
 				failure = String( error );
 				return [];
@@ -4697,6 +4820,8 @@ export function createCharacterEffects(
 			seen.clear();
 			pendingTriggers.clear();
 			visualStarts.clear();
+			visualCasters.clear();
+			visualHits.clear();
 			active.clear();
 			attached.clear();
 			attachedByHost.clear();
@@ -4740,6 +4865,8 @@ export function createCharacterEffects(
 			seen.clear();
 			pendingTriggers.clear();
 			visualStarts.clear();
+			visualCasters.clear();
+			visualHits.clear();
 			active.clear();
 			attached.clear();
 			attachedByHost.clear();

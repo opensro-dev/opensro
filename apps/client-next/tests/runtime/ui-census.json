@@ -10877,6 +10877,12 @@
 			"fn": "activate",
 			"kind": "prefix",
 			"ordinal": 1,
+			"pattern": "experimental-other-player-effects:"
+		},
+		{
+			"fn": "activate",
+			"kind": "prefix",
+			"ordinal": 1,
 			"pattern": "experimental-render-scale:"
 		},
 		{
@@ -13019,7 +13025,7 @@
 	"source": "src/engine/runtime/ui/ui.ts",
 	"summary": {
 		"fields": 286,
-		"routes": 874,
+		"routes": 875,
 		"sharedFields": 231
 	}
 }
