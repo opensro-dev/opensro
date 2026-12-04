@@ -86,6 +86,19 @@ function infinityQuads( r: UiRect, clip: UiRect ): UiQuad[] {
 
 /*
 ================
+itemCountArt
+
+Every count sprite a slot can draw (itemCountQuads): the ten digits.
+The warm set holds them from world entry, so a stack's first window
+never waits on its count (window-warm.ts).
+================
+*/
+export function itemCountArt(): string[] {
+	return Array.from( { length: 10 }, ( _, digit ) => nativeImage( ROOT + digit + ".ddj" ) );
+}
+
+/*
+================
 itemCountQuads
 
 The count sprites for a slot, or the infinity sign for an unlimited item.
