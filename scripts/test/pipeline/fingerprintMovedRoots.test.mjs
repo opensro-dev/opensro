@@ -101,3 +101,26 @@ test("folder hashes two levels down split a root by its second folder", () => {
 	assert.equal( after["public/assets/images"], before["public/assets/images"] );
 	assert.notEqual( after["public/assets/world"], before["public/assets/world"] );
 });
+
+test("an identity root names the ledger entry or pack that moved, not the whole root", () => {
+	// The public tree is named by the publication ledger (treeIdentity.mjs
+	// publishedTreeLines): a killed run's .dirty marker reran the asset
+	// build's passes with only "moved: public" to say why (ops #625).
+	const lines = [
+		"public|ledger/outdoor-world.json|aa",
+		"public|manifest|bb",
+		"public|pack/game-data-001.bin|10|1",
+		"public/assets/images|folder|1|2"
+	];
+	const marked = [ ...lines, "public|ledger/outdoor-world.dirty|cc" ].sort();
+	const root = ( rows ) => ({ label: "public", hash: rows.join( ";" ), folders: folderHashes( "public", rows, 2 ) });
+	assert.deepEqual(
+		movedRoots( record( SETTINGS, [ root( lines ) ] ), record( SETTINGS, [ root( marked ) ] ) ),
+		[ "public/ledger/outdoor-world.dirty" ]
+	);
+	const repacked = lines.map( ( line ) => line.replace( "|10|1", "|10|2" ) );
+	assert.deepEqual(
+		movedRoots( record( SETTINGS, [ root( lines ) ] ), record( SETTINGS, [ root( repacked ) ] ) ),
+		[ "public/pack/game-data-001.bin" ]
+	);
+});
