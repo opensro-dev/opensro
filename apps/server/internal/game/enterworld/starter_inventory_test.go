@@ -64,6 +64,75 @@ func TestCreationSeedDressesTheCharacterListLoadout(t *testing.T) {
 
 /*
 ================
+creationExternFixture
+
+The bow fixture plus the creation procedure's three extern bag grants
+in itemdata: the 60% and 100% experience help items and the beginner's
+return scroll.
+================
+*/
+func creationExternFixture() (*Character, fakeItems) {
+	character, items := starterBowFixture()
+	expendable := func(refObjID uint32, codename string) *ItemRef {
+		return &ItemRef{RefObjID: refObjID, Codename: codename, TypeIDs: [4]int64{3, 3, 10, 1}, Name: codename, Country: 3, RequiredSex: 2}
+	}
+	items["ITEM_ETC_E060118_60EXP_HELP"] = expendable(7101, "ITEM_ETC_E060118_60EXP_HELP")
+	items["ITEM_ETC_E060118_100EXP_HELP"] = expendable(7102, "ITEM_ETC_E060118_100EXP_HELP")
+	items["ITEM_ETC_SCROLL_RETURN_NEWBIE_01"] = expendable(7103, "ITEM_ETC_SCROLL_RETURN_NEWBIE_01")
+	return character, items
+}
+
+/*
+================
+TestCreationSeedGrantsTheCreationExterns
+
+The creation grant includes the procedure's three extern items, each
+in the first free bag slot in grant order: the two experience help
+items, then the beginner's return scrolls as one stack of twenty.
+================
+*/
+func TestCreationSeedGrantsTheCreationExterns(t *testing.T) {
+	character, items := creationExternFixture()
+	StarterInventorySeeder(testRoster(), items, true)(character)
+	for _, want := range []struct {
+		slot  int64
+		id    uint32
+		count int64
+	}{
+		{13, 7101, 1},
+		{14, 7102, 1},
+		{15, 7103, 20},
+	} {
+		row := findRowBySlot(character.MissionInventory, want.slot)
+		if row == nil || row.RefObjID != want.id || row.StackCount != want.count {
+			t.Fatalf("bag slot %d = %+v, want item %d x%d", want.slot, row, want.id, want.count)
+		}
+	}
+}
+
+/*
+================
+TestCreationSeedSkipsAnExternMissingFromItemdata
+
+A creation extern missing from itemdata is left out and the rest of
+the grant still lands: the native extern grant refuses only its own
+item, never the creation.
+================
+*/
+func TestCreationSeedSkipsAnExternMissingFromItemdata(t *testing.T) {
+	character, items := creationExternFixture()
+	delete(items, "ITEM_ETC_E060118_100EXP_HELP")
+	StarterInventorySeeder(testRoster(), items, true)(character)
+	if row := findRowBySlot(character.MissionInventory, 13); row == nil || row.RefObjID != 7101 {
+		t.Fatalf("bag slot 13 = %+v, want the 60%% help item", row)
+	}
+	if row := findRowBySlot(character.MissionInventory, 14); row == nil || row.RefObjID != 7103 || row.StackCount != 20 {
+		t.Fatalf("bag slot 14 = %+v, want the return scrolls x20 in the next free slot", row)
+	}
+}
+
+/*
+================
 TestStarterGrantAppliesOnce
 
 The bootstrap grant for records created before the creation seed must not
@@ -76,7 +145,7 @@ func TestStarterGrantAppliesOnce(t *testing.T) {
 	StarterInventorySeeder(roster, items, true)(character)
 	character.MissionInventory = character.MissionInventory[:1]
 	kept := character.MissionInventory[0]
-	GrantStarterInventory(character, StarterEquipRoster(character, roster, items, true))
+	GrantStarterInventory(character, StarterEquipRoster(character, roster, items, true), CreationExternItems(items))
 	if len(character.MissionInventory) != 1 || !reflect.DeepEqual(character.MissionInventory[0], kept) {
 		t.Fatalf("second grant changed the inventory: %+v", character.MissionInventory)
 	}

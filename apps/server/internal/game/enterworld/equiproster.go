@@ -472,20 +472,112 @@ func StarterEquipRoster(character *Character, roster *Roster, items ItemRefSourc
 	return ResolveEquipRoster(character, entry.VisualLoadout.ModelCodename, items, equipItemsEnabled)
 }
 
+// creationExternGrant is one extern bag grant of the creation
+// procedure: the item's codename and its stack count.
+type creationExternGrant struct {
+	codename string
+	count    int64
+}
+
+/*
+================
+creationExternGrants
+
+The creation procedure's extern bag grants, in its order: a 60%
+experience help item, a 100% experience help item and twenty
+beginner's return scrolls. Each lands in the first free bag slot
+inside the same creation that installs the equipment, and a grant
+that cannot be made refuses only itself, never the creation.
+================
+*/
+var creationExternGrants = []creationExternGrant{
+	{codename: "ITEM_ETC_E060118_60EXP_HELP", count: 1},
+	{codename: "ITEM_ETC_E060118_100EXP_HELP", count: 1},
+	{codename: "ITEM_ETC_SCROLL_RETURN_NEWBIE_01", count: 20},
+}
+
+/*
+================
+CreationExternItems
+
+The creation grant's extern bag items, resolved from itemdata. A
+codename missing from itemdata is a data defect: it is logged and
+left out, never replaced by a guess - the native extern grant is
+best-effort in the same way.
+================
+*/
+func CreationExternItems(items ItemRefSource) []WireItem {
+	if items == nil {
+		return nil
+	}
+	externs := make([]WireItem, 0, len(creationExternGrants))
+	for _, grant := range creationExternGrants {
+		row, ok := items.ItemRefByCodename(grant.codename)
+		if !ok || row == nil {
+			log.Warnf("bootstrap: creation item %s missing from itemdata", grant.codename)
+			continue
+		}
+		externs = append(externs, WireItem{
+			RefObjID:     row.RefObjID,
+			TypeFlags:    row.TypeFlags(),
+			Codename:     row.Codename,
+			Name:         row.Name,
+			NativeFields: ItemWireFields(row.NativeFields),
+			Icon:         row.Icon,
+			Kind:         "item",
+			StackCount:   grant.count,
+		})
+	}
+	return externs
+}
+
+/*
+================
+grantCreationExterns
+
+Adds the resolved creation externs to a just-seeded inventory, each
+at the first free bag slot - the extern grant's own placement. The
+equipment and its arrow stack ride the roster above; these are bag
+rows, placed after them in grant order.
+================
+*/
+func grantCreationExterns(character *Character, externs []WireItem) {
+	for _, item := range externs {
+		slot, ok := firstFreeBagSlot(character)
+		if !ok {
+			log.Warnf("bootstrap: %s has no free bag slot for creation item %s", character.Name, item.Codename)
+			continue
+		}
+		character.MissionInventory = append(character.MissionInventory, InventoryRow{
+			Slot:         slot,
+			RefObjID:     item.RefObjID,
+			Codename:     item.Codename,
+			TypeFlags:    item.TypeFlags,
+			VarianceBits: strconv.FormatUint(item.VarianceBits, 10),
+			Durability:   coercePlainInt(item.Durability, 0, 0xffffffff),
+			StackCount:   item.StackCount,
+			MagicOptions: copyMagicOptions(item.MagicOptions),
+			Data:         item.Data,
+		})
+	}
+}
+
 /*
 ==================
 GrantStarterInventory
 
-The creation grant: the starter items as the authoritative inventory and
-the starting gold when the record holds none. It applies once; a character
-that already has an inventory is left unchanged.
+The creation grant: the starter items as the authoritative inventory,
+the creation externs in their bag slots, and the starting gold when
+the record holds none. It applies once; a character that already has
+an inventory is left unchanged.
 ==================
 */
-func GrantStarterInventory(character *Character, starter []WireItem) {
+func GrantStarterInventory(character *Character, starter []WireItem, externs []WireItem) {
 	if character.MissionInventory != nil {
 		return
 	}
 	EnsureMissionInventory(character, starter)
+	grantCreationExterns(character, externs)
 	gold := int64(0)
 	if character.Gold != nil {
 		gold = coerceInt(character.Gold, 0, 1<<53-1, 0)
@@ -506,7 +598,7 @@ character is dressed in the character list before its first entry.
 */
 func StarterInventorySeeder(roster *Roster, items ItemRefSource, equipItemsEnabled bool) func(*Character) {
 	return func(character *Character) {
-		GrantStarterInventory(character, StarterEquipRoster(character, roster, items, equipItemsEnabled))
+		GrantStarterInventory(character, StarterEquipRoster(character, roster, items, equipItemsEnabled), CreationExternItems(items))
 	}
 }
 
