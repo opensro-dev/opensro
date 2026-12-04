@@ -32,7 +32,12 @@ import { ACTIVATION_NONE, ACTIVATION_DIRTY } from "./hud-view";
 import type { HudActivation } from "./hud-view";
 import type { createHudDraw } from "./hud-draw";
 import { child, controlRect } from "./under-menu-bar-v1696";
-import { resLayoutImagePath, resLayoutUvRect } from "@/engine/foundation/ui/res-layout";
+import {
+	resLayoutImagePath,
+	resLayoutUvRect,
+	type ResLayout,
+	type ResLayoutControl
+} from "@/engine/foundation/ui/res-layout";
 
 // Native quickslot binding kind for learned skills.
 const SKILL_BINDING_KIND = 0x49;
@@ -77,6 +82,9 @@ const LATER_FIRST_CELL = 40; // nifundermenubar_title.2dt
 const LATER_MOUSE_CELL = 50; // nifundermenubar_title.2dt
 const LATER_FIRST_DIGIT = 92; // nifundermenubar_title.2dt
 const LATER_MOUSE_DIGIT = 102; // nifundermenubar_title.2dt
+// Layout-root origin: laterCells resolves rects relative to it once per
+// layout, and the draw adds the frame's real origin back per frame.
+const ORIGIN_ZERO: readonly [number, number] = [ 0, 0 ];
 
 /*
 ================
@@ -96,12 +104,33 @@ export interface HotbarHudDeps {
 
 /*
 ================
+LaterCell
+
+One later-bar cell resolved from the under-menu layout: the controls the
+draw looks up, their rects relative to the layout root, and the digit's
+image path and UV rect. Everything here depends only on the layout, so
+it is resolved once per layout (laterCells below), never per frame.
+================
+*/
+interface LaterCell {
+	readonly node: ResLayoutControl | undefined;
+	readonly cellRect: UiRect | null;
+	readonly digitRect: UiRect | null;
+	readonly digitPath: string;
+	readonly digitUv: readonly [number, number, number, number] | undefined;
+}
+
+/*
+================
 createHotbarHud
 ================
 */
 export function createHotbarHud( deps: HotbarHudDeps ) {
 	const { rect, image, button, authoredImage, itemEffects, itemCount } = deps.draw;
 	let hotbarPage = 0;
+	// The layout the cached later cells were resolved from; a republished
+	// layout is a new object, so identity alone invalidates the cache.
+	let laterCellLayout: ResLayout | null = null, laterCellCache: LaterCell[] = [];
 	/*
 	================
 	appendTexturePaths
@@ -387,38 +416,69 @@ export function createHotbarHud( deps: HotbarHudDeps ) {
 	}
 	/*
 	================
+	laterCells
+
+	Resolve the later bar's cells from a layout once. The draw runs every
+	frame, and re-walking the layout's children and re-spelling every
+	digit's image path per frame was the v1.696 HUD's largest avoidable
+	allocation (#5424); the layout object only changes when the resource
+	owner republishes it.
+	================
+	*/
+	function laterCells( layout: ResLayout ): LaterCell[] {
+		if ( laterCellLayout === layout ) return laterCellCache;
+		const cells: LaterCell[] = [];
+		for ( let n = 0; n <= LAST_HOTBAR_CELL; n++ ) {
+			const node = child(
+				layout,
+				layout.root,
+				n === 0 ? LATER_MOUSE_CELL : LATER_FIRST_CELL + n - 1
+			);
+			const digit = child(
+				layout,
+				layout.root,
+				n === 0 ? LATER_MOUSE_DIGIT : LATER_FIRST_DIGIT + n - 1
+			);
+			cells.push( {
+				node,
+				cellRect: node ? controlRect( layout, node, ORIGIN_ZERO ) : null,
+				digitRect: digit ? controlRect( layout, digit, ORIGIN_ZERO ) : null,
+				digitPath: digit ? resLayoutImagePath( digit.texture, layout.images ) : "",
+				digitUv: digit ? resLayoutUvRect( digit.uv ) ?? undefined : undefined
+			} );
+		}
+		laterCellLayout = layout;
+		laterCellCache = cells;
+		return cells;
+	}
+	/*
+	================
 	drawLaterCells
 	================
 	*/
 	function drawLaterCells( frame: UiAuthoredFrame, view: HudView ) {
 		const later = view.underMenuBar!;
+		const cells = laterCells( later.layout ), [ox, oy] = later.origin;
 		for ( let n = 0; n <= LAST_HOTBAR_CELL; n++ ) {
-			const node = child(
-				later.layout,
-				later.layout.root,
-				n === 0 ? LATER_MOUSE_CELL : LATER_FIRST_CELL + n - 1
-			);
-			const digit = child(
-				later.layout,
-				later.layout.root,
-				n === 0 ? LATER_MOUSE_DIGIT : LATER_FIRST_DIGIT + n - 1
-			);
-			if ( node ) {
+			const cell = cells[n]!;
+			if ( cell.node ) {
+				const r = cell.cellRect!;
 				quickSlotCell(
 					frame,
 					view,
 					hotbarSlot( hotbarPage, n ),
-					controlRect( later.layout, node, later.origin ),
+					[ ox + r[0], oy + r[1], r[RECT_WIDTH], r[RECT_HEIGHT] ],
 					n === 0 ? "M" : String( n % HOTBAR_KEY_COUNT )
 				);
 			}
-			if ( digit ) {
+			if ( cell.digitRect ) {
+				const r = cell.digitRect;
 				image(
 					frame,
-					controlRect( later.layout, digit, later.origin ),
-					resLayoutImagePath( digit.texture, later.layout.images ),
+					[ ox + r[0], oy + r[1], r[RECT_WIDTH], r[RECT_HEIGHT] ],
+					cell.digitPath,
 					frame.white,
-					resLayoutUvRect( digit.uv ) ?? undefined
+					cell.digitUv
 				);
 			}
 		}

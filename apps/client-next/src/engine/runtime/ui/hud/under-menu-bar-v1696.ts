@@ -65,7 +65,14 @@ child
 ================
 */
 export function child( layout: ResLayout, parent: ResLayoutControl, id: number ): ResLayoutControl | undefined {
-	return parent.children.map( key => layout.controls[key] ).find( node => node?.id === id );
+	// Frame-path callers resolve children through here (#5424): a mapped
+	// copy of the whole child list per lookup was pure churn, so walk the
+	// keys in order and stop at the match, as the copy's find did.
+	for ( const key of parent.children ) {
+		const node = layout.controls[key];
+		if ( node?.id === id ) return node;
+	}
+	return undefined;
 }
 
 /*
