@@ -346,13 +346,15 @@ func TestBootRefusesANewTableThatHoldsRows(t *testing.T) {
 	dir, clock := t.TempDir(), newTestClock()
 	s := openTest(t, dir, clock)
 	s.Close()
-	execAuthority(t, dir, "INSERT INTO fortress_siege_objects (division, fortress_id, gid, record) VALUES ('global-official', 1, 1, '{}')")
+	// The newest layout's table (guild_gp_history, layout 20) is the one
+	// the residue guard checks; it rotates with CurrentLayoutVersion.
+	execAuthority(t, dir, "INSERT INTO guild_gp_history (division, guild_id, record) VALUES ('global-official', 1, '[]')")
 	rewriteDatabaseMeta(t, dir, metaKeyLayoutVersion, CurrentLayoutVersion-1)
-	if _, err := openWithHeadroom(t, dir, clock, 1); !isVersionMismatch(err) || !strings.Contains(err.Error(), "fortress_siege_objects") {
-		t.Fatalf("open = %v, want an incompatible-schema refusal naming fortress_siege_objects", err)
+	if _, err := openWithHeadroom(t, dir, clock, 1); !isVersionMismatch(err) || !strings.Contains(err.Error(), "guild_gp_history") {
+		t.Fatalf("open = %v, want an incompatible-schema refusal naming guild_gp_history", err)
 	}
-	if got := rowRecord(t, dir, "SELECT count(*) FROM fortress_siege_objects"); got != "1" {
-		t.Fatalf("fortress_siege_objects holds %s rows", got)
+	if got := rowRecord(t, dir, "SELECT count(*) FROM guild_gp_history"); got != "1" {
+		t.Fatalf("guild_gp_history holds %s rows", got)
 	}
 	if got := metaStamp(t, dir, metaKeyLayoutVersion); got != strconv.Itoa(CurrentLayoutVersion-1) {
 		t.Fatalf("layout stamp = %s", got)

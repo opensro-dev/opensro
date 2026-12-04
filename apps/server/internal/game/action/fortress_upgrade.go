@@ -290,6 +290,15 @@ func (rt *Runtime) payStructureUpgrade(division string, c *enterworld.Character,
 		}
 		return OpResult{}, fortressErrUpgradeGold
 	}
+	if current.UpgradeGuildPoints > 0 {
+		// Final now (the gold side committed): the spend joins the
+		// guild's GP history (#3917); the refund path above never does.
+		if store := rt.guildStore(); store != nil && c.GuildID != nil {
+			store.RecordGuildGPSpend(division, *c.GuildID, domain.GuildGPHistoryEntry{
+				CharacterID: c.ID, Name: c.Name, Amount: current.UpgradeGuildPoints,
+				Category: domain.GuildGPHistoryStructures, AtMs: rt.Now().UnixMilli()})
+		}
+	}
 	paid.Frames = append([]wire.Frame{goldFrame(rt.characterSnapshot(division, c))}, paid.Frames...)
 	return paid, 0
 }
