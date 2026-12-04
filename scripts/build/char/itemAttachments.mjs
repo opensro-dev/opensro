@@ -137,13 +137,15 @@ or null when nothing was bindable. `tag` is the log prefix ("dress"/"weapon").
 write( diskPath, bytes, publicPath ) publishes the GLB (writeIntoPublicTreeSync
 by default); a caller that post-processes the bytes holds them instead.
 ownModifiers publishes each mesh's own BSR material and texture modifiers
-(the Devil's Spirit costume, #4407); every other set keeps the environment
-modifiers alone, byte for byte, until the all-item native fix (#4753)
-lands with its census.
+(the Devil's Spirit robe's alpha-blended, scrolling smoke drew from them,
+#4407). Every set takes the rule by default since the all-item fix
+(#4753): its census found no v1.150 item BSR carrying such a modifier, so
+a set without one publishes byte for byte what the environment-only rule
+did, and a caller can still pass false to reproduce that.
 ================
 */
 export async function buildItemSetGlb(
-	{ tag, key, donor, donorSkel, pieces, outSubdir, write = writeIntoPublicTreeSync, ownModifiers = false }
+	{ tag, key, donor, donorSkel, pieces, outSubdir, write = writeIntoPublicTreeSync, ownModifiers = true }
 ) {
 	// Resolve every piece's item .bsr -> skinned mesh paths + material set + cover keys.
 	const meshPaths = [];

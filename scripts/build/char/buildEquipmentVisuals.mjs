@@ -89,15 +89,16 @@ export function itemSetAction( set, donorWithReads ) {
 		outputRoot: PLAIN_ITEM_SET_ROOT,
 		outputs: [ fileName ],
 		code: [ MODULE_FILE ],
-		// ownModifiers joins the params only when set, so a v1.150 item set's
-		// action key (and its GLB) is unchanged by the Spirit costume's rule.
+		// ownModifiers always joins the params (#4753): every set publishes
+		// its own BSR modifiers by default, so the key names the rule, and
+		// an explicit opt-out keys apart from the set it would alias.
 		params: {
 			key: set.key,
 			donorBsr: set.donor.bsrPath,
 			paths: set.paths,
 			// A weapon or shield, whose published GLB may carry glows.
 			held: set.held,
-			...(set.ownModifiers ? { ownModifiers: true } : {})
+			ownModifiers: set.ownModifiers !== false
 		},
 		discoverRoots: ITEM_SET_READ_ROOTS,
 		run: async ( { outputRoot } ) => {
@@ -109,7 +110,7 @@ export function itemSetAction( set, donorWithReads ) {
 				...found,
 				pieces: set.paths.map( ( itemBsrPath, i ) => ({ part: `EQ${i}`, itemBsrPath }) ),
 				outSubdir: "equipment",
-				ownModifiers: set.ownModifiers === true,
+				ownModifiers: set.ownModifiers !== false,
 				write: ( _diskPath, bytes ) => writePlainItemSet( path.join( outputRoot, fileName ), bytes )
 			} );
 			if ( !entry ) throw Error( `Empty equipment conversion ${set.code}: ${set.paths}` );
@@ -490,7 +491,9 @@ export async function buildEquipmentVisuals( dress, options = {} ) {
 		}
 	}
 	// Port-only (SRO_NASRUN, #4407): the lent Spirit skills' costume pieces,
-	// avatar records under reserved ids (visualChanges.mjs).
+	// avatar records under reserved ids (visualChanges.mjs). The costume's
+	// own BSR modifiers draw its robe smoke - the rule every item set
+	// follows since #4753.
 	dress.visualChanges = {};
 	dress.spiritItemEffects = spiritItemEffects();
 	const visualPieces = loadVisualChanges();
@@ -528,10 +531,7 @@ export async function buildEquipmentVisuals( dress, options = {} ) {
 						paths,
 						code: record.code,
 						key: body + "_" + sha256Hex( key ).slice( 0, 20 ),
-						held: false,
-						// Port-only (SRO_NASRUN): the costume's own BSR modifiers
-						// draw its robe smoke (itemAttachments ownModifiers).
-						ownModifiers: true
+						held: false
 					} );
 				}
 				record.bodies[body] = entry;
