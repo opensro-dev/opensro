@@ -27,6 +27,7 @@ import (
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/siege"
 	"opensro.online/server/internal/game/world/fortress"
+	"opensro.online/server/internal/game/world/simulation"
 )
 
 const (
@@ -256,6 +257,13 @@ func (rt *Runtime) SiegePeriodGM(division string, periodAction uint8) bool {
 	frames := []wire.Frame{{Opcode: opFortressWarState, Payload: siege.EncodeEdge3887(subtype)}}
 	if period == fortress.PeriodWar && changed {
 		for _, batch := range rt.FortressWarChanged(division, rt.Now().UnixMilli(), active) {
+			// A send around one character (the staff reset's 0x37D4) keeps
+			// its route through the tick; only division-wide batches join
+			// the broadcast below.
+			if batch.SourceGID != 0 {
+				rt.queueMonsterLegFrames([]simulation.DivisionFrames{batch})
+				continue
+			}
 			for _, f := range batch.Frames {
 				frames = append(frames, wire.Frame{Opcode: f.Opcode, Payload: f.Payload})
 			}

@@ -22,6 +22,15 @@ The v1.150 client registers the same two handlers under its own opcodes
 	0x37E6 CPSMission_OnPeerGuildCleared 75C890
 	  u32 gid -> CICPlayer_UnbindGuild 868800
 
+A fortress-role change reaches the same viewers through its own frame
+(#5439). The reference server sends it around the member, the member
+included, on a role grant and on the war-end staff reset (role 0), and
+only while the member is online. The v1.150 client reads it as
+
+	0x37D4 client handler 768EA0 (registered at client 76ED2E)
+	  u32 guildId, ascii name, u8 role -> CICPlayer_SetFortressWarOfficerTitle
+	  on the named player, and the role in the reader's own guild list
+
 ===========================================================================
 */
 package guild
@@ -37,6 +46,9 @@ const OpPeerGuildAppearance uint16 = 0x365F
 
 // OpPeerGuildCleared removes a nearby player's guild nameplate (S->C).
 const OpPeerGuildCleared uint16 = 0x37E6
+
+// OpPeerFortressRole changes a nearby player's fortress title (S->C).
+const OpPeerFortressRole uint16 = 0x37D4
 
 /*
 ================
@@ -87,6 +99,22 @@ The 0x37E6 body: the player whose guild nameplate goes.
 func EncodePeerGuildCleared(gid uint32) []byte {
 	writer := wire.NewWriter(4)
 	writer.U32(gid)
+	return writer.Payload()
+}
+
+/*
+================
+EncodePeerFortressRole
+
+The 0x37D4 body: the member's guild, name and new fortress role (0 for
+none). The client finds the player by name, not by gid.
+================
+*/
+func EncodePeerFortressRole(guildID uint32, name string, role uint8) []byte {
+	writer := wire.NewWriter(7 + len(name))
+	writer.U32(guildID)
+	writer.Str(name)
+	writer.U8(role)
 	return writer.Payload()
 }
 
@@ -197,4 +225,31 @@ func (p peerFaces) refreshGuild(divisionID string, guildID int64) {
 		names = append(names, member.Name)
 	}
 	p.refresh(divisionID, names)
+}
+
+/*
+================
+fortressRole
+
+Sends a member's new fortress role to the session that plays them and to
+every session that sees them. An offline member is skipped, as the
+reference server skips a member with no character object; a later spawn
+carries the stored role.
+================
+*/
+func (p peerFaces) fortressRole(divisionID string, guildID int64, name string, role uint8) {
+	if p.hub == nil || p.presence == nil {
+		return
+	}
+	session, online := p.presence.SessionByName(divisionID, name)
+	if !online {
+		return
+	}
+	gid, ok := session.CharacterObjectID()
+	if !ok {
+		return
+	}
+	frame := transport.Frame{Opcode: OpPeerFortressRole, Payload: EncodePeerFortressRole(uint32(guildID), name, role)}
+	_ = session.Send(frame.Opcode, frame.Payload)
+	p.hub.BroadcastObserved(divisionID, session.ID, gid, []transport.Frame{frame})
 }
