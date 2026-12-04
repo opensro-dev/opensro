@@ -25,11 +25,17 @@ divisionMonsterState
 ================
 */
 type divisionMonsterState struct {
-	archiveQueue    []uint32
-	archiveQueued   map[uint32]struct{}
-	dormant         map[uint32]sleepCell
-	dormantCells    map[sleepCell]map[uint32]struct{}
-	keepAwakeUntil  map[sleepCell]int64
+	archiveQueue   []uint32
+	archiveQueued  map[uint32]struct{}
+	dormant        map[uint32]sleepCell
+	dormantCells   map[sleepCell]map[uint32]struct{}
+	keepAwakeUntil map[sleepCell]int64
+	// sightQuiet is when each quiet aggressive monster's scans may next
+	// run, and sightQuietSeen / sightQuietSpare the target watch's
+	// last poses and its reused spare (monster_sightquiet.go).
+	sightQuiet      map[uint32]int64
+	sightQuietSeen  map[uint32]sightQuietWatch
+	sightQuietSpare map[uint32]sightQuietWatch
 	approachActors  map[uint32]uint32
 	approachTargets map[uint32]*monsterApproachSquad
 	behavior        behaviorQueue

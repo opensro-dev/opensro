@@ -61,18 +61,9 @@ func scanBucketFor(found bool, from monster.Pose, players []playerPose, sightRan
 	if found {
 		return scanFound
 	}
-	nearest := -1.0
-	for _, player := range players {
-		if player.OwnerGid != 0 || player.SiegeMonster {
-			continue
-		}
-		distance := float64(acquisitionDistance(from, player.Pose))
-		if nearest < 0 || distance < nearest {
-			nearest = distance
-		}
-	}
+	nearest, seen := nearestTargetDistance(from, players)
 	switch {
-	case nearest < 0:
+	case !seen:
 		return scanNobody
 	case nearest <= sightRange:
 		return scanInSight

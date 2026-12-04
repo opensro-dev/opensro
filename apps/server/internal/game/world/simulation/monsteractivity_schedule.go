@@ -46,6 +46,8 @@ func (s *MonsterState) wakeBehavior(division string, gid uint32) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if state := s.populationForObject(division, gid); state != nil {
+		// An event wakes the monster whatever its scans were sleeping for.
+		delete(state.sightQuiet, gid)
 		state.behavior.set(gid, 0)
 	}
 }
@@ -270,10 +272,11 @@ func (s *MonsterState) acquisitionDue(state *divisionMonsterState, gid uint32, n
 	if entry.ArmedImmediate {
 		return now + 1, true
 	}
+	due := now + 1
 	if delta := entry.LastCheckMs + entry.IntervalMs - uint32(now); delta <= 1<<31 {
-		return now + int64(delta), true
+		due = now + int64(delta)
 	}
-	return now + 1, true
+	return state.sightQuietDue(gid, due, now), true
 }
 
 /*

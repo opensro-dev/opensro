@@ -815,6 +815,7 @@ func (s *MonsterState) Defeat(divisionID string, gid uint32, at time.Time) bool 
 	state.movers.remove(gid)
 	state.behavior.remove(gid)
 	delete(state.aiTimers, gid)
+	delete(state.sightQuiet, gid)
 	delete(state.gidNests, gid)
 	state.removeRegionGid(instance.Spawn.RegionID, gid)
 	if attached {
