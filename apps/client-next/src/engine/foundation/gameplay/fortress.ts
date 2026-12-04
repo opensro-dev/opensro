@@ -277,6 +277,15 @@ export function fortressPacket( state: FortressState, frame: WireFrame, now = 0 
 				zones = foldZone( zones ?? [], row.reference, { minutes: row.remainingMinutes } );
 			}
 		}
+		// 754A40: a repair (0x0C, client 75551A) writes the repaired hit points
+		// into the zone record (+0xC) and a demolition (0x17, client 7557F0)
+		// zeroes them, keeping the record; neither makes a record that is missing.
+		if ( service?.result === 1 && (service.action === 0x0c || service.action === 0x17) ) {
+			const zone = service.reference;
+			if ( zone !== undefined && zones?.some( row => row.zone === zone ) ) {
+				zones = foldZone( zones, zone, { hp: service.action === 0x0c ? service.hp ?? 0 : 0 } );
+			}
+		}
 		return service ?
 			{
 				...state,

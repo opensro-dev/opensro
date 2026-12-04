@@ -75,7 +75,9 @@ export interface SystemNotice {
 fortressNotice
 
 76C870, registered as 3887 by 76E850. These six announcement arms read
-only their subtype byte; their minutes are constants in the client.
+only their subtype byte; their minutes are constants in the client. Each
+arm prints its line to chat (CGInterface_ChatSystemMessage) and to the
+top notice banner (CGInterface_ShowNoticeText, client 67D030).
 ================
 */
 export function fortressNotice( opcode: number, p: Uint8Array ): SystemNotice | null {
@@ -92,7 +94,8 @@ export function fortressNotice( opcode: number, p: Uint8Array ): SystemNotice | 
 			subtype === 6 ?
 			"UIIT_MSG_FORT_WAR_END" :
 			"UIIT_MSG_FORT_WAR_BEFOREEND",
-		value: subtype === 9 ? 1 : subtype === 1 || subtype === 3 ? 30 : subtype === 4 ? 20 : subtype === 5 ? 10 : 0
+		value: subtype === 9 ? 1 : subtype === 1 || subtype === 3 ? 30 : subtype === 4 ? 20 : subtype === 5 ? 10 : 0,
+		banner: true
 	};
 }
 

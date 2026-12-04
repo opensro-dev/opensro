@@ -25,6 +25,7 @@ import { tooltipDescription } from "./tooltip-description";
 import { itemTooltipStats } from "./item-tooltip-stats";
 import { itemTooltipRecovery } from "./item-tooltip-recovery";
 import { itemTooltipHole, type HoleCooldowns } from "./item-tooltip-hole";
+import { itemTooltipFortress, type FortressItemViewer } from "./item-tooltip-fortress";
 import { itemTooltipStone } from "./item-tooltip-stone";
 import { itemTooltipSetName } from "./item-tooltip-set";
 import type { EquipmentSet } from "../gameplay/equipment-sets";
@@ -83,6 +84,8 @@ export function itemTooltip(
 		// Port-only SRO_SHIPWRECK_FROM_90: the shard admits level 90 to
 		// the 91-100 Shipwreck Holes, whose band prints from 90.
 		readonly shipwreckFrom90?: boolean;
+		// What the fortress items' use restriction rows are coloured against.
+		readonly fortress?: FortressItemViewer;
 	}
 ): readonly TooltipRow[] {
 	if ( item.name === undefined ) return [];
@@ -289,6 +292,8 @@ export function itemTooltip(
 		space();
 		rows.push( ...requirements );
 	}
+	// 569945: the fortress block closes the requirements (item-tooltip-fortress.ts).
+	rows.push( ...itemTooltipFortress( item, text, viewer?.fortress ?? { inFortress: false } ) );
 	// 56B099: the seal follows the requirements, ahead of the magic rows;
 	// 558FF0 opens with its own blank line.
 	if ( seal && !viewer?.sealUnderHeading ) {
