@@ -404,6 +404,9 @@ func (game *gameplayPlane) caravanAgentsTick(ticker *simulation.Ticker, nowMs in
 	var nearbyBuf [24]caravanai.ObservedPlayer
 	for i := range roster {
 		unit := &roster[i]
+		if game.caravanAgentResting(unit, nowMs) {
+			continue
+		}
 		nearby := nearbyBuf[:0]
 		for _, other := range outdoor {
 			if other.Name == unit.Name {
@@ -415,9 +418,6 @@ func (game *gameplayPlane) caravanAgentsTick(ticker *simulation.Ticker, nowMs in
 			}
 		}
 		nearby = game.appendNearbyPrey(nearby, views, unit)
-		if game.caravanAgentResting(unit, nearby, nowMs) {
-			continue
-		}
 		var mustRejoin, casting, castingKnown bool
 		if i < len(game.caravanActors) {
 			c := game.caravanActors[i]
@@ -921,14 +921,14 @@ func (game *gameplayPlane) caravanViewerPositions(views []simulation.SessionView
 caravanAgentEngaged
 
 An agent whose step answers someone this pass: a fight, a parley, a
-hirer or an escorted Trader, or a respawn its publication must show.
+player who hired it, or a respawn its publication must show.
 ================
 */
 func caravanAgentEngaged(unit *caravanai.AgentUnit) bool {
 	switch {
 	case unit.State == caravanai.StateInCombat, unit.State == caravanai.StateParleying:
 		return true
-	case unit.HiredBy != "", unit.EscortingTrader != "", unit.RespawnPending:
+	case unit.HiredBy != "", unit.RespawnPending:
 		return true
 	}
 	return false
@@ -939,18 +939,20 @@ func caravanAgentEngaged(unit *caravanai.AgentUnit) bool {
 caravanAgentResting
 
 Port-only AI level of detail, not native (the agents are port-only):
-an agent no player stands within caravanObservedRange of, with no
-other agent or player in sight and nothing engaging it, steps once a
-second instead of every pass. Its whole step - AI, road planning,
-threat scan, publication - is what the hook spent with nobody to see
-it: 2.3 ms of every tick for 40 agents while a player stood in a cave
-(#4587). Anything that could make it visible or busy - a player
-nearing, another agent in sight, a fight - returns it to every pass
-before a client could draw it.
+an agent no player stands within caravanObservedRange of and nothing
+engages steps once a second instead of every pass, and the check
+comes first, so a resting agent costs no sight scan either. Its whole
+step - AI, road planning, threat scan, publication - is what the hook
+spent with nobody to see it: 2.3 ms of every tick for 40 agents while
+a player stood in a cave (#4587). Agents travel in groups, so another
+agent in sight does not keep it awake: away from every player a Thief
+notices a Trader within a second instead of a tenth, and a fight it
+starts (caravanAgentEngaged) returns both to every pass. A player
+nearing returns it to every pass long before a client could draw it.
 ================
 */
-func (game *gameplayPlane) caravanAgentResting(unit *caravanai.AgentUnit, nearby []caravanai.ObservedPlayer, nowMs int64) bool {
-	if len(nearby) > 0 || caravanAgentEngaged(unit) || game.caravanAgentObserved(unit) {
+func (game *gameplayPlane) caravanAgentResting(unit *caravanai.AgentUnit, nowMs int64) bool {
+	if caravanAgentEngaged(unit) || game.caravanAgentObserved(unit) {
 		delete(game.caravanFarDueMs, unit.Name)
 		return false
 	}
