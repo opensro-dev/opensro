@@ -1094,6 +1094,10 @@ export interface GameplayState extends MoverPublication {
 	// Port-only SRO_INVENTORY_SORT, published at world entry: the bag, the
 	// warehouses and companion bags carry a sort button (inventory-sort-run.ts).
 	readonly inventorySort?: boolean;
+	// Port-only SRO_SHIPWRECK_FROM_90, published at world entry: the
+	// 91-100 Shipwreck Holes print their level band from 90
+	// (item-tooltip-hole.ts); absent is native.
+	readonly shipwreckFrom90?: boolean;
 	// Port-only SRO_ACTIVITY_HONOR, published at world entry: the buy confirm
 	// lists one price row per currency (merchantPriceRows); absent is native.
 	readonly activityHonor?: boolean;

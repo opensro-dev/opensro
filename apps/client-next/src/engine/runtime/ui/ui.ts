@@ -2387,6 +2387,7 @@ export function createUi( ports: UiPorts ) {
 		sex: number | undefined;
 		sealUnderHeading: boolean;
 		expansion: boolean;
+		shipwreckFrom90: boolean;
 		setGroups: unknown;
 		setEquipment: unknown;
 		cooldownRows: unknown;
@@ -32282,6 +32283,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							// The Hole block's reuse line: the session's cooldown
 							// rows on the quickslot's simulation clock.
 							cooldowns = { rows: game.itemCooldowns ?? [], nowMs: quickslotTime },
+							// Port-only SRO_SHIPWRECK_FROM_90: the shard admits level
+							// 90 to the 91-100 Shipwreck Holes; the band prints it.
+							shipwreckFrom90 = game.shipwreckFrom90 === true,
 							// Its live whole second rides the memo key below, so a
 							// running clock ticks under a held hover.
 							cooldownSecond = item ? holeClockSecond( item, cooldowns ) : HOLE_CLOCK_STILL;
@@ -32291,6 +32295,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							tooltipMemo.catalog === hudData.tooltipSkills && tooltipMemo.country === country &&
 							tooltipMemo.sex === sex && tooltipMemo.sealUnderHeading === sealUnderHeading &&
 							tooltipMemo.expansion === expansion &&
+							tooltipMemo.shipwreckFrom90 === shipwreckFrom90 &&
 							tooltipMemo.setGroups === setGroups && tooltipMemo.setEquipment === setEquipment &&
 							tooltipMemo.cooldownRows === game.itemCooldowns &&
 							tooltipMemo.cooldownSecond === cooldownSecond
@@ -32303,7 +32308,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 									item,
 									game.progression ?? { masteries: [] },
 									lookup,
-									{ country, sex, sealUnderHeading, expansion, sets, cooldowns }
+									{ country, sex, sealUnderHeading, expansion, sets, cooldowns, shipwreckFrom90 }
 								) :
 								skillTooltip(
 									{
@@ -32328,6 +32333,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								sex,
 								sealUnderHeading,
 								expansion,
+								shipwreckFrom90,
 								setGroups,
 								setEquipment,
 								cooldownRows: game.itemCooldowns,
@@ -32343,7 +32349,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 									item,
 									game.progression ?? { masteries: [] },
 									lookup,
-									{ country, sex, sealUnderHeading, expansion, sets, cooldowns }
+									{ country, sex, sealUnderHeading, expansion, sets, cooldowns, shipwreckFrom90 }
 								)
 							);
 						}
