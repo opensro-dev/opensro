@@ -41,6 +41,7 @@ import typing
 from datetime import datetime, timezone
 from pathlib import Path
 
+from core import build_env
 from core import digest_cache
 from core import published_ids
 from core.sro_paths import tree_state_root
@@ -294,14 +295,21 @@ class StepKeys:
 
 	# ================
 	# closure_code_key
+	#
+	# The settings table (build_env.BUILD_ROWS) is no step's code: the
+	# rows a step reads key by their answers (key.heard) and its run block
+	# keys nothing (build_env.run_rows). Keyed by its bytes through
+	# build_env's closure, one new row reran every variant step.
 	# ================
 	def closure_code_key(self, key: CodeRecord, record: tuple, closure: tuple) -> str:
 		"""One record's code key over its closure: the files, the functions that started, the scripts reached."""
 		ran, imported = record
 		files, scripts = closure
 		functions = None if key.functions is None else dict(key.functions)
+		table = build_env.BUILD_ROWS.resolve()
+		code = sorted(path for path in set(files) | set(ran) | set(imported) if Path(path).resolve() != table)
 		self._code_parts[key] = code_key_parts(
-			sorted(set(files) | set(ran) | set(imported)), self.code_root, self.settings, frozenset(key.ran), functions,
+			code, self.code_root, self.settings, frozenset(key.ran), functions,
 			scripts if key.reach else None, key.heard,
 		)
 		return parts_code_key(self._code_parts[key])
@@ -474,7 +482,10 @@ class StepKeys:
 	# The published-identity pin as a step's read. Every release refreshes
 	# it, and keyed by its bytes it reran 27 of 52 steps on every release
 	# (#4337); a step that only asked questions of it (a code's id, an id's
-	# holder, the top id) keys by their answers ("pin"). One that read the
+	# holder, the top id) keys by their answers ("pin"), so the pin leaves
+	# its code, its files and its source roots: the pin is a named source
+	# (variant_stamp.named_sources), and keyed as a root its bytes reran
+	# every step that asked it on every release again. One that read the
 	# whole pin keys by the file, named here even when the process read it
 	# once for an earlier step and this one never opened it.
 	# ================
@@ -490,7 +501,9 @@ class StepKeys:
 		if published_ids.observation_key(pin) is not None:
 			code.discard(location)
 			files.pop(location, None)
-			return {**recorded, "code": sorted(code), "files": files, PIN_PART: pin}
+			root = variant_stamp.portable_path(resolved, self.variant)
+			roots = [value for value in recorded.get("roots", []) if value != root]
+			return {**recorded, "roots": roots, "code": sorted(code), "files": files, PIN_PART: pin}
 		if inside:
 			code.add(location)
 		elif resolved.is_file():
