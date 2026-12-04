@@ -157,6 +157,10 @@ setMovementDump
 		*/
 		setMovementDump() {},
 		setAssetDump() {},
+		// No entered-character mark in the harness (#5496): a restore
+		// here is offered character select, never a resume.
+		tabCharacter: () => undefined,
+		saveTabCharacter() {},
 		setKeepAwake() {},
 		visibilityReturned: () => false,
 		connectionReturned: () => false,
@@ -174,6 +178,8 @@ presentUpdate
 		camera: () => ({ yaw: 0, pitch: 0, distance: 80 })
 	} );
 	Object.assign( owners.simulation, {
+		// Session commands land nowhere: the harness drives no title flow.
+		session() {},
 		// Never settles: these frames are driven by the fake RAF alone.
 		delivery: () => new Promise( () => {} ),
 		pollSession: () => null,

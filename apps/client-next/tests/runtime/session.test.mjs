@@ -542,6 +542,7 @@ test("restoration validates the remembered character against the roster before o
 		rows = { ...roster, characters: [ { ...character, deletePending: !eligible } ] };
 		calls.length = 0;
 		const session = createSession();
+		session.command( { kind: "tab-character", name: "fixture" } );
 		session.command( { kind: "servers", apiBase: command.apiBase } );
 		session.step();
 		await settle();
@@ -558,6 +559,37 @@ test("restoration validates the remembered character against the roster before o
 			assert.equal( failed.restoringWorld, false );
 			assert.equal( failed.characters[0].name, "fixture" );
 		} else assert.equal( calls.length, 2, "deleted characters must not request admission" );
+		session.dispose();
+	}
+});
+
+test("a restore remembered from another tab of the browser offers character select", async t => {
+	const calls = [];
+	t.mock.method( globalThis, "fetch", async ( url, options ) => {
+		calls.push( { url, options } );
+		return Response.json(
+			url.endsWith( "/title/session" ) ?
+				{ ...response, resumeCharacter: "fixture" } :
+				url.endsWith( "/character/list" ) ?
+				roster :
+				{ ok: false }
+		);
+	} );
+	// A fresh tab (no mark) and a tab whose own entry was another
+	// character: neither resumes the remembered character (#5496).
+	for ( const mark of [ undefined, "someone-else" ] ) {
+		calls.length = 0;
+		const session = createSession();
+		if ( mark !== undefined ) session.command( { kind: "tab-character", name: mark } );
+		session.command( { kind: "servers", apiBase: command.apiBase } );
+		session.step();
+		await settle();
+		assert.equal( session.step().phase, "loading-roster" );
+		await settle();
+		const state = session.step();
+		assert.equal( state.phase, "character-select" );
+		assert.equal( state.restoringWorld, undefined );
+		assert.equal( calls.length, 2, "another tab's character must not request admission" );
 		session.dispose();
 	}
 });

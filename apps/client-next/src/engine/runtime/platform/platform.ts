@@ -83,6 +83,10 @@ const UPDATE_NOTICE_TEXT = {
 // release must not loop.
 const RELEASE_RELOAD_KEY = "sro-release-reload-ms";
 const RELEASE_RELOAD_GAP_MS = 60 * 1000;
+// The character this tab last entered (sessionStorage): a session
+// restore resumes it, and only it, so a second tab of one browser is
+// offered character select instead of the first tab's character (#5496).
+const TAB_CHARACTER_KEY = "sro-tab-character";
 const V1696_QUICKSLOT_KEY = "sro:v1696:quickslots:1"; // Port-only, not native (v1.696 interface, #5118): scoped bindings.
 // Maximum right-click travel in CSS pixels before it is a camera drag.
 const PLAYER_MENU_CLICK_SLOP = 4;
@@ -1062,6 +1066,37 @@ export function createPlatform(
 		*/
 		chatHistory( scope: string ) {
 			return storedChatHistoryBook()[scope] ?? [];
+		},
+		/*
+		================
+		tabCharacter
+
+		The character this tab last entered (#5496), or undefined when
+		the tab never entered one or storage refused.
+		================
+		*/
+		tabCharacter() {
+			try {
+				return sessionStorage.getItem( TAB_CHARACTER_KEY ) || undefined;
+			} catch {
+				return undefined;
+			}
+		},
+		/*
+		================
+		saveTabCharacter
+
+		The mark is the tab's own (sessionStorage), so it survives the
+		tab's reload and never reaches another tab (#5496). A tab that
+		cannot keep it simply gets character select after a restore.
+		================
+		*/
+		saveTabCharacter( name: string ) {
+			try {
+				sessionStorage.setItem( TAB_CHARACTER_KEY, name );
+			} catch {
+				// Character select is the safe side of a refused store.
+			}
 		},
 		/*
 		================

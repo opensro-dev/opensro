@@ -152,7 +152,11 @@ dispose
 	globalThis.__runtimeOwners.platform.runningEntry = () => null;
 	globalThis.__runtimeOwners.platform.setMovementDump = () => {};
 	globalThis.__runtimeOwners.platform.setAssetDump = () => {};
+	// No entered-character mark in this harness (#5496).
+	globalThis.__runtimeOwners.platform.tabCharacter = () => undefined;
 	globalThis.__runtimeOwners.simulation.delivery = () => new Promise( () => {} );
+	// Session commands land nowhere in this harness (#5496).
+	globalThis.__runtimeOwners.simulation.session = () => {};
 	for ( const name of Object.keys( factories ) ) {
 		const owner = globalThis.__runtimeOwners[name];
 		Object.defineProperty( globalThis.__runtimeOwners, name, {
@@ -219,6 +223,9 @@ dispose
 	owners.platform.runningEntry = () => null;
 	owners.platform.setMovementDump = () => {};
 	owners.platform.setAssetDump = () => {};
+	// No entered-character mark, and session commands land nowhere (#5496).
+	owners.platform.tabCharacter = () => undefined;
+	owners.simulation.session = () => {};
 	owners.simulation.delivery = () => new Promise( () => {} );
 	globalThis.__runtimeOwners = owners;
 	globalThis.location = { search: "", origin: "http://localhost" };
@@ -652,6 +659,9 @@ dispose
 	owners.platform.runningEntry = () => null;
 	owners.platform.setMovementDump = () => {};
 	owners.platform.setAssetDump = () => {};
+	// No entered-character mark, and session commands land nowhere (#5496).
+	owners.platform.tabCharacter = () => undefined;
+	owners.simulation.session = () => {};
 	owners.simulation.delivery = () => new Promise( () => {} );
 	owners.world.setFieldOfView = degrees => fov.push( degrees );
 	globalThis.__runtimeOwners = owners;
