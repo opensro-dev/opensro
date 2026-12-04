@@ -511,7 +511,8 @@ func petTargetImmobilized(target monster.Instance) bool {
 petTrainedDamage
 
 Adjusts the resolved hits of one target: Retribution's fixed damage,
-Shatter, crushing blow and deadly strike, then Execute.
+Shatter, deadly strike and crushing blow (each a chance of double
+damage, the same rule on every target), then Execute.
 ================
 */
 func (rt *Runtime) petTrainedDamage(ts *petTrainedStrike, target monster.Instance, formulas []combat.Result, bloodDamage float64) {
@@ -538,15 +539,16 @@ func (rt *Runtime) petTrainedDamage(ts *petTrainedStrike, target monster.Instanc
 		if ts.shatter > 0 && (petTargetChilled(target) || petTargetImmobilized(target)) {
 			f.Damage += uint32(float64(f.Damage) * ts.shatter / 100)
 		}
+		// Deadly strike and crushing blow each add one more copy of the hit
+		// as it stood here, so both together triple it. A crushing blow
+		// never takes a share of the target's HP: that let a pet out-damage
+		// every class on high-HP targets (2.4M per blow on a 120M unique).
+		dealt := f.Damage
 		if rt.petChance(ts.mods.DeadlyPct) {
-			f.Damage *= 2
+			f.Damage += dealt
 		}
 		if rt.petChance(ts.mods.CrushPct) {
-			share := uint32(10)
-			if unique {
-				share = 2
-			}
-			f.Damage += target.CurrentHP * share / 100
+			f.Damage += dealt
 		}
 		total += f.Damage
 	}
