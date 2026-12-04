@@ -125,6 +125,13 @@ test("a build's line names the resolver's digest and files", () => {
 	for ( const file of [ files.registry, files.profile, files.table ] ) assert.ok( line.includes( file ), line );
 });
 
+test("a setting read is the setting, not the files the resolver keys its cache by", async () => {
+	// A lane's complete scope sees every fs stat: the registry's would make
+	// it depend on every row, so one new flag reran every asset lane.
+	const { reads } = await trackReads( () => deployedWord( SHARD_SWITCH ), { complete: true } );
+	assert.deepEqual( [ ...reads ], [ `${SETTING_READ}deployed ${SHARD_SWITCH}` ] );
+});
+
 test("a read is heard by its scope, and a child's by its parent", async () => {
 	const own = await trackReads( () => setting( BUILD_SWITCH ) );
 	assert.deepEqual( [ ...own.reads ], [ `${SETTING_READ}flag ${BUILD_SWITCH}` ] );
