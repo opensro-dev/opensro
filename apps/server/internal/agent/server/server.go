@@ -140,6 +140,10 @@ type Config struct {
 	// event carries (login_source.go, #4815); nil records no source.
 	// Port-only, not native: set only while SRO_CONNECTION_JOURNAL is on.
 	LoginSourceKey []byte
+	// AddressRefused reports whether a login's client address is on the
+	// VPN and proxy lists (SRO_VPN_BLOCK, internal/platform/vpnblock);
+	// nil refuses none, the native posture. Port-only, not native.
+	AddressRefused func(address string) bool
 }
 
 /*
@@ -164,6 +168,7 @@ type Server struct {
 	passwordSlots           chan struct{}
 	loginAttempts           *loginLimiter
 	loginSourceKey          []byte
+	addressRefused          func(address string) bool
 	// incidentReports paces /client/incident per account; degradedReports
 	// paces its non-fatal "degraded" reports apart, so they never use up the
 	// allowance a session-ending failure needs.
@@ -275,6 +280,7 @@ func New(config Config) (*Server, error) {
 		passwordSlots:           make(chan struct{}, 16),
 		loginAttempts:           newLoginLimiter(now),
 		loginSourceKey:          config.LoginSourceKey,
+		addressRefused:          config.AddressRefused,
 		incidentReports:         newLoginLimiter(now),
 		degradedReports:         newLoginLimiter(now),
 		anonymousIncidents:      newLoginLimiter(now),

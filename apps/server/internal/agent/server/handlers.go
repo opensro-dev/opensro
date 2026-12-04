@@ -38,6 +38,13 @@ const loginStartingRetrySeconds = int(loginAttemptRefill / time.Second)
 // same sentence for the MAINTENANCE code its world hop receives.
 const maintenanceMessageText = "The server is under maintenance. Please try again later."
 
+// nativeTitleStatusAddressRefused is the title login status whose native
+// text is UIO_MSG_ERROR_CONTENT_FAIL_INSUFFICIENT_IP (the client's title
+// refusal table 0x74a0c8, entry 11; title-status.ts titleStatusKey): the
+// original's refusal for a client address it would not serve, reused for
+// the SRO_VPN_BLOCK lists.
+const nativeTitleStatusAddressRefused = 11
+
 /*
 ================
 admissionOffline
@@ -266,6 +273,14 @@ func (server *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 			"ok": false, "nativeTitleStatus": 5,
 			"code": "RATE_LIMITED", "message": "Too many login attempts.",
 		})
+		return
+	}
+	// Port-only, not native: the SRO_VPN_BLOCK lists. Answered after the
+	// per-address budget, so a listed address cannot probe it for free,
+	// and before any credential or shard work. The native title has a
+	// message for exactly this refusal (titleStatusKey: status 11).
+	if server.addressRefused != nil && server.addressRefused(clientIP(r)) {
+		refuse(nativeTitleStatusAddressRefused, "ADDRESS_REFUSED", "Logins from VPN or proxy addresses are not allowed.")
 		return
 	}
 	definition, ok := server.catalog.Resolve(request.ServerID)

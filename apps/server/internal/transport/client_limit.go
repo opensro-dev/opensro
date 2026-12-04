@@ -1,13 +1,16 @@
 /*
 ===========================================================================
 
-client_limit.go - the per-client-address live session cap (#2671)
+client_limit.go - the per-client-address admission rules (#2671)
 
-The conduct cap (Config.MaxSessionsPerClient, port-only) counts the
-live sessions one client address holds across every account and
-refuses the newcomer past it. It lives apart from hub.go's admission
-flow so the hub owner stays its size; the admission call site and the
-counting rule are one decision and move together.
+Two port-only conduct rules on the client address, both refused at HELLO.
+The cap (Config.MaxSessionsPerClient) counts the live sessions one client
+address holds across every account and refuses the newcomer past it. The
+address gate (SetAddressGate) refuses an address the composition lists:
+the VPN and proxy lists of SRO_VPN_BLOCK. The transport owns neither
+list nor policy; it asks. They live apart from hub.go's admission flow
+so the hub owner stays its size; the admission call sites and these
+rules are one decision and move together.
 
 ===========================================================================
 */
@@ -75,4 +78,42 @@ func (h *Hub) clientSlotOpen(address string) bool {
 		}
 	}
 	return true
+}
+
+// AddressGateFunc reports whether a client address (a bare host, as
+// clientHost gives it) must be refused at HELLO.
+type AddressGateFunc func(host string) bool
+
+/*
+================
+SetAddressGate
+
+Installs the address gate; nil removes it, the native posture. Safe
+during live traffic. Port-only, not native: the GameWorld installs the
+SRO_VPN_BLOCK lists here.
+================
+*/
+func (h *Hub) SetAddressGate(gate AddressGateFunc) {
+	if gate == nil {
+		h.addressGate.Store(nil)
+		return
+	}
+	h.addressGate.Store(&gate)
+}
+
+/*
+================
+addressRefused
+
+Whether the installed gate refuses this connection's client address.
+Checked before resume as well as before a fresh session: a player who
+logged in from a clean address and then switched a VPN on reconnects
+through HELLO, and the per-address cap would otherwise count the VPN's
+address instead of theirs.
+================
+*/
+func (h *Hub) addressRefused(address string) bool {
+	gate := h.addressGate.Load()
+	host := clientHost(address)
+	return gate != nil && host != "" && (*gate)(host)
 }

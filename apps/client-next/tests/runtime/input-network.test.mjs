@@ -201,6 +201,26 @@ test("server goodbye preserves its reason and drains accepted packets before end
 	network.dispose();
 });
 
+test("a goodbye refusing the client address names the VPN rule", t => {
+	const sockets = socketHarness( t ), failures = [], reasons = [];
+	const network = createNetwork( ( e, _frame, reason ) => {
+		failures.push( e );
+		reasons.push( reason );
+	} );
+	network.connect( "ws://localhost/transport", "ticket" );
+	const socket = sockets[0];
+	socket.onopen();
+	// The server refuses at HELLO, before any WELCOME.
+	socket.receive( Uint8Array.of( 5, 0, 9 ) );
+	assert.ok( socket.closed );
+	network.drain( () => {} );
+	assert.deepEqual( failures, [ "Server ended transport session: address refused (9)" ] );
+	assert.equal( reasons[0].category, "expected" );
+	assert.equal( reasons[0].code, "server_bye_9" );
+	assert.equal( reasons[0].message, "Connections from VPN or proxy addresses are not allowed." );
+	network.dispose();
+});
+
 test("a reply raised while applying packets preserved past a goodbye is dropped, not an application failure", t => {
 	const sockets = socketHarness( t ), failures = [], reasons = [], seen = [];
 	const network = createNetwork( ( e, _frame, reason ) => {
