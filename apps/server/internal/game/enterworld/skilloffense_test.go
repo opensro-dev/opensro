@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"opensro.online/server/internal/testsupport/clientdata"
+	"opensro.online/server/internal/testsupport/gamedatatest"
 )
 
 /*
@@ -204,5 +205,62 @@ func TestKnockbackIndexedOnEveryRow(t *testing.T) {
 	}
 	if row.Knockback != (SkillKnockback{Present: true, Chance: 50, Distance: 35}) {
 		t.Fatalf("knockback %+v, want chance 50 distance 35", row.Knockback)
+	}
+}
+
+/*
+================
+TestKnockdownIndexedOnEveryRow
+
+The server's skill loader indexes ko on every row (+0x23C), as it does
+kb: a monster row this decoder refuses (here a bare pulse with frostbite
+and ko) still carries its {rank, chance}.
+================
+*/
+func TestKnockdownIndexedOnEveryRow(t *testing.T) {
+	fields := make([]string, 118)
+	for i := range fields {
+		fields[i] = "0"
+	}
+	fields[0] = "1"
+	for i, value := range []int64{0x6662, 260, 40, 0x6b6f, 40, 10} {
+		fields[skilldataColEncodedTail+i] = strconv.FormatInt(value, 10)
+	}
+	var row SkillRow
+	parseSkillOffense(fields, &row)
+	if row.OffenseRefusal == "" {
+		t.Fatal("the bare status row was admitted as a player attack")
+	}
+	if row.Knockdown != (SkillKnockdown{Present: true, Rank: 40, Chance: 10}) {
+		t.Fatalf("knockdown %+v, want rank 40 chance 10", row.Knockdown)
+	}
+}
+
+/*
+================
+TestShippedMonsterSkillsKeepKnockdown
+
+Shipped monster attacks the player decoder refuses keep their authored
+ko block (#5530).
+================
+*/
+func TestShippedMonsterSkillsKeepKnockdown(t *testing.T) {
+	clientdata.RequireGameData(t)
+	source := NewTextdataSkills(gamedatatest.TextdataDir(t))
+	for _, want := range []struct {
+		id           uint32
+		rank, chance uint32
+	}{
+		{10521, 36, 50}, // MSKILL_AM_IVY_ATTACK04
+		{10564, 40, 10}, // MSKILL_CA_GOLEM_ATTACK03
+		{27314, 1, 40},  // MSKILL_FW_HAGIAZO_ATTACK03_001
+	} {
+		row, ok := source.SkillByID(want.id)
+		if !ok {
+			t.Fatalf("skill %d missing", want.id)
+		}
+		if row.Knockdown != (SkillKnockdown{Present: true, Rank: want.rank, Chance: want.chance}) {
+			t.Errorf("skill %d (%s) knockdown %+v, want rank %d chance %d", want.id, row.Codename, row.Knockdown, want.rank, want.chance)
+		}
 	}
 }

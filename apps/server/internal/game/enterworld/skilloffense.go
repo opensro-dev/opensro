@@ -121,6 +121,7 @@ decodeSkillOffense only validates them.
 	dru, odar, ru, hr,
 	rhru, dcmp           +0x3E4, +0x270, ...   SkillBuffModifiers
 	heal, mwhh, mwmh     +0x324..+0x32C        SkillHeal
+	ko                   +0x23C                SkillKnockdown
 	kb                   +0x254                SkillKnockback
 	eshp                 +0x298                aura heals the lowest HP ratio
 	nmf, tele/tel2/tel3,
@@ -189,6 +190,12 @@ func noteParameterIndex(fields []string, row *SkillRow) {
 			}
 		case 0x7265716e: // reqn
 			row.Reqi.All = true
+		case tagKnockdown: // ko +0x23C, indexed on every row: monster attacks knock players down too
+			rank, rankOK := word(i + 1)
+			chance, chanceOK := word(i + 2)
+			if rankOK && chanceOK {
+				row.Knockdown = SkillKnockdown{Present: true, Rank: rank, Chance: chance}
+			}
 		case tagKnockback: // kb +0x254, indexed on every row: monsters and the fort stone knock back too
 			chance, chanceOK := word(i + 1)
 			distance, distanceOK := word(i + 2)
@@ -583,27 +590,13 @@ func decodeSkillOffense(fields []string, row *SkillRow) string {
 			if i+arity >= len(fields) || !row.BuffModifiers.Hr {
 				return "offense:invalid-envelope-or-arguments"
 			}
-		case 0x6b6f: // ko: victim-level rank and probability; full action consequence
+		case 0x6b6f, 0x6b62: // ko, kb
 			arity = 2
 			if i+arity >= len(fields) {
 				return "offense:invalid-envelope-or-arguments"
 			}
-			var args [2]uint32
-			for j := range args {
-				value, valid := textdataInt(fields[i+j+1])
-				if !valid || value < 0 || value > 0xffffffff {
-					return "offense:invalid-envelope-or-arguments"
-				}
-				args[j] = uint32(value)
-			}
-			row.Knockdown = SkillKnockdown{Present: true, Rank: args[0], Chance: args[1]}
-		case 0x6b62:
-			arity = 2
-			if i+arity >= len(fields) {
-				return "offense:invalid-envelope-or-arguments"
-			}
-			// noteParameterIndex records the pair (row.Knockback); the
-			// attack only refuses a malformed one.
+			// noteParameterIndex records the pair (row.Knockdown,
+			// row.Knockback); the attack only refuses a malformed one.
 			for j := range arity {
 				v, valid := textdataInt(fields[i+j+1])
 				if !valid || v < 0 || v > 0xffffffff {

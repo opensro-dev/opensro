@@ -271,3 +271,30 @@ func TestMonsterStrikeDuringTeleportPublishesPrivateHPAndAdmitsPotion(t *testing
 		})
 	}
 }
+
+/*
+================
+TestMonsterKnockdownDownsThePlayer
+
+A monster skill that authors ko knocks its player target down when the
+roll passes: the player's model carries the knockdown bit, and the server's
+impact stage rolls ko the same way for every caster (#5530).
+================
+*/
+func TestMonsterKnockdownDownsThePlayer(t *testing.T) {
+	rt, clock, c, m := newCombatTestRuntime(t, 100)
+	rt.CombatRoll = func() (uint32, error) { return 0, nil }
+	skills := rt.deps.SkillData().(staticSkillSource)
+	skill := skills[2]
+	skill.Attack.Min, skill.Attack.Max, skill.Attack.Percent, skill.Attack.ImpactCount = 1, 1, 100, 1
+	skill.Knockdown = enterworld.SkillKnockdown{Present: true, Rank: 40, Chance: 10}
+	skills[2] = skill
+	m.Ref.DefaultSkillIDs[0] = 2
+	now := clock.NowMs()
+	if result := rt.MonsterBasicAttack(testDivision, m, enterworld.ObjectIDForCharacter(c), 2, now); !result.Accepted {
+		t.Fatalf("attack refused: %+v", result)
+	}
+	if !rt.PlayerKnockedDown(testDivision, c.Name, now) {
+		t.Fatal("the monster's ko did not knock the player down")
+	}
+}
