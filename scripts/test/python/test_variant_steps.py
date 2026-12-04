@@ -706,6 +706,17 @@ class VariantSteps(unittest.TestCase):
 		same.register(*step)
 		self.assertTrue(same.load({"native": str(root.resolve()), "variant": str(self.variant)}))
 		self.assertEqual(same.moved_arguments, [])
+		# The first build under the root journals the root: the next load
+		# needs no remap, so the equivalence retires with the old journals.
+		same.begin()
+		same.result(0)
+		same.finish()
+		after = variant_steps.Runner(self.variant, ())
+		after.register(*step)
+		self.assertTrue(after.load({"native": str(root.resolve()), "variant": str(self.variant)}))
+		recorded = variant_steps.state_document.read_document(variant_steps.journal_path(self.variant),
+			variant_steps.JOURNAL_FORMAT, variant_steps.JOURNAL_FIELD, variant_steps.JOURNAL_VERSION)["arguments"]
+		self.assertEqual(variant_steps.variant_stamp.located_path(recorded["native"], self.variant).resolve(), root.resolve())
 
 		other = Path(self.temp.name) / "native-b"
 		moved = variant_steps.Runner(self.variant, ())
@@ -713,7 +724,7 @@ class VariantSteps(unittest.TestCase):
 		self.assertFalse(moved.load({"native": str(other.resolve()), "variant": str(self.variant)}))
 		self.assertEqual(
 			moved.moved_arguments,
-			[("native", str((root / "extracted").resolve()), str(other.resolve()))],
+			[("native", str(root.resolve()), str(other.resolve()))],
 		)
 
 	# ================
