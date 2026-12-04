@@ -17446,8 +17446,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						// carried, gets its own socket right of the Spirit's, so
 						// a player holding one sees where it goes.
 						const balloonShown = sockets.length >= 4 && (
-							game?.avatarInventory?.some( i => isBalloonItem( i.typeFlags ) ) ||
-							game?.inventory.some( i => isBalloonItem( i.typeFlags ) )
+							game?.avatarInventory?.some( i => isBalloonItem( i.typeFlags, i.codename ) ) ||
+							game?.inventory.some( i => isBalloonItem( i.typeFlags, i.codename ) )
 						);
 						if ( balloonShown ) {
 							sockets.push( {

@@ -26,6 +26,12 @@ const SPIRIT_KIND = 0x72c;
 // The mall balloon's kind (3/3/13, #4668): port-only like the Spirit,
 // with a socket of its own past it.
 const BALLOON_KIND = 0x6ec;
+// A balloon is named, not just typed: the 3/3/13 kind is the whole
+// native misc-consumable group (about 190 rows, speed potions among
+// them, #5621), so balloon identity is the imported family's codename -
+// the one rule the build's import (scripts/avatars/balloon_import.py),
+// the server (nasrun.IsBalloon since #5623) and this client share.
+const BALLOON_CODENAME_PREFIX = "ITEM_MALL_BALLOON_";
 const TID4_SHIFT = 11;
 
 export const FIRST_AVATAR_SOCKET = 1;
@@ -59,11 +65,15 @@ export function isAvatarItem( typeFlags: number ): boolean {
 ================
 isBalloonItem
 
-A mall balloon (TID 3/3/13), the item the balloon socket holds.
+A mall balloon, the item the balloon socket holds: the 3/3/13 kind
+under the imported family's codename (BALLOON_CODENAME_PREFIX). The
+kind alone is every miscellaneous consumable, so an item whose
+codename is unknown, or not the family's, is no balloon.
 ================
 */
-export function isBalloonItem( typeFlags: number ): boolean {
-	return (typeFlags & TYPE_KIND_MASK) === BALLOON_KIND;
+export function isBalloonItem( typeFlags: number, codename: string | undefined ): boolean {
+	return (typeFlags & TYPE_KIND_MASK) === BALLOON_KIND &&
+		codename !== undefined && codename.startsWith( BALLOON_CODENAME_PREFIX );
 }
 
 /*
