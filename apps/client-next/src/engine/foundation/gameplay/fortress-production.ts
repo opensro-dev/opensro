@@ -46,11 +46,15 @@ export type FortressStaff = "smith" | "trainer";
 ================
 FortressForgeItem
 
-One producible item and its per-item price and minutes. The worker adds
-the reference's name, icon and stack limit once the references arrive.
+One producible item of one fortress's forge group and its per-item
+price and minutes. The worker adds the reference's name, icon and stack
+limit once the references arrive.
 ================
 */
 export interface FortressForgeItem {
+	// The group's fortress id (siegefortressitemforge.txt column 2, the
+	// key client 7F22D0 files the group under).
+	readonly fortress: number;
 	readonly refObjId: number;
 	readonly gold: number;
 	readonly gp: number;
@@ -201,12 +205,14 @@ export function fortressGrantChoices(
 fortressForgeCatalog
 
 The bootstrap's siegeItemForgeGroups in file order, each item tagged with
-its staff member. Rows outside both vectors are not producible.
+its group's fortress and its staff member. Rows outside both vectors are
+not producible.
 ================
 */
 export function fortressForgeCatalog( value: unknown ): FortressForgeItem[] {
 	const groups = (value as {
 		siegeItemForgeGroups?: {
+			groupId?: number;
 			smithItemRefs?: number[];
 			trainerItemRefs?: number[];
 			items?: { refObjId: number; gold: number; gp: number; minutes: number; }[];
@@ -214,6 +220,8 @@ export function fortressForgeCatalog( value: unknown ): FortressForgeItem[] {
 	}).siegeItemForgeGroups ?? [];
 	const out: FortressForgeItem[] = [];
 	for ( const group of groups ) {
+		const fortress = group.groupId ?? -1;
+		if ( !Number.isInteger( fortress ) || fortress < 0 ) throw Error( "Invalid fortress forge group" );
 		const smith = new Set( group.smithItemRefs ?? [] ), trainer = new Set( group.trainerItemRefs ?? [] );
 		for ( const item of group.items ?? [] ) {
 			if (
@@ -222,10 +230,50 @@ export function fortressForgeCatalog( value: unknown ): FortressForgeItem[] {
 				)
 			) throw Error( "Invalid fortress forge row" );
 			const staff = smith.has( item.refObjId ) ? "smith" : trainer.has( item.refObjId ) ? "trainer" : null;
-			if ( staff ) out.push( { ...item, staff } );
+			if ( staff ) out.push( { ...item, fortress, staff } );
 		}
 	}
 	return out;
+}
+
+/*
+================
+fortressForgeItems
+
+One fortress's group, or one staff member's rows of it: 5D7AD0 and the
+production window look the group up by the player's current fortress
+(GlobalDataManager_LookupMap4DC_Value 7E1480, client 5D7DF9), so another
+fortress's items never show. A fortress the table does not name has none.
+================
+*/
+export function fortressForgeItems(
+	forge: readonly FortressForgeItem[],
+	fortress: number | undefined,
+	staff?: FortressStaff
+): FortressForgeItem[] {
+	return forge.filter( item => item.fortress === fortress && (staff === undefined || item.staff === staff) );
+}
+
+/*
+================
+fortressHireRows
+
+The manager's hire rows (staff flag, text symbol suffix), as 5D7AD0
+builds them: the battle aide always; the smith and the trainer only while
+the current fortress's forge group has rows in their vector (+0x00 at
+client 5D7E1F, +0x10 after 5D7F67). A fortress the table does not name
+offers neither (5D7E05).
+================
+*/
+export function fortressHireRows(
+	forge: readonly FortressForgeItem[],
+	fortress: number | undefined
+): [number, string][] {
+	const group = fortressForgeItems( forge, fortress );
+	const rows: [number, string][] = [ [ 1, "BATTLEAIDE" ] ];
+	if ( group.some( item => item.staff === "smith" ) ) rows.push( [ 2, "SMITH" ] );
+	if ( group.some( item => item.staff === "trainer" ) ) rows.push( [ 4, "TRAINER" ] );
+	return rows;
 }
 
 /*

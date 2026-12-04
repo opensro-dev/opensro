@@ -82,6 +82,10 @@ type Deps struct {
 	// composition root resolves it once from the boot textdata, and
 	// fixtures leave it empty.
 	SiegeStructUpgrades []SiegeStructUpgradeRow
+	// SiegeItemForgeGroups is every fortress's forge group the bootstrap
+	// publishes (siegeforge.go), read once from the boot textdata;
+	// fixtures leave it empty.
+	SiegeItemForgeGroups []SiegeItemForgeGroupRow
 	// refObjCache memoizes the filtered RefObj snapshot; installed by
 	// NewDevDepsWithRoster, nil in fixtures (see refObjSnapshotCache).
 	refObjCache *refObjSnapshotCache

@@ -278,7 +278,9 @@ func (rt *Runtime) ConfigurePortals(dir string) error {
 	if rt.siegeSummons, err = loadSiegeSummons(dir); err != nil {
 		return err
 	}
-	rt.fortressForges = fortressForgeRows()
+	if rt.fortressForges, err = loadFortressForges(dir); err != nil {
+		return err
+	}
 	for i := range rt.NpcRoster {
 		for _, row := range fortresses {
 			if rt.NpcRoster[i].Codename == row.OfficialNpc {

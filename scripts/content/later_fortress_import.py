@@ -54,6 +54,11 @@ What a source authors, and what the engine does with it:
 	          in the native ids of the same codenames. v1.150 lists
 	          Jangan's alone, and the server refuses every other
 	          fortress's summons 0x18E7 without them (#5320).
+	forge     the source's siegefortressitemforge.txt rows for the
+	          fortress (what its smith and trainer make, at the
+	          source's prices), in the native ids of the same item
+	          codenames. An item v1.150 lacks is left out, not
+	          imported: the v1.150 client defines what exists (#5433).
 
 ===========================================================================
 """
@@ -89,6 +94,12 @@ SIEGE_TABLE = "siegefortress.txt"
 MAPINFO_TABLE = "worldmap_mapinfo.txt"
 # The per-fortress summon list: Service, fortress id, monster id.
 SUMMON_TABLE = "siegefortressguard.txt"
+# The per-fortress forge list: Service, fortress id, item id, gold,
+# guild points, minutes.
+FORGE_TABLE = "siegefortressitemforge.txt"
+FORGE_COLUMNS = 6
+# The item table, whose rows carry the id (column 1) and codename (2).
+ITEM_TABLE = "itemdata.txt"
 # siegefortress.txt's fortress id column.
 FORTRESS_ID_COLUMN = 1
 # skilldata's codename column.
@@ -370,6 +381,9 @@ def remove_owned(spec, variant, prior):
 	if prior.get("summonFortress"):
 		summon_fortress = str(prior["summonFortress"])
 		sky.keep_rows(variant, SUMMON_TABLE, lambda row: len(row) <= 1 or row[1] != summon_fortress)
+	if prior.get("forgeFortress"):
+		forge_fortress = str(prior["forgeFortress"])
+		sky.keep_rows(variant, FORGE_TABLE, lambda row: len(row) <= 1 or row[1] != forge_fortress)
 	page_ids = {str(page) for page in prior.get("mapPageIds", [])}
 	sky.keep_rows(variant, MAPINFO_TABLE, lambda row: not row or row[0] not in page_ids)
 	pin_ids = {str(pin) for pin in prior.get("localInfoIds", [])}
@@ -481,6 +495,7 @@ def write_provisional(spec, variant, prior, source, sectors):
 		"zoneIds": sorted(int(row[1]) for row in source["zones"]),
 		"fortressRow": True,
 		"summonFortress": int(source["fortressRow"][FORTRESS_ID_COLUMN]),
+		"forgeFortress": int(source["fortressRow"][FORTRESS_ID_COLUMN]),
 		"regions": sorted(source["regions"]),
 		"nameSymbols": prior.get("nameSymbols", []),
 		"npcStandings": prior.get("npcStandings", []),
@@ -620,6 +635,59 @@ def stage_summons(spec, variant, read, source, shipped_chars):
 
 
 # ================
+# forge_rows
+#
+# The source's enabled siegefortressitemforge.txt rows for fortress_id,
+# in the shipped ids of the same codenames (ITEM_FORT_TABLET_HANGA_GOLD
+# is 10588 in v1.188, 19228 in v1.150), prices and minutes as the
+# source writes them. later_code_by_id maps a source item id to its
+# codename. An item the shipped tables lack is left out and named in
+# the second result (v1.188's ITEM_FORT_SCROLL_HYEONGCHEON and
+# ITEM_FORT_SCROLL_TAESE); an id the source itself does not define is
+# refused.
+# ================
+def forge_rows(spec, source_rows, fortress_id, later_code_by_id, native_id_by_code):
+	rows, skipped = [], []
+	for row in source_rows:
+		if len(row) < FORGE_COLUMNS or row[0] != "1" or row[1] != fortress_id:
+			continue
+		code = later_code_by_id.get(row[2])
+		if code is None:
+			raise ValueError(f"{spec.source_label} {FORGE_TABLE} item {row[2]} has no source item row")
+		if code not in native_id_by_code:
+			skipped.append(code)
+			continue
+		rows.append(["1", fortress_id, native_id_by_code[code], *row[3:FORGE_COLUMNS]])
+	return rows, skipped
+
+
+# ================
+# stage_forge
+#
+# The fortress's forge rows replace whatever the table held for its id
+# (a reused variant root), after every other fortress's; Jangan's
+# v1.150 rows stay. Returns the fortress id the marker owns (None when
+# the source lists nothing usable) and the codenames left out.
+# ================
+def stage_forge(spec, variant, read, source):
+	if not read.has(FORGE_TABLE):
+		return None, []
+	fortress_id = source["fortressRow"][FORTRESS_ID_COLUMN]
+	source_rows = [row for row in tables.table_rows(read(FORGE_TABLE)) if len(row) > 1 and row[1] == fortress_id]
+	if not source_rows:
+		return None, []
+	later_code_by_id = {row[1]: row[2] for row in read.rows(ITEM_TABLE) if len(row) > 2}
+	native_id_by_code = {row[2]: row[1] for row in later_tables.Archive.game(variant).rows(ITEM_TABLE) if len(row) > 2}
+	rows, skipped = forge_rows(spec, source_rows, fortress_id, later_code_by_id, native_id_by_code)
+	if not rows:
+		return None, skipped
+	game_path = variant_tables.text_path(FORGE_TABLE)
+	current = tables.table_rows(variant.read(game_path))
+	variant.write(game_path, monsters.encode_rows([row for row in current if len(row) <= 1 or row[1] != fortress_id] + rows))
+	return int(fortress_id), skipped
+
+
+# ================
 # stage_zone_rows
 #
 # The event zones and the fortress row join their tables by identity;
@@ -734,6 +802,7 @@ def stage_fortress(spec, variant, run):
 	refs, shipped_chars = stage_characters(spec, variant, source, run.prior, read)
 	stage_zone_rows(spec, variant, source)
 	summon_fortress = stage_summons(spec, variant, read, source, shipped_chars)
+	forge_fortress, forge_skipped = stage_forge(spec, variant, read, source)
 	if source["pageRows"]:
 		append_new_rows(variant, MAPINFO_TABLE, source["pageRows"])
 		append_new_rows(variant, LOCALINFO_TABLE, source["pinRows"])
@@ -771,6 +840,8 @@ def stage_fortress(spec, variant, run):
 		"zoneIds": sorted(int(row[1]) for row in source["zones"]),
 		"fortressRow": True,
 		"summonFortress": summon_fortress,
+		"forgeFortress": forge_fortress,
+		"forgeSkipped": forge_skipped,
 		"regions": sorted(source["regions"]),
 		"sectors": [[x, y] for x, y in terrain["sectors"]],
 		"tileRemap": {str(k): v for k, v in sorted(terrain["tileRemap"].items())},

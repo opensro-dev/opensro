@@ -562,6 +562,8 @@ import {
 	FORTRESS_PRODUCTION_START,
 	FORTRESS_ROLE_COMMANDER,
 	type FortressStaff,
+	fortressForgeItems,
+	fortressHireRows,
 	fortressProductionAction,
 	fortressGrantChoices,
 	fortressGrantRole,
@@ -3192,8 +3194,9 @@ export function createUi( ports: UiPorts ) {
  ================
  fortressStaffView
 
- 5D7AD0: only the occupying guild opens employment. All three staff types
- exist in the shipped v1.150 forge group; the master may hire unused bits.
+ 5D7AD0: only the occupying guild opens employment; the master may hire
+ unused bits of the staff the fortress's forge group offers
+ (fortressHireRows).
  ================
  */
 	function fortressStaffView() {
@@ -3259,13 +3262,14 @@ export function createUi( ports: UiPorts ) {
 	================
 	fortressProductionItems
 
-	The open window's catalog: SetStaff (65C370) puts every forge-group row
-	of its staff member into the one tab, in file order.
+	The open window's catalog: SetStaff (65C370) puts every row of its staff
+	member in the current fortress's forge group into the one tab, in file
+	order.
 	================
 	*/
 	function fortressProductionItems() {
-		const staff = fortressProductionHud.staff();
-		return (view?.gameplay?.fortressForge ?? []).filter( item => item.staff === staff );
+		const forge = view?.gameplay?.fortressForge ?? [];
+		return fortressForgeItems( forge, fortressStaffView().fortress, fortressProductionHud.staff() );
 	}
 
 	/*
@@ -19550,7 +19554,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							guildSoldierRows().map( row => ({ id: row.id, label: copy( row.symbol ) }) ) :
 							null,
 						fortressStaffRows: fortressStaffHud.target() ?
-							[ [ 1, "BATTLEAIDE" ], [ 2, "SMITH" ], [ 4, "TRAINER" ] ].map( ( [flag, name] ) => ({
+							fortressHireRows(
+								view?.gameplay?.fortressForge ?? [],
+								fortressStaffView().fortress
+							).map( ( [flag, name] ) => ({
 								id: "npc-fortress-hire:" + flag,
 								// 5D7AD0 fills the fee line with swprintf before it joins the row.
 								label: copy( "SN_FORTRESS_MANAGER_EMPLOY_" + name ) + " " +
