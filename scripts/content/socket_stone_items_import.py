@@ -6,6 +6,9 @@ socket_stone_items_import.py - the socket stones (v1.696, #3911).
 Port-only, not native. Off unless SRO_SOCKET_ALCHEMY is "1", "on" or
 "true", the switch the socket alchemy slices read: this item import
 first, the server socket rules and the client socket window after it.
+Today it is a build-only switch (scripts/data/build-settings.json);
+the server slice promotes it to the shard registry with its job-file
+entries when the server starts reading it.
 
 Socket alchemy (stones set into degree 11+ gear) is v1.696 content the
 v1.150 client never had. The later client authors 54 socket stones,

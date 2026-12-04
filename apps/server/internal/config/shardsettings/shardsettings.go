@@ -141,12 +141,6 @@ var Settings = []Setting{
 	// them when the server data is built, and the GameWorld reads neither.
 	// Server only: the catalogue reads the built data, not its inputs.
 	{Env: "SRO_CAP110_ITEMS", NomadVar: "cap110_items", Default: "off"},
-	// Port-only, not native: the v1.696 socket stones (degree 11+ socket
-	// alchemy, #3911). Consumed at build time for now:
-	// socket_stone_items_import.py reads it when the server data is
-	// built; the server socket rules and the client window land in
-	// later slices of #3911.
-	{Env: "SRO_SOCKET_ALCHEMY", NomadVar: "socket_alchemy", Default: "off"},
 	// Port-only, not native: the rest of the honor line the v1.150 client
 	// authored and never shipped (#3548): degree 10-11 honor weapons, the
 	// Chinese honor shields, the European tab and the degree 10-11 stones.

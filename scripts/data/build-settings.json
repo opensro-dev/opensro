@@ -9,6 +9,7 @@
 		"SRO_PORTABLE_MIPS": { "kind": "value", "default": "off", "why": "mips from the portable generator instead of the native one (shared/nativeMipGenerator.mjs)" },
 		"SRO_ALLOW_DEV_OUTDOOR_ROUTING": { "kind": "value", "default": "off", "why": "dev-only on-demand outdoor routing lanes (resourceLanes.mjs)" },
 		"SRO_GAME_DATA_VERSION": { "kind": "value", "default": "dev", "why": "the data version the server bundle is stamped with when --data-version is not given (server/buildServerGameDataBundle.mjs)" },
+		"SRO_SOCKET_ALCHEMY": { "kind": "value", "default": "off", "why": "the socket-stone import (content/socket_stone_items_import.py, #3911); build-only until the server socket rules promote it to the shard registry with its job entries" },
 		"SRO_V1696_ROOT": { "kind": "source", "why": "the v1.696 client folder (build_env.v1696_input_root)" },
 		"SRO_VSRO_ROOT": { "kind": "source", "why": "the VSRO client folder the later importers read" },
 		"SRO_AVATARS_ZIP": { "kind": "source", "why": "the avatars archive (avatars/)" },
