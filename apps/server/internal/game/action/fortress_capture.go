@@ -15,9 +15,8 @@ capture's outcome (kept as they stand, or at base level under a new owner).
 The settlement rules live in fortress_settle.go; the capture rules live in
 the fortress authority (capture.go).
 
-INFERENCE: the stone's damage per guild is the native _SiegeFortressStoneState
-row (AccumulateDamage); this server reads it from the stone's damage
-contributions, summed over each guild's members.
+The stone's damage per guild is credited at hit time
+(fortress_stone_damage.go).
 
 ===========================================================================
 */
@@ -119,7 +118,6 @@ func (rt *Runtime) settleStructureDeath(death structureDeath, nowMs int64) []sim
 	if rt.Monsters == nil {
 		return nil
 	}
-	contributions := rt.Monsters.Contributions(death.division, death.gid)
 	row, ok := rt.Monsters.MarkStructureDestroyed(death.division, death.gid)
 	if !ok {
 		return nil
@@ -141,48 +139,14 @@ func (rt *Runtime) settleStructureDeath(death structureDeath, nowMs int64) []sim
 			rt.pushFortressWorld(death.division, world, siege.EncodeTowersFallen3887(record.ID))
 		}
 	case structureKindFortStone:
-		return rt.captureFortress(death.division, record, world, rt.topStoneGuild(death.division, contributions), nowMs)
+		guild := rt.fortressStoneDamage.take(stoneDamageKey{death.division, record.ID})
+		return rt.captureFortress(death.division, record, world, guild, nowMs)
 	case structureKindBarricade:
 		rt.settleDestroyedBarricade(death.division, record, world, row, nowMs)
 	case structureKindHeadquarters:
 		rt.settleDestroyedCamp(death.division, record, world, row, nowMs)
 	}
 	return nil
-}
-
-/*
-================
-topStoneGuild
-
-The native top stone-damage guild: the guild with the greatest
-damage on the stone; ties keep the first in object order, as the native scan keeps
-the first greater value.
-================
-*/
-func (rt *Runtime) topStoneGuild(division string, contributions []simulation.MonsterContribution) int64 {
-	byGuild := map[int64]uint64{}
-	var order []int64
-	for _, c := range rt.deps.CharactersForDivision(division) {
-		if c == nil || c.GuildID == nil || *c.GuildID == 0 {
-			continue
-		}
-		for _, credit := range contributions {
-			if credit.CreditGID == enterworld.ObjectIDForCharacter(c) {
-				if _, seen := byGuild[*c.GuildID]; !seen {
-					order = append(order, *c.GuildID)
-				}
-				byGuild[*c.GuildID] += uint64(credit.Damage)
-			}
-		}
-	}
-	var best int64
-	var most uint64
-	for _, guild := range order {
-		if byGuild[guild] > most {
-			best, most = guild, byGuild[guild]
-		}
-	}
-	return best
 }
 
 /*
@@ -196,13 +160,25 @@ the shard hears the conquest, and the fortress world resets: the new
 holder's side stays where it stands and hears the new fortress list,
 while every attacker (the old owner included) is sent back to the
 fortress's own gate point.
+
+Guild 0 on top (only guildless damage, or none a player dealt) is not
+skipped natively: the reference server queues guild 0 as the temporary
+owner with no zero check, which its database refuses
+(@TempOwnerGuildID = 0), while in memory the temporary guild 0 means no
+temporary holder, and the finished query's result still respawns the
+structures and tells the shard of a conquest by guild 0 with no name.
+INFERENCE: so here the holder stays as it was, and the rest of the break
+runs for that holder.
 ================
 */
 func (rt *Runtime) captureFortress(division string, record fortress.Record, world instance.ID, guild int64, nowMs int64) []simulation.DivisionFrames {
-	if guild == 0 || !rt.Fortresses.Capture(division, record.ID, guild, nowMs) {
+	holder := guild
+	if guild == 0 {
+		holder = record.Holder()
+	} else if !rt.Fortresses.Capture(division, record.ID, guild, nowMs) {
 		return nil
 	}
-	settle := structureSettle{division: division, fortressID: record.ID, world: world, holder: guild, nowMs: nowMs}
+	settle := structureSettle{division: division, fortressID: record.ID, world: world, holder: holder, nowMs: nowMs}
 	rt.removeFortressBarricades(settle)
 	rt.clearFortressCamps(division, record.ID, world, nowMs)
 	rt.settleFortressStructures(settle)
@@ -214,7 +190,7 @@ func (rt *Runtime) captureFortress(division string, record fortress.Record, worl
 	for _, c := range rt.worldResidents(division, world) {
 		switch rt.captureSide(division, record, fresh, c) {
 		case captureSideDefender:
-			rt.pushFortressState(division, c.Name, fresh, guild)
+			rt.pushFortressState(division, c.Name, fresh, holder)
 		case captureSideAttacker:
 			if haveGate {
 				rt.relocateCharacter(division, c, "fortress-capture-reset", func() (travelPoint, bool) { return gate, true })
@@ -360,6 +336,7 @@ on every war-end path, a defended fortress included.
 func (rt *Runtime) settleFortressWar(division string, definition instance.Definition, fortressID uint32, nowMs int64) []simulation.DivisionFrames {
 	former, _ := rt.Fortresses.Get(division, fortressID)
 	owner, changed := rt.Fortresses.FinishWar(division, fortressID)
+	rt.fortressStoneDamage.take(stoneDamageKey{division, fortressID})
 	if changed {
 		rt.resetFormerHolderStaff(division, former.GuildID)
 	}

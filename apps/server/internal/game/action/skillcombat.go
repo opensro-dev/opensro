@@ -476,6 +476,7 @@ func (rt *Runtime) acceptSkillStagePhaseAt(divisionID string, character, snapsho
 			if len(committed) == 0 {
 				return false
 			}
+			rt.creditStoneHit(divisionID, character, target, committed)
 			if release == nil {
 				rt.startSkillCast(divisionID, character, skill, nowMs)
 			}
