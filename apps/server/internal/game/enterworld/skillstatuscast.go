@@ -39,6 +39,8 @@ const (
 	// only the fortress shock bomb (SKILL_FORT_SHOCK_BOMB) authors it,
 	// beside its stun: the record's displacement roll is the attack's.
 	tagKnockback = 0x6b62
+	// tagKnockdown is ko {victim-level rank, chance}.
+	tagKnockdown = 0x6b6f
 )
 
 /*
