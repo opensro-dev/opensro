@@ -218,8 +218,7 @@ export function overheadLayout(
 	// equipment walk belongs here: the local entity has none to walk.
 	const plain = entity.activeJob === undefined || entity.activeJob === NO_JOB_CLASS;
 	// +7E0 is a guild office bit, not a separate attacker/defender team.
-	const role = social?.roleUpdates?.find( r => r.name === entity.name )?.role ??
-		(own ? guild?.members.find( m => m.name === social?.localName )?.role : entity.guildWarTeam);
+	const role = own ? guild?.members.find( m => m.name === social?.localName )?.role : entity.guildWarTeam;
 	const roleKey = ({
 		1: "COMMANDER",
 		2: "SUBCOMMANDER",

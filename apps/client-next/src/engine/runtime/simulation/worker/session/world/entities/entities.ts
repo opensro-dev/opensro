@@ -12,7 +12,11 @@ import {
 	isSpiritItem
 } from "@/engine/foundation/gameplay/avatar-socket";
 import { petNameUpdate } from "@/engine/foundation/gameplay/pet-name";
-import { decodePeerGuildAppearance, decodePeerGuildCleared } from "@/engine/foundation/gameplay/peer-guild-face";
+import {
+	decodePeerFortressRole,
+	decodePeerGuildAppearance,
+	decodePeerGuildCleared
+} from "@/engine/foundation/gameplay/peer-guild-face";
 import { decodePetBondPulse } from "@/engine/foundation/gameplay/damage-feedback";
 import { animationRate, decodeAnimationSpeed } from "@/engine/foundation/animation/animation-rate";
 import {
@@ -76,6 +80,7 @@ import {
 	PET_BOND_OPCODE,
 	PET_COUNTER_PULSE_OPCODE,
 	PET_SHIELD_OPCODE,
+	PEER_FORTRESS_ROLE_OPCODE,
 	PEER_GUILD_APPEARANCE_OPCODE,
 	PEER_GUILD_CLEARED_OPCODE,
 	PET_SPIRIT_OPCODE,
@@ -1451,6 +1456,15 @@ export function createEntities(
 						}
 					} );
 				}
+				return;
+			}
+			if ( frame.opcode === PEER_FORTRESS_ROLE_OPCODE ) {
+				// The named player's officer title, only while in view (client
+				// 768F55-768F76); out of view it is dropped, and the next spawn
+				// row's role replaces it, as natively.
+				const { name, role } = decodePeerFortressRole( frame.payload );
+				const entity = [ ...entities.values() ].find( e => e.kind === "player" && e.name === name );
+				if ( entity ) apply( { kind: "state", entity: { ...entity, guildWarTeam: role } } );
 				return;
 			}
 			if ( frame.opcode === GROUND_OWNERSHIP_EXPIRED_OPCODE ) {

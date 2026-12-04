@@ -112,13 +112,11 @@ export function socialGuildUnionPacket( lane: SocialGuildLane ): SocialState | n
 	let next = lane.next;
 	if ( op === 0x37d4 ) {
 		u32();
-		const name = str(),
-			role = u8(),
-			roleUpdates = [ ...(state.roleUpdates ?? []).filter( r => r.name !== name ), { name, role } ];
-		if ( roleUpdates.length > 4096 ) throw Error( "Role update capacity" );
+		// Only the own guild list row here (client 768FA2 [member+0x5C]); the
+		// in-view player's title is the entity lane's (peer-guild-face.ts).
+		const name = str(), role = u8();
 		next = {
 			...next,
-			roleUpdates,
 			guild: next.guild ?
 				{ ...next.guild, members: next.guild.members.map( m => m.name === name ? { ...m, role } : m ) } :
 				null
