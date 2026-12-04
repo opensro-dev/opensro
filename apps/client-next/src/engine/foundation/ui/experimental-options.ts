@@ -100,6 +100,11 @@ export interface ExperimentalOptions {
 	// (camera-smoothing.ts); native 68F830 snaps both. On by default (owner
 	// 2026-10-15); an explicit false is the native snap.
 	readonly smoothCamera: boolean;
+	// Port-only, not native: "Unlimited zoom out". The wheel pulls the
+	// camera past the 150-unit rail, as the native client does while its
+	// zoom byte is clear (camera-wheel.ts zoomCamera, 67CC3C; the GM /zoom
+	// command). Off by default; off is the native rail.
+	readonly unlimitedZoom: boolean;
 	// Port-only, not native: "Enhanced item glow". The later client's glow
 	// tiers (+6/8/10 beside +3/5/7/9) and its per-item enchant sparks
 	// (equipmentGlowCatalog, equipmentEnchantSparks). On by default (owner
@@ -565,6 +570,7 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		sceneFxaa: enabled( "sceneFxaa" ),
 		predictedRunUp: record.predictedRunUp !== false,
 		smoothCamera: record.smoothCamera !== false,
+		unlimitedZoom: enabled( "unlimitedZoom" ),
 		enchantSparks: record.enchantSparks !== false,
 		compressedTextures: record.compressedTextures !== false,
 		hdTextures: enabled( "hdTextures" ),

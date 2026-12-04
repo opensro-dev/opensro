@@ -215,11 +215,12 @@ test("six tabs group every preference once, in the spec's sections", () => {
 	// 70: the BC7 textures row (#2060) joined Textures and effects;
 	// 71: Other players' effects (#3921) joined Textures and effects;
 	// 72: the Player menu on click (#3924) opened the Players section;
-	// 73: the whole-game download (#3926) joined Downloads.
+	// 73: the whole-game download (#3926) joined Downloads; 74: Unlimited
+	// zoom out joined Movement and camera.
 	// The Server Mission gauge (#3803) has no row: it is the v1.696 client's
 	// own window, native here. Retail typos are fixed in the reviewed
 	// English table (englishCorrections.json), not by a row.
-	assert.equal( keys.length, 73 );
+	assert.equal( keys.length, 74 );
 	assert.deepEqual( [ ...keys ].sort(), Object.keys( OFF ).sort() );
 	const kinds = EXPERIMENTAL_TABS.flatMap( experimentalRows ).filter( row => row.parent );
 	assert.deepEqual(
