@@ -147,7 +147,7 @@ import { keepGoing, drag, walk, approach, fight, cross, loadCombat, combat, stri
 import { CROWD_HOST_URL, DEFAULT_ACTIVITY_SEED, obtainCrowd } from "../core/crowd.mjs";
 import { BUSY_IMBUE_SKILL, parseActivity } from "../core/crowd-activity.mjs";
 import { gpuTimingCursor, gpuTimingSince, summarizeGpuTiming } from "../core/gpu-time.mjs";
-import { fpsRow, poseWorkWindow } from "./fps-rows.mjs";
+import { fpsRow } from "./fps-rows.mjs";
 import { budgetFailures, parseBudget } from "../core/frame-budget.mjs";
 import { assertDrawn, captureFrames, holdSnow, judgeFrames, RAIN_MODE, SNOW_MODE } from "../core/scene-evidence.mjs";
 import { cleanupCombat, combatResidue } from "../core/combat-cleanup.mjs";
@@ -264,18 +264,6 @@ const OBSERVATORY_TIMEOUT_MS = 10000;
 // (artifacts record minutes since start: a fresh server measures boot state).
 const METRICS_URL = process.env.SRO_BENCH_GAMEWORLD_METRICS ?? "http://127.0.0.1:8788/transport/metrics";
 const TICKS_PER_MINUTE = 600;
-
-/*
-================
-readPoseWork
-
-The renderer's pose work counters (characters.ts stats().poseWork), or
-null when the page's renderer has none.
-================
-*/
-function readPoseWork( page ) {
-	return page.evaluate( () => globalThis.__benchRuntime.characterStats().poseWork ?? null );
-}
 
 /*
 ================
@@ -715,7 +703,6 @@ async function session( options, location, results ) {
 			verifyServedCommit( identity, options.expectCommit );
 			verifyServedAssets( identity, options.expectAssets );
 			const gpuCursor = options.gpuTime ? await gpuTimingCursor( client.page ) : null;
-			const poseBefore = options.counts ? await readPoseWork( client.page ) : null;
 			await captures.start();
 			capturing = true;
 			const started = Date.now();
@@ -748,7 +735,6 @@ async function session( options, location, results ) {
 				result.poseEligibility = await client.page.evaluate( () =>
 					globalThis.__benchRuntime.characterStats().poseEligibility ?? null
 				);
-				result.poseWork = poseWorkWindow( poseBefore, await readPoseWork( client.page ) );
 			}
 			result.frameLimit = options.frameLimit;
 			result.cpuRate = options.cpuRate;

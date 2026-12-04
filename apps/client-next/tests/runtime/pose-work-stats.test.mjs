@@ -19,7 +19,7 @@ import assert from "node:assert/strict";
 
 const { createCharacters } = await import( "../../src/engine/runtime/renderer/characters/characters.ts" );
 const { NATIVE_FRAME_MS } = await import( "../../src/engine/foundation/rendering/native-cadence.ts" );
-const { poseWorkWindow } = await import( "../../tools/perf/bench/fps-rows.mjs" );
+const { poseWorkWindow } = await import( "../../tools/perf/core/frame-budget.mjs" );
 
 // A 240 Hz display, one second of it, and the throttled crowd's rate: one
 // evaluation in every two native frames (pose-lod.ts THROTTLED_STEP).
