@@ -419,6 +419,24 @@ class ArchiveTests(unittest.TestCase):
 			self.assertEqual([row[2] for row in listed], ["MALL_PET_B_SILK"])
 
 	# ================
+	# test_the_fortress_siege_engines_are_no_transport_kind
+	#
+	# #5211: v1.150's catapult and battering ram (COS_T_FORTRESS_*, their
+	# scrolls ITEM_COS_P_FORTRESS_*) are fortress-war weapons, not
+	# transports. The native mall never sells them, so the pass that lists
+	# unsold native kinds must not take them for carts.
+	# ================
+	def test_the_fortress_siege_engines_are_no_transport_kind(self):
+		chars = [char_row("COS_T_FORTRESS_CATAPULT", 33738), char_row("COS_T_FORTRESS_BATTERING_RAM", 33739),
+			char_row("COS_T_DONKEY", 23231)]
+		scrolls = [scroll("ITEM_COS_P_FORTRESS_CATAPULT", 33749, "COS_T_FORTRESS_CATAPULT"),
+			scroll("ITEM_COS_P_FORTRESS_BATTERING", 33750, "COS_T_FORTRESS_BATTERING_RAM"),
+			scroll("ITEM_COS_T_DONKEY_SCROLL", 23304, "COS_T_DONKEY")]
+		goods = importer.native_scrolls(chars, scrolls)
+		self.assertEqual([(row[items.CODENAME], kind) for row, kind, _ in goods],
+			[("ITEM_COS_T_DONKEY_SCROLL", "transport")])
+
+	# ================
 	# test_two_sources_rebuilt_on_a_kept_tree_keep_their_slots
 	#
 	# Each source strips only its own earlier listings; a later source's
