@@ -118,12 +118,6 @@ export interface ParticleGraphState {
 	// frame (sphere radii, unturned cone and force vectors, world positions
 	// and velocities) are multiplied by it, as the frames already carry it.
 	readonly unit: number;
-	// Port-only, not native (#4754): the later client's emission space.
-	// Emitted particles keep the position they were born at instead of
-	// riding their emitter's links, so a moving holder leaves a trail;
-	// the emitters themselves still follow it and keep emitting from it.
-	// v1.150 has no such flag: AF13D0 carries every element by its links.
-	readonly trailEmission: boolean;
 	// The model's plan (particle-graph-plan.ts): the tables every tick reads.
 	readonly plan: ParticleGraphPlan;
 	readonly counts: Int32Array;
@@ -220,8 +214,7 @@ export function createParticleGraph(
 	graph: readonly ParticleEmitter[],
 	index: number,
 	plan = createParticleGraphPlan( graph ),
-	unit = 1,
-	trailEmission = false
+	unit = 1
 ): ParticleGraphState {
 	if ( plan.graph !== graph ) throw Error( "Particle graph plan of another graph" );
 	if ( !(unit > 0) || !Number.isFinite( unit ) ) throw Error( "Invalid particle graph unit" );
@@ -233,7 +226,6 @@ export function createParticleGraph(
 		index,
 		revision: 0,
 		unit,
-		trailEmission,
 		plan,
 		counts: new Int32Array( graph.length ),
 		flags: new Uint8Array( total ),

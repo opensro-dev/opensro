@@ -577,9 +577,8 @@ function liveSlot(
 	table: Float32Array
 ): void {
 	const plan = graph.plan, def = plan.graph[n]!, age = graph.age[s]!;
-	// Fixed per emitter (particle-graph-plan.ts rootLink). A trailed
-	// emission records no links: the draw must not carry it either (#4754).
-	graph.link[s] = graph.trailEmission && def.emission ? 0 : plan.rootLink[n]!;
+	// Fixed per emitter (particle-graph-plan.ts rootLink).
+	graph.link[s] = plan.rootLink[n]!;
 	commands( graph, s, n, age, table, sibling );
 	const program = def.commands ? undefined : def.program;
 	if ( program?.rVelocity && onFrame( plan.rotationFrames[n]!, age ) ) graph.local.set( program.rVelocity, s * 16 );
@@ -667,8 +666,7 @@ function tickEmitter(
 		if ( !existing ) {
 			bornSlot( graph, n, b, parent, sibling, table );
 		} else if ( age < def.frames ) {
-			// A trailed emission keeps its birth position: no link carry (#4754).
-			if ( !graph.trailEmission || !def.emission ) linkElement( graph, s, def, true );
+			linkElement( graph, s, def, true );
 			advanceMotion( graph, s, plan.motion[n]!, table );
 			if ( def.shapeMotion ) {
 				multiplyAt( graph.rotation, s * 16, graph.shape, s * 16, scratch.matrix, 0 );
@@ -692,7 +690,7 @@ function tickEmitter(
 			// leaves it on the matrix list (+0xB0) that AF13D0 walks until its
 			// last child is released (AF2AC0): its links still carry it, and its
 			// children follow it, at the holder.
-			if ( !graph.trailEmission || !def.emission ) linkElement( graph, s, def, false );
+			linkElement( graph, s, def, false );
 			if ( keptMatrix ) keptDelta( graph, s );
 			else setIdentityAt( graph.delta, s * 16 );
 		} else {

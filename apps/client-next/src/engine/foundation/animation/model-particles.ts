@@ -32,10 +32,6 @@ export interface ModelParticle {
 	// Port-only, not native: an enchant spark's lowest plus (the later
 	// client's itemoptionefp column), 1..255; absent is ENCHANT_SPARK_PLUS.
 	readonly threshold?: number;
-	// Port-only, not native: a later-client worn aura whose emitted
-	// particles keep the position they were born at (the later engine's
-	// emission space), so a moving wearer leaves a trail (#4754).
-	readonly trail?: true;
 }
 /*
 ================
