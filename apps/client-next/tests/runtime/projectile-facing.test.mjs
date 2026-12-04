@@ -15,9 +15,11 @@ is a drawn actor's pose, whose yaw is characterHeadingYaw (pi minus the
 native yaw), so the bolt flew mirrored: right only on the east-west line,
 backwards north or south and sideways between. These tests launch Cold
 Bolt (a hand bone) and Fire Bolt (no bone) through the renderer's real
-socket query toward eight bearings and pin each flight's yaw to the native
-yaw of its direction of travel (atan2(dz, dx) + pi/2: native-movement.ts
-movementHeading and angles.ts nativeHeadingYaw). The yaw is the drawn
+socket query toward eight bearings and pin each program's drawn forward to
+its direction of travel. The mover's native yaw is atan2(dz, dx) + pi/2
+(native-movement.ts movementHeading, angles.ts nativeHeadingYaw), and its
+program is drawn with 451A10's RotationY of minus that yaw (#5534), which
+lays the program's local -Z along the flight. The yaw is the drawn
 body's: a caster whose logical heading still points away, but whose body
 the cast turned to its target, launches along the body (the mover reads
 the object's live yaw, which CIDecoSkill_Update 8DC440 turns).
@@ -33,6 +35,7 @@ const { createEffectDecoder } = await import( "../../src/engine/runtime/assets/w
 const { createPresentationRandom } = await import( "../../src/engine/runtime/random/random.ts" );
 const { characterHeadingYaw } = await import( "../../src/engine/foundation/math/angles.ts" );
 const { movementHeading } = await import( "../../src/engine/foundation/gameplay/native-movement.ts" );
+const { placement } = await import( "../../src/engine/foundation/rendering/world-math.ts" );
 
 const REGION = 257;
 const RANGE = 150;
@@ -267,11 +270,12 @@ for (
 				assert.ok( Math.hypot( dx, dz ) > 10, `bearing ${i}: the bolt moved` );
 				// An .efp keeps a pose yaw; only a .bsr carries the travel basis.
 				assert.equal( effectBasis, undefined );
-				const travel = Math.atan2( dz, dx ) + Math.PI / 2;
-				const error = wrap( to.yaw - travel );
+				// The drawn matrix's local -Z, the program's native forward.
+				const drawn = placement( REGION, REGION, 0, 0, 0, to.yaw );
+				const error = wrap( Math.atan2( -drawn[10], -drawn[8] ) - Math.atan2( dz, dx ) );
 				assert.ok(
 					Math.abs( error ) < YAW_EPSILON,
-					`bearing ${i * 360 / BEARINGS} deg: yaw ${to.yaw} is ${error * 180 / Math.PI} deg off the flight`
+					`bearing ${i * 360 / BEARINGS} deg: the program points ${error * 180 / Math.PI} deg off the flight`
 				);
 				assert.equal( from.yaw, to.yaw, "a straight mover keeps its spawn yaw" );
 			}
