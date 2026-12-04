@@ -34,6 +34,30 @@ func worldSpawnFromMission(spawn simulation.Spawn) *enterworld.WorldSpawn {
 
 /*
 ================
+characterWorldDefinition
+
+The catalogue definition of the world the character stands in.
+================
+*/
+func characterWorldDefinition(c *enterworld.Character) (instance.Definition, bool) {
+	return instance.Lookup(instance.ID(domain.CharacterWorldInstance(c)).Definition())
+}
+
+/*
+================
+nativeType0World
+
+Whether the character's world is a type-0 world (the RefGameWorld byte
++0x20 test the native position saves share).
+================
+*/
+func nativeType0World(c *enterworld.Character) bool {
+	definition, ok := characterWorldDefinition(c)
+	return ok && definition.NativeType == 0
+}
+
+/*
+================
 recordedPoint
 
 The point a recall or death records (the native recall and death position
@@ -43,7 +67,7 @@ or nothing when that world is not a type-0 world (the RefGameWorld byte
 ================
 */
 func recordedPoint(c *enterworld.Character, spawn simulation.Spawn) (*domain.WorldPoint, bool) {
-	definition, ok := instance.Lookup(instance.ID(domain.CharacterWorldInstance(c)).Definition())
+	definition, ok := characterWorldDefinition(c)
 	if !ok || definition.NativeType != 0 {
 		return nil, false
 	}
@@ -211,6 +235,40 @@ func (rt *Runtime) appointedRebirth(division string, character *enterworld.Chara
 		}
 	}
 	return travelPoint{spawn: missionSpawnFromWorld(world.RebirthPoint, fallback), world: field}
+}
+
+/*
+================
+SettleDeadExitPlace
+
+The native exit settlement (#4490 U20-10): a character that leaves the
+world dead (life state 2), in a type-0 world, has its saved place
+rewritten to the appointed town recall position before the record is
+released, so the next entry stands in town with the rebirth still to
+choose. Only the place moves: the vitals stay dead, the recorded death
+point stands, and a living player or a corpse inside an instance world
+keeps the place it had. Called from the session-close door (wiring),
+never from inside a character transaction of its own.
+================
+*/
+func (rt *Runtime) SettleDeadExitPlace(division string, c *enterworld.Character) {
+	if c == nil {
+		return
+	}
+	rt.deps.Update(c, "dead-exit-place", func() bool {
+		if c.DeletePending || c.World == nil || enterworld.CharacterAlive(c) {
+			return false
+		}
+		if !nativeType0World(c) {
+			return false
+		}
+		point := rt.appointedRebirth(division, c)
+		next := *c.World
+		next.Spawn = worldSpawnFromMission(point.spawn)
+		c.World = &next
+		setCharacterWorld(c, point.world)
+		return true
+	})
 }
 
 /*
