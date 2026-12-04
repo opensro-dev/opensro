@@ -146,18 +146,19 @@ class ServicesTests(unittest.TestCase):
 		self.assertEqual(report["unpayablePrices"], {"PACKAGE_RING": ["128", "64"]})
 
 	# ================
-	# test_a_package_of_an_item_with_no_use_yet_waits
+	# test_a_socket_stone_package_sells_once_its_items_exist
 	#
-	# A package of socket stones only (no socket alchemy yet, #3911) is
-	# neither listed nor priced; the reason is reported.
+	# The socket stones were parked here until their item import landed
+	# (#3911): with the items in the tree the package lists and prices
+	# like any other, and nothing waits on a use to come.
 	# ================
-	def test_a_package_of_an_item_with_no_use_yet_waits(self):
+	def test_a_socket_stone_package_sells_once_its_items_exist(self):
 		stone = "ITEM_ETC_SOCKET_STONE_HEAL_E"
 		source = later_store([("PACKAGE_" + stone, [stone], [("1", "0", "100000")]), ("PACKAGE_RING", ["ITEM_RING"], [("1", "0", "7")])])
 		merged, report = services.merge_shops(empty_native(), source, {stone, "ITEM_RING"}, {"NPC"})
-		self.assertEqual([r[3] for r in tables.table_rows(merged["refshopgoods.txt"])], ["PACKAGE_RING"])
-		self.assertEqual([r[2] for r in tables.table_rows(merged["refpricepolicyofitem.txt"])], ["PACKAGE_RING"])
-		self.assertEqual(report["pendingUse"], {"PACKAGE_" + stone: "#3911 socket alchemy"})
+		self.assertEqual([r[3] for r in tables.table_rows(merged["refshopgoods.txt"])], ["PACKAGE_" + stone, "PACKAGE_RING"])
+		self.assertEqual([r[2] for r in tables.table_rows(merged["refpricepolicyofitem.txt"])], ["PACKAGE_" + stone, "PACKAGE_RING"])
+		self.assertEqual(report["pendingUse"], {})
 
 	# ================
 	# test_a_row_v1150_cannot_hold_raises
