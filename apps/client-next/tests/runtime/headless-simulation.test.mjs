@@ -21,9 +21,24 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import {
 	bootstrapSource,
+	SIMULATION_PROTOCOL,
 	simulationWorkerPath,
 	startHeadlessSimulation
 } from "../../tools/beta/headless-simulation.mjs";
+import { PROTOCOL_VERSION } from "../../src/engine/contracts/simulation.ts";
+
+/*
+================
+protocol pin
+
+The runner plays the page: it sends "start" with SIMULATION_PROTOCOL
+and the shipped worker refuses any version but the contract's, so the
+two must be the same number (this pin failed at 3 against 4, #5628).
+================
+*/
+test("headless runner starts the worker on the contract protocol", () => {
+	assert.equal( SIMULATION_PROTOCOL, PROTOCOL_VERSION );
+});
 
 // A stand-in for the release's simulation worker: HostMessage in,
 // WorkerMessage out, with one credentialed and one anonymous request.
