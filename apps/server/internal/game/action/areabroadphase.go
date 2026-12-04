@@ -4,8 +4,8 @@
 areabroadphase.go - the players an area strike can reach, without walking them all
 
 The reference server judges an area only over the objects its world's
-cells hold near the centre (TargetSelection_AroundTarget 0x58A7C0 ->
-CWorldManager_CollectEntitiesInRadius 0x531180, radius clamped to 320).
+cells hold near the centre: its around-target selection asks the world
+for the objects within a radius (clamped to 320) and judges only those.
 The port walked every present player of the division instead, paying a
 presence check, a record lookup, a read door and every companion's
 resolution per player before any distance test: 12 ms of a 118 ms tick

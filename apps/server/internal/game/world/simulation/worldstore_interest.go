@@ -7,9 +7,8 @@ An area strike used to walk every player of the division and pay a
 presence check, a record lookup, a read door and a pet resolution for
 each before any distance test (#4587, live capture 2026-12-04: 220
 players, 12 ms of every tick). The reference server never does: its
-around-target selector (TargetSelection_AroundTarget 0x58A7C0) asks
-CWorldManager_CollectEntitiesInRadius (0x531180) for the objects in the
-cells a radius of at most 320 covers, and judges only those.
+around-target selection asks the world for the objects in the cells a
+radius of at most 320 covers, and judges only those.
 
 This index is that broad phase for the live-position plane. It keeps
 each kept actor under every outdoor cell its live position can occupy

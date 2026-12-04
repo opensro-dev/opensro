@@ -52,6 +52,8 @@ export const PLANE_OWNERS = new Set( [
 	"apps/server/internal/game/world/movement/plane.go",
 	// The interest buckets: position arithmetic keyed by the plane.
 	"apps/server/internal/game/world/simulation/mover_interest_index.go",
+	// The players' interest cells, the same arithmetic for the live plane.
+	"apps/server/internal/game/world/simulation/worldstore_interest.go",
 	// The client's region arithmetic (the bit's definition) and its plane
 	// owner (#1793).
 	"apps/client-next/src/engine/foundation/world/world-space.ts",
