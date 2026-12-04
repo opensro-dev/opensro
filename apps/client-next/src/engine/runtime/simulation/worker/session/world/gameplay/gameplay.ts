@@ -8376,8 +8376,13 @@ native combat step's own fallback (006de280, #5170).
 		// (SkillCoolTimeManager). spiritSkills is the server-sent lent list,
 		// present only while a Spirit is worn and awake.
 		const findSpiritSkill = () => {
-			if ( !settings.skillOn ) return undefined;
+			if ( !settings.skillOn || spiritSkills.length === 0 ) return undefined;
 			const mine = combat.state().attachedEffects.filter( effect => effect.gid === localGid );
+			const buffCatalog = catalog.map( row => ({
+				id: row.id,
+				group: row.group,
+				...(row.admit?.replace ? { replace: row.admit.replace } : {})
+			}) );
 			for ( const id of spiritSkills ) {
 				const metadata = catalog.find( row => row.id === id );
 				if ( !metadata || metadata.groundTarget || metadata.basicAttack ) continue;
@@ -8391,11 +8396,7 @@ native combat step's own fallback (006de280, #5170).
 						...(metadata.admit?.replace ? { replace: metadata.admit.replace } : {})
 					},
 					mine,
-					catalog.map( row => ({
-						id: row.id,
-						group: row.group,
-						...(row.admit?.replace ? { replace: row.admit.replace } : {})
-					}) ),
+					buffCatalog,
 					now
 				);
 				if ( !alreadyOn ) return id;
