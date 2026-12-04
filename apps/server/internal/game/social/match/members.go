@@ -26,7 +26,7 @@ import (
 const (
 	// OpPartyMembersRequest {u32 listing}: v1.696 0x706F's body.
 	OpPartyMembersRequest uint16 = 0x7FD7
-	// OpPartyMembersReply: v1.696 0xB06F's body (handler 0xcbce60):
+	// OpPartyMembersReply: v1.696 0xB06F's body (client handler 0xcbce60):
 	// u8 1, u8 count, count masked member records; or u8 2, u16 error.
 	OpPartyMembersReply uint16 = 0x3FD7
 

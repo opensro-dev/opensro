@@ -240,6 +240,7 @@
 		"v1696-guild-window.test.mjs",
 		"v1696-macro-window.test.mjs",
 		"v1696-minimap.test.mjs",
+		"v1696-party-match-card.test.mjs",
 		"v1696-party-window.test.mjs",
 		"v1696-player-gauge.test.mjs",
 		"v1696-target-window.test.mjs",
