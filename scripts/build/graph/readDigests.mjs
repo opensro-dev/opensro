@@ -16,10 +16,18 @@ of a read's digest they both compare.
 Digests are taken outside any read scope's interest: the caller records
 them after the step, so they describe the tree the next build finds.
 
+A read inside the checkout that runs the build is recorded by its path
+from the checkout root (CHECKOUT_READ) and resolved against whichever
+checkout checks it. Every release builds from its own freeze checkout,
+so an absolute path named a folder the next release does not use: once
+the old freeze was removed, every lane of the 2026-12-04 staging reran
+on "read ...\freeze-e96205dab\... changed", with every byte the same.
+
 ===========================================================================
 */
 import { createHash } from "node:crypto";
 import { readdir, stat } from "node:fs/promises";
+import path from "node:path";
 import { MISSING_DIGEST } from "./action.mjs";
 import { gameReadDigest } from "../../lib/gameTree.mjs";
 import { GAME_READ, LISTED, SETTING_READ, VARIANT_READ, TOOLCHAIN_READ } from "./reads.mjs";
@@ -27,6 +35,7 @@ import { VARIANT_QUESTION_SEPARATOR, variantAnswer } from "../shared/treeIdentit
 import { pythonToolchain } from "../shared/pythonRun.mjs";
 import { readAnswer } from "../../lib/buildSettings.mjs";
 import { mapWithConcurrency } from "../shared/asyncUtils.mjs";
+import { rebuildRoot } from "../world/paths.mjs";
 
 // Reads digested at once: stats and cached hashes, bounded for the disk.
 const STAT_CONCURRENCY = 64;
@@ -34,6 +43,9 @@ const STAT_CONCURRENCY = 64;
 export const DIRECTORY_DIGEST = "dir";
 // Between the module names of a toolchain read (reads.mjs TOOLCHAIN_READ).
 export const TOOLCHAIN_SEPARATOR = ",";
+// A recorded read inside the running checkout: its path from the checkout
+// root, with forward slashes (recordedEntry, resolvedEntry).
+export const CHECKOUT_READ = "checkout:";
 
 /*
 ================
@@ -46,7 +58,8 @@ what the build's game tree holds under its name, and for the other named
 reads (a setting, the toolchain, a variant record) what they answer now.
 ================
 */
-export async function readDigest( entry, hashCache ) {
+export async function readDigest( recorded, hashCache ) {
+	const entry = resolvedEntry( recorded );
 	if ( entry.startsWith( SETTING_READ ) ) return settingReadDigest( entry.slice( SETTING_READ.length ) );
 	if ( entry.startsWith( TOOLCHAIN_READ ) ) return toolchainReadDigest( entry.slice( TOOLCHAIN_READ.length ) );
 	if ( entry.startsWith( VARIANT_READ ) ) return variantReadDigest( entry.slice( VARIANT_READ.length ) );
@@ -119,16 +132,52 @@ export function settingReadDigest( read ) {
 ================
 readDigests
 
-[entry, digest] for each read, in code-unit order.
+[entry, digest] for each read, in code-unit order of the recorded entries
+(recordedEntry: a read inside the checkout by its path from the root).
 ================
 */
 export async function readDigests( reads, hashCache ) {
-	const sorted = [ ...reads ].sort();
+	const sorted = [ ...new Set( [ ...reads ].map( recordedEntry ) ) ].sort();
 	return mapWithConcurrency(
 		sorted,
 		STAT_CONCURRENCY,
 		async entry => [ entry, await readDigest( entry, hashCache ) ]
 	);
+}
+
+/*
+================
+recordedEntry
+
+A read as a record keeps it: a path inside the running checkout (or a
+listing of one) as CHECKOUT_READ and its path from the checkout root;
+anything else, a named read or a path outside, unchanged.
+================
+*/
+export function recordedEntry( entry ) {
+	const listed = entry.startsWith( LISTED );
+	const file = listed ? entry.slice( LISTED.length ) : entry;
+	if ( !path.isAbsolute( file ) ) return entry;
+	const relative = path.relative( rebuildRoot, file );
+	if ( relative === "" || relative.startsWith( ".." ) || path.isAbsolute( relative ) ) return entry;
+	return `${listed ? LISTED : ""}${CHECKOUT_READ}${relative.split( path.sep ).join( "/" )}`;
+}
+
+/*
+================
+resolvedEntry
+
+The read a recorded entry names in the running checkout: the inverse of
+recordedEntry. An absolute entry (a record from before CHECKOUT_READ)
+stays as it was.
+================
+*/
+export function resolvedEntry( entry ) {
+	const listed = entry.startsWith( LISTED );
+	const rest = listed ? entry.slice( LISTED.length ) : entry;
+	if ( !rest.startsWith( CHECKOUT_READ ) ) return entry;
+	const file = path.join( rebuildRoot, ...rest.slice( CHECKOUT_READ.length ).split( "/" ) );
+	return `${listed ? LISTED : ""}${file}`;
 }
 
 /*
