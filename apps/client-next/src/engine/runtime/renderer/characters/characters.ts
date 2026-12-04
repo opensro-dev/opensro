@@ -529,7 +529,6 @@ export function createCharacters( random?: import("@/engine/contracts/presentati
 			clip?: string;
 		}
 	>();
-	let poseFrame = 0;
 	let frameWork: import("@/engine/contracts/runtime").FrameWork | undefined;
 	let poseSeconds = 0;
 	// Graphic option 0x16 as negated by /char (graphic-options.ts),
@@ -910,7 +909,7 @@ export function createCharacters( random?: import("@/engine/contracts/presentati
 			actor.animationLod?.optional === false || actor.layers?.some( layer => layer.lane === "event" ) ||
 			!!actor.boneRotation;
 		const lodAllowed = !actor.animationLod ||
-			state.lod.sample( actor.animationLod.fraction, actor.animationLod.crowded, poseFrame );
+			state.lod.sample( actor.animationLod.fraction, actor.animationLod.crowded, poseSeconds );
 		const interval = frameWork?.level() === 2 ? .1 : frameWork?.level() === 1 ? .05 : 0;
 		if (
 			optional && !mustSample && state.sampled !== undefined &&
@@ -4275,7 +4274,6 @@ the next full prepare pass, so this may run between frames.
 			if ( !charactersShown ) return [];
 			poseSeconds = seconds;
 			probe?.characterBegin();
-			poseFrame++;
 			deferred.begin( seconds, hasDeferred ? actors : [], deferredEnabled, night );
 			deferPoses = !!geometry.prepareGpuBones;
 			gpuAnimation = geometry.gpuAnimationStats;

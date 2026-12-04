@@ -77,19 +77,50 @@ test("LOD reaches retained production emitter descriptors and freezes ticks with
 });
 
 const { createPoseLod } = await load( "pose-lod" );
+// The native client's frame rate, and the display rates the port runs at.
+const NATIVE_FPS = 60;
+const DISPLAY_RATES = [ 60, 120, 144, 240, 360 ];
+// Seconds into native frame k: its middle, clear of float rounding at edges.
+const nativeFrame = k => (k + .5) / NATIVE_FPS;
+// The seconds the cadence test runs: long enough that the one native tick
+// a window's edge may add or drop is a rounding error.
+const CADENCE_SECONDS = 10;
+
 test("native crowd pose cadence samples immediately and resets on fraction changes within a bucket", () => {
 	const lod = createPoseLod();
-	assert.equal( lod.sample( .8, true, 1 ), true );
-	assert.equal( lod.sample( .8, true, 1 ), true );
-	assert.equal( lod.sample( .8, true, 2 ), false );
-	assert.equal( lod.sample( .8, true, 2 ), false );
-	assert.equal( lod.sample( .8, true, 3 ), true );
-	assert.equal( lod.sample( .8, true, 4 ), false );
-	assert.equal( lod.sample( .81, true, 5 ), true );
-	assert.equal( lod.sample( .81, false, 6 ), true );
-	assert.equal( lod.sample( .81, true, 7 ), false );
-	assert.equal( lod.sample( .74, true, 8 ), true );
-	assert.equal( lod.sample( .74, true, 9 ), true );
+	assert.equal( lod.sample( .8, true, nativeFrame( 1 ) ), true );
+	assert.equal( lod.sample( .8, true, nativeFrame( 1 ) ), true, "the same rendered frame, the same answer" );
+	assert.equal( lod.sample( .8, true, nativeFrame( 2 ) ), false );
+	assert.equal( lod.sample( .8, true, nativeFrame( 2 ) ), false );
+	assert.equal( lod.sample( .8, true, nativeFrame( 3 ) ), true );
+	assert.equal( lod.sample( .8, true, nativeFrame( 4 ) ), false );
+	assert.equal( lod.sample( .81, true, nativeFrame( 5 ) ), true );
+	assert.equal( lod.sample( .81, false, nativeFrame( 6 ) ), true );
+	assert.equal( lod.sample( .81, true, nativeFrame( 7 ) ), false );
+	assert.equal( lod.sample( .74, true, nativeFrame( 8 ) ), true );
+	assert.equal( lod.sample( .74, true, nativeFrame( 9 ) ), true );
+});
+
+test("a throttled crowd pose evaluates 30 times a second at every display rate", () => {
+	for ( const fps of DISPLAY_RATES ) {
+		const throttled = createPoseLod(), free = createPoseLod();
+		let evaluations = 0, unthrottled = 0;
+		for ( let frame = 0; frame < fps * CADENCE_SECONDS; frame++ ) {
+			const seconds = 10 + frame / fps;
+			if ( throttled.sample( .8, true, seconds ) ) evaluations++;
+			if ( free.sample( .5, true, seconds ) ) unthrottled++;
+		}
+		const expected = NATIVE_FPS / 2 * CADENCE_SECONDS;
+		assert.ok(
+			Math.abs( evaluations - expected ) <= 1,
+			`${fps} Hz: ${evaluations} evaluations, one every other native frame is ${expected}`
+		);
+		assert.equal(
+			unthrottled,
+			fps * CADENCE_SECONDS,
+			`${fps} Hz: an unthrottled pose evaluates every rendered frame`
+		);
+	}
 });
 
 test("the scan measures where an entity is, not a lagging row", () => {
