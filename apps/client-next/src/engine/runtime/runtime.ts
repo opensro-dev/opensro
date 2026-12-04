@@ -1669,7 +1669,10 @@ export function startRuntime(
 					renderer.frame( platform.readViewport(), now / 1000, frameId, frameProbe() ) :
 					undefined;
 				if ( rendered ) {
+					// The awaited readback is not frame CPU time (frame-work.ts).
+					frameWork.suspend();
 					await rendered;
+					frameWork.resume();
 				} else if ( !visible ) {
 					// BUG-070: without a frame the release half of retirement never
 					// ran, so a hidden tab kept retired scenes, draws and texture
@@ -1762,7 +1765,7 @@ export function startRuntime(
 				// frame cost; the callback span is this runtime's share of it.
 				if ( lastFrameAt ) sample( frameHistory, now - lastFrameAt );
 				lastFrameAt = now;
-				const cpuMs = performance.now() - cpuStart;
+				const cpuMs = frameWork.cpuMs();
 				sample( cpuHistory, cpuMs );
 				frameWork.recordCpu( cpuMs );
 				frameProbe()?.characterCount( "cpu-ms", cpuMs );

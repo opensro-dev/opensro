@@ -16,12 +16,13 @@ gameplay events.
 
 ===========================================================================
 */
+const MS_PER_SECOND = 1000;
 // Assumed display cadence until a cadence has been validated.
-const DEFAULT_PERIOD_MS = 1000 / 60;
+const DEFAULT_PERIOD_MS = MS_PER_SECOND / 60;
 // Shorter gaps are two callbacks in one refresh, not a refresh rate.
-const MIN_PERIOD_MS = 1000 / 500;
+const MIN_PERIOD_MS = MS_PER_SECOND / 500;
 // A display slower than this still gets a 30 Hz budget.
-const MAX_PERIOD_MS = 1000 / 30;
+const MAX_PERIOD_MS = MS_PER_SECOND / 30;
 // Gaps this close to a cadence are the same refresh: RAF timestamps wobble
 // around vsync, and 144 against 165 Hz still differ by 0.88 ms.
 const CADENCE_JITTER_MS = .5;
@@ -142,7 +143,11 @@ function createCadence() {
 		================
 		*/
 		stats() {
-			return { callbackHz: 1000 / callbackGap, displayHz: 1000 / period, cadenceValidated: validated };
+			return {
+				callbackHz: MS_PER_SECOND / callbackGap,
+				displayHz: MS_PER_SECOND / period,
+				cadenceValidated: validated
+			};
 		}
 	};
 }
@@ -156,11 +161,17 @@ slow callback or a hidden-tab gap cannot change the player's detail level.
 Optional work, unlike the detail level, is refused within the frame: once
 the elapsed CPU time plus the expected mandatory remainder reaches the
 budget, no further optional unit starts.
+
+The frame's CPU time is measured here: from begin, less every span the
+frame spent suspended on an await (suspend/resume), when the main thread
+was free and no frame work ran.
 ================
 */
 export function createFrameWork( clock: () => number = () => performance.now() ) {
 	let level = 0, over = 0, headroom = 0, last: number | undefined;
 	let interval = 0, cpuStart = 0, optionalSpent = 0, mandatoryMs = 0;
+	// Awaited time inside the frame, and when the open suspension began.
+	let suspendedMs = 0, suspendedAt: number | undefined;
 	let longFrames = 0, lastDisplay: number | undefined, limitPeriod = 0;
 	// When the last visible callback's own work ended, in RAF time.
 	let workEnd = 0;
@@ -181,6 +192,17 @@ export function createFrameWork( clock: () => number = () => performance.now() )
 	*/
 	const resetHysteresis = () => {
 		over = headroom = 0;
+	};
+	/*
+	================
+	cpuElapsed
+
+	The frame's CPU time so far: since begin, less the awaited spans.
+	================
+	*/
+	const cpuElapsed = () => {
+		const open = suspendedAt === undefined ? 0 : clock() - suspendedAt;
+		return clock() - cpuStart - suspendedMs - open;
 	};
 	return {
 		/*
@@ -207,7 +229,7 @@ export function createFrameWork( clock: () => number = () => performance.now() )
 		================
 		*/
 		setFrameLimit( limit: number ) {
-			const next = Number.isFinite( limit ) && limit > 0 ? 1000 / limit : 0;
+			const next = Number.isFinite( limit ) && limit > 0 ? MS_PER_SECOND / limit : 0;
 			if ( next === limitPeriod ) return;
 			limitPeriod = next;
 			resetHysteresis();
@@ -224,7 +246,39 @@ export function createFrameWork( clock: () => number = () => performance.now() )
 			if ( !interval ) resetHysteresis();
 			last = visible ? now : undefined;
 			cpuStart = clock();
-			optionalSpent = 0;
+			optionalSpent = suspendedMs = 0;
+			suspendedAt = undefined;
+		},
+		/*
+		================
+		suspend
+
+		The frame awaits (a deferred particle query's readback): the main
+		thread is free until resume, and that span is not frame work.
+		================
+		*/
+		suspend() {
+			suspendedAt ??= clock();
+		},
+		/*
+		================
+		resume
+		================
+		*/
+		resume() {
+			if ( suspendedAt === undefined ) return;
+			suspendedMs += clock() - suspendedAt;
+			suspendedAt = undefined;
+		},
+		/*
+		================
+		cpuMs
+
+		The frame's CPU time since begin, awaited spans excluded.
+		================
+		*/
+		cpuMs() {
+			return cpuElapsed();
 		},
 		/*
 		================
@@ -233,9 +287,9 @@ export function createFrameWork( clock: () => number = () => performance.now() )
 		*/
 		recordCpu( cpuMs: number ) {
 			if ( !Number.isFinite( cpuMs ) || cpuMs < 0 ) return;
-			// From the callback's RAF time, not its later start: idling is
-			// understated, never invented.
-			if ( last !== undefined ) workEnd = Math.max( workEnd, last + cpuMs );
+			// From the callback's RAF time, not its later start, and through
+			// its awaited spans: idling is understated, never invented.
+			if ( last !== undefined ) workEnd = Math.max( workEnd, last + cpuMs + suspendedMs );
 			if ( !interval ) return;
 			if ( cpuMs > LONG_FRAME_MS ) {
 				longFrames++;
@@ -274,7 +328,7 @@ export function createFrameWork( clock: () => number = () => performance.now() )
 				level,
 				longFrames,
 				...cadence.stats(),
-				targetFps: 1000 / period,
+				targetFps: MS_PER_SECOND / period,
 				cpuBudgetMs: period * CPU_BUDGET_SHARE,
 				optionalLimitMs: period * OPTIONAL_WORK_SHARE,
 				optionalSpentMs: optionalSpent,
@@ -290,7 +344,7 @@ export function createFrameWork( clock: () => number = () => performance.now() )
 		================
 		*/
 		remaining() {
-			const period = targetPeriod(), elapsed = clock() - cpuStart;
+			const period = targetPeriod(), elapsed = cpuElapsed();
 			const mandatoryLeft = Math.max( 0, mandatoryMs - (elapsed - optionalSpent) );
 			const frameRoom = period * CPU_BUDGET_SHARE - elapsed - mandatoryLeft;
 			return Math.max( 0, Math.min( period * OPTIONAL_WORK_SHARE - optionalSpent, frameRoom ) );
