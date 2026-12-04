@@ -349,7 +349,7 @@ exchange table asks.
 */
 func TestRecordBoundRowInsideAPetNeverReachesTheGuildWarehouse(t *testing.T) {
 	rt, a, _, refs := boundPetGuildFixture(t)
-	loadPetAndDismiss(t, rt, a, refs, 22)
+	seedTradePetLoadAndDismiss(t, rt, a, refs, 22)
 	if row := bagRowByCodename(a, "SUMMON_PICKUP"); row.Summon.Container.Rows[0].ForgeBound {
 		t.Fatal("the record-bound row carries the forge's mark; the test would prove nothing new")
 	}

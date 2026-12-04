@@ -209,6 +209,55 @@ func loadTradePetAndDismiss(t *testing.T, rt *Runtime, c *enterworld.Character, 
 
 /*
 ================
+seedTradePetLoadAndDismiss
+
+The record-bound twin of loadTradePetAndDismiss: since issue #5536
+the drag door itself refuses an untradable row into the pet, so the
+row is seated in the summoned pet's container directly. That is the
+state a grab pet's ground pickup - or a save written before the
+refusal - still leaves behind, and the doors that take a whole pet
+(the exchange table, the guild warehouse) must still refuse it.
+================
+*/
+func seedTradePetLoadAndDismiss(t *testing.T, rt *Runtime, c *enterworld.Character, refs cosTestItemSource, bagSlot uint8) {
+	t.Helper()
+	useSummonerFixture(t, rt, c, 23, refs.staticItemSource["SUMMON_PICKUP"])
+	gid := tradePetGID(t, c)
+	pet := c.CompanionByGID(gid)
+	if pet == nil || pet.Container == nil {
+		t.Fatal("the summoned pet holds no container")
+	}
+	var held *enterworld.InventoryRow
+	kept := c.MissionInventory[:0]
+	for i := range c.MissionInventory {
+		row := c.MissionInventory[i]
+		if row.Slot == int64(bagSlot) {
+			seat := row
+			held = &seat
+			continue
+		}
+		kept = append(kept, row)
+	}
+	if held == nil {
+		t.Fatalf("no bag row at slot %d", bagSlot)
+	}
+	c.MissionInventory = kept
+	pet.Container.Rows = []domain.InventoryRow{{
+		Slot: 0, RefObjID: held.RefObjID, Codename: held.Codename, TypeFlags: held.TypeFlags,
+		StackCount: held.StackCount, ForgeBound: held.ForgeBound, EarnedBought: held.EarnedBought,
+	}}
+	res := rt.HandleCosCancel(testDivision, c, wire.NewWriter(4).U32(gid).Payload())
+	if len(res.Frames) == 0 || res.Frames[0].Payload[0] != 1 {
+		t.Fatalf("dismiss refused: %+v", res.Frames)
+	}
+	row := bagRowByCodename(c, "SUMMON_PICKUP")
+	if row == nil || row.Summon == nil || row.Summon.Container == nil || len(row.Summon.Container.Rows) != 1 {
+		t.Fatalf("dismissed pet carries %+v", row)
+	}
+}
+
+/*
+================
 openTradeExchange
 
 The seller asks, the buyer consents: the table stands open.
@@ -265,7 +314,7 @@ own; the pet carrying it is refused by the same judgment as the row.
 func TestRecordBoundRowInsideAPetStaysOffTheExchangeTable(t *testing.T) {
 	rt, a, b, refs := boundPetTradeFixture(t)
 
-	loadTradePetAndDismiss(t, rt, a, refs, 22)
+	seedTradePetLoadAndDismiss(t, rt, a, refs, 22)
 	openTradeExchange(t, rt, a, b)
 	put := rt.HandleItemMove(testDivision, a, []byte{wire.MoveTypeExchangePut, 23})
 	if len(put.Frames) != 1 || !bytes.Equal(put.Frames[0].Payload, []byte{2, wire.ExchangeErrCannotTrade}) {
