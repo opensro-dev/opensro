@@ -7,7 +7,9 @@ Port-only, not native: the community site's unique tracker shows whether
 each unique is alive and when it spawned. The original keeps the same
 times on its nests but never publishes them. It lists the uniques the
 shard announces (grade 3, monster.NestAnnounces): a grade-8 boss is
-neither announced nor tracked (#4921). When a dead unique
+neither announced nor tracked (#4921), and neither is a boss of a world
+that takes the shard's notices over, the Forgotten World's 22 bands
+(temple.SilencesUniqueNotices, #5632). When a dead unique
 returns stays secret (owner, 2026-10-11), so no respawn delay or death
 time leaves this file.
 
@@ -23,6 +25,7 @@ import (
 	"sort"
 
 	"opensro.online/server/internal/game/world/monster"
+	"opensro.online/server/internal/game/world/temple"
 )
 
 /*
@@ -140,7 +143,8 @@ func (line *uniqueTimeline) livingCopies() []UniqueCopy {
 ================
 UniqueStates
 
-Every announced unique the division's nests can spawn, ordered by reference id, with
+Every announced unique the division's nests can spawn, outside the worlds
+that silence their uniques, ordered by reference id, with
 its live state. One reference may own several nests (a hive of alternative
 locations), and a trigger stage can raise it beside its nest: it is alive
 while any copy lives. The announced list itself is the template's and
@@ -180,7 +184,9 @@ func (s *MonsterState) UniqueStates(division string) []UniqueState {
 MonsterState.announcedUniquesLocked
 
 Every announced unique of the template, one row per reference at its
-first nest's region, ordered by reference id, and its index. The
+first nest's region, ordered by reference id, and its index. A nest in
+a world that silences its uniques (temple.SilencesUniqueNotices, the
+Forgotten World's bands, #5632) is skipped. The
 template is immutable, so the walk of every nest (24,742 with the
 tomb overlay) runs once instead of on every unique-status tick, where
 it was the hook's whole cost (#4587). The caller holds s.mu.
@@ -193,7 +199,7 @@ func (s *MonsterState) announcedUniquesLocked() ([]UniqueState, map[uint32]int) 
 	seen := make(map[uint32]bool)
 	for _, nest := range s.template.Nests {
 		ref, ok := s.template.Refs[nest.RefObjID]
-		if !ok || seen[ref.RefObjID] || !monster.NestAnnounces(nest, ref) {
+		if !ok || seen[ref.RefObjID] || !monster.NestAnnounces(nest, ref) || temple.SilencesUniqueNotices(nest.WorldCode) {
 			continue
 		}
 		seen[ref.RefObjID] = true

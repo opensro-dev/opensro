@@ -153,6 +153,26 @@ func IsWorldCode(code string) bool {
 
 /*
 ================
+SilencesUniqueNotices
+
+Whether code names a world that takes the shard's unique notices over.
+The v1.188 world-group config sets CONTROL_NOTIFY_SPAWN_UNIQUE_MONSTER_MSG
+ON for every one of the 22 temple band groups (GROUP_GOD_*), and the
+reference server reads that switch when one of the world's uniques spawns
+or dies. With it on, the world's nests raise their uniques without the
+appearance notice and a death sends no kill notice, so the shard never
+learns of either. The band's own triggers tell the players inside instead.
+No other world the port registers has it on a live row: the Jupiter
+groups' rows are marked out of service (Service 0), left as they are
+(#5632).
+================
+*/
+func SilencesUniqueNotices(code string) bool {
+	return IsWorldCode(code)
+}
+
+/*
+================
 Band
 
 The level band (inclusive) a temple world admits, from its source
