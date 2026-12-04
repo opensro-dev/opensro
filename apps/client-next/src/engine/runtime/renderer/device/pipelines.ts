@@ -791,8 +791,7 @@ ${
  let offset=vec3f(bitcast<f32>(weatherWords[corner*4u]),bitcast<f32>(weatherWords[corner*4u+1u]),bitcast<f32>(weatherWords[corner*4u+2u]));
  let uv=vec2f(bitcast<f32>(weatherWords[12u+corner*2u]),bitcast<f32>(weatherWords[13u+corner*2u]));
  var body=vertexBody(drop+offset,vec3f(0,1,0),uv,vec4f(1),vec2f(0),i,vertex);
- // A direct draw (no indirect draws, gen-12lp) submits the whole region:
- // a vertex past the compact's count collapses outside the clip volume.
+ // A direct draw (gen-12lp) submits the whole region: drop vertices past the compact's count.
  if (k>=weatherWords[${WEATHER_COUNT_WORD}u]) {body.position=vec4f(2,2,2,1);}
  return body;
 }
