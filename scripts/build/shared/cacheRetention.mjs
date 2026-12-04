@@ -35,11 +35,12 @@ export const CACHE_MAX_IDLE_MS = CACHE_MAX_IDLE_DAYS * DAY_MS;
 ================
 isIdle
 
-Whether an entry last used at mtimeMs has been idle past CACHE_MAX_IDLE_MS.
+Whether an entry last used at mtimeMs has been idle past idleMs
+(CACHE_MAX_IDLE_MS unless an entry names its own window).
 ================
 */
-export function isIdle( mtimeMs, now = Date.now() ) {
-	return now - mtimeMs > CACHE_MAX_IDLE_MS;
+export function isIdle( mtimeMs, now = Date.now(), idleMs = CACHE_MAX_IDLE_MS ) {
+	return now - mtimeMs > idleMs;
 }
 
 /*
@@ -96,18 +97,20 @@ options:
   accept     name => whether the sweep looks at this entry (default: all)
   keep       name => whether this build still names it (default: none)
   touchKept  mark kept entries used, for a cache whose hits do not
+  idleMs     the entry's own idle window (default CACHE_MAX_IDLE_MS),
+             for a cache whose entries are too large to keep two weeks
   now        the sweep's clock, in ms (tests)
 ================
 */
 
 /**
  * @param {string} root
- * @param {{ accept?: ( name: string ) => boolean, keep?: ( name: string ) => boolean, touchKept?: boolean, now?: number }} [options]
+ * @param {{ accept?: ( name: string ) => boolean, keep?: ( name: string ) => boolean, touchKept?: boolean, idleMs?: number, now?: number }} [options]
  * @returns {Promise<string[]>}
  */
 export async function removeIdleEntries(
 	root,
-	{ accept = () => true, keep = () => false, touchKept = false, now = Date.now() } = {}
+	{ accept = () => true, keep = () => false, touchKept = false, idleMs = CACHE_MAX_IDLE_MS, now = Date.now() } = {}
 ) {
 	const removed = [];
 	const names = await readdir( root ).catch( () => [] );
@@ -119,7 +122,7 @@ export async function removeIdleEntries(
 			continue;
 		}
 		const entryStat = await stat( entry ).catch( () => null );
-		if ( !entryStat || !isIdle( entryStat.mtimeMs, now ) ) continue;
+		if ( !entryStat || !isIdle( entryStat.mtimeMs, now, idleMs ) ) continue;
 		await rm( entry, { recursive: true, force: true } );
 		removed.push( name );
 	}
