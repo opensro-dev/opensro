@@ -21,6 +21,7 @@ import {
 import { resetMissionMovementFixture } from "../../../../../scripts/lib/missionMovementFixture.mjs";
 import { defaultVideoOptions, frameLimits } from "../../../src/engine/foundation/rendering/video-options.ts";
 import { bootPlayableSession } from "../../../tests/browser/helpers/playable-session.mjs";
+import { cpuFrameStats } from "./frame-budget.mjs";
 
 export const CHARACTER = assertCharacterAllowed( process.env.SRO_PROBE_CHARACTER ?? "asd2", {
 	context: "frame benchmark"
@@ -328,10 +329,12 @@ measure
 Runs one scenario for ms while drive does its input, and returns its frame
 statistics. The rAF loop records frame intervals; the frame probe records
 main-thread frame and world time. windowMs is the page-clock span the
-counted intervals cover.
+counted intervals cover. The CPU frame figures (frame-budget.mjs) take
+frameLimit, the player's presentation limit (0 for none), as the display
+period when one is set.
 ================
 */
-export async function measure( page, name, ms, drive ) {
+export async function measure( page, name, ms, drive, frameLimit = 0 ) {
 	await page.evaluate( () => {
 		globalThis.__benchRows.length = 0;
 		globalThis.__benchMovement.length = 0;
@@ -377,6 +380,7 @@ export async function measure( page, name, ms, drive ) {
 		p99: at( .99 ),
 		max: sorted.at( -1 ),
 		main: mean( rows.map( r => r[0] ) ),
+		...cpuFrameStats( rows.map( r => r[0] ), intervals, frameLimit ),
 		world: mean( rows.map( r => r[1] ) ),
 		// Incidents cover the full window even when average timings use the frame tail.
 		callbacksOver50Ms: longFrames.callbacks,

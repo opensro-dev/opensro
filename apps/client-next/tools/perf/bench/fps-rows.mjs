@@ -30,11 +30,25 @@ export function fpsRow( result ) {
 		result.p50.toFixed( 2 )
 	} p99 ${result.p99.toFixed( 2 )} max ${result.max.toFixed( 1 )} ms  main ${result.main.toFixed( 2 )} world ${
 		result.world.toFixed( 2 )
-	} ms/f${allocated}${counts ? "  | " + counts : ""}${gpuRow( result.gpuProcess )}${gpuTimeRow( result.gpuTime )}${
-		poseRow( result.poseEligibility )
-	}`;
+	} ms/f${cpuRow( result )}${allocated}${counts ? "  | " + counts : ""}${gpuRow( result.gpuProcess )}${
+		gpuTimeRow( result.gpuTime )
+	}${poseRow( result.poseEligibility )}`;
 }
 
+/*
+================
+cpuRow
+
+The main thread's CPU frame percentiles and the share of frames that
+missed a presentation opportunity (frame-budget.mjs), when measured.
+================
+*/
+function cpuRow( result ) {
+	if ( !Number.isFinite( result.cpuP95 ) ) return "";
+	return `  cpu p95 ${result.cpuP95.toFixed( 2 )} p99 ${result.cpuP99.toFixed( 2 )} max ${
+		result.cpuMax.toFixed( 1 )
+	} ms  missed ${(result.missedShare * 100).toFixed( 1 )}%`;
+}
 /*
 ================
 poseRow
