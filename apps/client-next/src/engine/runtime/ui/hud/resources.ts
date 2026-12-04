@@ -580,7 +580,12 @@ export function createHudResources(
 						popupArt.tab,
 						popupArt.blocked,
 						popupArt.portrait,
-						...Object.values( sockets )
+						...Object.values( sockets ),
+						// The renewal Item Mall is the desktop mall and no authored
+						// layout above names its art, so its catalogue's own image
+						// list is warm too: F10 opened it only after every one of
+						// those images had decoded on demand.
+						...(data.renewalMall?.images ?? [])
 					]
 				};
 				changed = true;

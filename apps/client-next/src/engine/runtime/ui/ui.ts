@@ -77,6 +77,8 @@ const GUILD_MEMBER_SCROLL_TRACK = 107;
 // stall network window (CGInterface_ToggleStallNetworkWindow 69DB80).
 const ACTION_STALL = 1009;
 const ACTION_STALL_NETWORK = 1013;
+// Key slot 25, UIIT_STT_WARENETWORK_TITLE (F by default, 679E60): the stall network.
+const STALL_NETWORK_BINDING = 25;
 // 5A2890: a title CStringCheck_IsTextAllowed refuses raises 0x0A/0x38.
 const STALL_TITLE_REFUSED = "UIIT_MSG_FLEAMARKET_ERR_NOT_ALLOWED_FMARKETNAME";
 const STALL_PROMPT_TEXT = "stall-prompt-text";
@@ -11642,8 +11644,7 @@ export function createUi( ports: UiPorts ) {
 						9: "Game Guide",
 						21: "Auto Potion",
 						23: "Party Matching",
-						24: "Alchemy",
-						25: "Stall network"
+						24: "Alchemy"
 					};
 					if ( binding === 11 ) activate( "hotbar:0" );
 					else if ( binding === 31 ) activate( "academy-open" );
@@ -11655,6 +11656,13 @@ export function createUi( ports: UiPorts ) {
 						dirty = true;
 					} else if ( binding === 22 ) {
 						selectNextCompanion();
+						dirty = true;
+					} else if ( binding === STALL_NETWORK_BINDING && view.gameplay ) {
+						// The stall network window is game state, not a panel: it draws
+						// only once the worker holds it open. Setting the bare panel
+						// played the open sound over a window that never drew; the key
+						// toggles it as the Actions window's button does.
+						sendGameplay( { kind: "stall-network-open", open: !view.gameplay.stall?.network.open } );
 						dirty = true;
 					} else if ( binding >= 0 && names[binding] ) {
 						setPanel( names[binding]!, "toggle" );

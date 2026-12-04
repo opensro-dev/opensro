@@ -17,7 +17,7 @@ here so the coordinator reaches one module.
 import type { UiRect, UiQuad } from "@/engine/contracts/ui";
 import type { BuffViewerIcon } from "@/engine/foundation/ui/buff-viewer";
 import type { CloseControlId, UiAuthoredFrame, UiFrame } from "./frame-contract";
-import { frameParts, frameRing } from "@/engine/foundation/ui/frame-ring";
+import { frameParts, frameRing, nativeFrameParts } from "@/engine/foundation/ui/frame-ring";
 import { comboBoxChrome } from "@/engine/foundation/ui/combo-box";
 import { buttonAccess, buttonTextColor } from "@/engine/foundation/ui/button-state";
 import {
@@ -182,18 +182,11 @@ export function windowBox(
 		full = frame.full,
 		text = frame.text,
 		white = frame.white;
-	const FRAME = frame.chrome.frame, PARTS = frame.chrome.parts;
 	const r: UiRect = [ x, y, width, height ];
+	const parts = nativeFrameParts( frame.chrome.frame );
 	blocks.push( r );
 	rect( frame, { r: r, color: [ .06, .075, .065, .96 ] } );
-	quads.push(
-		...frameRing(
-			r,
-			frameParts().map( part => nativeImageFile( FRAME + part ) ),
-			PARTS.map( part => resources.size( nativeImageFile( FRAME + part ) ) ),
-			full
-		)
-	);
+	quads.push( ...frameRing( r, parts, parts.map( part => resources.size( part ) ), full ) );
 	if ( tile ) {
 		frame.paths.push( tile );
 		// Below the title row, so the title keeps the frame's own texture,

@@ -75,7 +75,6 @@ apps/client-next/src/engine/foundation/ui/chat-presentation.ts
 apps/client-next/src/engine/foundation/ui/chat-scrollbar.ts
 apps/client-next/src/engine/foundation/ui/disconnect-dialog.ts
 apps/client-next/src/engine/foundation/ui/extended-quickslot.ts
-apps/client-next/src/engine/foundation/ui/frame-ring.ts
 apps/client-next/src/engine/foundation/ui/input-options.ts
 apps/client-next/src/engine/foundation/ui/loading-presentation.ts
 apps/client-next/src/engine/foundation/ui/mastery-tooltip.ts
