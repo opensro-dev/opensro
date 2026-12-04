@@ -543,3 +543,55 @@ test("assets.json shares the store's counters as numbers and nothing else", asyn
 	assert.equal( samples[1].queue.store, null );
 	assert.equal( samples[2].queue.store.lastFailure, null );
 });
+
+test("assets.json shares the current entry's attempt records, typed fields alone (#4580)", async () => {
+	const input = fixture();
+	input["assets.json"] = JSON.stringify( {
+		note: "n",
+		current: {
+			...assetSample( 9, [] ),
+			requests: [
+				{
+					path: "/assets/packs/world.bin",
+					firstByteMs: -1,
+					durationMs: 15000,
+					bytes: 0,
+					outcome: "stall",
+					note: "PRIVATE_NOTE"
+				},
+				{
+					path: "https://elsewhere.example/x?key=PRIVATE_KEY",
+					firstByteMs: 30,
+					durationMs: 900,
+					bytes: 512,
+					outcome: "PRIVATE_OUTCOME"
+				},
+				{
+					path: "/assets/packs/ui.bin",
+					firstByteMs: 12,
+					durationMs: 40,
+					bytes: 2048,
+					outcome: "http",
+					status: 503
+				}
+			]
+		},
+		samples: [ assetSample( 1, [] ) ]
+	} );
+	const { documents } = await readZip( await createDiagnosticUpload( input, OPTIONS ) );
+	const assets = documents["assets.json"];
+	assert.doesNotMatch( JSON.stringify( assets ), /PRIVATE_/ );
+	assert.deepEqual( assets.current.requests, [
+		{
+			path: "/assets/packs/world.bin",
+			firstByteMs: -1,
+			durationMs: 15000,
+			bytes: 0,
+			outcome: "stall",
+			status: null
+		},
+		{ path: null, firstByteMs: 30, durationMs: 900, bytes: 512, outcome: null, status: null },
+		{ path: "/assets/packs/ui.bin", firstByteMs: 12, durationMs: 40, bytes: 2048, outcome: "http", status: 503 }
+	] );
+	assert.equal( "requests" in assets.samples[0], false );
+});
