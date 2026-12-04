@@ -792,6 +792,11 @@ var Settings = []Setting{
 	// (regions 32770-32775) draw over 1-3 seconds instead. Nests and drops
 	// are unchanged. "off" is native.
 	{Env: "SRO_JANGAN_CAVE_RESPAWN", NomadVar: "jangan_cave_respawn", Default: "off"},
+	// Port-only, not native: the Ch'in Tomb floors' native nests stand in
+	// clumps with long walkable gaps between them; when on, 2,959 copies
+	// of nearby tomb nests stand in those gaps (monster/jangan_cave_nests.go).
+	// The catalogue publishes the nests the shard runs. "off" is native.
+	{Env: "SRO_JANGAN_CAVE_EXTRA_NESTS", NomadVar: "jangan_cave_extra_nests", Default: "off", Catalogue: true},
 	// Owner, 2026-10-13 (F7): Lucky Powder stacks to 500; 2026-10-14:
 	// arrows and bolts stack to 2500. "off" is native. The catalogue
 	// publishes the caps the shard runs, so it reads the setting too.
