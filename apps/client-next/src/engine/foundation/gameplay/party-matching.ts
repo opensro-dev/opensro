@@ -89,6 +89,10 @@ export interface PartyMatching {
 	// Port-only (SRO_V1696_SOCIAL): the v1.696 member card of a right-clicked
 	// listing; members is null until the reply arrives.
 	readonly card?: PartyMatchCard | null;
+	// Card requests sent and not yet answered. The reply carries no listing
+	// (v1.696's 0xB06F layout), so only the reply to the newest request,
+	// the one that brings this to zero, may fill or close the card.
+	readonly cardUnanswered?: number;
 }
 /*
 ================
@@ -761,7 +765,8 @@ partyMatchCardRequest
 Port-only, not native (SRO_V1696_SOCIAL). The v1.696 right-click on a
 listing (CIFPartyMatchSlot sends 0x706F {u32 listing}) on the port's own
 number. It is independent of the native request latch: the card only
-reads, and a newer right-click replaces an unanswered one.
+reads, and a newer right-click replaces an unanswered one. Closing keeps
+the unanswered count: those replies still arrive.
 ================
 */
 export function partyMatchCardRequest(
@@ -776,7 +781,7 @@ export function partyMatchCardRequest(
 	const payload = new Uint8Array( 4 );
 	viewOf( payload ).setUint32( 0, id, true );
 	return {
-		state: { ...state, card: { listing: id, members: null } },
+		state: { ...state, card: { listing: id, members: null }, cardUnanswered: (state.cardUnanswered ?? 0) + 1 },
 		frame: { opcode: PARTY_MATCH_MEMBERS_REQUEST_OPCODE, payload }
 	};
 }
@@ -789,16 +794,35 @@ The member card reply: u8 1, u8 count and count member records (the
 0x35D6 roster record, as v1.696's parser 0xcb4fe0 reads), or u8 2 and a
 u16 code. A reply nobody waits for is dropped; a refusal closes the
 card. Decodes completely before committing.
+
+The server answers each request once, in order, on the one connection,
+so while older requests are unanswered a reply is theirs: it only
+lowers the count, and a stale member list never fills a newer card.
 ================
 */
 export function partyMatchCardPacket( state: PartyMatching, frame: WireFrame ): PartyMatching | null {
 	if ( frame.opcode !== PARTY_MATCH_MEMBERS_REPLY_OPCODE ) return null;
 	const p = frame.payload;
 	if ( !p.length ) throw Error( "Truncated party member card" );
-	if ( p[0] === MEMBERS_REFUSED ) {
-		if ( p.length !== 3 ) throw Error( "Invalid party member card refusal" );
-		return state.card ? { ...state, card: null } : state;
-	}
+	const refused = p[0] === MEMBERS_REFUSED;
+	if ( refused && p.length !== 3 ) throw Error( "Invalid party member card refusal" );
+	const members = refused ? null : readCardMembers( p );
+	const unanswered = Math.max( 0, (state.cardUnanswered ?? 0) - 1 );
+	const answered = unanswered === (state.cardUnanswered ?? 0) ? state : { ...state, cardUnanswered: unanswered };
+	if ( unanswered > 0 || !state.card ) return answered;
+	if ( !members ) return { ...answered, card: null };
+	if ( state.card.members ) return answered;
+	return { ...answered, card: { listing: state.card.listing, members } };
+}
+
+/*
+================
+readCardMembers
+
+The listed reply's members: u8 1, u8 count, count member records.
+================
+*/
+function readCardMembers( p: Uint8Array ): PartyMember[] {
 	if ( p[0] !== MEMBERS_LISTED || p.length < 2 ) throw Error( "Invalid party member card" );
 	const count = p[1]!, members: PartyMember[] = [];
 	if ( count > PARTY_MATCH_CARD_ROWS ) throw Error( "Invalid party member card count" );
@@ -809,6 +833,5 @@ export function partyMatchCardPacket( state: PartyMatching, frame: WireFrame ): 
 		at = decoded.end;
 	}
 	if ( at !== p.length ) throw Error( "Trailing party member card bytes" );
-	if ( !state.card || state.card.members ) return state;
-	return { ...state, card: { listing: state.card.listing, members } };
+	return members;
 }
