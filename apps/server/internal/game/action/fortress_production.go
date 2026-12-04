@@ -403,6 +403,8 @@ func (rt *Runtime) fortressProductionCollect(division string, c *enterworld.Char
 		return fortressRefusal(request.Action, domain.FortressForgeErrUnknown)
 	}
 	count := request.Value16
+	// The reference server tests the count (above the produced amount or the
+	// stack) before the free bag slot: a full bag with a bad count answers 0x1B.
 	if count == 0 || count > forge.Count || count > rt.maxStackFor(ref.TypeFlags(), ref.Codename) {
 		return fortressRefusal(request.Action, domain.FortressForgeErrQuantity)
 	}
