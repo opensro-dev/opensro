@@ -181,6 +181,17 @@ export interface FrameTelemetry {
 	readonly overload?: {
 		readonly level: number;
 		readonly longFrames: number;
+		/** The rate RAF callbacks actually arrive at (smoothed); under overload, below displayHz. */
+		readonly callbackHz: number;
+		/** Display cadence; 60 until RAF spacing validates one. */
+		readonly displayHz: number;
+		readonly cadenceValidated: boolean;
+		/** The slower of the display cadence and the player's frame limit. */
+		readonly targetFps: number;
+		readonly cpuBudgetMs: number;
+		readonly optionalLimitMs: number;
+		/** Optional work the last frame admitted. */
+		readonly optionalSpentMs: number;
 		readonly recent: readonly { readonly atMs: number; readonly cpuMs: number; readonly level: number; }[];
 	};
 	readonly frameId?: number;

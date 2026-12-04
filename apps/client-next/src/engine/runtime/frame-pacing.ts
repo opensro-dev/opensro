@@ -10,6 +10,7 @@ worker simulation, ordered publications and input delivery keep their owners.
 */
 import { DEFAULT_FRAME_LIMIT, frameLimits } from "@/engine/foundation/rendering/video-options";
 
+const MS_PER_SECOND = 1000;
 const CLOCK_TOLERANCE_MS = 0.25;
 
 /*
@@ -36,6 +37,16 @@ export function createFramePacing() {
 		},
 		/*
 		================
+		frameLimit
+
+		The normalized limit in frames per second; zero is display-paced.
+		================
+		*/
+		frameLimit() {
+			return limit;
+		},
+		/*
+		================
 		admit
 
 		Hidden maintenance is already paced by worker deliveries. Returning to
@@ -46,7 +57,7 @@ export function createFramePacing() {
 			if ( foreground !== visible ) deadline = undefined;
 			visible = foreground;
 			if ( !foreground || limit === 0 ) return true;
-			const interval = 1000 / limit;
+			const interval = MS_PER_SECOND / limit;
 			if ( deadline === undefined ) {
 				deadline = now + interval;
 				return true;

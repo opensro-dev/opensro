@@ -436,6 +436,7 @@ export function startRuntime(
 		function uiEvent( event: import("@/engine/contracts/ui").UiEvent ) {
 			if ( event.kind === "video-preferences" ) {
 				framePacing.setFrameLimit( event.value.frameLimit );
+				frameWork.setFrameLimit( framePacing.frameLimit() );
 				renderer.videoOptions( event.value );
 				effectDetail = event.value.records[event.value.active][13] ?? 2;
 				normalFortressClothes = event.value.records[event.value.active][15] === 1;
@@ -1226,6 +1227,8 @@ export function startRuntime(
 				// Input is delivered even when this display refresh needs no new draw.
 				const commands = input.drain();
 				if ( commands ) simulation.sendInput( commands );
+				// Paced-out refreshes still measure the display period for the budget.
+				frameWork.display( now, visible );
 				if ( !framePacing.admit( now, visible ) ) {
 					raf = requestAnimationFrame( displayFrame );
 					return;
@@ -1666,7 +1669,10 @@ export function startRuntime(
 					renderer.frame( platform.readViewport(), now / 1000, frameId, frameProbe() ) :
 					undefined;
 				if ( rendered ) {
+					// The awaited readback is not frame CPU time (frame-work.ts).
+					frameWork.suspend();
 					await rendered;
+					frameWork.resume();
 				} else if ( !visible ) {
 					// BUG-070: without a frame the release half of retirement never
 					// ran, so a hidden tab kept retired scenes, draws and texture
@@ -1759,7 +1765,7 @@ export function startRuntime(
 				// frame cost; the callback span is this runtime's share of it.
 				if ( lastFrameAt ) sample( frameHistory, now - lastFrameAt );
 				lastFrameAt = now;
-				const cpuMs = performance.now() - cpuStart;
+				const cpuMs = frameWork.cpuMs();
 				sample( cpuHistory, cpuMs );
 				frameWork.recordCpu( cpuMs );
 				frameProbe()?.characterCount( "cpu-ms", cpuMs );
