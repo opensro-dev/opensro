@@ -11,7 +11,9 @@ import (
 
 func TestPlayerCOSTransferRoundTrip(t *testing.T) {
 	c := testCharacter()
-	rt, _ := newTestRuntime(c, testCosSource(testItems()))
+	items := testItems()
+	items["ITEM_CH_SWORD_01_A_RARE"].NativeFields = enterworld.NewNativeFields(map[string]float64{"canTrade": 1})
+	rt, _ := newTestRuntime(c, testCosSource(items))
 	gid, _ := enterworld.CosObjectIDForCharacter(c)
 	c.ActiveCOS = &enterworld.CharacterCOS{GID: gid, RefObjID: 3914, Codename: "COS_T_DHORSE3", CurrentHP: 100, Summoned: true, Container: &domain.COSContainer{Capacity: 140}}
 	original := c.Snapshot().MissionInventory[0]
@@ -95,8 +97,8 @@ crosses.
 func TestCosToPlayerRefusesTradeGoods(t *testing.T) {
 	c := testCharacter()
 	items := testItems()
-	items["ITEM_ETC_TRADE_WC_04"] = &enterworld.ItemRef{RefObjID: 5005, Codename: "ITEM_ETC_TRADE_WC_04", TypeIDs: [4]int64{3, 3, 8, 1}}
-	items["ITEM_ETC_E050314_CANDY_01"] = &enterworld.ItemRef{RefObjID: 5006, Codename: "ITEM_ETC_E050314_CANDY_01", TypeIDs: [4]int64{3, 3, 8, 0}}
+	items["ITEM_ETC_TRADE_WC_04"] = &enterworld.ItemRef{RefObjID: 5005, Codename: "ITEM_ETC_TRADE_WC_04", TypeIDs: [4]int64{3, 3, 8, 1}, NativeFields: enterworld.NewNativeFields(map[string]float64{"canTrade": 1})}
+	items["ITEM_ETC_E050314_CANDY_01"] = &enterworld.ItemRef{RefObjID: 5006, Codename: "ITEM_ETC_E050314_CANDY_01", TypeIDs: [4]int64{3, 3, 8, 0}, NativeFields: enterworld.NewNativeFields(map[string]float64{"canTrade": 1})}
 	rt, _ := newTestRuntime(c, testCosSource(items))
 	gid, _ := enterworld.CosObjectIDForCharacter(c)
 	c.ActiveCOS = &enterworld.CharacterCOS{GID: gid, RefObjID: 3914, Codename: "COS_T_DHORSE3", CurrentHP: 100, Summoned: true, Container: &domain.COSContainer{Capacity: 2, Rows: []domain.InventoryRow{
@@ -136,8 +138,8 @@ The event food under the same TID3 still crosses.
 func TestPlayerToCosRefusesTradeGoods(t *testing.T) {
 	c := testCharacter()
 	items := testItems()
-	items["ITEM_ETC_TRADE_WC_04"] = &enterworld.ItemRef{RefObjID: 5005, Codename: "ITEM_ETC_TRADE_WC_04", TypeIDs: [4]int64{3, 3, 8, 1}}
-	items["ITEM_ETC_E050314_CANDY_01"] = &enterworld.ItemRef{RefObjID: 5006, Codename: "ITEM_ETC_E050314_CANDY_01", TypeIDs: [4]int64{3, 3, 8, 0}}
+	items["ITEM_ETC_TRADE_WC_04"] = &enterworld.ItemRef{RefObjID: 5005, Codename: "ITEM_ETC_TRADE_WC_04", TypeIDs: [4]int64{3, 3, 8, 1}, NativeFields: enterworld.NewNativeFields(map[string]float64{"canTrade": 1})}
+	items["ITEM_ETC_E050314_CANDY_01"] = &enterworld.ItemRef{RefObjID: 5006, Codename: "ITEM_ETC_E050314_CANDY_01", TypeIDs: [4]int64{3, 3, 8, 0}, NativeFields: enterworld.NewNativeFields(map[string]float64{"canTrade": 1})}
 	rt, _ := newTestRuntime(c, testCosSource(items))
 	gid, _ := enterworld.CosObjectIDForCharacter(c)
 	c.ActiveCOS = &enterworld.CharacterCOS{GID: gid, RefObjID: 3914, Codename: "COS_T_DHORSE3", CurrentHP: 100, Summoned: true, Container: &domain.COSContainer{Capacity: 2}}
@@ -167,7 +169,9 @@ func TestPlayerToCosRefusesTradeGoods(t *testing.T) {
 
 func TestPlayerCOSOccupiedEquipmentSwapPreservesBothBodies(t *testing.T) {
 	c := testCharacter()
-	rt, _ := newTestRuntime(c, testCosSource(testItems()))
+	items := testItems()
+	items["ITEM_CH_SWORD_01_A_RARE"].NativeFields = enterworld.NewNativeFields(map[string]float64{"canTrade": 1})
+	rt, _ := newTestRuntime(c, testCosSource(items))
 	gid, _ := enterworld.CosObjectIDForCharacter(c)
 	c.MissionInventory[0].Plus = 3
 	row := c.MissionInventory[0]

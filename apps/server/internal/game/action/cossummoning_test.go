@@ -385,6 +385,7 @@ TestItemOwnedCompanionBagTransferCommitsBothCanonicalContainers
 */
 func TestItemOwnedCompanionBagTransferCommitsBothCanonicalContainers(t *testing.T) {
 	c, refs := persistentSummonFixture()
+	refs.staticItemSource["ITEM_CH_SWORD_01_A_RARE"].NativeFields = enterworld.NewNativeFields(map[string]float64{"canTrade": 1})
 	rt, _ := newTestRuntime(c, refs)
 	useSummonerFixture(t, rt, c, 24, refs.staticItemSource["SUMMON_PICKUP"])
 	gid := c.Companions()[0].GID
