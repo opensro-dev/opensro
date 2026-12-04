@@ -20,7 +20,7 @@ whole screen before it draws.
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import type { CaravanHire } from "@/engine/foundation/gameplay/caravan-hire";
 import { MESSAGE_TILE } from "@/engine/foundation/ui/party-proposal";
-import { nativeImage, nativeImageFile } from "@/engine/foundation/assets/native-image-path";
+import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import { normalTile } from "@/engine/foundation/ui/normal-tile";
 import { nativeImageState } from "@/engine/foundation/assets/native-image-path";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
@@ -145,10 +145,8 @@ export function drawCaravanHire(
 	const admission = paint.beginWindow( frame );
 	paint.windowBox( frame, { title: hire.title, x: px, y: py, width: WIDTH, height: HEIGHT } );
 	paint.closeButton( frame, px + WIDTH - 26, py + 6, "caravan-hire-close" );
-	frame.paths.push(
-		nativeImage( MESSAGE_TILE ),
-		...frame.chrome.parts.map( part => nativeImageFile( frame.chrome.frame + part ) )
-	);
+	// The window frame's parts are every window's common demand (beginWindow).
+	frame.paths.push( nativeImage( MESSAGE_TILE ) );
 	messageTile( frame, [ px + 16, py + 40, WIDTH - 32, HEIGHT - 56 ] );
 	const available = hire.rows.filter( r => r.available ).length;
 	paint.label( frame, {

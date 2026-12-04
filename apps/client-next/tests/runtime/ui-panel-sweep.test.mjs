@@ -597,3 +597,42 @@ test("buying trade goods opens the deal box beside the shop and its transport", 
 		);
 	} );
 });
+
+test("F toggles the stall network through the worker, not a bare panel that never draws", t => {
+	const sent = [], f = uiFixture( command => sent.push( command ) );
+	t.after( () => f.dispose() );
+	let now = 0;
+	const step = () => f.ui.step( f.state, now += 1600 );
+	step();
+	const toggles = () =>
+		sent.filter( command => command.kind === "gameplay" && command.command.kind === "stall-network-open" )
+			.map( command => command.command.open );
+	f.ui.event( { kind: "key", code: "KeyF" } );
+	step();
+	assert.deepEqual( toggles(), [ true ], "F asks the worker to open the network" );
+	assert.notEqual( f.ui.stats().panel, "Stall network", "no bare panel sounds over an undrawn window" );
+	// The worker opened it: F again closes it the same way.
+	f.state.gameplay.stall = stallRequest( emptyStall(), { kind: "stall-network-open", open: true } ).state;
+	step();
+	f.ui.event( { kind: "key", code: "KeyF" } );
+	step();
+	assert.deepEqual( toggles(), [ true, false ] );
+});
+
+test("a windowBox window draws the shared frame ring, not a bare fill under its title", t => {
+	const f = uiFixture();
+	t.after( () => f.dispose() );
+	let now = 0;
+	const step = () => f.ui.step( f.state, now += 1600 );
+	const corners = () =>
+		(f.scenes.at( -1 )?.quads ?? []).filter( quad =>
+			String( quad.texture ).endsWith( "/mframe_wnd_left_up.texture" )
+		)
+			.length;
+	step();
+	const before = corners();
+	// The Event Calendar draws through windowBox alone, as the M window does.
+	f.ui.event( { kind: "activate", id: "open-window:Event Calendar" } );
+	step();
+	assert.ok( corners() > before, "the window's own frame corner is drawn" );
+});

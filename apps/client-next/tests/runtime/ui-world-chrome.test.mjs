@@ -151,6 +151,82 @@ test("new published popup resources prepare automatically without a runtime file
 	}
 });
 
+/*
+================
+publishedHudAssets
+
+An asset loader over the published tree for createHudResources, with
+`edit` given each JSON document before the HUD reads it.
+================
+*/
+function publishedHudAssets( edit ) {
+	const jobs = new Map();
+	let serial = 0;
+	return {
+		available: () => 4 - jobs.size,
+		/*
+		================
+		request
+		================
+		*/
+		request( url ) {
+			const path = decodeURIComponent( new URL( url ).pathname );
+			if ( !publishedAssetExistsSync( path ) ) {
+				jobs.set( ++serial, { kind: "error", id: serial, error: "absent", absent: true } );
+				return serial;
+			}
+			if ( !path.endsWith( ".json" ) ) {
+				const bytes = readPublishedAssetBytesSync( path );
+				jobs.set( ++serial, {
+					kind: "bytes",
+					buffer: bytes.buffer.slice( bytes.byteOffset, bytes.byteOffset + bytes.byteLength )
+				} );
+				return serial;
+			}
+			const raw = readPublishedAssetJsonSync( path );
+			edit( path, raw );
+			jobs.set( ++serial, { kind: "bytes", buffer: new TextEncoder().encode( JSON.stringify( raw ) ).buffer } );
+			return serial;
+		},
+		/*
+		================
+		take
+		================
+		*/
+		take( id ) {
+			const value = jobs.get( id );
+			jobs.delete( id );
+			return value;
+		},
+		cancel: id => jobs.delete( id )
+	};
+}
+
+test("the renewal Item Mall's whole image list is warm before F10 opens it", t => {
+	if ( !publishedAssetExistsSync( "/assets/data/renewal-mall.json" ) ) {
+		t.skip( "no renewal mall catalogue published" );
+		return;
+	}
+	// A picture only the catalogue's own list names, as most of its 97 are.
+	const listed = "/assets/images/Media_extracted/later/interface/mall/listed-only.texture";
+	const hud = createHudResources(
+		publishedHudAssets( ( path, raw ) => {
+			if ( path.endsWith( "/renewal-mall.json" ) ) raw.images.push( { path: listed } );
+		} ),
+		"http://fixture.invalid"
+	);
+	try {
+		for ( let i = 0; i < 100 && !hud.data(); i++ ) hud.step();
+		assert.equal( hud.error(), null );
+		const data = defined( hud.data() ), warm = new Set( data.warmPaths );
+		assert.ok( data.renewalMall, "the published catalogue decodes" );
+		assert.ok( warm.has( listed ) );
+		assert.deepEqual( data.renewalMall.images.filter( path => !warm.has( path ) ), [] );
+	} finally {
+		hud.dispose();
+	}
+});
+
 test("normal-tile projection covers its interior exactly without scaling source texels", () => {
 	fc.assert(
 		fc.property( fc.integer( { min: 1, max: 800 } ), fc.integer( { min: 1, max: 600 } ), ( w, h ) => {

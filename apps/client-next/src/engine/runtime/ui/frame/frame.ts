@@ -42,6 +42,9 @@ export { beginWindow, endWindow, unloadedImages } from "./admission";
 import { image, rect } from "./draw";
 import { buttonCaptionFit, type CaptionFit, wrappedLabelBand } from "./label-fit";
 
+// A game image path's own extension, before nativeImage maps it to its published file.
+const NATIVE_IMAGE_SUFFIX = ".ddj";
+
 export { image, rect } from "./draw";
 export {
 	equipmentOverlay,
@@ -158,6 +161,21 @@ export function label(
 
 /*
 ================
+chromeFrameParts
+
+The published images of the shared window frame, in frameParts() order.
+frame.chrome.frame is a game path ("Media/interface/frame/mframe_wnd_"),
+so each part goes through nativeImage, as the common window demand does;
+nativeImageFile takes a published URL stem and left every size unknown,
+which dropped the whole ring from the M window and every windowBox.
+================
+*/
+export function chromeFrameParts( frame: UiFrame ): readonly string[] {
+	return frameParts().map( part => nativeImage( frame.chrome.frame + part + NATIVE_IMAGE_SUFFIX ) );
+}
+
+/*
+================
 windowBox
 ================
 */
@@ -182,18 +200,11 @@ export function windowBox(
 		full = frame.full,
 		text = frame.text,
 		white = frame.white;
-	const FRAME = frame.chrome.frame, PARTS = frame.chrome.parts;
 	const r: UiRect = [ x, y, width, height ];
+	const parts = chromeFrameParts( frame );
 	blocks.push( r );
 	rect( frame, { r: r, color: [ .06, .075, .065, .96 ] } );
-	quads.push(
-		...frameRing(
-			r,
-			frameParts().map( part => nativeImageFile( FRAME + part ) ),
-			PARTS.map( part => resources.size( nativeImageFile( FRAME + part ) ) ),
-			full
-		)
-	);
+	quads.push( ...frameRing( r, parts, parts.map( part => resources.size( part ) ), full ) );
 	if ( tile ) {
 		frame.paths.push( tile );
 		// Below the title row, so the title keeps the frame's own texture,
