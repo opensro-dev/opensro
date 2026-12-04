@@ -21,14 +21,16 @@ before any window moves:
 
 Keys are stable identity, never source position (#4456): fields sort by
 name, routes by the pattern they test, and an anonymous function is
-named for its enclosing named function plus an ordinal inside it. A
-pure move or insertion in ui.ts therefore leaves the table unchanged.
-Source lines exist only as check-time diagnostics, computed on failure
-and never committed.
+named for its enclosing named function plus an ordinal inside it.
 
-The census is regenerated, never edited: `--write` rewrites the checked-in
-table, `--check` (the default) fails when the table is stale. Nothing in
-ui.ts moves under this tool; it only reads.
+The census is computed from ui.ts on demand and never committed:
+running this file prints it, and move-identity.mjs builds its field
+list from it. A checked-in copy had to match ui.ts byte for byte, so a
+UI change (one new arrow in `step` renumbers every later `step#anonN`)
+failed CI until its author regenerated the copy, and nobody read the
+regenerated diff. A reviewer of a move PR compares this output at the
+base and the head. Nothing in ui.ts moves under this tool; it only
+reads.
 
 ===========================================================================
 */
@@ -38,21 +40,7 @@ import path from "node:path";
 
 import { root, ts } from "../project.mjs";
 
-const UI_PATH = path.join( root, "src/engine/runtime/ui/ui.ts" );
-const CENSUS_PATH = path.join( root, "tests/runtime/ui-census.json" );
-
-/*
-================
-lineOf
-
-The 1-based line of a node's start in its source file. Check-time
-diagnostics only: a line may be printed when the gate fails, it is
-never written into the census (#4456).
-================
-*/
-function lineOf( file, node ) {
-	return file.getLineAndCharacterOfPosition( node.getStart( file ) ).line + 1;
-}
+export const UI_PATH = path.join( root, "src/engine/runtime/ui/ui.ts" );
 
 /*
 ================
@@ -175,12 +163,10 @@ function isFunctionNode( node ) {
 ================
 routePatterns
 
-Every id pattern one condition tests, as census route rows. The guard's
-line rides in the parallel `lines` list for check-time diagnostics; it
-is not part of the row (#4456).
+Every id pattern one condition tests, as census route rows.
 ================
 */
-function routePatterns( file, fnName, condition, out, lines ) {
+function routePatterns( fnName, condition, out ) {
 	function visit( node ) {
 		if ( !node ) return;
 		if (
@@ -191,7 +177,6 @@ function routePatterns( file, fnName, condition, out, lines ) {
 			for ( const [side, other] of [ [ node.left, node.right ], [ node.right, node.left ] ] ) {
 				if ( isIdish( side ) && ts.isStringLiteral( other ) ) {
 					out.push( { fn: fnName, kind: "exact", pattern: other.text } );
-					lines.push( lineOf( file, node ) );
 				}
 			}
 		}
@@ -201,7 +186,6 @@ function routePatterns( file, fnName, condition, out, lines ) {
 			node.arguments.length === 1 && ts.isStringLiteral( node.arguments[0] )
 		) {
 			out.push( { fn: fnName, kind: "prefix", pattern: node.arguments[0].text } );
-			lines.push( lineOf( file, node ) );
 		}
 		ts.forEachChild( node, visit );
 	}
@@ -210,15 +194,13 @@ function routePatterns( file, fnName, condition, out, lines ) {
 
 /*
 ================
-censusWithLines
+census
 
-Build the census from ui.ts source text, with the source lines of every
-field and route kept beside it for check-time diagnostics. Pure: the
-same text always builds the same table, which is what makes `--check`
-a gate. The lines never enter the table itself (#4456).
+Build the census from ui.ts source text. Pure: the same text always
+builds the same table.
 ================
 */
-export function censusWithLines( text ) {
+export function census( text ) {
 	const file = ts.createSourceFile( "ui.ts", text, ts.ScriptTarget.Latest, true );
 	let createUi = null;
 	for ( const statement of file.statements ) {
@@ -227,9 +209,7 @@ export function censusWithLines( text ) {
 	if ( !createUi || !createUi.body ) throw new Error( "createUi not found in ui.ts" );
 
 	// The mutable fields: `let` declarators declared directly in createUi.
-	// The declaration line is diagnostics only; the key is the name.
 	const fields = new Map();
-	const fieldLines = new Map();
 	for ( const statement of createUi.body.statements ) {
 		if ( !ts.isVariableStatement( statement ) ) continue;
 		if ( !(statement.declarationList.flags & ts.NodeFlags.Let) ) continue;
@@ -239,12 +219,11 @@ export function censusWithLines( text ) {
 					name: declaration.name.text,
 					buckets: {}
 				} );
-				fieldLines.set( declaration.name.text, lineOf( file, declaration ) );
 			}
 		}
 	}
 
-	const routes = [], routeLines = [];
+	const routes = [];
 	const parents = new Map();
 	(function link( node ) {
 		ts.forEachChild( node, child => {
@@ -383,7 +362,7 @@ export function censusWithLines( text ) {
 				current = parents.get( current );
 			}
 			if ( fnName === "activate" || fnName === "event" ) {
-				routePatterns( file, fnName, conditionOf( node ), routes, routeLines );
+				routePatterns( fnName, conditionOf( node ), routes );
 			}
 		}
 		ts.forEachChild( node, child => walk( child, shadow ) );
@@ -399,18 +378,13 @@ export function censusWithLines( text ) {
 		} );
 	// Every guard stays a row, duplicates included: guards that test the
 	// same pattern are told apart by an ordinal among themselves, and
-	// the committed order is the key order (function, kind, pattern,
-	// ordinal), so moving a guard cannot rewrite the table (#4456).
-	const routeLinesByKey = new Map();
-	{
-		const counts = new Map();
-		routes.forEach( ( route, index ) => {
-			const key = route.fn + "\0" + route.kind + "\0" + route.pattern;
-			const ordinal = (counts.get( key ) ?? 0) + 1;
-			counts.set( key, ordinal );
-			route.ordinal = ordinal;
-			routeLinesByKey.set( key + "\0" + ordinal, routeLines[index] );
-		} );
+	// the order is the key order (function, kind, pattern, ordinal), so
+	// moving a guard cannot change the table (#4456).
+	const counts = new Map();
+	for ( const route of routes ) {
+		const key = route.fn + "\0" + route.kind + "\0" + route.pattern;
+		route.ordinal = (counts.get( key ) ?? 0) + 1;
+		counts.set( key, route.ordinal );
 	}
 	routes.sort( ( a, b ) =>
 		byText( a.fn, b.fn ) || byText( a.kind, b.kind ) || byText( a.pattern, b.pattern ) ||
@@ -418,11 +392,9 @@ export function censusWithLines( text ) {
 	);
 
 	const table = {
-		about: "Generated by tools/census/ui-census.mjs from src/engine/runtime/ui/ui.ts. " +
-			"Do not edit: regenerate with --write. Entries are keyed by stable identity " +
-			"(field name; route function, kind and pattern), never by source position, so " +
-			"moving code in ui.ts does not rewrite this file (#4456). A field with more " +
-			"than one bucket is shared; a move PR may only shrink the shared set (docs: #2515).",
+		about: "Printed by tools/census/ui-census.mjs from src/engine/runtime/ui/ui.ts. " +
+			"A field with more than one bucket is shared; a move PR may only shrink the " +
+			"shared set (docs: #2515).",
 		source: "src/engine/runtime/ui/ui.ts",
 		summary: {
 			fields: fieldRows.length,
@@ -432,26 +404,15 @@ export function censusWithLines( text ) {
 		fields: fieldRows,
 		routes
 	};
-	return { table, fieldLines, routeLines: routeLinesByKey };
-}
-
-/*
-================
-census
-
-The census table alone: what the gate compares and the tests read.
-================
-*/
-export function census( text ) {
-	return censusWithLines( text ).table;
+	return table;
 }
 
 /*
 ================
 canonical
 
-The stable text form: sorted keys at every level, two-space indent, so
-two builds of the same census are byte-identical.
+The stable text form: sorted keys at every level, so two prints of the
+same census are byte-identical and diff cleanly.
 ================
 */
 function canonical( value ) {
@@ -467,62 +428,12 @@ function canonical( value ) {
 /*
 ================
 main
+
+Print the census of the current ui.ts.
 ================
 */
 function main() {
-	const write = process.argv.includes( "--write" );
-	const built = censusWithLines( fs.readFileSync( UI_PATH, "utf8" ) );
-	const table = canonical( built.table );
-	const text = JSON.stringify( table, null, "\t" ) + "\n";
-	if ( write ) {
-		fs.writeFileSync( CENSUS_PATH, text );
-		console.log(
-			`ui-census: wrote ${path.relative( root, CENSUS_PATH )} ` +
-				`(${table.summary.fields} fields, ${table.summary.sharedFields} shared, ${table.summary.routes} routes)`
-		);
-		return;
-	}
-	const current = fs.existsSync( CENSUS_PATH ) ? fs.readFileSync( CENSUS_PATH, "utf8" ) : "";
-	if ( current === text ) {
-		console.log(
-			`ui-census: up to date (${table.summary.fields} fields, ` +
-				`${table.summary.sharedFields} shared, ${table.summary.routes} routes)`
-		);
-		return;
-	}
-	console.error( "ui-census: tests/runtime/ui-census.json is stale; run node tools/census/ui-census.mjs --write" );
-	const a = current.split( "\n" ), b = text.split( "\n" );
-	for ( let i = 0; i < Math.max( a.length, b.length ); i++ ) {
-		if ( a[i] !== b[i] ) {
-			console.error(
-				`first difference at line ${i + 1}:\n  census: ${a[i] ?? "(missing)"}\n  built:  ${b[i] ?? "(missing)"}`
-			);
-			// Point at the code, computed now and never committed (#4456):
-			// the field or pattern the differing line names, at its line
-			// in this build of ui.ts.
-			for ( const line of [ b[i] ?? "", a[i] ?? "" ] ) {
-				const named = line.match( /"(name|pattern)": "(.*)"/ );
-				if ( !named ) continue;
-				if ( named[1] === "name" && built.fieldLines.has( named[2] ) ) {
-					console.error(
-						`ui.ts:${built.fieldLines.get( named[2] )} declares field "${named[2]}" in this build`
-					);
-					break;
-				}
-				if ( named[1] === "pattern" ) {
-					for ( const [key, routeLine] of built.routeLines ) {
-						if ( key.split( "\0" )[2] === named[2] ) {
-							console.error( `ui.ts:${routeLine} tests route "${named[2]}" in this build` );
-							break;
-						}
-					}
-					break;
-				}
-			}
-			break;
-		}
-	}
-	process.exit( 1 );
+	console.log( JSON.stringify( canonical( census( fs.readFileSync( UI_PATH, "utf8" ) ) ), null, "\t" ) );
 }
 
 if ( import.meta.filename === path.resolve( process.argv[1] ?? "" ) ) main();
