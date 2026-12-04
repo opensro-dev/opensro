@@ -263,41 +263,28 @@ describe( "the test runner", { concurrency: true }, () => {
 				"and the first tree, now different from the record, reruns too"
 			);
 
-			// Whether a location variable is set is a test input: code branches
-			// on it (assetPacks.mjs reads the pack baseline only when it is set).
+			// The pack baseline is read only through setting() (assetPacks.mjs),
+			// whose Python child leaves a reader uncached; a file that never
+			// reads it keeps its pass whether it is blank, set or moved.
 			const unsetSuite = { SRO_GENERATED_ROOT: first };
 			assert.deepEqual( await runSuite( suite, unsetSuite ), { status: 0, reused: 1, ran: 0, failed: 0 } );
-			// An unnamed release exports it blank, which every reader treats as
-			// unset: blank shares the unset key, so it cannot vouch for a set one.
-			assert.deepEqual(
-				await runSuite( suite, { ...unsetSuite, SRO_ASSET_PACK_BASELINE: " " } ),
-				{ status: 0, reused: 1, ran: 0, failed: 0 },
-				"a blank baseline is the unset key"
-			);
-			assert.deepEqual(
-				await runSuite( suite, {
-					...unsetSuite,
-					SRO_ASSET_PACK_BASELINE: path.join( suite, "baseline-a.json" )
-				} ),
-				{ status: 0, reused: 0, ran: 1, failed: 0 },
-				"a pass with the baseline unset does not vouch for a run with it set"
-			);
-			assert.deepEqual(
-				await runSuite( suite, {
-					...unsetSuite,
-					SRO_ASSET_PACK_BASELINE: path.join( suite, "baseline-b.json" )
-				} ),
-				{ status: 0, reused: 1, ran: 0, failed: 0 },
-				"but another baseline path reuses the pass recorded with one set"
-			);
+			for (
+				const baseline of [ " ", path.join( suite, "baseline-a.json" ), path.join( suite, "baseline-b.json" ) ]
+			) {
+				assert.deepEqual(
+					await runSuite( suite, { ...unsetSuite, SRO_ASSET_PACK_BASELINE: baseline } ),
+					{ status: 0, reused: 1, ran: 0, failed: 0 },
+					`a file that never reads the baseline keeps its pass under "${baseline}"`
+				);
+			}
 		} finally {
 			fs.rmSync( suite, { recursive: true, force: true } );
 		}
 	});
 
 	test("a run under another key keeps this key's records", async () => {
-		// B4: the shared records held one key, so a release check (its feature
-		// flags make another key) replaced the hub's records, and the hub's
+		// B4: the shared records held one key, so a release check (its host
+		// variables make another key) replaced the hub's records, and the hub's
 		// next run replaced the release's: on 11-17 the hub file held 3.
 		const suite = path.join( root, "temp", `test-cache-keys-${process.pid}` );
 		fs.mkdirSync( suite, { recursive: true } );
@@ -306,7 +293,7 @@ describe( "the test runner", { concurrency: true }, () => {
 				path.join( suite, "alone.test.mjs" ),
 				'import { test } from "node:test";\ntest( "alone", () => {} );\n'
 			);
-			const release = { SRO_ARABIA: "on" };
+			const release = { NODE_ENV: "release" };
 			assert.deepEqual( await runSuite( suite ), { status: 0, reused: 0, ran: 1, failed: 0 } );
 			assert.deepEqual( await runSuite( suite, release ), { status: 0, reused: 0, ran: 1, failed: 0 } );
 			assert.deepEqual(
@@ -347,10 +334,41 @@ describe( "the test runner", { concurrency: true }, () => {
 				{ status: 0, reused: 1, ran: 0, failed: 0 },
 				"a variable no code names is no test input"
 			);
-			const flagged = await runRunner( suite, { SRO_ARABIA: "on" } );
+			// A setting the file never reads: a new row or a flipped flag
+			// reran every file of every worktree while the key held the
+			// settings' answers.
+			assert.deepEqual(
+				await runSuite( suite, { SRO_ARABIA: "on" } ),
+				{ status: 0, reused: 1, ran: 0, failed: 0 },
+				"a setting the file never reads keeps its pass"
+			);
+			const probed = await runRunner( suite, { NODE_ENV: "probe" } );
 			assert.match(
-				flagged.stdout,
-				/test cache: no records under this key; the nearest recorded key differs in [^\n]*setting flag SRO_ARABIA[,\n]/
+				probed.stdout,
+				/test cache: no records under this key; the nearest recorded key differs in [^\n]*NODE_ENV: unset -> probe/
+			);
+		} finally {
+			fs.rmSync( suite, { recursive: true, force: true } );
+		}
+	});
+
+	test("a file that reads a build setting is never cached, so no settings key is needed", async () => {
+		// Settings resolve through a Python child (buildSettings.mjs), and a
+		// test that starts one is never recorded (test-input-recorder.mjs).
+		const suite = path.join( root, "temp", `test-cache-setting-${process.pid}` );
+		const settings = pathToFileURL( path.join( root, "..", "..", "scripts", "lib", "buildSettings.mjs" ) ).href;
+		fs.mkdirSync( suite, { recursive: true } );
+		try {
+			fs.writeFileSync(
+				path.join( suite, "reads.test.mjs" ),
+				`import { test } from "node:test";\nimport { setting } from ${JSON.stringify( settings )};\n` +
+					'test( "reads", () => { setting( "SRO_ARABIA" ); } );\n'
+			);
+			assert.deepEqual( await runSuite( suite ), { status: 0, reused: 0, ran: 1, failed: 0 } );
+			assert.deepEqual(
+				await runSuite( suite ),
+				{ status: 0, reused: 0, ran: 1, failed: 0 },
+				"a settings reader reruns every time"
 			);
 		} finally {
 			fs.rmSync( suite, { recursive: true, force: true } );
