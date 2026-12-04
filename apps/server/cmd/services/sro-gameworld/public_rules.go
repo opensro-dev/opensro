@@ -44,6 +44,7 @@ import (
 	"opensro.online/server/internal/game/sookarena"
 	"opensro.online/server/internal/game/tombbox"
 	"opensro.online/server/internal/game/tunables"
+	"opensro.online/server/internal/game/uniquehistory"
 	"opensro.online/server/internal/game/uniquestatus"
 	"opensro.online/server/internal/game/world/alexandria"
 	"opensro.online/server/internal/game/world/battlearena"
@@ -871,6 +872,10 @@ func publicRules(items *action.Runtime) publicstats.RulesResponse {
 				Native: "No window lists the uniques; a spawn or a kill is announced as it happens and then is gone.",
 				Now:    "The Unique Status window (Experimental row) lists every unique with its level, Alive or Dead, and for the dead when it died (server time) and who killed it - the same states and kill record as the public API's uniques page. A player can mark uniques to be told in game, and in the browser, when they spawn or die.",
 				Why:    "Feature request (#3531), so hunters can see which uniques are up without leaving the game; the original silence returns with one setting, and no respawn timing is ever shown."},
+			{Flag: uniquehistory.EnvUniqueHistory, On: uniquehistory.Enabled(os.Getenv),
+				Native: "A unique kill is announced as it happens and then is gone; no kill history is kept for players.",
+				Now:    "The Unique History window (Main Menu, its own Experimental row) lists the shard's latest hundred unique kills - the unique, who killed it and when (server time) - from the same kill record as the public API's uniques page.",
+				Why:    "Owner ask in the Main Menu epic (#3256), split out as #4961, so hunters can see who took a unique without leaving the game; the original silence returns with one setting, and no respawn timing is ever shown."},
 			{Flag: action.EnvJobKillNoticeRepeat, On: action.AnnouncementsFromEnv().JobKillRepeat,
 				Native: fmt.Sprintf("The same two players' job kills are announced at most once every %d minutes.",
 					settings.Int(tunables.JobKillRepeatMinutes)),
