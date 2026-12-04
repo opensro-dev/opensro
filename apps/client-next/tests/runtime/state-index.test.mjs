@@ -21,16 +21,29 @@ const PREDICTED_TOKEN = 40;
 
 /*
 ================
+entityOf
+
+A test row as the entity state the index reads: it reads gid and kind only.
+================
+*/
+/** @returns {import("../../src/engine/contracts/world").EntityState} */
+function entityOf( row ) {
+	return /** @type {any} */ (row);
+}
+
+/*
+================
 gameplayOf
 ================
 */
+/** @returns {import("../../src/engine/contracts/gameplay").GameplayState} */
 function gameplayOf( casts, vitals ) {
-	return { casts, vitals };
+	return /** @type {any} */ ({ casts, vitals });
 }
 
 test("a frozen batch that arrives again keeps its indices", () => {
 	const index = createCharacterStateIndex();
-	const entities = Object.freeze( [ { gid: FIRST_GID }, { gid: SECOND_GID } ] );
+	const entities = Object.freeze( [ entityOf( { gid: FIRST_GID } ), entityOf( { gid: SECOND_GID } ) ] );
 	const casts = Object.freeze( [ { caster: FIRST_GID, token: CAST_TOKEN } ] );
 	const vitals = Object.freeze( [ { gid: FIRST_GID, hp: FULL_HP } ] );
 	const first = index.update( entities, gameplayOf( casts, vitals ) );
@@ -45,19 +58,19 @@ test("a frozen batch that arrives again keeps its indices", () => {
 
 test("an array edited in place is indexed again", () => {
 	const index = createCharacterStateIndex();
-	const entities = [ { gid: FIRST_GID } ];
+	const entities = [ entityOf( { gid: FIRST_GID } ) ];
 	index.update( entities, null );
-	const replaced = { gid: FIRST_GID, moving: true };
+	const replaced = entityOf( { gid: FIRST_GID, moving: true } );
 	entities[0] = replaced;
 	assert.equal( index.update( entities, null ).entitiesByGid.get( FIRST_GID ), replaced );
-	entities.push( { gid: SECOND_GID } );
+	entities.push( entityOf( { gid: SECOND_GID } ) );
 	assert.equal( index.update( entities, null ).entitiesByGid.size, 2 );
 });
 
 test("the per-batch sets follow their rows", () => {
 	const index = createCharacterStateIndex();
-	const structure = { gid: SECOND_GID, kind: "structure" };
-	const entities = Object.freeze( [ { gid: FIRST_GID, kind: "player" }, structure ] );
+	const structure = entityOf( { gid: SECOND_GID, kind: "structure" } );
+	const entities = Object.freeze( [ entityOf( { gid: FIRST_GID, kind: "player" } ), structure ] );
 	const casts = Object.freeze( [ { caster: FIRST_GID, token: CAST_TOKEN, predictedToken: PREDICTED_TOKEN } ] );
 	const vitals = Object.freeze( [ { gid: FIRST_GID, hp: 0 }, { gid: SECOND_GID, hp: FULL_HP } ] );
 	const sets = index.update( entities, gameplayOf( casts, vitals ) );
