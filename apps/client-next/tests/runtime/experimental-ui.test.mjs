@@ -363,7 +363,7 @@ paints only its row:step buttons.
 ================
 */
 function rowOf( control ) {
-	const id = control.id.split( ":" )[ 0 ];
+	const id = control.id.split( ":" )[0];
 	return ROW_IDS.has( id ) ? id : undefined;
 }
 
