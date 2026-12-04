@@ -207,7 +207,8 @@ names: the scripts the closure's code may run. namedPython false leaves
 out the Python files a Node module names: exportsCodeHash follows only
 those its reached text names. stopped names modules the walk does not
 enter at all (exportsCodeHash's stop list): neither keyed nor followed,
-so what only a stopped module names leaves with it.
+so what only a stopped module names leaves with it. A stopped data file
+is left out the same way, though a Python module names it.
 ================
 */
 async function walkClosure(
@@ -254,7 +255,7 @@ async function walkClosure(
 				// fingerprints itself.
 				for ( const folder of [ directory, path.join( repositoryRoot, SCRIPTS_DATA ) ] ) {
 					const data = path.join( folder, match[1] );
-					if ( existsSync( data ) ) seen.set( data, true );
+					if ( existsSync( data ) && !stopped.has( data ) ) seen.set( data, true );
 				}
 			}
 			continue;
