@@ -1070,7 +1070,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 			{ boothModels: published.boothModels, items: published.items, resources, renderer }
 		);
 		fortressFlags.present(
-			{ gameplay, next },
+			{ gameplay, next, clocks },
 			{ flags: [ ...published.fortressFlags.values() ], crests, resources, renderer }
 		);
 		for ( const gid of avatarOverrides.keys() ) if ( !active.has( gid ) ) avatarOverrides.delete( gid );

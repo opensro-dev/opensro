@@ -14,6 +14,7 @@ cloth with the crest through an assembly whose crest part skins it.
 ===========================================================================
 */
 import type { CharacterActor } from "@/engine/contracts/character";
+import type { FrameClocks } from "@/engine/foundation/animation/actor-clock";
 import type { GameplayState } from "@/engine/contracts/gameplay";
 import type { Renderer } from "@/engine/contracts/runtime";
 import { CHARACTER_ACTORS } from "@/engine/foundation/animation/character-budget";
@@ -37,6 +38,23 @@ FortressFlagFrame
 export interface FortressFlagFrame {
 	readonly gameplay: GameplayState | null;
 	readonly next: Map<number, CharacterActor>;
+	// The frame's clock table (actor-clock.ts); absent, each banner is
+	// built afresh.
+	readonly clocks?: FrameClocks;
+}
+
+/*
+================
+FlagState
+
+One added banner: its actor id, the refresh current when it was added,
+and the actor last published for it (keptFlag).
+================
+*/
+interface FlagState {
+	gid: number;
+	addedWith: FortressFlagRefresh | undefined;
+	kept?: CharacterActor;
 }
 
 /*
@@ -61,7 +79,7 @@ createFortressFlagPresentation
 export function createFortressFlagPresentation( allocateActor: () => number ) {
 	// The added banners by "<flag>:<placement>": the actor id and the
 	// refresh current when the banner was added.
-	const added = new Map<string, { gid: number; addedWith: FortressFlagRefresh | undefined; }>();
+	const added = new Map<string, FlagState>();
 	return {
 		/*
 		================
@@ -87,7 +105,7 @@ export function createFortressFlagPresentation( allocateActor: () => number ) {
 						added.set( key, state );
 					}
 					const actor = flagActor( state, flag.resource.glb, placement, frame, bindings );
-					if ( actor ) next.set( actor.gid, actor );
+					if ( actor ) next.set( actor.gid, keptFlag( state, actor, frame.clocks ) );
 				}
 			}
 			for ( const key of added.keys() ) if ( !near.has( key ) ) added.delete( key );
@@ -105,6 +123,25 @@ export function createFortressFlagPresentation( allocateActor: () => number ) {
 
 /*
 ================
+keptFlag
+
+The banner's actor to publish this frame. A banner stands on its
+placement and plays no clip, so only its model (the crest arriving)
+ever changes it: while the model holds, the kept actor is published
+again with its clock in the frame's table (actor-clock.ts), and the
+renderer copies only its clocks. Built afresh every frame it was copied
+in full every frame (#4751: 7,885 full copies in the settle scenario).
+================
+*/
+function keptFlag( state: FlagState, built: CharacterActor, clocks: FrameClocks | undefined ): CharacterActor {
+	if ( !clocks ) return built;
+	if ( state.kept?.model !== built.model ) state.kept = Object.freeze( built );
+	clocks.set( state.kept, { time: built.time } );
+	return state.kept;
+}
+
+/*
+================
 flagActor
 
 The banner's actor, wearing its crest once the crest is resident (its own
@@ -112,7 +149,7 @@ cloth until then), or undefined while the banner is not.
 ================
 */
 function flagActor(
-	state: { gid: number; addedWith: FortressFlagRefresh | undefined; },
+	state: FlagState,
 	glb: string,
 	placement: FortressFlagPlacement,
 	frame: FortressFlagFrame,
