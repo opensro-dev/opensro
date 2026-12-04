@@ -66,11 +66,11 @@ func TestWithJanganCaveExtraNests(t *testing.T) {
 	if err != nil || len(off.Nests) != 1 {
 		t.Fatalf("off: %d nests, %v", len(off.Nests), err)
 	}
-	row, err := parseCaveExtraNest("MOB_TQ_A\t32772\t100\t5\t200\t900.0\t6.0\t1200.0\t9")
+	row, err := parseNestCopy("MOB_TQ_A\t32772\t100\t5\t200\t32772\t900.0\t6.0\t1200.0\t9")
 	if err != nil {
 		t.Fatal(err)
 	}
-	on, err := template.withCaveExtraNests([]caveExtraNest{row})
+	on, err := template.withNestCopies(EnvJanganCaveExtraNests, []nestCopy{row}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestWithJanganCaveExtraNests(t *testing.T) {
 		t.Fatalf("copy policy: %+v", copied)
 	}
 	row.source.Codename = "MOB_TQ_MISSING"
-	if _, err := template.withCaveExtraNests([]caveExtraNest{row}); err == nil {
+	if _, err := template.withNestCopies(EnvJanganCaveExtraNests, []nestCopy{row}, nil); err == nil {
 		t.Fatal("a copy without its source was accepted")
 	}
 }
