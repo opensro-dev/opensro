@@ -21,7 +21,6 @@ apps/client-next/src/engine/foundation/animation/orb-mover.ts
 apps/client-next/src/engine/foundation/animation/palette-bindings.ts
 apps/client-next/src/engine/foundation/animation/particle-emission.ts
 apps/client-next/src/engine/foundation/animation/particle-rotation.ts
-apps/client-next/src/engine/foundation/animation/pose-lod.ts
 apps/client-next/src/engine/foundation/animation/posture.ts
 apps/client-next/src/engine/foundation/animation/presentation-ids.ts
 apps/client-next/src/engine/foundation/animation/preview-idle.ts
