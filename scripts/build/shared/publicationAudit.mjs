@@ -11,8 +11,9 @@ no owner claims (indexClaimReport), and the release packager refuses an
 index with unclaimed assets, or with claimed assets missing from it
 (verifyIndexClaims). The audit also refuses the other direction: a
 claimed file that is not on disk (a damaged copy of the tree renamed
-it), and an unclaimed name that is not ASCII (the damaged spelling
-itself), so a published manifest can never lose a claimed path silently.
+it), and an unclaimed name that is neither ASCII nor Hangul (the damaged
+spelling itself), so a published manifest can never lose a claimed path
+silently.
 
 Split from publicationLedger.mjs on that boundary: the ledger writes
 claims while a build runs; nothing here writes a claim.
@@ -56,6 +57,13 @@ const FOLDER_SEGMENTS = 5;
 // the pack index (3 of 42,358 claims). A claimed file anywhere else
 // belongs in the index.
 const LOOSE_FILE = /^\/assets\/fonts\/[^/]+\.ttf$/i;
+// A damaged spelling: a character that is neither ASCII nor Hangul. The
+// game names its files in Korean, and the 2026-11-10 copy damage read
+// those Hangul names through the wrong code page (U+221E U+00F1 U+00E6
+// for a rock texture). A Hangul name is the source's own spelling: the
+// BC7 variant set (#5425) mirrors it, and a stale one left when that set
+// was turned off (#5460) is an unclaimed file to archive, not damage.
+const DAMAGED_NAME = /[^\x00-\x7F\u1100-\u11FF\u3130-\u318F\uAC00-\uD7AF]/;
 
 /*
 ================
@@ -148,7 +156,7 @@ export async function auditClaims( groups, options = {} ) {
 	}
 	missingClaimed.sort( ( left, right ) => compareText( left.path, right.path ) );
 	const suspectNames = [ ...onDisk.values() ]
-		.filter( publicPath => /[^\x00-\x7F]/.test( publicPath ) && !isClaimed( publicPath, status.claimed ) )
+		.filter( publicPath => DAMAGED_NAME.test( publicPath ) && !isClaimed( publicPath, status.claimed ) )
 		.sort()
 		.map( publicPath => ({ path: publicPath }) );
 	const complete = status.missingOwners.length === 0;
@@ -178,7 +186,7 @@ export async function auditClaims( groups, options = {} ) {
 	}
 	if ( complete && suspectNames.length > 0 ) {
 		throw new Error(
-			`${suspectNames.length} file(s) under the public tree have non-ASCII names no build owner claims; ` +
+			`${suspectNames.length} file(s) under the public tree have damaged non-ASCII names no build owner claims; ` +
 				"a name like that is a damaged (mojibake) copy of a claimed name, not output of this pipeline " +
 				"(restore the claimed name or remove the file by hand; nothing was archived): " +
 				suspectNames.slice( 0, AUDIT_NAMED ).map( row => row.path ).join( ", " )
