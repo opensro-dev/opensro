@@ -7,9 +7,9 @@ A builder that reads the game tree (lib/gameTree.mjs) through
 buildGameTree() is driven in a test by laying the fixture's files
 under a temp folder as <Archive>/<path>, making the tree over that
 folder alone the build's for the run, then putting the previous one
-back. The folder is also the tree's first overlay root: a caller
-handed a root (the unmoved object builder) reads the same files
-under it.
+back. Reads are keyed by game entry, so a fixture that relocates its
+folder and reinstalls the tree over the new home reuses what the old
+home's build recorded.
 
 ===========================================================================
 */

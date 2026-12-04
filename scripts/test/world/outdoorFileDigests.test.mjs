@@ -80,3 +80,18 @@ test("a shared store's unmoved game read is not read again; a moved one is", asy
 		}
 	} );
 });
+
+// A read that arrived as the file a tree laid it as keys by the game
+// entry it is laid from (#5204 lane D): the two spellings are one
+// dependency, so a record written against either reuses.
+test("a laid file digests as the game read of its entry", async t => {
+	const root = await mkdtemp( path.join( os.tmpdir(), "sro-outdoor-digests-" ) );
+	t.after( () => rm( root, { recursive: true, force: true } ) );
+	await withGameTree( { "Data/res/object.bsr": "laid bytes" }, async () => {
+		const laid = buildGameTree().laidFile( "Data/res/object.bsr" );
+		assert.equal(
+			await contentDigestOfFileSet( [ laid ] ),
+			await contentDigestOfFileSet( [ "game:Data/res/object.bsr" ] )
+		);
+	} );
+});
