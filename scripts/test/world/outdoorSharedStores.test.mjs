@@ -19,7 +19,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 import { createHash } from "node:crypto";
-import { cp, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -31,13 +31,16 @@ import { publishedFile } from "../../build/world/io.mjs";
 import {
 	closeOutdoorActionStore,
 	commitSectorUsage,
-	readObjectUsageAggregate
+	commitSharedRecord,
+	readObjectUsageAggregate,
+	readSharedRecord
 } from "../../build/world/outdoorRegionLedger.mjs";
 import {
 	buildOutdoorSharedObjectResources,
 	OUTDOOR_WORLD_OBJECT_MESH_ROOT_PUBLIC_PATH
 } from "../../build/world/outdoorSharedStores.mjs";
 import { OUTDOOR_WORLD_OBJECT_INDEX_PUBLIC_PATH } from "../../build/world/constants.mjs";
+import { buildGameTree } from "../../lib/gameTree.mjs";
 import { installGameTree, layGameFile } from "./gameFiles.mjs";
 
 const BUILDER = "fixture-builder";
@@ -97,8 +100,8 @@ async function makeFixture() {
 		calls.count += 1;
 		// A directory listing among the tracked reads: its recorded
 		// identity must relocate with the tree like any file read.
-		await readdir( path.join( options.extractedRoot, "Map", "res" ) );
-		const geometry = await readFile( path.join( options.extractedRoot, "Map", "res", "fixture.bsr" ) );
+		buildGameTree().files( "Map/res" );
+		const geometry = buildGameTree().read( "Map/res/fixture.bsr" );
 		return {
 			bsr: options.objectDefinitions.map( ( definition ) => ({
 				objectId: definition.objectId,
@@ -536,6 +539,41 @@ test("relocating the whole tree keeps reuse: file and directory reads resolve un
 		}
 	} finally {
 		await rm( movedRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 } );
+		await cleanup( fixture );
+	}
+});
+
+test("a record whose reads carry the legacy extracted spelling still reuses", async () => {
+	const fixture = await makeFixture();
+	try {
+		await buildOutdoorSharedObjectResources( fixture.options );
+		assert.equal( fixture.calls.count, 1 );
+
+		// Re-spell the committed reads the way a record written before
+		// laid reads were keyed by their game entry spelled them
+		// (#5204 lane D): the file under the extracted tree, and its
+		// folder listing likewise. Both resolve to the same game reads,
+		// so the store the old record describes still stands.
+		const record = readSharedRecord( fixture.recordsRoot, "object-index" );
+		const legacy = record.references.map( ( reference ) => {
+			if ( typeof reference !== "object" || reference === null || typeof reference.read !== "string" ) {
+				return reference;
+			}
+			if ( reference.read.startsWith( "game:list:" ) ) {
+				const folder = reference.read.slice( "game:list:".length ).replace( "/", "_extracted/" );
+				return { ...reference, read: `list:extracted:${folder}` };
+			}
+			if ( reference.read.startsWith( "game:" ) ) {
+				const file = reference.read.slice( "game:".length ).replace( "/", "_extracted/" );
+				return { ...reference, read: `extracted:${file}` };
+			}
+			return reference;
+		} );
+		commitSharedRecord( fixture.recordsRoot, { ...record, references: legacy } );
+
+		await buildOutdoorSharedObjectResources( fixture.options );
+		assert.equal( fixture.calls.count, 1, "legacy read keys resolve to the same game reads" );
+	} finally {
 		await cleanup( fixture );
 	}
 });

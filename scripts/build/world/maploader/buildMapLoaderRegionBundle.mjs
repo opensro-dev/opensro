@@ -13,7 +13,7 @@ import {
 	MAPT_NATIVE_LIGHT_BYTES,
 	WATER_NORMAL_FRAME_DURATION_MS
 } from "../constants.mjs";
-import { gameRoot, toHex16 } from "../paths.mjs";
+import { toHex16 } from "../paths.mjs";
 import { buildGameTree, extractedGamePath } from "../../../lib/gameTree.mjs";
 import { decodeJmxText } from "../../shared/jmxBinaryReader.mjs";
 import {
@@ -165,11 +165,6 @@ export async function buildJmxWorldRegionBundle( options ) {
 	const objectResources = options.objectResources ??
 		(await buildTitleSectorObjectResources( {
 			area,
-			// The unmoved object builder still reads a root (its own
-			// lane moves it): the tree's first overlay is that root,
-			// the extracted tree of the build's game root.
-			extractedRoot: tree.roots().overlayRoots[0],
-			gameRoot,
 			objectDefinitions,
 			placements: objects.placements
 		} ));
