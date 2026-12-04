@@ -46,27 +46,33 @@ const (
 	// port-only like the Spirit, with a socket of its own past it.
 	balloonKind uint16 = 0x6ec
 
-	tid4Shift = 11
+	tid4Shift uint = 11
 
 	// Sockets 1..4 are the v1.150 avatar sockets, numbered by TID4 (hat,
 	// dress, attachment, flag). SpiritSocket is the Spirit's own.
-	FirstAvatarSocket = 1
-	LastAvatarSocket  = 4
-	SpiritSocket      = 5
+	FirstAvatarSocket int = 1
+	LastAvatarSocket  int = 4
+	SpiritSocket      int = 5
 
 	// BalloonSocket is the balloon's own socket, past the Spirit's.
-	BalloonSocket = 6
+	BalloonSocket int = 6
+)
 
-	// AvatarStorageSlots is the v1.150 avatar storage (slots 0..3);
-	// SpiritSlot is the fifth storage slot the Spirit alone may hold.
-	AvatarStorageSlots       = 4
-	SpiritSlot         uint8 = 4
-	StorageSlots             = 5
+// The avatar storage sizes: the v1.150 storage (slots 0..3), the
+// storage grown by a worn Spirit, and the storage grown past it by a
+// worn balloon. Untyped: each is read as a slot count, a capacity and
+// a slot bound, in whichever width the reader holds.
+const (
+	AvatarStorageSlots  = 4
+	StorageSlots        = 5
+	BalloonStorageSlots = 6
+)
 
-	// BalloonSlot is the sixth storage slot the balloon alone may hold,
-	// and BalloonStorageSlots the avatar storage grown past it.
-	BalloonSlot         uint8 = 5
-	BalloonStorageSlots       = 6
+// The storage slots only one kind may hold: the Spirit's fifth and
+// the balloon's sixth.
+const (
+	SpiritSlot  uint8 = 4
+	BalloonSlot uint8 = 5
 )
 
 /*
