@@ -112,6 +112,10 @@ Also:
   `Player-note:` trailer of the merged commit, so a note left only in the pull
   request's text never reaches players. `Player-note-retract: #<pr>` withdraws
   every note of that pull request, so restate the ones that stay.
+- **A note about a setting states what the shard ships.** A port-only
+  setting changes nothing for players until the shipped settings turn it
+  on, so its note waits for the change that does. #4924's "The level cap is
+  now 100" described a value the shard never shipped (it holds 90).
 - **Say whether an open browser tab still copes.** A release that keeps the
   browser protocol leaves every open tab running the old client. A commit
   that changes what a tab receives or decodes carries the trailer
