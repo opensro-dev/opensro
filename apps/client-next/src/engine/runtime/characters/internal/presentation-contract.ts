@@ -187,6 +187,19 @@ export type DeathModel = SecondaryModel;
 
 /*
 ================
+FortressFlagModel
+
+The manifest's fortress-flag row: the baked banner and its
+force_addobject.txt placements (fortress-flags.ts).
+================
+*/
+export interface FortressFlagModel {
+	readonly resource: SecondaryModel;
+	readonly placements: readonly import("@/engine/foundation/gameplay/fortress-flags").FortressFlagPlacement[];
+}
+
+/*
+================
 ItemPresentation
 
 One item's presentation row, keyed by its RefObjID (itemsByRefObjId).

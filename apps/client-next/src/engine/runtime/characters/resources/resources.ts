@@ -22,11 +22,20 @@ import type { Renderer } from "@/engine/contracts/runtime";
 import type { NativeTexture } from "@/engine/contracts/texture";
 import { recordDegradation, type DegradationRecord } from "@/engine/foundation/session/degradation-record";
 import { isEffectProgramModel } from "@/engine/foundation/assets/effect-programs";
+import { GUILD_CREST_BYTES, GUILD_CREST_SIZE, isGuildCrestPath } from "@/engine/foundation/ui/guild-crest";
 // A failed resource has its own retry deadline. It never stops actor reconciliation.
 
 // The degraded code a missing effect program reports (#4823): the same
 // family as asset-packs-check-failed (assets.ts), filed per program.
 const EFFECT_PROGRAM_MISSING = "effect-program-missing";
+// A guild crest admitted as a model: one 16x16 image, nothing drawn of its
+// own (a fortress banner's skins attachment).
+const GUILD_CREST_MODEL: CharacterModel = {
+	nodes: [],
+	primitives: [],
+	clips: [],
+	images: [ { width: GUILD_CREST_SIZE, height: GUILD_CREST_SIZE } ]
+};
 
 /*
 ================
@@ -327,12 +336,21 @@ export function createCharacterResources(
 		// A model's own reservation is the slot it starts in.
 		if ( openSlots( model ? path : undefined ) === 0 ) return;
 		try {
-			if ( !path.startsWith( "/assets/" ) || path.includes( ".." ) || path.includes( "\\" ) ) {
+			const crest = isGuildCrestPath( path );
+			if ( !crest && (!path.startsWith( "/assets/" ) || path.includes( ".." ) || path.includes( "\\" )) ) {
 				throw new Error( "Unpublished character resource" );
 			}
-			const decode = model ? (isEffectProgramModel( path ) ? "effect" : "character") : undefined;
+			const decode = crest ?
+				"crest" :
+				model ?
+				(isEffectProgramModel( path ) ? "effect" : "character") :
+				undefined;
 			jobs.set( path, {
-				id: assets.request( new URL( path, origin ).href, assetRequestBudget( decode ), decode ),
+				id: assets.request(
+					new URL( path, origin ).href,
+					crest ? GUILD_CREST_BYTES : assetRequestBudget( decode ),
+					decode
+				),
 				path,
 				model
 			} );
@@ -390,6 +408,15 @@ export function createCharacterResources(
 					completed.path,
 					new Map( model.clips.map( clip => [ clip.name, clip.duration ] ) )
 				);
+				loaded.set( completed.path, ++useStamp );
+				failures.delete( completed.path );
+			} else if ( completed.model && result.kind === "image" && isGuildCrestPath( completed.path ) ) {
+				// A guild crest is a model of one image and no geometry: a
+				// fortress banner's assembly draws its cloth with it (skins).
+				const images = [ result.image ];
+				costs.set( completed.path, characterBytes( GUILD_CREST_MODEL, images ) );
+				renderer.setCharacterModel( completed.path, GUILD_CREST_MODEL, images );
+				durations.set( completed.path, new Map() );
 				loaded.set( completed.path, ++useStamp );
 				failures.delete( completed.path );
 			} else if ( completed.animation && result.kind === "bytes" ) {

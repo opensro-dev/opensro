@@ -21,6 +21,7 @@ import type { AssetOwner } from "@/engine/contracts/assets";
 import type { UiTexture } from "@/engine/contracts/texture";
 import { decodeNativeTexture } from "@/engine/foundation/assets/native-texture";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
+import { GUILD_CREST_BYTES, isGuildCrestPath } from "@/engine/foundation/ui/guild-crest";
 
 const DEFAULT_ICON = nativeImage( "Media/icon/icon_default.ddj" );
 // The icon lane is the directory the default icon lives in.
@@ -59,7 +60,7 @@ export function createUiAssets(
 	// icons that ride icon_default. Both outlive demand up to a bound.
 	const missing = new Set<string>(), fallback = new Set<string>();
 	const isNativeTexture = ( path: string ) => path.endsWith( ".texture" );
-	const crest = ( path: string ) => /\/marks\/[GA][0-9]{1,10}_[0-9]{1,10}_[0-9]{1,10}\.crb$/.test( path );
+	const crest = isGuildCrestPath;
 	let disposed = false;
 	let wanted = new Set<string>();
 	let previousPaths: readonly string[] = [], settled = false;
@@ -244,7 +245,7 @@ export function createUiAssets(
 						path,
 						assets.request(
 							new URL( request, base ).href,
-							crest( request ) ? 256 : 4 * 1024 * 1024,
+							crest( request ) ? GUILD_CREST_BYTES : 4 * 1024 * 1024,
 							// A native texture arrives as its container bytes.
 							crest( request ) ? "crest" : isNativeTexture( request ) ? undefined : "png",
 							{ lane: "interface" }

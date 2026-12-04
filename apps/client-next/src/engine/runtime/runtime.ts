@@ -1267,7 +1267,10 @@ export function startRuntime(
 					return;
 				}
 				const state = simulation.pollSession();
-				if ( state ) sessionState = state;
+				if ( state ) {
+					sessionState = state;
+					characters.crestSource( state.marksBase, state.crestPrefix );
+				}
 				const batch = simulation.pollWorld();
 				if ( batch ) {
 					try {

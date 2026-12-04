@@ -333,4 +333,8 @@ export interface CharacterAttachment {
 	readonly model: string;
 	readonly parts: readonly string[];
 	readonly covers: readonly number[];
+	// The body primitives (by material name) that draw this attachment's
+	// first image instead of their own: the fortress banner's crest
+	// (fortress-flags.ts, client 4B89F0 -> A962A0 texture override).
+	readonly skins?: readonly string[];
 }

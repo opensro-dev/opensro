@@ -4083,6 +4083,9 @@ the next full prepare pass, so this may run between frames.
 				}
 				const offset = pixels.length;
 				pixels.push( ...resource.images );
+				for ( const [i, primitive] of primitives.entries() ) {
+					if ( part.skins?.includes( primitive.name ) ) primitives[i] = { ...primitive, image: offset };
+				}
 				for ( const primitive of resource.model.primitives ) {
 					if ( part.parts.includes( primitive.name.replace( /^part:/, "" ) ) ) {
 						const joints = primitive.joints.map( joint => {
