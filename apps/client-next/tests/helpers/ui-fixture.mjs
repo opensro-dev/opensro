@@ -102,15 +102,30 @@ export function uiFixture(
 ) {
 	const scenes = [], products = [], textures = [], sounds = [], requested = [], pending = new Map();
 	let nextId = 0;
+	// Set by throttle(): an image lane with few slots that serves a few
+	// images per tick, oldest request first, as the asset worker does.
+	let lane = null;
+	const isImage = entry => !!entry?.path && (entry.path.endsWith( ".png" ) || entry.path.endsWith( ".texture" ));
+	/*
+	================
+	imagesInFlight
+	================
+	*/
+	function imagesInFlight() {
+		let count = 0;
+		for ( const entry of pending.values() ) if ( isImage( entry ) ) count++;
+		return count;
+	}
 	const ui = createUi( uiPorts(
 		{
-			available: () => 8,
+			available: () => lane ? Math.max( 0, lane.slots - imagesInFlight() ) : 8,
 			// The fixture's published build carries the HD set (#2800), so
 			// the Experimental HD row is listed in fixture scenes.
 			hdAvailable: () => true,
 			take: id => {
 				const bytes = pending.get( id );
 				if ( bytes?.path && hold( bytes.path ) ) return null;
+				if ( lane && isImage( bytes ) && !lane.ready.has( id ) ) return null;
 				pending.delete( id );
 				return bytes?.error ?
 					{ kind: "error", id, error: bytes.error } :
@@ -265,6 +280,32 @@ export function uiFixture(
 	return {
 		requested,
 		sounds,
+		/*
+		================
+		throttle
+
+		From now on images load through `slots` concurrent requests and
+		only when tick() serves them.
+		================
+		*/
+		throttle( slots, perTick ) {
+			lane = { slots, perTick, ready: new Set() };
+		},
+		/*
+		================
+		tick
+
+		One worker tick of a throttled lane: its oldest image requests finish.
+		================
+		*/
+		tick() {
+			if ( !lane ) return;
+			lane.ready.clear();
+			for ( const [id, entry] of pending ) {
+				if ( lane.ready.size === lane.perTick ) break;
+				if ( isImage( entry ) ) lane.ready.add( id );
+			}
+		},
 		rawStep: checkedStep,
 		ui: {
 			...ui,

@@ -130,11 +130,17 @@ export function createFortressWarHud() {
 		observe
 
 		Follows the worker's answers. An answer after a request opens the
-		window; later answers refresh it while it is open.
+		window; later answers refresh it while it is open. No application
+		means a new session, whose worker numbers its answers from 1 again
+		(#5595).
 		================
 		*/
 		observe( sequence: number | undefined ) {
-			if ( sequence === undefined || sequence === seen ) return;
+			if ( sequence === undefined ) {
+				seen = 0;
+				return;
+			}
+			if ( sequence === seen ) return;
 			seen = sequence;
 			if ( requested !== null ) {
 				npc = requested;
