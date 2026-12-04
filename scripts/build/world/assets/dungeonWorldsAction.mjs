@@ -104,6 +104,12 @@ export function dungeonWorldsAction( sectors, root = publicRoot ) {
 		],
 		code: [ MODULE_FILE ],
 		params: { sectors },
+		// The outputs are only ever replaced whole: the JSON minify pass
+		// publishes the manifest through a temp file and a rename
+		// (publishBytesAtomically) and skips the region .json.gz files, so
+		// the store and the tree may share one copy. Copied, they held
+		// 109 MB twice in one staging (fastdup over build/, #5204).
+		link: true,
 		discoverRoots: DUNGEON_READ_ROOTS,
 		run: async () => {
 			await buildDungeonResourceManifest( { targetPath: manifestPath } );

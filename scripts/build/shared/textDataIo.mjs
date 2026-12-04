@@ -25,7 +25,8 @@ import {
 import path from "node:path";
 import { buildStatePath } from "../../lib/generatedRoot.mjs";
 import { removeIdleEntries } from "./cacheRetention.mjs";
-import { readdir } from "node:fs/promises";
+import { placeObjectSync } from "./fileLink.mjs";
+import { readdir, rm, stat } from "node:fs/promises";
 
 import { buildGameTree, canonicalGamePath, TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
 
@@ -46,6 +47,13 @@ export const TEXTDATA_MAX_IDLE_MS = 24 * 60 * 60 * 1000;
 // A laid folder, or a laying a killed build left: <key>[.laying-<pid>].
 // The Go test helper's own layings (clientdata.go: <size>-<mtime>) are not.
 const TEXTDATA_ENTRY_NAME = new RegExp( `^[0-9a-f]{${TEXTDATA_KEY_CHARS}}(\\${STAGING_SUFFIX}\\d+)?$` );
+// Every laid file's bytes, once, by sha256 (layTextdata): a laid folder
+// holds hard links into it, so a new laying writes only the files that
+// changed. Sharded by the first TEXTDATA_SHARD_CHARS of the digest.
+const TEXTDATA_OBJECTS = "objects";
+const TEXTDATA_SHARD_CHARS = 2;
+// An object no laid folder links any more has this one link left (its own).
+const LINKS_OF_AN_UNUSED_OBJECT = 1;
 let laidTextdataDir = null;
 
 /**
@@ -209,7 +217,7 @@ export function retailTextdataDir() {
 	for ( const gamePath of files ) hash.update( gamePath ).update( tree.read( gamePath ) );
 	const dir = buildStatePath( TEXTDATA_CACHE_ENTRY, hash.digest( "hex" ).slice( 0, TEXTDATA_KEY_CHARS ) );
 	if ( existsSync( dir ) ) markUsed( dir );
-	else layTextdata( tree, files, dir );
+	else layTextdata( tree, files, dir, buildStatePath( TEXTDATA_CACHE_ENTRY, TEXTDATA_OBJECTS ) );
 	laidTextdataDir = dir;
 	return dir;
 }
@@ -235,33 +243,113 @@ function markUsed( dir ) {
 pruneRetailTextdata
 
 Removes the laid textdata folders (and abandoned layings) no build used
-for TEXTDATA_MAX_IDLE_MS. Called by the build's cache prune step
-(resourceBuild.mjs). Returns the removed names.
+for TEXTDATA_MAX_IDLE_MS, then the stored objects none of the remaining
+folders links. Called by the build's cache prune step (resourceBuild.mjs).
+Returns the removed folder names.
 ================
 */
 export async function pruneRetailTextdata( { root = buildStatePath( TEXTDATA_CACHE_ENTRY ), now = Date.now() } = {} ) {
-	return removeIdleEntries( root, {
+	const removed = await removeIdleEntries( root, {
 		accept: name => TEXTDATA_ENTRY_NAME.test( name ),
 		idleMs: TEXTDATA_MAX_IDLE_MS,
 		now
 	} );
+	await pruneUnlinkedObjects( path.join( root, TEXTDATA_OBJECTS ), now );
+	return removed;
+}
+
+/*
+================
+pruneUnlinkedObjects
+
+Removes the stored objects no laid folder links (one link left, the
+store's own) that are older than TEXTDATA_MAX_IDLE_MS: a laying in
+flight has written an object it has not linked yet, and the age keeps
+the prune off it.
+================
+*/
+async function pruneUnlinkedObjects( objects, now ) {
+	for ( const shard of await readdir( objects ).catch( () => [] ) ) {
+		const shardDir = path.join( objects, shard );
+		for ( const name of await readdir( shardDir ).catch( () => [] ) ) {
+			const object = path.join( shardDir, name );
+			const objectStat = await stat( object ).catch( () => null );
+			if ( !objectStat || objectStat.nlink > LINKS_OF_AN_UNUSED_OBJECT ) continue;
+			if ( now - objectStat.mtimeMs < TEXTDATA_MAX_IDLE_MS ) continue;
+			await rm( object, { force: true } );
+		}
+	}
 }
 
 /*
 ================
 layTextdata
+
+Lays files (game paths under TEXTDATA_FOLDER, read through tree) as dir:
+each file's bytes are stored once under objects by their sha256 and
+the laid folder holds a hard link to them (a copy where the volume
+refuses links). Seven layings of the same 97 MB textdata held 509 MB of
+second copies in one staging (#5204, 2026-12-05); now a laying writes
+only the files no earlier laying stored. A laid folder is never written
+in place, so its links are safe.
 ================
 */
-function layTextdata( tree, files, dir ) {
+export function layTextdata( tree, files, dir, objects ) {
 	const staging = `${dir}${STAGING_SUFFIX}${process.pid}`;
 	mkdirSync( staging, { recursive: true } );
 	for ( const gamePath of files ) {
-		writeFileSync( path.join( staging, gamePath.slice( TEXTDATA_FOLDER.length + 1 ) ), tree.read( gamePath ) );
+		const target = path.join( staging, gamePath.slice( TEXTDATA_FOLDER.length + 1 ) );
+		layStoredFile( objects, tree.read( gamePath ), target );
 	}
 	try {
 		renameSync( staging, dir );
 	} catch ( error ) {
 		rmSync( staging, { recursive: true, force: true } );
 		if ( !existsSync( dir ) ) throw error;
+	}
+}
+
+/*
+================
+layStoredFile
+
+target becomes a link to bytes' stored object, the object written first
+when the store lacks it. A prune that removed the object between the
+check and the link (it was unlinked and old) is answered by storing it
+again.
+================
+*/
+function layStoredFile( objects, bytes, target ) {
+	const digest = createHash( "sha256" ).update( bytes ).digest( "hex" );
+	const object = path.join( objects, digest.slice( 0, TEXTDATA_SHARD_CHARS ), digest );
+	storeObject( object, bytes );
+	try {
+		placeObjectSync( object, target );
+	} catch ( error ) {
+		if ( error?.code !== "ENOENT" ) throw error;
+		storeObject( object, bytes );
+		placeObjectSync( object, target );
+	}
+}
+
+/*
+================
+storeObject
+
+Writes bytes as object unless it exists, under a temp name renamed into
+place, so a reader never links half an object. A concurrent writer that
+wins the rename stored the same bytes.
+================
+*/
+function storeObject( object, bytes ) {
+	if ( existsSync( object ) ) return;
+	mkdirSync( path.dirname( object ), { recursive: true } );
+	const temporary = `${object}${STAGING_SUFFIX}${process.pid}`;
+	writeFileSync( temporary, bytes );
+	try {
+		renameSync( temporary, object );
+	} catch ( error ) {
+		rmSync( temporary, { force: true } );
+		if ( !existsSync( object ) ) throw error;
 	}
 }
