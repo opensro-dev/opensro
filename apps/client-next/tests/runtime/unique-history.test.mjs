@@ -151,3 +151,15 @@ test("the list scrolls by whole rows and clamps at its end", () => {
 	hud.reset();
 	assert.equal( hud.state().firstRow, 0 );
 });
+
+test("the scrollbar thumb drag moves the list over its travel", () => {
+	const hud = createUniqueHistoryHud();
+	// The view draws the bar as "unique-history-scroll", and the
+	// scrollbar helper names its draggable thumb "<id>-thumb": the
+	// drag has to be answered under the drawn control's own id.
+	hud.noteDrawn( { rect: [ 0, 0, 100, 100 ], total: 30, page: 12 }, 100 );
+	assert.equal( hud.pointer( { kind: "drag", id: "unique-history-scroll-thumb", dy: 50 } ), true );
+	assert.equal( hud.state().firstRow, 9 );
+	assert.equal( hud.pointer( { kind: "drag", id: "unique-history-scroll-thumb", dy: -100 } ), true );
+	assert.equal( hud.state().firstRow, 0 );
+});
