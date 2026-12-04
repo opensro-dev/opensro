@@ -35,9 +35,9 @@ func (s *MonsterState) nestDeath(state *divisionMonsterState, index int, nowMs i
 		n.live--
 	}
 	if nest.HiveMaxCount > 0 {
-		s.scheduleHive(state, nest.HiveKey)
+		s.scheduleHive(state, nest.HiveKey, nowMs)
 	} else {
-		s.scheduleNest(state, index)
+		s.scheduleNest(state, index, nowMs)
 	}
 }
 

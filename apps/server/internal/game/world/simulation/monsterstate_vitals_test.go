@@ -193,16 +193,17 @@ func TestDormantMonsterRecoversWithoutWaking(t *testing.T) {
 	}
 	s.mu.Lock()
 	pop := s.populationForObject("vitals-cold", m.Gid)
+	// A hurt sleeper: written hurt through the storage's door, as a hit
+	// writes it, then archived with its HP below maximum.
+	hurt, _ := pop.instances.lookup(m.Gid)
+	hurt.CurrentHP = 50
+	pop.instances.set(m.Gid, hurt)
 	pop.instances.freeze(m.Gid)
 	cold, isCold := pop.instances.cold[m.Gid]
-	if !isCold {
+	if !isCold || cold.hp != 50 {
 		s.mu.Unlock()
-		t.Fatal("test monster did not go dormant")
+		t.Fatal("test monster did not go dormant hurt")
 	}
-	// A hurt sleeper: its archived HP is below maximum (production
-	// archives one once the damage counter has decayed away).
-	cold.hp = 50
-	pop.instances.cold[m.Gid] = cold
 	s.mu.Unlock()
 
 	s.AdvanceMonsterVitals(now)

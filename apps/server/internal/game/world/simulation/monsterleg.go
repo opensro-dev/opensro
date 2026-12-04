@@ -184,6 +184,7 @@ func (ops *MonsterMoverOps) RunMonsterLeg(nowMs int64, sessions []SessionSnapsho
 			players = append(players, player)
 			players = appendCompanionTargets(players, ops.companionTargets(divisionID, player, nowMs))
 		}
+		ops.Monsters.watchSightQuiet(batch.key, players, nowMs)
 		view := ops.Monsters.legSnapshot(batch.key, batch.actors)
 		if ops.pooledLeg() && len(batch.actors) > 1 {
 			stepped = ops.runPooledBatch(batch, view, players, sessions, push, nowMs, stats, stepped)
@@ -242,6 +243,7 @@ func (ops *MonsterMoverOps) RunMonsterLeg(nowMs int64, sessions []SessionSnapsho
 		if frames := ops.Monsters.DrainUniqueNotices(divisionID); len(frames) > 0 {
 			push.PushToDivision(divisionID, frames, "")
 		}
+		ops.Monsters.drainSleepCensus(divisionID, &stats.sleepCensus)
 	}
 	stats.total = time.Since(legStarted)
 	var navMissesEnd uint64

@@ -25,11 +25,17 @@ divisionMonsterState
 ================
 */
 type divisionMonsterState struct {
-	archiveQueue    []uint32
-	archiveQueued   map[uint32]struct{}
-	dormant         map[uint32]sleepCell
-	dormantCells    map[sleepCell]map[uint32]struct{}
-	keepAwakeUntil  map[sleepCell]int64
+	archiveQueue   []uint32
+	archiveQueued  map[uint32]struct{}
+	dormant        map[uint32]sleepCell
+	dormantCells   map[sleepCell]map[uint32]struct{}
+	keepAwakeUntil map[sleepCell]int64
+	// sightQuiet is when each quiet aggressive monster's scans may next
+	// run, and sightQuietSeen / sightQuietSpare the target watch's
+	// last poses and its reused spare (monster_sightquiet.go).
+	sightQuiet      map[uint32]int64
+	sightQuietSeen  map[uint32]sightQuietWatch
+	sightQuietSpare map[uint32]sightQuietWatch
 	approachActors  map[uint32]uint32
 	approachTargets map[uint32]*monsterApproachSquad
 	behavior        behaviorQueue
@@ -67,15 +73,18 @@ type divisionMonsterState struct {
 	// static lists change.
 	interestMemo map[worldgeom.InterestBlock]*interestMemoEntry
 	// interestStatics holds, per region, the byRegion entries that have
-	// no mover; a region's row is built on its first read under the
-	// current interestStaticsStamp and dropped when the stamp moves.
-	interestStatics      map[uint16][]uint32
-	interestStaticsStamp interestStaticsStamp
-	// byRegionGeneration advances on every byRegion write
-	// (listRegionGid, removeRegionGid).
-	byRegionGeneration uint64
-	uniqueNotices      []Frame
-	uniqueDeaths       map[uint32]bool
+	// no mover; a region's row is built on its first read and dropped
+	// when its region changes (monster_statics.go). staticsGeneration
+	// moves on every drop; staticsMovers is the storage whose roster
+	// journal the rows have absorbed; listedRegion and listedTwice say
+	// which region lists a gid.
+	interestStatics   map[uint16][]uint32
+	staticsGeneration uint64
+	staticsMovers     *moverStorage
+	listedRegion      map[uint32]uint16
+	listedTwice       map[uint32]struct{}
+	uniqueNotices     []Frame
+	uniqueDeaths      map[uint32]bool
 	// uniqueKillers retains each slain unique's killer name for
 	// owners that judge a kill after the fact (the EventBot's
 	// Random Unique, #3537); cleared with the death record.
@@ -86,6 +95,9 @@ type divisionMonsterState struct {
 	// uniqueAnchors maps a shared spawn point to the gid of the live unique
 	// holding it (uniqueshare.go, port-only).
 	uniqueAnchors map[uniqueAnchor]uint32
+	// sleepCensus counts dormancy verdicts since the leg last drained
+	// them (monster_dormancy_census.go).
+	sleepCensus [dormancyRefusalCount]uint64
 	// lifetimes holds the native monster tick timers (monsterlifetime.go).
 	lifetimes map[uint32]monsterLifetime
 	// vitals holds the natural-recovery records of hurt or latched
@@ -187,6 +199,11 @@ type MonsterState struct {
 	// bandits is built once from the immutable template (BanditTables).
 	banditsOnce sync.Once
 	bandits     *monster.BanditTables
+	// announced is every announced unique of the immutable template,
+	// by reference id, its fields the template's alone; announcedAt
+	// indexes it by reference. Built once (announcedUniquesLocked).
+	announced   []UniqueState
+	announcedAt map[uint32]int
 	// tombChain owns the Qin-Shi tomb trigger chain (#2362); installed
 	// by bootstrap only while SRO_QINSHI_TOMB is on, nil otherwise.
 	tombChain *TombChain

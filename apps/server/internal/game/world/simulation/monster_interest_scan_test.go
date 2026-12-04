@@ -99,9 +99,9 @@ func interestScanPopulation(r *rand.Rand, count int) *divisionMonsterState {
 			// A static entry: no mover, its spawn is its position.
 			spawn := monster.SpawnPoint{RegionID: pose.RegionID, X: pose.X, Z: pose.Z}
 			state.instances.set(gid, monster.Instance{Gid: gid, CurrentHP: 1, Spawn: spawn})
-			state.byRegion[pose.RegionID] = append(state.byRegion[pose.RegionID], gid)
+			state.listRegionGid(pose.RegionID, gid)
 			if r.Intn(20) == 0 {
-				state.byRegion[pose.RegionID] = append(state.byRegion[pose.RegionID], gid)
+				state.listRegionGid(pose.RegionID, gid)
 			}
 			continue
 		case kind < 4:

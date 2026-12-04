@@ -87,6 +87,8 @@ func (s *MonsterState) ActivateNest(division string, lease instance.Lease, nestI
 		return false
 	}
 	nest.enabled = true
+	// An enabled nest may place again: re-arm its parked callback.
+	s.scheduleNest(state, index, s.nowMillis())
 	return true
 }
 

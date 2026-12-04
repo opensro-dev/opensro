@@ -147,31 +147,23 @@ Every announced unique the division's nests can spawn, outside the worlds
 that silence their uniques, ordered by reference id, with
 its live state. One reference may own several nests (a hive of alternative
 locations), and a trigger stage can raise it beside its nest: it is alive
-while any copy lives.
+while any copy lives. The announced list itself is the template's and
+built once (announcedUniquesLocked); each call copies it and lays the
+division's live state over it.
 ================
 */
 func (s *MonsterState) UniqueStates(division string) []UniqueState {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	byRef := map[uint32]*UniqueState{}
-	for _, nest := range s.template.Nests {
-		ref, ok := s.template.Refs[nest.RefObjID]
-		if !ok || !monster.NestAnnounces(nest, ref) || temple.SilencesUniqueNotices(nest.WorldCode) {
-			continue
-		}
-		entry := byRef[ref.RefObjID]
-		if entry == nil {
-			entry = &UniqueState{RefObjID: ref.RefObjID, Codename: ref.Codename, Level: ref.Level,
-				RegionID: nest.RegionID}
-			byRef[ref.RefObjID] = entry
-		}
-	}
+	announced, at := s.announcedUniquesLocked()
+	out := append(make([]UniqueState, 0, len(announced)), announced...)
 	if state := s.divs[division]; state != nil {
 		for ref, line := range state.uniqueTimes {
-			entry := byRef[ref]
-			if entry == nil {
+			index, ok := at[ref]
+			if !ok {
 				continue
 			}
+			entry := &out[index]
 			entry.Copies = line.livingCopies()
 			entry.Alive = len(entry.Copies) > 0
 			entry.SpawnedAtMs = line.spawnedAtMs
@@ -184,12 +176,41 @@ func (s *MonsterState) UniqueStates(division string) []UniqueState {
 			}
 		}
 	}
-	out := make([]UniqueState, 0, len(byRef))
-	for _, entry := range byRef {
-		out = append(out, *entry)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].RefObjID < out[j].RefObjID })
 	return out
+}
+
+/*
+================
+MonsterState.announcedUniquesLocked
+
+Every announced unique of the template, one row per reference at its
+first nest's region, ordered by reference id, and its index. A nest in
+a world that silences its uniques (temple.SilencesUniqueNotices, the
+Forgotten World's bands, #5632) is skipped. The
+template is immutable, so the walk of every nest (24,742 with the
+tomb overlay) runs once instead of on every unique-status tick, where
+it was the hook's whole cost (#4587). The caller holds s.mu.
+================
+*/
+func (s *MonsterState) announcedUniquesLocked() ([]UniqueState, map[uint32]int) {
+	if s.announcedAt != nil {
+		return s.announced, s.announcedAt
+	}
+	seen := make(map[uint32]bool)
+	for _, nest := range s.template.Nests {
+		ref, ok := s.template.Refs[nest.RefObjID]
+		if !ok || seen[ref.RefObjID] || !monster.NestAnnounces(nest, ref) || temple.SilencesUniqueNotices(nest.WorldCode) {
+			continue
+		}
+		seen[ref.RefObjID] = true
+		s.announced = append(s.announced, UniqueState{RefObjID: ref.RefObjID, Codename: ref.Codename, Level: ref.Level, RegionID: nest.RegionID})
+	}
+	sort.Slice(s.announced, func(i, j int) bool { return s.announced[i].RefObjID < s.announced[j].RefObjID })
+	s.announcedAt = make(map[uint32]int, len(s.announced))
+	for i, entry := range s.announced {
+		s.announcedAt[entry.RefObjID] = i
+	}
+	return s.announced, s.announcedAt
 }
 
 /*
