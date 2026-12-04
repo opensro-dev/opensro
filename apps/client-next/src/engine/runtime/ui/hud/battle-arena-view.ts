@@ -50,6 +50,7 @@ import {
 import type { BattleArenaFeed, BattleArenaHudState, BattleArenaPage } from "@/engine/contracts/battle-arena";
 import type { GuildMember } from "@/engine/foundation/gameplay/social-roster";
 import { textBoxLines } from "@/engine/foundation/ui/text-lines";
+import { verticalScrollArt, verticalScrollPieces } from "@/engine/foundation/ui/vertical-scroll";
 
 type Color = readonly [number, number, number, number];
 
@@ -222,11 +223,12 @@ const ROSTER_SLOTS = 8;
 const ROSTER_SCROLLS = [ [ 256, 106, 136 ], [ 575, 107, 136 ] ] as const;
 // The header bars' right caps above each scroll bar (controls 644, 645).
 const ROSTER_HEADER_ENDS = [ [ 257, 70, 16, 23 ], [ 576, 71, 16, 23 ] ] as const;
-const SCROLL_PIECE = 16;
-const SCROLL_TRACK = nativeImage( ART + "ifcommon/com_scroll_bar.ddj" );
-const SCROLL_THUMB = nativeImage( ART + "ifcommon/com_scroll_button.ddj" );
-const SCROLL_UP = nativeImage( ART + "chattingwnd/chat_arrow_up.ddj" );
-const SCROLL_DOWN = nativeImage( ART + "chattingwnd/chat_arrow_down.ddj" );
+// The CIFVerticalScroll pieces (foundation/ui/vertical-scroll.ts).
+const SCROLL_ART = verticalScrollArt();
+const SCROLL_TRACK = SCROLL_ART.track;
+const SCROLL_THUMB = SCROLL_ART.thumb;
+const SCROLL_UP = SCROLL_ART.up;
+const SCROLL_DOWN = SCROLL_ART.down;
 const ROSTER_SLOT_SIZE = [ 231, 24 ] as const;
 const ROSTER_LEVEL: UiRect = [ 8, 7, 32, 14 ];
 const ROSTER_NAME: UiRect = [ 58, 7, 160, 14 ];
@@ -255,6 +257,7 @@ export type BattleArenaOp =
 	| { readonly kind: "tile"; readonly path: string; readonly rect: UiRect; }
 	| { readonly kind: "image"; readonly path: string; readonly rect: UiRect; }
 	| { readonly kind: "frame"; readonly prefix: string; readonly rect: UiRect; }
+	| { readonly kind: "stretch"; readonly prefix: string; readonly rect: UiRect; }
 	| { readonly kind: "rect"; readonly rect: UiRect; readonly color: Color; }
 	| {
 		readonly kind: "text";
@@ -263,6 +266,9 @@ export type BattleArenaOp =
 		readonly color: Color;
 		readonly hAlign: number;
 		readonly vAlign: number;
+		// The control's text board: glyphs outside it are cut, as a
+		// CNIFStatic/CNIFEdit draws into a board its own size (CNIFTextBoard).
+		readonly clip?: UiRect;
 	}
 	| {
 		readonly kind: "button";
@@ -502,11 +508,13 @@ export function battleArenaView( input: BattleArenaViewInput ): BattleArenaOp[] 
  ================
  box
 
- A com_blacksquare_ ring (the lists' and text boxes' frames).
+ A com_blacksquare_ CNIFStretch border (the lists' and text boxes'
+ frames): six pieces, corners and sides (v1.696 0x5648D0), never the
+ eight-piece frame ring, whose mid_* pieces this family does not ship.
  ================
  */
 	function box( rect: UiRect ) {
-		ops.push( { kind: "frame", prefix: BLACK_SQUARE, rect: at( ox, oy, rect ) } );
+		ops.push( { kind: "stretch", prefix: BLACK_SQUARE, rect: at( ox, oy, rect ) } );
 	}
 
 	/*
@@ -546,12 +554,9 @@ export function battleArenaView( input: BattleArenaViewInput ): BattleArenaOp[] 
  ================
  */
 	function scroll( bar: readonly [number, number, number], top: number, lastTop: number, ids?: [string, string] ) {
-		const [x, y, travel] = bar;
-		const thumb = lastTop ? Math.trunc( top * travel / lastTop ) : 0;
-		const up: UiRect = [ x, y - SCROLL_PIECE, SCROLL_PIECE, SCROLL_PIECE ];
-		const down: UiRect = [ x, y + travel + SCROLL_PIECE, SCROLL_PIECE, SCROLL_PIECE ];
-		image( SCROLL_TRACK, [ x, y, SCROLL_PIECE, travel + SCROLL_PIECE ] );
-		image( SCROLL_THUMB, [ x, y + thumb, SCROLL_PIECE, SCROLL_PIECE ] );
+		const { track, thumb, up, down } = verticalScrollPieces( bar, top, lastTop );
+		image( SCROLL_TRACK, track );
+		image( SCROLL_THUMB, thumb );
 		if ( ids ) {
 			button( ids[0], "", up, SCROLL_UP );
 			button( ids[1], "", down, SCROLL_DOWN );

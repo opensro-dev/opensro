@@ -23,6 +23,7 @@ import type { SkillUi } from "@/engine/foundation/ui/skill-layout";
 import type { ActionSlot } from "@/engine/foundation/ui/action-layout";
 import { offeredActions } from "@/engine/foundation/ui/action-layout";
 import { nativeImage, nativeImageState } from "@/engine/foundation/assets/native-image-path";
+import { stretchRingParts } from "@/engine/foundation/ui/stretch-ring";
 import { cosCommandArt } from "@/engine/foundation/ui/cos-command";
 import { itemCountArt } from "@/engine/foundation/ui/item-count";
 
@@ -260,8 +261,10 @@ export const WINDOW_WARM_ART: Partial<Record<UiPanel, readonly string[]>> = {
 		...BAR02,
 		...BAR01,
 		...BAR01_SELECT,
-		nativeImage( IFCOMMON + "com_blacksquare_mid_up.ddj" ),
-		nativeImage( IFCOMMON + "com_blacksquare_mid_down.ddj" ),
+		// The black squares are CNIFStretch borders: six pieces, no mid_*.
+		...[ ...new Set( stretchRingParts() ) ].map( part =>
+			nativeImage( IFCOMMON + "com_blacksquare_" + part + ".ddj" )
+		),
 		...[
 			"gil_red_dregon",
 			"gil_blue_tiger",

@@ -76,6 +76,26 @@ surfaceRecipes
 */
 export const surfaceRecipes: readonly ExtendedRecipe[] = [
 	{
+		id: "inspect:collection-book",
+		title: "Collection Book - themes, grid and description",
+		family: "Panels",
+		source: "runtime/ui/hud/collection-book-view.ts; tests/runtime/collection-book-ui.test.mjs",
+		controls: [ "collection-book-theme:1", "collection-book-theme:4" ],
+		async open( context ) {
+			// The shard's four themes (apps/server collectionbook.go): the
+			// first with slots 1 and 3 registered, so the grid shows a lit
+			// card beside the native "?" card; the rest empty.
+			context.state.gameplay.collectionBook = {
+				themes: [ { themeId: 1, mask: 0b101 }, { themeId: 2, mask: 0 }, { themeId: 3, mask: 0 }, {
+					themeId: 4,
+					mask: 0
+				} ],
+				revision: 1
+			};
+			await openPanel( context, "Collection Book" );
+		}
+	},
+	{
 		id: "inspect:inventory-gold",
 		title: "Inventory - gold amount dialog",
 		family: "Dialogs",

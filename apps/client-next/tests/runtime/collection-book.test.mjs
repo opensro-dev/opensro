@@ -350,6 +350,10 @@ function windowLayout() {
 		root: "210",
 		controls: wireChildren( [
 			layoutControl( "210", null, 0, [ 245, 139, 683, 395 ], { frame: "interface/frame/mframe_wnd_" } ),
+			layoutControl( "992", "210", 4, [ 795, 486, 112, 24 ], {
+				texture: "interface/ifcommon/com_mid_button02.ddj",
+				textKey: "UIIT_CTL_LETTER_WINDOWSCLOSE"
+			} ),
 			layoutControl( "1087", "210", 18, [ 264, 192, 260, 190 ] ),
 			layoutControl( "1087/8", "1087", 3, [ 266, 195, 264, 189 ], {
 				frame: "interface/ifcommon/com_blacksquare_"
@@ -364,6 +368,7 @@ function windowLayout() {
 			layoutControl( "1087/980", "1087", 5, [ 514, 198, 16, 24 ], {
 				texture: "interface/guild/gil_shape.ddj"
 			} ),
+			layoutControl( "1087/145", "1087", 13, [ 513, 236, 16, 116 ] ),
 			layoutControl( "1087/991", "1087", 15, [ 269, 220, 244, 24 ], {
 				className: "CNIFCollectionThemeSlot",
 				texture: "interface/ifcommon/com_bar01_left.ddj"
@@ -396,6 +401,7 @@ function windowLayout() {
 			layoutControl( "1112/979", "1112", 5, [ 889, 196, 16, 24 ], {
 				texture: "interface/guild/gil_shape.ddj"
 			} ),
+			layoutControl( "1112/983", "1112", 13, [ 888, 234, 16, 210 ] ),
 			layoutControl( "1112/52", "1112", 8, [ 535, 218, 88, 128 ], {
 				className: "CNIFCollectionItemSlot"
 			} ),
@@ -522,7 +528,12 @@ test("the window draws the themes, the cards and the count", () => {
 	const buttons = ops.filter( op => op.kind === "button" );
 	assert.deepEqual(
 		buttons.map( op => op.id ),
-		[ "collection-book-theme:1", "collection-book-theme:2", "collection-book-slot:1" ]
+		[
+			"collection-book-theme:1",
+			"collection-book-theme:2",
+			"collection-book-slot:1",
+			"close-window:Collection Book"
+		]
 	);
 	assert.equal( buttons[2].label, "Red Tears", "the card is labelled by its display name" );
 
@@ -584,7 +595,62 @@ test("the view needs a viewState with a model", () => {
 	} );
 	assert.deepEqual(
 		ops.filter( op => op.kind === "button" ).map( op => op.id ),
-		[]
+		[ "close-window:Collection Book" ],
+		"no theme or slot without a model; the window's own Close stays"
 	);
 	assert.ok( ops.some( op => op.kind === "text" && op.value === "Theme" ), "the headers still draw" );
+});
+
+test("the stretch borders, scroll bars and text boards follow the controls' classes", () => {
+	const window = windowLayout(), story = storyLayout();
+	const ops = collectionBookView( {
+		origin: [ 0, 0 ],
+		state: viewState( [ { themeId: 1, mask: 0b11 } ], 1 ),
+		copy: key => COPY[key] ?? "",
+		measure: value => 7 * [ ...value ].length,
+		window,
+		story,
+		storyOrigin: [ 600, 100 ]
+	} );
+	// Every CNIFStretch (.2dt type 3) is the six-piece stretch border, named
+	// by its archive stem so the op loop resolves real pieces; none is the
+	// eight-piece frame ring, whose mid_* pieces these families never ship.
+	const borders = ops.filter( op => op.kind === "stretch" || op.kind === "frame" );
+	assert.ok( borders.length > 0 );
+	for ( const op of borders ) {
+		assert.equal( op.kind, "stretch", op.prefix );
+		assert.match(
+			op.prefix,
+			/^Media\/interface\/ifcommon\/(com_blacksquare_|lattice_window\/com_lattice_outline_)$/
+		);
+	}
+	// Both authored CNIFVerticalScroll controls draw their track.
+	const tracks = ops.filter( op => op.kind === "image" && op.path.endsWith( "com_scroll_bar.texture" ) );
+	assert.deepEqual( tracks.map( op => op.rect ), [ [ 513 - 245, 236 - 139, 16, 132 ], [
+		888 - 245,
+		234 - 139,
+		16,
+		226
+	] ] );
+	// A theme name is cut at its static, never drawn over the scroll bar.
+	const name = ops.find( op => op.kind === "text" && op.value === COPY.SN_THEME_A );
+	assert.ok( name?.clip, "the theme name carries its board" );
+	assert.ok( name.clip[0] + name.clip[2] <= 513 - 245, "the board ends before the scroll bar" );
+	// The description is a CNIFEdit board: every line is clipped to the box.
+	const body = [ 273 - 245, 394 - 139, 256, 75 ];
+	const lines = ops.filter( op => op.kind === "text" && op.clip && op.clip[1] === body[1] );
+	assert.ok( lines.length > 0 );
+	for ( const op of lines ) assert.deepEqual( op.clip, body );
+	// Both Close buttons carry their caption on the face: the op loop
+	// draws a button's art, never its label.
+	for ( const id of [ "close-window:Collection Book", "collection-book-story-close" ] ) {
+		const button = ops.find( op => op.kind === "button" && op.id === id );
+		assert.ok( button, id );
+		assert.ok(
+			ops.some( op =>
+				op.kind === "text" && op.value === "Close" && op.rect.every( ( v, i ) => v === button.rect[i] )
+			),
+			id + " shows its caption"
+		);
+	}
 });
