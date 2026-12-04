@@ -324,3 +324,115 @@ func TestSealedSetPieceDrawsTheExtraVarianceRollOnlyOnAnExpansionShard(t *testin
 		t.Fatalf("expansion shard: %d variance draws for a sealed set piece, want 5", got)
 	}
 }
+
+/*
+================
+catalystFixture
+
+The stone fixture's bag plus one Alchemy catalyst in slot 15 (its
+shipped row: ID 44051, TID 3/3/11/17).
+================
+*/
+func catalystFixture(magic bool) (*Catalog, []inventory.Item) {
+	c, items := stoneFixture(magic)
+	catalyst := Reference{ID: 44051, Name: "catalyst", Flags: wire.PackTypeFlags(3, 3, 11, 17)}
+	c.Items[alchemyCatalystCodename] = catalyst
+	return c, append(items, inventory.Item{
+		Slot: 15, RefObjID: 44051, Codename: alchemyCatalystCodename, TypeFlags: catalyst.Flags, Quantity: 1,
+	})
+}
+
+/*
+================
+TestStoneCatalystForcesSuccess
+
+A roll past the stone's chance succeeds with a catalyst in the third
+slot; the stone and the catalyst are both spent, and only the target
+stays in the bag.
+================
+*/
+func TestStoneCatalystForcesSuccess(t *testing.T) {
+	for _, magic := range []bool{false, true} {
+		c, items := catalystFixture(magic)
+		draws := []uint32{51}
+		if magic {
+			draws = append(draws, 1)
+		} else {
+			draws = append(draws, 5, 4, 3, 2)
+		}
+		draws = append(draws, 100)
+		r, e := c.Stone(items, []uint8{13, 14, 15}, magic, 0, sequence(t, draws...))
+		if e != nil {
+			t.Fatal(e)
+		}
+		if !r.Success || len(r.Items) != 1 || r.Items[0].Slot != 13 {
+			t.Fatalf("catalyst stone outcome %+v (magic %v)", r, magic)
+		}
+	}
+}
+
+/*
+================
+TestStoneThirdSlotRefusals
+
+A third slot that is no catalyst, and a second catalyst, refuse
+structurally before any draw.
+================
+*/
+func TestStoneThirdSlotRefusals(t *testing.T) {
+	c, items := catalystFixture(false)
+	_, e := c.Stone(items, []uint8{13, 14, 14}, false, 0, sequence(t))
+	if e == nil {
+		t.Fatal("repeated slot accepted")
+	}
+	c2, items2 := catalystFixture(false)
+	items2[2].Codename = "stone"
+	items2[2].RefObjID = 4
+	items2[2].TypeFlags = wire.PackTypeFlags(3, 3, 11, 2)
+	if _, e := c2.Stone(items2, []uint8{13, 14, 15}, false, 0, sequence(t)); e == nil {
+		t.Fatal("second stone in the catalyst slot accepted")
+	}
+}
+
+/*
+================
+TestStoneCatalystGateRefusal
+
+The catalyst passes the roll, so the magic recipe gates answer as
+native has them: a degree mismatch refuses after the roll and the
+error spends nothing.
+================
+*/
+func TestStoneCatalystGateRefusal(t *testing.T) {
+	c, items := catalystFixture(true)
+	stone := c.Items["stone"]
+	stone.Params[0] = 2
+	c.Items["stone"] = stone
+	c.Magic[14] = Magic{ID: 14, Name: "MATTR_STR", Degree: 2, Tag: 0x737472, Categories: []string{"weapon"}}
+	_, e := c.Stone(items, []uint8{13, 14, 15}, true, 0, sequence(t, 51, 1))
+	var refusal Refusal
+	if !errors.As(e, &refusal) || refusal != Refusal(stoneErrMagicDegree) {
+		t.Fatalf("catalyst degree gate = %v, want refusal %#x", e, stoneErrMagicDegree)
+	}
+}
+
+/*
+================
+TestDecodeStoneCatalystSlot
+
+The stone request takes two slots, or three with the catalyst;
+anything else is malformed.
+================
+*/
+func TestDecodeStoneCatalystSlot(t *testing.T) {
+	slots, magic, e := DecodeStone([]byte{3, 3, 13, 14, 15})
+	if e != nil || !magic || len(slots) != 3 || slots[2] != 15 {
+		t.Fatalf("catalyst request = %v, %v, %v", slots, magic, e)
+	}
+	if _, _, e := DecodeStone([]byte{3, 4, 13, 14, 15, 16}); e == nil {
+		t.Fatal("four-slot stone request accepted")
+	}
+	if _, _, e := DecodeStone([]byte{3, 2, 13, 14, 15}); e == nil {
+		t.Fatal("count/slots mismatch accepted")
+	}
+}
