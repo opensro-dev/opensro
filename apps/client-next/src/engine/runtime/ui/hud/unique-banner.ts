@@ -303,6 +303,19 @@ export function createNoticeBanner( kind: "banner" | "notificationBanner" = "ban
 		},
 		/*
 		================
+		show
+
+		Adopts a line the UI raises itself, outside the gameplay notice
+		stream (the fortress revive count, fortress-revive.ts); it replaces
+		the current line as 67D030 does and starts on the next step.
+		================
+		*/
+		show( notice: SystemNotice ) {
+			current = notice;
+			started = null;
+		},
+		/*
+		================
 		value
 		================
 		*/

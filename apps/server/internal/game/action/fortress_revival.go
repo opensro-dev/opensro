@@ -16,11 +16,14 @@ the native siege test). The native siege revival position
 
 Each kind picks one matching teleport at random (rand() % count).
 
-INFERENCE: the native teleport lookup joins a field gate to its fortress through the
-building's fortress codename, which the v1.150 teleportbuilding rows leave
-empty for STORE_CH_FORT_GATE1..3; this server joins them through the
-teleport link that leads from the gate into the fortress world. An
-attacker's camp is the one its guild's camp manual raised
+A field gate joins its fortress through the building's fortress codename,
+teleportbuilding column 56 counted from 0 (STORE_CH_FORT_GATE1..3 name
+FORTRESS_JANGAN there; the town gate's column 55 is its tax fortress, not
+this). An attacker revives at a random angle on a ring of 250 units (25 m)
+around its guild's camp: the native attacker stone position takes
+rand() / 32767 * 2pi and adds 250 cos to x and 250 sin to z.
+
+An attacker's camp is the one its guild's camp manual raised
 (siege_manual.go); a destroyed camp no longer counts, because the
 reference server turns it back into the headquarters site with no owner
 guild (siege_manual.go banner), so the attacker revives at a field gate.
@@ -30,6 +33,7 @@ guild (siege_manual.go banner), so the attacker revives at a field gate.
 package action
 
 import (
+	"math"
 	"sort"
 
 	"opensro.online/server/internal/domain"
@@ -44,6 +48,12 @@ const (
 	// The TID4 of a 4/1/1 teleport building that the native lookup selects by.
 	gateKindFortressGate uint8 = 1
 	gateKindRevival      uint8 = 2
+
+	// campRevivalRadius is the native attacker stone position's ring around
+	// the camp, in world units (250, 25 m).
+	campRevivalRadius = 250.0
+	// campRevivalRollRange is the rand() range the angle divides by (32767).
+	campRevivalRollRange = 32767.0
 )
 
 /*
@@ -82,10 +92,12 @@ func (rt *Runtime) fortressRevival(division string, c *enterworld.Character) (tr
 			return point, true
 		}
 	} else if camp, ok := rt.guildCamp(division, fortressID, guildID); ok {
-		return travelPoint{spawn: simulation.Spawn{RegionID: camp.Spawn.RegionID, X: camp.Spawn.X, Y: camp.Spawn.Y, Z: camp.Spawn.Z},
-			world: instance.Pack(definition.ID, portalWorldLayer)}, true
+		spawn, ok := rt.campRevivalSpawn(simulation.Spawn{RegionID: camp.Spawn.RegionID, X: camp.Spawn.X, Y: camp.Spawn.Y, Z: camp.Spawn.Z})
+		if ok {
+			return travelPoint{spawn: spawn, world: instance.Pack(definition.ID, portalWorldLayer)}, true
+		}
 	}
-	point, ok := rt.randomGate(rt.fieldGates(definition.ID))
+	point, ok := rt.randomGate(rt.fieldGates(record.CodeName))
 	return point, ok
 }
 
@@ -108,17 +120,42 @@ func (rt *Runtime) worldGates(world instance.DefinitionID, kind uint8) []portalD
 
 /*
 ================
-fieldGates
+campRevivalSpawn
 
-The fortress gates outside the world whose links lead into it.
+The native attacker revival point: the camp's position moved 250 units at
+the angle rand() / 32767 * 2pi, x by the cosine and z by the sine, folded
+into the region it lands in. False when the roll fails.
 ================
 */
-func (rt *Runtime) fieldGates(world instance.DefinitionID) []portalDestination {
+func (rt *Runtime) campRevivalSpawn(camp simulation.Spawn) (simulation.Spawn, bool) {
+	roll := rt.RevivalRoll
+	if roll == nil {
+		roll = combat.SecureRoll32767
+	}
+	value, err := roll()
+	if err != nil {
+		return simulation.Spawn{}, false
+	}
+	// The native stores the angle as a float before cos and sin.
+	angle := float64(float32(float64(value) / campRevivalRollRange * 2 * math.Pi))
+	spawn := simulation.Spawn{RegionID: camp.RegionID, X: camp.X + campRevivalRadius*math.Cos(angle), Y: camp.Y,
+		Z: camp.Z + campRevivalRadius*math.Sin(angle)}
+	return simulation.NormalizeSpawnFrame(spawn), true
+}
+
+/*
+================
+fieldGates
+
+The field (world 1) fortress gates whose building names fortress in
+teleportbuilding column 56.
+================
+*/
+func (rt *Runtime) fieldGates(fortress string) []portalDestination {
 	var out []portalDestination
-	for key := range rt.portals.links {
-		source, target := rt.portals.destinations[key[0]], rt.portals.destinations[key[1]]
-		if source.gateKind == gateKindFortressGate && source.world != world && target.world == world {
-			out = append(out, source)
+	for _, d := range rt.portals.destinations {
+		if d.gateKind == gateKindFortressGate && d.world == ordinaryWorldID && d.siegeFortress == fortress {
+			out = append(out, d)
 		}
 	}
 	return out
