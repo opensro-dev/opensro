@@ -184,7 +184,7 @@ export function createGeometryResources(
 	// GPU-culled terrain layer draws (index-cull.ts).
 	const indexCull = createIndexCull( created, retire, indirectDraws );
 	// The resident rain and snow drops weather draws read (weather-particles.ts).
-	const weatherParticles = createWeatherParticles( created, retire );
+	const weatherParticles = createWeatherParticles( created, retire, indirectDraws );
 	// GPU-culled world object draws (object-cull.ts).
 	const objectCull = createObjectCull( created, retire, indirectDraws );
 	// 8BA130 fixes water MIN/MAG to linear independently of the video filter.

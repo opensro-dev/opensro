@@ -11,7 +11,7 @@ mip generation, and the samplers they bind.
 import { NATIVE_CHARACTER_LIGHTING } from "@/engine/foundation/rendering/video-options";
 import { MSAA_SAMPLE_COUNT } from "./msaa";
 import { PARTICLE_WORDS as WEATHER_PARTICLE_WORDS } from "@/engine/foundation/rendering/gpu-record-layouts";
-import { WEATHER_CAPACITY_WORD, WEATHER_HEADER_WORDS } from "./weather-particles";
+import { WEATHER_CAPACITY_WORD, WEATHER_COUNT_WORD, WEATHER_HEADER_WORDS } from "./weather-particles";
 import {
 	D3DBLEND_BLENDFACTOR,
 	D3DBLEND_BOTHINVSRCALPHA,
@@ -790,7 +790,10 @@ ${
  let drop=vec3f(bitcast<f32>(weatherWords[at]),bitcast<f32>(weatherWords[at+1u]),bitcast<f32>(weatherWords[at+2u]));
  let offset=vec3f(bitcast<f32>(weatherWords[corner*4u]),bitcast<f32>(weatherWords[corner*4u+1u]),bitcast<f32>(weatherWords[corner*4u+2u]));
  let uv=vec2f(bitcast<f32>(weatherWords[12u+corner*2u]),bitcast<f32>(weatherWords[13u+corner*2u]));
- return vertexBody(drop+offset,vec3f(0,1,0),uv,vec4f(1),vec2f(0),i,vertex);
+ var body=vertexBody(drop+offset,vec3f(0,1,0),uv,vec4f(1),vec2f(0),i,vertex);
+ // A direct draw (gen-12lp) submits the whole region: drop vertices past the compact's count.
+ if (k>=weatherWords[${WEATHER_COUNT_WORD}u]) {body.position=vec4f(2,2,2,1);}
+ return body;
 }
 ` :
 				`@vertex fn vs(@location(0) position:vec3f,@location(1) normal:vec3f,@location(2) uv:vec2f,@location(3) color:vec4f,@location(4) maskUV:vec2f,@builtin(instance_index) i:u32,@builtin(vertex_index) vertex:u32)->Out {return vertexBody(position,normal,uv,color,maskUV,i,vertex);}

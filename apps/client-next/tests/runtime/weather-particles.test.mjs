@@ -7,7 +7,8 @@ The step itself runs on the GPU (weather-particles.ts; its drop-level
 parity is tests/browser/live-weather.test.mjs). These tests pin what the
 CPU side owes it: dispatches only over live windows, one pair a queued
 step, a refused step past the queue, and an empty region's indirect count
-cleared in command order whatever the steps before it wrote.
+(and its header copy, which a direct draw reads) cleared in command order
+whatever the steps before it wrote.
 
 ===========================================================================
 */
@@ -18,7 +19,7 @@ import assert from "node:assert/strict";
 import { GPU_BUFFER_USAGE } from "../helpers/strict-gpu.mjs";
 globalThis.GPUBufferUsage = GPU_BUFFER_USAGE;
 globalThis.GPUShaderStage ??= { VERTEX: 1, FRAGMENT: 2, COMPUTE: 4 };
-const { createWeatherParticles } = await import(
+const { createWeatherParticles, WEATHER_COUNT_WORD } = await import(
 	sourceFileUrl( "src/engine/runtime/renderer/device/weather-particles.ts" ).href
 );
 
@@ -53,6 +54,19 @@ function fakeDevice() {
 		}
 	};
 	return { device, encoder, commands };
+}
+
+/*
+================
+clears
+
+The two clears that empty region 1's count: its indirect arguments and
+its header's copy.
+================
+*/
+function clears( pool ) {
+	const at = (pool.buffers().offsets[1] + WEATHER_COUNT_WORD) * 4;
+	return [ [ "clear", "weather-arguments", 20, 4 ], [ "clear", "weather-particles", at, 4 ] ];
 }
 
 /*
@@ -95,7 +109,7 @@ test("an empty region's count is cleared after a queued step that filled it", as
 	assert.equal( pool.step( step( 64, 1 ) ), true );
 	assert.equal( pool.step( step( 0, 2 ) ), true );
 	pool.encode( encoder );
-	assert.deepEqual( commands.at( -1 ), [ "clear", "weather-arguments", 20, 4 ] );
+	assert.deepEqual( commands.slice( -2 ), clears( pool ) );
 	assert.deepEqual( commands.slice( 0, 2 ), [ [ "weather-particles-main", 1 ], [ "weather-particles-compact", 1 ] ] );
 	// Empty and never written since: nothing to clear.
 	commands.length = 0;
@@ -108,7 +122,7 @@ test("an empty region's count is cleared after a queued step that filled it", as
 	commands.length = 0;
 	pool.step( step( 0, 5 ) );
 	pool.encode( encoder );
-	assert.deepEqual( commands, [ [ "clear", "weather-arguments", 20, 4 ] ] );
+	assert.deepEqual( commands, clears( pool ) );
 });
 
 test("steps past the queue are refused, never merged", async () => {
