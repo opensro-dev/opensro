@@ -207,8 +207,9 @@ func broadPhaseQuery(rt *Runtime, attacker *enterworld.Character, center simulat
 ================
 TestAreaBroadPhaseHoldsEveryPlayerInReach
 
-Every present player whose live position lies within reach plus the pad
-of a centre is handed to the judge, at every victim's position and at
+Every present player but the caster (whom the judge always refuses)
+whose live position lies within reach plus the pad of a centre is
+handed to the judge, at every victim's position and at
 reaches from a melee swing to past one region.
 ================
 */
@@ -234,8 +235,10 @@ func assertBroadPhaseHolds(t *testing.T, rt *Runtime, q areaQuery) {
 	for _, present := range rt.areaPresentPlayers(q) {
 		held[present.GID] = true
 	}
+	caster := enterworld.ObjectIDForCharacter(q.caster)
 	for _, present := range rt.PopulationPlayers(q.division, q.now) {
-		if !worldgeom.SamePlane(present.Spawn.RegionID, q.center.RegionID) || areaDistance(q.center, present.Spawn) > q.reach+areaBroadPhasePad {
+		if present.GID == caster || !worldgeom.SamePlane(present.Spawn.RegionID, q.center.RegionID) ||
+			areaDistance(q.center, present.Spawn) > q.reach+areaBroadPhasePad {
 			continue
 		}
 		if !held[present.GID] {
