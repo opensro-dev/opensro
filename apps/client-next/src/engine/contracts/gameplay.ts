@@ -1312,6 +1312,10 @@ export interface GameplayState extends MoverPublication {
 	// The local press's predicted cast, animated until the server's cast
 	// adopts it or it blends out (cast-prediction.ts).
 	readonly castPrediction?: CastState;
+	// Port-only diagnostics (#4745): the session's prediction tally —
+	// adopted by the server's cast, and missed (refused, queued away,
+	// replaced or unanswered), so a report counts the wrong guesses.
+	readonly predictionOutcomes?: { readonly adopted: number; readonly missed: number; };
 	readonly casts: readonly CastState[];
 	readonly error: string | null;
 }

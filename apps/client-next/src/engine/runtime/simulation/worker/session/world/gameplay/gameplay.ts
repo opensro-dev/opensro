@@ -856,6 +856,10 @@ export function createGameplay(
 	let autoPotionInputBlocked = false, autoPotionItemMallOpen = false;
 	let autoPotion = autoPotionBootstrap( {} );
 	let potionFacts: AutoPotionFacts = { alive: false, hp: 0, mp: 0, maxHp: 0, maxMp: 0, abnormal: 0 };
+	// When a vital last carried the server's MP figure to this client: a
+	// cast received after it has spent MP that figure predates (#4745 —
+	// predictQueuedCast charges such a spend as still in flight).
+	let mpObservedAtMs = -Infinity;
 	const potionTimers: [AutoPotionTimer, AutoPotionTimer, AutoPotionTimer] = [
 		emptyAutoPotionTimer(),
 		emptyAutoPotionTimer(),
@@ -1074,7 +1078,11 @@ would play and snap back (BUG-066 stun, a wrong weapon). The press is still
 sent. A cost whose vital inputs are unknown waits for the server's answer.
 ================
 	*/
-	function pressAdmitted( metadata: SkillMetadata | undefined, local: EntityState | undefined ): boolean {
+	function pressAdmitted(
+		metadata: SkillMetadata | undefined,
+		local: EntityState | undefined,
+		mpInFlight = 0
+	): boolean {
 		if ( !metadata || !local ) return false;
 		// TargetActionSkill refuses every mounted press and consumes a seated
 		// press by standing up. Neither starts a skill or a run toward a target.
@@ -1088,7 +1096,9 @@ sent. A cost whose vital inputs are unknown waits for the server's answer.
 			abnormal: combat.state().vitals.find( v => v.gid === localGid )?.abnormal ?? 0,
 			hp: potionFacts.hp,
 			maxHp: potionFacts.maxHp,
-			mp: potionFacts.mp,
+			// MP the server has spent but no vital has shown yet counts as
+			// spent (#4745): the queued cast starts after the blocking one.
+			mp: potionFacts.mp - mpInFlight,
 			maxMp: potionFacts.maxMp,
 			body: local.appearanceState?.[2] ?? 0,
 			mounted: !!local.mountedOn,
@@ -1350,6 +1360,9 @@ predictQueuedCast
 When a press is confirmed queued on the server (B2CD arm count 2) behind
 a timed local cast, begin its windup one one-way latency before the
 server's B245 arrives so adoption hands off seamlessly at steady high ping.
+Admission charges a blocking cast's MP cost the client has not yet seen
+spent (#4745): the server deducts it at the blocking cast's start, and
+the queued cast's own check runs against what remains.
 ================
 	*/
 	function predictQueuedCast( now: number, local: EntityState | undefined ) {
@@ -1365,7 +1378,7 @@ server's B245 arrives so adoption hands off seamlessly at steady high ping.
 			local.movementMode === MOVEMENT_SEATED || local.appearanceState?.[0] === 2
 		) return;
 		const rate = local.animationRate && local.animationRate < 1 ? local.animationRate : 1;
-		let blockingEnd = -Infinity, hasBlocking = false;
+		let blockingEnd = -Infinity, hasBlocking = false, unseenMp = 0;
 		for ( const c of combat.state().casts ) {
 			if ( c.caster !== localGid || c.cancelledAtMs !== undefined ) continue;
 			const row = catalog.find( entry => entry.id === c.skill );
@@ -1378,11 +1391,14 @@ server's B245 arrives so adoption hands off seamlessly at steady high ping.
 			const serverEnd = c.receivedAtMs - oneWay + effectiveActionMs;
 			if ( serverEnd > blockingEnd ) blockingEnd = serverEnd;
 			hasBlocking = true;
+			// The blocking cast's MP left the server's pool at its start; a
+			// vital carrying MP since then already shows the spend (#4745).
+			if ( c.receivedAtMs > mpObservedAtMs ) unseenMp += skillMpCost( row, potionFacts.maxMp );
 		}
 		if ( !hasBlocking || now < blockingEnd ) return;
 		const metadata = catalog.find( row => row.id === queued.skill );
 		if ( !metadata?.actionMs || metadata.groundTarget ) return;
-		if ( !pressAdmitted( metadata, local ) ) return;
+		if ( !pressAdmitted( metadata, local, unseenMp ) ) return;
 		if ( skillCooldown( combat.state().skillCooldowns, queued.skill, metadata.cooldownGroup ?? 0, now ) ) return;
 		if ( metadata.targetRequired && queued.target === undefined ) return;
 		const target = queued.target !== undefined ? readEntity( queued.target ) : undefined;
@@ -7130,6 +7146,7 @@ Packet handling must not depend on which HUD panel is currently open.
 					}
 					if ( frame.payload[6]! & 2 ) {
 						potionFacts = { ...potionFacts, mp: vital.mp ?? potionFacts.mp };
+						mpObservedAtMs = now;
 						checkAutomaticPotion( 1, now, "vitals" );
 					}
 					if ( frame.payload[6]! & 4 ) {

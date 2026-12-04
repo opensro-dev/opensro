@@ -483,6 +483,7 @@ test("held release events fire at the answer, in order, never back-dated", () =>
  *   admit?: object,
  *   cooldownMs?: number,
  *   actionMs?: number,
+ *   mp?: number,
  *   range?: number,
  *   holdsCaster?: boolean,
  *   chain?: boolean
@@ -506,6 +507,7 @@ function queuedChainSkillRef( id, over = {} ) {
 			admit: over.admit ?? { weaponKinds: [ 255, 255 ] },
 			cooldownMs: over.cooldownMs ?? 0,
 			actionMs: over.actionMs,
+			...(over.mp ? { mp: over.mp } : {}),
 			range: over.range ?? 200,
 			...(over.holdsCaster ? { holdsCaster: true } : {}),
 			...(over.chain ? { chain: true } : {}),
@@ -731,6 +733,156 @@ test("queued prediction latches once per B2CD queue slot even after a B245 refus
 	}
 	assert.equal( game.take()?.castPrediction, undefined, "cancelled prediction must finish blending out" );
 	game.dispose();
+});
+
+test("queued prediction estimate equals the server close from preparation, casting and recovery (#4745)", () => {
+	// The server's close is start + [skill+0x74] + [skill+0x78] (#4739):
+	// the folded casting time (preparation 250 + casting 750, skilldata
+	// columns 11 + 12) plus the recovery (500, column 13). The client's
+	// published actionMs is that same sum (ActionLifecycleMs), so its
+	// estimate receipt - oneWay + actionMs must land exactly on the close.
+	const spellA = queuedChainSkillRef( 9101, { actionMs: (250 + 750) + 500 } );
+	const { game, actor, mob, spellB } = createQueuedChainGame( { spellA } );
+	game.command( { kind: "skill", skillId: spellA.id, gid: mob.gid }, 0, mob, actor );
+	// Server start = 200 - 100 (oneWay) = 100; close = 100 + 1500 = 1600.
+	game.receive( { opcode: 0xb245, payload: buildCastOpenPayload( spellA.id, actor.gid, 101, mob.gid ) }, 200 );
+	game.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 1, 1 ) }, 200 );
+	game.command( { kind: "skill", skillId: spellB.id, gid: mob.gid }, 800, mob, actor );
+	game.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 1, 2 ) }, 1000 );
+
+	game.step( 1599, actor );
+	assert.equal( game.take()?.castPrediction, undefined, "must stay silent 1 ms before the server close" );
+	game.step( 1600, actor );
+	const predicted = game.take()?.castPrediction;
+	assert.ok( predicted, "prediction must open exactly at the server close" );
+	assert.equal( predicted.skill, spellB.id );
+
+	game.receive( { opcode: 0xb505, payload: buildCastClosePayload( 101 ) }, 1700 );
+	game.receive( { opcode: 0xb245, payload: buildCastOpenPayload( spellB.id, actor.gid, 102, mob.gid ) }, 1700 );
+	const adoptedState = game.take();
+	assert.equal(
+		adoptedState?.casts.find( c => c.token === 102 )?.predictedToken,
+		predicted.token,
+		"the cast the server opened at its close adopts the prediction"
+	);
+	game.dispose();
+});
+
+test("queued prediction charges the blocking cast's MP cost the client has not seen spent (#4745)", () => {
+	// MP 1000 at world entry; Spell A costs 600, deducted by the server at
+	// its start, but no vital carrying MP has reached the client since, so
+	// its figure still reads 1000. Spell B costs 500: only 400 remains.
+	const spellA = queuedChainSkillRef( 9101, { actionMs: 3000, mp: 600 } );
+	const spellB = queuedChainSkillRef( 9102, { actionMs: 1000, mp: 500 } );
+	const blocked = createQueuedChainGame( { spellA, spellB } );
+	blocked.game.command( { kind: "skill", skillId: spellA.id, gid: blocked.mob.gid }, 0, blocked.mob, blocked.actor );
+	blocked.game.receive(
+		{ opcode: 0xb245, payload: buildCastOpenPayload( spellA.id, blocked.actor.gid, 101, blocked.mob.gid ) },
+		200
+	);
+	blocked.game.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 1, 1 ) }, 200 );
+	blocked.game.command(
+		{ kind: "skill", skillId: spellB.id, gid: blocked.mob.gid },
+		800,
+		blocked.mob,
+		blocked.actor
+	);
+	blocked.game.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 1, 2 ) }, 1000 );
+	blocked.game.step( 3100, blocked.actor );
+	assert.equal(
+		blocked.game.take()?.castPrediction,
+		undefined,
+		"500 MP does not remain after the unseen 600 MP spend, so no prediction"
+	);
+	blocked.game.dispose();
+
+	// Spell B at 400 fits what remains: the same unseen spend admits it.
+	const cheapB = queuedChainSkillRef( 9102, { actionMs: 1000, mp: 400 } );
+	const admitted = createQueuedChainGame( { spellA, spellB: cheapB } );
+	admitted.game.command(
+		{ kind: "skill", skillId: spellA.id, gid: admitted.mob.gid },
+		0,
+		admitted.mob,
+		admitted.actor
+	);
+	admitted.game.receive(
+		{ opcode: 0xb245, payload: buildCastOpenPayload( spellA.id, admitted.actor.gid, 101, admitted.mob.gid ) },
+		200
+	);
+	admitted.game.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 1, 1 ) }, 200 );
+	admitted.game.command(
+		{ kind: "skill", skillId: cheapB.id, gid: admitted.mob.gid },
+		800,
+		admitted.mob,
+		admitted.actor
+	);
+	admitted.game.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 1, 2 ) }, 1000 );
+	admitted.game.step( 3100, admitted.actor );
+	assert.equal(
+		admitted.game.take()?.castPrediction?.skill,
+		cheapB.id,
+		"400 MP fits the 400 that remains, so the prediction opens"
+	);
+	admitted.game.dispose();
+});
+
+test("report diagnostics count adopted and never-adopted predictions (#4745)", () => {
+	const adopted = createQueuedChainGame();
+	adopted.game.command(
+		{ kind: "skill", skillId: adopted.spellA.id, gid: adopted.mob.gid },
+		0,
+		adopted.mob,
+		adopted.actor
+	);
+	adopted.game.receive(
+		{ opcode: 0xb245, payload: buildCastOpenPayload( adopted.spellA.id, adopted.actor.gid, 101, adopted.mob.gid ) },
+		200
+	);
+	adopted.game.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 1, 1 ) }, 200 );
+	adopted.game.command(
+		{ kind: "skill", skillId: adopted.spellB.id, gid: adopted.mob.gid },
+		800,
+		adopted.mob,
+		adopted.actor
+	);
+	adopted.game.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 1, 2 ) }, 1000 );
+	adopted.game.step( 3100, adopted.actor );
+	adopted.game.receive( { opcode: 0xb505, payload: buildCastClosePayload( 101 ) }, 3200 );
+	adopted.game.receive(
+		{ opcode: 0xb245, payload: buildCastOpenPayload( adopted.spellB.id, adopted.actor.gid, 102, adopted.mob.gid ) },
+		3200
+	);
+	// Both predictions count: Spell A's press prediction (adopted at its
+	// B245) and Spell B's queued prediction (adopted at the server close).
+	assert.deepEqual( adopted.game.take()?.predictionOutcomes, { adopted: 2, missed: 0 } );
+	adopted.game.dispose();
+
+	// A prediction the server refuses was never adopted: it counts missed.
+	const refused = createQueuedChainGame();
+	refused.game.command(
+		{ kind: "skill", skillId: refused.spellA.id, gid: refused.mob.gid },
+		0,
+		refused.mob,
+		refused.actor
+	);
+	refused.game.receive(
+		{ opcode: 0xb245, payload: buildCastOpenPayload( refused.spellA.id, refused.actor.gid, 501, refused.mob.gid ) },
+		200
+	);
+	refused.game.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 1, 1 ) }, 200 );
+	refused.game.command(
+		{ kind: "skill", skillId: refused.spellB.id, gid: refused.mob.gid },
+		800,
+		refused.mob,
+		refused.actor
+	);
+	refused.game.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 1, 2 ) }, 1000 );
+	refused.game.step( 3100, refused.actor );
+	assert.ok( refused.game.take()?.castPrediction, "prediction opens before the refusal" );
+	refused.game.receive( { opcode: 0xb245, payload: Uint8Array.of( 2, 0x05 ) }, 3150 );
+	// Spell A's press prediction was adopted; Spell B's never was.
+	assert.deepEqual( refused.game.take()?.predictionOutcomes, { adopted: 1, missed: 1 } );
+	refused.game.dispose();
 });
 
 test("queued prediction does not fire when measured oneWayMs is zero", () => {

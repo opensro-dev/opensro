@@ -96,6 +96,14 @@ function installGpu( options = {} ) {
 			return device;
 		}
 	};
+	// The software adapter (#4882): it always creates its device.
+	const fallbackAdapter = {
+		features: new Set(),
+		info: options.info,
+		limits: { maxBufferSize: 268435456, maxStorageBufferBindingSize: 134217728, maxTextureDimension2D: 8192 },
+		requestDevice: async () => device
+	};
+	const adapterCalls = [];
 	// The WebGPU flag namespaces the owner reads while building resources.
 	for ( const name of [ "GPUBufferUsage", "GPUTextureUsage", "GPUShaderStage", "GPUMapMode", "GPUColorWrite" ] ) {
 		globalThis[name] ??= new Proxy( {}, { get: () => 1 } );
@@ -104,7 +112,9 @@ function installGpu( options = {} ) {
 	Object.defineProperty( globalThis.navigator, "gpu", {
 		configurable: true,
 		value: {
-			requestAdapter: async () => {
+			requestAdapter: async ( request ) => {
+				adapterCalls.push( request );
+				if ( request?.forceFallbackAdapter ) return options.noFallbackAdapter ? null : fallbackAdapter;
 				if ( options.rejectAdapter ) throw new Error( options.rejectAdapter );
 				return options.noAdapter ? null : adapter;
 			},
@@ -113,7 +123,8 @@ function installGpu( options = {} ) {
 	} );
 	return {
 		lose: info => lose( info ),
-		uncaptured: ( message, error = { message } ) => listeners.get( "uncapturederror" )?.( { error } )
+		uncaptured: ( message, error = { message } ) => listeners.get( "uncapturederror" )?.( { error } ),
+		adapterCalls
 	};
 }
 
@@ -183,6 +194,27 @@ test("a requestDevice rejected after a GPU reset can be tried again", async () =
 	assert.equal( device.recoverable(), true );
 	assert.match( device.error(), /ID3D12Device/ );
 	device.dispose();
+});
+
+test("a last-resort start asks for the software adapter and runs on it", async () => {
+	const refused =
+		"OperationError: Failed to execute 'requestDevice' on 'GPUAdapter': ID3D12Device::CreateCommandQueue failed";
+	const gpu = installGpu( { rejectDevice: refused } );
+	const device = createDevice( false, true, true, true );
+	for ( let i = 0; i < 20 && device.phase() !== "running"; i++ ) await settle();
+	assert.equal( device.phase(), "running", device.error() ?? undefined );
+	assert.deepEqual( gpu.adapterCalls, [ { forceFallbackAdapter: true } ] );
+	device.dispose();
+
+	// Without the flag the same refusal is a plain adapter request.
+	const plain = installGpu( { rejectDevice: refused } );
+	const hardware = createDevice( false, true, true );
+	for ( let i = 0; i < 20 && hardware.phase() !== "failed"; i++ ) await settle();
+	assert.equal( hardware.phase(), "failed" );
+	assert.equal( hardware.recoverable(), true );
+	assert.equal( plain.adapterCalls.length, 1 );
+	assert.equal( plain.adapterCalls[0]?.forceFallbackAdapter, undefined );
+	hardware.dispose();
 });
 
 test("a requestDevice rejected on the first start can be tried again too", async () => {
@@ -295,7 +327,7 @@ test("recovery waits longer each time and gives up in under two minutes", () => 
 			tries++;
 		} else now += 100;
 	}
-	assert.equal( tries, 8 );
+	assert.equal( tries, 9, "eight hardware attempts, then the software one" );
 	assert.ok( now < 120000, `spent ${now} ms` );
 	assert.equal( recovery.due( now + 600000 ), false );
 });

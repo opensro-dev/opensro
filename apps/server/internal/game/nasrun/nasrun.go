@@ -43,8 +43,17 @@ const (
 	avatarKind uint16 = 0x6ac
 
 	// balloonKind is 3/3/13, the later clients' mall balloon (#4668):
-	// port-only like the Spirit, with a socket of its own past it.
+	// port-only like the Spirit, with a socket of its own past it. The
+	// kind alone is not a balloon: 3/3/13 is the native group of
+	// miscellaneous consumables (speed potions, quest items, mall scrolls),
+	// and the imported balloons share even TID4 1 with the speed potion
+	// (#5621). BalloonCodenamePrefix names them.
 	balloonKind uint16 = 0x6ec
+
+	// BalloonCodenamePrefix is the imported balloons' codename prefix,
+	// the one the build selects them by (scripts/avatars/balloon_import.py
+	// BALLOON_PREFIX).
+	BalloonCodenamePrefix = "ITEM_MALL_BALLOON_"
 
 	tid4Shift uint = 11
 
@@ -109,10 +118,16 @@ func IsSpirit(typeFlags uint16) bool { return wire.IsDevilSpirit(typeFlags) }
 
 /*
 ================
-IsBalloon - the item is a mall balloon wearable (3/3/13, #4668).
+IsBalloon
+
+The item is a mall balloon wearable (#4668): the 3/3/13 kind and the
+imported balloons' codename. The kind alone also matches about 190 native
+consumables, a speed potion among them (#5621).
 ================
 */
-func IsBalloon(typeFlags uint16) bool { return typeFlags&typeKindMask == balloonKind }
+func IsBalloon(typeFlags uint16, codename string) bool {
+	return typeFlags&typeKindMask == balloonKind && strings.HasPrefix(codename, BalloonCodenamePrefix)
+}
 
 /*
 ================
@@ -169,12 +184,13 @@ func SellableMallCopy(typeFlags uint16, forgeBound, earnedBought bool) bool {
 Socket
 
 The avatar socket an item is worn in: TID4 for a v1.150 avatar (1..4),
-SpiritSocket for a Spirit, and false for anything else. Callers gate the
+SpiritSocket for a Spirit, BalloonSocket for a mall balloon (kind and
+codename, IsBalloon), and false for anything else. Callers gate the
 Spirit on the switch; Socket only classifies.
 ================
 */
-func Socket(typeFlags uint16) (int, bool) {
-	if IsBalloon(typeFlags) {
+func Socket(typeFlags uint16, codename string) (int, bool) {
+	if IsBalloon(typeFlags, codename) {
 		return BalloonSocket, true
 	}
 	if IsSpirit(typeFlags) {

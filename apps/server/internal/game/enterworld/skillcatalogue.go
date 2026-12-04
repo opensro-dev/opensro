@@ -50,8 +50,9 @@ type SkillUiRow struct {
 	GroundTarget  bool   `json:"groundTarget,omitempty"`
 	CooldownGroup uint8  `json:"cooldownGroup,omitempty"`
 	CooldownMs    uint32 `json:"cooldownMs"`
-	// ActionMs is the action actor's lifetime (ActionLifecycleMs, columns
-	// 12 + 13): the client holds the caster's action state 2, and with it
+	// ActionMs is the action actor's lifetime (ActionLifecycleMs: the
+	// folded casting time, columns 11 + 12, plus column 13's recovery):
+	// the client holds the caster's action state 2, and with it
 	// every ground click, for this long (client CIDecoSkill 8E0A23, 877240).
 	// Omitted when either column is unpinned.
 	ActionMs uint64 `json:"actionMs,omitempty"`

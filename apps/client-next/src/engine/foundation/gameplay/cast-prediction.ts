@@ -49,6 +49,12 @@ The local player's one open prediction.
 */
 export function createCastPrediction() {
 	let current: Prediction | null = null, serial = 0;
+	// Predictions the server's cast took over, and predictions it never
+	// did (refused, queued away, replaced or unanswered by the deadline).
+	// The pair rides the report diagnostics (#4745): a wrong guess is a
+	// cast animation that played and blended out, invisible in a replay
+	// unless it is counted.
+	let adopted = 0, missed = 0;
 	/*
 	================
 	cancel
@@ -56,6 +62,7 @@ export function createCastPrediction() {
 	*/
 	function cancel( now: number ): boolean {
 		if ( !current || current.cast.cancelledAtMs !== undefined ) return false;
+		missed++;
 		current = { cast: { ...current.cast, cancelledAtMs: now }, deadlineMs: now + ROLLBACK_MS };
 		return true;
 	}
@@ -69,6 +76,8 @@ export function createCastPrediction() {
 		================
 		*/
 		predict( caster: number, skill: number, target: number, now: number, deadlineMs: number ): CastState {
+			// A prediction replaced before its answer was never adopted.
+			if ( current && current.cast.cancelledAtMs === undefined ) missed++;
 			serial = (serial + 1) % 0x10000;
 			const cast: CastState = {
 				token: PREDICTION_TOKEN_BASE - serial,
@@ -96,6 +105,7 @@ export function createCastPrediction() {
 				return undefined;
 			}
 			current = null;
+			adopted++;
 			return cast.token;
 		},
 		/*
@@ -123,6 +133,15 @@ export function createCastPrediction() {
 			return true;
 		},
 		state: (): CastState | undefined => current?.cast,
+		/*
+		================
+		outcomes
+
+		The session's prediction tally for the report diagnostics (#4745):
+		how many predictions the server adopted, and how many it never did.
+		================
+		*/
+		outcomes: (): { readonly adopted: number; readonly missed: number; } => ({ adopted, missed }),
 		open: (): boolean => !!current && current.cast.cancelledAtMs === undefined,
 		/*
 		================
