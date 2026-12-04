@@ -255,6 +255,18 @@ type GuildStore interface {
 	// level rises by one, in ONE commit. The refusals are the last level,
 	// a GP deficit and a gold deficit.
 	LevelUpGuildAs(divisionID string, actorID int64) (GuildSnapshot, GuildRefusal)
+	// GuildGPHistory returns a copy of the guild's GP spend history,
+	// newest first (guild_gp_history.go, #3917); nil when the guild is
+	// unknown or nothing was spent yet. Spends the store's own doors
+	// commit (level-up, mercenary attribute, fortress staff and forge)
+	// are recorded inside those commits; callers that debit through
+	// UpdateGuildAs record theirs with RecordGuildGPSpend once the
+	// spend is final (a refunded debit must leave no entry).
+	GuildGPHistory(divisionID string, guildID int64) []GuildGPHistoryEntry
+	// RecordGuildGPSpend appends one spend to the guild's history in
+	// its own commit. False when no such guild is stored, so a spend
+	// whose guild vanished under it is dropped, never misfiled.
+	RecordGuildGPSpend(divisionID string, guildID int64, entry GuildGPHistoryEntry) bool
 	// ClaimWarCompensationAs is the ATOMIC compensation door: the acting
 	// leader receives the gold the guild is owed and the debt clears, in
 	// ONE commit. It answers the amount paid.

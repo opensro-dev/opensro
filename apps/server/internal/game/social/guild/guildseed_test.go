@@ -138,6 +138,14 @@ func (s staticGuildStore) LevelUpGuildAs(string, int64) (enterworld.GuildSnapsho
 	return enterworld.GuildSnapshot{}, enterworld.GuildRefusalUpdateRejected
 }
 
+func (s staticGuildStore) GuildGPHistory(string, int64) []domain.GuildGPHistoryEntry {
+	return nil
+}
+
+func (s staticGuildStore) RecordGuildGPSpend(string, int64, domain.GuildGPHistoryEntry) bool {
+	return false
+}
+
 // oracle32C4 hand-rolls the pinned 0x32C4 layout (client fold
 // SGuildData_ReadGuildBlock_826610;
 // little-endian, strings are {u16 len}{ANSI bytes}) with encoding/binary.

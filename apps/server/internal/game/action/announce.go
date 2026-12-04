@@ -667,7 +667,8 @@ opt-in.) The privacy rule is #1738's: the job alias or "a player",
 never the character name. The line takes the success line's
 later-client wording (#3260): "[<alias>] has failed in augmenting
 <<item>> to [+N]", and still names the outcome after it: destroyed,
-saved by its Immortal option, or dropped to its new plus.
+saved by its Immortal option, saved by a Magic Proof Stone (#4573),
+or dropped to its new plus.
 The chat line links the item inside the <<>> - the item as it stands
 after the attempt, or, destroyed, the item as the door read it before
 the commit (target) - and links no player, so the alias cannot lead
@@ -698,6 +699,8 @@ func (rt *Runtime) announcePlusFail(division string, character *enterworld.Chara
 		text = fmt.Sprintf("[%s] has failed in augmenting <<%s%s>> to [+%d]: destroyed.", who, name, seal, attempted)
 	case outcome.ImmortalSaved:
 		text = fmt.Sprintf("[%s] has failed in augmenting <<%s%s>> to [+%d]: saved by Immortal.", who, name, seal, attempted)
+	case outcome.ProofSaved:
+		text = fmt.Sprintf("[%s] has failed in augmenting <<%s%s>> to [+%d]: saved by a Magic Proof Stone.", who, name, seal, attempted)
 	default:
 		final := 0
 		for _, item := range outcome.Items {

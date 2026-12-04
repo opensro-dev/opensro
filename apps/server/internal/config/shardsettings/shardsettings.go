@@ -197,6 +197,10 @@ var Settings = []Setting{
 	// Dimension Holes, the owner's gate, the re-entry keeper). Requires
 	// SRO_CAP110_TEMPLE; the loader refuses it alone. "off" is native.
 	{Env: "SRO_FORGOTTEN_WORLD_ENTRY", NomadVar: "forgotten_world_entry", Default: "off", Catalogue: true},
+	// Port-only, not native (owner 2026-12-04): the 91-100 Shipwreck and
+	// its Holes admit level 90, so the level-90 cap can use the band's
+	// pillars (world/temple/shipwreck90.go). "off" keeps the native 91.
+	{Env: "SRO_SHIPWRECK_FROM_90", NomadVar: "shipwreck_from_90", Default: "off", Catalogue: true},
 	// Port-only, not native: the Sky Temple fields A-D population from the
 	// v1.696 client (monster/skytemple.go). The fields ride the Alexandria
 	// variant build; the switch admits their kinds here. "off" is native.

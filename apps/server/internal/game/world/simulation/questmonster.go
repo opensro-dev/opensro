@@ -146,7 +146,8 @@ type QuestMonsterSpawn struct {
 	Inert bool
 	// SiegeGuildID is the owner guild a siege summon (a fortress tablet's
 	// monster) spawns with: its targets are that guild's enemies
-	// (monster.Instance.SiegeGuildID).
+	// (monster.Instance.SiegeGuildID), and it is bound to its row's home
+	// radius (monster.SiegeHomeRadius).
 	SiegeGuildID uint32
 	// SiegeGuildName is that guild's name, which a guard's spawn row
 	// carries beside its id (monster.Instance.Owner).
@@ -357,6 +358,9 @@ func (s *MonsterState) spawnQuestMonsterGID(request QuestMonsterSpawn) (uint32, 
 	}
 	if request.SiegeGuildID != 0 {
 		actor.Owner = &monster.StructureOwner{GuildID: request.SiegeGuildID, GuildName: request.SiegeGuildName}
+		// Only the fortress spawns pass a row's Except_1 to the tactics
+		// bind; every other summon's home radius is not ported here.
+		actor.Nest.Radius = monster.SiegeHomeRadius(ref, actor.Nest.Controls, actor.Nest.HasControls)
 	}
 	if request.HasRarity {
 		actor.Nest.RarityOverride, actor.Nest.HasRarityOverride = request.Rarity, true

@@ -51,6 +51,7 @@ import (
 	"opensro.online/server/internal/game/world/movement"
 	"opensro.online/server/internal/game/world/pharaohtemple"
 	"opensro.online/server/internal/game/world/simulation"
+	"opensro.online/server/internal/game/world/temple"
 	"opensro.online/server/internal/game/world/townarea"
 	"opensro.online/server/internal/platform/connjournal"
 	"opensro.online/server/internal/platform/economy"
@@ -277,6 +278,10 @@ func publicRules(items *action.Runtime) publicstats.RulesResponse {
 				Native: "There is no way into Forgotten World.",
 				Now:    "Killing monsters can raise a Dimension Pillar; its summons drop Dimension Holes. A Hole used anywhere outside an instance world opens a gate to Togui Village, Flame Mountain or the Shipwreck that only its user can enter, within the world's level band and a five-hour re-entry limit. Inside, clearing each hive's monsters activates the next nests, opens the area's gates and posts the v1.188 trigger notices.",
 				Why:    "Ports the v1.188 entry chain for the optional Forgotten World."},
+			{Flag: temple.EnvShipwreckFrom90, On: temple.ShipwreckFrom90Enabled(),
+				Native: "The Shipwreck's lower worlds and their Dimension Holes admit characters of level 91 to 100.",
+				Now:    "The Shipwreck's lower worlds and their Dimension Holes admit characters of level 90 to 100. Every other Forgotten World band keeps its levels.",
+				Why:    "At the level-90 cap a character can raise the Shipwreck's pillar and win its Holes, but could never use them (owner 2026-12-04)."},
 			{Flag: monster.EnvSkytemple, On: monster.SkytempleEnabled(),
 				Native: "There is no Sky Temple.",
 				Now:    "The Sky Temple's four fields open above Jangan's Jupiter Temple, hunting grounds of monsters at levels 131 to 178.",

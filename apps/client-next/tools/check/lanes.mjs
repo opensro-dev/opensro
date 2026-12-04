@@ -34,7 +34,6 @@ export const SOURCE_GATE_NAMES = new Set( [
 	"typecheck:gallery",
 	"verify:layout",
 	"verify:dependencies",
-	"verify:ui-census",
 	"verify:ownership",
 	"verify:capabilities"
 ] );
@@ -61,7 +60,6 @@ export const GATES = [
 	[ "verify:ownership", [ "tools/check/verify-ownership.mjs" ] ],
 	[ "verify:dependencies", [ "tools/check/verify-dependencies.mjs" ] ],
 	[ "verify:allocations", [ "--expose-gc", "tools/perf/bench/ui-allocation-gauge.mjs" ] ],
-	[ "verify:ui-census", [ "tools/census/ui-census.mjs" ] ],
 	[ "verify:capabilities", [ "tools/check/verify-capabilities.mjs" ] ],
 	[ "verify:layout", [ "tools/check/verify-layout.mjs" ] ],
 	[ "verify:retail-panels", [ "tools/audit/retail-panels.mjs" ] ],

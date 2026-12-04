@@ -313,3 +313,47 @@ func templeTestWorldName(id int) string {
 	code, _ := temple.CodeName(id)
 	return code
 }
+
+/*
+================
+TestShipwreckFrom90AdmitsTheLevelCap
+
+Port-only SRO_SHIPWRECK_FROM_90: off, a level-90 character's 91-100
+Shipwreck Hole answers the native level refusal; on, the Hole opens its
+gate and the gate admits the character. The 101-110 Shipwreck keeps
+refusing a character below 101 either way.
+================
+*/
+func TestShipwreckFrom90AdmitsTheLevelCap(t *testing.T) {
+	cases := []struct {
+		name    string
+		setting string
+		world   int
+		level   int64
+		admits  bool
+	}{
+		{"off refuses 90", "off", 77, 90, false},
+		{"on admits 90", "on", 77, 90, true},
+		{"on keeps 89 out", "on", 77, 89, false},
+		{"on keeps the upper band", "on", 81, 100, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(temple.EnvShipwreckFrom90, tc.setting)
+			rt, c, ref, _ := templeEntryFixture(t, tc.world)
+			c.Level = testInt64(tc.level)
+			out := templeUse(rt, c, ref)
+			if !tc.admits {
+				if len(out.Frames) != 1 || !bytes.Equal(out.Frames[0].Payload, wire.EncodeItemUseError(templeUseLevel)) {
+					t.Fatalf("use %+v, want the level refusal", out.Frames)
+				}
+				return
+			}
+			gate := templeRaisedGate(t, rt)
+			templeClick(rt, c, gate)
+			if domain.CharacterWorldInstance(c) != uint32(gate.layer.ID) {
+				t.Fatal("the gate refused a level-90 character")
+			}
+		})
+	}
+}

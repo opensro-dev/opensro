@@ -114,6 +114,11 @@ func (rt *Runtime) spendGuildPoints(division string, c *enterworld.Character, co
 	if refusal.Refused() {
 		return out
 	}
+	// The buy is final, so it joins the guild's GP history (#3917); a
+	// refused debit above stays unrecorded.
+	store.RecordGuildGPSpend(division, snapshot.Guild.ID, domain.GuildGPHistoryEntry{
+		CharacterID: c.ID, Name: c.Name, Amount: cost,
+		Category: domain.GuildGPHistoryItemBuy, AtMs: rt.Now().UnixMilli()})
 	update := wire.Frame{Opcode: guild.OpGuildUpdatePush, Payload: guild.EncodeGuildGp3B29(snapshot.Guild.GP)}
 	rt.pushGuildMembers(division, snapshot.Guild.ID, snapshot.Members, c.ID, []wire.Frame{update})
 	out.Frames = append(out.Frames, update)

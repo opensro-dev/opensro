@@ -31,6 +31,7 @@ var catalogueReaders = map[string]string{
 	"SRO_PHARAOH_TOMB":                       "shardPopulation reads it (monster.PharaohTombEnabled) to append the tomb population",
 	"SRO_CAP110_QINSHI":                      "shardPopulation reads it (monster.QinshiEnabled) to append the tomb's upper floors",
 	"SRO_FORGOTTEN_WORLD_ENTRY":              "monster.ForgottenWorldEntryEnabled gates the Forgotten World pillar sources, Holes, entry rules and the in-world trigger engine",
+	"SRO_SHIPWRECK_FROM_90":                  "temple.Band and temple.HoleMinimum read it (temple.ShipwreckFrom90Enabled) at the Shipwreck's gate, party summon and Hole use",
 	"SRO_CAP110_TEMPLE":                      "shardPopulation reads it (monster.TempleEnabled) to append the Forgotten World (GOD temple) population, and main joins the bosses' authored rewards (loot.InitGod); the item-use door admits the talismans into the Collection Book",
 	"SRO_SKYTEMPLE":                          "shardPopulation reads it (monster.SkytempleEnabled) to append the skytemple population",
 	"SRO_ROC":                                "shardPopulation reads it (monster.RocEnabled) to append the roc population",

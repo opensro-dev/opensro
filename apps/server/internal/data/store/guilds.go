@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"time"
 
 	"opensro.online/server/internal/domain"
 )
@@ -574,6 +575,11 @@ func (door storeGuildDoor) DissolveGuildAs(
 	// re-writing their last pre-dissolve state would have).
 	delete(s.changes.guilds, key)
 	delete(s.guildRevisions, key)
+	// The spend history is the guild's own record (#3917): it goes with
+	// the guild, and a pending history mark must not rewrite its row
+	// after the delete.
+	delete(s.guildGPHistory, key)
+	delete(s.changes.guildGPHistory, key)
 	s.guildViewMu.Lock()
 	delete(s.guildViews, key)
 	s.guildViewMu.Unlock()
@@ -750,6 +756,9 @@ func (door storeGuildDoor) LevelUpGuildAs(divisionID string, actorID int64) (dom
 	leader.Gold = &gold
 	guild.GP -= cost.GP
 	guild.Level++
+	s.noteGuildGPHistoryLocked(divisionID, guildID, domain.GuildGPHistoryEntry{
+		CharacterID: actorID, Name: leader.Name, Amount: cost.GP,
+		Category: domain.GuildGPHistoryGrowth, AtMs: time.Now().UnixMilli()})
 	s.guilds[divisionID][guildID] = guild
 	s.markGuildLocked(guildKey{division: divisionID, guildID: guildID})
 	s.finishDoorLocked(fmt.Sprintf("guild-level-up %s/%d", divisionID, guildID), false, []*domain.Character{leader})

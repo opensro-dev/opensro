@@ -69,8 +69,11 @@ func (rt *Runtime) useTempleHole(division string, c *enterworld.Character, ref *
 		return false
 	}
 	level := rewardLevel(c)
-	minimum, _ := ref.NativeFields.Lookup("itemParam3_2a4")
+	param3, _ := ref.NativeFields.Lookup("itemParam3_2a4")
 	maximum, _ := ref.NativeFields.Lookup("itemParam4_2a8")
+	// Port-only: SRO_SHIPWRECK_FROM_90 lowers the 91-100 Shipwreck's
+	// Holes with their worlds (temple/shipwreck90.go); native otherwise.
+	minimum := temple.HoleMinimum(world.ID, param3)
 	if float64(level) < minimum || float64(level) > maximum {
 		*result = itemUseFailure(templeUseLevel)
 		return false

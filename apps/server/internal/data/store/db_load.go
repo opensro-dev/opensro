@@ -146,8 +146,10 @@ func loadDB(db *sql.DB, current int, currentLayout int, headroom int) (*loadedDB
 		mailboxes:    map[string]map[int64][]domain.LetterRecord{},
 		guilds:       map[string]map[int64]domain.GuildRecord{},
 		guildMembers: map[string]map[int64][]domain.GuildMemberRecord{},
-		camps:        map[string]map[int64]domain.TrainingCampRecord{},
-		campMembers:  map[string]map[int64][]domain.TrainingCampMemberRecord{},
+		// Filled from layout 20 on; an older offline load keeps it empty.
+		guildGPHistory: map[guildKey][]domain.GuildGPHistoryEntry{},
+		camps:          map[string]map[int64]domain.TrainingCampRecord{},
+		campMembers:    map[string]map[int64][]domain.TrainingCampMemberRecord{},
 		// Filled from layout 11 on; an older offline load keeps it empty.
 		nameReservations: map[string]map[string]NameReservation{},
 		meta:             Meta{NextCharID: map[string]int64{}, NextGuildID: map[string]int64{}},
@@ -358,6 +360,33 @@ func loadDB(db *sql.DB, current int, currentLayout int, headroom int) (*loadedDB
 	}
 	if err := memberRows.Err(); err != nil {
 		return nil, err
+	}
+
+	// Guild GP history (the guild_gp_history table, layout 20): one
+	// row per guild holding its spends as one JSON list, newest first.
+	// Below the layout the plane stays empty, as the offline upgrade
+	// leaves it for the boot's additive step to create.
+	if currentLayout >= 20 {
+		historyRows, err := db.Query("SELECT division, guild_id, record FROM guild_gp_history ORDER BY division, guild_id")
+		if err != nil {
+			return nil, err
+		}
+		defer historyRows.Close()
+		for historyRows.Next() {
+			var division, record string
+			var guildID int64
+			if err := historyRows.Scan(&division, &guildID, &record); err != nil {
+				return nil, err
+			}
+			entries := []domain.GuildGPHistoryEntry{}
+			if err := json.Unmarshal([]byte(record), &entries); err != nil {
+				return nil, fmt.Errorf("division %s guild %d gp history record: %w", division, guildID, err)
+			}
+			out.guildGPHistory[guildKey{division: division, guildID: guildID}] = entries
+		}
+		if err := historyRows.Err(); err != nil {
+			return nil, err
+		}
 	}
 
 	// Training camps (the training_camps + training_camp_members tables).
