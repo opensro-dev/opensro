@@ -20,6 +20,7 @@ Both are float arrays; offsets into them are stored as floats (exact below
 ===========================================================================
 */
 import type { CharacterClip, CharacterModel, CharacterPrimitive } from "@/engine/contracts/character";
+import { bodyBoneRange } from "./body-shape";
 
 // GPU workgroup storage is two matrices for each of at most 128 bones (16 KiB).
 // Larger rigs retain the full-rate CPU path. Static admission has its own cap;
@@ -27,6 +28,12 @@ import type { CharacterClip, CharacterModel, CharacterPrimitive } from "@/engine
 export const GPU_ANIMATION_NODES = 128;
 // The largest clip set or skeleton admitted to one GPU buffer.
 export const GPU_ANIMATION_MODEL_BYTES = 8388608;
+// Floats per node of the skeleton buffer: depth, parent, rest TRS (12),
+// fixed flag and fixed matrix (16).
+const NODE_FLOATS = 31;
+// Floats per node of the body volume ranges: male low and high, female low
+// and high (body-shape.ts bodyBoneRange).
+const VOLUME_FLOATS = 4;
 // Floats per node in a clip table: translation, rotation, scale entries of
 // [ key count, times offset, values offset, interpolation ].
 const TABLE_FLOATS_PER_NODE = 12;
@@ -63,20 +70,24 @@ export interface GpuSkeletonPlan {
 
 /*
 ================
-eligibleClip
+gpuClipRefusal
 
-A clip the GPU path evaluates as the CPU does: at least one channel, one
-channel per node and property, keys present, no cubic splines.
+Why the GPU skeleton pass cannot evaluate clip as the CPU does (null when
+it can): it reads one channel per node and property, linear or step keys,
+at least one key each. A clip without channels animates no node, so both
+sides draw the rest pose: its table is all zero (createGpuClipPlan).
 ================
 */
-function eligibleClip( clip: CharacterClip ): boolean {
+export function gpuClipRefusal( clip: CharacterClip ): string | null {
 	const keys = new Set<string>();
-	return clip.channels.length > 0 && clip.channels.every( channel => {
+	for ( const channel of clip.channels ) {
 		const key = channel.node + ":" + channel.path;
-		if ( keys.has( key ) || !channel.times.length || channel.interpolation === "CUBICSPLINE" ) return false;
+		if ( keys.has( key ) ) return "duplicate track";
+		if ( channel.interpolation === "CUBICSPLINE" ) return "cubic spline";
+		if ( !channel.times.length ) return "keyless channel";
 		keys.add( key );
-		return true;
-	} );
+	}
+	return null;
 }
 
 /*
@@ -141,7 +152,7 @@ export function createGpuClipPlan( clips: readonly CharacterClip[] ): GpuClipPla
 		data,
 		nodes,
 		index: new Map( clips.map( ( clip, index ) => [ clip, index ] ) ),
-		eligible: new Set( clips.filter( eligibleClip ) )
+		eligible: new Set( clips.filter( clip => !gpuClipRefusal( clip ) ) )
 	};
 }
 
@@ -156,7 +167,7 @@ or null when the rig is too large or not GPU safe.
 export function createGpuSkeletonPlan( model: CharacterModel, clipNodes: number ): GpuSkeletonPlan | null {
 	const count = model.nodes.length;
 	if ( !count || count > GPU_ANIMATION_NODES ) return null;
-	let floats = count * 31;
+	let floats = count * (NODE_FLOATS + VOLUME_FLOATS);
 	for ( const primitive of model.primitives ) floats += primitive.joints.length * 17;
 	if ( floats * 4 > GPU_ANIMATION_MODEL_BYTES ) return null;
 	for ( const node of model.nodes ) if ( !node.matrix && Math.hypot( ...node.rotation ) < 1e-12 ) return null;
@@ -195,7 +206,10 @@ export function createGpuSkeletonPlan( model: CharacterModel, clipNodes: number 
 		parents = append( model.nodes.map( n => n.parent ) ),
 		rest = append( model.nodes.flatMap( n => [ ...n.translation, 0, ...n.rotation, ...n.scale, 0 ] ) ),
 		fixed = append( model.nodes.map( n => n.matrix ? 1 : 0 ) ),
-		matrices = append( model.nodes.flatMap( n => n.matrix ? [ ...n.matrix ] : Array<number>( 16 ).fill( 0 ) ) );
+		matrices = append( model.nodes.flatMap( n => n.matrix ? [ ...n.matrix ] : Array<number>( 16 ).fill( 0 ) ) ),
+		volumes = append(
+			model.nodes.flatMap( n => [ ...bodyBoneRange( n.name, false ), ...bodyBoneRange( n.name, true ) ] )
+		);
 	let deepest = 0;
 	for ( const depth of depths ) deepest = Math.max( deepest, depth );
 	const configurations = new Map<CharacterPrimitive, Uint32Array>();
@@ -215,7 +229,7 @@ export function createGpuSkeletonPlan( model: CharacterModel, clipNodes: number 
 				depthAt,
 				clipNodes,
 				inverse,
-				0
+				volumes
 			)
 		);
 	}

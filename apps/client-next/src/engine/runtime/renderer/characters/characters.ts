@@ -402,6 +402,8 @@ export function createCharacters( random?: import("@/engine/contracts/presentati
 	// that fit the existing draw budget. Actor snapshots bound both arrays.
 	const rowStreams: RowStreams = {};
 	const poseDegradations: import("@/engine/contracts/network").Degradation[] = [];
+	// Each model and reason a GPU refusal was reported for (reportGpuRefusal).
+	const reportedRefusals = new Set<string>();
 	/*
  ================
  clothRandom
@@ -2656,6 +2658,26 @@ the next full prepare pass, so this may run between frames.
 	}
 	/*
 	================
+	reportGpuRefusal
+
+	A pose the GPU skeleton pass refused drew in the bind pose: no CPU
+	palette stands in for it. A development build throws, naming the model
+	and the reason, so the case is migrated to the GPU; a release reports it
+	once as degraded and keeps drawing.
+	================
+	*/
+	function reportGpuRefusal( model: string, reason: string ) {
+		const key = model + ": " + reason;
+		if ( reportedRefusals.has( key ) ) return;
+		reportedRefusals.add( key );
+		const message = `GPU skeleton pass refused a pose of ${model}: ${reason}`;
+		if ( import.meta.env?.DEV ) throw Error( message );
+		if ( poseDegradations.length < MAX_POSE_DEGRADATIONS ) {
+			poseDegradations.push( { code: "gpu-pose-refused", message } );
+		}
+	}
+	/*
+	================
 	writeBatchRows
 
 	Publish the rows' poses: shared palette streams, then each row's instance
@@ -2664,7 +2686,7 @@ the next full prepare pass, so this may run between frames.
 	*/
 	function writeBatchRows( frame: PrepareFrame, group: GroupFrame ) {
 		const { rows, model, plan, batch } = group, geometry = frame.geometry, view = frame.view;
-		batch.streams?.update(
+		const refusals = batch.streams?.update(
 			rows.map( actor => {
 				const state = poses.get( actor.gid );
 				if ( !state || state.model !== actor.model ) throw Error( "Missing prepared character pose" );
@@ -2675,6 +2697,7 @@ the next full prepare pass, so this may run between frames.
 			geometry.prepareGpuBones,
 			model
 		);
+		for ( const reason of refusals ?? [] ) reportGpuRefusal( rows[0]!.model, reason );
 		for ( let i = 0; i < rows.length; i++ ) {
 			const actor = rows[i]!;
 			// The needed-pose phase evaluates every admitted actor.
@@ -3861,7 +3884,10 @@ the next full prepare pass, so this may run between frames.
 						continue;
 					}
 					gpuSamples++;
-					if ( sample.clip.channels.every( channel => channel.interpolation === "LINEAR" ) ) linearSamples++;
+					const linear = sample.layers.every( layer =>
+						layer.clip.channels.every( channel => channel.interpolation === "LINEAR" )
+					);
+					if ( linear ) linearSamples++;
 					const plan = models.get( state.model )?.plan;
 					if ( plan?.sharedPalette ) sharedPaletteSamples++;
 					if ( plan?.cloth ) clothSamples++;

@@ -57,7 +57,7 @@ test("retargeting keeps the displayed size and new figures initialize independen
 	assert.equal( s.volume, 2 );
 	assert.equal( s.height, 1 );
 });
-test("radial deformation affects skin palettes, not child translations or sockets; neutral restores GPU eligibility", () => {
+test("radial deformation affects skin palettes, not child translations or sockets; the GPU sample carries the body", () => {
 	const nodes = [ "Bip01 Spine", "child" ].map( ( name, i ) => ({
 		name,
 		parent: i - 1,
@@ -86,7 +86,8 @@ test("radial deformation affects skin palettes, not child translations or socket
 	assert.ok( pose.gpuSample() );
 	const socket = pose.socket( "child" );
 	pose.bodyVolume( 4, false );
-	assert.equal( pose.gpuSample(), null );
+	assert.equal( pose.gpuSample()?.volume, 4 );
+	assert.equal( pose.gpuSample()?.female, false );
 	pose.palette( primitive, out );
 	assert.equal( out[0], 1 );
 	assert.equal( out[5], Math.fround( 1.1 ) );
@@ -97,7 +98,7 @@ test("radial deformation affects skin palettes, not child translations or socket
 	const revision = pose.revision();
 	pose.bodyVolume( 2, false );
 	assert.ok( pose.revision() > revision );
-	assert.ok( pose.gpuSample() );
+	assert.equal( pose.gpuSample()?.volume, 2 );
 	pose.palette( primitive, out );
 	assert.equal( out[5], 1 );
 });

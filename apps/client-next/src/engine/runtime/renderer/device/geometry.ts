@@ -404,6 +404,28 @@ export function createGeometryResources(
 	const sharedPalettes = new Map<Float32Array, SharedPalette>();
 	/*
 	================
+	sharedPalette
+
+	The GPU palette of source's bones, made on first ask. The skeleton pass
+	asks before the batch's geometry is first uploaded (the batch's first
+	frame), so it makes the buffer then rather than declining that frame;
+	the upload then takes its reference.
+	================
+	*/
+	function sharedPalette( source: Float32Array ): SharedPalette {
+		let palette = sharedPalettes.get( source );
+		if ( palette ) return palette;
+		const storage = current().createBuffer( {
+			label: "geometry-palette",
+			size: source.byteLength,
+			usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
+		} );
+		palette = { source, buffer: storage, refs: 0, revision: -1 };
+		sharedPalettes.set( source, palette );
+		return palette;
+	}
+	/*
+	================
 	releasePalette
 	================
 	*/
@@ -846,8 +868,7 @@ export function createGeometryResources(
 					revision: number
 				) => {
 					current();
-					const palette = sharedPalettes.get( source );
-					if ( !palette ) return false;
+					const palette = sharedPalette( source );
 					if (
 						!Number.isSafeInteger( revision ) || revision < 0 || revision < palette.revision
 					) throw Error( "Invalid GPU palette revision" );
@@ -1512,16 +1533,7 @@ export function createGeometryResources(
 						skinBuffer = buffer( "geometry-skin", joints, GPUBufferUsage.STORAGE );
 					}
 					if ( paletteOffsets ) {
-						palette = sharedPalettes.get( data.bones );
-						if ( !palette ) {
-							const storage = gpu.createBuffer( {
-								label: "geometry-palette",
-								size: data.bones.byteLength,
-								usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
-							} );
-							palette = { source: data.bones, buffer: storage, refs: 0, revision: -1 };
-							sharedPalettes.set( data.bones, palette );
-						}
+						palette = sharedPalette( data.bones );
 						palette.refs++;
 						boneBuffer = palette.buffer;
 					} else {boneBuffer = buffer(

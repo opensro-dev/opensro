@@ -10,11 +10,13 @@ clock. The skeleton (hierarchy, rest pose, bind data) and the clip set
 buffers (foundation/animation/gpu-animation-plan.ts); a node past the clip
 set's animated nodes keeps its rest pose.
 
-Each skeleton reads two input records (CharacterGpuSample): the first
-clip's phase, clip, palette slot and mix share, then the second clip's
-phase and clip (-1 for none). Where both clips animate a node path the
-pass mixes them by share (lerp, slerp for rotation) as the CPU mixer does;
-where one does, that one; where neither does, the rest pose.
+Each skeleton reads a header (palette slot, layer count) and up to
+MAX_GPU_LAYERS layer records (CharacterGpuSample: phase, clip, weight,
+event lane), event layers first. Per node path it runs the CPU mixer
+(animation-pose.ts sampleLayers): each lane mixes the layers that animate
+the path by w / (total + w) (lerp, slerp for rotation), then commits into
+the headroom the earlier lane left, min(total, 1 - committed), mixed by
+weight / (committed + weight); a path no layer animates keeps its rest.
 
 Rotations interpolate with polynomial arccos and sine (under 1e-7 on
 [0, 1] and [0, pi/2]): WGSL lets acos and sin be off by 2^-11, which a
@@ -23,8 +25,15 @@ not (5e-4 against the CPU palette, gpu-animation.test.mjs).
 
 ===========================================================================
 */
+import { MAX_GPU_LAYERS } from "@/engine/foundation/animation/gpu-pose-layers";
+
+// One sample's vec4 records: its three header records and MAX_GPU_LAYERS layers
+// (device/animation.ts SAMPLE_WORDS).
+const HEADER_VEC4S = 3;
+const SAMPLE_VEC4S = HEADER_VEC4S + MAX_GPU_LAYERS;
+
 export const animationShader = `
-struct Configuration {nodes:u32,depths:u32,joints:u32,jointAt:u32,parents:u32,rest:u32,fixed:u32,matrices:u32,depthAt:u32,clipNodes:u32,inverse:u32,padding:u32}
+struct Configuration {nodes:u32,depths:u32,joints:u32,jointAt:u32,parents:u32,rest:u32,fixed:u32,matrices:u32,depthAt:u32,clipNodes:u32,inverse:u32,volumes:u32}
 @group(0) @binding(0) var<storage,read> skeleton:array<f32>;
 @group(0) @binding(1) var<storage,read> clips:array<f32>;
 @group(0) @binding(2) var<storage,read> actors:array<vec4f>;
@@ -50,26 +59,55 @@ fn sample(table:u32,node:u32,path:u32,time:f32,rest:vec4f)->vec4f{
  var a=vec4f(0.);var b=vec4f(0.);for(var k=0u;k<width;k++){a[k]=clips[values+low*width+k];b[k]=clips[values+next*width+k];}
  if(clips[at+3]==1.||next==low){return a;}if(path!=1){return a*(1.-f)+b*f;}return slerp(a,b,f);
 }
-fn mixed(first:u32,second:i32,node:u32,path:u32,input:vec4f,next:vec4f,rest:vec4f)->vec4f{
- let a=sample(first,node,path,input.x,rest);if(second<0){return a;}
- let table=u32(second);if(!animates(table,node,path)){return a;}
- let b=sample(table,node,path,next.x,rest);if(!animates(first,node,path)){return b;}
- if(path==1){return slerp(a,b,input.w);}return a+(b-a)*input.w;
+fn mixValue(a:vec4f,b:vec4f,f:f32,path:u32)->vec4f{if(path==1){return slerp(a,b,f);}return a+(b-a)*f;}
+struct Lane{value:vec4f,total:f32}
+fn lanePass(base:u32,count:u32,lane:f32,node:u32,path:u32,rest:vec4f)->Lane{
+ var mixed=rest;var total=0.;
+ for(var k=0u;k<count;k++){
+  let layer=actors[base+${HEADER_VEC4S}u+k];let table=u32(clips[u32(layer.y)*2+1]);
+  if(layer.w!=lane||!animates(table,node,path)){continue;}
+  let value=sample(table,node,path,layer.x,rest);
+  if(total==0.){mixed=value;}else{mixed=mixValue(mixed,value,layer.z/(total+layer.z),path);}
+  total+=layer.z;
+ }
+ return Lane(mixed,total);
+}
+fn layered(base:u32,count:u32,node:u32,path:u32,rest:vec4f)->vec4f{
+ var out=rest;var committed=0.;
+ for(var lane=1;lane>=0;lane--){
+  let lanes=lanePass(base,count,f32(lane),node,path,rest);
+  let weight=min(lanes.total,1.-committed);if(weight<=0.){continue;}
+  if(committed==0.){out=lanes.value;}else{out=mixValue(out,lanes.value,weight/(committed+weight),path);}
+  committed+=weight;
+ }
+ return out;
+}
+fn quatMul(a:vec4f,b:vec4f)->vec4f{return vec4f(a.w*b.x+a.x*b.w+a.y*b.z-a.z*b.y,a.w*b.y-a.x*b.z+a.y*b.w+a.z*b.x,a.w*b.z+a.x*b.y-a.y*b.x+a.z*b.w,a.w*b.w-a.x*b.x-a.y*b.y-a.z*b.z);}
+fn rotated(base:u32,node:u32,rotation:vec4f)->vec4f{
+ if(i32(actors[base+1].x)!=i32(node)){return rotation;}
+ return quatMul(actors[base+2],rotation);
+}
+fn volumeFactor(node:u32,volume:f32,female:f32)->f32{
+ let at=config.volumes+node*4+select(0u,2u,female>.5);let low=skeleton[at];let high=skeleton[at+1];let v=clamp(volume,0.,4.);
+ if(v<=2.){return low+(1.-low)*(v*.5);}return 1.+(high-1.)*((v-2.)*.5);
+}
+fn thickened(world:mat4x4f,factor:f32)->mat4x4f{
+ if(factor==1.){return world;}
+ return mat4x4f(world[0],vec4f(world[1].xyz*factor,world[1].w),vec4f(world[2].xyz*factor,world[2].w),world[3]);
 }
 fn compose(t:vec4f,qr:vec4f,s:vec4f)->mat4x4f{
  let q=normalize(qr);let x=q.x;let y=q.y;let z=q.z;let w=q.w;
  return mat4x4f(vec4f((1.-2.*(y*y+z*z))*s.x,2.*(x*y+z*w)*s.x,2.*(x*z-y*w)*s.x,0.),vec4f(2.*(x*y-z*w)*s.y,(1.-2.*(x*x+z*z))*s.y,2.*(y*z+x*w)*s.y,0.),vec4f(2.*(x*z+y*w)*s.z,2.*(y*z-x*w)*s.z,(1.-2.*(x*x+y*y))*s.z,0.),vec4f(t.xyz,1.));
 }
 @compute @workgroup_size(128) fn main(@builtin(workgroup_id) group:vec3u,@builtin(local_invocation_index) node:u32){
- let input=actors[group.x*2];let next=actors[group.x*2+1];let table=u32(clips[u32(input.y)*2+1]);
- var second=-1;if(next.y>=0.){second=i32(clips[u32(next.y)*2+1]);}
+ let base=group.x*${SAMPLE_VEC4S}u;let header=actors[base];let count=u32(header.y);
  if(node<config.nodes){let rest=config.rest+node*12;var local:mat4x4f;
-  if(skeleton[config.fixed+node]>0.){local=matrix(config.matrices+node*16);}else{local=compose(mixed(table,second,node,0,input,next,v4(rest)),mixed(table,second,node,1,input,next,v4(rest+4)),mixed(table,second,node,2,input,next,v4(rest+8)));}locals[node]=local;
+  if(skeleton[config.fixed+node]>0.){local=matrix(config.matrices+node*16);}else{local=compose(layered(base,count,node,0,v4(rest)),rotated(base,node,layered(base,count,node,1,v4(rest+4))),layered(base,count,node,2,v4(rest+8)));}locals[node]=local;
  }
  workgroupBarrier();
  for(var depth=0u;depth<config.depths;depth++){
   if(node<config.nodes&&u32(skeleton[config.depthAt+node])==depth){let parent=i32(skeleton[config.parents+node]);if(parent<0){worlds[node]=locals[node];}else{worlds[node]=worlds[u32(parent)]*locals[node];}}
   workgroupBarrier();
  }
- for(var joint=node;joint<config.joints;joint+=128){palettes[u32(input.z)*config.joints+joint]=worlds[u32(skeleton[config.jointAt+joint])]*matrix(config.inverse+joint*16);}
+ for(var joint=node;joint<config.joints;joint+=128){let jointNode=u32(skeleton[config.jointAt+joint]);palettes[u32(header.x)*config.joints+joint]=thickened(worlds[jointNode],volumeFactor(jointNode,header.z,header.w))*matrix(config.inverse+joint*16);}
 }`;

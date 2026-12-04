@@ -474,6 +474,16 @@ export async function createPresentationHarness( root, session, options = {} ) {
 		missing,
 		/*
 		================
+		renderStats
+
+		The renderer CPU module's detailed stats after the last step: why
+		each pose stayed on the CPU (cpuSampleReasons, cpuModels), for a
+		census across a session.
+		================
+		*/
+		renderStats: () => rig.characters.stats( true ),
+		/*
+		================
 		step
 
 		One client frame, in runtime.ts's order: frame work, the world
