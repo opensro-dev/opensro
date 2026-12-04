@@ -688,6 +688,20 @@ export function createCharacterResources(
 
 		/*
 		================
+		gone
+
+		True once the source is gone for this page (absent or stale): it
+		will never arrive, as failed() cannot tell from a retry wait. The
+		outfit wait (actor-appearance.ts) holds a wearer only while every
+		part can still arrive.
+		================
+		*/
+		gone( path: string ) {
+			return gone.has( path );
+		},
+
+		/*
+		================
 		error
 
 		Report one retained failure for runtime diagnostics.
