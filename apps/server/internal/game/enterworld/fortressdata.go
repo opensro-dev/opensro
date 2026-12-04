@@ -59,6 +59,7 @@ var banditSiegeFortressRow = SiegeFortressDataRow{
 	OfficialNpcCode: "NPC_CH_FORTRESS_OFFICIAL",
 	RequestFee:      500000,
 	TaxTargets:      96,
+	Scale:           1,
 }
 
 var hotanSiegeFortressRow = SiegeFortressDataRow{

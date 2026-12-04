@@ -31,7 +31,7 @@ func TestSiegeFortressRowsConstantinopleSwitch(t *testing.T) {
 	if got.FortressID != 4 || got.CodeName != "FORTRESS_CONSTANTINOPLE" ||
 		got.NameStrID != "SN_FORTRESS_CONSTANTINOPLE" ||
 		got.OfficialNpcCode != "NPC_EU_FORTRESS_OFFICIAL" ||
-		got.RequestFee != 5000000 || got.TaxTargets != 63 {
+		got.RequestFee != 5000000 || got.TaxTargets != 63 || got.Scale != 0 {
 		t.Fatalf("constantinople row %+v", got)
 	}
 	if rows[0].CodeName != "FORTRESS_JANGAN" {
@@ -77,11 +77,11 @@ func TestSiegeFortressRowsLaterFortresses(t *testing.T) {
 	rows := siegeFortressRows(nil)
 	hotan, bandit := rows[1], rows[3]
 	if hotan.FortressID != 3 || hotan.Icon != "etc/fort_hotan.ddj" || hotan.NameStrID != "SN_FORTRESS_HOTAN" ||
-		hotan.OfficialNpcCode != "NPC_KT_FORTRESS_OFFICIAL" || hotan.RequestFee != 1000000 || hotan.TaxTargets != 63 {
+		hotan.OfficialNpcCode != "NPC_KT_FORTRESS_OFFICIAL" || hotan.RequestFee != 1000000 || hotan.TaxTargets != 63 || hotan.Scale != 0 {
 		t.Fatalf("hotan row %+v", hotan)
 	}
 	if bandit.FortressID != 6 || bandit.Icon != "etc/fort_bijeokdan.ddj" || bandit.NameStrID != "SN_FORTRESS_BIJEOKDAN" ||
-		bandit.OfficialNpcCode != "NPC_CH_FORTRESS_OFFICIAL" || bandit.RequestFee != 500000 || bandit.TaxTargets != 96 {
+		bandit.OfficialNpcCode != "NPC_CH_FORTRESS_OFFICIAL" || bandit.RequestFee != 500000 || bandit.TaxTargets != 96 || bandit.Scale != 1 {
 		t.Fatalf("bandit row %+v", bandit)
 	}
 }

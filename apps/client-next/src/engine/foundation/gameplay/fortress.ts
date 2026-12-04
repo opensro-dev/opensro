@@ -108,6 +108,9 @@ export interface FortressRow {
 	// Column 10 (+0x96): bits 0..6 tick the tax management window's target
 	// boxes (CIFTaxManagement_Refresh 665470).
 	readonly taxTargets?: number;
+	// Column 6 (+0x90, client CSiegeFortressData_ParseRow 64B2E4): 0 for a
+	// big fortress, non-zero for a small one (the world map tooltip's scale).
+	readonly scale?: number;
 }
 
 /*
@@ -209,6 +212,7 @@ export function fortressBootstrap( value: unknown ): FortressState {
 			requestFee?: number;
 			officialRefObjId?: number;
 			taxTargets?: number;
+			scale?: number;
 		}[];
 		siegeStructureUpgrades?: { ref: number; targets: number[]; }[];
 	};
@@ -221,7 +225,8 @@ export function fortressBootstrap( value: unknown ): FortressState {
 			official: r.officialNpcCode,
 			requestFee: r.requestFee,
 			officialRefObjId: r.officialRefObjId,
-			taxTargets: r.taxTargets
+			taxTargets: r.taxTargets,
+			scale: r.scale
 		}) );
 	for ( const rows of [ worlds, fortresses ] ) {
 		if (

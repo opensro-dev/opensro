@@ -58,6 +58,15 @@ import { huntingPose } from "@/engine/foundation/gameplay/hunting";
 import { HUNTING_AREA_PREFIX, HUNTING_MONSTER_SIGN } from "@/engine/foundation/ui/hunting-guide";
 import { UNIQUE_NEST_SIGN } from "@/engine/foundation/ui/unique-nests";
 import { createHuntingGuideHud } from "./hunting-guide";
+import type { FortressMapCatalog } from "@/engine/foundation/gameplay/fortress-map";
+import {
+	fortressLocationTooltip,
+	fortressOfPage,
+	fortressOverlay,
+	fortressMarkerAt,
+	fortressPageWorld,
+	fortressZoneTooltip
+} from "@/engine/foundation/ui/world-map-fortress";
 import { createUniqueNestsHud } from "./unique-nests";
 import { type ReverseMapLayer, reverseMapButtons } from "./reverse-map-buttons";
 import { reverseMapFloors } from "@/engine/foundation/gameplay/reverse-return-map";
@@ -97,6 +106,9 @@ const JOB_WAR_SIGN_SIZE = 28;
 // sign's centre (mapSignName, map-cave-page.ts).
 const MAP_ROSTER_PREFIX = "map-roster:";
 const MAP_ROSTER_HOVER_INSET = 2;
+// A fortress page's structure markers take the helper bubble (client
+// 57FD11-57FDDB tests each overlay entry inset by 2, as the roster signs).
+const MAP_FORTRESS_PREFIX = "map-fortress:";
 // The reverse return floor menu's labels (a CIFButton's default white).
 const WHITE_TEXT = [ 1, 1, 1, 1 ] as const;
 
@@ -119,6 +131,22 @@ interface MapHudOptions {
 	base: string;
 	experimental: { state(): { saved: ExperimentalOptions; }; restore( value: ExperimentalOptions ): void; };
 	saveExperimental?: ( value: ExperimentalOptions ) => void;
+}
+
+/*
+================
+mapHitRect
+
+A sign's pointer test: the sign inset by 2 on every side (client 57D2FC,
+57FD81), cut to the map area; null when nothing of it is left.
+================
+*/
+function mapHitRect( rect: UiRect, clip: UiRect ): UiRect | null {
+	const left = Math.max( rect[0] + MAP_ROSTER_HOVER_INSET, clip[0] ),
+		top = Math.max( rect[1] + MAP_ROSTER_HOVER_INSET, clip[1] );
+	const right = Math.min( rect[0] + rect[2] - MAP_ROSTER_HOVER_INSET, clip[0] + clip[2] );
+	const bottom = Math.min( rect[1] + rect[3] - MAP_ROSTER_HOVER_INSET, clip[1] + clip[3] );
+	return right > left && bottom > top ? [ left, top, right - left, bottom - top ] : null;
 }
 
 /*
@@ -156,11 +184,21 @@ interface MapPaint {
 			zones?: Readonly<Record<string, string>>;
 			// The object and UI text (textdataname over textuisystem).
 			strings?: Readonly<Record<string, string>>;
+			// The fortress pages' zones and structures (the battle aide's
+			// catalog) and the skill rows a structure's feature names.
+			fortressMap?: FortressMapCatalog | null;
+			tooltipSkills?: ReadonlyMap<
+				number,
+				{ readonly nameSymbol: string; readonly tooltipDescriptionSymbol: string; }
+			>;
 		}
 		| null
 		| undefined;
 	trackedQuest: number;
 	locatedQuest?: number | undefined;
+	// The world map's +0x7DA flag (client 580222): the local guild occupies
+	// the player's fortress, so a structure's tooltip shows its details.
+	fortressHolder?: boolean;
 	minimapResources: { positions(): ReturnType<typeof minimapNpcPositions> | undefined; };
 	// The dungeon pages, read by the caller this frame.
 	caveMaps?: CaveMapCatalog | undefined;
@@ -958,6 +996,54 @@ export function createWorldMapHud( options: MapHudOptions ) {
 					...mapSignName( text, hovered.point.name, rect[0] + rect[2] / 2, rect[1] + rect[3] / 2, mapClip )
 				);
 			}
+			// Client 57E250: a fortress page draws its structures over the page
+			// art, under the signs; each marker names its structure on hover.
+			const fortressWorld = mapProjection && pose ?
+				fortressPageWorld( hudData?.fortressMap, mapPage ) :
+				undefined;
+			const fortressQuads: UiQuad[] = [];
+			if ( fortressWorld && hudData?.fortressMap && pose ) {
+				const catalog = hudData.fortressMap,
+					records = game?.fortress?.zones ?? [],
+					frame = worldMapFrame( mapPage, mapClip, mapPan, mapCenter ?? mapViewPose( pose ), mapLayout );
+				const viewer = {
+					holder: input.fortressHolder ?? false,
+					guild: game?.social?.guild?.name ?? "",
+					feature: ( skill: number ) => {
+						const row = hudData.tooltipSkills?.get( skill );
+						return row && { name: row.nameSymbol, text: row.tooltipDescriptionSymbol };
+					}
+				};
+				for ( const { zone, image: path, size } of fortressOverlay( catalog, fortressWorld, records ) ) {
+					const [x, y] = fortressMarkerAt( zone, frame ), half = size / 2;
+					const rect: UiRect = [ Math.trunc( x - half ), Math.trunc( y - half ), size, size ];
+					fortressQuads.push( {
+						rect,
+						texture: path,
+						uv: [ 0, 0, 1, 1 ],
+						color: [ 1, 1, 1, 1 ],
+						clip: mapClip
+					} );
+					const lines = fortressZoneTooltip(
+						catalog,
+						zone,
+						records.find( row => row.zone === zone.id ),
+						viewer,
+						hudCopy
+					);
+					const hit = mapHitRect( rect, mapClip );
+					if ( lines && hit ) {
+						mapHits.push( {
+							id: MAP_FORTRESS_PREFIX + zone.id,
+							label: zone.codeName,
+							rect: hit,
+							kind: "region",
+							draggable: true,
+							helpText: lines.join( "\n" )
+						} );
+					}
+				}
+			}
 			const mapImages = caveMap ?
 				// A mask drawn before its image loads would tint the
 				// whole tile square: each waits for its own texture.
@@ -1001,6 +1087,7 @@ export function createWorldMapHud( options: MapHudOptions ) {
 							{ fontIndex: entry.font, hAlign: 0, vAlign: 0 }
 						);
 					} ),
+					...fortressQuads,
 					...mapSigns
 				] :
 				[];
@@ -1020,27 +1107,32 @@ export function createWorldMapHud( options: MapHudOptions ) {
 				if ( page ) {
 					const seen = townHitCount.get( page.id ) ?? 0;
 					townHitCount.set( page.id, seen + 1 );
+					// Client 57FBF4: on the world page an icon that opens a fortress
+					// page names the fortress in the helper bubble.
+					const fortress = mapPage === 0 && game?.fortress ?
+						fortressOfPage( hudData?.fortressMap, game.fortress, page.id ) :
+						undefined;
 					mapHits.push( {
 						id: "map-town:" + page.id + (seen > 0 ? "#" + seen : ""),
 						label: pageName( page ),
 						rect: r,
 						kind: "button",
-						draggable: true
+						draggable: true,
+						...(fortress && game?.fortress ?
+							{ helpText: fortressLocationTooltip( fortress, game.fortress, hudCopy ).join( "\n" ) } :
+							{})
 					} );
 				}
 			}
 			for ( const { point, rect } of rosterSigns ) {
-				const left = Math.max( rect[0] + MAP_ROSTER_HOVER_INSET, mapClip[0] ),
-					top = Math.max( rect[1] + MAP_ROSTER_HOVER_INSET, mapClip[1] );
-				const right = Math.min( rect[0] + rect[2] - MAP_ROSTER_HOVER_INSET, mapClip[0] + mapClip[2] );
-				const bottom = Math.min( rect[1] + rect[3] - MAP_ROSTER_HOVER_INSET, mapClip[1] + mapClip[3] );
-				if ( right <= left || bottom <= top ) continue;
+				const hit = mapHitRect( rect, mapClip );
+				if ( !hit ) continue;
 				// The native test reads the pointer, not a control: the sign never
 				// takes the press, so a drag that starts on it still pans the map.
 				mapHits.push( {
 					id: mapRosterId( point ),
 					label: point.name,
-					rect: [ left, top, right - left, bottom - top ],
+					rect: hit,
 					kind: "region",
 					draggable: true
 				} );
