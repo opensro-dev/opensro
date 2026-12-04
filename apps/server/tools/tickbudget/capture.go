@@ -4,9 +4,9 @@
 capture.go - pull one reconciled capture from a live server
 
 The sequence runs on the host over ssh, in a private /tmp directory
-that a trap deletes when the script ends: metrics, a 30 s CPU
-profile, metrics; metrics, a 5 s execution trace, metrics; a heap
-pull, 60 s, a second heap pull and metrics. The files name players
+that a trap deletes when the script ends: metrics; a 31 s execution
+trace and a 30 s CPU profile together; metrics; a heap pull, 60 s, a
+second heap pull and metrics. The files name players
 (stack samples carry session work), so they are tarred straight back
 over the ssh connection into --out and never rest on the host.
 
@@ -30,6 +30,14 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+)
+
+const (
+	// captureCPUSeconds is the CPU profile's length; captureTraceSeconds
+	// the trace's, one second longer, so the trace that starts first
+	// also holds the profile's last sample.
+	captureCPUSeconds   = "30"
+	captureTraceSeconds = "31"
 )
 
 /*
@@ -93,7 +101,10 @@ remoteScript
 
 The on-host capture sequence. The metrics endpoint path and the
 pprof paths are the ones the GameWorld serves; the working directory
-is private and deleted by the trap on any exit.
+is private and deleted by the trap on any exit. The trace and the CPU
+profile run together between metrics-1 and metrics-2, so both read
+one window (pickWindows, #4587); the trace starts first so it holds
+the whole profile.
 ================
 */
 func remoteScript(pprofAddr, metricsAddr string) string {
@@ -105,15 +116,15 @@ func remoteScript(pprofAddr, metricsAddr string) string {
 	b.WriteString("trap 'rm -rf \"$d\"' EXIT\n")
 	b.WriteString("cd \"$d\"\n")
 	fmt.Fprintf(&b, "curl -fsS %q -o metrics-1.json\n", metrics)
-	fmt.Fprintf(&b, "curl -fsS %q -o cpu.pb.gz\n", pprof+"/profile?seconds=30")
+	fmt.Fprintf(&b, "curl -fsS %q -o trace.out &\n", pprof+"/trace?seconds="+captureTraceSeconds)
+	b.WriteString("tracer=$!\n")
+	fmt.Fprintf(&b, "curl -fsS %q -o cpu.pb.gz\n", pprof+"/profile?seconds="+captureCPUSeconds)
+	b.WriteString("wait \"$tracer\"\n")
 	fmt.Fprintf(&b, "curl -fsS %q -o metrics-2.json\n", metrics)
-	fmt.Fprintf(&b, "curl -fsS %q -o metrics-3.json\n", metrics)
-	fmt.Fprintf(&b, "curl -fsS %q -o trace.out\n", pprof+"/trace?seconds=5")
-	fmt.Fprintf(&b, "curl -fsS %q -o metrics-4.json\n", metrics)
 	fmt.Fprintf(&b, "curl -fsS %q -o heap-1.pb.gz\n", pprof+"/heap")
 	b.WriteString("sleep 60\n")
 	fmt.Fprintf(&b, "curl -fsS %q -o heap-2.pb.gz\n", pprof+"/heap")
-	fmt.Fprintf(&b, "curl -fsS %q -o metrics-5.json\n", metrics)
+	fmt.Fprintf(&b, "curl -fsS %q -o metrics-3.json\n", metrics)
 	b.WriteString("tar czf - .\n")
 	return b.String()
 }
@@ -171,8 +182,8 @@ func extractTarGz(r io.Reader, outDir string) error {
 runCapture
 
 ssh the sequence to the host and unpack what comes back. The capture
-takes about 95 seconds by construction (30 s profile, 5 s trace,
-60 s heap gap).
+takes about 91 seconds by construction (the 31 s trace with the 30 s
+profile inside it, then the 60 s heap gap).
 ================
 */
 func runCapture(opts captureOptions) error {

@@ -469,6 +469,11 @@ func (ops *MonsterMoverOps) advanceIdle(divisionID string, instance *monster.Ins
 			}
 			return ops.startChaseLeg(divisionID, instance, tactics, mover, target, nowMs), nil
 		}
+		// The scan came back empty: sleep the next ones until a target
+		// could be in sight (monster_sightquiet.go).
+		if ops.Monsters != nil && instance.Nest.NativeTacticsFlags&tacticsQuerySiege == 0 {
+			ops.Monsters.noteSightQuiet(divisionID, instance.Gid, sightQuietUntil(from, divisionPlayers, tactics.SightRange, nowMs))
+		}
 	}
 	return nil, nil
 }

@@ -38,6 +38,11 @@ type PlaneFeatures struct {
 	// and the bandits are placed around the vehicle by the same outdoor
 	// nest placement.
 	CaravanBandits bool
+	// CaravanAgents: the port-only AI caravans (SRO_AI_CARAVANS) travel
+	// this plane, so a player standing on it can see one. Inference as for
+	// CaravanBandits: the trade routes run over open terrain and never
+	// enter a cave, so a player in one observes no caravan.
+	CaravanAgents bool
 	// UniqueReturnAnchors: a unique's field nest as a reverse return
 	// scroll destination (port-only, action/reversemap.go). Field nests
 	// only: a return point must be one the scroll can land on in the open
@@ -101,7 +106,7 @@ func featuresFor(kind PlaneKind) PlaneFeatures {
 	if kind == PlaneCave {
 		return PlaneFeatures{Dormancy: true, DormancyByBlock: true}
 	}
-	return PlaneFeatures{QuestMonsterSpawns: true, CaravanBandits: true, UniqueReturnAnchors: true, Dormancy: true,
+	return PlaneFeatures{QuestMonsterSpawns: true, CaravanBandits: true, CaravanAgents: true, UniqueReturnAnchors: true, Dormancy: true,
 		SpawnTerrainLift: true, SpawnStrandedRescue: true, QuestGatherAreas: true, HelpCallSight: true,
 		MonsterSummonScrolls: true, SummonFlowerFields: true}
 }

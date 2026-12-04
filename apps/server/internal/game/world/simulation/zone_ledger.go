@@ -36,6 +36,8 @@ set of code-named zones; a new key allocates once, then never again.
 package simulation
 
 import (
+	"context"
+	rtrace "runtime/trace"
 	"sort"
 	"sync"
 	"time"
@@ -193,10 +195,12 @@ func (l *ZoneLedger) Snapshot() []ZoneTotal {
 ================
 zoneSpan
 
-One open zone: its ledger key and start, plus the armed timeline's
-end when a TickTracer records it. A value, so opening and closing a
-zone allocates nothing; the zero value (neither sink present) does
-nothing at all.
+One open zone: its ledger key and start, the armed timeline's end
+when a TickTracer records it, and the goroutine's label scope with the
+label this zone replaced and the trace region it opened
+(zone_labels.go). A value, so opening and
+closing a zone allocates nothing; the zero value (no sink, no scope)
+does nothing at all.
 ================
 */
 type zoneSpan struct {
@@ -204,6 +208,9 @@ type zoneSpan struct {
 	key    zoneKey
 	start  time.Time
 	trace  func()
+	scope  *labelScope
+	prev   context.Context
+	region *rtrace.Region
 }
 
 /*
@@ -217,5 +224,8 @@ func (s zoneSpan) End() {
 	}
 	if s.ledger != nil {
 		s.ledger.add(s.key, time.Since(s.start))
+	}
+	if s.scope != nil {
+		s.scope.leave(s.prev, s.region)
 	}
 }

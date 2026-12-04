@@ -29,9 +29,8 @@ zone on the division goroutine, as in the serial leg.
 package simulation
 
 import (
+	"context"
 	"encoding/json"
-	"runtime"
-	"strconv"
 	"sync"
 	"time"
 )
@@ -59,10 +58,11 @@ and the goroutine that recorded it (the Perfetto track).
 ================
 */
 type tickTraceEvent struct {
-	name string
-	end  bool
-	at   time.Duration
-	gid  uint64
+	name  string
+	end   bool
+	at    time.Duration
+	lane  uint64
+	track string
 }
 
 /*
@@ -109,21 +109,22 @@ func (tr *TickTracer) beginTick(now time.Time) {
 ================
 TickTracer.zone
 
-Records a zone begin and returns its end. A nil tracer answers
-the shared no-op, so call sites need no branch of their own.
+Records a zone begin on the lane of the scope that opens it and
+returns its end. A nil tracer answers the shared no-op, so call
+sites need no branch of their own.
 ================
 */
-func (tr *TickTracer) zone(name string) func() {
+func (tr *TickTracer) zone(name string, scope *labelScope) func() {
 	if tr == nil {
 		return tickTraceZoneNoop
 	}
-	gid := currentGoroutineID()
+	lane, track := scope.timelineLane()
 	tr.mu.Lock()
-	tr.events = append(tr.events, tickTraceEvent{name: name, at: time.Since(tr.start), gid: gid})
+	tr.events = append(tr.events, tickTraceEvent{name: name, at: time.Since(tr.start), lane: lane, track: track})
 	tr.mu.Unlock()
 	return func() {
 		tr.mu.Lock()
-		tr.events = append(tr.events, tickTraceEvent{name: name, end: true, at: time.Since(tr.start), gid: gid})
+		tr.events = append(tr.events, tickTraceEvent{name: name, end: true, at: time.Since(tr.start), lane: lane, track: track})
 		tr.mu.Unlock()
 	}
 }
@@ -158,31 +159,6 @@ func (tr *TickTracer) finish(total time.Duration) (time.Time, []tickTraceEvent) 
 	events := tr.events
 	tr.events = make([]tickTraceEvent, 0, tickTraceEventPrealloc)
 	return tr.start, events
-}
-
-/*
-================
-currentGoroutineID
-
-The recording goroutine's id, parsed from its stack header
-("goroutine <id> [state]:"). Only zones pay for it (armed ticks
-only); the counters never do.
-================
-*/
-func currentGoroutineID() uint64 {
-	var buf [64]byte
-	n := runtime.Stack(buf[:], false)
-	start := 0
-	for start < n && buf[start] != ' ' {
-		start++
-	}
-	start++
-	var id uint64
-	for start < n && buf[start] >= '0' && buf[start] <= '9' {
-		id = id*10 + uint64(buf[start]-'0')
-		start++
-	}
-	return id
 }
 
 //============================================================================
@@ -246,11 +222,11 @@ func renderTickTrace(start time.Time, events []tickTraceEvent, total time.Durati
 	rendered := make([]perfettoEvent, 0, len(events)+8)
 	tracks := make(map[uint64]bool)
 	for _, event := range events {
-		if !tracks[event.gid] {
-			tracks[event.gid] = true
+		if !tracks[event.lane] {
+			tracks[event.lane] = true
 			rendered = append(rendered, perfettoEvent{
-				Name: "thread_name", Ph: "M", Pid: tickTracePerfettoPID, Tid: event.gid,
-				Args: &perfettoArgs{Name: "goroutine " + strconv.FormatUint(event.gid, 10)},
+				Name: "thread_name", Ph: "M", Pid: tickTracePerfettoPID, Tid: event.lane,
+				Args: &perfettoArgs{Name: event.track},
 			})
 		}
 		phase := "B"
@@ -258,7 +234,7 @@ func renderTickTrace(start time.Time, events []tickTraceEvent, total time.Durati
 			phase = "E"
 		}
 		rendered = append(rendered, perfettoEvent{
-			Name: event.name, Ph: phase, Pid: tickTracePerfettoPID, Tid: event.gid, Cat: "tick",
+			Name: event.name, Ph: phase, Pid: tickTracePerfettoPID, Tid: event.lane, Cat: "tick",
 			Ts: float64(event.at) / float64(time.Microsecond),
 		})
 	}
@@ -300,10 +276,27 @@ armed, so the disarmed path stays allocation-free.
 ================
 */
 func (t *Ticker) zone(kind, name string) zoneSpan {
-	span := zoneSpan{ledger: t.Zones, key: zoneKey{kind: kind, name: name}}
-	if t.Trace != nil {
-		span.trace = t.Trace.zone(tickTraceZoneName(kind, name))
+	if t.labels.track == "" {
+		t.labels.track = tickTrack
 	}
+	return t.zoneIn(&t.labels, kind, name)
+}
+
+/*
+================
+Ticker.zoneIn
+
+Ticker.zone on the goroutine whose label scope is scope: the tick
+goroutine's own (t.labels) or a shard worker's (runShard). The zone's
+pprof label is set for as long as it is open (zone_labels.go).
+================
+*/
+func (t *Ticker) zoneIn(scope *labelScope, kind, name string) zoneSpan {
+	span := zoneSpan{ledger: t.Zones, key: zoneKey{kind: kind, name: name}, scope: scope}
+	if t.Trace != nil {
+		span.trace = t.Trace.zone(tickTraceZoneName(kind, name), scope)
+	}
+	span.prev, span.region = scope.enter(span.key)
 	if span.ledger != nil {
 		span.start = time.Now()
 	}
@@ -352,10 +345,45 @@ holds their elapsed time.
 ================
 */
 func (t *Ticker) TraceZone(name string) func() {
+	restore := t.labelStep(name)
 	if t.Trace == nil {
-		return tickTraceZoneNoop
+		return restore
 	}
-	return t.Trace.zone(name)
+	end := t.Trace.zone(name, &t.labels)
+	return func() {
+		end()
+		restore()
+	}
+}
+
+/*
+================
+Ticker.labelStep
+
+Sets one action step's pprof label ("step:<hook>/<name>", the
+ledger row's key) on the tick goroutine and returns the closer that
+puts the hook's label back. The closer is cached per label it
+restores, so a step allocates nothing once warm; only while an
+execution trace runs does each step get its own closer, to end its
+region.
+================
+*/
+func (t *Ticker) labelStep(name string) func() {
+	hook, _ := t.watch.hookName.Load().(string)
+	prev, region := t.labels.enter(zoneKey{kind: ZoneKindStep, name: name, owner: hook})
+	if region != nil {
+		// A trace is running: the closer must end this step's region.
+		return func() { t.labels.leave(prev, region) }
+	}
+	restore := t.stepRestores[prev]
+	if restore == nil {
+		if t.stepRestores == nil {
+			t.stepRestores = make(map[context.Context]func())
+		}
+		restore = func() { t.labels.leave(prev, nil) }
+		t.stepRestores[prev] = restore
+	}
+	return restore
 }
 
 /*
