@@ -231,20 +231,39 @@ folderHashes
 
 A directory root's sorted fingerprint lines ("<label>/<path>|size|stamp"),
 hashed per folder or file depth levels inside it (one by default), as
-"<label>/<name>"; a file above that depth is its own entry.
+"<label>/<name>"; a file above that depth is its own entry. An identity
+root's lines ("<label>|ledger/<owner>.json|sha", "<label>|pack/<name>|..",
+treeIdentity.mjs) group the same way by their second field, so a miss
+names the ledger entry or pack that moved: until 2026-12-04 the public
+tree had no entries and a miss said only "moved: public" (a rehearsal's
+asset build spent 694 s with nothing to name, ops #625).
 ================
 */
 export function folderHashes( label, lines, depth = 1 ) {
-	const folders = new Map(), prefix = label + "/";
+	const folders = new Map();
 	for ( const line of lines ) {
-		if ( !line.startsWith( prefix ) ) continue;
-		const name = line.slice( prefix.length ).split( "|", 1 )[0].split( "/" ).slice( 0, depth ).join( "/" );
+		const name = entryName( label, line, depth );
+		if ( name === null ) continue;
 		if ( !folders.has( name ) ) folders.set( name, [] );
 		folders.get( name ).push( line );
 	}
 	return Object.fromEntries(
-		[ ...folders ].map( ( [name, rows] ) => [ prefix + name, hashFingerprintLines( rows ) ] )
+		[ ...folders ].map( ( [name, rows] ) => [ `${label}/${name}`, hashFingerprintLines( rows ) ] )
 	);
+}
+
+/*
+================
+entryName
+
+The entry a fingerprint line belongs to inside its root, its first depth
+path segments: after "<label>/" for a walked root, the second field after
+"<label>|" for an identity root. Null for another root's line.
+================
+*/
+function entryName( label, line, depth ) {
+	if ( !line.startsWith( label + "/" ) && !line.startsWith( label + "|" ) ) return null;
+	return line.slice( label.length + 1 ).split( "|", 1 )[0].split( "/" ).slice( 0, depth ).join( "/" );
 }
 
 /*
@@ -302,7 +321,8 @@ export async function computeResourceBuildFingerprint(
 		else await collectRoot( root, rootLines, hashes );
 		rootLines.sort();
 		lines.push( ...rootLines );
-		const folders = folderHashes( root.label, rootLines, MOVED_FOLDER_DEPTH );
+		// A key root is one line: its label already says what moved.
+		const folders = root.key ? {} : folderHashes( root.label, rootLines, MOVED_FOLDER_DEPTH );
 		roots.push( {
 			label: root.label,
 			hash: hashFingerprintLines( rootLines ),
