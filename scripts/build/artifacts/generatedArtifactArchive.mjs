@@ -78,6 +78,43 @@ function sameFile( before, after ) {
 
 /*
 ================
+archivedCopy
+
+The record of an archive entry at destination that already holds the
+staged bytes, or null. A pack named by its content is retired again
+each time a build republishes and then supersedes it; without this the
+same bytes were kept again as .archive-1, .archive-2 (42.6 MB twice in
+one staging's archive, 2026-12-04, opensro-ops #625).
+================
+*/
+async function archivedCopy( destination, staged, files ) {
+	if ( !(await pathExists( destination, files )) || !(await pathExists( `${destination}${RECORD_SUFFIX}`, files )) ) {
+		return null;
+	}
+	const [kept, incoming] = await Promise.all( [ files.stat( destination ), files.stat( staged ) ] );
+	if ( kept.size !== incoming.size ) return null;
+	if ( await fileDigest( destination, files ) !== await fileDigest( staged, files ) ) return null;
+	return JSON.parse( await files.readFile( `${destination}${RECORD_SUFFIX}`, "utf8" ) );
+}
+
+/*
+================
+dropSource
+
+The live file goes once its bytes are in the archive at destination,
+unless it changed under the archiving (then the caller retries).
+================
+*/
+async function dropSource( source, sourceStat, destination, record, files ) {
+	if ( !sameFile( sourceStat, await files.stat( source ) ) ) {
+		throw new Error( `generated artifact archive source changed: ${source}` );
+	}
+	await files.unlink( source );
+	return { destination, record };
+}
+
+/*
+================
 makeStagingDirectory
 
 An exclusive mkdir under a random name. Not mkdtemp: on Windows it fails
@@ -147,6 +184,9 @@ export async function archiveGeneratedArtifact( sourcePath, options = {} ) {
 		}
 		for ( let collision = 0;; collision++ ) {
 			const destination = collision ? `${baseDestination}.archive-${collision}` : baseDestination;
+			// The archive already holds these bytes: the live file goes, nothing is kept twice.
+			const kept = await archivedCopy( destination, staged, files );
+			if ( kept ) return await dropSource( source, sourceStat, destination, kept, files );
 			// An existing provenance record reserves its name even without a payload.
 			if ( await pathExists( `${destination}.archive.json`, files ) ) continue;
 			try {
@@ -173,11 +213,7 @@ export async function archiveGeneratedArtifact( sourcePath, options = {} ) {
 				if ( error.code === "EEXIST" ) continue;
 				throw error;
 			}
-			if ( !sameFile( sourceStat, await files.stat( source ) ) ) {
-				throw new Error( `generated artifact archive source changed: ${source}` );
-			}
-			await files.unlink( source );
-			return { destination, record };
+			return await dropSource( source, sourceStat, destination, record, files );
 		}
 	} finally {
 		await files.unlink( staged ).catch( error => {
