@@ -313,7 +313,7 @@ bgraOf
 RGBA pixels as the BGRA bytes an NTX level holds.
 ================
 */
-function bgraOf( rgba ) {
+export function bgraOf( rgba ) {
 	const bgra = Buffer.from( rgba );
 	for ( let i = 0; i < bgra.length; i += CHANNELS ) {
 		bgra[i] = rgba[i + 2];

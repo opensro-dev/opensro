@@ -1,17 +1,19 @@
 #
 # ===========================================================================
-# pet_item_icons.py - export owned pet gear artwork to native 32px item icons.
+# pet_item_icons.py - export owned pet gear artwork as raw 32px RGBA item icons.
+# The build wraps each in the native .texture container.
 #
 # Each 3x3 atlas covers degrees 1–9 in row order. Degree 10 has separate art.
 # The normal publisher owns all generated outputs.
 # ===========================================================================
 #
 import base64
-import io
 import json
 from pathlib import Path
 
 from PIL import Image
+
+ICON_SIZE = 32
 
 
 #
@@ -20,10 +22,8 @@ from PIL import Image
 # ================
 #
 def encode_icon(source, slot, degree):
-	icon = source.resize((32, 32), Image.Resampling.LANCZOS)
-	output = io.BytesIO()
-	icon.save(output, format="PNG")
-	return {"slot": slot, "degree": degree, "png": base64.b64encode(output.getvalue()).decode("ascii")}
+	icon = source.resize((ICON_SIZE, ICON_SIZE), Image.Resampling.LANCZOS).convert("RGBA")
+	return {"slot": slot, "degree": degree, "rgba": base64.b64encode(icon.tobytes()).decode("ascii")}
 
 
 #
