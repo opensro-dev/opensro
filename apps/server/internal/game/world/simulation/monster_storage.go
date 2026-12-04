@@ -123,7 +123,10 @@ type monsterStorage struct {
 	cold           map[uint32]archivedMonster
 	// hurtQueue holds the gids set wrote alive and below their maximum
 	// since the recovery pass last took it (noteHurt).
-	hurtQueue     []uint32
+	hurtQueue []uint32
+	// structural holds the gids of the population's fortress structures
+	// and siege flags, hot or cold (monster_structural_index.go).
+	structural    map[uint32]struct{}
 	archive       *monsterArchive
 	maxBodyRadius float64
 }
@@ -162,6 +165,7 @@ func (s *monsterStorage) set(gid uint32, row monster.Instance) {
 	if !exists || s.hot[slot].row.spawn != row.Spawn {
 		s.viewGeneration++
 	}
+	s.noteStructural(gid, row.Ref)
 	var sparse uint8
 	if row.LinkedEffects != nil {
 		sparse |= sparseLinked
@@ -829,6 +833,7 @@ func (s *monsterStorage) remove(gid uint32) {
 	delete(s.abnormal, gid)
 	delete(s.owners, gid)
 	s.removeCold(gid)
+	delete(s.structural, gid)
 }
 
 /*

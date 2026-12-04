@@ -442,13 +442,7 @@ func (s *MonsterState) WorldStructures(divisionID string, world instance.ID) []m
 	if state == nil {
 		return nil
 	}
-	var out []monster.Instance
-	for _, row := range state.instances.values() {
-		if row.Ref.Structure {
-			out = append(out, row)
-		}
-	}
-	return out
+	return state.instances.structuralRows(func(ref monster.MonsterRef) bool { return ref.Structure })
 }
 
 /*
@@ -470,13 +464,7 @@ func (s *MonsterState) WorldSiegeFlags(divisionID string, world instance.ID) []m
 	if state == nil {
 		return nil
 	}
-	var out []monster.Instance
-	for _, row := range state.instances.values() {
-		if monster.SiegeFlag(row.Ref) {
-			out = append(out, row)
-		}
-	}
-	return out
+	return state.instances.structuralRows(monster.SiegeFlag)
 }
 
 /*
