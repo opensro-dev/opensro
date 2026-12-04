@@ -124,6 +124,7 @@ test("the Windows atlas declares the Arial faces and GDI libraries under the nam
 	assert.ok( reads.every( file => file.startsWith( root ) ), "every read under SystemRoot" );
 	assert.ok( reads.some( file => file.toLowerCase().endsWith( "arial.ttf" ) ), "the normal face" );
 	assert.ok( reads.some( file => file.toLowerCase().endsWith( "arialbd.ttf" ) ), "the bold face" );
+	assert.ok( reads.some( file => file.toLowerCase().endsWith( "seguisym.ttf" ) ), "the star's symbol face" );
 	assert.ok( reads.some( file => file.toLowerCase().endsWith( "gdi32.dll" ) ), "the rasterizer" );
 	assert.deepEqual( gdiAtlasReads( { windir: root } ), reads, "windir when SystemRoot is unset" );
 });

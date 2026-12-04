@@ -25,6 +25,7 @@
 		"SRO_PUBLISHED_IDENTITIES": { "kind": "source", "default": "scripts/data/published-identities.json", "why": "the published-identity pin file, from the checkout; none reads no pin (the Python tests). The pin is keyed by its answers (core/published_ids.py)" },
 		"SRO_FONT_ARIAL": { "kind": "source", "why": "the Arial face the UI font atlas draws with (build/native_ui_font_atlas.py)" },
 		"SRO_FONT_ARIAL_BOLD": { "kind": "source", "why": "the bold Arial face (build/native_ui_font_atlas.py)" },
+		"SRO_FONT_SYMBOL": { "kind": "source", "why": "the face the UI font atlas draws the Dimension Hole star with off Windows (build/native_ui_font_atlas.py)" },
 		"SRO_ASSET_PACK_BASELINE": { "kind": "source", "why": "the live pack index a release builds its layout against (assetPacks.mjs)" }
 	},
 	"run": {
