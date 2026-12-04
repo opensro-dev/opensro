@@ -11,6 +11,7 @@ scenery and auxiliary actors cannot satisfy a player readiness barrier.
 */
 
 import { createStatusOwner } from "@/engine/foundation/animation/status-presentation";
+import { OTHER_PLAYER_EFFECTS_DEFAULT, type OtherPlayerEffects } from "@/engine/foundation/animation/effect-owner";
 import { castAnimating } from "@/engine/foundation/animation/auxiliary-motion";
 import type { AvatarOverrideSelection } from "@/engine/foundation/animation/avatar-override";
 import { createAnimationEmission } from "@/engine/foundation/animation/animation-emission";
@@ -324,6 +325,9 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 	// The GM console's /id byte (0xCCB5D8, ships standing): 8D5856 spawns a
 	// hit's damage number only while it stands (setDamageNumbers).
 	let damageNumbers = true;
+	// Port-only, not native (#3921): the crowd step for other players'
+	// skill effects (otherPlayerEffects). "all" is the native frame.
+	let otherPlayerEffectsTier: OtherPlayerEffects = OTHER_PLAYER_EFFECTS_DEFAULT;
 	// The per-actor phase borrows these owners for the presenter's lifetime.
 	const actorPresentation = createActorPresentation( {
 		activeSkin,
@@ -684,11 +688,12 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 			simulationMs: number | undefined;
 			effectDetail: number;
 			bloodEnabled: boolean;
+			otherPlayerEffects: OtherPlayerEffects;
 		},
 		begun: ReturnType<typeof beginFrame>,
 		presented: ReturnType<typeof selectPresented>
 	) {
-		const { entities, seconds, simulationMs, effectDetail, bloodEnabled } = input;
+		const { entities, seconds, simulationMs, effectDetail, bloodEnabled, otherPlayerEffects } = input;
 		let { gameplay } = input;
 		const { localMover, logicalPose, samples } = begun;
 		const { local, selected } = presented;
@@ -827,6 +832,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 				effects,
 				effectDetail,
 				bloodEnabled,
+				otherPlayerEffects,
 				damageNumbers,
 				resources,
 				renderer,
@@ -1135,6 +1141,18 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		setDamageNumbers( shown: boolean ) {
 			damageNumbers = shown;
 		},
+		/*
+		================
+		otherPlayerEffects
+
+		Port-only, not native (#3921): the saved crowd step for other
+		players' skill effects. Applies from the next frame; the effects
+		owner withholds only the actors it hands over, never a lifecycle.
+		================
+		*/
+		otherPlayerEffects( tier: OtherPlayerEffects ) {
+			otherPlayerEffectsTier = tier;
+		},
 		// 856480 sets a global bit on admission; 85FA80 clears it on removal.
 		// It is not a count: a surviving actor cannot re-enable a cleared bit.
 		/*
@@ -1289,7 +1307,15 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 			// shard shows the authored blood.
 			const uncensored = uncensoredShard( published.dress.defaultWearLanguage ?? 4, nativeServerName );
 			const events = prepareEvents(
-				{ entities, gameplay, seconds: frameSeconds, simulationMs, effectDetail, bloodEnabled: true },
+				{
+					entities,
+					gameplay,
+					seconds: frameSeconds,
+					simulationMs,
+					effectDetail,
+					bloodEnabled: true,
+					otherPlayerEffects: otherPlayerEffectsTier
+				},
 				begun,
 				presented
 			);

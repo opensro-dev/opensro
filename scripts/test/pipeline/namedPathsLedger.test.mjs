@@ -18,6 +18,7 @@ import path from "node:path";
 import test from "node:test";
 import { gzipSync } from "node:zlib";
 import { namedPublicPaths, openNamedPathsLedger } from "../../build/shared/namedPathsLedger.mjs";
+import { trackReads } from "../../build/graph/reads.mjs";
 
 const OLD_SECONDS = 1_000_000_000;
 
@@ -113,4 +114,17 @@ test("a gzip-only .json is read from its .json.gz; a missing one names nothing",
 	// Only a .json stands for its .gz.
 	await writeFile( path.join( root, "tile.png.gz" ), gzipSync( '"/assets/x.png"' ) );
 	assert.equal( await ledger.namedPaths( path.join( root, "tile.png" ) ), undefined );
+});
+
+test("a ledger opened inside a read scope never records its own state as an input", async t => {
+	const { file, options } = await withLedgerFiles( t );
+	const first = await openNamedPathsLedger( options );
+	await first.namedPaths( file );
+	await first.save();
+	const { reads } = await trackReads( async () => {
+		const ledger = await openNamedPathsLedger( options );
+		await ledger.namedPaths( file );
+	}, { complete: true } );
+	assert.equal( reads.has( path.resolve( options.statePath ) ), false );
+	assert.equal( reads.has( path.resolve( options.hashCachePath ) ), false );
 });

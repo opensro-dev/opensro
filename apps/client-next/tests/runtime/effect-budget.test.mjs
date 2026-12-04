@@ -65,6 +65,26 @@ function effectOwner() {
 									count: 1,
 									scripts: []
 								} ]
+							},
+							// Port-only (#3921): skill 2 is one caster-side
+							// stage, the particle the simplified step drops.
+							"2": {
+								clips: [ "attack1" ],
+								stages: [ {
+									resource: "hit.efp",
+									damageEvent: false,
+									startEvent: 1,
+									action: "AT_SOURCE",
+									move: "MOV_NONE",
+									bone: null,
+									offset: [ 0, 0, 0 ],
+									targetBone: null,
+									targetOffset: [ 0, 0, 0 ],
+									life: 0,
+									sound: null,
+									count: 1,
+									scripts: []
+								} ]
 							}
 						}
 					} :
@@ -145,6 +165,91 @@ test("a crowd of 200 casts all draw, past the old 128 cast cap", () => {
 		"the probe sees the crowd, nothing gave way"
 	);
 	effect.dispose();
+});
+
+test("other players' effects follow the crowd step; own and monster casts never cut", () => {
+	// Port-only, not native (#3921): the local player (1000), a party
+	// member (1001, on the roster), a stranger (1002) and a monster
+	// (5003) each cast the hit-mark skill (1); the party member and the
+	// stranger also cast the particle skill (2).
+	const entities = [
+		character( 1000, "player", 0 ),
+		character( 1001, "player", 1 ),
+		character( 1002, "player", 2 ),
+		character( 5000, "monster", 0.5 ),
+		character( 5001, "monster", 1.5 ),
+		character( 5002, "monster", 2.5 ),
+		character( 5003, "monster", 3 )
+	];
+	const casts = [
+		{ token: 1, caster: 1000, target: 5000, skill: 1, damage: 0, fatal: false },
+		{ token: 2, caster: 1001, target: 5001, skill: 1, damage: 0, fatal: false },
+		{ token: 3, caster: 1001, target: 5001, skill: 2, damage: 0, fatal: false },
+		{ token: 4, caster: 1002, target: 5002, skill: 1, damage: 0, fatal: false },
+		{ token: 5, caster: 1002, target: 5002, skill: 2, damage: 0, fatal: false },
+		{ token: 6, caster: 5003, target: 1000, skill: 1, damage: 0, fatal: false }
+	];
+	const gameplay = {
+		casts,
+		localGid: 1000,
+		revision: 0,
+		pose: null,
+		authoritativePose: null,
+		pendingMoves: 0,
+		acknowledgedMove: 0,
+		target: 0,
+		targetPending: 0,
+		inventory: [],
+		inventoryPending: false,
+		vitals: [],
+		social: {
+			localName: "c1000",
+			self: 0,
+			leader: 0,
+			options: 0,
+			members: [ { id: 1, name: "c1001", model: 0, level: 0, status: 0, region: 0, x: 0, y: 0, z: 0, war: 0 } ],
+			guild: null,
+			invitation: null,
+			error: null
+		},
+		error: null
+	};
+	// all: every cast draws. simplified: the two particles give way,
+	// the hit marks stay. none: only the local player's and the
+	// monster's casts draw.
+	const expected = { all: 6, simplified: 4, none: 2 };
+	// The crowd steps under test (OtherPlayerEffects in effect-owner.ts).
+	const tiers = /** @type {import("../../src/engine/foundation/animation/effect-owner.ts").OtherPlayerEffects[]} */ (
+		[ "all", "simplified", "none" ]
+	);
+	for ( const tier of tiers ) {
+		const count = expected[tier];
+		const effect = effectOwner();
+		let drawn = [];
+		for ( const time of [ 0, 0.1, 0.2, 0.3 ] ) {
+			drawn = effect.step(
+				entities,
+				gameplay,
+				time,
+				() => true,
+				() => 0.5,
+				casts.map( cast => ({ cast, phase: "SHOT", event: 1, at: time }) ),
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				tier
+			);
+			if ( drawn.length ) break;
+		}
+		assert.equal( effect.error(), null );
+		assert.equal( drawn.length, count, `${tier}: the crowd step admits ${count}` );
+		assert.equal( effect.takeBudget().actors, count, `${tier}: the probe counts what drew` );
+		effect.dispose();
+	}
 });
 
 test("past the budget the farthest attached effects give way, nearest and order kept", () => {

@@ -3,8 +3,9 @@
 
 worldFormats.test.mjs - parsers for the retail world formats
 
-Terrain, object, navmesh and dungeon parsers against real extracted map
-data. Roots come from build/world/paths.mjs.
+Terrain, object, navmesh and dungeon parsers against real map data,
+read through the game tree (lib/gameTree.mjs): the archives in place,
+never the retired extraction (#5438).
 
 ===========================================================================
 */
@@ -14,7 +15,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { parseJmxMapObjectPlacementO2, parseJmxMapTerrain, readJmxMapObjectInfo } from "../../build/world/index.mjs";
+import { parseJmxMapObjectPlacementO2, parseJmxMapObjectInfo, parseJmxMapTerrain } from "../../build/world/index.mjs";
 import {
 	NAVMESH_HEIGHT_AXIS_VERTICES,
 	NAVMESH_TILES_PER_AXIS,
@@ -24,15 +25,19 @@ import { buildDungeonResourceManifest } from "../../build/world/assets/buildDung
 import { parseJmxBmsStaticMesh, parseJmxBmtMaterialSet } from "../../build/world/objects/formats.mjs";
 import { deriveTitleTerrainSectorCoverage } from "../../build/world/sworld/deriveTitleTerrainSectorCoverage.mjs";
 import { readPublishedAssetJson } from "../../lib/publishedAsset.mjs";
-import { extractedRoot, rebuildRoot } from "../../build/world/paths.mjs";
+import { decodeJmxText } from "../../build/shared/jmxBinaryReader.mjs";
+import { buildGameTree } from "../../lib/gameTree.mjs";
 
-const sectorMapRoot = path.join( extractedRoot, "Map_extracted", "105" );
-const terrainPath = path.join( sectorMapRoot, "78.m" );
-const objects2Path = path.join( sectorMapRoot, "78.o2" );
-const objectInfoPath = path.join( extractedRoot, "Map_extracted", "object.ifo" );
-const navmeshPath = path.join( extractedRoot, "Data_extracted", "navmesh", "nv_694e.nvm" );
+// The real files as game paths in the build's tree (the way
+// buildOutdoorWorldRegionResources.mjs names them); the second
+// argument each parser takes is the same name, for its errors.
+const tree = buildGameTree();
+const terrainPath = "Map/105/78.m";
+const objects2Path = "Map/105/78.o2";
+const objectInfoPath = "Map/object.ifo";
+const navmeshPath = "Data/navmesh/nv_694e.nvm";
 const harborBridgeMeshSourcePath = "prim/mesh/bldg/europe/constantinople/harbor/euro_esteuro_port01.bms";
-const harborBridgeMeshPath = path.join( extractedRoot, "Data_extracted", ...harborBridgeMeshSourcePath.split( "/" ) );
+const harborBridgeMeshPath = `Data/${harborBridgeMeshSourcePath}`;
 const navmeshTileCount = NAVMESH_TILES_PER_AXIS * NAVMESH_TILES_PER_AXIS;
 
 test("title terrain coverage follows normalized camera sectors and expands their native halo", () => {
@@ -82,7 +87,7 @@ test("title terrain coverage rejects malformed camera and margin contracts", () 
 });
 
 test("JMXVMAPO1001 105/78.o2 parses the known title sector placement counts", async () => {
-	const parsed = parseJmxMapObjectPlacementO2( await readFile( objects2Path ), objects2Path );
+	const parsed = parseJmxMapObjectPlacementO2( tree.read( objects2Path ), objects2Path );
 
 	assert.equal( parsed.signature, "JMXVMAPO1001" );
 	assert.equal( parsed.placements.length, 455 );
@@ -92,8 +97,8 @@ test("JMXVMAPO1001 105/78.o2 parses the known title sector placement counts", as
 });
 
 test("JMXVOBJI1000 object.ifo resolves every referenced 105/78.o2 object id", async () => {
-	const objects = parseJmxMapObjectPlacementO2( await readFile( objects2Path ), objects2Path );
-	const objectInfo = await readJmxMapObjectInfo( objectInfoPath );
+	const objects = parseJmxMapObjectPlacementO2( tree.read( objects2Path ), objects2Path );
+	const objectInfo = parseJmxMapObjectInfo( decodeJmxText( tree.read( objectInfoPath ) ), objectInfoPath );
 
 	assert.equal( objectInfo.signature, "JMXVOBJI1000" );
 	assert.equal( objectInfo.declaredCount, 1966 );
@@ -130,7 +135,7 @@ test("JMXVOBJI1000 object.ifo resolves every referenced 105/78.o2 object id", as
 });
 
 test("JMXVMAPM1000 105/78.m consumes all 36 terrain blocks", async () => {
-	const terrain = parseJmxMapTerrain( await readFile( terrainPath ), terrainPath );
+	const terrain = parseJmxMapTerrain( tree.read( terrainPath ), terrainPath );
 
 	assert.equal( terrain.signature, "JMXVMAPM1000" );
 	assert.equal( terrain.blocks.length, 36 );
@@ -139,7 +144,7 @@ test("JMXVMAPM1000 105/78.m consumes all 36 terrain blocks", async () => {
 });
 
 test("JMXVNVM 1000 0x694e parses walkability and height maps", async () => {
-	const buffer = await readFile( navmeshPath );
+	const buffer = tree.read( navmeshPath );
 	const navmesh = parseNavmesh( buffer );
 
 	assert.equal( navmesh.objects.length, navmesh.objectCount );
@@ -184,9 +189,7 @@ test("JMXVNVM 1000 object link rows decode as reciprocal {neighborObj, neighborE
 	// index in the SAME region (0xffff = one-sided), u16[1] neighbor outline
 	// edge index (CRTNavMesh_EnterCellThroughEdge entry), u16[2] own outline edge index (the scan
 	// key from CRTNavMeshObj_FindOutlineEdgeIndex). nv_17ab is a known multi-object chain region.
-	const linked = parseNavmesh(
-		await readFile( path.join( extractedRoot, "Data_extracted", "navmesh", "nv_17ab.nvm" ) )
-	);
+	const linked = parseNavmesh( tree.read( "Data/navmesh/nv_17ab.nvm" ) );
 	const rowsByObject = linked.objects.map( ( object ) =>
 		object.linkEdgeCount > 0 ?
 			decodeLinkRows( Buffer.from( object.linkEdges, "base64" ), object.linkEdgeCount ) :
@@ -293,7 +296,7 @@ test("JMXVBMT 0102 refuses a set neither reading consumes exactly", () => {
 });
 
 test("JMXVBMS 0110 preserves native object-nav tail bytes for harbor bridge mesh", async () => {
-	const mesh = parseJmxBmsStaticMesh( await readFile( harborBridgeMeshPath ), harborBridgeMeshSourcePath );
+	const mesh = parseJmxBmsStaticMesh( tree.read( harborBridgeMeshPath ), harborBridgeMeshSourcePath );
 	const payload = mesh.nativePayloads?.[0];
 
 	assert.ok( payload, "bridge mesh should expose its unresolved native payload tail" );
@@ -308,7 +311,7 @@ test("JMXVBMS 0110 preserves native object-nav tail bytes for harbor bridge mesh
 
 test("JMXVBMS 0110 0x400 meshes carry their lightmap path and second UV set", async () => {
 	const sourcePath = "prim/mesh/dun/china/jinsi_cv/floor_01/jinsi_floor1_dragon01.bms";
-	const buffer = await readFile( path.join( extractedRoot, "Data_extracted", ...sourcePath.split( "/" ) ) );
+	const buffer = tree.read( `Data/${sourcePath}` );
 	const mesh = parseJmxBmsStaticMesh( buffer, sourcePath );
 	assert.ok( mesh.metadata.unknown1 & 0x400 );
 	assert.equal(
@@ -322,7 +325,7 @@ test("JMXVBMS 0110 0x400 meshes carry their lightmap path and second UV set", as
 	const pathOffset = mesh.headerOffsets[0] + 4 + mesh.vertexCount * 52;
 	assert.equal( pathOffset + 4 + buffer.readUInt32LE( pathOffset ), mesh.headerOffsets[1] );
 
-	const bridge = parseJmxBmsStaticMesh( await readFile( harborBridgeMeshPath ), harborBridgeMeshSourcePath );
+	const bridge = parseJmxBmsStaticMesh( tree.read( harborBridgeMeshPath ), harborBridgeMeshSourcePath );
 	assert.equal( bridge.lightmap !== undefined, (bridge.metadata.unknown1 & 0x400) !== 0 );
 });
 

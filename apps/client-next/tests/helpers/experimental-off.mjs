@@ -59,6 +59,9 @@ export const OFF = Object.freeze( {
 	wholeGameInstall: false,
 	// Off by default (#2060): the BC7 set is served only on request.
 	bc7Textures: false,
+	// The native step (#3921): every player's effects draw unless a
+	// crowd step was explicitly saved.
+	otherPlayerEffects: "all",
 	// On by default (owner 2026-10-15): the shard's job-kill notices show.
 	jobKillNotices: true,
 	// On by default (owner 2026-10-15): the shard's drop and plus notices show.

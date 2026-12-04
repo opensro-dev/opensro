@@ -19,6 +19,7 @@ import {
 	renderScales,
 	uiScaleStop
 } from "@/engine/foundation/ui/experimental-options";
+import { OTHER_PLAYER_EFFECTS_STEPS } from "@/engine/foundation/animation/effect-owner";
 import type { SessionState } from "@/engine/contracts/session";
 import type { BackgroundInstallPauseReason, BackgroundInstallStatus } from "@/engine/contracts/assets";
 
@@ -33,7 +34,7 @@ kinds): it is drawn indented, and dimmed while the parent is off.
 ================
 */
 export interface ExperimentalRow {
-	readonly key: ExperimentalKey | "renderScale" | "uiScale";
+	readonly key: ExperimentalKey | "renderScale" | "uiScale" | "otherPlayerEffects";
 	readonly id: string;
 	readonly label: string;
 	readonly description: string;
@@ -242,6 +243,14 @@ export const EXPERIMENTAL_TABS: readonly ExperimentalTab[] = [
 						id: "experimental-hd-textures",
 						label: "HD textures",
 						description: "Sharper world textures; downloads while on."
+					},
+					{
+						// Port-only, not native (#3921): a three-step choice,
+						// never a toggle; All is the native frame.
+						key: "otherPlayerEffects",
+						id: "experimental-other-player-effects",
+						label: "Other players' effects",
+						description: "Crowds: all, marks only, or none. Yours and monsters' always show."
 					}
 				]
 			}
@@ -832,6 +841,19 @@ export function createExperimentalHud() {
 			const renderScale = renderScales().find( scale => scale === value );
 			if ( renderScale === undefined ) return;
 			draft = { ...draft, renderScale };
+		},
+		/*
+		================
+		selectOtherPlayerEffects
+
+		Port-only, not native (#3921). A step outside the three leaves
+		the draft intact.
+		================
+		*/
+		selectOtherPlayerEffects( value: string ) {
+			const step = OTHER_PLAYER_EFFECTS_STEPS.find( candidate => candidate === value );
+			if ( step === undefined ) return;
+			draft = { ...draft, otherPlayerEffects: step };
 		},
 		/*
 		================

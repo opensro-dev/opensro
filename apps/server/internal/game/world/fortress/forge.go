@@ -12,8 +12,9 @@ authority checks the war period, the fortress and the running order; the
 store's commits check the holder, the actor and the price.
 
 Orders are keyed by fortress, not by guild (_SiegeFortressItemForge has no
-guild column), so a capture leaves them in place for the new holder.
-INFERENCE: neither binary shows a capture clearing them.
+guild column). A temporary capture leaves them in place; the war's end
+under a new owner drops them all (FinishWar), as the native war-end
+settle deletes the fortress's rows.
 
 ===========================================================================
 */
@@ -85,6 +86,24 @@ func (a *Authority) forgeStoreLocked() (domain.FortressItemForgeStore, error) {
 		return nil, fmt.Errorf("fortress: production transaction unavailable")
 	}
 	return store, nil
+}
+
+/*
+================
+dropItemForgesLocked
+
+Removes every order of a fortress, running or finished, from memory and
+the store.
+================
+*/
+func (a *Authority) dropItemForgesLocked(divisionID string, record *Record) {
+	store, err := a.forgeStoreLocked()
+	for _, forge := range record.forges {
+		if err == nil {
+			_ = store.SaveFortressItemForge(divisionID, forge, false)
+		}
+	}
+	record.forges = nil
 }
 
 /*

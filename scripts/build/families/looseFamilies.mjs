@@ -23,7 +23,7 @@ family is a new row, never a new script.
 */
 import { indexedPaths, resolveIndexRows } from "../assetPackAliases.mjs";
 import { existsSync, readFileSync } from "node:fs";
-import { buildGameTree, TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
+import { buildGameTree } from "../../lib/gameTree.mjs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { imagePackGroup, isImageAsset } from "../assetPackOwnership.mjs";
@@ -39,7 +39,6 @@ import { completeItemText } from "../shared/itemTextCompletions.mjs";
 import { buildSkillDataAsset } from "../data/buildSkillDataAsset.mjs";
 import { buildFortressMapAsset } from "../data/buildFortressMapAsset.mjs";
 import { buildUniqueNestsAsset } from "../data/buildUniqueNestsAsset.mjs";
-import { parseWeatherEvents } from "../char/weatherEvents.mjs";
 import { buildEffectProgramsAsset } from "../effects/buildEffectPrograms.mjs";
 import { packedJsonSource } from "../assetPacks.mjs";
 import { publishBytesAtomically } from "../shared/atomicPublish.mjs";
@@ -889,25 +888,19 @@ export const LOOSE_FAMILIES = {
 		},
 		packFiles: ( output, index ) => packedRepresentations( index, output.files )
 	},
-	// The NPC models that play the rain event (skilleffect.txt) flagged in the NPC
-	// manifest, and the weather sounds; a new weather sound joins game-audio.
+	// The weather sounds; a new weather sound joins game-audio. The NPC models
+	// that play the rain event are flagged by the npc lane, which owns the NPC
+	// manifest (buildNpcModelAssets.mjs eventRain, with the base-codename
+	// fallback). This family rewrote that manifest after it, without the
+	// fallback, and a replayed npc lane then failed the publication commit
+	// (the e96205dab release staging).
 	"weather-assets": {
 		kind: "publish",
-		label: "NPC rain-event flags and weather sounds",
+		label: "weather sounds",
 		packFolder: "weather",
 		defaultGroup: file => file.endsWith( ".wav" ) ? "game-audio" : undefined,
 		async produce() {
-			const flags = parseWeatherEvents(
-				Buffer.from( buildGameTree().read( `${TEXTDATA_FOLDER}/skilleffect.txt` ) ).toString( "utf16le" )
-			);
-			const npcPath = publicFile( "/assets/npc/manifest.json" );
-			const npc = JSON.parse( await readFile( npcPath, "utf8" ) );
-			for ( const row of Object.values( npc.models ) ) row.eventRain = flags.get( row.codename ) ?? false;
-			await publishBytesAtomically( npcPath, Buffer.from( JSON.stringify( npc ) ), {
-				logLabel: "weather event metadata"
-			} );
-			const sounds = await buildWeatherSoundResources();
-			return { files: [ "/assets/npc/manifest.json", ...sounds ] };
+			return { files: await buildWeatherSoundResources() };
 		}
 	}
 };

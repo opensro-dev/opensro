@@ -77,8 +77,8 @@ func TestPublishedShopsAreTheShardsShops(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// shardShops appends the X-Large potions the same way (SRO_JANGAN_XL_POTIONS).
-		xl, err := commerce.JanganXLPotionGoodsFromEnv()
+		// shardShops appends the X-Large potions the same way (SRO_TOWN_XL_POTIONS).
+		xl, err := commerce.TownXLPotionGoodsFromEnv()
 		if err != nil {
 			t.Fatal(err)
 		}
