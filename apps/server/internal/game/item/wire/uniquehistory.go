@@ -27,7 +27,10 @@ Body, little-endian:
 
 package wire
 
-import "encoding/binary"
+import (
+	"encoding/binary"
+	"unicode/utf8"
+)
 
 // OpUniqueHistoryRequest is the port-only C->S "show me the history".
 const OpUniqueHistoryRequest uint16 = 0x7FDA
@@ -54,18 +57,32 @@ type UniqueHistoryRow struct {
 
 /*
 ================
+cutUniqueHistoryName
+
+A name to its byte bound, cut on a character boundary: the window
+decodes names as strict UTF-8 and refuses the whole answer over a
+split character, so a long name shortens instead of breaking it.
+================
+*/
+func cutUniqueHistoryName(name string) string {
+	if len(name) <= uniqueHistoryMaxName {
+		return name
+	}
+	name = name[:uniqueHistoryMaxName]
+	for !utf8.ValidString(name) {
+		name = name[:len(name)-1]
+	}
+	return name
+}
+
+/*
+================
 appendUniqueHistoryRow
 ================
 */
 func appendUniqueHistoryRow(out []byte, row UniqueHistoryRow) []byte {
-	name := row.Name
-	if len(name) > uniqueHistoryMaxName {
-		name = name[:uniqueHistoryMaxName]
-	}
-	killer := row.Killer
-	if len(killer) > uniqueHistoryMaxName {
-		killer = killer[:uniqueHistoryMaxName]
-	}
+	name := cutUniqueHistoryName(row.Name)
+	killer := cutUniqueHistoryName(row.Killer)
 	out = binary.LittleEndian.AppendUint32(out, row.RefObjID)
 	out = append(out, uint8(len(name)))
 	out = append(out, name...)
