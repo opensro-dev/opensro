@@ -40,9 +40,9 @@ const maintenanceMessageText = "The server is under maintenance. Please try agai
 
 // nativeTitleStatusAddressRefused is the title login status whose native
 // text is UIO_MSG_ERROR_CONTENT_FAIL_INSUFFICIENT_IP (the client's title
-// refusal table 0x74a0c8, entry 11; title-status.ts titleStatusKey): the
-// original's refusal for a client address it would not serve, reused for
-// the SRO_VPN_BLOCK lists.
+// refusal table, as title-status.ts titleStatusKey records status 11):
+// the original's refusal for a client address it would not serve, reused
+// for the SRO_VPN_BLOCK lists.
 const nativeTitleStatusAddressRefused = 11
 
 /*
