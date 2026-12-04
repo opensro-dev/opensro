@@ -12,11 +12,14 @@ indexes the skill catalog once per catalog for per-frame UI lookups.
 import { createEffectiveHp } from "./effective-hp";
 import { mergeGameplaySnapshots } from "@/engine/foundation/gameplay/gameplay-snapshot";
 import type { EntityState, WorldBatch, WorldEvent } from "@/engine/contracts/world";
+import type { GameplayState } from "@/engine/contracts/gameplay";
 // A live batch spans one publication interval (16 ms steps, ~100 ms at the
 // hidden maintenance pace). Past a second in the queue, a one-shot effect
 // is older than its natural lifetime: apply the batch's state, but do not
 // replay its one-shots on the return frame.
 const STALE_PRESENTATION_MS = 1000;
+
+type Casts = GameplayState["casts"];
 /*
 ================
 createPresentation
@@ -43,6 +46,20 @@ export function createPresentation() {
 	let orbs: import("@/engine/contracts/orb").VisualFeedback[] = [];
 	let sounds: Extract<WorldEvent, { kind: "ui-sound" | "item-sound" | "buff-ended"; }>[] = [];
 	let rows: readonly EntityState[] = [];
+	// The frozen copy of the merged snapshot's casts, kept while that array
+	// stands, so an hp revision republishes the same casts array.
+	let castsSource: Casts | undefined, castsCopy: Casts = [];
+	/*
+	================
+	frozenCasts
+	================
+	*/
+	const frozenCasts = ( casts: Casts | undefined ) => {
+		if ( casts === castsSource ) return castsCopy;
+		castsSource = casts;
+		castsCopy = casts !== undefined && Object.isFrozen( casts ) ? casts : Object.freeze( [ ...(casts ?? []) ] );
+		return castsCopy;
+	};
 	// The skill catalog arrives once and is carried across snapshots; its id
 	// index is rebuilt only when the catalog itself changes.
 	let indexed: {
@@ -161,7 +178,9 @@ export function createPresentation() {
 					event.kind === "hp-revive"
 				) hp.receive( event );
 			}
-			if ( next !== entities ) rows = [ ...next.values() ];
+			// Frozen: readers (state-index.ts) take an unchanged array as proof
+			// of unchanged rows without reading it.
+			if ( next !== entities ) rows = Object.freeze( [ ...next.values() ] );
 			travel = nextTravel;
 			orbs = nextOrbs;
 			sounds = nextSounds;
@@ -269,12 +288,16 @@ export function createPresentation() {
 			const source = gameplay, hpRevision = hp.revision();
 			if ( !source ) return null;
 			if ( projection?.source !== source || projection.casts !== castsRevision || projection.hp !== hpRevision ) {
-				const casts = finishingCasts.size ?
-					[
-						...(source.casts ?? []).filter( c => !finishingCasts.has( c.token ) ),
-						...finishingCasts.values()
-					] :
-					source.casts;
+				// Frozen copies, made once per revision: readers take an unchanged
+				// projection's arrays as proof of unchanged rows (state-index.ts).
+				const casts = Object.freeze(
+					finishingCasts.size ?
+						[
+							...(source.casts ?? []).filter( c => !finishingCasts.has( c.token ) ),
+							...finishingCasts.values()
+						] :
+						frozenCasts( source.casts )
+				);
 				const vitals = source.vitals?.map( row => {
 					const value = hp.hp( row.gid ), deathState = hp.dead( row.gid );
 					return (value === undefined || value === row.hp) && !deathState ?
@@ -285,6 +308,7 @@ export function createPresentation() {
 							...(deathState ? { deathState } : {})
 						};
 				} );
+				if ( vitals ) Object.freeze( vitals );
 				projection = { source, casts: castsRevision, hp: hpRevision, value: { ...source, casts, vitals } };
 			}
 			return projection.value;

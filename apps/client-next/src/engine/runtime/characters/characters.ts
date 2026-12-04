@@ -703,7 +703,11 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		const { localMover, logicalPose, samples } = begun;
 		const { local, selected } = presented;
 		probe?.detailBegin( "presentation-events" );
-		const { castByActor, castTokens, vitalsByGid, entitiesByGid } = stateIndex.update( entities, gameplay );
+		// The per-batch indices and sets, rebuilt only when their rows change.
+		// deadGids stands for the vitals the actions phase returns: death
+		// cancellation changes cast timing only.
+		const { castByActor, castTokens, vitalsByGid, entitiesByGid, structures, adoptingTokens, deadGids } = stateIndex
+			.update( entities, gameplay );
 		const actionFrame = presentationActions.step(
 			{
 				entities,
@@ -713,6 +717,8 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 				local,
 				entitiesByGid,
 				castTokens,
+				structures,
+				adoptingTokens,
 				vitalsByGid,
 				groundClocks,
 				combatStanceEnds: presentationState.combatStanceEnds,
@@ -850,8 +856,6 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 			published
 		);
 		const active = new Set( entities.map( entity => entity.gid ) ), next = new Map<number, CharacterActor>();
-		// Admission order owns idle RNG, before distance/camera presentation selection.
-		const deadGids = new Set( gameplay?.vitals.filter( v => v.hp === 0 ).map( v => v.gid ) ?? [] );
 		probe?.detailEnd( "presentation-events" );
 		return {
 			gameplay,

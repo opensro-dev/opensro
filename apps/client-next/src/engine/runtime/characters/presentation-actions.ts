@@ -31,6 +31,8 @@ import { worldAudioPosition } from "@/engine/foundation/world/world-space";
 import type { Resource, PresentationOutput } from "./internal/presentation-contract";
 import { recordDegradation } from "@/engine/foundation/session/degradation-record";
 
+const MS_PER_SECOND = 1000;
+
 /*
 ================
 PresentationActionCatalog
@@ -59,6 +61,9 @@ interface PresentationActionFrame {
 	readonly local: EntityState | undefined;
 	readonly entitiesByGid: ReadonlyMap<number, EntityState>;
 	readonly castTokens: ReadonlySet<number>;
+	// The parent's per-batch sets (state-index.ts).
+	readonly structures: readonly EntityState[];
+	readonly adoptingTokens: ReadonlySet<number | undefined>;
 	readonly vitalsByGid: ReadonlyMap<number, GameplayState["vitals"][number]>;
 	readonly groundClocks: Map<number, GroundVisualClock & { duration: number; modifierId: number; }>;
 	readonly combatStanceEnds: Map<number, number>;
@@ -157,6 +162,8 @@ export function createPresentationActions() {
 				local,
 				entitiesByGid,
 				castTokens,
+				structures,
+				adoptingTokens,
 				vitalsByGid,
 				groundClocks,
 				combatStanceEnds,
@@ -223,7 +230,7 @@ export function createPresentationActions() {
 			// A prediction's clock lives while it is published and until the
 			// server's cast that adopts it takes it over below.
 			const predictionToken = gameplay?.castPrediction?.token;
-			const adopting = new Set( (gameplay?.casts ?? []).map( cast => cast.predictedToken ) );
+			const adopting = adoptingTokens;
 			for ( const [token, clock] of actionClocks ) {
 				const entity = clock.caster === undefined ? undefined : entitiesByGid.get( clock.caster ),
 					body = entity ? resourceFor( entity ) : undefined;
@@ -287,17 +294,14 @@ export function createPresentationActions() {
 			}
 			// 4F7CC0: every staged structure re-evaluates on its own one-second
 			// timer; a stage reached by rising damage plays its sound (4F78A0).
-			for (
-				const event of structureVisuals.step(
-					entities.flatMap( entity => {
-						const staged = entity.kind === "structure" ?
-							published.catalog.get( appearanceRef( entity ) )?.structureVisuals :
-							undefined;
-						return staged ? [ { entity, visuals: staged, hp: vitalsByGid.get( entity.gid )?.hp } ] : [];
-					} ),
-					simulationMs ?? seconds * 1000
-				)
-			) {
+			// The structures with staged visuals and their current hp. The catalog
+			// lookup runs each frame: appearanceRef reads disguises, not only the row.
+			const staged = [];
+			for ( const entity of structures ) {
+				const visuals = published.catalog.get( appearanceRef( entity ) )?.structureVisuals;
+				if ( visuals ) staged.push( { entity, visuals, hp: vitalsByGid.get( entity.gid )?.hp } );
+			}
+			for ( const event of structureVisuals.step( staged, simulationMs ?? seconds * MS_PER_SECOND ) ) {
 				// Camera scripts run on the presentation clock, like the skill shakes.
 				if ( event.shake ) effects.structureShake( seconds * 1000 );
 				const entity = entitiesByGid.get( event.gid ),
