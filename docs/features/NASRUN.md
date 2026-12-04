@@ -117,8 +117,11 @@ awakening (`internal/game/action/spiritextend.go`, `internal/game/nasrun/extensi
   the text build). This port's client refuses it the same way at the drop and at the armed cursor. The server
   keeps the reference's bag-only read: a sender without that gate gets the slot refusal (0x1882).
 - With both switches on, every honor shop's second tab sells the gear twice: for 10 tokens and for 5,000,000 gold, the owner's upkeep price.
-- The Spirits and the gear are staged bound, as v1.150's own honor goods: no trade, merchant sale, warehouse or drop
-  (CanTrade, CanSell, CanBorrow, CanDrop all 0).
+- The extension gear is staged bound, as v1.150's own honor goods: no trade, merchant sale, warehouse or drop
+  (CanTrade, CanSell, CanBorrow, CanDrop all 0). The Spirits are staged the same way and then open CanTrade
+  (owner request), so a token-shop or unique-drop Spirit trades on the exchange, in stalls and on the market; a
+  merchant still refuses it (CanSell 0). Sabakun's jewel opens CanTrade the same way. Mall copies stay bound by
+  their seal and earned-Silk marks.
 - The v1.188 server also sends 0x3078 {2, slot, seconds left}, which the v1.150 client has no handler for, so the
   port sends the use answer alone.
 
