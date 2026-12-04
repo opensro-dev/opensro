@@ -32,19 +32,7 @@ commerceReferences
 ================
 */
 func (rt *Runtime) commerceReferences(items, before []inventory.Item) wire.Frame {
-	rows := []inventory.Item{}
-	for _, item := range items {
-		same := false
-		for _, old := range before {
-			if reflect.DeepEqual(item, old) {
-				same = true
-				break
-			}
-		}
-		if !same {
-			rows = append(rows, item)
-		}
-	}
+	rows := changedItems(items, before)
 	type ref struct {
 		DescriptionSymbol string                  `json:"descriptionSymbol,omitempty"`
 		ID                uint32                  `json:"refObjId"`
@@ -97,6 +85,44 @@ func (rt *Runtime) commerceReferences(items, before []inventory.Item) wire.Frame
 		Items   []ref `json:"items"`
 	}{1, refs})
 	return wire.Frame{Opcode: opCommerceItemReferences, Payload: b}
+}
+
+/*
+================
+changedItems
+
+The items not equal to any row of before: what a transaction added or
+changed.
+================
+*/
+func changedItems(items, before []inventory.Item) []inventory.Item {
+	rows := []inventory.Item{}
+	for _, item := range items {
+		same := false
+		for _, old := range before {
+			if reflect.DeepEqual(item, old) {
+				same = true
+				break
+			}
+		}
+		if !same {
+			rows = append(rows, item)
+		}
+	}
+	return rows
+}
+
+/*
+================
+publicCommerceReferences
+
+The observers' copy of commerceReferences(items, before): the same rows,
+keyed one per frame (itemReferenceFrames), so a session that already
+holds a row is not sent it again. The actor keeps its single frame.
+================
+*/
+func (rt *Runtime) publicCommerceReferences(items, before []inventory.Item) []wire.Frame {
+	return rt.itemReferenceFrames(changedItems(items, before))
 }
 
 // The immutable merchandise dictionary is retained compressed and decoded into

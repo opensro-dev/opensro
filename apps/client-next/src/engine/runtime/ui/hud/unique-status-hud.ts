@@ -6,7 +6,8 @@ unique-status-hud.ts - the Unique Status window's state (port-only)
 Port-only, not native (#3531). The window lists the uniques of the
 worker's feed (contracts/unique-status.ts) on four tabs and lets the
 player mark uniques to be alerted about. Edits are a draft until Save:
-the marks, whether deaths alert too, and whether the browser may speak.
+the marks, whether appearances and deaths alert, and whether the
+browser may speak.
 Saving is also the only moment browser permission is asked for (ui.ts
 asks, right there, after the player opted in). Alerts follow the saved
 list, never the draft.
@@ -40,11 +41,12 @@ import { containsPoint } from "@/engine/foundation/ui/hit-test";
 ================
 UniqueStatusDraft
 
-The window's unsaved edits: the marked references, and the two toggles.
+The window's unsaved edits: the marked references, and the toggles.
 ================
 */
 export interface UniqueStatusDraft {
 	readonly refs: readonly number[];
+	readonly spawns: boolean;
 	readonly deathsToo: boolean;
 	readonly browser: boolean;
 }
@@ -136,7 +138,8 @@ Unsaved edits exist (the Save button's state).
 ================
 	*/
 	function dirty(): boolean {
-		return draft.deathsToo !== saved.deathsToo ||
+		return draft.spawns !== saved.spawns ||
+			draft.deathsToo !== saved.deathsToo ||
 			draft.browser !== saved.browser ||
 			draft.refs.length !== saved.refs.length ||
 			draft.refs.some( ( ref, i ) => ref !== saved.refs[i] );
@@ -229,13 +232,20 @@ is not this window's.
 					draft.refs.filter( ( ref ) => ref !== refObjId ) :
 					[ ...draft.refs, refObjId ].sort( ( a, b ) => a - b );
 				draft = { ...draft, refs };
+			} else if ( id === "unique-status-spawns" ) {
+				draft = { ...draft, spawns: !draft.spawns };
 			} else if ( id === "unique-status-deaths" ) {
 				draft = { ...draft, deathsToo: !draft.deathsToo };
 			} else if ( id === "unique-status-browser" ) {
 				draft = { ...draft, browser: !draft.browser };
 			} else if ( id === "unique-status-save" ) {
 				if ( !dirty() ) return { save: null, askPermission: false };
-				saved = { refs: [ ...draft.refs ], deathsToo: draft.deathsToo, browser: draft.browser };
+				saved = {
+					refs: [ ...draft.refs ],
+					spawns: draft.spawns,
+					deathsToo: draft.deathsToo,
+					browser: draft.browser
+				};
 				draft = saved;
 				return { save: saved, askPermission: saved.browser };
 			} else if ( id === "unique-status-scroll-up" || id === "unique-status-scroll-down" ) {
@@ -306,7 +316,8 @@ revision rebases it; no feed reads as 0.
 reconcile
 
 The flips the saved list alerts on in this feed: a marked unique that
-spawned, and (only with deathsToo) one that died. The first feed is
+spawned (only with spawns on), and one that died (only with deathsToo).
+The first feed is
 the baseline and alerts on nothing. With the Experimental row off the
 flips are still consumed, so turning it back on never alerts on an
 old change.
@@ -318,7 +329,7 @@ old change.
 			lastRows = feed.rows;
 			if ( !enabled || previous === null ) return [];
 			return uniqueStatusFlips( previous, feed.rows ).filter( ( flip ) =>
-				saved.refs.includes( flip.row.refObjId ) && (flip.spawned || saved.deathsToo)
+				saved.refs.includes( flip.row.refObjId ) && (flip.spawned ? saved.spawns : saved.deathsToo)
 			);
 		},
 		/*

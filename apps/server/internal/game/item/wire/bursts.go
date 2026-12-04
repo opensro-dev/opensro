@@ -30,6 +30,9 @@ type Frame struct {
 	Payload []byte
 	// Current is server-only delivery admission; never serialized on the wire.
 	Current func() bool `json:"-"`
+	// OnceKey is server-only delivery metadata (transport.Frame.OnceKey):
+	// content the client keeps for the scene crosses to it once.
+	OnceKey uint64 `json:"-"`
 }
 
 // ProgressionBroadcastFrames projects an acting character's ordered
@@ -46,7 +49,7 @@ func ProgressionBroadcastFrames(frames []Frame) []Frame {
 			continue
 		}
 		payload := append([]byte(nil), frame.Payload...)
-		public = append(public, Frame{Opcode: frame.Opcode, Payload: payload, Current: frame.Current, Scope: append([]domain.ObjectScopeChange(nil), frame.Scope...)})
+		public = append(public, Frame{Opcode: frame.Opcode, Payload: payload, Current: frame.Current, OnceKey: frame.OnceKey, Scope: append([]domain.ObjectScopeChange(nil), frame.Scope...)})
 	}
 	return public
 }
@@ -70,7 +73,7 @@ func ProgressionPrivateFrames(frames []Frame) []Frame {
 			continue
 		}
 		payload := append([]byte(nil), frame.Payload...)
-		private = append(private, Frame{Opcode: frame.Opcode, Payload: payload, Current: frame.Current, Scope: append([]domain.ObjectScopeChange(nil), frame.Scope...)})
+		private = append(private, Frame{Opcode: frame.Opcode, Payload: payload, Current: frame.Current, OnceKey: frame.OnceKey, Scope: append([]domain.ObjectScopeChange(nil), frame.Scope...)})
 	}
 	return private
 }

@@ -568,7 +568,7 @@ func (rt *Runtime) advancePetSession(key petOwnerKey, state *petSession, nowMs i
 		if state.pickup != nil && (state.mover.AnyFollower() == nil || generation != state.generation || nowMs >= state.pickupDeadline) {
 			result := finishPendingCosPickup(state, failureResult(wire.ErrCodeInvalidRequest))
 			for _, f := range result.Frames {
-				output = append(output, simulation.Frame{Opcode: f.Opcode, Payload: f.Payload, Current: f.Current, Scope: f.Scope})
+				output = append(output, simulation.Frame{Opcode: f.Opcode, Payload: f.Payload, Current: f.Current, OnceKey: f.OnceKey, Scope: f.Scope})
 			}
 		}
 	}()
@@ -726,7 +726,7 @@ func (rt *Runtime) advancePetSession(key petOwnerKey, state *petSession, nowMs i
 			result := finishPendingCosPickup(state, failureResult(wire.ErrCodeInvalidRequest))
 			frames := state.mover.AnyFollower().Stop(nowMs)
 			for _, f := range result.Frames {
-				frames = append(frames, simulation.Frame{Opcode: f.Opcode, Payload: f.Payload, Current: f.Current, Scope: f.Scope})
+				frames = append(frames, simulation.Frame{Opcode: f.Opcode, Payload: f.Payload, Current: f.Current, OnceKey: f.OnceKey, Scope: f.Scope})
 			}
 			return frames
 		}
@@ -745,7 +745,7 @@ func (rt *Runtime) advancePetSession(key petOwnerKey, state *petSession, nowMs i
 		// them beside the kill-settlement frames.
 		state.others = append(state.others, result.Recipients...)
 		for _, f := range result.Frames {
-			frames = append(frames, simulation.Frame{Opcode: f.Opcode, Payload: f.Payload, Current: f.Current, Scope: f.Scope})
+			frames = append(frames, simulation.Frame{Opcode: f.Opcode, Payload: f.Payload, Current: f.Current, OnceKey: f.OnceKey, Scope: f.Scope})
 		}
 		return frames
 	}

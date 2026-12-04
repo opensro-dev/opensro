@@ -87,6 +87,63 @@ func (s *Session) clearObservedLocked() {
 	s.hub.clearObserved(s.ID)
 }
 
+/*
+================
+Session::admitOnceLocked
+
+Whether a frame with this OnceKey joins the queue: always for key 0,
+otherwise only the first time the current scene meets the key, which it
+then records. Checked and recorded under the queue lock with the enqueue,
+so the first copy is ahead of every later frame that relies on it.
+Caller holds s.mu.
+================
+*/
+func (s *Session) admitOnceLocked(key uint64) bool {
+	if key == 0 {
+		return true
+	}
+	if _, queued := s.onceQueued[key]; queued {
+		return false
+	}
+	if s.onceQueued == nil {
+		s.onceQueued = make(map[uint64]struct{})
+	}
+	s.onceQueued[key] = struct{}{}
+	return true
+}
+
+/*
+================
+OnceQueued
+
+Whether the scene at revision already queued a frame with this OnceKey.
+A replaced scene answers false: what it queued says nothing about the
+scene the client holds now.
+================
+*/
+func (s *Session) OnceQueued(revision, key uint64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.sceneRevision != revision {
+		return false
+	}
+	_, queued := s.onceQueued[key]
+	return queued
+}
+
+/*
+================
+Session::resetOnceLocked
+
+A new scene revision precedes every bootstrap, and a bootstrap may
+replace what the client kept, so the next scene starts with nothing
+queued. Caller holds s.mu.
+================
+*/
+func (s *Session) resetOnceLocked() {
+	s.onceQueued = nil
+}
+
 // A transport survives scene replacement. Its visibility producers must not.
 // Revision checks and queue publication share the session lock, so a tick
 // captured before reset cannot enqueue actor creation after the new bootstrap.
@@ -129,6 +186,7 @@ BeginSceneAdmission
 func (s *Session) BeginSceneAdmission() {
 	s.mu.Lock()
 	s.sceneRevision++
+	s.resetOnceLocked()
 	s.sceneLoading = true
 	s.sceneLoadingSince = s.now()
 	s.sceneBootstrapEnqueued = false
@@ -523,6 +581,7 @@ func (s *Session) sendSceneObjectBatch(frames []Frame, options sceneBatchOptions
 	}
 	if options.reset {
 		s.sceneRevision++
+		s.resetOnceLocked()
 		s.sceneLoading = true
 		s.clearObservedLocked()
 		clear(s.lossy)
@@ -551,6 +610,10 @@ func (s *Session) sendSceneObjectBatch(frames []Frame, options sceneBatchOptions
 	}
 	enqueue := func(batch []Frame, batchChanges []ObjectScopeChange) {
 		for _, frame := range batch {
+			if !s.admitOnceLocked(frame.OnceKey) {
+				batchBytes -= frame.EncodedLen()
+				continue
+			}
 			s.queue = append(s.queue, Frame{Opcode: frame.Opcode, Payload: append([]byte(nil), frame.Payload...), Current: frame.Current})
 		}
 		for _, change := range batchChanges {

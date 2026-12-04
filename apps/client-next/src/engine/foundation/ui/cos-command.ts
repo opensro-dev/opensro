@@ -275,6 +275,48 @@ export function cosCommandIcon( command: number, context: CosCommandContext ): s
 	}
 }
 
+// Every icon name cosCommandIcon can return, in its command order.
+const COS_COMMAND_ICONS = [
+	"cos_cmd_coswindow",
+	"cos_cmd_embark",
+	"cos_cmd_disembark",
+	"cos_cmd_skill_page",
+	"cos_cmd_follower",
+	"cos_cmd_unsummon",
+	"cos_cmd_ai_destruction",
+	"cos_cmd_aggressive",
+	"cos_cmd_defensive"
+] as const;
+
+/*
+================
+cosCommandArt
+
+Every image the COS command bar, status row and info window can draw:
+each command icon in both states, the two status frames and outlines
+(cosStatusChrome over the classes), and the command row's frame pieces
+(cosCommandLayout). The warm set holds them from world entry, so the
+first COS window never waits on its chrome (window-warm.ts).
+================
+*/
+export function cosCommandArt(): string[] {
+	const paths: string[] = [];
+	for ( const name of COS_COMMAND_ICONS ) {
+		paths.push(
+			nativeImage( ICON + name + ".ddj" ),
+			nativeImageState( ICON + name + ".ddj", "_disable" )
+		);
+	}
+	for ( const cls of [ COS_CLASS_RIDING, COS_CLASS_ATTACK ] ) {
+		const chrome = cosStatusChrome( cls );
+		paths.push( chrome.frame, chrome.outline );
+	}
+	for ( const piece of [ "front", "middle", "end" ] ) {
+		paths.push( nativeImage( ANIMAL + "am_ctrl_window_" + piece + ".ddj" ) );
+	}
+	return paths;
+}
+
 /*
 ================
 cosCommandLabel

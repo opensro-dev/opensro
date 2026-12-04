@@ -285,7 +285,7 @@ func periodicDivisionFrames(effect linkedpulse.Effect, c *enterworld.Character, 
 			batch.SourceGID = effect.SourceGID
 		}
 		for _, frame := range route.frames {
-			batch.Frames = append(batch.Frames, simulation.Frame{Opcode: frame.Opcode, Payload: frame.Payload, Current: frame.Current, Scope: frame.Scope})
+			batch.Frames = append(batch.Frames, simulation.Frame{Opcode: frame.Opcode, Payload: frame.Payload, Current: frame.Current, OnceKey: frame.OnceKey, Scope: frame.Scope})
 		}
 		out = append(out, batch)
 	}

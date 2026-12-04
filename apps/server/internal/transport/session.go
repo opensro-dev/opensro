@@ -101,6 +101,12 @@ type Session struct {
 	pendingReceipts []pendingReceipt
 	pendingFrames   int
 	pendingBytes    int
+	// onceQueued holds the OnceKeys this scene has queued. The client
+	// keeps what they carry until its next bootstrap, and every bootstrap
+	// opens a new scene revision, so the set is cleared with each one
+	// (resetOnceLocked) and released with the session. A resume replays
+	// the ordered stream from the client's position, so it keeps the set.
+	onceQueued      map[uint64]struct{}
 	observedObjects map[uint32]struct{}
 	// publishedSorted is observedObjects in ascending order, rebuilt into a
 	// fresh array on the first PublishedObjects read after any change marks
@@ -727,6 +733,7 @@ func (s *Session) closeNow(cause error) (bool, error) {
 	s.lossy = nil
 	s.lossyKeys = nil
 	s.lossyBytes = 0
+	s.onceQueued = nil
 	s.releaseWriteHoldLocked()
 	s.cond.Broadcast()
 	s.mu.Unlock()

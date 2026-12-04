@@ -77,12 +77,27 @@ export function worldMapImagePaths(
 	icons: readonly MapIcon[] = [],
 	layout: WorldMapLayout = nativeLayout()
 ): string[] {
+	const paths: string[] = [ ...worldMapOverviewTilePaths( layout ) ];
+	for ( const page of worldMapPages( layout ) ) paths.push( worldMapPagePath( page.image ) );
+	for ( const icon of icons ) paths.push( icon.path );
+	return paths;
+}
+
+/*
+================
+worldMapOverviewTilePaths
+
+Every overview tile alone (worldMapImagePaths without the town pages
+and icons): the warm demand (hud/world-map.ts). 210 tiles of 128x128
+at the published layout, 13 MiB decoded - the price of a drag that
+never waits, which native pays at window build (worldMapImagePaths).
+================
+*/
+export function worldMapOverviewTilePaths( layout: WorldMapLayout = nativeLayout() ): string[] {
 	const paths: string[] = [];
 	for ( let x = 0; x < layout.overview.columns; x++ ) {
 		for ( let y = 0; y < layout.overview.rows; y++ ) paths.push( worldMapTilePath( x, y, layout.overview ) );
 	}
-	for ( const page of worldMapPages( layout ) ) paths.push( worldMapPagePath( page.image ) );
-	for ( const icon of icons ) paths.push( icon.path );
 	return paths;
 }
 

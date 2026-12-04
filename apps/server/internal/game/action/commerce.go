@@ -809,7 +809,7 @@ func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wir
 			}
 			reference := rt.commerceReferences(inv.Items(), before)
 			frames = append(frames, reference, frame)
-			broadcasts = append(broadcasts, reference)
+			broadcasts = append(broadcasts, rt.publicCommerceReferences(inv.Items(), before)...)
 		}
 		if isCOS {
 			response = append(wire.NewWriter(6).U8(1).U8(nativeType).U32(q.CosGID).Payload(), response[2:]...)

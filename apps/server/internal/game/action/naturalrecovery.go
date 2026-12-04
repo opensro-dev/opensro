@@ -238,7 +238,7 @@ func (rt *Runtime) advanceResidentQuestMinute(key recoveryKey, nowMs int64) []si
 	}
 	out := simulation.DivisionFrames{DivisionID: key.division, OnlyCharacterID: c.ID}
 	for _, frame := range frames {
-		out.Frames = append(out.Frames, simulation.Frame{Opcode: frame.Opcode, Payload: frame.Payload, Current: frame.Current, Scope: frame.Scope})
+		out.Frames = append(out.Frames, simulation.Frame{Opcode: frame.Opcode, Payload: frame.Payload, Current: frame.Current, OnceKey: frame.OnceKey, Scope: frame.Scope})
 	}
 	return []simulation.DivisionFrames{out}
 }

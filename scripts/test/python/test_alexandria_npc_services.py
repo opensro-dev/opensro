@@ -146,12 +146,14 @@ class ServicesTests(unittest.TestCase):
 		self.assertEqual(report["unpayablePrices"], {"PACKAGE_RING": ["128", "64"]})
 
 	# ================
-	# test_a_package_of_an_item_with_no_use_yet_waits
+	# test_a_socket_stone_package_stays_parked_with_its_items_imported
 	#
-	# A package of socket stones only (no socket alchemy yet, #3911) is
-	# neither listed nor priced; the reason is reported.
+	# The socket stones stay parked even with their item import on
+	# (#3911): the un-park lands with the server slice that gives the
+	# stones a use, so no build sells an inert stone ahead of the rules.
+	# A non-stone package beside them lists and prices like any other.
 	# ================
-	def test_a_package_of_an_item_with_no_use_yet_waits(self):
+	def test_a_socket_stone_package_stays_parked_with_its_items_imported(self):
 		stone = "ITEM_ETC_SOCKET_STONE_HEAL_E"
 		source = later_store([("PACKAGE_" + stone, [stone], [("1", "0", "100000")]), ("PACKAGE_RING", ["ITEM_RING"], [("1", "0", "7")])])
 		merged, report = services.merge_shops(empty_native(), source, {stone, "ITEM_RING"}, {"NPC"})
