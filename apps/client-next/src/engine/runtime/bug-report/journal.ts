@@ -218,6 +218,11 @@ folded into one "    at <class> x<count>"; a class is one of extension,
 anonymous (eval and new Function code), blob, file, other-origin or
 native (a frame with no location, such as Array.map's). A class is the
 whole of what it keeps: never the function name, the URL or the line.
+The one exception is same-origin: a frame on the page's own origin that
+the script list missed is our code, so it keeps its path and numbers
+(sameOriginFrame), not the function name. Kept as a class alone, three
+live Safari overflows (2026-12-02/03, "<same-origin> x100") could not say
+where our code recursed.
 ================
 */
 function foreignFrames( rawStack: string, scripts: ReadonlySet<string> ): string[] {
@@ -225,18 +230,54 @@ function foreignFrames( rawStack: string, scripts: ReadonlySet<string> ): string
 	for ( const line of rawStack.split( "\n" ) ) {
 		const match = STACK_FRAME_LOCATION.exec( line );
 		let kind: string | undefined;
-		if ( match ) kind = frameClass( match[1] ?? match[4] ?? "", scripts );
-		else if ( /^\s+at\s/.test( line ) ) kind = "native";
+		if ( match ) kind = frameLabel( match[1] ?? match[4] ?? "", match[2] ?? match[5], match[3] ?? match[6], scripts );
+		else if ( /^\s+at\s/.test( line ) ) kind = "<native>";
 		if ( kind ) classes.push( kind );
 	}
 	const folded: string[] = [];
 	for ( let i = 0; i < classes.length && folded.length < MAX_ERROR_FRAMES; ) {
 		let run = 1;
 		while ( classes[i + run] === classes[i] ) run++;
-		folded.push( run > 1 ? `    at <${classes[i]}> x${run}` : `    at <${classes[i]}>` );
+		folded.push( run > 1 ? `    at ${classes[i]} x${run}` : `    at ${classes[i]}` );
 		i += run;
 	}
 	return folded;
+}
+
+/*
+================
+frameLabel
+
+What foreignFrames keeps of one frame that names no listed page script:
+"<class>", or for a frame on the page's own origin "<same-origin>" with
+its path and numbers (sameOriginFrame). Undefined for a listed script's.
+================
+*/
+function frameLabel(
+	url: string,
+	line: string | undefined,
+	column: string | undefined,
+	scripts: ReadonlySet<string>
+): string | undefined {
+	const kind = frameClass( url, scripts );
+	if ( kind !== SAME_ORIGIN_CLASS ) return kind === undefined ? undefined : `<${kind}>`;
+	return sameOriginFrame( url, line, column );
+}
+
+/*
+================
+sameOriginFrame
+
+A frame on the page's own origin as an incident keeps it:
+"<same-origin> <path>:<line>:<column>". Only the path, never the query,
+and never the function name, as stackFrames keeps a listed script's.
+================
+*/
+function sameOriginFrame( url: string, line: string | number | undefined, column: string | number | undefined ): string {
+	const path = pagePath( url );
+	return line === undefined || column === undefined ?
+		`<${SAME_ORIGIN_CLASS}> ${path}` :
+		`<${SAME_ORIGIN_CLASS}> ${path}:${line}:${column}`;
 }
 
 /*
@@ -295,8 +336,9 @@ function sourceFields(
 ): { frames?: string[]; foreign?: string[]; } {
 	if ( !source?.filename ) return {};
 	const kind = frameClass( source.filename, scripts );
-	if ( kind ) return { foreign: [ `    at <${kind}>` ] };
 	const line = Math.trunc( source.lineno ), column = Math.trunc( source.colno );
+	if ( kind === SAME_ORIGIN_CLASS ) return { foreign: [ `    at ${sameOriginFrame( source.filename, line, column )}` ] };
+	if ( kind ) return { foreign: [ `    at <${kind}>` ] };
 	return { frames: [ `    at ${pagePath( source.filename )}:${line}:${column}` ] };
 }
 
