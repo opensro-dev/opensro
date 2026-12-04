@@ -275,7 +275,7 @@ type Runtime struct {
 	// and copy kind across a tick hook's steps (tick_snapshots.go).
 	tickSnaps tickSnapshots
 	// keptCasts keeps EntryActionSpeed's cast copies across ticks,
-	// under the same epoch proof (tick_snapshots.go).
+	// under the consumed-input key (tick_snapshots.go, #4587).
 	keptCasts keptCastCopies
 
 	// partyAuras are open efr-kind-2 contexts. The tick owns joins.
