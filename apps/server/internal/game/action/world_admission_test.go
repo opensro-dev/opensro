@@ -116,3 +116,35 @@ func TestFailedReplacementHandsTheCharacterBack(t *testing.T) {
 		t.Fatal("the last session's close left a membership behind")
 	}
 }
+
+/*
+================
+TestStackedReplacementsKeepTheLiveSession
+
+Three overlapping attaches (a double refresh, a second tab plus a refresh):
+1700 is live, 1737 and 1800 attach before anything settles. Whichever
+replacement retires first, and in either order, the character comes back to
+1700 while its socket is open, never torn down under it.
+================
+*/
+func TestStackedReplacementsKeepTheLiveSession(t *testing.T) {
+	orders := map[string][]uint64{"newest first": {1800, 1737}, "middle first": {1737, 1800}}
+	for name, closes := range orders {
+		t.Run(name, func(t *testing.T) {
+			rt, c := newActiveEffectTestRuntime(t, staticSkillSource{})
+			rt.Monsters = simulation.NewMonsterState(monster.TemplateFromParts(nil, nil))
+			for _, session := range []uint64{1700, 1737, 1800} {
+				if err := rt.AdmitCharacterSession(testDivision, c.Name, session); err != nil {
+					t.Fatal(err)
+				}
+			}
+			lease, _ := rt.CharacterPopulationLease(testDivision, c.Name, 1800)
+			for _, session := range closes {
+				rt.ForgetCharacterSession(testDivision, c.Name, session)
+			}
+			if got, ok := rt.CharacterPopulationLease(testDivision, c.Name, 1700); !ok || got != lease {
+				t.Fatal("a stacked replacement erased the live session")
+			}
+		})
+	}
+}

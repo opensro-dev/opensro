@@ -654,7 +654,7 @@ func (rt *Runtime) ForgetCharacterSession(divisionID, characterName string, sess
 			rt.settleDisplacedClose(key, owner, session)
 			return
 		}
-		if owner.displaced != 0 {
+		if len(owner.displaced) > 0 {
 			rt.handBackAdmission(divisionID, characterName, owner)
 			return
 		}
