@@ -306,8 +306,13 @@ class StepKeys:
 		ran, imported = record
 		files, scripts = closure
 		functions = None if key.functions is None else dict(key.functions)
-		table = build_env.BUILD_ROWS.resolve()
-		code = sorted(path for path in set(files) | set(ran) | set(imported) if Path(path).resolve() != table)
+		# Resolved once a build for each path (variant_code.resolved_path):
+		# resolving each step's whole closure again was 4.2 s of r-1f1bdebac's
+		# explain, 5,368 Windows final-path queries for ~100 files (ops #625).
+		table = variant_code.resolved_path(str(build_env.BUILD_ROWS))
+		code = sorted(
+			path for path in set(files) | set(ran) | set(imported) if variant_code.resolved_path(str(path)) != table
+		)
 		self._code_parts[key] = code_key_parts(
 			code, self.code_root, self.settings, frozenset(key.ran), functions,
 			scripts if key.reach else None, key.heard,

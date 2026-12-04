@@ -186,11 +186,17 @@ export async function moduleClosureKeys( records, repositoryRoot = rebuildRoot )
 ================
 sourceIndexes
 
-The Python and script indexes one walk resolves names against.
+The Python and script indexes one walk resolves names against, and the
+set of every Python file the listing holds (pythonFileExists).
 ================
 */
 async function sourceIndexes( repositoryRoot ) {
-	return { python: await sourceIndex( repositoryRoot, ".py" ), scripts: await sourceIndex( repositoryRoot, ".mjs" ) };
+	const python = await sourceIndex( repositoryRoot, ".py" );
+	return {
+		python,
+		pythonFiles: new Set( [ ...python.values() ].flat() ),
+		scripts: await sourceIndex( repositoryRoot, ".mjs" )
+	};
 }
 
 /*
@@ -215,7 +221,7 @@ async function walkClosure(
 	ranFiles,
 	importedFiles,
 	repositoryRoot,
-	{ python, scripts },
+	{ python, pythonFiles, scripts },
 	pythonImport,
 	importsRun,
 	entries = new Set(),
@@ -237,7 +243,7 @@ async function walkClosure(
 		if ( file.endsWith( ".py" ) ) {
 			const text = await sourceText( file );
 			for ( const match of text.matchAll( pythonImport ) ) {
-				for ( const module of pythonModules( match, directory, repositoryRoot ) ) {
+				for ( const module of pythonModules( match, directory, repositoryRoot, pythonFiles ) ) {
 					pending.push( [ module, importsRun ] );
 				}
 			}
@@ -283,10 +289,11 @@ under scripts/ (the import root) or beside the importing file (a tool run
 from its own folder), as a module file or a package's __init__.py, with
 every enclosing package's __init__.py; each imported name may itself be a
 submodule (`from core import sro_paths`). A name the repository does not
-hold is a library and loads nothing here.
+hold is a library and loads nothing here. pythonFiles is the walk's
+listing of the source roots (sourceIndexes).
 ================
 */
-function pythonModules( match, directory, repositoryRoot ) {
+function pythonModules( match, directory, repositoryRoot, pythonFiles ) {
 	const found = new Set();
 	const statements = match[1] !== undefined ?
 		[ { module: match[1], names: match[2].replace( /[()]/g, "" ).split( "," ) } ] :
@@ -298,7 +305,7 @@ function pythonModules( match, directory, repositoryRoot ) {
 			for ( let depth = 1; depth <= parts.length; depth++ ) {
 				const base = path.join( root, ...parts.slice( 0, depth ) );
 				for ( const file of [ `${base}.py`, path.join( base, "__init__.py" ) ] ) {
-					if ( existsSync( file ) ) found.add( file );
+					if ( pythonFileExists( file, repositoryRoot, pythonFiles ) ) found.add( file );
 				}
 			}
 			const base = path.join( root, ...parts );
@@ -306,11 +313,29 @@ function pythonModules( match, directory, repositoryRoot ) {
 				const submodule = name.trim().split( /\s+/ )[0];
 				if ( !/^[A-Za-z_]\w*$/.test( submodule ) ) continue;
 				const file = path.join( base, `${submodule}.py` );
-				if ( existsSync( file ) ) found.add( file );
+				if ( pythonFileExists( file, repositoryRoot, pythonFiles ) ) found.add( file );
 			}
 		}
 	}
 	return [ ...found ];
+}
+
+/*
+================
+pythonFileExists
+
+Whether a candidate module file exists. Under a source root the walk's own
+listing answers (sourceIndexes, taken at the start of this ask): asking
+the disk for each of an import's candidates, for every import of every
+step's closure, was 20 s of a variant build's 32 s of code keys
+(ops #625). The listing is exact about case, as a Python import is.
+Outside the roots (a tool importing beside its own folder) the disk answers.
+================
+*/
+function pythonFileExists( file, repositoryRoot, pythonFiles ) {
+	if ( pythonFiles.has( file ) ) return true;
+	const relative = path.relative( repositoryRoot, file );
+	return !SOURCE_ROOTS.some( ( root ) => relative.startsWith( root + path.sep ) ) && existsSync( file );
 }
 
 /*
