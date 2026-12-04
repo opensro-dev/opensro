@@ -3,11 +3,13 @@
 
 costransfer_quest_test.go - the bag-to-COS quest-item refusal
 
-Pins the transfer refusal in applyCosTransfer: a quest item (TypeID
+Pins the transfer refusals in applyCosTransfer: a quest item (TypeID
 3/3/9) never enters a COS bag, alchemy rows included - the transfer
 judges the TypeID class alone, unlike the pickup share policy whose
-alchemy exemption stays its own. Ordinary items, and the COS-to-player
-direction, keep their existing behaviour.
+alchemy exemption stays its own - and never leaves one by a drag
+either: the native allied-storage validator refuses both directions
+(issue #5536), the way out answering the 0x43 invalid-target byte.
+Ordinary items keep their existing behaviour.
 
 ===========================================================================
 */
@@ -118,7 +120,9 @@ An ordinary bag item still transfers into the COS bag.
 */
 func TestPlayerToCosOrdinaryItemStillTransfers(t *testing.T) {
 	c := testCharacter()
-	rt, _ := newTestRuntime(c, testCosSource(testItems()))
+	items := testItems()
+	items["ITEM_CH_SWORD_01_A_RARE"].NativeFields = enterworld.NewNativeFields(map[string]float64{"canTrade": 1})
+	rt, _ := newTestRuntime(c, testCosSource(items))
 	gid, _ := enterworld.CosObjectIDForCharacter(c)
 	c.ActiveCOS = &enterworld.CharacterCOS{GID: gid, RefObjID: 3914, Codename: "COS_T_DHORSE3", CurrentHP: 100, Summoned: true, Container: &domain.COSContainer{Capacity: 4}}
 	payload, err := (wire.ItemMoveRequest{MovementType: wire.MoveTypePlayerToCos, CosGID: gid, SourceSlot: 20, DestSlot: 0}).Encode()
@@ -136,27 +140,35 @@ func TestPlayerToCosOrdinaryItemStillTransfers(t *testing.T) {
 
 /*
 ================
-TestCosToPlayerQuestItemUnchanged
+TestCosToPlayerQuestItemRefused
 
-The refusal is one-directional: a quest-band item already sitting in
-the COS bag still moves back to the player's bag.
+A quest-band item already sitting in the COS bag does not drag back
+out (issue #5536): the native validator refuses this direction too,
+answering the 0x43 invalid-target byte, and neither container moves.
+The row leaves only with the companion itself, whose dismissal
+returns every carried row.
 ================
 */
-func TestCosToPlayerQuestItemUnchanged(t *testing.T) {
+func TestCosToPlayerQuestItemRefused(t *testing.T) {
 	c, rt, gid := questTransferFixture(t, questTransferCodename, wire.PackTypeFlags(3, 3, 9, 1))
 	row := c.MissionInventory[0]
 	row.Slot = 0
 	c.ActiveCOS.Container.Rows = []domain.InventoryRow{row}
 	c.MissionInventory = nil
+	before := c.Snapshot()
 	payload, err := (wire.ItemMoveRequest{MovementType: wire.MoveTypeCosToPlayer, CosGID: gid, SourceSlot: 0, DestSlot: 13}).Encode()
 	if err != nil {
 		t.Fatal(err)
 	}
 	got := rt.HandleItemMove(testDivision, c, payload)
-	if len(got.Frames) < 1 || !reflect.DeepEqual(got.Frames[0].Payload, append([]byte{1}, payload...)) {
-		t.Fatalf("COS-to-player quest move failed: %+v", got)
+	if len(got.Frames) != 1 || got.Frames[0].Opcode != wire.OpItemMoveResponse ||
+		!reflect.DeepEqual(got.Frames[0].Payload, wire.EncodeItemMoveError(errCodeInvalidStorageTarget)) {
+		t.Fatalf("quest item left the COS bag or answered wrong: %+v", got)
 	}
-	if len(c.ActiveCOS.Container.Rows) != 0 || len(c.MissionInventory) != 1 || c.MissionInventory[0].Codename != questTransferCodename {
-		t.Fatalf("quest item landed wrong: cos=%d bag=%+v", len(c.ActiveCOS.Container.Rows), c.MissionInventory)
+	if code := got.Frames[0].Payload[1]; code != 0x43 {
+		t.Fatalf("the refusal answered code %#x, want 0x43", code)
+	}
+	if !reflect.DeepEqual(before, c.Snapshot()) {
+		t.Fatal("the refusal mutated a container")
 	}
 }

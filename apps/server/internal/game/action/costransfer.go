@@ -43,6 +43,14 @@ func (rt *Runtime) applyCosTransfer(c *enterworld.Character, q wire.ItemMoveRequ
 			refusalCode = wire.ErrCodeCannotEnterCosBag
 			return false
 		}
+		// A companion capsule never rides inside another companion:
+		// the reference server's allied-storage validator refuses a
+		// COS-summoner item at this door, whatever its row says
+		// (issue #5536).
+		if q.MovementType == wire.MoveTypePlayerToCos && item.Summon != nil {
+			refusalCode = wire.ErrCodeCannotEnterCosBag
+			return false
+		}
 		// A quest item never enters a companion's bag: the native
 		// transfer refuses it on its TypeID class alone (3/3/9), with
 		// no codename exemption, and answers with the client's
@@ -51,6 +59,31 @@ func (rt *Runtime) applyCosTransfer(c *enterworld.Character, q wire.ItemMoveRequ
 		// this guard does not borrow it.
 		if q.MovementType == wire.MoveTypePlayerToCos && isQuestItemTypeID(item.TypeFlags) {
 			refusalCode = wire.ErrCodeCannotEnterCosBag
+			return false
+		}
+		// The native validator also refuses every row whose reference
+		// bars trading (RefObjCommon CanTrade): the pet can change
+		// hands with its load, so an untradable row must not reach
+		// the pet's bag by a drag the exchange door never sees
+		// (issue #5536). The judgement is the exchange door's one
+		// (Tradeable), read with the instance marks cleared except
+		// the #4133 earned-Silk mark, so both doors read a row the
+		// same way: ForgeBound stays false here on purpose - the
+		// reference knows no forge bound, and the loaded pet is
+		// refused at the exchange (#4491). The validator's
+		// defense-tower class never matches an item row, so no
+		// fourth gate appears here.
+		if q.MovementType == wire.MoveTypePlayerToCos && !rt.Tradeable(item.Codename, false, item.EarnedBought, nil) {
+			refusalCode = wire.ErrCodeCannotEnterCosBag
+			return false
+		}
+		// The native validator refuses a quest item on the way out
+		// too (issue #5536): it leaves the companion's bag only with
+		// the companion itself, whose dismissal returns every row.
+		// The answer is the 0x43 invalid-target byte the storage
+		// doors use for the same refusal family.
+		if q.MovementType == wire.MoveTypeCosToPlayer && isQuestItemTypeID(item.TypeFlags) {
+			refusalCode = errCodeInvalidStorageTarget
 			return false
 		}
 		// Trade goods never enter the personal bag (#3144): they live
