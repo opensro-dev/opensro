@@ -30,6 +30,23 @@ const (
 	slopeZ        = 949.3
 )
 
+// The #5345 step-3 fixture: asset 1954's two-cell mesh, every outline
+// edge flagged 0x80, placed in region 0x4649 at (113.98, 30.21, 20.75).
+// The stand east of it is open terrain; the placement anchor stands on
+// the mesh itself, and the stand just west of it is terrain again, so
+// one placement gives both endpoint kinds. Coordinates measured on the
+// shipped projection (fixture probe on #5345).
+const (
+	sightEntryRegion = 0x4649
+	sightEntryFromX  = 127.9833
+	sightEntryFromY  = 30.2044
+	sightEntryToX    = 113.9833
+	sightEntryToY    = 30.2113
+	sightEntryPastX  = 111.9833
+	sightEntryPastY  = 30.2045
+	sightEntryZ      = 20.7546
+)
+
 // The Jangan veranda rail blocks a walk, so it blocks a skill; a chord
 // that stops short of the rail is clear.
 func TestLineOfSightRealRail(t *testing.T) {
@@ -83,6 +100,19 @@ records where each leg started. An empty queue arrives.
 type fakeSegmentClipValidator struct {
 	reports []ClipReport
 	froms   []simulation.Spawn
+	// owners resolves endpoint cells for the step-3 judgment (#5345):
+	// the kind each endpoint spawn stands on, absent = unresolved.
+	owners map[simulation.Spawn]simulation.NavOwner
+}
+
+/*
+================
+fakeSegmentClipValidator.ResolveNavOwner
+================
+*/
+func (f *fakeSegmentClipValidator) ResolveNavOwner(at simulation.Spawn, _ simulation.NavOwner) (simulation.NavOwner, float64, bool) {
+	owner, ok := f.owners[at]
+	return owner, at.Y, ok
 }
 
 /*
@@ -400,6 +430,158 @@ func TestTalkSightWalkRestDecides(t *testing.T) {
 	}
 }
 
+// Step 3 (#5345): a final leg that entered an object across a
+// 0x80-flagged outline edge and then failed inside it is judged by the
+// endpoint cell types, not the failure bits. The target stands on the
+// object's own floor, so the line is clear; before the step was ported
+// the leg's failure bit refused it.
+func TestLineOfSightFlaggedEntryObjectTargetClears(t *testing.T) {
+	from := spawnAt(0x6B4F, 30, 110)
+	to := spawnAt(0x6B4F, 190, 110)
+	validator := &fakeSegmentClipValidator{
+		reports: []ClipReport{
+			{Outcome: ClipBlocked, NativeResult: monster.NavResultBlocked, SightFlaggedEntry: true, Rest: from},
+		},
+		owners: map[simulation.Spawn]simulation.NavOwner{
+			from: simulation.TerrainOwner(),
+			to:   {Kind: simulation.NavOwnerObject},
+		},
+	}
+	rt := &Runtime{ClientClip: &ClientClip{Mode: ClipApply, Validator: validator}}
+	if !rt.LineOfSight(from, simulation.NavOwner{}, to) {
+		t.Fatal("flagged entry to an object stand reported blocked")
+	}
+}
+
+// The same flagged, failed leg between two terrain stands stays
+// blocked: only terrain-to-terrain is refused, but it is refused.
+func TestLineOfSightFlaggedEntryTerrainPairStaysBlocked(t *testing.T) {
+	from := spawnAt(0x6B4F, 30, 110)
+	to := spawnAt(0x6B4F, 190, 110)
+	validator := &fakeSegmentClipValidator{
+		reports: []ClipReport{
+			{Outcome: ClipBlocked, NativeResult: monster.NavResultBlocked, SightFlaggedEntry: true, Rest: from},
+		},
+		owners: map[simulation.Spawn]simulation.NavOwner{
+			from: simulation.TerrainOwner(),
+			to:   simulation.TerrainOwner(),
+		},
+	}
+	rt := &Runtime{ClientClip: &ClientClip{Mode: ClipApply, Validator: validator}}
+	if rt.LineOfSight(from, simulation.NavOwner{}, to) {
+		t.Fatal("flagged entry between two terrain stands reported clear")
+	}
+}
+
+// The caster's retained owner is its endpoint cell: a caster standing
+// on the object clears the line to a terrain target without any fresh
+// resolution of its own position.
+func TestLineOfSightFlaggedEntryObjectCasterClears(t *testing.T) {
+	from := spawnAt(0x6B4F, 30, 110)
+	to := spawnAt(0x6B4F, 190, 110)
+	validator := &fakeSegmentClipValidator{
+		reports: []ClipReport{
+			{Outcome: ClipBlocked, NativeResult: monster.NavResultClipped, SightFlaggedEntry: true, Rest: from},
+		},
+		owners: map[simulation.Spawn]simulation.NavOwner{
+			to: simulation.TerrainOwner(),
+		},
+	}
+	rt := &Runtime{ClientClip: &ClientClip{Mode: ClipApply, Validator: validator}}
+	caster := simulation.NavOwner{Kind: simulation.NavOwnerObject}
+	if !rt.LineOfSight(from, caster, to) {
+		t.Fatal("flagged entry from an object stand reported blocked")
+	}
+}
+
+// Without the flagged entry, an object target behind a failed leg is
+// still refused: step 3 keys on the entry bit, not on the endpoint
+// alone. A dungeon endpoint clears the same way an object one does.
+func TestLineOfSightSightEntryBitIsRequired(t *testing.T) {
+	from := spawnAt(0x6B4F, 30, 110)
+	to := spawnAt(0x6B4F, 190, 110)
+	owners := map[simulation.Spawn]simulation.NavOwner{
+		from: simulation.TerrainOwner(),
+		to:   {Kind: simulation.NavOwnerDungeon},
+	}
+	unflagged := &fakeSegmentClipValidator{
+		reports: []ClipReport{
+			{Outcome: ClipBlocked, NativeResult: monster.NavResultBlocked, Rest: from},
+		},
+		owners: owners,
+	}
+	rt := &Runtime{ClientClip: &ClientClip{Mode: ClipApply, Validator: unflagged}}
+	if rt.LineOfSight(from, simulation.NavOwner{}, to) {
+		t.Fatal("unflagged failed leg to a dungeon stand reported clear")
+	}
+
+	flagged := &fakeSegmentClipValidator{
+		reports: []ClipReport{
+			{Outcome: ClipBlocked, NativeResult: monster.NavResultBlocked, SightFlaggedEntry: true, Rest: from},
+		},
+		owners: owners,
+	}
+	rt = &Runtime{ClientClip: &ClientClip{Mode: ClipApply, Validator: flagged}}
+	if !rt.LineOfSight(from, simulation.NavOwner{}, to) {
+		t.Fatal("flagged entry to a dungeon stand reported blocked")
+	}
+}
+
+// A validator without the leg seam answers the whole chord at once;
+// its blocked report gets the same step-3 judgment.
+func TestLineOfSightFlaggedEntryWholeClip(t *testing.T) {
+	from := spawnAt(0x6B4F, 30, 110)
+	to := spawnAt(0x6B4F, 190, 110)
+	validator := &fakeWholeClipValidator{
+		report: ClipReport{Outcome: ClipBlocked, NativeResult: monster.NavResultBlocked, SightFlaggedEntry: true, Rest: from},
+		owners: map[simulation.Spawn]simulation.NavOwner{
+			from: simulation.TerrainOwner(),
+			to:   {Kind: simulation.NavOwnerObject},
+		},
+	}
+	rt := &Runtime{ClientClip: &ClientClip{Mode: ClipApply, Validator: validator}}
+	if !rt.LineOfSight(from, simulation.NavOwner{}, to) {
+		t.Fatal("whole-clip flagged entry to an object stand reported blocked")
+	}
+
+	validator.report.SightFlaggedEntry = false
+	if rt.LineOfSight(from, simulation.NavOwner{}, to) {
+		t.Fatal("whole-clip unflagged block to an object stand reported clear")
+	}
+}
+
+/*
+================
+fakeWholeClipValidator
+
+fakeWholeClipValidator answers whole-chord clips only (no leg seam),
+with canned endpoint owners for the step-3 judgment.
+================
+*/
+type fakeWholeClipValidator struct {
+	report ClipReport
+	owners map[simulation.Spawn]simulation.NavOwner
+}
+
+/*
+================
+fakeWholeClipValidator.ClipMovementPath
+================
+*/
+func (f *fakeWholeClipValidator) ClipMovementPath(_, _ simulation.Spawn) ClipReport {
+	return f.report
+}
+
+/*
+================
+fakeWholeClipValidator.ResolveNavOwner
+================
+*/
+func (f *fakeWholeClipValidator) ResolveNavOwner(at simulation.Spawn, _ simulation.NavOwner) (simulation.NavOwner, float64, bool) {
+	owner, ok := f.owners[at]
+	return owner, at.Y, ok
+}
+
 // Outdoor and dungeon positions never see each other.
 func TestLineOfSightCrossPlane(t *testing.T) {
 	clear := &fakeClipValidator{report: ClipReport{Outcome: ClipArrived}}
@@ -411,6 +593,68 @@ func TestLineOfSightCrossPlane(t *testing.T) {
 	}
 	if clear.calls != 0 {
 		t.Fatalf("cross-plane line reached the validator %d times", clear.calls)
+	}
+}
+
+/*
+================
+sightEntryStand
+
+A stand at (regionID, x, y, z) lifted onto the surface its height
+names, with that surface's owner: the endpoint a sight fixture judges.
+The height matters: the teleport rule arbitrates terrain against
+object by nearest height, so a stand is measured at the height of the
+surface it claims.
+================
+*/
+func sightEntryStand(t *testing.T, v *WaterValidator, regionID uint16, x, y, z float64) (simulation.Spawn, simulation.NavOwner) {
+	t.Helper()
+	at := simulation.Spawn{RegionID: regionID, X: x, Y: y, Z: z}
+	owner, height, ok := v.ResolveNavOwner(at, simulation.NavOwner{})
+	if !ok {
+		t.Fatalf("no surface under %+v", at)
+	}
+	at.Y = height
+	return at, owner
+}
+
+/*
+================
+TestLineOfSightFlaggedEntryOnShippedMesh
+
+Step 3 (#5345) on shipped geometry. The segment from open ground onto
+asset 1954's cells crosses a 0x80-flagged outline edge and then fails
+inside the mesh, so the leg is blocked with the entry marked. The
+target stands on the object, so the line is clear; the same flagged,
+failed leg aimed at the terrain stand just past the mesh stays
+blocked.
+================
+*/
+func TestLineOfSightFlaggedEntryOnShippedMesh(t *testing.T) {
+	validator := realAuthorityValidator(t)
+	rt := &Runtime{ClientClip: &ClientClip{Mode: ClipApply, Validator: validator}}
+
+	from, fromOwner := sightEntryStand(t, validator, sightEntryRegion, sightEntryFromX, sightEntryFromY, sightEntryZ)
+	to, toOwner := sightEntryStand(t, validator, sightEntryRegion, sightEntryToX, sightEntryToY, sightEntryZ)
+	if fromOwner.Kind != simulation.NavOwnerTerrain || toOwner.Kind != simulation.NavOwnerObject {
+		t.Fatalf("fixture: stands resolve %v -> %v, want terrain -> object", fromOwner.Kind, toOwner.Kind)
+	}
+	if seg := validator.ClipMovementSegmentFrom(from, fromOwner, to); seg.Outcome != ClipBlocked || !seg.SightFlaggedEntry {
+		t.Fatalf("fixture: segment onto the flagged mesh is %s sight %v, want blocked with the entry marked", seg.Outcome, seg.SightFlaggedEntry)
+	}
+	if !rt.LineOfSight(from, fromOwner, to) {
+		t.Fatal("line onto the flagged mesh's own stand reported blocked")
+	}
+
+	past, pastOwner := sightEntryStand(t, validator, sightEntryRegion, sightEntryPastX, sightEntryPastY, sightEntryZ)
+	if pastOwner.Kind != simulation.NavOwnerTerrain {
+		t.Fatalf("fixture: stand past the mesh resolves %v, want terrain", pastOwner.Kind)
+	}
+	if seg := validator.ClipMovementSegmentFrom(from, fromOwner, past); seg.Outcome != ClipBlocked || !seg.SightFlaggedEntry {
+		t.Fatalf("fixture: segment past the flagged mesh is %s sight %v, want blocked with the entry marked", seg.Outcome, seg.SightFlaggedEntry)
+	}
+	if rt.LineOfSight(from, fromOwner, past) {
+		t.Fatal("flagged entry between two terrain stands reported clear")
 	}
 }
 
