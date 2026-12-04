@@ -148,7 +148,9 @@ export function createPacks(
 	const headers = new Map<string, Promise<number>>();
 	// The digest of the admitted packs manifest: this page's client-data
 	// generation, compared against the live one by liveManifestChanged.
-	let manifestDigest: string | null = null;
+	// Kept as the hash's promise, so a compare that starts before the hash
+	// lands waits for it instead of reading "unchanged".
+	let manifestDigest: Promise<string> | null = null;
 	// The admitted manifest's HTTP validator (its ETag), observed on the
 	// admission download: the cheap live compare (a HEAD, never the 15 MB
 	// body again). Null when the server sent none; the digest then serves.
@@ -392,10 +394,8 @@ export function createPacks(
 			).then(
 				bytes => {
 					// The generation digest trails admission; a release check
-					// that beats it simply sees no change yet.
-					void digest( bytes ).then( value => {
-						manifestDigest = value;
-					} );
+					// that beats it waits on this promise (liveManifestChanged).
+					manifestDigest = digest( bytes );
 					const admitted = parser.manifest(
 						JSON.parse( new TextDecoder( "utf-8", { fatal: true } ).decode( bytes ) )
 					);
@@ -829,7 +829,7 @@ export function createPacks(
 			}
 			if ( manifestDigest === null ) return false;
 			const bytes = await download( url, PACK_INDEX_LIMIT_BYTES, lifetime.signal );
-			return await digest( bytes ) !== manifestDigest;
+			return await digest( bytes ) !== await manifestDigest;
 		},
 		/*
 		================

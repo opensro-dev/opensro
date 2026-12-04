@@ -104,10 +104,8 @@ test("the live packs manifest compare sees a moved client-data generation", asyn
 	} );
 	const signal = new AbortController().signal;
 	await packs.read( new URL( "http://localhost/assets/a.bin" ), 100, signal );
-	// The admitted digest trails admission (packs.ts), and until it lands
-	// the compare answers false: let it land before either assertion, or
-	// a loaded runner outruns the hash and the moved generation is missed.
-	for ( let i = 0; i < 50; i++ ) await new Promise( resolve => setImmediate( resolve ) );
+	// No wait for the admitted digest: the compare awaits it (packs.ts), so
+	// a check made right after admission still sees a moved generation.
 	assert.equal( await packs.liveManifestChanged( "http://localhost" ), false );
 	live = JSON.stringify( { ...f.manifest, generatedAt: "later" } );
 	assert.equal( await packs.liveManifestChanged( "http://localhost" ), true );
