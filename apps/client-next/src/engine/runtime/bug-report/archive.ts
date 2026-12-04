@@ -51,6 +51,9 @@ const SHARED_STORE_COUNTERS = [
 // The store's operations and failure reasons (AssetStoreOperation,
 // AssetStoreFailureReason): the only words lastFailure may carry.
 const SHARED_STORE_OPERATIONS = [ "open", "has", "read", "write", "remove" ] as const;
+// A finished download attempt's endings (AssetRequestTiming.outcome):
+// the only words a shared attempt record's outcome may carry.
+const SHARED_REQUEST_OUTCOMES = [ "ok", "stall", "http", "error" ] as const;
 const SHARED_STORE_REASONS = new Set( [
 	"timeout",
 	"suspended",
@@ -715,7 +718,8 @@ async function diagnosticZip( documents: Record<string, unknown> ): Promise<{ bl
 sharedAssets
 
 assets.json rebuilt from typed fields alone (asset-history.ts): times, slot
-counts, ages, enumerated states, request paths and the store's counters. Paths are public asset
+counts, ages, enumerated states, request paths, the store's counters and the
+current entry's finished download attempts (#4580). Paths are public asset
 locations (the asset owner already strips credentials and queries); one that
 does not look like one is dropped, as is any free-form error text.
 ================
@@ -765,10 +769,28 @@ function sharedAssets( value: Record<string, unknown> ): Record<string, unknown>
 		const s = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
 		return { t: number( s.t ), phase: word( s.phase ), queue: queue( s.queue ) };
 	};
+	// The finished download attempts only the current entry carries
+	// (#4580): rebuilt from typed fields alone, like the queue above,
+	// so the shared report can tell a slow link from a stalled request.
+	const requests = ( raw: unknown ) => {
+		const rows = Array.isArray( raw ) ? raw : [];
+		return rows.filter( ( row ): row is Record<string, unknown> => !!row && typeof row === "object" ).map( row => ({
+			path: typeof row.path === "string" && SHARED_ASSET_PATH.test( row.path ) ? row.path : null,
+			firstByteMs: number( row.firstByteMs ),
+			durationMs: number( row.durationMs ),
+			bytes: number( row.bytes ),
+			outcome: SHARED_REQUEST_OUTCOMES.find( name => name === row.outcome ) ?? null,
+			status: number( row.status )
+		}) );
+	};
+	const current = ( raw: unknown ) => {
+		const c = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
+		return { ...sample( c ), requests: requests( c.requests ) };
+	};
 	const samples = Array.isArray( value.samples ) ? value.samples : [];
 	return {
 		note: typeof value.note === "string" ? value.note : "",
-		...(value.current ? { current: sample( value.current ) } : {}),
+		...(value.current ? { current: current( value.current ) } : {}),
 		samples: samples.map( sample )
 	};
 }
