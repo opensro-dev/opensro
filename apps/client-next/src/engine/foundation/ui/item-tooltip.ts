@@ -80,6 +80,9 @@ export function itemTooltip(
 		// The session's live item-cooldown rows on their simulation clock:
 		// the Hole block's reuse line reads its remaining time from them.
 		readonly cooldowns?: HoleCooldowns;
+		// Port-only SRO_SHIPWRECK_FROM_90: the shard admits level 90 to
+		// the 91-100 Shipwreck Holes, whose band prints from 90.
+		readonly shipwreckFrom90?: boolean;
 	}
 ): readonly TooltipRow[] {
 	if ( item.name === undefined ) return [];
@@ -229,7 +232,7 @@ export function itemTooltip(
 		rows.push( ...itemTooltipStats( item, text ) );
 	}
 	rows.push( ...itemTooltipRecovery( item, text ) );
-	rows.push( ...itemTooltipHole( item, text, viewer?.cooldowns ) );
+	rows.push( ...itemTooltipHole( item, text, viewer?.cooldowns, viewer?.shipwreckFrom90 ) );
 	const requirements: TooltipRow[] = [];
 	/*
 	================

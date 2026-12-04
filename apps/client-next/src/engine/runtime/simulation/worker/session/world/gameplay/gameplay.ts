@@ -834,6 +834,7 @@ export function createGameplay(
 	// Port-only SRO_RAISED_GOLD_CAPS: the shard's chosen warehouse deposit cap, when published.
 	let publishedStorageGoldDepositLimit: number | undefined;
 	let inventorySortRule = false; // Port-only SRO_INVENTORY_SORT: the containers' sort button.
+	let shipwreckFrom90Rule = false; // Port-only SRO_SHIPWRECK_FROM_90: the 91-100 Shipwreck Hole band prints from 90.
 	let activityHonorRule = false; // Port-only SRO_ACTIVITY_HONOR: the buy confirm lists each currency.
 	let jobWarGuideRule = false; // Port-only SRO_JOB_WAR: the H guide lists the Job War articles.
 	// The port-only reverse return map table (reverse-return-map.ts).
@@ -2775,6 +2776,7 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 				(value as { storageGoldDepositLimit?: unknown; } | null)?.storageGoldDepositLimit
 			);
 			inventorySortRule = (value as { inventorySort?: unknown; } | null)?.inventorySort === true;
+			shipwreckFrom90Rule = (value as { shipwreckFrom90?: unknown; } | null)?.shipwreckFrom90 === true;
 			activityHonorRule = (value as { activityHonor?: unknown; } | null)?.activityHonor === true;
 			jobWarGuideRule = (value as { jobWarGuide?: unknown; } | null)?.jobWarGuide === true;
 			reverseMapPoints = decodeReverseMapPoints(
@@ -7844,6 +7846,7 @@ The published plane when something changed since the last take, else null.
 					{ storageGoldDepositLimit: publishedStorageGoldDepositLimit } :
 					{}),
 				...(inventorySortRule ? { inventorySort: true } : {}),
+				...(shipwreckFrom90Rule ? { shipwreckFrom90: true } : {}),
 				...(activityHonorRule ? { activityHonor: true } : {}),
 				...(jobWarGuideRule ? { jobWarGuide: true } : {}),
 				...(homingProjectiles ? { homingProjectiles } : {}),
