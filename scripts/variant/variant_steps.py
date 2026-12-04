@@ -864,9 +864,13 @@ class Runner:
 		self.settling = self.steps[index]["name"]
 		build_progress.begin_step(self.settling)
 		try:
-			return self.settle_step(index)
-		finally:
+			settled = self.settle_step(index)
+			# Only a settled step moves the journal's tree on: a step that
+			# raised aborts the build, and the minimal harnesses that drive
+			# named_step (test_build_progress) carry no journal to follow.
 			self.follow_journal(index)
+			return settled
+		finally:
 			build_progress.end_step()
 
 	# ================
