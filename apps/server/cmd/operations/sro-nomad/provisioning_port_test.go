@@ -72,9 +72,10 @@ sro-nomad, but it must still equal provisioning.DefaultPort.
 ================
 */
 func TestAgentJobProvisioningDefaultMatchesTheOwner(t *testing.T) {
-	// The agent job template is in the private ops tree.
-	opstree.Require(t)
-	options, err := parseOptions("deploy", nil)
+	// The agent job template is in the private ops tree, wherever opstree
+	// finds it (laid in as ops/, or named by SRO_OPS_TREE).
+	ops := opstree.Require(t)
+	options, err := parseOptions("deploy", []string{"-jobs-dir", filepath.Join(ops, "nomad", "jobs")})
 	if err != nil {
 		t.Fatal(err)
 	}
