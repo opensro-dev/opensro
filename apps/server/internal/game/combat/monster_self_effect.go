@@ -40,6 +40,7 @@ func MonsterInstanceStats(instance monster.Instance) (Stats, error) {
 	// instance is the defender.
 	s.AbnormalMask = instance.AbnormalMask()
 	s.Unique = monster.RarityIsUnique(instance.Rarity())
+	s.Rarity = instance.Rarity()
 	if err = applyMonsterSelfEffects(&s, instance.SelfEffects, instance.TargetEffects, instance.Abnormal); err != nil {
 		return Stats{}, err
 	}
