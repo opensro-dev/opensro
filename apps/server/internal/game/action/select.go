@@ -462,16 +462,17 @@ func (rt *Runtime) HandleObjectSelect(divisionID string, character *enterworld.C
 		// Every live authored NPC receives a typed result, including a
 		// legitimate zero-capability row; silence used to leave the
 		// client's previous NPC binding alive.
-		payload := wire.EncodeNpcObjectSelectResult(gid, flags, rt.flagWarSelectByte(divisionID, character, *target.npc))
+		event := rt.flagWarSelectByte(divisionID, character, *target.npc)
+		payload := wire.EncodeNpcObjectSelectResult(gid, flags, event)
+		// A gate pulley's word promises the u16 gate state its operate row
+		// seeds from, written before the event byte (#5504).
+		if flags&simulation.NpcTalkFlagGatePulley != 0 {
+			payload = wire.EncodeGatePulleySelectResult(gid, flags, rt.gatePulleyState(divisionID, *target.npc), event)
+		}
 		// The Battle Arena manager appends its state word (port-only,
 		// #3910, battlearena.go); off, every NPC keeps the shipped bytes.
 		if state, ok := rt.battleArenaManagerState(divisionID, character, target.npc.Codename); ok {
 			payload = wire.AppendArenaManagerState(payload, state)
-		}
-		// A gate pulley's word promises the u16 gate-state tail its
-		// operate row seeds from (wire.AppendGatePulleyState).
-		if flags&simulation.NpcTalkFlagGatePulley != 0 {
-			payload = wire.AppendGatePulleyState(payload, rt.gatePulleyState(divisionID, *target.npc))
 		}
 		// A merchant bound to a fortress ends with its tax ratio: the
 		// client reads it whenever the NPC's reference names a fortress

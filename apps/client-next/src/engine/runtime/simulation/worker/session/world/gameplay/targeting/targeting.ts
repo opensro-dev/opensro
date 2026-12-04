@@ -55,10 +55,11 @@ const VITALS_GRANT_BYTES = 14;
 // A shard without the arena never sends it.
 const ARENA_MANAGER_GRANT_BYTES = NPC_GRANT_BYTES + 2;
 // 764E82: a grant whose word carries the gate pulley bit (option 0x1F)
-// ends with the gate's state word instead of the arena word; the
-// capability word says which of the two arrived in those bytes.
+// reads the gate's state word right after the word (764E8C) and only then
+// the event byte (764EAC), so the event byte moves past the state (#5504).
 const GATE_PULLEY_FLAG = 0x40000000;
 const GATE_PULLEY_GRANT_BYTES = NPC_GRANT_BYTES + 2;
+const NPC_WORD_END = 10; // result, gid, vitals mask and the u32 capability word
 // 764EF9: the signed tax ratio a fortress-bound object's grant ends with.
 const TAX_WORD_BYTES = 2;
 // CPSMission_OnNpcSelectResponse0xB45A gates a CICMonster or CICCos
@@ -371,16 +372,17 @@ receive
 				npcGrant ?
 				viewOf( p ).getUint32( 6, true ) :
 				0;
-			// The NPC grant's trailing byte is the flag-war row mode
-			// (the reference server's event byte: 1 offers sign-up, 2 offers cancel, else no row).
-			flagWarMode = npcGrant ? p[10]! : 0;
-			// The two bytes after the event byte are the arena manager's
-			// word (port-only, #3910) or, when the word carries the pulley
-			// bit, the gate's state word seeding the pulley latch (764E82).
+			// A pulley's word is followed by the gate's state word seeding
+			// the pulley latch (764E8C), before the event byte (764EAC).
 			gateState = npcGrant && p.length === GATE_PULLEY_GRANT_BYTES &&
 					(capabilities & GATE_PULLEY_FLAG) !== 0 ?
-				viewOf( p ).getUint16( NPC_GRANT_BYTES, true ) :
+				viewOf( p ).getUint16( NPC_WORD_END, true ) :
 				undefined;
+			// The event byte is the flag-war row mode (the reference server's
+			// event byte: 1 offers sign-up, 2 offers cancel, else no row).
+			flagWarMode = npcGrant ? p[gateState === undefined ? NPC_WORD_END : GATE_PULLEY_GRANT_BYTES - 1]! : 0;
+			// The two bytes after the event byte are the arena manager's
+			// word (port-only, #3910).
 			arenaManager = npcGrant && p.length === ARENA_MANAGER_GRANT_BYTES && gateState === undefined ?
 				viewOf( p ).getUint16( NPC_GRANT_BYTES, true ) :
 				undefined;

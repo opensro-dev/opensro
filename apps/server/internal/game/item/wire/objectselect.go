@@ -98,10 +98,9 @@ exactly this shape. Deliberate omissions, all pinned by the fold:
     no vitals plane to source, and bits 2/4 (VITAL_INFO_MP /
     VITAL_INFO_ABNORMAL) are ASSERT-FATAL client-side - mirrored as
     throws in the fold, so they must never ride the wire.
-  - capabilityFlags may carry 0x40000000 only for a gate pulley, whose
-    grant the caller extends with AppendGatePulleyState's u16 (the gate's
-    state word, which the client reads into its pulley latch). The bit
-    must never be set without that tail.
+  - capabilityFlags never carries 0x40000000 here: a gate pulley's
+    grant is EncodeGatePulleySelectResult, which writes the u16 that
+    bit promises before npcExtra.
   - npcExtra 0 appends no menu row; a nonzero value forces the 0x38
     talkbox row (client CIFNPCTalk_AppendFlagWarRows). The roster emits
     it only for the Capture
@@ -123,17 +122,29 @@ func EncodeNpcObjectSelectResult(gid, capabilityFlags uint32, npcExtra uint8) []
 
 /*
 ================
-AppendGatePulleyState
+EncodeGatePulleySelectResult
 
-AppendGatePulleyState extends a gate pulley's select result with the
-u16 its capability bit promises: the gate's state word (bit 1 open),
-which the client reads into the talk window's requested-state latch so
-its operate row offers the opposite action. state 0 answers for a
-pulley naming no live gate, matching the latch's own starting value.
+A gate pulley's select grant: the NPC grant with the gate's state word
+(bit 1 open) between the capability word and npcExtra,
+
+	{u8 result=1}{u32le gid}{u8 vitalsMask=0}{u32le capabilityFlags}{u16le state}{u8 npcExtra}
+
+The client reads the word, then on bit 0x40000000 the u16 into the talk
+window's pulley latch (client 764E8C), and only then the event byte
+(client 764EAC); the v1.188 server writes them in the same order (#5504).
+state 0 answers for a pulley naming no live gate, matching the latch's
+own starting value.
 ================
 */
-func AppendGatePulleyState(npcSelect []byte, state uint16) []byte {
-	return append(npcSelect, NewWriter(2).U16(state).Payload()...)
+func EncodeGatePulleySelectResult(gid, capabilityFlags uint32, state uint16, npcExtra uint8) []byte {
+	w := NewWriter(13)
+	w.U8(1).
+		U32(gid).
+		U8(0).
+		U32(capabilityFlags).
+		U16(state).
+		U8(npcExtra)
+	return w.Payload()
 }
 
 /*
