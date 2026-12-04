@@ -139,6 +139,42 @@ play a death, with its cry, that the next HP update stood back up.
 function localAppearanceRow( pvpState: number ): number[] {
 	return [ 1, 0, 0, pvpState, 0, 0, 0, 0, 0 ];
 }
+/*
+================
+localAvatarSeed
+
+The local player's worn avatar set at entry, read from the blob's
+avatar item rows - the same rows the gameplay inventory map is parsed
+from (inventory.bootstrap), so the drawn set and the gameplay set are
+one authority. The seed used to read the projection rows
+(character.avatarInventory) instead, a second blob view of the same
+record rows: an entry whose projection rows came back empty while the
+item rows kept the pieces left the inventory showing them worn and the
+world model and equipment doll bare (#5164). The projection rows still
+carry the plus the item rows do not restate; it is matched back by
+slot, 0 when no projection row names the slot.
+================
+*/
+function localAvatarSeed(
+	avatarItems: readonly { slot: number; refObjId: number; }[],
+	projectionPlus: ReadonlyMap<number, number>,
+	itemRefs: ReadonlyMap<number, number>
+): { slot: number; refObjId: number; typeFlags: number; plus: number; }[] {
+	if ( avatarItems.length > AVATAR_STORAGE_CAPACITY ) throw new Error( "Avatar capacity exceeded" );
+	const seen = new Set<number>(), worn: { slot: number; refObjId: number; typeFlags: number; plus: number; }[] = [];
+	for ( const row of avatarItems ) {
+		const typeFlags = itemRefs.get( row.refObjId );
+		if (
+			!Number.isInteger( row.slot ) || row.slot < 0 || row.slot >= AVATAR_STORAGE_CAPACITY ||
+			seen.has( row.slot ) ||
+			typeFlags === undefined || !equipmentBand( typeFlags ) || !isAvatarItem( typeFlags ) ||
+			!avatarSlotFits( typeFlags, row.slot )
+		) throw new Error( "Invalid local avatar" );
+		seen.add( row.slot );
+		worn.push( { slot: row.slot, refObjId: row.refObjId, typeFlags, plus: projectionPlus.get( row.slot ) ?? 0 } );
+	}
+	return worn;
+}
 // Wire authorities: server enterworld/{register,bootstrap,wire}.go,
 // world/simulation/{npc,monster}.go and item/wire/objectmove.go.
 /*
@@ -1178,22 +1214,24 @@ export function createEntities(
 			localActiveJob = partyActiveJob(
 				suit ? [ { slot: JOB_SUIT_SLOT, typeFlags: itemRefs.get( suit.refObjId ) ?? 0 } ] : []
 			);
-			const avatarRows = (b.character as
-				| { avatarInventory?: { rows?: { slot: number; refObjId: number; plus: number; }[]; }; }
-				| undefined)?.avatarInventory?.rows ?? [];
-			if ( avatarRows.length > AVATAR_STORAGE_CAPACITY ) throw new Error( "Avatar capacity exceeded" );
-			const seen = new Set<number>();
-			localAvatars = avatarRows.map( row => {
-				const typeFlags = itemRefs.get( row.refObjId );
+			// The worn set is seeded from the avatar item rows, the same
+			// authority the gameplay map parses (localAvatarSeed, #5164);
+			// the projection rows only restate their plus, by slot.
+			const projectionPlus = new Map<number, number>();
+			for (
+				const row of (b.character as
+					| { avatarInventory?: { rows?: { slot: number; refObjId: number; plus: number; }[]; }; }
+					| undefined)?.avatarInventory?.rows ?? []
+			) {
 				if (
-					!Number.isInteger( row.slot ) || row.slot < 0 || row.slot > 4 || seen.has( row.slot ) ||
-					typeFlags === undefined || !equipmentBand( typeFlags ) || !isAvatarItem( typeFlags ) ||
-					!avatarSlotFits( typeFlags, row.slot ) ||
-					!Number.isInteger( row.plus ) || row.plus < 0 || row.plus > 255
-				) throw new Error( "Invalid local avatar" );
-				seen.add( row.slot );
-				return { slot: row.slot, refObjId: row.refObjId, typeFlags, plus: row.plus };
-			} );
+					Number.isInteger( row.slot ) && Number.isInteger( row.plus ) && row.plus >= 0 && row.plus <= 255
+				) projectionPlus.set( row.slot, row.plus );
+			}
+			localAvatars = localAvatarSeed(
+				(b as { avatarItems?: { slot: number; refObjId: number; }[]; }).avatarItems ?? [],
+				projectionPlus,
+				itemRefs
+			);
 			entities.clear();
 			motion.clear();
 			staged = null;
