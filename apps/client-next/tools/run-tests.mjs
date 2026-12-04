@@ -32,8 +32,8 @@ built tree and the other location roots are named relative to their tree,
 and those variables stay out of the key, so a release's fresh variant root
 validates the same records (test-cache-ids.mjs). The size and mtime
 memo names absolute paths, so it stays in each checkout's own .state. Both
-are keyed by the Node version, platform, host variables and the build
-settings' answers (cacheKey); any change there discards them. SRO_CHECK_FORCE=1 runs everything.
+are keyed by the Node version, platform and host variables (cacheKey);
+any change there discards them. SRO_CHECK_FORCE=1 runs everything.
 
 Every run times the files it actually executed and prints the thirty
 slowest; a file over its per-file budget (TEST_FILE_BUDGET_MS, when set) fails the
@@ -55,13 +55,15 @@ import { checkJobLimit, memoryBudgetMB } from "../../../scripts/lib/memoryBudget
 import { pruneRecordFiles, recordFiles, recordsPath, statsPath as statsFilePath } from "./lib/test-cache-files.mjs";
 import { LOCATION_VARIABLES, cacheRoots, decodeTarget, encodeTarget } from "./lib/test-cache-ids.mjs";
 import { logPathFor } from "./lib/test-input-recorder.mjs";
-import { answerDigests } from "../../../scripts/lib/buildSettings.mjs";
 
 // 2: checkout-relative input ids, and the stat memo split from the records.
 // 3: ids relative to the built tree and the other location roots, whose
 // paths left the key (test-cache-ids.mjs).
 // v4: keyed by the settings digest, not the SRO_ environment.
-const CACHE_FORMAT = 4;
+// v5: no settings in the key: a test that resolves settings spawns
+// Python and is never cached, so the digest guarded nothing and any new
+// row discarded every record.
+const CACHE_FORMAT = 5;
 // The key's value for a set location variable, whatever its path.
 const LOCATION_SET = "(set)";
 const clientRoot = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), ".." );
@@ -75,8 +77,9 @@ const roots = cacheRoots( repoRoot );
 const statsPath = statsFilePath( repoRoot );
 const recorderUrl = pathToFileURL( path.join( clientRoot, "tools/lib/test-input-recorder.mjs" ) ).href;
 const watchdogUrl = pathToFileURL( path.join( clientRoot, "tools/lib/test-process-watchdog.mjs" ) ).href;
-// The environment a test can see beyond its files.
-const ENV_KEYS = [ "TZ", "LANG", "NODE_ENV" ];
+// The environment a test can see beyond its files. SRO_NATIVE_ACTION_ORACLE
+// opts action-schedule.test.mjs into its native oracle; it has no settings row.
+const ENV_KEYS = [ "TZ", "LANG", "NODE_ENV", "SRO_NATIVE_ACTION_ORACLE" ];
 // Parallel stats: more pool threads than the default four, and enough
 // requests in flight to keep them busy. Set before the pool first starts.
 const PREFETCH_WORKERS = 64;
@@ -228,13 +231,14 @@ cacheKey
 
 What a pass is valid under beyond its files: the runtime, the few
 variables a test sees of its host (ENV_KEYS), whether each location
-variable names anything, and each build setting's answer
-(buildSettings.mjs answerDigests), so a new key can name the setting
-that moved. No other variable keys it: a
-setting is read only through its owner and lands in the answers, and
-anything else (worker counts, lock tokens, a machine's own variables)
-says where or how fast, never what. r204l's SRO_CENSUS_JOBS reran 910
-files under a fresh key when the environment itself was the key.
+variable names anything. No other variable keys it: worker counts,
+lock tokens and a machine's own variables say where or how fast, never
+what. r204l's SRO_CENSUS_JOBS reran 910 files under a fresh key when
+the environment itself was the key. Build settings do not key it
+either: they resolve through a Python child (buildSettings.mjs), and a
+test that starts one is never cached (test-input-recorder.mjs), so the
+settings digest it once held guarded nothing and a new row in
+build-settings.json reran every file on every worktree.
 ================
 */
 function cacheKey() {
@@ -256,8 +260,7 @@ function cacheKey() {
 		platform: process.platform,
 		arch: process.arch,
 		env,
-		locations,
-		settings: answerDigests()
+		locations
 	} );
 }
 
@@ -282,8 +285,7 @@ keyDifferences
 
 What separates one cache key from another, as "name: was -> now" lines
 over the key's fields, its environment and its locations ("unset" for a
-missing one), and "setting <read>" for each build setting whose answer
-moved: a key that differs only there must still say so.
+missing one).
 ================
 */
 function keyDifferences( was, now ) {
@@ -295,7 +297,6 @@ function keyDifferences( was, now ) {
 	for ( const name of movedNames( before, after ) ) {
 		lines.push( `${name}: ${before[name] ?? "unset"} -> ${after[name] ?? "unset"}` );
 	}
-	for ( const read of movedNames( was.settings ?? {}, now.settings ?? {} ) ) lines.push( `setting ${read}` );
 	return lines;
 }
 

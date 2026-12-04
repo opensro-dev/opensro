@@ -61,6 +61,7 @@
 		"SRO_HEAVY_LOCK": "lock hand-off between a holder and its children; carries no content (checks/heavyLock.mjs)",
 		"SRO_LANE_MEMO": "cache steering: forces or skips a reuse, or explains one; the bytes are the same (resourceBuildPosture.mjs)",
 		"SRO_LOCAL_STATE_ROOT": "where: names a folder or tool the build uses, never what it writes (local/worldRoot.mjs)",
+		"SRO_NATIVE_ACTION_ORACLE": "gate scope: opts the action-schedule test into its native oracle; the build reads none (client run-tests ENV_KEYS, action-schedule test)",
 		"SRO_PARITY_BASELINE_REVISION": "probe or dev tool: a live client, benchmark or local server; the build reads none (image parity bench)",
 		"SRO_PARITY_CANDIDATE_REVISION": "probe or dev tool: a live client, benchmark or local server; the build reads none (image parity bench)",
 		"SRO_PROBE_AGENT_BASE_URL": "probe or dev tool: a live client, benchmark or local server; the build reads none (lib/probeEndpoints.mjs)",
