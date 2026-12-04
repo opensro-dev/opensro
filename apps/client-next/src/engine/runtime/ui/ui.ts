@@ -182,6 +182,7 @@ import {
 	type StorageMove
 } from "@/engine/foundation/gameplay/storage-room";
 import { berserkEntryFlash } from "@/engine/foundation/ui/berserk-hud";
+import { partyMatchColumnCell } from "@/engine/foundation/ui/party-match-columns";
 import { resolveTextOverlaps } from "@/engine/foundation/rendering/ui-glyphs";
 import { portalMenu } from "@/engine/foundation/gameplay/portal";
 import { restoreSlotEntry } from "@/engine/foundation/gameplay/commerce";
@@ -19407,10 +19408,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						};
 						for ( const [key, value] of Object.entries( values ) ) {
 							const n = slot["GDR_PARTYMATCH_SLOT_" + key]!;
+							// Port-only (owner 12-04): race and purpose center in their header column.
+							const cell = partyMatchColumnCell( key, authoredRect( n, sx, sy ), n.hAlign, page, px );
 							quads.push(
-								...text.quads( value, authoredRect( n, sx, sy ), r, color, {
+								...text.quads( value, cell.rect, r, color, {
 									fontIndex: n.fontIndex,
-									hAlign: n.hAlign,
+									hAlign: cell.hAlign,
 									vAlign: n.vAlign
 								} )
 							);
