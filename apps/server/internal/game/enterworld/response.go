@@ -180,6 +180,10 @@ type SiegeFortressDataRow struct {
 	// window's smith, armor, grocery, potion, portal, specialty and warp
 	// boxes (CIFTaxManagement_Refresh 665470).
 	TaxTargets uint8 `json:"taxTargets"`
+	// Scale is column 6 (+0x90, read by the client's row parser at 64B2E4):
+	// 0 for a big fortress, 1 for a small one, as the client world map's
+	// fortress tooltip names it (client 5773C3).
+	Scale uint8 `json:"scale"`
 	// OfficialRefObjID resolves OfficialNpcCode for the browser, which
 	// knows NPCs by RefObjID (client 662E80 matches the official in conversation).
 	OfficialRefObjID uint32 `json:"officialRefObjId,omitempty"`

@@ -541,7 +541,8 @@ import {
 	FORTRESS_SCHEDULE_ROWS
 } from "./hud/fortress-war-hud";
 import { createFortressTaxHud, FORTRESS_TAX_MAX, FORTRESS_TAX_MIN } from "./hud/fortress-tax-hud";
-import { createFortressMapHud, fortressMapLayout, fortressMarkerAt } from "./hud/fortress-map-hud";
+import { createFortressMapHud, fortressMapLayout } from "./hud/fortress-map-hud";
+import { fortressMarkerAt } from "@/engine/foundation/ui/world-map-fortress";
 import {
 	FORTRESS_AIDE_CAPABILITY,
 	FORTRESS_STRUCTURE_LIST,
@@ -14596,6 +14597,7 @@ export function createUi( ports: UiPorts ) {
 					hudData,
 					trackedQuest,
 					locatedQuest: questList?.lastLocated() ?? undefined,
+					fortressHolder: fortressStaffView().holder,
 					minimapResources,
 					caveMaps: minimapResources.caveMaps(),
 					mapTeleport,
