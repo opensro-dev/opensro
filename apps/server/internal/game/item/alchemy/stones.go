@@ -25,6 +25,12 @@ const (
 	stoneErrMagicDegree     = 0x0f
 )
 
+// alchemyCatalystCodename is the Alchemy catalyst (v1.696 Alchemy box,
+// #3915): ISRO-R itemdata ITEM_EVENT_ARCHEMY_REINFORCE_RATIO_100 (TID
+// 3/3/11/17), already in the shipped catalogue as a Magic Pop reward.
+// Named in a stone request's third slot, it makes the stone succeed.
+const alchemyCatalystCodename = "ITEM_EVENT_ARCHEMY_REINFORCE_RATIO_100"
+
 /*
 ================
 attributes
@@ -239,7 +245,9 @@ func (c *Catalog) assimilate(item *inventory.Item, stone inventory.Item, changed
 // answers as a plain failure, while a passed roll reaches the gates and
 // keeps the stone when one of them refuses. Assimilation runs only after
 // a successful application, and all its changes belong to the same
-// detached plan.
+// detached plan. A third slot naming the Alchemy catalyst (#3915)
+// forces the roll to pass and is consumed with the stone; the gates
+// still run, so a gate refusal spends neither.
 /*
 ================
 Stone
@@ -247,11 +255,18 @@ Stone
 */
 func (c *Catalog) Stone(items []inventory.Item, slots []uint8, magic bool, bonus int, roll Roll) (Outcome, error) {
 	var zero Outcome
-	if len(slots) != 2 || slots[0] == slots[1] {
+	if len(slots) < 2 || len(slots) > 3 {
 		return zero, Refusal(0x12)
 	}
+	seen := map[uint8]bool{}
+	for _, slot := range slots {
+		if seen[slot] {
+			return zero, Refusal(0x12)
+		}
+		seen[slot] = true
+	}
 	out := clone(items)
-	target, material := -1, -1
+	target, material, catalyst := -1, -1, -1
 	for _, slot := range slots {
 		// items holds the character's bag only (see Reinforce).
 		if slot < inventory.EquipmentSlotEnd || slot >= inventory.MaxBagEnd {
@@ -270,7 +285,12 @@ func (c *Catalog) Stone(items []inventory.Item, slots []uint8, magic bool, bonus
 			if !ok || r.ID != item.RefObjID || r.Flags != item.TypeFlags || item.Quantity == 0 {
 				return zero, Refusal(0x10)
 			}
-			if category(r.Flags) != "" || c.Nasrun && nasrun.IsSpirit(r.Flags) {
+			if item.Codename == alchemyCatalystCodename {
+				if catalyst >= 0 {
+					return zero, Refusal(0x12)
+				}
+				catalyst = i
+			} else if category(r.Flags) != "" || c.Nasrun && nasrun.IsSpirit(r.Flags) {
 				if target >= 0 {
 					return zero, Refusal(0x12)
 				}
@@ -368,6 +388,12 @@ func (c *Catalog) Stone(items []inventory.Item, slots []uint8, magic bool, bonus
 		return zero, e
 	}
 	result := Outcome{Target: item.Slot, Success: int(n) <= chance}
+	// The catalyst (a third slot, #3915) makes the stone succeed: the
+	// roll is still drawn so every later draw keeps its place, and the
+	// magic recipe gates below still run on the passed roll.
+	if catalyst >= 0 {
+		result.Success = true
+	}
 	if result.Success {
 		oldCount := len(item.MagicOptions)
 		if magic {
@@ -447,6 +473,9 @@ func (c *Catalog) Stone(items []inventory.Item, slots []uint8, magic bool, bonus
 		}
 	}
 	out[material].Quantity--
+	if catalyst >= 0 {
+		out[catalyst].Quantity--
+	}
 	for _, row := range out {
 		if row.Quantity > 0 {
 			result.Items = append(result.Items, row)
