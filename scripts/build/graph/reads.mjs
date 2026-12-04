@@ -46,6 +46,7 @@ import { syncBuiltinESMExports } from "node:module";
 import path from "node:path";
 import workerThreads from "node:worker_threads";
 import { insideContentCache } from "../../lib/generatedRoot.mjs";
+import { STATE_FOLDER } from "../../lib/stateLayout.mjs";
 
 const scope = new AsyncLocalStorage();
 
@@ -79,24 +80,18 @@ export const VARIANT_READ = "variant:";
 // The kinds of read named by what they mean rather than by a path.
 const NAMED_READS = Object.freeze( [ GAME_READ, SETTING_READ, TOOLCHAIN_READ, VARIANT_READ ] );
 
-// The fs entry points that read or probe a path (first argument), and
-// those that list a directory. open is a read only when its flags are.
-const FILE_READERS = [
-	"readFile",
-	"readFileSync",
-	"createReadStream",
-	"stat",
-	"statSync",
-	"lstat",
-	"lstatSync",
-	"access",
-	"accessSync",
-	"exists",
-	"existsSync"
-];
+// The fs entry points that read or stat a path (first argument), those
+// that only ask whether it is there, and those that list a directory.
+// open is a read only when its flags are.
+const FILE_READERS = [ "readFile", "readFileSync", "createReadStream", "stat", "statSync", "lstat", "lstatSync" ];
+const FILE_PROBES = [ "access", "accessSync", "exists", "existsSync" ];
 const OPENERS = [ "open", "openSync" ];
 const LISTERS = [ "readdir", "readdirSync", "opendir", "opendirSync" ];
-const PROMISE_FILE_READERS = [ "readFile", "stat", "lstat", "access" ];
+const PROMISE_FILE_READERS = [ "readFile", "stat", "lstat" ];
+const PROMISE_FILE_PROBES = [ "access" ];
+// The build-state folder as a path segment: whether a file there exists
+// is never a step's input (probed).
+const STATE_SEGMENT = `${path.sep}${STATE_FOLDER}${path.sep}`;
 const PROMISE_LISTERS = [ "readdir", "opendir" ];
 // What reads beyond the fs hooks' sight.
 const SPAWNERS = [ "spawn", "spawnSync", "exec", "execSync", "execFile", "execFileSync", "fork" ];
@@ -354,6 +349,16 @@ function installReadHooks() {
 		const resolved = pathArgument( target );
 		if ( resolved ) noteHooked( resolved );
 	};
+	// Whether a build-state file exists says where state lives, not what a
+	// step builds: lib/stateLayout.mjs statePath probes each entry's role
+	// folder and its old flat place, and recorded as reads those probes
+	// made three state caches inputs of the outdoor lane, which reran its
+	// 105 s pass whenever any of them was saved (ops #625). A read of a
+	// state file's bytes is still a read.
+	const probed = ( [target] ) => {
+		const resolved = pathArgument( target );
+		if ( resolved && !resolved.includes( STATE_SEGMENT ) ) noteHooked( resolved );
+	};
 	const opened = ( [target, flags] ) => {
 		if ( readsFlags( flags ) ) file( [ target ] );
 	};
@@ -362,6 +367,8 @@ function installReadHooks() {
 		if ( resolved ) noteHooked( LISTED + resolved );
 	};
 	for ( const name of FILE_READERS ) wrap( fs, name, file );
+	for ( const name of FILE_PROBES ) wrap( fs, name, probed );
+	for ( const name of PROMISE_FILE_PROBES ) wrap( fs.promises, name, probed );
 	for ( const name of OPENERS ) wrap( fs, name, opened );
 	for ( const name of LISTERS ) wrap( fs, name, listed );
 	for ( const name of PROMISE_FILE_READERS ) wrap( fs.promises, name, file );
