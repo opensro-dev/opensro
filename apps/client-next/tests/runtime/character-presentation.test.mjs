@@ -31,6 +31,8 @@ const { createCharacterPresentation } = await load( "src/engine/runtime/characte
 const { createCharacters, BATCH_IDLE_PREPARES } = await load( "src/engine/runtime/renderer/characters/characters.ts" );
 const { createModelMaterialClocks } = await load( "src/engine/foundation/animation/model-material-clock.ts" );
 const { createPresentationRandom } = await load( "src/engine/runtime/random/random.ts" );
+// The mall balloons' codename family (avatar-socket.ts BALLOON_CODENAME_PREFIX).
+const BALLOON_CODE_PREFIX = "ITEM_MALL_BALLOON_";
 let publishedRosterValue, publishedItemsValue;
 /*
 ================
@@ -3356,8 +3358,12 @@ test("auxiliary avatar wings keep independent tracks and retire across cold repl
 				{},
 				{ appearance, blockedPaths }
 			);
+		// The wings only: since #5614 the mall balloons are auxiliary handles
+		// too (a pair per body, scripts/build/char/buildEquipmentVisuals.mjs),
+		// published wherever the avatar import is on.
 		const ids = Object.keys( roster.dress.avatarAuxiliary ).map( Number ).filter( id =>
-			roster.dress.equipment[id].bodies[prefix]
+			roster.dress.equipment[id].bodies[prefix] &&
+			!roster.dress.equipment[id].code.startsWith( BALLOON_CODE_PREFIX )
 		);
 		assert.equal( ids.length, 2 );
 		let now = 0;
@@ -3489,8 +3495,12 @@ test("body avatar override restores normal run and restarts same-name replacemen
 			{},
 			{ appearance }
 		);
+		// The wings only: since #5614 the mall balloons are auxiliary handles
+		// too (a pair per body, scripts/build/char/buildEquipmentVisuals.mjs),
+		// published wherever the avatar import is on.
 		const ids = Object.keys( roster.dress.avatarAuxiliary ).map( Number ).filter( id =>
-			roster.dress.equipment[id].bodies[prefix]
+			roster.dress.equipment[id].bodies[prefix] &&
+			!roster.dress.equipment[id].code.startsWith( BALLOON_CODE_PREFIX )
 		);
 		let now = 0, movementRevision = 0;
 		const step = ( avatars, movementMode = 3, moving = true ) => {
