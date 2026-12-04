@@ -67,6 +67,10 @@ const PYTHON_MODULE_IMPORT =
 // its data files (sro_paths SCRIPTS_DATA).
 const PYTHON_ROOT = "scripts";
 const SCRIPTS_DATA = path.join( "scripts", "data" );
+// The build settings table (core/build_env.py BUILD_ROWS). A step keyed on
+// the settings it reads passes it to codeHash's omit: the release's stage 1
+// import does (opensro-ops variant_build.code_hash_of).
+export const SETTINGS_TABLE = path.join( rebuildRoot, SCRIPTS_DATA, "build-settings.json" );
 
 /*
 ================
@@ -371,16 +375,23 @@ beside a module) count by their bytes. A checkout that only touches
 mtimes changes nothing. Keyed on whole files, #4596's unused constant in
 world/constants.mjs reran the npc, title and interface lanes of r204n's
 no-op asset build (#4337).
+
+omit names files a caller keys some other way, left out of the hash: the
+release's stage 1 import keys on the settings it reads, so the settings
+table its build_env reaches is no code of it (a new row reran it, 18 s,
+2026-12-04; the variant steps' twin is variant_keys.closure_code_key).
 ================
 */
-export async function codeHash( entry, repositoryRoot = rebuildRoot ) {
+export async function codeHash( entry, repositoryRoot = rebuildRoot, omit = [] ) {
 	const hash = createHash( "sha256" );
 	const entryFile = path.resolve( String( entry ).startsWith( "file:" ) ? fileURLToPath( entry ) : entry );
 	const entries = new Set( [ entryFile ] );
 	const indexes = await sourceIndexes( repositoryRoot );
 	const files = await walkClosure( [ entryFile ], [], repositoryRoot, indexes, PYTHON_IMPORT, true, entries );
 	const reached = await scriptKeys( files, [ ...entries ] );
+	const omitted = new Set( omit.map( file => path.resolve( file ) ) );
 	for ( const file of files ) {
+		if ( omitted.has( file ) ) continue;
 		const relative = path.relative( repositoryRoot, file ).split( path.sep ).join( "/" );
 		if ( !Object.hasOwn( reached, file ) ) {
 			hash.update( relative ).update( "\0" ).update( await readFile( file ) ).update( "\0" );

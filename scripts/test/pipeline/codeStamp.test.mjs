@@ -115,6 +115,19 @@ test("a byte change in a Python file the entry can run changes the hash", async 
 	assert.notEqual( await codeHash( entryUrl, root ), before );
 });
 
+test("an omitted file leaves the hash standing; any other still moves it", async () => {
+	const root = path.join( temporaryRoot, "omit" );
+	await writeRepository( root );
+	const entryUrl = pathToFileURL( path.join( root, "scripts/build/entry.mjs" ) ).href;
+	const pins = path.join( root, "scripts/build/lib/pins.json" );
+	const before = await codeHash( entryUrl, root, [ pins ] );
+	assert.notEqual( before, await codeHash( entryUrl, root ), "the omitted file was in the hash" );
+	await writeFile( pins, '{ "row": 1 }\n' );
+	assert.equal( await codeHash( entryUrl, root, [ pins ] ), before );
+	await writeFile( path.join( root, "scripts/paths.py" ), "ROOT = 3\n" );
+	assert.notEqual( await codeHash( entryUrl, root, [ pins ] ), before );
+});
+
 test("the hash follows reached Node code: an unused export stands, a load-time statement moves it", async () => {
 	const root = path.join( temporaryRoot, "reach" );
 	await writeRepository( root );
