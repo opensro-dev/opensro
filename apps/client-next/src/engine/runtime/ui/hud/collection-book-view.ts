@@ -37,13 +37,13 @@ import { imageUrlStem, nativeImageFile } from "@/engine/foundation/assets/native
 import type { CollectionBookHudState, CollectionBookSlotModel } from "@/engine/contracts/collection-book";
 import type { UiRect } from "@/engine/contracts/ui";
 import {
+	RES_LAYOUT_TYPE_STRETCH,
 	resLayoutFramePrefix,
 	resLayoutImagePath,
 	type ResLayout,
 	type ResLayoutControl
 } from "@/engine/foundation/ui/res-layout";
-import { RES_LAYOUT_TYPE_STRETCH } from "@/engine/runtime/ui/res-layout/res-layout";
-import { restingScrollOps } from "./battle-arena-view";
+import { restingScrollOps } from "@/engine/foundation/ui/vertical-scroll";
 import { textBoardLines } from "@/engine/foundation/ui/text-lines";
 import { panelCloseId } from "@/engine/foundation/ui/panels";
 
@@ -419,7 +419,7 @@ export function collectionBookView( input: CollectionBookViewInput ): Collection
 	// The window's own Close (992, com_mid_button02), which closes the
 	// panel as its title-bar X does.
 	const windowClose = control( window, WINDOW_CLOSE );
-	captionButton( panelCloseId( "Collection Book" ), windowClose, at( windowClose ) );
+	captionButton( panelCloseId( "Collection Book" ), copy( windowClose.textKey ), windowClose, at( windowClose ) );
 
 	// The story window while a registered slot is open: the talisman's
 	// card, its name and its story.
@@ -449,7 +449,7 @@ export function collectionBookView( input: CollectionBookViewInput ): Collection
 		} );
 		// The story window's own close (control 6, com_mid_button02).
 		const close = control( story, STORY_CLOSE );
-		captionButton( "collection-book-story-close", close, storyAt( close ) );
+		captionButton( "collection-book-story-close", copy( close.textKey ), close, storyAt( close ) );
 	}
 
 	return ops;
@@ -464,8 +464,8 @@ export function collectionBookView( input: CollectionBookViewInput ): Collection
 	the Close buttons stood empty.
 	================
 	*/
-	function captionButton( id: string, node: ResLayoutControl, rect: UiRect ) {
-		const label = copy( node.textKey ) || CLOSE_CAPTION;
+	function captionButton( id: string, caption: string, node: ResLayoutControl, rect: UiRect ) {
+		const label = caption || CLOSE_CAPTION;
 		const texture = resLayoutImagePath( node.texture );
 		ops.push( { kind: "button", id, label, rect, texture, color: WHITE, selected: false } );
 		ops.push( { kind: "text", value: label, rect, color: WHITE, hAlign: 1, vAlign: 1 } );

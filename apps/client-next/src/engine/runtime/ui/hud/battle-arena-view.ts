@@ -50,6 +50,7 @@ import {
 import type { BattleArenaFeed, BattleArenaHudState, BattleArenaPage } from "@/engine/contracts/battle-arena";
 import type { GuildMember } from "@/engine/foundation/gameplay/social-roster";
 import { textBoxLines } from "@/engine/foundation/ui/text-lines";
+import { verticalScrollArt, verticalScrollPieces } from "@/engine/foundation/ui/vertical-scroll";
 
 type Color = readonly [number, number, number, number];
 
@@ -222,11 +223,12 @@ const ROSTER_SLOTS = 8;
 const ROSTER_SCROLLS = [ [ 256, 106, 136 ], [ 575, 107, 136 ] ] as const;
 // The header bars' right caps above each scroll bar (controls 644, 645).
 const ROSTER_HEADER_ENDS = [ [ 257, 70, 16, 23 ], [ 576, 71, 16, 23 ] ] as const;
-const SCROLL_PIECE = 16;
-const SCROLL_TRACK = nativeImage( ART + "ifcommon/com_scroll_bar.ddj" );
-const SCROLL_THUMB = nativeImage( ART + "ifcommon/com_scroll_button.ddj" );
-const SCROLL_UP = nativeImage( ART + "chattingwnd/chat_arrow_up.ddj" );
-const SCROLL_DOWN = nativeImage( ART + "chattingwnd/chat_arrow_down.ddj" );
+// The CIFVerticalScroll pieces (foundation/ui/vertical-scroll.ts).
+const SCROLL_ART = verticalScrollArt();
+const SCROLL_TRACK = SCROLL_ART.track;
+const SCROLL_THUMB = SCROLL_ART.thumb;
+const SCROLL_UP = SCROLL_ART.up;
+const SCROLL_DOWN = SCROLL_ART.down;
 const ROSTER_SLOT_SIZE = [ 231, 24 ] as const;
 const ROSTER_LEVEL: UiRect = [ 8, 7, 32, 14 ];
 const ROSTER_NAME: UiRect = [ 58, 7, 160, 14 ];
@@ -888,45 +890,6 @@ export function battleArenaGauge(
 	if ( !arena ) return own;
 	if ( !own ) return arena;
 	return arena.startedAtMs >= own.startedAtMs ? arena : own;
-}
-
-/*
-================
-verticalScrollPieces
-
-One .2dt vertical scroll's (type 13) pieces: x, y and the thumb's
-travel give the track, the thumb at the first shown row of lastTop, and
-the arrows just above and below the travel. The Collection Book's bars
-use the same geometry.
-================
-*/
-export function verticalScrollPieces( bar: readonly [number, number, number], top: number, lastTop: number ) {
-	const [x, y, travel] = bar;
-	const offset = lastTop ? Math.trunc( top * travel / lastTop ) : 0;
-	return {
-		track: [ x, y, SCROLL_PIECE, travel + SCROLL_PIECE ] as UiRect,
-		thumb: [ x, y + offset, SCROLL_PIECE, SCROLL_PIECE ] as UiRect,
-		up: [ x, y - SCROLL_PIECE, SCROLL_PIECE, SCROLL_PIECE ] as UiRect,
-		down: [ x, y + travel + SCROLL_PIECE, SCROLL_PIECE, SCROLL_PIECE ] as UiRect
-	};
-}
-
-/*
-================
-restingScrollOps
-
-A vertical scroll with nothing to scroll, as image ops: the track, the
-thumb at the top and both arrows.
-================
-*/
-export function restingScrollOps( bar: readonly [number, number, number] ) {
-	const { track, thumb, up, down } = verticalScrollPieces( bar, 0, 0 );
-	return [
-		{ kind: "image" as const, path: SCROLL_TRACK, rect: track },
-		{ kind: "image" as const, path: SCROLL_THUMB, rect: thumb },
-		{ kind: "image" as const, path: SCROLL_UP, rect: up },
-		{ kind: "image" as const, path: SCROLL_DOWN, rect: down }
-	];
 }
 
 /*

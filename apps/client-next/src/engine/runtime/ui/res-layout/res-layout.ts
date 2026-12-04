@@ -33,6 +33,7 @@ import {
 	resLayoutAnimationFramePath,
 	resLayoutFaceStem,
 	resLayoutFrameParts,
+	RES_LAYOUT_TYPE_STRETCH,
 	resLayoutFramePrefix,
 	resLayoutImagePath,
 	RES_LAYOUT_V1696_IMAGE_ROOT,
@@ -60,7 +61,7 @@ export const RES_LAYOUT_TYPE_TEXT = 5;
 export const RES_LAYOUT_TYPE_SLOT = 8;
 export const RES_LAYOUT_TYPE_CHECKBOX = 11;
 export const RES_LAYOUT_TYPE_SCROLLBAR = 13;
-export const RES_LAYOUT_TYPE_STRETCH = 3; // CNIFStretch
+export { RES_LAYOUT_TYPE_STRETCH }; // CNIFStretch (foundation/ui/res-layout.ts)
 // A CNIFStretch whose layout names no frame stem borrows the black-square
 // border: v1.696 CNIFLayout_CreateControlByType case 3 (0x532842).
 const STRETCH_DEFAULT_FRAME = "interface/ifcommon/com_blacksquare_";
@@ -634,7 +635,7 @@ function drawStretch( draw: ControlDraw ) {
 	const ring = stretchRing(
 		draw.rect,
 		stretchRingParts().map( part => nativeImageFile( prefix + part ) ),
-		path => frame.resources.size( path ),
+		frame.resources.size,
 		frame.full
 	);
 	frame.paths.push( ...ring.paths );
