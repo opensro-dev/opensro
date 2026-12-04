@@ -26,6 +26,44 @@ import { nativeImage, nativeImageState } from "@/engine/foundation/assets/native
 import { cosCommandArt } from "@/engine/foundation/ui/cos-command";
 import { itemCountArt } from "@/engine/foundation/ui/item-count";
 
+// The art roots and shared families the window declarations below are
+// built from (each family's draw site is named at its declaration).
+const IFCOMMON = "Media/interface/ifcommon/";
+const GUILD_ART = "Media/interface/guild/";
+const ANIMAL = "Media/interface/animal/";
+// A CNIFBarWnd bar: three pieces, _left, _mid and _right (the arena
+// view's BAR_HEADER/BAR_ROW; every matching and honor list draws them).
+function barPieces( prefix: string ): string[] {
+	return [ "_left", "_mid", "_right" ].map( piece => nativeImage( IFCOMMON + prefix + piece + ".ddj" ) );
+}
+const BAR01 = barPieces( "com_bar01" );
+const BAR02 = barPieces( "com_bar02" );
+const BAR01_SELECT = barPieces( "com_bar01select" );
+// The quest combo's arrow in its three button states (nativeImageState
+// with "" is the plain face).
+const DOWN_ARROW = [ "", "_focus", "_press" ].map( state =>
+	nativeImageState( IFCOMMON + "com_qst_downarrow_button.ddj", state )
+);
+const LONG_TABS = [ "com_long_tab_on", "com_long_tab_off" ].map( name => nativeImage( IFCOMMON + name + ".ddj" ) );
+// The fortress windows' target and minimap art (the aide/manager draws).
+const FORTRESS_MARKS = [
+	nativeImage( "Media/interface/targetwindow/tw_gem_player.ddj" ),
+	nativeImage( "Media/interface/minimap/mm_sign_npc.ddj" )
+];
+// The key-binding tile the attendance and job honor windows borrow
+// from the option art (their key rows), and the Option window's own.
+const OPT_KEY = nativeImage( "Media/interface/option/opt_key02.ddj" );
+// Academy honor badges, tiers 1..5 (academy-hud.ts academyHonorBadge).
+const HONOR_LEVELS = [ 1, 2, 3, 4, 5 ].map( rank => nativeImage( IFCOMMON + `com_honor_level_${rank}.ddj` ) );
+// The Battle Arena score digits (battle-arena-view.ts SMALL_DIGIT /
+// LARGE_DIGIT) and the colon faces beside them.
+const ARENA_DIGITS = [
+	...Array.from( { length: 10 }, ( _, digit ) => nativeImage( GUILD_ART + "gil_small_count_" + digit + ".ddj" ) ),
+	...Array.from( { length: 10 }, ( _, digit ) => nativeImage( GUILD_ART + "gil_count_" + digit + ".ddj" ) ),
+	nativeImage( GUILD_ART + "gil_small_count.ddj" ),
+	nativeImage( GUILD_ART + "gil_count.ddj" )
+];
+
 /*
 ================
 WARM_WINDOWS
@@ -67,7 +105,7 @@ createWindowWarm
 ================
 */
 export function createWindowWarm( windows: readonly UiPanel[] = WARM_WINDOWS ) {
-	let next = 0, current: UiPanel | null = null;
+	let next = 0, current: UiPanel | null = null, declared = false;
 	const demand = new Set<string>();
 	return {
 		/*
@@ -107,6 +145,20 @@ tab, for example).
 		add( paths: Iterable<string> ) {
 			for ( const path of paths ) demand.add( path );
 		},
+		/*
+================
+declare
+
+Every window's declared chrome (windowWarmArt) joins the demand once
+per session; ui.ts offers it every frame the HUD has data and only the
+first offer lands. reset() re-arms it for the next world session.
+================
+		*/
+		declare( paths: Iterable<string> ) {
+			if ( declared ) return;
+			declared = true;
+			for ( const path of paths ) demand.add( path );
+		},
 		active: () => current !== null,
 		paths: () => demand,
 		/*
@@ -119,6 +171,7 @@ A new world session warms again (race, masteries and items may differ).
 		reset() {
 			next = 0;
 			current = null;
+			declared = false;
 			demand.clear();
 		}
 	};
@@ -154,42 +207,6 @@ HUD and guide warm sets and the content classes it names - a window
 that grows new code-named art fails there until it declares it here.
 ================
 */
-const IFCOMMON = "Media/interface/ifcommon/";
-const GUILD_ART = "Media/interface/guild/";
-const ANIMAL = "Media/interface/animal/";
-
-// A CNIFBarWnd bar: three pieces, _left, _mid and _right (the arena
-// view's BAR_HEADER/BAR_ROW; every matching and honor list draws them).
-function barPieces( prefix: string ): string[] {
-	return [ "_left", "_mid", "_right" ].map( piece => nativeImage( IFCOMMON + prefix + piece + ".ddj" ) );
-}
-const BAR01 = barPieces( "com_bar01" );
-const BAR02 = barPieces( "com_bar02" );
-const BAR01_SELECT = barPieces( "com_bar01select" );
-// The quest combo's arrow in its three button states (nativeImageState
-// with "" is the plain face).
-const DOWN_ARROW = [ "", "_focus", "_press" ].map( state =>
-	nativeImageState( IFCOMMON + "com_qst_downarrow_button.ddj", state )
-);
-const LONG_TABS = [ "com_long_tab_on", "com_long_tab_off" ].map( name => nativeImage( IFCOMMON + name + ".ddj" ) );
-// The fortress windows' target and minimap art (the aide/manager draws).
-const FORTRESS_MARKS = [
-	nativeImage( "Media/interface/targetwindow/tw_gem_player.ddj" ),
-	nativeImage( "Media/interface/minimap/mm_sign_npc.ddj" )
-];
-// The key-binding tile the attendance and job honor windows borrow
-// from the option art (their key rows), and the Option window's own.
-const OPT_KEY = nativeImage( "Media/interface/option/opt_key02.ddj" );
-// Academy honor badges, tiers 1..5 (academy-hud.ts academyHonorBadge).
-const HONOR_LEVELS = [ 1, 2, 3, 4, 5 ].map( rank => nativeImage( IFCOMMON + `com_honor_level_${rank}.ddj` ) );
-// The Battle Arena score digits (battle-arena-view.ts SMALL_DIGIT /
-// LARGE_DIGIT) and the colon faces beside them.
-const ARENA_DIGITS = [
-	...Array.from( { length: 10 }, ( _, digit ) => nativeImage( GUILD_ART + "gil_small_count_" + digit + ".ddj" ) ),
-	...Array.from( { length: 10 }, ( _, digit ) => nativeImage( GUILD_ART + "gil_count_" + digit + ".ddj" ) ),
-	nativeImage( GUILD_ART + "gil_small_count.ddj" ),
-	nativeImage( GUILD_ART + "gil_count.ddj" )
-];
 
 /*
 ================

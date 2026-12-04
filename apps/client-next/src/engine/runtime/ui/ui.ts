@@ -2203,9 +2203,6 @@ export function createUi( ports: UiPorts ) {
 	const mallNoticeStorage = extensions.mallNoticeStorage === undefined ? pageStorage() : extensions.mallNoticeStorage;
 	const mallNoticeRevision = extensions.clientRevision ?? stampedClientRevision();
 	const windowWarm = createWindowWarm();
-	// The declared window art (window-warm.ts WINDOW_WARM_ART) joins the
-	// session demand once, when the HUD data it reads is admitted.
-	let windowArtWarmed = false;
 
 	let guideThumbTravel = 0, guideScrollMax = 0, guideIndexMax = 0;
 	let guideX: number | null = null, guideY: number | null = null;
@@ -14199,7 +14196,6 @@ export function createUi( ports: UiPorts ) {
 			const maintenanceLine = noticeOn ? maintenanceHud.notice() ?? undefined : undefined;
 			if ( !(phase === "world" || retainedWorld) ) {
 				windowWarm.reset();
-				windowArtWarmed = false;
 			}
 			// One unseen window build per idle frame; see window-warm.ts.
 			const warming = windowWarm.begin(
@@ -14214,10 +14210,7 @@ export function createUi( ports: UiPorts ) {
 			if ( worldVisible && hud.data() ) {
 				// Every window's declared chrome joins the session demand at
 				// world entry (#5467): no first open decodes its own art.
-				if ( !windowArtWarmed ) {
-					windowArtWarmed = true;
-					windowWarm.add( windowWarmArt( hud.data()!.actions ) );
-				}
+				windowWarm.declare( windowWarmArt( hud.data()!.actions ) );
 				if ( chatFeedbackObserved < 0 ) {
 					chatFeedbackObserved = Math.max(
 						0,
