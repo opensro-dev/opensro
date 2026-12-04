@@ -162,9 +162,9 @@ function presenter() {
 	const assemblies = [], cold = new Set();
 	let gid = -1;
 	const flags = createFortressFlagPresentation( () => gid-- );
-	const step = gameplay => {
+	const step = ( gameplay, clocks ) => {
 		const next = new Map();
-		flags.present( { gameplay, next }, {
+		flags.present( { gameplay, next, clocks }, {
 			flags: [ ...published.fortressFlags.values() ],
 			crests: { marksBase: MARKS, prefix: PREFIX },
 			resources: { ready: path => !cold.has( path ), plan: paths => paths.every( path => !cold.has( path ) ) },
@@ -198,6 +198,30 @@ test("the manifest's banners stand at their rows and wear the crest once it is r
 	// A conquest refreshes every banner; the union one takes its crest.
 	actors = p.step( game( { ...holder, allianceCrest: 6 } ) );
 	assert.equal( actors[1]?.model, `fortress-flag:${GLB}:${MARKS}/marks/A2_9_6.crb` );
+});
+
+/*
+================
+TestStandingBannerRepublishedWithItsClock
+
+#4751: a banner whose model holds is the same frozen actor every frame,
+its clock in the frame's table, so the renderer copies only its clocks.
+Built afresh, every banner was copied in full every frame. The crest
+arriving changes the model, and with it the actor.
+================
+*/
+test("a standing banner is published again with its clock until its crest arrives", () => {
+	const p = presenter(), crest = `${MARKS}/marks/G2_5_3.crb`;
+	p.cold.add( crest );
+	const first = new Map(), second = new Map();
+	const before = p.step( game( holder ), first ), again = p.step( game( holder ), second );
+	assert.equal( again[0], before[0] );
+	assert.ok( Object.isFrozen( again[0] ) );
+	assert.ok( first.has( before[0] ) && second.has( again[0] ) );
+	p.cold.clear();
+	const dressed = p.step( game( holder ), new Map() );
+	assert.notEqual( dressed[0], before[0] );
+	assert.equal( dressed[0]?.model, `fortress-flag:${GLB}:${crest}` );
 });
 
 test("banners leave with the player's region and come back with the current refresh", () => {

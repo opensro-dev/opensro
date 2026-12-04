@@ -73,3 +73,22 @@ test("a monster still takes its authored variant", () => {
 	const entity = /** @type {any} */ ({ gid: 6, kind: "monster", refObjId: 17809, name: "Clone" });
 	assert.equal( lookupWith( resource ).resourceFor( entity )?.glb, SPOTTED );
 });
+
+/*
+================
+TestDerivedBodyKeepsItsIdentity
+
+#4751: the appearance stamp compares the resolved resource by identity,
+so a variant (or staged, or dead) body must be the same object while
+what it is made from holds. Spread afresh on every call, it re-resolved
+and copied the body in full every frame.
+================
+*/
+test("a variant body is the same object on every resolve", () => {
+	const resource = body( 1, { 1: SPOTTED } ), lookup = lookupWith( resource );
+	const entity = /** @type {any} */ ({ gid: 6, kind: "monster", refObjId: 17809, name: "Clone" });
+	const first = lookup.resourceFor( entity );
+	assert.equal( first?.glb, SPOTTED );
+	assert.equal( lookup.resourceFor( entity ), first );
+	assert.notEqual( first, resource );
+});
