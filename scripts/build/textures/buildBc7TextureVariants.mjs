@@ -15,6 +15,14 @@ CPU codec, so a variant keeps its source's level count and dimensions
 exactly (bc7VariantEncode.mjs); results are cached by the source's
 SHA-256 under the encoder pin.
 
+The set is opt-in (SRO_BC7_TEXTURES=1, build-settings.json), the way
+the HD set is: an ordinary build encodes nothing and publishes no
+variants, the pack index lists no texture-variants-bc7 group and a
+release uploads none of the set's bytes. A client whose Experimental
+"BC7 textures" row is on reads the original texture where no variant
+is published, so the row stays harmless against such a build. A build
+that opts in keeps the set exactly as it was.
+
 A variant has no CPU decoder, so picking cannot read its alpha back.
 Each one whose source has any alpha below 255 carries that alpha
 (level 0, one byte a texel, decoded bit-exactly from the BC2 blocks)
@@ -53,6 +61,7 @@ import { defineAction, outputPath } from "../graph/action.mjs";
 import { keyOf, materialize, openStore, readRecord, storeOutputs } from "../graph/store.mjs";
 import path from "node:path";
 import { CLIENT_PUBLIC_ROOT, generatedPath, sharedCachePath } from "../../lib/generatedRoot.mjs";
+import { switchOn } from "../../lib/buildSettings.mjs";
 import { claimPublicFile, isPublicationOpen } from "../shared/publicationLedger.mjs";
 import { ENCODERS, encoderPath } from "./encoders.mjs";
 import { BC7_ENCODE_MODULE, BC7_SOURCE_FORMAT, encodeBc7Texture, pickAlphaSection } from "./bc7VariantEncode.mjs";
@@ -69,6 +78,23 @@ const VARIANT = "bc7";
 const D3DFMT_DXT3 = 0x33545844;
 // The fourcc's offset in an NTX header (textureContainers.mjs ntxContainer).
 const NTX_FORMAT_OFFSET = 12;
+
+// The build setting that opts into this set (build-settings.json).
+export const BC7_TEXTURES_FLAG = "SRO_BC7_TEXTURES";
+
+/*
+================
+bc7TexturesEnabled
+
+The BC7 lane is opt-in (SRO_BC7_TEXTURES=1): its encode re-encodes
+every BC2 texture through texconv, so ordinary builds skip it and
+ship no variants, while a build that wants the set asks for it. The
+default is the original BC2 textures alone.
+================
+*/
+export function bc7TexturesEnabled( env = process.env ) {
+	return switchOn( BC7_TEXTURES_FLAG, env );
+}
 
 /*
 ================

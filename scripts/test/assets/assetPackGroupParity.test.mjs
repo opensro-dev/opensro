@@ -56,7 +56,8 @@ function groupFiles( groups, name ) {
 //
 // Legitimate per-caller inputs: the full build passes includeOutdoorWorld only
 // when its world lane produced an outdoor group, and each caller supplies its
-// ui-preload image list and minimap tile list.
+// ui-preload image list and minimap tile list. includeBc7TextureVariants pins
+// the BC7 set's presence (a build itself reads the SRO_BC7_TEXTURES setting).
 //
 // assetCommands.mjs outdoor is deliberately outside this contract:
 // it is an incremental refresh that rebuilds only game-data/game-images/
@@ -230,7 +231,8 @@ test("the shared collector resolves the canonical group set and sweep exclusions
 	const collected = await collectAssetPackGroups( {
 		publicRoot,
 		uiImagePreloadPaths: UI_PRELOAD_PATHS,
-		missionMinimapTilePaths: MINIMAP_TILE_PATHS
+		missionMinimapTilePaths: MINIMAP_TILE_PATHS,
+		includeBc7TextureVariants: true
 	} );
 
 	// Pins the group names, load modes, per-group target bytes and every exclusion:
@@ -250,13 +252,37 @@ test("a skipped outdoor lane empties the outdoor group without leaking outdoor f
 		publicRoot,
 		uiImagePreloadPaths: UI_PRELOAD_PATHS,
 		missionMinimapTilePaths: MINIMAP_TILE_PATHS,
-		includeOutdoorWorld: false
+		includeOutdoorWorld: false,
+		includeBc7TextureVariants: true
 	} );
 
 	// The pipeline's legitimate per-caller difference: with the outdoor lane skipped,
 	// the outdoor-world group must go empty while the outdoor files on disk STILL stay
 	// out of game-images/game-data (the generated-asset membership contract).
 	assert.deepEqual( collected.groups, expectedGroups( { outdoorFiles: [] } ) );
+});
+
+test("a build that did not opt into the BC7 set packs no BC7 group", async () => {
+	const publicRoot = await makeFixtureTree();
+	const collected = await collectAssetPackGroups( {
+		publicRoot,
+		uiImagePreloadPaths: UI_PRELOAD_PATHS,
+		missionMinimapTilePaths: MINIMAP_TILE_PATHS,
+		includeBc7TextureVariants: false
+	} );
+
+	// The rest of the canonical set is untouched; the variant file an
+	// earlier build left on disk joins no group, so the pack index names
+	// no BC7 group and no BC7 byte.
+	const expected = expectedGroups( {
+		outdoorFiles: [ "/assets/world/outdoor/region.json", "/assets/world/outdoor/tex.dds" ]
+	} ).filter( group => group.name !== "texture-variants-bc7" );
+	assert.deepEqual( collected.groups, expected );
+	assert.ok(
+		!collected.groups.some( group =>
+			group.files.includes( "/assets/texture-variants/bc7/world/constantinople/object-textures/wall.texture" )
+		)
+	);
 });
 
 test("the packed mission boot catalog is byte-identical to its current loose gzip authority", () => {

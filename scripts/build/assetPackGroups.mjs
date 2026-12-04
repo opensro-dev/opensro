@@ -16,9 +16,12 @@ produced packs without it. assetPackGroupParity.test.mjs pins the group
 semantics against a fixture tree.
 
 The only per-caller differences are the inputs: the ui-preload image list,
-the mission minimap tile list, and whether the outdoor streaming world was
+the mission minimap tile list, whether the outdoor streaming world was
 built (the pipeline skips the outdoor listing when its world lane produced
-no outdoor region group; the standalone rebuild packs what is on disk).
+no outdoor region group; the standalone rebuild packs what is on disk), and
+whether the BC7 variant set is packed: it is opt-in (SRO_BC7_TEXTURES), so
+without the opt-in the texture-variants-bc7 group does not exist and any
+variant files an earlier build left on disk join no group.
 
 ===========================================================================
 */
@@ -36,6 +39,7 @@ import {
 } from "./assetPackOwnership.mjs";
 import { rebuildRoot } from "./world/paths.mjs";
 import { isGzipPrimaryJson } from "./world/constants.mjs";
+import { bc7TexturesEnabled } from "./textures/buildBc7TextureVariants.mjs";
 
 export { IMAGE_ASSET_EXTENSIONS, isImageAsset } from "./assetPackOwnership.mjs";
 
@@ -134,6 +138,9 @@ options.uiImagePreloadPaths and options.missionMinimapTilePaths are public
 paths. options.includeOutdoorWorld (default true) lists /assets/world/outdoor;
 the generic sweeps exclude that prefix regardless, so a skipped outdoor lane
 never leaks stale outdoor files into game-images or game-data.
+options.includeBc7TextureVariants (default: the SRO_BC7_TEXTURES build
+setting) packs the BC7 variants into their lazy group; without it the group
+is absent and variant files on disk join no group.
 options.publicRoot overrides .generated/client-public for fixture trees.
 ================
 */
@@ -141,6 +148,7 @@ export async function collectAssetPackGroups( {
 	uiImagePreloadPaths,
 	missionMinimapTilePaths,
 	includeOutdoorWorld = true,
+	includeBc7TextureVariants = bc7TexturesEnabled(),
 	publicRoot
 } ) {
 	const titleCrowdVat = await listPublicAssetFiles( {
@@ -193,7 +201,9 @@ export async function collectAssetPackGroups( {
 	const uiIconImages = allGameImages.filter( file => imagePackGroup( file ) === "ui-icons" );
 	const particleTextureImages = allGameImages.filter( file => imagePackGroup( file ) === "particle-textures" );
 	const astcTextureVariants = allGameImages.filter( file => imagePackGroup( file ) === "texture-variants-astc" );
-	const bc7TextureVariants = allGameImages.filter( file => imagePackGroup( file ) === "texture-variants-bc7" );
+	const bc7TextureVariants = includeBc7TextureVariants ?
+		allGameImages.filter( file => imagePackGroup( file ) === "texture-variants-bc7" ) :
+		[];
 	const v1696InterfaceImages = allGameImages.filter( file => imagePackGroup( file ) === V1696_INTERFACE_GROUP );
 	// The retail tile list, plus any tile another step published (the later
 	// client's tomb floors) that the path rule places with them.
@@ -319,8 +329,12 @@ export async function collectAssetPackGroups( {
 		{ name: "texture-variants-astc", load: "lazy", files: astcTextureVariants },
 		// Read only by a BC device served the BC7 variants behind their
 		// Experimental row (client foundation/assets/texture-variants.ts);
-		// never installed or pinned.
-		{ name: "texture-variants-bc7", load: "lazy", files: bc7TextureVariants },
+		// never installed or pinned. The group exists only in a build that
+		// opted into the set (SRO_BC7_TEXTURES): without it the pack index
+		// names no BC7 group or byte, and the row reads the originals.
+		...(includeBc7TextureVariants ?
+			[ { name: "texture-variants-bc7", load: "lazy", files: bc7TextureVariants } ] :
+			[]),
 		// The off-by-default v1.696 interface option (#5148): read only after
 		// a player turns it on, so never pinned at startup.
 		{ name: V1696_INTERFACE_GROUP, load: "lazy", files: [ ...v1696InterfaceImages, ...v1696InterfaceData ] },

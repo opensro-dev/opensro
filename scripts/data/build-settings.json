@@ -6,6 +6,7 @@
 		"SRO_PETS": { "kind": "value", "default": "on", "why": "the pet import (content/pet_import.py); the server has no row" },
 		"SRO_MALL_AVATARS_LIST_ALL": { "kind": "value", "default": "on", "why": "the mall lists every imported avatar, not only the curated set (avatars/mall_avatar_import.py)" },
 		"SRO_HD_TEXTURES": { "kind": "value", "default": "off", "why": "the opt-in HD texture variants and packs (textures/buildHdTexturePacks.mjs)" },
+		"SRO_BC7_TEXTURES": { "kind": "value", "default": "off", "why": "the opt-in BC7 texture variants (textures/buildBc7TextureVariants.mjs); off, a build encodes none and packs no texture-variants-bc7 group, and the client's Experimental BC7 row falls back to the original texture" },
 		"SRO_PORTABLE_MIPS": { "kind": "value", "default": "off", "why": "mips from the portable generator instead of the native one (shared/nativeMipGenerator.mjs)" },
 		"SRO_ALLOW_DEV_OUTDOOR_ROUTING": { "kind": "value", "default": "off", "why": "dev-only on-demand outdoor routing lanes (resourceLanes.mjs)" },
 		"SRO_GAME_DATA_VERSION": { "kind": "value", "default": "dev", "why": "the data version the server bundle is stamped with when --data-version is not given (server/buildServerGameDataBundle.mjs)" },
