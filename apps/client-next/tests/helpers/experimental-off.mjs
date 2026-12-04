@@ -47,6 +47,8 @@ export const OFF = Object.freeze( {
 	predictedRunUp: true,
 	// On by default (owner 2026-10-15): the camera eases its height and release.
 	smoothCamera: true,
+	// Off by default: zooming out past the rail is a port-only deviation.
+	unlimitedZoom: false,
 	// On by default (owner 2026-10-17): +8 and higher weapons and shields wear enchant sparks.
 	enchantSparks: true,
 	// On by default (owner 2026-10-14); it changes only devices without BC.

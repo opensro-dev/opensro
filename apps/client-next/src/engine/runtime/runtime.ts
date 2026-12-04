@@ -445,6 +445,8 @@ export function startRuntime(
 			if ( event.kind === "experimental-preferences" ) {
 				renderer.experimentalVideo( experimentalVideo( event.value ) );
 				assets.hdTextures( event.value.hdTextures );
+				// Port-only, not native: off keeps the native 150-unit rail.
+				input.zoomRail( !event.value.unlimitedZoom );
 				assets.wholeGameInstall( event.value.wholeGameInstall );
 				// Port-only, not native (#3921): the crowd step for other
 				// players' skill effects, live from this save.
