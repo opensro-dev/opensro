@@ -130,7 +130,15 @@ func installObservatory(api *agentapi.API, state *simulation.MonsterState, hub *
 		if state != nil {
 			population = state.DormancyStats(shard)
 		}
-		return map[string]any{"population": population, "memory": map[string]uint64{
+		// The effective respawn windows ride the census: a "camp does
+		// not refill" report is answered from this one snapshot instead
+		// of a guess at the deployed state (#5162).
+		_, _, caveRespawn := simulation.CaveRespawnWindow()
+		respawnWindows := map[string]bool{
+			"caveFast":   caveRespawn,
+			"betaUnique": simulation.BetaUniqueRespawnEnabled(),
+		}
+		return map[string]any{"population": population, "respawnWindows": respawnWindows, "memory": map[string]uint64{
 			"heapLive": samples[0].Value.Uint64(), "memoryLimit": samples[1].Value.Uint64(),
 			"heapAlloc": m.HeapAlloc, "heapSys": m.HeapSys, "heapIdle": m.HeapIdle,
 			"heapReleased": m.HeapReleased, "stackSys": m.StackSys, "sys": m.Sys,
