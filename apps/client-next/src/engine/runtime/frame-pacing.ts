@@ -36,6 +36,16 @@ export function createFramePacing() {
 		},
 		/*
 		================
+		frameLimit
+
+		The normalized limit in frames per second; zero is display-paced.
+		================
+		*/
+		frameLimit() {
+			return limit;
+		},
+		/*
+		================
 		admit
 
 		Hidden maintenance is already paced by worker deliveries. Returning to

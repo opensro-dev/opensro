@@ -242,7 +242,8 @@ test("a correction cannot leave its admitted slope or cross an unadmitted chord"
 });
 
 test("CPU detail hysteresis excludes hidden gaps, restores gradually and shares one optional budget", () => {
-	const work = createFrameWork();
+	// A frozen CPU clock: the optional allowance is not cut by elapsed test time.
+	const work = createFrameWork( () => 0 );
 	let now = 0;
 	const frames = ( count, cost, visible = true ) => {
 		for ( let i = 0; i < count; i++ ) {
@@ -272,7 +273,8 @@ test("CPU detail hysteresis excludes hidden gaps, restores gradually and shares 
 	work.spend( 1 );
 	assert.equal( work.remaining(), 0 );
 	work.begin( now + 40, true );
-	assert.equal( work.remaining(), 2 );
+	// No display cadence was observed: the 60 Hz period's 10% allowance.
+	assert.ok( Math.abs( work.remaining() - 1000 / 60 * .1 ) < 1e-9 );
 });
 
 /*

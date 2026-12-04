@@ -1,22 +1,130 @@
 /*
 ===========================================================================
 
-frame-work.ts - CPU overload hysteresis and the shared optional-work budget
+frame-work.ts - the presentation budget: target rate, CPU overload
+hysteresis and the shared optional-work allowance
 
-The runtime supplies measured CPU time. This owner never changes saved
-graphics preferences or admits gameplay events.
+One policy owns the frame budget. The effective target is the validated
+display cadence, or the player's frame limit when that is slower (zero is
+display-paced). The CPU budget, the recovery threshold and the optional
+allowance are shares of that target's period, so a 9 ms frame is headroom
+at 60 Hz and an overload at 240 Hz.
+
+The runtime supplies every visible RAF callback and each frame's measured
+CPU time. This owner never changes saved graphics preferences or admits
+gameplay events.
 
 ===========================================================================
 */
-const CPU_BUDGET_MS = 1000 / 60;
-const HEADROOM_MS = 10;
+// Assumed display cadence until a cadence has been validated.
+const DEFAULT_PERIOD_MS = 1000 / 60;
+// Shorter gaps are two callbacks in one refresh, not a refresh rate.
+const MIN_PERIOD_MS = 1000 / 500;
+// A display slower than this still gets a 30 Hz budget.
+const MAX_PERIOD_MS = 1000 / 30;
+// Gaps this close to a cadence are the same refresh: RAF timestamps wobble
+// around vsync, and 144 against 165 Hz still differ by 0.88 ms.
+const CADENCE_JITTER_MS = .5;
+// A cadence is validated by this many matching gaps inside one window.
+const CADENCE_CONFIRMATIONS = 3;
+// Matching gaps must fall inside one window, so stale gaps never confirm.
+const CADENCE_WINDOW_MS = 2000;
+// A slower cadence replaces a validated one only after the old cadence has
+// not been seen for this long: an overloaded loop draws 2-4 refreshes apart
+// but still lands one refresh apart several times a second.
+const CADENCE_RESETTLE_MS = 10000;
+// CPU time a frame may use before it counts toward overload.
+const CPU_BUDGET_SHARE = .72;
+// A frame under this share counts toward restoring detail.
+const RECOVERY_SHARE = .55;
+// Optional work a frame may admit, inside the CPU budget, not on top of it.
+const OPTIONAL_WORK_SHARE = .1;
+// Weight of the newest frame in the mandatory-work reserve.
+const MANDATORY_SMOOTHING = .1;
 const REDUCE_AFTER_MS = 1000;
 const RESTORE_AFTER_MS = 5000;
 const MAX_OBSERVATION_GAP_MS = 250;
-const OPTIONAL_WORK_MS = 2;
 const MAX_LEVEL = 2;
 const RECENT_FRAME_LIMIT = 32;
 const LONG_FRAME_MS = 50;
+
+/*
+================
+FrameWorkStats
+
+The diagnostics the frame owner publishes with its telemetry.
+================
+*/
+export interface FrameWorkStats {
+	level: number;
+	longFrames: number;
+	displayHz: number;
+	targetFps: number;
+	cpuBudgetMs: number;
+	optionalLimitMs: number;
+	optionalSpentMs: number;
+	recent: { atMs: number; cpuMs: number; level: number; }[];
+}
+
+/*
+================
+createCadence
+
+The display's refresh period, measured from RAF spacing. RAF fires on
+vsync, so its gaps are whole refreshes; a 2026-12-05 trace at 240 Hz drew
+every frame 1 to 4 refreshes apart, 107 of 1,488 one refresh apart. The
+shortest cluster of matching gaps is the period. A faster cadence is adopted
+as soon as it is confirmed; a slower one only after the current cadence has
+been absent for CADENCE_RESETTLE_MS, so an overloaded loop cannot lengthen
+its own budget.
+================
+*/
+function createCadence() {
+	let period = DEFAULT_PERIOD_MS, validated = false, lastSeen = 0;
+	let windowStart: number | undefined, clusterSum = 0, clusterCount = 0;
+	/*
+	================
+	adopt
+	================
+	*/
+	const adopt = ( now: number, candidate: number ) => {
+		const faster = candidate < period - CADENCE_JITTER_MS;
+		const slower = candidate > period + CADENCE_JITTER_MS;
+		if ( validated && slower && now - lastSeen < CADENCE_RESETTLE_MS ) return;
+		if ( !validated || faster || slower ) lastSeen = now;
+		period = Math.min( MAX_PERIOD_MS, candidate );
+		validated = true;
+	};
+	return {
+		/*
+		================
+		observe
+		================
+		*/
+		observe( now: number, gap: number ) {
+			if ( gap < MIN_PERIOD_MS || gap > MAX_OBSERVATION_GAP_MS ) return;
+			if ( Math.abs( gap - period ) <= CADENCE_JITTER_MS ) lastSeen = now;
+			if ( windowStart === undefined || now - windowStart >= CADENCE_WINDOW_MS ) {
+				windowStart = now;
+				clusterSum = clusterCount = 0;
+			}
+			const mean = clusterCount ? clusterSum / clusterCount : gap;
+			if ( gap < mean - CADENCE_JITTER_MS ) clusterSum = clusterCount = 0;
+			if ( gap > mean + CADENCE_JITTER_MS ) return;
+			clusterSum += gap;
+			clusterCount++;
+			if ( clusterCount >= CADENCE_CONFIRMATIONS ) adopt( now, clusterSum / clusterCount );
+		},
+		/*
+		================
+		period
+		================
+		*/
+		period() {
+			return period;
+		}
+	};
+}
 
 /*
 ================
@@ -24,14 +132,60 @@ createFrameWork
 
 Only displayed, visible intervals contribute to sustained overload. One
 slow callback or a hidden-tab gap cannot change the player's detail level.
+Optional work, unlike the detail level, is refused within the frame: once
+the elapsed CPU time plus the expected mandatory remainder reaches the
+budget, no further optional unit starts.
 ================
 */
-export function createFrameWork() {
+export function createFrameWork( clock: () => number = () => performance.now() ) {
 	let level = 0, over = 0, headroom = 0, last: number | undefined;
-	let interval = 0, remaining = OPTIONAL_WORK_MS;
-	let longFrames = 0;
+	let interval = 0, cpuStart = 0, optionalSpent = 0, mandatoryMs = 0;
+	let longFrames = 0, lastDisplay: number | undefined, limitPeriod = 0;
+	const cadence = createCadence();
 	const recent: { atMs: number; cpuMs: number; level: number; }[] = [];
+	/*
+	================
+	targetPeriod
+
+	A frame limit only ever lengthens the display's period.
+	================
+	*/
+	const targetPeriod = () => Math.max( cadence.period(), limitPeriod );
+	/*
+	================
+	resetHysteresis
+	================
+	*/
+	const resetHysteresis = () => {
+		over = headroom = 0;
+	};
 	return {
+		/*
+		================
+		display
+
+		Every RAF callback, admitted or paced out. A hidden or maintenance
+		callback breaks the chain, so a background gap is never a refresh.
+		================
+		*/
+		display( now: number, visible: boolean ) {
+			if ( visible && lastDisplay !== undefined && now > lastDisplay ) cadence.observe( now, now - lastDisplay );
+			lastDisplay = visible ? now : undefined;
+		},
+		/*
+		================
+		setFrameLimit
+
+		The pacing owner's normalized limit; zero means display-paced. A new
+		target restarts the overload and recovery observations.
+		================
+		*/
+		setFrameLimit( limit: number ) {
+			const next = Number.isFinite( limit ) && limit > 0 ? 1000 / limit : 0;
+			if ( next === limitPeriod ) return;
+			limitPeriod = next;
+			resetHysteresis();
+		},
 		/*
 		================
 		begin
@@ -41,9 +195,10 @@ export function createFrameWork() {
 			interval = visible && last !== undefined && now >= last && now - last <= MAX_OBSERVATION_GAP_MS ?
 				now - last :
 				0;
-			if ( !interval ) over = headroom = 0;
+			if ( !interval ) resetHysteresis();
 			last = visible ? now : undefined;
-			remaining = OPTIONAL_WORK_MS;
+			cpuStart = clock();
+			optionalSpent = 0;
 		},
 		/*
 		================
@@ -57,14 +212,17 @@ export function createFrameWork() {
 				recent.push( { atMs: last!, cpuMs, level } );
 				if ( recent.length > RECENT_FRAME_LIMIT ) recent.shift();
 			}
-			over = cpuMs > CPU_BUDGET_MS ? over + interval : 0;
-			headroom = cpuMs < HEADROOM_MS ? headroom + interval : 0;
+			const mandatory = Math.max( 0, cpuMs - optionalSpent );
+			mandatoryMs += (mandatory - mandatoryMs) * MANDATORY_SMOOTHING;
+			const period = targetPeriod();
+			over = cpuMs > period * CPU_BUDGET_SHARE ? over + interval : 0;
+			headroom = cpuMs < period * RECOVERY_SHARE ? headroom + interval : 0;
 			if ( over >= REDUCE_AFTER_MS ) {
 				level = Math.min( MAX_LEVEL, level + 1 );
-				over = headroom = 0;
+				resetHysteresis();
 			} else if ( headroom >= RESTORE_AFTER_MS ) {
 				level = Math.max( 0, level - 1 );
-				over = headroom = 0;
+				resetHysteresis();
 			}
 		},
 		/*
@@ -80,27 +238,43 @@ export function createFrameWork() {
 		stats
 		================
 		*/
-		stats() {
-			return { level, longFrames, recent: recent.map( row => ({ ...row }) ) };
+		stats(): FrameWorkStats {
+			const period = targetPeriod();
+			return {
+				level,
+				longFrames,
+				displayHz: 1000 / cadence.period(),
+				targetFps: 1000 / period,
+				cpuBudgetMs: period * CPU_BUDGET_SHARE,
+				optionalLimitMs: period * OPTIONAL_WORK_SHARE,
+				optionalSpentMs: optionalSpent,
+				recent: recent.map( row => ({ ...row }) )
+			};
 		},
 		/*
 		================
 		remaining
+
+		The optional allowance left, bounded by the frame's CPU budget: the
+		elapsed time and the mandatory work still expected both come first.
 		================
 		*/
 		remaining() {
-			return remaining;
+			const period = targetPeriod(), elapsed = clock() - cpuStart;
+			const mandatoryLeft = Math.max( 0, mandatoryMs - (elapsed - optionalSpent) );
+			const frameRoom = period * CPU_BUDGET_SHARE - elapsed - mandatoryLeft;
+			return Math.max( 0, Math.min( period * OPTIONAL_WORK_SHARE - optionalSpent, frameRoom ) );
 		},
 		/*
 		================
 		spend
 
 		Call after each resumable optional unit. No subsequent unit starts
-		once the aggregate budget is exhausted; resident poses remain usable.
+		once the allowance is exhausted; resident poses remain usable.
 		================
 		*/
 		spend( ms: number ) {
-			remaining = Math.max( 0, remaining - Math.max( 0, ms ) );
+			optionalSpent += Math.max( 0, ms );
 		}
 	};
 }

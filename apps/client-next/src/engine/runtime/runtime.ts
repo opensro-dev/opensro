@@ -436,6 +436,7 @@ export function startRuntime(
 		function uiEvent( event: import("@/engine/contracts/ui").UiEvent ) {
 			if ( event.kind === "video-preferences" ) {
 				framePacing.setFrameLimit( event.value.frameLimit );
+				frameWork.setFrameLimit( framePacing.frameLimit() );
 				renderer.videoOptions( event.value );
 				effectDetail = event.value.records[event.value.active][13] ?? 2;
 				normalFortressClothes = event.value.records[event.value.active][15] === 1;
@@ -1226,6 +1227,8 @@ export function startRuntime(
 				// Input is delivered even when this display refresh needs no new draw.
 				const commands = input.drain();
 				if ( commands ) simulation.sendInput( commands );
+				// Paced-out refreshes still measure the display period for the budget.
+				frameWork.display( now, visible );
 				if ( !framePacing.admit( now, visible ) ) {
 					raf = requestAnimationFrame( displayFrame );
 					return;
