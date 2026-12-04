@@ -141,6 +141,10 @@ const (
 	ByeReasonReplaced     uint8 = 6
 	ByeReasonServerBusy   uint8 = 7
 	ByeReasonUnauthorized uint8 = 8
+	// ByeReasonAddressRefused: the client address is on the
+	// SRO_VPN_BLOCK lists (port-only, not native). A client that predates
+	// it shows its generic "ended your connection" text.
+	ByeReasonAddressRefused uint8 = 9
 )
 
 // ResumeTokenLen is the size of the opaque resume token in WELCOME/HELLO.

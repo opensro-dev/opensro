@@ -441,14 +441,18 @@ export function createNetwork(
 						"shutdown",
 						"replaced",
 						"server busy",
-						"unauthorized"
+						"unauthorized",
+						"address refused"
 					];
-				const expected = [ 0, 5, 6, 8 ].includes( reason );
+				// 9 is port-only, not native: the server's SRO_VPN_BLOCK lists
+				// refused the connection's address (a VPN switched on after login).
+				const expected = [ 0, 5, 6, 8, 9 ].includes( reason );
 				const messages: Record<number, string> = {
 					0: "Your session ended.",
 					5: "The server is restarting.",
 					6: "This session was replaced by another login.",
-					8: "Your session authorization ended."
+					8: "Your session authorization ended.",
+					9: "Connections from VPN or proxy addresses are not allowed."
 				};
 				end( `Server ended transport session: ${names[reason] ?? "unknown"} (${reason})`, {
 					category: expected ? "expected" : "unknown",

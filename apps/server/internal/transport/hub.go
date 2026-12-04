@@ -60,6 +60,9 @@ type Hub struct {
 	// requestGate sees every handled game request first (requestgate.go).
 	requestGate atomic.Pointer[RequestGateFunc]
 
+	// addressGate refuses listed client addresses at HELLO (client_limit.go).
+	addressGate atomic.Pointer[AddressGateFunc]
+
 	// emptyFrames throttles the opcode-0 refusal warning (emptyframe.go).
 	emptyFrames emptyFrameLog
 
@@ -537,6 +540,14 @@ func (h *Hub) AcceptConn(conn Conn) {
 		return
 	}
 	verifiedAt := time.Now()
+	if h.addressRefused(conn.RemoteAddr()) {
+		h.metrics.addressRefusals.Add(1)
+		log.WithFields(log.Fields{"kind": conn.Kind(), "remote": conn.RemoteAddr()}).
+			Warn("transport: client address refused by the address gate")
+		_ = conn.WriteFrame(Frame{Opcode: OpBye, Payload: []byte{ByeReasonAddressRefused}})
+		_ = conn.Close("client address refused")
+		return
+	}
 
 	resumePresented := len(hello.ResumeToken) == ResumeTokenLen
 	if resumePresented {
