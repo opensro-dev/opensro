@@ -63,6 +63,16 @@ test("only an explicit boolean enables chat timestamps", () => {
 	assert.equal( experimentalOptions( { chatTimestamps: true, developerDiagnostics: false } ).chatTimestamps, true );
 });
 
+test("the player menu on click is off unless explicitly turned on (#3924)", () => {
+	for (
+		const value of [ undefined, null, {}, { playerMenuOnClick: "true" }, { playerMenuOnClick: 1 } ]
+	) {
+		assert.equal( experimentalOptions( value ).playerMenuOnClick, false, JSON.stringify( value ) );
+	}
+	assert.equal( experimentalOptions( { playerMenuOnClick: true } ).playerMenuOnClick, true );
+	assert.equal( experimentalOptions( { playerMenuOnClick: false } ).playerMenuOnClick, false );
+});
+
 /*
 ================
 Video stages

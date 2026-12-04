@@ -35,6 +35,7 @@ import {
 import { defaultInputOptions, inputOptions, virtualKey, type InputOptions } from "@/engine/foundation/ui/input-options";
 import { createLayoutKeys } from "@/engine/foundation/ui/layout-keys";
 import { cameraDragButtons, worldMousedownActions } from "@/engine/foundation/ui/mouse-modes";
+import { createPlayerActionPress } from "@/engine/foundation/ui/player-action-menu";
 import { sightMode, type SightMode } from "@/engine/foundation/rendering/camera-options";
 import { initialAudioOptions, audioOptions, type AudioOptions } from "@/engine/foundation/audio/options";
 import { cameraWheelDelta } from "@/engine/foundation/rendering/camera-wheel";
@@ -631,10 +632,15 @@ export function createPlatform(
 	} );
 	let uiPointer = false;
 	let playerMenuPress: { x: number; y: number; moved: boolean; } | null = null;
+	// Port-only, not native (#3924): the default interface's left-click
+	// player menu press, told from a drag by the foundation's slop.
+	const playerActionPress = createPlayerActionPress();
 	window.addEventListener( "blur", () => {
 		playerMenuPress = null;
+		playerActionPress.cancel();
 	}, { signal: lifetime.signal } );
 	window.addEventListener( "mousemove", event => {
+		playerActionPress.move( event.clientX, event.clientY );
 		if ( !playerMenuPress ) return;
 		if (
 			Math.hypot( event.clientX - playerMenuPress.x, event.clientY - playerMenuPress.y ) > PLAYER_MENU_CLICK_SLOP
@@ -653,6 +659,27 @@ export function createPlatform(
 		if ( event.target !== canvas || !experimental.v1696Interface || bindings.mouseMode !== 0 || placementArmed() ) {
 			return;
 		}
+		const [uiX, uiY] = uiPoint( event ), box = canvas.getBoundingClientRect();
+		if ( blocksUi( uiX, uiY ) || box.width <= 0 || box.height <= 0 ) return;
+		if (
+			event.clientX < box.left || event.clientX >= box.right || event.clientY < box.top ||
+			event.clientY >= box.bottom
+		) return;
+		onWorldPlayerMenu( (event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height, uiX, uiY );
+	}, { signal: lifetime.signal } );
+	// Port-only, not native (#3924): release a stationary left click as a
+	// player-menu pick while the Experimental row is on. The press already
+	// selected on its way down (67CCA0); only the menu waits for the
+	// release, so a drag - of the camera or of anything else - never opens
+	// it, and a Shift+click keeps its native whisper.
+	window.addEventListener( "mouseup", event => {
+		if ( event.button !== 0 ) return;
+		if ( event.shiftKey ) {
+			playerActionPress.cancel();
+			return;
+		}
+		if ( !playerActionPress.release( event.clientX, event.clientY ) ) return;
+		if ( event.target !== canvas || !experimental.playerMenuOnClick || placementArmed() ) return;
 		const [uiX, uiY] = uiPoint( event ), box = canvas.getBoundingClientRect();
 		if ( blocksUi( uiX, uiY ) || box.width <= 0 || box.height <= 0 ) return;
 		if (
@@ -767,6 +794,11 @@ export function createPlatform(
 		) {
 			playerMenuPress = { x: event.clientX, y: event.clientY, moved: false };
 		}
+		// Port-only, not native (#3924): a left press can open the player
+		// menu on its release, while the Experimental row is on.
+		if ( experimental.playerMenuOnClick && event.button === 0 && !blocked && !placementArmed() ) {
+			playerActionPress.down( event.clientX, event.clientY );
+		}
 		if ( actions.cancel ) onUi( { kind: "activate", id: "summon-flower-cancel" } );
 		// 67CCA0: the mode's shortcut button uses quickslot 0 (CIFUnderBar
 		// 0x204 in mode 1, 0x207 in mode 0); the other button orbits.
@@ -792,6 +824,7 @@ export function createPlatform(
 		if ( event.pointerType === "touch" ) touchCamera.up( event.pointerId );
 		uiPointer = false;
 		playerMenuPress = null;
+		playerActionPress.cancel();
 		onInput( { kind: "release", timeMs: timeMs() } );
 	}, { signal: lifetime.signal } );
 	const layoutKeys = createLayoutKeys();

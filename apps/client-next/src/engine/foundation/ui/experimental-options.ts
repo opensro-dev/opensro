@@ -250,6 +250,14 @@ export interface ExperimentalOptions {
 	// CIFCOSStatus maps no left-click message (6A9BC0). On unless turned off
 	// (the owner's choice, 2026-10-18, BUG-086); off is native.
 	readonly petClickOpensWindow: boolean;
+	// Port-only, not native (#3924): a stationary left click on another
+	// living player opens a small menu (Whisper, Exchange, Party invite,
+	// Add friend, Trace) in the default interface, each entry only when it
+	// can land (foundation/ui/player-action-menu.ts). The later client
+	// opens its own menu (CNIFTargetMenu) only on a right click under its
+	// interface (#5118). Off unless turned on; off, a click only selects,
+	// as native.
+	readonly playerMenuOnClick: boolean;
 	// Port-only, not native (#841): an item filter for the pickup pet. Off
 	// unless turned on; off, the pet proposes exactly the native categories
 	// and the kind switches below are never read. The filter only ever
@@ -584,6 +592,7 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		transportAutoPotion: record.transportAutoPotion !== false,
 		webTransport: record.webTransport !== false,
 		petClickOpensWindow: record.petClickOpensWindow !== false,
+		playerMenuOnClick: enabled( "playerMenuOnClick" ),
 		petPickupFilter: enabled( "petPickupFilter" ),
 		petFilterGold: record.petFilterGold !== false,
 		petFilterEquipment: record.petFilterEquipment !== false,
