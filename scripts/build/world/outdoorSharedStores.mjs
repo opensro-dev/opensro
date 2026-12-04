@@ -143,17 +143,22 @@ fileSetRow
 
 One entry's line in a file set's digest: a listed directory's entry
 names, or a file's content digest. A game entry digests through the
-tree (gameReadDigest, "missing" for a file no layer holds), any other
-named read by what it answers (readDigests.mjs readDigest).
+tree (gameReadDigest, "missing" for a file no layer holds) through the
+build's stat-keyed cache (outdoorFileDigest), as every other file here
+does; any other named read by what it answers (readDigests.mjs
+readDigest). Until 2026-12-04 a game read was hashed from its bytes on
+every pass: the shared object store's 22,389 game reads took 18.4 s of
+each of its two file-set digests, on a pass that built nothing (#625).
 ================
 */
 async function fileSetRow( entry, keyBase ) {
 	if ( isNamedRead( entry ) && !entry.startsWith( GAME_READ ) ) return `${entry}\0${await readDigest( entry )}\n`;
 	if ( entry.startsWith( GAME_READ ) ) {
 		const name = entry.slice( GAME_READ.length );
+		const digest = await gameReadDigest( name, ( file ) => outdoorFileDigest( file ) );
 		return entry.startsWith( GAME_READ + LISTING_PREFIX ) ?
-			`list\0${entry}\0${await gameReadDigest( name )}\n` :
-			`${entry}\0${await gameReadDigest( name )}\n`;
+			`list\0${entry}\0${digest}\n` :
+			`${entry}\0${digest}\n`;
 	}
 	if ( !entry.startsWith( LISTING_PREFIX ) ) {
 		return `${portableReadKey( entry, keyBase )}\0${await digestOrMissing( entry )}\n`;

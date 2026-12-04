@@ -16,11 +16,14 @@ import { mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { buildGameTree } from "../../lib/gameTree.mjs";
 import {
 	openOutdoorFileDigests,
 	outdoorFileDigest,
 	saveOutdoorFileDigests
 } from "../../build/world/outdoorFileDigests.mjs";
+import { contentDigestOfFileSet } from "../../build/world/outdoorSharedStores.mjs";
+import { withGameTree } from "./gameFiles.mjs";
 
 const sha = text => createHash( "sha256" ).update( text ).digest( "hex" );
 
@@ -52,4 +55,28 @@ test("an unmoved file is not read again; a moved one is; no cache reads every ti
 	await writePinned( file, "cccc" );
 	assert.equal( await outdoorFileDigest( file ), sha( "cccc" ), "no cache open: the bytes" );
 	await assert.rejects( outdoorFileDigest( path.join( root, "gone.bin" ) ), { code: "ENOENT" } );
+});
+
+// The shared stores' input digest names game files by their game path. A
+// pass that changed nothing must not read them again either: the shared
+// object store has some 22,000 (#625).
+test("a shared store's unmoved game read is not read again; a moved one is", async t => {
+	const root = await mkdtemp( path.join( os.tmpdir(), "sro-outdoor-digests-" ) );
+	t.after( () => rm( root, { recursive: true, force: true } ) );
+	await withGameTree( { "Data/res/object.bsr": "aaaa" }, async () => {
+		const file = buildGameTree().laidFile( "Data/res/object.bsr" );
+		const reads = [ "game:Data/res/object.bsr" ];
+		await writePinned( file, "aaaa" );
+		await openOutdoorFileDigests( path.join( root, "outdoor-file-digests.json" ) );
+		try {
+			const first = await contentDigestOfFileSet( reads );
+			await writePinned( file, "bbbb" );
+			assert.equal( await contentDigestOfFileSet( reads ), first, "same size and mtime: the recorded digest" );
+			const later = new Date( Date.now() + 60000 );
+			await utimes( file, later, later );
+			assert.notEqual( await contentDigestOfFileSet( reads ), first, "a new mtime is read" );
+		} finally {
+			await saveOutdoorFileDigests();
+		}
+	} );
 });
