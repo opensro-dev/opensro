@@ -120,6 +120,9 @@ type MonsterRef struct {
 	// UniqueBuild is the permanent allocation a build-locked copy admits
 	// (strint_uniques.go); UniqueBuildAny is the native rule, any attacker.
 	UniqueBuild UniqueBuild
+	// HomeRadius: column 110 (Except_1) on a non-structure row (SiegeHomeRadius).
+	// Kept in UniqueBuild's padding: every tick copies the reference.
+	HomeRadius uint32
 	// Own characterdata OrgObjCodeName128, used by native default-tactics fallback.
 	OriginalCodename string
 	// NameStrID is characterdata+column 5 (the SN_MOB_* localization key);
@@ -499,7 +502,7 @@ func parseMonsterRefTables(textdataDir string, tables [][][]string) map[uint32]M
 			if len(cols) > colRecoveryHP {
 				recoveryHP, _ = columnUint32(cols, colRecoveryHP)
 			}
-			var costRepair, costRevive, upgradeGold, upgradeGuildPoints, buildMinutes uint32
+			var costRepair, costRevive, upgradeGold, upgradeGuildPoints, buildMinutes, homeRadius uint32
 			var canRevive bool
 			var reqLevel uint32
 			if structure && len(cols) > colReqLevel1 {
@@ -515,6 +518,9 @@ func parseMonsterRefTables(textdataDir string, tables [][][]string) map[uint32]M
 				upgradeGuildPoints, _ = columnUint32(cols, colUpgradeGuildPoints)
 				buildMinutes, _ = columnUint32(cols, colBuildMinutes)
 			}
+			if !structure && len(cols) > colUpgradeGold {
+				homeRadius, _ = columnUint32(cols, colUpgradeGold)
+			}
 			refs[refObjID] = MonsterRef{
 				RefObjID:           refObjID,
 				TidWord:            word,
@@ -525,6 +531,7 @@ func parseMonsterRefTables(textdataDir string, tables [][][]string) map[uint32]M
 				UpgradeGold:        upgradeGold,
 				UpgradeGuildPoints: upgradeGuildPoints,
 				BuildMinutes:       buildMinutes,
+				HomeRadius:         homeRadius,
 				ReqLevel:           uint8(reqLevel),
 				TypeID4:            uint8(tid4),
 				Codename:           codename,

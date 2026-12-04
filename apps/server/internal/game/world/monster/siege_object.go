@@ -13,6 +13,16 @@ members apart.
 */
 package monster
 
+// A fortress spawn's home radius, in world units, when its row names none
+// (SiegeHomeRadius).
+const (
+	// siegeTowerHomeRadius is the radius every fortress tower (TID
+	// 1/2/4/4, the defense guards) binds, whatever its row says.
+	siegeTowerHomeRadius = 5.0
+	// siegeDefaultHomeRadius is the bind's last resort.
+	siegeDefaultHomeRadius = 200.0
+)
+
 /*
 ==================
 SiegeGuardTidGate
@@ -42,4 +52,32 @@ a standing aura, not an attack.
 */
 func SiegeFlag(ref MonsterRef) bool {
 	return SiegeGuardTidGate(ref.TidWord) && ref.TypeID4 == SiegeFlagTID4
+}
+
+/*
+==================
+SiegeHomeRadius
+
+The home radius a fortress spawn (a guard or a tablet monster) is bound
+to: its walk-home radius and, in the port's lane for a monster without
+tactics controls, its chase leash (Tactics.ChaseLeash). The reference
+server's fortress spawns pass the row's Except_1 (HomeRadius) to the
+tactics bind, which keeps the first that applies: 5 for a fortress tower
+(TID 1/2/4/4, the defense guards), Except_1 when above 0, the tactics
+row's HomingData when above 0, else 200. A nest's radius would come
+second, but a summon has no nest.
+==================
+*/
+func SiegeHomeRadius(ref MonsterRef, controls TacticsControls, hasControls bool) float64 {
+	tid := NativeTypeWord(ref)
+	if tid&siegeObjectBionicBit != 0 && SiegeGuardTidGate(tid) && tid&typeID4Mask == siegeObjectTID4Band4 {
+		return siegeTowerHomeRadius
+	}
+	if ref.HomeRadius > 0 {
+		return float64(ref.HomeRadius)
+	}
+	if hasControls && controls.HomingData > 0 {
+		return float64(controls.HomingData)
+	}
+	return siegeDefaultHomeRadius
 }
