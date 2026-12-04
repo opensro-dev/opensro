@@ -352,6 +352,9 @@ func TestModelledSettingsMoveTheOutput(t *testing.T) {
 		{"SRO_UNIQUE_MAX_LEVEL_LOOT", "on", nil, "droptables", ""},
 		{"SRO_UNIQUE_SEAL_DROPS", "on", nil, "droptables", ""},
 		{"SRO_STR_INT_UNIQUES", "on", nil, "monsters", ""},
+		// At the default cap 90 the shipped Qin-Shi tomb's ordinary
+		// monsters (95-100) move down to 89.
+		{"SRO_MOB_LEVEL_CLAMP", "on", nil, "monsters", ""},
 		{"SRO_BETA_MASTERY", "on", nil, "levels", ""},
 		{"SRO_BETA_GROWTH_BANDS", "1-110:2", growth, "quests", ""},
 		{"SRO_LEVEL_CAP", "110", nil, "levels", ""},

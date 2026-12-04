@@ -352,6 +352,21 @@ func shardPopulation(dir string, cap110 bool) (monster.Template, error) {
 	if err != nil {
 		return monster.Template{}, fmt.Errorf("catalogue str/int unique variants: %w", err)
 	}
+	// Port-only, not native: the clamped levels, hit points and the drops
+	// they key, over the shard's level cap, last as in the bootstrap. The
+	// catalogue publishes no attack, so it fits no attack curve (nil source).
+	on, err := monster.MobLevelClampFromEnv()
+	if err != nil || !on {
+		return template, err
+	}
+	levelCap, err := progression.LevelCapFromEnv()
+	if err != nil {
+		return monster.Template{}, err
+	}
+	template, _, err = template.WithLevelClamp(uint8(levelCap), nil)
+	if err != nil {
+		return monster.Template{}, fmt.Errorf("catalogue level clamp: %w", err)
+	}
 	return template, nil
 }
 

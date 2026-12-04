@@ -133,6 +133,12 @@ var Settings = []Setting{
 	// their level's degree at the native level-94 rare rate
 	// (loot/highlevelseals.go). Natively no rare row exists above 94.
 	{Env: "SRO_HIGH_LEVEL_SEALS", NomadVar: "high_level_seals", Default: "off", Catalogue: true},
+	// Port-only, not native (owner, 2026-12-04): while on, ordinary
+	// monsters above SRO_LEVEL_CAP stand one level below it, their stats
+	// taken down the typical level curve plus a small bonus
+	// (monster/levelclamp.go). "off" is native; the catalogue publishes
+	// the clamped levels, HP and drops.
+	{Env: "SRO_MOB_LEVEL_CLAMP", NomadVar: "mob_level_clamp", Default: "off", Catalogue: true},
 	// Port-only, not native: the level-100 slice of that population,
 	// admitted for hunting separately (#1741); switches on with the
 	// cap-110 catalogue (#1607).

@@ -215,6 +215,7 @@ func publicRules(items *action.Runtime) publicstats.RulesResponse {
 	// machine and pool v2 are what ConfigureGacha settled.
 	gachaV1696, gachaPoolV2 := items.GachaRuleState()
 	pharaohGear, _ := monster.PharaohGearRateFromEnv()
+	mobLevelClampOn, _ := monster.MobLevelClampFromEnv()
 	alexandriaOn, _ := alexandria.EnabledFromEnv()
 	shopGoods, _ := commerce.ExtraGoodsFromEnv()
 	janganAlchemyOn, _ := commerce.JanganAlchemyShopActiveFromEnv()
@@ -636,6 +637,11 @@ func publicRules(items *action.Runtime) publicstats.RulesResponse {
 				Native: "A caravan ambush has one bandit per cargo star, sometimes one more, and rarely twice as many.",
 				Now:    "An ambush is fixed by the cargo's stars: 1 star 2 bandits, 2 stars 3, 3 stars 4, 4 stars 7, 5 stars 10.",
 				Why:    "Requested for the beta so a bigger cargo draws a clearly bigger ambush; the original returns with one setting."},
+			{Flag: monster.EnvMobLevelClamp, On: mobLevelClampOn,
+				Native: "Every monster keeps its own level, hit points, defence, attack and rewards, however high its level.",
+				Now: fmt.Sprintf("Ordinary monsters above the level cap (%d) stand at level %d. Their hit points, defence, attack, parry, evasion, hit rate and EXP drop by the growth a typical monster gains over the levels they lost, so each keeps its own character, and they keep 1%% more per level they lost (at most 20%%) on hit points, defence, attack and EXP. They drop what a level-%d monster drops, plus their own special items.",
+					levelCap, levelCap-1, levelCap-1),
+				Why: "Owner request: the higher monsters match the level gap while staying a little stronger; the original returns with one setting."},
 			{Flag: monster.EnvJobMonsterSpeed, On: monster.JobMonsterSpeedFromEnv(),
 				Native: "Thief and hunter monsters move at their original speed.",
 				Now:    "Thief and hunter monsters walk and run 30% faster.",
