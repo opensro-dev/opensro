@@ -113,6 +113,26 @@ test("a destination created during publication is never overwritten", async t =>
 	assert.deepEqual( await files.readFile( archived.destination ), f.payload );
 });
 
+test("the same bytes retired twice are archived once; other bytes under the name still get their own", async t => {
+	const f = await fixture( t );
+	const first = await archiveGeneratedArtifact( f.source, f.options );
+	await files.writeFile( f.source, f.payload );
+	const again = await archiveGeneratedArtifact( f.source, f.options );
+	assert.equal( again.destination, first.destination );
+	assert.deepEqual( again.record, first.record );
+	await assert.rejects( files.stat( f.source ), { code: "ENOENT" } );
+	assert.deepEqual( (await files.readdir( path.dirname( first.destination ) )).sort(), [
+		"delivery.json",
+		"delivery.json.archive.json"
+	] );
+	const changed = Buffer.from( f.payload );
+	changed[0] ^= 1;
+	await files.writeFile( f.source, changed );
+	const other = await archiveGeneratedArtifact( f.source, f.options );
+	assert.equal( other.destination, `${first.destination}.archive-1` );
+	assert.deepEqual( await files.readFile( other.destination ), changed );
+});
+
 test("a provenance collision reserves its name without losing either artifact", async t => {
 	const f = await fixture( t );
 	let existing;
