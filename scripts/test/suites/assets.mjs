@@ -16,7 +16,6 @@ export default {
 	files: [
 		"scripts/test/assets/petItemIcons.test.mjs",
 		"scripts/test/assets/survivalBuffIcons.test.mjs",
-		"scripts/test/assets/survivalBuffIcons.test.mjs",
 		"scripts/test/assets/nativeImageAssumptions.test.mjs",
 		"scripts/test/assets/petLootCollar.test.mjs",
 		"scripts/test/assets/crowEgg.test.mjs",
