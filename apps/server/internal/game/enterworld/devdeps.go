@@ -362,6 +362,12 @@ func NewDevDepsWithRoster(paths DevPaths, textdata *TextdataCatalogs, roster *Ro
 			if err != nil {
 				return nil, fmt.Errorf("bootstrap: %w", err)
 			}
+			// Port-only, not native: copies of tomb nests in the
+			// floors' walkable gaps (monster/jangan_cave_nests.go).
+			template, err = template.WithJanganCaveExtraNests(monster.JanganCaveExtraNestsEnabled())
+			if err != nil {
+				return nil, fmt.Errorf("bootstrap: %w", err)
+			}
 		} else if sookarena.Enabled(os.Getenv(sookarena.Env)) {
 			// Port-only: arena encounters need cave actors, not cave nests or doors.
 			template, err = template.WithQinShiArenaRefs(textdataDir)

@@ -317,6 +317,10 @@ func shardPopulation(dir string, cap110 bool) (monster.Template, error) {
 		if err != nil {
 			return monster.Template{}, fmt.Errorf("catalogue qinshi tomb population: %w", err)
 		}
+		template, err = template.WithJanganCaveExtraNests(monster.JanganCaveExtraNestsEnabled())
+		if err != nil {
+			return monster.Template{}, fmt.Errorf("catalogue jangan cave extra nests: %w", err)
+		}
 	}
 	template, err = monster.AppendJupiter(template, dir, monster.JupiterEnabled())
 	if err != nil {
