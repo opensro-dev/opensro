@@ -12,7 +12,6 @@ import (
 	"encoding/binary"
 	"sync"
 
-	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/combat"
 	"opensro.online/server/internal/game/companion"
 	"opensro.online/server/internal/game/enterworld"
@@ -150,7 +149,7 @@ The stat keeper and owner indicator share the strongest eligible grant.
 ================
 */
 func (rt *Runtime) wolfHowlFor(division string, c *enterworld.Character) wolfHowl {
-	if !rt.AttackPetExpansion || c == nil || !enterworld.CharacterAlive(c) || rt.inFreeBattle(c) || wearsJobSuit(c, rt.deps.ItemReferences()) || rt.inTown(division, c) || domain.CharacterWorldInstance(c) != domain.DefaultWorldInstance {
+	if !rt.AttackPetExpansion || c == nil || !enterworld.CharacterAlive(c) || rt.inFreeBattle(c) || wearsJobSuit(c, rt.deps.ItemReferences()) || rt.inTown(division, c) || !petExpansionWorld(c) {
 		return wolfHowl{}
 	}
 	now, selected := rt.Now().UnixMilli(), (wolfHowl{})

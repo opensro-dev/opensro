@@ -24,8 +24,10 @@ import (
 	"opensro.online/server/internal/game/companion"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
+	"opensro.online/server/internal/game/world/temple"
 )
 
 const (
@@ -112,12 +114,33 @@ type petTrainedStrike struct {
 petExpansionAllowed
 
 Bonuses apply only to ordinary monster combat. No job suit, free battle or
-instanced-world bonuses; attacks on players/COS never enter this path.
+instanced-world bonuses, except the Forgotten World (petExpansionWorld);
+attacks on players/COS never enter this path.
 ================
 */
 func (rt *Runtime) petExpansionAllowed(c *enterworld.Character, pet *domain.CharacterCOS) bool {
 	return rt.AttackPetExpansion && companion.PetKind(pet.Codename) != "" &&
-		!rt.inFreeBattle(c) && !wearsJobSuit(c, rt.deps.ItemReferences()) && domain.CharacterWorldInstance(c) == domain.DefaultWorldInstance
+		!rt.inFreeBattle(c) && !wearsJobSuit(c, rt.deps.ItemReferences()) && petExpansionWorld(c)
+}
+
+/*
+================
+petExpansionWorld
+
+Whether the character's world admits the attack-pet expansion: the open
+world, or one of the Forgotten World's temple band worlds, where the
+owner hunts ordinary monsters the way the open world does. Every other
+instance keeps the exclusion (port-only, not native, owner decision
+2026-12-04: wolf skills refused in the Forgotten World).
+================
+*/
+func petExpansionWorld(c *enterworld.Character) bool {
+	world := domain.CharacterWorldInstance(c)
+	if world == domain.DefaultWorldInstance {
+		return true
+	}
+	definition, ok := instance.Lookup(instance.ID(world).Definition())
+	return ok && temple.IsWorldCode(definition.CodeName)
 }
 
 /*
