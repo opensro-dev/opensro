@@ -36,6 +36,7 @@ import { collectWorldMapImageReferences } from "./worldMapImageReferences.mjs";
 import { collectGuideImageReferences } from "./guideImageReferences.mjs";
 import { mapWithConcurrency } from "./asyncUtils.mjs";
 import { buildPetItemIcons } from "./petItemIcons.mjs";
+import { buildSurvivalBuffIcons } from "./survivalBuffIcons.mjs";
 import {
 	collectActionWndDataIconDdjReferences,
 	collectCosCharacterIconDdjReferences,
@@ -132,36 +133,6 @@ export async function buildCifResources() {
 		layoutsBuilt: layoutsToBuild.length,
 		copiedImages
 	};
-}
-
-/*
-================
-buildSurvivalBuffIcons - owned art for the port-only arena's virtual timed jobs.
-================
-*/
-export async function buildSurvivalBuffIcons() {
-	const files = [];
-	for (
-		const name of [
-			"arena-ward",
-			"damage-surge",
-			"unstoppable",
-			"unkillable",
-			"arcane-spring",
-			"fire-pit",
-			"mirror-shell",
-			"chain-reaction",
-			"fleetfoot"
-		]
-	) {
-		const publicPath = `/assets/images/Media_extracted/icon/port/survival/${name}.png`;
-		await copyIntoPublicTree(
-			fileURLToPath( new URL( `../../../docs/features/assets/survival/${name}.png`, import.meta.url ) ),
-			path.join( publicRoot, publicPath.slice( 1 ) )
-		);
-		files.push( publicPath );
-	}
-	return files;
 }
 
 /*

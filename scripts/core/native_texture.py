@@ -263,6 +263,19 @@ def container(width, height, code, levels):
 
 
 # ================
+# image_container
+#
+# An RGBA image the build drew itself (port art, not an archive image) as
+# the NTX container the client loads: one A8R8G8B8 level, BGRA as stored,
+# the layout gameImages.mjs gameImageTexture gives a TGA or BMP.
+# ================
+def image_container(image):
+	rgba = image.convert("RGBA")
+	width, height = rgba.size
+	return container(width, height, D3DFMT_A8R8G8B8, [rgba.tobytes("raw", "BGRA")])
+
+
+# ================
 # from_image
 #
 # A client DDJ or DDS image as the NTX container the client loads.
