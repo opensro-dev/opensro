@@ -574,6 +574,7 @@ func printLegCensus(w io.Writer, win window) {
 		}
 		fmt.Fprintf(w, "  rest guards (share of steps): %s\n", strings.Join(parts, ", "))
 	}
+	printSleepCensus(w, win, ticks)
 	modes := []string{"idle", "wandering", "chasing", "attacking", "returning", "pending", "other"}
 	seen := make(map[string]bool, len(modes))
 	parts := make([]string, 0, len(modes)+2)
@@ -593,4 +594,37 @@ func printLegCensus(w io.Writer, win window) {
 	}
 	fmt.Fprintf(w, "  steps by mode (per tick): %s\n", strings.Join(parts, ", "))
 	fmt.Fprintln(w)
+}
+
+/*
+================
+printSleepCensus
+
+The dormancy verdicts of the window per tick, largest first: why each
+due actor stayed in the behaviour queue (sleep.* keys, the server's
+monster_dormancy_census.go). Absent from a server that predates them.
+================
+*/
+func printSleepCensus(w io.Writer, win window, ticks float64) {
+	var verdicts []string
+	for key := range win.LegDeltas {
+		if name, ok := strings.CutPrefix(key, "sleep."); ok {
+			verdicts = append(verdicts, name)
+		}
+	}
+	if len(verdicts) == 0 {
+		return
+	}
+	sort.Slice(verdicts, func(i, j int) bool {
+		left, right := win.LegDeltas["sleep."+verdicts[i]], win.LegDeltas["sleep."+verdicts[j]]
+		if left != right {
+			return left > right
+		}
+		return verdicts[i] < verdicts[j]
+	})
+	parts := make([]string, 0, len(verdicts))
+	for _, verdict := range verdicts {
+		parts = append(parts, fmt.Sprintf("%s %.2f", verdict, float64(win.LegDeltas["sleep."+verdict])/ticks))
+	}
+	fmt.Fprintf(w, "  dormancy verdicts (per tick): %s\n", strings.Join(parts, ", "))
 }

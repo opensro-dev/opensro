@@ -86,6 +86,9 @@ type divisionMonsterState struct {
 	// uniqueAnchors maps a shared spawn point to the gid of the live unique
 	// holding it (uniqueshare.go, port-only).
 	uniqueAnchors map[uniqueAnchor]uint32
+	// sleepCensus counts dormancy verdicts since the leg last drained
+	// them (monster_dormancy_census.go).
+	sleepCensus [dormancyRefusalCount]uint64
 	// lifetimes holds the native monster tick timers (monsterlifetime.go).
 	lifetimes map[uint32]monsterLifetime
 	// vitals holds the natural-recovery records of hurt or latched

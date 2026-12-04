@@ -202,38 +202,19 @@ func (s *MonsterState) prepareDormancy(now int64, division string, sessions []Se
 /*
 ================
 tryDormant
+
+Sleeps a due actor its verdict allows (dormancyVerdict), and counts
+the verdict in the division's census either way.
 ================
 */
 func (s *MonsterState) tryDormant(state *divisionMonsterState, gid uint32, m moverSchedule, now int64) bool {
-	if !s.regionDormancy || state.keepAwakeUntil == nil {
+	verdict, cell := s.dormancyVerdict(state, gid, m, now)
+	if verdict == dormancyOff {
+		// No census without dormancy: nothing could have slept.
 		return false
 	}
-	if m.mode != monster.MoverPending || !FeaturesAt(m.regionID).Dormancy {
-		return false
-	}
-	cell, ok := state.sleepCellOf(gid, m.regionID)
-	if !ok || now < state.keepAwakeUntil[cell] {
-		return false
-	}
-	if FeaturesAt(cell.region).DormancyByBlock && now < state.keepAwakeUntil[sleepCell{region: cell.region, whole: true}] {
-		return false
-	}
-	if !state.movers.compact(gid) {
-		return false
-	}
-	actor, ok := state.instances.lookup(gid)
-	if !ok || actor.IsUnique() || actor.SummonerGID != 0 || actor.NestDetached || !actor.Nest.Respawn || actor.Nest.NativeTacticsFlags&0x84 != 0 {
-		return false
-	}
-	unhurt := actor.CurrentHP == actor.EffectiveMaxHP() && !actor.Help.HasPending() && actor.Abnormal == nil
-	still := actor.Motion == (monster.MotionHold{}) && actor.Opponents == ([2]monster.Opponent{}) && actor.SummonActionUntilMs == 0
-	if !unhurt || !still {
-		return false
-	}
-	if len(state.contributions[gid]) != 0 {
-		return false
-	}
-	if _, ok := state.pendingSummons[gid]; ok {
+	state.sleepCensus[verdict]++
+	if verdict != dormancySlept {
 		return false
 	}
 	if state.dormant == nil {
@@ -305,4 +286,104 @@ func (state *divisionMonsterState) sleepCellOf(gid uint32, regionID uint16) (sle
 		return sleepCell{}, false
 	}
 	return sleepCellAt(pose.RegionID, pose.X, pose.Z)
+}
+
+/*
+================
+MonsterState.dormancyVerdict
+
+Whether a due actor may sleep, as the first refusal that keeps it
+awake (dormancySlept when none does), and the cell it would sleep in.
+================
+*/
+func (s *MonsterState) dormancyVerdict(state *divisionMonsterState, gid uint32, m moverSchedule, now int64) (dormancyRefusal, sleepCell) {
+	if !s.regionDormancy || state.keepAwakeUntil == nil {
+		return dormancyOff, sleepCell{}
+	}
+	if m.mode != monster.MoverPending {
+		return dormancyNotPending, sleepCell{}
+	}
+	if !FeaturesAt(m.regionID).Dormancy {
+		return dormancyNoFeature, sleepCell{}
+	}
+	cell, ok := state.sleepCellOf(gid, m.regionID)
+	if !ok {
+		return dormancyNoCell, cell
+	}
+	if now < state.keepAwakeUntil[cell] {
+		return dormancyKeptAwake, cell
+	}
+	if FeaturesAt(cell.region).DormancyByBlock && now < state.keepAwakeUntil[sleepCell{region: cell.region, whole: true}] {
+		return dormancyFloorAwake, cell
+	}
+	if !state.movers.compact(gid) {
+		return dormancyNotCompact, cell
+	}
+	actor, ok := state.instances.lookup(gid)
+	if !ok {
+		return dormancyGone, cell
+	}
+	return s.actorDormancy(state, gid, &actor), cell
+}
+
+/*
+================
+MonsterState.actorDormancy
+
+The actor half of dormancyVerdict: what of the monster itself, or
+of the state that tracks it, keeps it awake.
+
+A nest-detached actor stays awake unless the tomb chain owns it: the
+other detached kinds (caravan bandits, quest and GM spawns, the job
+war's behemoth, released and unstuck nest monsters) have owners that
+read them live. The chain reads its spawns only by gid, at their
+death (TombChain.onInstanceDefeated), which a sleeper cannot reach.
+
+The nest's Respawn flag keeps no one awake: it is read only by the
+nest's own bookkeeping after a death (nestRuntime.respawn), and a
+living monster of a one-shot nest has nothing a sleep could skip.
+The refusal stood from the first commit with no recorded reason and
+kept every one-shot nest's monster polling (#4587).
+================
+*/
+func (s *MonsterState) actorDormancy(state *divisionMonsterState, gid uint32, actor *monster.Instance) dormancyRefusal {
+	switch {
+	case actor.IsUnique():
+		return dormancyUnique
+	case actor.SummonerGID != 0:
+		return dormancySummoned
+	case actor.NestDetached && !s.tombChainOwns(state, gid):
+		return dormancyDetached
+	case actor.Nest.NativeTacticsFlags&dormancyTacticsRedirect != 0:
+		return dormancyTactics
+	case actor.CurrentHP != actor.EffectiveMaxHP() || actor.Help.HasPending() || actor.Abnormal != nil:
+		return dormancyHurt
+	case actor.Motion != (monster.MotionHold{}) || actor.Opponents != ([2]monster.Opponent{}) || actor.SummonActionUntilMs != 0:
+		return dormancyMoving
+	case len(state.contributions[gid]) != 0:
+		return dormancyContributions
+	}
+	if _, ok := state.pendingSummons[gid]; ok {
+		return dormancySummons
+	}
+	return dormancySlept
+}
+
+/*
+================
+MonsterState.tombChainOwns
+
+Whether the division's tomb chain tracks gid as a live stage spawn.
+================
+*/
+func (s *MonsterState) tombChainOwns(state *divisionMonsterState, gid uint32) bool {
+	if s.tombChain == nil {
+		return false
+	}
+	pop, ok := s.tombChain.populations[state]
+	if !ok {
+		return false
+	}
+	_, owned := pop.liveGids[gid]
+	return owned
 }

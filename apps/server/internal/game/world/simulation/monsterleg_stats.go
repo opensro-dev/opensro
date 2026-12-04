@@ -112,6 +112,7 @@ type legStats struct {
 	// of this record: no behaviour reads these numbers.
 	steps, restSettled, restSettledDrained, cadenceArms, gateSuspended int
 	restGuards                                                         [restGuardCount]int
+	sleepCensus                                                        [dormancyRefusalCount]int
 	plans                                                              [navCallerCount][navOutcomeCount]int
 	planProbes                                                         [navCallerCount]int
 	planTime                                                           [navCallerCount]time.Duration

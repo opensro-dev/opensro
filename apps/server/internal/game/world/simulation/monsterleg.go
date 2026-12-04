@@ -242,6 +242,7 @@ func (ops *MonsterMoverOps) RunMonsterLeg(nowMs int64, sessions []SessionSnapsho
 		if frames := ops.Monsters.DrainUniqueNotices(divisionID); len(frames) > 0 {
 			push.PushToDivision(divisionID, frames, "")
 		}
+		ops.Monsters.drainSleepCensus(divisionID, &stats.sleepCensus)
 	}
 	stats.total = time.Since(legStarted)
 	var navMissesEnd uint64
