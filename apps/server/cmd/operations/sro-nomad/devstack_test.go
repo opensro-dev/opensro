@@ -26,9 +26,10 @@ current environment.
 */
 func renderDevStack(t *testing.T) (deployment *deployment, agent map[string]any, args []string, options devAgentOptions) {
 	t.Helper()
-	// The development agent config is in the private ops tree.
-	opstree.Require(t)
-	command, err := parseOptions("deploy", nil)
+	// The development agent config is in the private ops tree, wherever
+	// opstree finds it (laid in as ops/, or named by SRO_OPS_TREE).
+	ops := opstree.Require(t)
+	command, err := parseOptions("deploy", []string{"-jobs-dir", filepath.Join(ops, "nomad", "jobs")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +38,10 @@ func renderDevStack(t *testing.T) (deployment *deployment, agent map[string]any,
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	options, err = parseDevAgentOptions([]string{"-nomad-binary", filepath.Join(dir, "nomad.exe"), "-data-dir", filepath.Join(dir, "dev-agent")})
+	options, err = parseDevAgentOptions([]string{
+		"-nomad-binary", filepath.Join(dir, "nomad.exe"), "-data-dir", filepath.Join(dir, "dev-agent"),
+		"-config", filepath.Join(ops, "nomad", "config", "dev-windows.hcl"),
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
