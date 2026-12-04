@@ -2839,7 +2839,11 @@ export function createUi( ports: UiPorts ) {
 	} );
 	const targetMenuHud = createTargetMenuHud( {
 		draw: hudDraw,
+		text,
 		skin,
+		// Port-only, not native (#3924): the default interface's menu reads
+		// the Experimental Player menu row; the later interface never does.
+		onClick: () => experimental.state().saved.playerMenuOnClick,
 		layouts: resLayoutResources,
 		images: () => v1696Resources.images(),
 		route: id => activate( id ),
@@ -7940,9 +7944,12 @@ export function createUi( ports: UiPorts ) {
 			}
 			if ( event.kind === "player-menu" ) {
 				// Port-only, not native (v1.696 interface, #5118): select the clicked player and open its menu.
+				// The default interface opens the same menu on its stationary
+				// left click while the Experimental Player menu row is on (#3924).
 				const gid = event.gid, entity = view?.entities.find( row => row.gid === gid && row.kind === "player" );
 				if (
-					!skin.v1696() || hudView.compact || activeNoticeDialog || view?.session?.phase !== "world" ||
+					(!skin.v1696() && !experimental.state().saved.playerMenuOnClick) || hudView.compact ||
+					activeNoticeDialog || view?.session?.phase !== "world" ||
 					!view.gameplay ||
 					!entity || entity.gid === view.gameplay.localGid
 				) return;
