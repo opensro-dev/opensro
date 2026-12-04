@@ -17,7 +17,7 @@ here so the coordinator reaches one module.
 import type { UiRect, UiQuad } from "@/engine/contracts/ui";
 import type { BuffViewerIcon } from "@/engine/foundation/ui/buff-viewer";
 import type { CloseControlId, UiAuthoredFrame, UiFrame } from "./frame-contract";
-import { frameParts, frameRing } from "@/engine/foundation/ui/frame-ring";
+import { frameParts, frameRing, nativeFrameParts } from "@/engine/foundation/ui/frame-ring";
 import { comboBoxChrome } from "@/engine/foundation/ui/combo-box";
 import { buttonAccess, buttonTextColor } from "@/engine/foundation/ui/button-state";
 import {
@@ -41,9 +41,6 @@ import { messageBoxLines, textMessageBoxLayout } from "@/engine/foundation/ui/te
 export { beginWindow, endWindow, unloadedImages } from "./admission";
 import { image, rect } from "./draw";
 import { buttonCaptionFit, type CaptionFit, wrappedLabelBand } from "./label-fit";
-
-// A game image path's own extension, before nativeImage maps it to its published file.
-const NATIVE_IMAGE_SUFFIX = ".ddj";
 
 export { image, rect } from "./draw";
 export {
@@ -161,21 +158,6 @@ export function label(
 
 /*
 ================
-chromeFrameParts
-
-The published images of the shared window frame, in frameParts() order.
-frame.chrome.frame is a game path ("Media/interface/frame/mframe_wnd_"),
-so each part goes through nativeImage, as the common window demand does;
-nativeImageFile takes a published URL stem and left every size unknown,
-which dropped the whole ring from the M window and every windowBox.
-================
-*/
-export function chromeFrameParts( frame: UiFrame ): readonly string[] {
-	return frameParts().map( part => nativeImage( frame.chrome.frame + part + NATIVE_IMAGE_SUFFIX ) );
-}
-
-/*
-================
 windowBox
 ================
 */
@@ -201,7 +183,7 @@ export function windowBox(
 		text = frame.text,
 		white = frame.white;
 	const r: UiRect = [ x, y, width, height ];
-	const parts = chromeFrameParts( frame );
+	const parts = nativeFrameParts( frame.chrome.frame );
 	blocks.push( r );
 	rect( frame, { r: r, color: [ .06, .075, .065, .96 ] } );
 	quads.push( ...frameRing( r, parts, parts.map( part => resources.size( part ) ), full ) );
