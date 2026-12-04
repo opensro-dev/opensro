@@ -115,7 +115,11 @@ type portalDestination struct {
 	// the reference server's teleport lookup by kind selects revival gates by: 1
 	// a fortress gate, 2 a fortress's revival gate.
 	gateKind uint8
-	recall   bool
+	// siegeFortress is the building's teleportbuilding column 56 (counted
+	// from 0), the fortress a field fort gate serves: the reference server's
+	// teleport lookup joins a field gate to its siege world through it.
+	siegeFortress string
+	recall        bool
 	// returnPoint is CanGotoResurrectPos (column 11): the reference
 	// server's teleport row reader gives the object service 9, the talk row
 	// that sends the player to their return point (0x7495 type 1).

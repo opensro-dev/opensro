@@ -382,8 +382,8 @@ func TestCampManualRaisesTheGuildsCamp(t *testing.T) {
 	joinSiegeGuild(rt, c, testAttackerGuild, fortressRoleCommander)
 	rt.RevivalRoll = func() (uint32, error) { return 0, nil }
 	point, ok := rt.fortressRevival(testDivision, c)
-	if !ok || point.world != world || point.spawn.RegionID != 0x62aa || point.spawn.X != 300 {
-		t.Fatalf("the attacker revived at %+v, want its camp", point)
+	if !ok || point.world != world || !onCampRing(simulation.Spawn{RegionID: camp.Spawn.RegionID, X: camp.Spawn.X, Z: camp.Spawn.Z}, point.spawn) {
+		t.Fatalf("the attacker revived at %+v, want 250 units from its camp %+v", point, camp.Spawn)
 	}
 	rt.Monsters.RestoreStructure(testDivision, camp.Gid, 0, structureDestroyedMask)
 	if point, ok = rt.fortressRevival(testDivision, c); !ok || point.world != instance.Pack(1, portalWorldLayer) {

@@ -152,10 +152,12 @@ func TestSiegeWorldLoginPlacesTheAttackerAtItsCamp(t *testing.T) {
 	if out := useManual(rt, c, testCampSlot, jangan, testCampZone); itemUseRefused(out) {
 		t.Fatalf("the camp manual was refused: %+v", out.Frames)
 	}
+	camp, _ := rt.guildCamp(testDivision, jangan, testAttackerGuild)
 	standBy(rt, c, 900)
 	world, pose := relogin(t, rt, c, clock.NowMs())
-	if world != instance.Pack(2, portalWorldLayer) || pose.RegionID != 0x62aa || pose.X != 300 {
-		t.Fatalf("the attacker logged in to %08x at %+v, want its camp", uint32(world), pose)
+	from := simulation.Spawn{RegionID: camp.Spawn.RegionID, X: camp.Spawn.X, Z: camp.Spawn.Z}
+	if world != instance.Pack(2, portalWorldLayer) || !onCampRing(from, pose) {
+		t.Fatalf("the attacker logged in to %08x at %+v, want 250 units from its camp %+v", uint32(world), pose, camp.Spawn)
 	}
 }
 

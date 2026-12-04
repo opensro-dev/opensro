@@ -34,6 +34,13 @@ import (
 	"opensro.online/server/internal/game/world/styria"
 )
 
+const (
+	// buildingSiegeFortressColumn is the teleportbuilding column (from 0)
+	// naming the fortress a field fort gate serves; "xxx" names none. The
+	// reference server's row reader fills it as the fifth codename string.
+	buildingSiegeFortressColumn = 56
+)
+
 // Both tables remain server-owned. The request carries neither a price nor a
 // position. Conditions are the ordered triples the native link check consumes.
 /*
@@ -98,6 +105,7 @@ func parsePortalCatalog(dir string) (*portalCatalog, error) {
 	buildings := map[uint32]bool{}
 	fortressGates := map[uint32]bool{}
 	gateKinds := map[uint32]uint8{}
+	siegeFortresses := map[uint32]string{}
 	// Port-only, not native: while SRO_ALEXANDRIA is off the catalogue skips
 	// Alexandria's appended gates, their buildings and every link to them.
 	hidden, err := alexandria.Hidden(dir)
@@ -132,6 +140,9 @@ func parsePortalCatalog(dir string) (*portalCatalog, error) {
 				gateKinds[id] = uint8(kind)
 			}
 			fortressGates[id] = r[12] == "1"
+		}
+		if len(r) > buildingSiegeFortressColumn {
+			siegeFortresses[id] = r[buildingSiegeFortressColumn]
 		}
 		if len(r) > 2 {
 			c.buildings[r[2]] = id
@@ -239,7 +250,7 @@ func parsePortalCatalog(dir string) (*portalCatalog, error) {
 			return nil, fmt.Errorf("teleportdata row %d names unknown world %d", i+1, world)
 		}
 		c.destinations[id] = portalDestination{id: id, ref: ref, code: r[2], building: buildings[ref],
-			fortressGate: fortressGates[ref], gateKind: gateKinds[ref], recall: recall == 1, returnPoint: returnPoint == 1, world: instance.DefinitionID(world),
+			fortressGate: fortressGates[ref], gateKind: gateKinds[ref], siegeFortress: siegeFortresses[ref], recall: recall == 1, returnPoint: returnPoint == 1, world: instance.DefinitionID(world),
 			spawn: simulation.Spawn{RegionID: uint16(region), X: xyz[0], Y: xyz[1], Z: xyz[2]}}
 		if ref != 0 {
 			if _, exists := c.sources[ref]; exists {

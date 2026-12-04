@@ -1152,6 +1152,7 @@ import { resourceErrorLines } from "@/engine/foundation/ui/resource-error";
 import { disconnectDialog } from "@/engine/foundation/ui/disconnect-dialog";
 import { noticeDialog, noticeDialogLines } from "@/engine/foundation/ui/notice-dialog";
 import { rebirthDialog } from "@/engine/foundation/ui/rebirth-dialog";
+import { fortressReviveLines, fortressReviveNotice } from "@/engine/foundation/ui/fortress-revive";
 import {
 	createResurrectionPrompt,
 	resurrectionBoxLayout,
@@ -2331,7 +2332,12 @@ export function createUi( ports: UiPorts ) {
 				changed = true;
 			}
 			if ( !(world && next.gameplay?.vitals?.find( v => v.gid === local )?.deathState) ) deathStateAt = null;
-			else if ( deathStateAt === null ) deathStateAt = now;
+			else if ( deathStateAt === null ) {
+				deathStateAt = now;
+				// 864AD0 state 1: a death during the fortress war shows the revive count.
+				const notice = fortressReviveNotice( next.gameplay?.fortress );
+				if ( notice ) notificationBanner.show( notice );
+			}
 		}
 		// Port-only: survival deaths return automatically, without the native town-rebirth prompt.
 		const definition = (next.gameplay?.fortress?.worldId ?? 0) & 65535;
@@ -10775,11 +10781,12 @@ export function createUi( ports: UiPorts ) {
 				event.kind === "drag" && event.id === "rebirth-drag" && rebirthDue && !deathDismissed &&
 				view?.session?.phase === "world"
 			) {
-				const layout = rebirthDialog( view.width, view.height, deathPosition ),
+				const war = !!fortressReviveLines( view.gameplay?.fortress, view.gameplay?.social?.guild ),
+					layout = rebirthDialog( view.width, view.height, deathPosition, war ),
 					next = rebirthDialog( view.width, view.height, [
 						layout.frame[0] + event.dx,
 						layout.frame[1] + event.dy
-					] );
+					], war );
 				deathPosition = [ next.frame[0], next.frame[1] ];
 				dirty = true;
 				return;
@@ -29463,7 +29470,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				}
 			}
 			if ( worldVisible && rebirthDue && !deathDismissed ) {
-				const layout = rebirthDialog( w, h, deathPosition ),
+				const reviveLines = fortressReviveLines( game?.fortress, game?.social?.guild ),
+					layout = rebirthDialog( w, h, deathPosition, !!reviveLines ),
 					art = nativeImage( ROOT + "interface/messagebox/msgbox_rebirth.ddj" ),
 					baseFile = ROOT + "interface/messagebox/msgbox_rebirth_button.ddj",
 					base = nativeImage( baseFile );
@@ -29498,11 +29506,15 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						full
 					)
 				);
+				const lines = reviveLines ?? [ "UIIT_MSG_MSGBOX_ASK_SELF_REBIRTH_2" ];
 				for (
-					const [key, r] of [ [ "UIIT_STT_CONFIRM_BOX", layout.title ], [
-						"UIIT_MSG_MSGBOX_ASK_SELF_REBIRTH_2",
-						layout.second
-					] ] as const
+					const [key, r] of [
+						[ "UIIT_STT_CONFIRM_BOX", layout.title ] as const,
+						...lines.flatMap( ( key, i ) => {
+							const r = layout.lines[i];
+							return r ? [ [ key, r ] as const ] : [];
+						} )
+					]
 				) quads.push( ...text.quads( hudCopy( key ), r, full, white, { hAlign: 1, vAlign: 0 } ) );
 				const tokens = guideTokens( hudCopy( "UIIT_MSG_MSGBOX_ASK_SELF_REBIRTH_1" ) ),
 					width = tokens.reduce( ( n, t ) => n + (t.kind === "text" ? text.run( t.value ).width : 0), 0 );
