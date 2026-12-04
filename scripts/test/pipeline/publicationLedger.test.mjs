@@ -734,6 +734,34 @@ test("after an unfinished run a kept file that still holds its committed bytes i
 	assert.equal( ledger.ownerUnfinished( "trust-untouched" ), false );
 });
 
+test("a refused commit records what its run wrote, so the next run keeps it without rerunning", async () => {
+	const written = await publicFile( "/assets/data/refusal-written.json", "made" );
+	const kept = await publicFile( "/assets/data/refusal-kept.json", "never committed" );
+	// A run writes one output and keeps another that no run ever committed:
+	// the commit refuses the kept one only.
+	ledger.beginPublication( "trust-refusal" );
+	ledger.claimPublicFile( written, Buffer.from( "made" ) );
+	await ledger.claimKeptOutput( kept, [] );
+	ledger.abandonPublication();
+	ledger.beginPublication( "trust-refusal" );
+	ledger.claimPublicFile( written, Buffer.from( "made" ) );
+	await ledger.claimKeptOutput( kept, [] );
+	const refusal = await ledger.commitPublication().catch( error => error );
+	assert.deepEqual( refusal.refused, [ "/assets/data/refusal-kept.json" ] );
+	assert.ok( ledger.ownerUnfinished( "trust-refusal" ) );
+	// The next run replays the written output's lane (it keeps the file)
+	// and reruns the refused one: it commits, the kept file checked by hash.
+	ledger.beginPublication( "trust-refusal" );
+	await ledger.claimKeptOutput( written, [] );
+	ledger.claimPublicFile( kept, Buffer.from( "never committed" ) );
+	await ledger.commitPublication();
+	assert.deepEqual( (await recordedDigests( "trust-refusal" ))["/assets/data/refusal-written.json"], [
+		await sha( "made" ),
+		4
+	] );
+	assert.equal( ledger.ownerUnfinished( "trust-refusal" ), false );
+});
+
 test("an abandoned run keeps its marker", async () => {
 	ledger.beginPublication( "trust-abandoned" );
 	ledger.abandonPublication();
