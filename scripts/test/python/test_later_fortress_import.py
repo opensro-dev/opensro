@@ -232,6 +232,50 @@ class NativeIdsTest(unittest.TestCase):
 			self.assertIsNone(fortress.stage_summons(bandit.SPEC, variant, later_tables.Archive.of({}),
 				{"fortressRow": ["1", "6"], "later": {}}, []))
 
+	def test_forge_rows_take_the_shipped_ids_and_skip_what_v150_lacks(self):
+		# v1.188's Bandit list: a barricade and the scroll v1.150 lacks;
+		# Jangan's row is another fortress's.
+		forge = [["1", "6", "10591", "6667", "122", "7"], ["1", "6", "24997", "1203834", "5472", "1320"],
+			["1", "1", "10588", "1500000", "6819", "450"], ["0", "6", "10588", "1", "1", "1"]]
+		later = {"10591": "ITEM_FORT_MANUAL_BARRICADE", "24997": "ITEM_FORT_SCROLL_HYEONGCHEON",
+			"10588": "ITEM_FORT_TABLET_HANGA_GOLD"}
+		native = {"ITEM_FORT_MANUAL_BARRICADE": "19231", "ITEM_FORT_TABLET_HANGA_GOLD": "19228"}
+		rows, skipped = fortress.forge_rows(bandit.SPEC, forge, "6", later, native)
+		self.assertEqual(rows, [["1", "6", "19231", "6667", "122", "7"]])
+		self.assertEqual(skipped, ["ITEM_FORT_SCROLL_HYEONGCHEON"])
+		# Hotan's list drops TAESE the same way.
+		rows, skipped = fortress.forge_rows(hotan.SPEC, [["1", "3", "25000", "1", "1", "1"]], "3",
+			{"25000": "ITEM_FORT_SCROLL_TAESE"}, native)
+		self.assertEqual((rows, skipped), ([], ["ITEM_FORT_SCROLL_TAESE"]))
+		with self.assertRaisesRegex(ValueError, "10591"):
+			fortress.forge_rows(bandit.SPEC, forge, "6", {}, native)
+
+	def test_forge_rows_join_the_table_and_leave_it(self):
+		jangan = ["1", "1", "19228", "1500000", "6819", "450"]
+		read = later_tables.Archive.of({
+			"siegefortressitemforge.txt": monsters.encode_rows([["1", "1", "10588", "1", "1", "1"],
+				["1", "6", "10591", "6667", "122", "7"], ["1", "6", "24997", "1203834", "5472", "1320"]]),
+			"itemdata.txt": monsters.encode_rows([["1", "10588", "ITEM_FORT_TABLET_HANGA_GOLD"],
+				["1", "10591", "ITEM_FORT_MANUAL_BARRICADE"], ["1", "24997", "ITEM_FORT_SCROLL_HYEONGCHEON"]])})
+		source = {"fortressRow": ["1", "6", "FORTRESS_BIJEOKDAN"]}
+		with tempfile.TemporaryDirectory() as tmp, scratch_variant(tmp) as variant:
+			variant.write(text("siegefortressitemforge.txt"), monsters.encode_rows([jangan]))
+			variant.write(text("itemdata.txt"), monsters.encode_rows([["1", "19228", "ITEM_FORT_TABLET_HANGA_GOLD"],
+				["1", "19231", "ITEM_FORT_MANUAL_BARRICADE"]]))
+			# A rerun replaces the fortress's rows rather than adding twice.
+			for _ in range(2):
+				owned, skipped = fortress.stage_forge(bandit.SPEC, variant, read, source)
+			self.assertEqual((owned, skipped), (6, ["ITEM_FORT_SCROLL_HYEONGCHEON"]))
+			self.assertEqual(tables.table_rows(variant.read(text("siegefortressitemforge.txt"))),
+				[jangan, ["1", "6", "19231", "6667", "122", "7"]])
+			fortress.remove_owned(bandit.SPEC, variant, {"forgeFortress": owned, "files": []})
+			self.assertEqual(tables.table_rows(variant.read(text("siegefortressitemforge.txt"))), [jangan])
+
+	def test_a_source_with_no_forge_table_adds_none(self):
+		with tempfile.TemporaryDirectory() as tmp, scratch_variant(tmp) as variant:
+			self.assertEqual(fortress.stage_forge(bandit.SPEC, variant, later_tables.Archive.of({}),
+				{"fortressRow": ["1", "6"]}), (None, []))
+
 
 # ================
 # text

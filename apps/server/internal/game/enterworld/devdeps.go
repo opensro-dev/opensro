@@ -478,6 +478,12 @@ func NewDevDepsWithRoster(paths DevPaths, textdata *TextdataCatalogs, roster *Ro
 			return append(rows, monsterSpawns.MonsterRefObjSnapshot(monsters)...)
 		},
 	}
+	// Every fortress's forge group, keyed by fortress id (siegeforge.go).
+	forgeGroups, err := ReadSiegeItemForgeGroups(textdataDir, items)
+	if err != nil {
+		return nil, fmt.Errorf("bootstrap: %w", err)
+	}
+	deps.SiegeItemForgeGroups = forgeGroups
 	// The RefObj snapshot's inputs are all loaded above and never
 	// mutated afterwards, so Build may memoize the filtered snapshot
 	// instead of rebuilding the catalogues per entry (#1820).

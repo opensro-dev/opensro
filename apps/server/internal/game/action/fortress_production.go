@@ -62,18 +62,52 @@ type fortressForgeRow struct {
 
 /*
 ================
-fortressForgeRows
+fortressForgeTable
 
-The forge rows by item, from the bootstrap's projection of
-siegefortressitemforge.txt (enterworld.DefaultSiegeItemForgeGroups), so
-the price the server charges is the one the window shows.
+The forge rows by fortress, then by item: the reference server's start
+looks the row up by the request's fortress and the item, and refuses 3
+when that fortress does not list it.
 ================
 */
-func fortressForgeRows() map[uint32]fortressForgeRow {
-	out := map[uint32]fortressForgeRow{}
-	for _, group := range enterworld.DefaultSiegeItemForgeGroups() {
+type fortressForgeTable map[uint32]map[uint32]fortressForgeRow
+
+/*
+================
+loadFortressForges
+
+siegefortressitemforge.txt from dir, through the reader the bootstrap
+publishes (enterworld.ReadSiegeItemForgeGroups), so the price the server
+charges is the one the window shows.
+================
+*/
+func loadFortressForges(dir string) (fortressForgeTable, error) {
+	groups, err := enterworld.ReadSiegeItemForgeGroups(dir, nil)
+	if err != nil {
+		return nil, err
+	}
+	table := fortressForgeTable{}
+	for _, group := range groups {
+		rows := map[uint32]fortressForgeRow{}
 		for _, item := range group.Items {
-			out[item.RefObjID] = fortressForgeRow{gold: item.Gold, gp: item.GP, minutes: item.Minutes}
+			rows[item.RefObjID] = fortressForgeRow{gold: item.Gold, gp: item.GP, minutes: item.Minutes}
+		}
+		table[group.GroupID] = rows
+	}
+	return table, nil
+}
+
+/*
+================
+refs
+
+Every item any fortress forges, each once (the commerce seed's union).
+================
+*/
+func (t fortressForgeTable) refs() map[uint32]bool {
+	out := map[uint32]bool{}
+	for _, rows := range t {
+		for id := range rows {
+			out[id] = true
 		}
 	}
 	return out
@@ -280,7 +314,7 @@ func (rt *Runtime) fortressProductionStart(division string, c *enterworld.Charac
 	if code := rt.fortressProducer(division, c, holder, p); code != 0 {
 		return fortressRefusal(request.Action, code)
 	}
-	row, ok := rt.fortressForges[request.Reference]
+	row, ok := rt.fortressForges[request.Fortress][request.Reference]
 	if !ok || rt.trainerItem(request.Reference) != p.trainer {
 		return fortressRefusal(request.Action, domain.FortressForgeErrUnknown)
 	}

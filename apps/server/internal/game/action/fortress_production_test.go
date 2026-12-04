@@ -58,10 +58,10 @@ func fortressForgeFixture(t *testing.T) (*doorRuntime, int64) {
 		items[row.codename] = &enterworld.ItemRef{RefObjID: row.ref, Codename: row.codename, TypeIDs: row.typeIDs,
 			NativeFields: enterworld.NewNativeFields(map[string]float64{"maxStack": 50})}
 	}
-	rt.fortressForges = map[uint32]fortressForgeRow{
+	rt.fortressForges = fortressForgeTable{fortressTaxTestID: {
 		forgeTestSmithItem:   {gold: 32417, gp: 590, minutes: 10},
 		forgeTestTrainerItem: {gold: 5400, gp: 36, minutes: 130},
-	}
+	}}
 	holder, _ := rt.Fortresses.Get(testDivision, fortressTaxTestID)
 	return d, holder.GuildID
 }
