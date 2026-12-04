@@ -1140,7 +1140,7 @@ bootstrap
 			const b = value as {
 				inventorySlotCount?: number;
 				equipmentSlotCount?: number;
-				itemCooldowns?: { group: number; remainingMs: number; }[];
+				itemCooldowns?: { group: number; refObjId?: number; remainingMs: number; }[];
 				refItemSnapshot?: {
 					icon?: string;
 					name?: string;
@@ -1227,18 +1227,23 @@ bootstrap
 			// Item groups still cooling down at entry (a teleport re-enters the world):
 			// the server keeps refusing them, so the icons keep their sweep. The sweep's
 			// length is the group's authored duration; unknown, it is the time left.
+			// Group 0 times one item reference (#5326), so its row names the reference.
 			for ( const row of b.itemCooldowns ?? [] ) {
 				if ( !Number.isInteger( row.group ) || !Number.isInteger( row.remainingMs ) || row.remainingMs <= 0 ) {
 					continue;
 				}
-				const authored = [ ...tooltipRefs.values() ].map( t =>
-					t.fields
-				).find( f => f.useCooldownGroup524 === row.group && (f.useCooldownDuration528 ?? 0) > 0 )
-					?.useCooldownDuration528 ?? 0;
+				const refObjId = row.group ? undefined : row.refObjId;
+				if ( !row.group && !Number.isInteger( refObjId ) ) continue;
+				const authored = (refObjId === undefined ?
+					[ ...tooltipRefs.values() ].map( t => t.fields ).find( f =>
+						f.useCooldownGroup524 === row.group && (f.useCooldownDuration528 ?? 0) > 0
+					) :
+					tooltipRefs.get( refObjId )?.fields)?.useCooldownDuration528 ?? 0;
 				const durationMs = Math.max( authored, row.remainingMs );
 				itemCooldowns = [ ...itemCooldowns, {
 					category: 18,
 					group: row.group,
+					...(refObjId === undefined ? {} : { refObjId }),
 					startedAtMs: receivedAtMs - (durationMs - row.remainingMs),
 					durationMs
 				} ];

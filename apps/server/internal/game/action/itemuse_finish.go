@@ -186,10 +186,7 @@ func (rt *Runtime) spendQueuedItemUse(character *enterworld.Character, request w
 		remaining := rt.consumeItemUseRow(character, rowIndex)
 		// The v1.188 use handler arms the group only once a use succeeded.
 		if group, cooltimeMs, has := nativeItemCooltime(ref); has {
-			if character.ItemGroupCooldowns == nil {
-				character.ItemGroupCooldowns = map[uint32]int64{}
-			}
-			character.ItemGroupCooldowns[group] = nowMs + cooltimeMs
+			armItemCooldown(character, ref, group, nowMs+cooltimeMs)
 		}
 		*result = OpResult{Frames: []wire.Frame{
 			{Opcode: wire.OpItemUseResponse,
@@ -216,4 +213,44 @@ func nativeItemCooltime(ref *enterworld.ItemRef) (uint32, int64, bool) {
 		return 0, 0, false
 	}
 	return uint32(ref.NativeFields.Get("useCooldownGroup524")), int64(duration), true
+}
+
+/*
+================
+itemCooldownUntil
+
+When the item's COOLTIME ends for the character. A non-zero group word
+times the group every item of it shares; group 0 times the item's own
+reference, so each group-0 item type runs its own clock: the v1.188
+server's cooldown check reads a second map keyed by the item's ref id
+when the group word is 0.
+================
+*/
+func itemCooldownUntil(c *enterworld.Character, ref *enterworld.ItemRef, group uint32) int64 {
+	if group == 0 {
+		return c.ItemRefCooldowns[ref.RefObjID]
+	}
+	return c.ItemGroupCooldowns[group]
+}
+
+/*
+================
+armItemCooldown
+
+Start the item's COOLTIME until untilMs, in the same key space
+itemCooldownUntil reads.
+================
+*/
+func armItemCooldown(c *enterworld.Character, ref *enterworld.ItemRef, group uint32, untilMs int64) {
+	if group == 0 {
+		if c.ItemRefCooldowns == nil {
+			c.ItemRefCooldowns = map[uint32]int64{}
+		}
+		c.ItemRefCooldowns[ref.RefObjID] = untilMs
+		return
+	}
+	if c.ItemGroupCooldowns == nil {
+		c.ItemGroupCooldowns = map[uint32]int64{}
+	}
+	c.ItemGroupCooldowns[group] = untilMs
 }

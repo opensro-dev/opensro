@@ -86,11 +86,13 @@ EntryItemCooldown
 
 An item cooldown group still running at entry (a scroll or a premium item
 whose use started it). Remaining time is relative to entry creation; the browser
-reads the sweep's length from the group's authored duration.
+reads the sweep's length from the group's authored duration. Group 0 times one
+item reference (#5326), which RefObjID names; a tab that predates it skips it.
 ================
 */
 type EntryItemCooldown struct {
 	Group       uint32 `json:"group"`
+	RefObjID    uint32 `json:"refObjId,omitempty"`
 	RemainingMs uint32 `json:"remainingMs"`
 }
 
@@ -108,12 +110,38 @@ func entryItemCooldowns(deps *Deps, character *Character) []EntryItemCooldown {
 	now := deps.clock().UnixMilli()
 	rows := []EntryItemCooldown{}
 	for group, until := range character.ItemGroupCooldowns {
-		remaining := until - now
-		if remaining <= 0 || remaining > int64(^uint32(0)) {
-			continue
+		// Group 0 is timed per reference (ItemRefCooldowns); a key 0 left
+		// from before that split no longer holds any item.
+		if remaining, ok := entryRemainingMs(until, now); ok && group != 0 {
+			rows = append(rows, EntryItemCooldown{Group: group, RemainingMs: remaining})
 		}
-		rows = append(rows, EntryItemCooldown{Group: group, RemainingMs: uint32(remaining)})
 	}
-	sort.Slice(rows, func(i, j int) bool { return rows[i].Group < rows[j].Group })
+	for ref, until := range character.ItemRefCooldowns {
+		if remaining, ok := entryRemainingMs(until, now); ok {
+			rows = append(rows, EntryItemCooldown{RefObjID: ref, RemainingMs: remaining})
+		}
+	}
+	sort.Slice(rows, func(i, j int) bool {
+		if rows[i].Group != rows[j].Group {
+			return rows[i].Group < rows[j].Group
+		}
+		return rows[i].RefObjID < rows[j].RefObjID
+	})
 	return rows
+}
+
+/*
+================
+entryRemainingMs
+
+The time left on a clock ending at untilMs, false when it has ended or is
+too far out for the entry row's 32-bit field.
+================
+*/
+func entryRemainingMs(untilMs, nowMs int64) (uint32, bool) {
+	remaining := untilMs - nowMs
+	if remaining <= 0 || remaining > int64(^uint32(0)) {
+		return 0, false
+	}
+	return uint32(remaining), true
 }

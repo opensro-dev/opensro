@@ -76,7 +76,7 @@ func (rt *Runtime) useTempleHole(division string, c *enterworld.Character, ref *
 		return false
 	}
 	group, cooltimeMs, hasCooltime := itemCooltime(ref)
-	if hasCooltime && c.ItemGroupCooldowns[group] > nowMs {
+	if hasCooltime && itemCooldownUntil(c, ref, group) > nowMs {
 		*result = itemUseFailure(wire.ErrCodeItemReuseDelay)
 		return false
 	}
@@ -115,10 +115,7 @@ func (rt *Runtime) useTempleHole(division string, c *enterworld.Character, ref *
 		return false
 	}
 	if hasCooltime {
-		if c.ItemGroupCooldowns == nil {
-			c.ItemGroupCooldowns = map[uint32]int64{}
-		}
-		c.ItemGroupCooldowns[group] = nowMs + cooltimeMs
+		armItemCooldown(c, ref, group, nowMs+cooltimeMs)
 	}
 	remaining := rt.consumeItemUseRow(c, rowIndex)
 	*result = OpResult{Frames: []wire.Frame{{
