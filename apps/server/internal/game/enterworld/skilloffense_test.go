@@ -177,3 +177,32 @@ func TestProjectileAdmissionRequiresCompleteSingleArrowShape(t *testing.T) {
 		})
 	}
 }
+
+/*
+================
+TestKnockbackIndexedOnEveryRow
+
+The server's skill loader indexes kb on every row, not only on the
+player attacks this decoder admits: a monster or fortress row it
+refuses (here a bare pulse with frostbite and kb, as FORT_STONE_05)
+still knocks back.
+================
+*/
+func TestKnockbackIndexedOnEveryRow(t *testing.T) {
+	fields := make([]string, 118)
+	for i := range fields {
+		fields[i] = "0"
+	}
+	fields[0] = "1"
+	for i, value := range []int64{0x6662, 260, 40, 0x6b62, 50, 35} {
+		fields[skilldataColEncodedTail+i] = strconv.FormatInt(value, 10)
+	}
+	var row SkillRow
+	parseSkillOffense(fields, &row)
+	if row.OffenseRefusal == "" {
+		t.Fatal("the bare status row was admitted as a player attack")
+	}
+	if row.Knockback != (SkillKnockback{Present: true, Chance: 50, Distance: 35}) {
+		t.Fatalf("knockback %+v, want chance 50 distance 35", row.Knockback)
+	}
+}
