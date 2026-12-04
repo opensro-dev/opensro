@@ -231,14 +231,40 @@ const (
 	castKeyFNVPrime  = 1099511628211
 )
 
+// The companion fold's fact markers (castCompanionsKey): each names
+// one companion fact in the fold, clear of the identity bytes it
+// neighbours.
+const (
+	castKeySummoned         = 0xa1
+	castKeyCompanionDead    = 0xb0
+	castKeyCompanionAlive   = 0xb1
+	castKeyExpansionAllowed = 0xc1
+)
+
+/*
+================
+castKeyMix
+
+One FNV-1a fold step.
+================
+*/
+func castKeyMix(h, v uint64) uint64 {
+	h ^= v
+	h *= castKeyFNVPrime
+	return h
+}
+
 /*
 ================
 castCopyKey
 
 Every value EntryActionSpeed's chain reads from the character record,
 at the granularity it reads it at - the audit the cast-root banner in
-skillcooldown.go keeps: the projection core (level, resolved max
-level, strength, intellect), the wanted streak level, the dressed
+skillcooldown.go keeps: the projection core (the level by value; the
+high-water level's presence and below-level verdict, and the base
+stats' presence - the projection validates those and builds its base
+writes from the level alone, so a stat-point spend moves nothing it
+consumes), the wanted streak level, the dressed
 job, the worn suit tier, the slot-8 relation verdicts (job, cape,
 suit), the body status, the life verdict, the attack-pet world
 verdict, and per companion the identity, summoned and alive facts
@@ -253,10 +279,9 @@ and TestEntryActionSpeedCastCopyMatchesFullCopy guard the set.
 type castCopyKey struct {
 	level         int64
 	hasLevel      bool
-	maxLevel      int64
-	strength      int64
+	hasMaxLevel   bool
+	maxBelowLevel bool
 	hasStrength   bool
-	intellect     int64
 	hasIntellect  bool
 	bodyStatus    uint8
 	alive         bool
@@ -274,9 +299,12 @@ type castCopyKey struct {
 ================
 castCopyKeyOf
 
-The live record's castCopyKey: pointer facts read as (value, stands)
-pairs, the max level resolved the way the projection resolves it
-(MaxLevel, or Level when MaxLevel stands nil).
+The live record's castCopyKey: the level by value, the other
+projection-core fields at the granularity the projection consumes
+them - the high-water level by whether it stands, and whether it
+stands below the level (the projection's one error over it; without
+it the mark resolves to the level itself), the base stats by
+whether they stand.
 ================
 */
 func (rt *Runtime) castCopyKeyOf(division string, c *enterworld.Character) castCopyKey {
@@ -284,18 +312,17 @@ func (rt *Runtime) castCopyKeyOf(division string, c *enterworld.Character) castC
 	if c.Level != nil {
 		key.level, key.hasLevel = *c.Level, true
 	}
-	maxLevel := c.MaxLevel
-	if maxLevel == nil {
-		maxLevel = c.Level
-	}
-	if maxLevel != nil {
-		key.maxLevel = *maxLevel
+	if c.MaxLevel != nil {
+		key.hasMaxLevel = true
+		if c.Level != nil && *c.MaxLevel < *c.Level {
+			key.maxBelowLevel = true
+		}
 	}
 	if c.Strength != nil {
-		key.strength, key.hasStrength = *c.Strength, true
+		key.hasStrength = true
 	}
 	if c.Intellect != nil {
-		key.intellect, key.hasIntellect = *c.Intellect, true
+		key.hasIntellect = true
 	}
 	key.bodyStatus = c.NativeBodyStatus
 	key.alive = enterworld.CharacterAlive(c)
@@ -320,32 +347,27 @@ the expansion verdict. FNV-1a by hand; allocates nothing.
 */
 func (rt *Runtime) castCompanionsKey(division string, c *enterworld.Character) uint64 {
 	h := uint64(castKeyFNVOffset)
-	mix := func(v uint64) {
-		h ^= v
-		h *= castKeyFNVPrime
-	}
 	count := uint64(0)
 	c.VisitCompanions(func(pet *domain.CharacterCOS) bool {
 		count++
-		mix(uint64(pet.GID))
+		h = castKeyMix(h, uint64(pet.GID))
 		for i := 0; i < len(pet.Codename); i++ {
-			mix(uint64(pet.Codename[i]))
+			h = castKeyMix(h, uint64(pet.Codename[i]))
 		}
 		if pet.Summoned {
-			mix(0xa1)
+			h = castKeyMix(h, castKeySummoned)
 		}
 		if pet.CurrentHP == 0 {
-			mix(0xb0)
+			h = castKeyMix(h, castKeyCompanionDead)
 		} else {
-			mix(0xb1)
+			h = castKeyMix(h, castKeyCompanionAlive)
 		}
 		if rt.petExpansionAllowed(c, pet) {
-			mix(0xc1)
+			h = castKeyMix(h, castKeyExpansionAllowed)
 		}
 		return true
 	})
-	mix(count)
-	return h
+	return castKeyMix(h, count)
 }
 
 /*
@@ -366,7 +388,12 @@ func (rt *Runtime) keptCastCopy(divisionID string, character *enterworld.Charact
 	if _, wired := rt.deps.WriteEpoch(character); !wired || rt.castCopy != nil {
 		return rt.characterSnapshotCast(divisionID, character)
 	}
+	// The key walks the live record's fields: hold the read door for
+	// that walk, as a miss's clone does, and let it go before the
+	// cache lookup and any clone.
+	guard := rt.deps.AcquireRead(divisionID)
 	key := rt.castCopyKeyOf(divisionID, character)
+	guard.Release()
 	kept := &rt.keptCasts
 	kept.mu.Lock()
 	entry, found := kept.cur[character]

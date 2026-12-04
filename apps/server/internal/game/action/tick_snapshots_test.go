@@ -15,6 +15,7 @@ package action
 import (
 	"fmt"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"opensro.online/server/internal/data/store"
@@ -342,6 +343,29 @@ func TestKeptCastCopyOutlivesTheTick(t *testing.T) {
 		t.Fatal("a write to unconsumed state retired the kept copy")
 	}
 
+	// A stat-point spend moves no consumed input either: the
+	// projection validates the base stats' presence and builds its
+	// base writes from the level alone.
+	write("stat spend", func() { *c.Strength++ })
+	if spent := rt.keptCastCopy(testDivision, c); spent != second {
+		t.Fatal("a stat-point spend retired the kept copy")
+	}
+
+	// The high-water level likewise: its value above the level is
+	// not consumed, but its fall below the level is the projection's
+	// error, so only the fall retires the copy.
+	write("high-water level", func() {
+		mark := *c.Level + 50
+		c.MaxLevel = &mark
+	})
+	if marked := rt.keptCastCopy(testDivision, c); marked != second {
+		t.Fatal("a high-water level move retired the kept copy")
+	}
+	write("high-water fall", func() { *c.MaxLevel = *c.Level - 1 })
+	if fallen := rt.keptCastCopy(testDivision, c); fallen == second {
+		t.Fatal("the high-water level's fall below the level did not retire the kept copy")
+	}
+
 	// The level feeds the projection's base writes: it retires the
 	// copy, and the fresh clone carries it.
 	write("level", func() { *c.Level++ })
@@ -355,6 +379,57 @@ func TestKeptCastCopyOutlivesTheTick(t *testing.T) {
 	if again := rt.keptCastCopy(testDivision, c); again == leveled {
 		t.Fatal("a copy no read touched for a full tick was still kept")
 	}
+}
+
+/*
+================
+TestKeptCastCopyReadsRaceDoorWrites
+
+The kept copy's key walks the live record on every read, so the
+walk must hold the store's read door while door writes land on the
+same fields (the -race suite is what sees it). A writer loops the
+writing door over the fields the key dereferences while the reads
+run; without the door the walk races the writes, and a torn
+companion walk could panic outright.
+================
+*/
+func TestKeptCastCopyReadsRaceDoorWrites(t *testing.T) {
+	d := tickSnapshotDoorRuntime(t)
+	rt, c := d.rt, d.character
+
+	const reads = 500
+	done := make(chan struct{})
+	var writer sync.WaitGroup
+	writer.Add(1)
+	go func() {
+		defer writer.Done()
+		for {
+			select {
+			case <-done:
+				return
+			default:
+			}
+			rt.deps.Update(c, "kept-cast-race", func() bool {
+				if c.CurrentHP == nil {
+					hp := int64(90)
+					c.CurrentHP = &hp
+				} else if *c.CurrentHP > 1 {
+					*c.CurrentHP--
+				} else {
+					*c.CurrentHP = 90
+				}
+				*c.Level = 3 - *c.Level
+				return true
+			})
+		}
+	}()
+	for range reads {
+		if got := rt.keptCastCopy(testDivision, c); got == nil {
+			t.Fatal("a raced read returned nothing")
+		}
+	}
+	close(done)
+	writer.Wait()
 }
 
 /*
