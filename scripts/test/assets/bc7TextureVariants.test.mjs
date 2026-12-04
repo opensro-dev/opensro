@@ -23,7 +23,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, w
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { buildBc7TextureVariants } from "../../build/textures/buildBc7TextureVariants.mjs";
+import { bc7TexturesEnabled, buildBc7TextureVariants } from "../../build/textures/buildBc7TextureVariants.mjs";
+import { RESOURCE_BUILD_STEPS } from "../../build/resourceBuild.mjs";
 import { openStore } from "../../build/graph/store.mjs";
 import { textureVariantPath } from "../../../apps/client-next/src/engine/foundation/assets/texture-variants.ts";
 import {
@@ -155,6 +156,19 @@ The file a public path's BC7 variant is published at under out.
 function variantFile( out, publicPath ) {
 	return path.join( out, "client-public", ...textureVariantPath( publicPath, "bc7" ).split( "/" ) );
 }
+
+test("the BC7 set is opt-in under its build setting's words", () => {
+	assert.equal( bc7TexturesEnabled( { SRO_BC7_TEXTURES: "1" } ), true );
+	assert.equal( bc7TexturesEnabled( { SRO_BC7_TEXTURES: "on" } ), true );
+	assert.equal( bc7TexturesEnabled( { SRO_BC7_TEXTURES: "0" } ), false );
+	assert.equal( bc7TexturesEnabled( { SRO_BC7_TEXTURES: "off" } ), false );
+	assert.equal( bc7TexturesEnabled( {} ), false );
+});
+
+test("the build's BC7 step skips while the set is not opted into", async () => {
+	// The default build (no SRO_BC7_TEXTURES) encodes and publishes nothing.
+	assert.deepEqual( await RESOURCE_BUILD_STEPS.buildBc7TextureVariants(), { skipped: true } );
+});
 
 test("the BC7 pass re-encodes only the BC2 textures, level for level, with their picking masks", async ( t ) => {
 	if ( process.platform !== "win32" ) {

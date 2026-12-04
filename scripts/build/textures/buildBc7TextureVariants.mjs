@@ -15,6 +15,14 @@ CPU codec, so a variant keeps its source's level count and dimensions
 exactly (bc7VariantEncode.mjs); results are cached by the source's
 SHA-256 under the encoder pin.
 
+The set is opt-in (SRO_BC7_TEXTURES=1, build-settings.json), the way
+the HD set is: an ordinary build encodes nothing and publishes no
+variants, the pack index lists no texture-variants-bc7 group and a
+release uploads none of the set's bytes. A client whose Experimental
+"BC7 textures" row is on reads the original texture where no variant
+is published, so the row stays harmless against such a build. A build
+that opts in keeps the set exactly as it was.
+
 A variant has no CPU decoder, so picking cannot read its alpha back.
 Each one whose source has any alpha below 255 carries that alpha
 (level 0, one byte a texel, decoded bit-exactly from the BC2 blocks)
@@ -53,6 +61,7 @@ import { defineAction, outputPath } from "../graph/action.mjs";
 import { keyOf, materialize, openStore, readRecord, storeOutputs } from "../graph/store.mjs";
 import path from "node:path";
 import { CLIENT_PUBLIC_ROOT, generatedPath, sharedCachePath } from "../../lib/generatedRoot.mjs";
+import { switchOn } from "../../lib/buildSettings.mjs";
 import { claimPublicFile, isPublicationOpen } from "../shared/publicationLedger.mjs";
 import { ENCODERS, encoderPath } from "./encoders.mjs";
 import { BC7_ENCODE_MODULE, BC7_SOURCE_FORMAT, encodeBc7Texture, pickAlphaSection } from "./bc7VariantEncode.mjs";
@@ -70,12 +79,30 @@ const D3DFMT_DXT3 = 0x33545844;
 // The fourcc's offset in an NTX header (textureContainers.mjs ntxContainer).
 const NTX_FORMAT_OFFSET = 12;
 
+// The build setting that opts into this set (build-settings.json).
+export const BC7_TEXTURES_FLAG = "SRO_BC7_TEXTURES";
+
+/*
+================
+bc7TexturesEnabled
+
+The BC7 lane is opt-in (SRO_BC7_TEXTURES=1): its encode re-encodes
+every BC2 texture through texconv, so ordinary builds skip it and
+ship no variants, while a build that wants the set asks for it. The
+default is the original BC2 textures alone.
+================
+*/
+export function bc7TexturesEnabled( env = process.env ) {
+	return switchOn( BC7_TEXTURES_FLAG, env );
+}
+
 /*
 ================
 options
 ================
 */
 function options( argv ) {
+	/** @type {{ jobs: number, only: string, limit: number, out: string | null, roundtrip: string | null }} */
 	const out = {
 		jobs: buildJobs(),
 		only: "/assets/",
@@ -170,6 +197,10 @@ the two sets never collide in the store.
 ================
 */
 function bc7TextureVariantAction( publicPath, roots ) {
+	// The walk admits only paths textureVariantPath maps; anything else
+	// reaching here broke that rule, and has no output to name.
+	const variantPath = textureVariantPath( publicPath, VARIANT );
+	if ( !variantPath ) throw new Error( `BC7 texture variant ${publicPath} has no variant path` );
 	return defineAction( {
 		name: `texture-variant-bc7:${publicPath}`,
 		// The pass replaces a variant whole (it removes the target
@@ -178,7 +209,7 @@ function bc7TextureVariantAction( publicPath, roots ) {
 		inputRoot: roots.source,
 		inputs: [ publicPath.slice( 1 ) ],
 		outputRoot: roots.output,
-		outputs: [ textureVariantPath( publicPath, VARIANT ).replace( /^\//, "" ) ],
+		outputs: [ variantPath.replace( /^\//, "" ) ],
 		code: [ BC7_ENCODE_MODULE ],
 		params: { encoder: ENCODERS.texconv.version },
 		run: async () => {
@@ -313,7 +344,7 @@ export async function buildBc7TextureVariants( flags = {} ) {
 				const action = store ? bc7TextureVariantAction( publicPath, roots ) : null;
 				const key = store ? await keyOf( store, action ) : null;
 				const record = store ? await readRecord( store, key ) : undefined;
-				if ( record ) {
+				if ( record && store && action ) {
 					// The source bytes stay unread; the digest still
 					// reaches usedDigests so the encoder cache keeps
 					// the entry a later action miss falls back on.
@@ -343,7 +374,9 @@ export async function buildBc7TextureVariants( flags = {} ) {
 				else encoded++;
 				if ( mask.length ) masked++;
 				const variant = Buffer.concat( [ levels, mask ] );
-				const target = path.join( outputRoot, ...textureVariantPath( publicPath, VARIANT ).split( "/" ) );
+				const variantPath = textureVariantPath( publicPath, VARIANT );
+				if ( !variantPath ) throw new Error( `BC7 texture variant ${publicPath} has no variant path` );
+				const target = path.join( outputRoot, ...variantPath.split( "/" ) );
 				mkdirSync( path.dirname( target ), { recursive: true } );
 				// A new file renamed over the target, never a write through
 				// a link sharing the cache entry's bytes (publishVariant).

@@ -19,7 +19,7 @@ summary it prints (resourceBuildSummary.mjs).
 
 import { produceAllFamilies } from "./families/looseFamilies.mjs";
 import { buildTextureVariants } from "./textures/buildTextureVariants.mjs";
-import { buildBc7TextureVariants } from "./textures/buildBc7TextureVariants.mjs";
+import { bc7TexturesEnabled, buildBc7TextureVariants } from "./textures/buildBc7TextureVariants.mjs";
 import { buildHdTextureVariants } from "./textures/buildHdTextureVariants.mjs";
 import { buildHdTexturePacks, hdTexturesEnabled } from "./textures/buildHdTexturePacks.mjs";
 import { buildUiImagePreloadManifest } from "./uiImagePreload.mjs";
@@ -142,6 +142,25 @@ async function pruneBuildCachesStep() {
 
 /*
 ================
+buildBc7TextureVariantsStep
+
+The BC7 set's encode (#2060), behind its opt-in flag
+(buildBc7TextureVariants.mjs): ordinary builds skip it, so the
+multi-minute texconv encode and the set's bytes are never a surprise
+inside a full build or a release upload. With it off the pack index
+lists no BC7 group either (assetPackGroups.mjs reads the same flag).
+================
+*/
+async function buildBc7TextureVariantsStep() {
+	if ( !bc7TexturesEnabled() ) {
+		console.log( "BC7 texture variants: skipped (SRO_BC7_TEXTURES is not 1)" );
+		return { skipped: true };
+	}
+	return buildBc7TextureVariants();
+}
+
+/*
+================
 buildHdTextureVariantsStep
 
 The HD set's encode (#2061), behind its opt-in flag
@@ -200,7 +219,7 @@ export const RESOURCE_BUILD_STEPS = Object.freeze( {
 	buildNativeCharacterTextures,
 	produceAllFamilies,
 	buildTextureVariants,
-	buildBc7TextureVariants,
+	buildBc7TextureVariants: buildBc7TextureVariantsStep,
 	buildHdTextureVariants: buildHdTextureVariantsStep,
 	buildHdTexturePacks: buildHdTexturePacksStep,
 	importLaterDungeonMaps: importLaterDungeonMapsStep,
@@ -439,7 +458,8 @@ export async function buildSroResources( steps = RESOURCE_BUILD_STEPS, options =
 	const textureVariants = await timed( "textureVariants", () => steps.buildTextureVariants() );
 	// Port-only (#2060): the BC7 variants of the BC2 textures, encoded in
 	// the same window, before the packs are listed
-	// (textures/buildBc7TextureVariants.mjs; cached by source digest).
+	// (textures/buildBc7TextureVariants.mjs; cached by source digest);
+	// skipped unless the build opted in (SRO_BC7_TEXTURES).
 	const bc7TextureVariants = await timed( "bc7TextureVariants", () => steps.buildBc7TextureVariants() );
 	// Port-only (#2061): the HD set's x2 variants of the world object
 	// textures, published outside /assets under hd/ before its own pack

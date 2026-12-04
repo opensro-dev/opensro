@@ -23,7 +23,10 @@ History:
      (BC7 re-encodings of the BC2 textures at
      /assets/texture-variants/bc7/, NTX code "BC7U", #2060). Only a client
      with the Experimental "BC7 textures" row on asks for those paths;
-     every other client reads the original.
+     every other client reads the original. A build publishes the group
+     only when it opted into the set (SRO_BC7_TEXTURES, #5459); where no
+     variant is published the row's reader falls back to the original,
+     as with any absent variant.
      Later additive, without a bump: the lazy v1696-interface group (the
      off-by-default v1.696 interface option's art, layouts and text,
      #5148). Older clients never ask for those paths.
