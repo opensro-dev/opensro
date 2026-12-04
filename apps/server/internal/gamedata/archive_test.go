@@ -42,6 +42,100 @@ func TestMaterializeArchiveRoundTripsVerifiedProjection(t *testing.T) {
 	}
 }
 
+/*
+================
+TestMaterializeArchiveSweepsStaleDigests
+
+Rule 3 of #5005: after a materialize, the cache keeps only the archive
+in use. A digest this process holds (an earlier materialize) and a
+digest a peer holds (its lock taken) survive; a leftover digest whose
+lock nobody holds - the state a dead process leaves - goes, lock file
+and all. Entries that are not digest-shaped are never the sweep's.
+================
+*/
+func TestMaterializeArchiveSweepsStaleDigests(t *testing.T) {
+	cache := realTempDir(t)
+	t.Setenv(EnvCacheRoot, cache)
+
+	rootA, manifestA := writeTestBundle(t, nil)
+	archiveA := filepath.Join(t.TempDir(), "a.srogz")
+	writeTestArchive(t, archiveA, rootA)
+	materializedA, err := materializeArchive(archiveA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(materializedA, manifestA); err != nil {
+		t.Fatalf("open first materialized projection: %v", err)
+	}
+
+	// A leftover digest from a dead run: directory, a payload file and
+	// its lock file, held by nobody.
+	stale := strings.Repeat("a", digestHexLength)
+	staleDir := filepath.Join(cache, stale)
+	if err := os.MkdirAll(staleDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(staleDir, ManifestFilename), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cache, stale+digestLockSuffix), []byte(""), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// A digest a live peer holds: same shape, but its lock is taken.
+	held := strings.Repeat("b", digestHexLength)
+	heldDir := filepath.Join(cache, held)
+	if err := os.MkdirAll(heldDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	peerLock, err := os.OpenFile(filepath.Join(cache, held+digestLockSuffix), os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := lockFileExclusive(peerLock); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = unlockFileExclusive(peerLock)
+		_ = peerLock.Close()
+	}()
+
+	// Foreign files are not the sweep's business.
+	foreign := filepath.Join(cache, "keep-me.txt")
+	if err := os.WriteFile(foreign, []byte(""), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	rootB, _ := writeTestBundle(t, func(manifest *Manifest) { manifest.DataVersion = "test.2" })
+	archiveB := filepath.Join(t.TempDir(), "b.srogz")
+	writeTestArchive(t, archiveB, rootB)
+	materializedB, err := materializeArchive(archiveB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if materializedB == materializedA {
+		t.Fatal("second archive materialized over the first digest")
+	}
+
+	for name, want := range map[string]bool{
+		stale:         false,
+		held:          true,
+		"keep-me.txt": true,
+	} {
+		_, statErr := os.Stat(filepath.Join(cache, name))
+		if got := statErr == nil; got != want {
+			t.Errorf("cache entry %q present = %v, want %v", name, got, want)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(cache, stale+digestLockSuffix)); !os.IsNotExist(err) {
+		t.Errorf("stale digest lock file survived: %v", err)
+	}
+	// This process materialized A itself, so A's digest is in use and stays.
+	if _, err := os.Stat(materializedA); err != nil {
+		t.Errorf("digest held by this process was swept: %v", err)
+	}
+}
+
 func TestMaterializeArchiveRejectsTraversal(t *testing.T) {
 	archive := filepath.Join(t.TempDir(), "unsafe.srogz")
 	writeArchiveRecords(t, archive, []archiveTestRecord{{path: "../escape.txt", contents: []byte("escape")}})
