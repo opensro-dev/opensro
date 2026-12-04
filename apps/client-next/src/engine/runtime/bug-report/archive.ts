@@ -83,6 +83,7 @@ const SHARED_GAMEPLAY_FIELDS = [
 	"targetPending",
 	"casts",
 	"castPrediction",
+	"predictionOutcomes",
 	"vitals",
 	"inventory",
 	"inventoryPending",
