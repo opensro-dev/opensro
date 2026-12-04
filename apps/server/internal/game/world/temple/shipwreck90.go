@@ -3,10 +3,9 @@
 
 shipwreck90.go - the Shipwreck's 91-100 band admits level 90 (port-only)
 
-Port-only, not native (owner 2026-12-04). The v1.188 server refuses a
-character below a world's ENTER_LIMIT_CONDITION_LEVEL_MINIMUM_NUM:
-TeleportCondition_Evaluate (0x609C30) returns transfer status 0x14, which
-0x5F9950 maps to 0x1C2C. The Shipwreck's lower band authors 91, so at
+Port-only, not native (owner 2026-12-04). The v1.188 gate refuses a
+character below a world's ENTER_LIMIT_CONDITION_LEVEL_MINIMUM_NUM,
+answering 0x1C2C. The Shipwreck's lower band authors 91, so at
 the level-90 cap a character can be dealt the band's pillar (killer
 77-107, pillar.go) and its Holes but can never use them.
 
