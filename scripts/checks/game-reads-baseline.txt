@@ -1,0 +1,29 @@
+# Files that join a game root by path, not through the game tree
+# (scripts/lib/gameTree.mjs, scripts/core/game_tree.py).
+# This ledger may only shrink: move a file to the tree, then run
+# pnpm task check:game-reads -- --update (#5299).
+apps/client-next/tests/runtime/quest-guide.test.mjs
+apps/client-next/tools/audit/audio.mjs
+scripts/build/assets_doctor.mjs
+scripts/build/char/buildEquipmentVisuals.mjs
+scripts/build/char/equipmentGlowMetadata.mjs
+scripts/build/char/equipmentParticles.mjs
+scripts/build/effects/buildEffectPrograms.mjs
+scripts/build/server/buildServerGameDataBundle.mjs
+scripts/build/shared/audioResources.mjs
+scripts/build/shared/clientInputs.mjs
+scripts/build/shared/resourceBuildFingerprint.mjs
+scripts/build/world/io.mjs
+scripts/cap110/cap110_item_import.py
+scripts/cap110/cap110_monsters.py
+scripts/cap110/cap110_quest_monsters.py
+scripts/cap110/cap110_quest_tables.py
+scripts/cap110/cap110_rewards.py
+scripts/cap110/cap110_skill_import.py
+scripts/content/temple_quest_tables.py
+scripts/lib/expandedBuild.mjs
+scripts/test/mission/effectProgramClosure.test.mjs
+scripts/test/pipeline/gameRootJoins.test.mjs
+scripts/test/pipeline/pk2.test.mjs
+scripts/test/world/outdoorEndToEnd.test.mjs
+scripts/vsro/import_vsro_item_glow.py
