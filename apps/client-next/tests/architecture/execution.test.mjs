@@ -6,7 +6,7 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { root, ts, visit } from "../../tools/project.mjs";
 import { executionFlow } from "../../tools/execution/flow.mjs";
-import { verifyExecution } from "../../tools/check/verify-execution.mjs";
+import { barrierSource, verifyExecution } from "../../tools/check/verify-execution.mjs";
 import { serializeExecutionMap } from "../../tools/execution/map.mjs";
 import { defined } from "../helpers/defined.mjs";
 let applicationGraph;
@@ -90,7 +90,8 @@ export function frame() {
 					frameBarriers: [ {
 						file: runtime,
 						function: "frame",
-						sourceSha256: createHash( "sha256" ).update( fs.readFileSync( path.join( dir, runtime ) ) )
+						sourceSha256: createHash( "sha256" )
+							.update( barrierSource( fs.readFileSync( path.join( dir, runtime ), "utf8" ), "frame" ) )
 							.digest( "hex" ),
 						reason: "Fixture seal",
 						evidence: "proof.json",
