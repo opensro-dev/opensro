@@ -638,15 +638,24 @@ func (rt *Runtime) ForgetCharacter(divisionID, characterName string) {
 ================
 ForgetCharacterSession
 
-Reject teardown from an owner displaced by a newer logical session. Socket
-resume keeps the same session and never calls this.
+Reject teardown from an owner displaced by a newer logical session, and hand
+the character back to a displaced session that is still open when its
+replacement retires first (#4780). Socket resume keeps the same session and
+never calls this.
 ================
 */
 func (rt *Runtime) ForgetCharacterSession(divisionID, characterName string, session uint64) {
 	unlock := rt.lockDivision(divisionID)
 	defer unlock()
-	if owner, exists := rt.characterAdmissions.Load(simulation.WorldKey(divisionID, characterName)); exists {
-		if owner.(populationAdmission).session != session {
+	key := simulation.WorldKey(divisionID, characterName)
+	if value, exists := rt.characterAdmissions.Load(key); exists {
+		owner := value.(populationAdmission)
+		if owner.session != session {
+			rt.settleDisplacedClose(key, owner, session)
+			return
+		}
+		if owner.displaced != 0 {
+			rt.handBackAdmission(divisionID, characterName, owner)
 			return
 		}
 		rt.forgetCharacterLocked(divisionID, characterName)

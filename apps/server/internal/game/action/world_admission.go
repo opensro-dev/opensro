@@ -26,7 +26,12 @@ A persisted packed ID is only an admission request, never a live lease.
 ================
 */
 type populationAdmission struct {
-	session        uint64
+	session uint64
+	// displaced is the session this one replaced while that session was
+	// still open (a second tab, a reload racing the first): it owns the
+	// character again if this one retires first (#4780). Zero once it
+	// closed, or when nothing was displaced.
+	displaced      uint64
 	gid            uint32
 	lease          instance.Lease
 	division, name string
@@ -79,6 +84,9 @@ func (rt *Runtime) admitPopulationSession(division, name string, session uint64)
 			return fmt.Errorf("world transfer requires retiring the previous membership")
 		}
 		// Replacing the socket does not insert a second PC or recheck capacity.
+		if owner.session != session {
+			owner.displaced = owner.session
+		}
 		owner.session = session
 		rt.characterAdmissions.Store(key, owner)
 		return nil
@@ -171,6 +179,43 @@ func (rt *Runtime) leavePopulationSession(division, name string) {
 	owner := previous.(populationAdmission)
 	rt.Monsters.LeavePopulationPC(division, owner.lease, owner.gid)
 	rt.noteInstanceOccupancy(division, owner.lease)
+}
+
+/*
+================
+settleDisplacedClose
+
+A close from a session that no longer owns the character's admission. When
+it is the session the owner displaced, the owner has nothing left to hand
+back to. Any other stale close changes nothing.
+================
+*/
+func (rt *Runtime) settleDisplacedClose(key string, owner populationAdmission, session uint64) {
+	if owner.displaced != session {
+		return
+	}
+	owner.displaced = 0
+	rt.characterAdmissions.Store(key, owner)
+}
+
+/*
+================
+handBackAdmission
+
+The owner retires while the session it displaced is still open: it never
+went live, or failed before evicting that session (#4780). The displaced
+session's scene is the live one, so the character, its membership and its
+pets go back to it instead of being torn down under it. Torn down, the live
+session kept its socket but lost its population lease, and the tick dropped
+it from every scope leg: no NPC, peer or monster reached it until a refresh.
+================
+*/
+func (rt *Runtime) handBackAdmission(division, name string, owner populationAdmission) {
+	owner.session, owner.displaced = owner.displaced, 0
+	rt.characterAdmissions.Store(simulation.WorldKey(division, name), owner)
+	if c := rt.findCharacter(division, name); c != nil {
+		rt.bindPetSession(division, c, owner.session, true)
+	}
 }
 
 /*
