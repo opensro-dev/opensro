@@ -6,7 +6,7 @@ guild_gp_history.go - the guild GP spend history (v1.696, #3917)
 The later client's guild window keeps a GP usage history: every spend
 of guild points, by category, with the member who spent and when. This
 file owns the row shape and the category taxonomy (the client's
-UIIT_STT_GUILD_GP_HISTORY_* labels, in its order). The rows persist in
+UIIT_STT_FORTRESS_GP_HISTORY_* labels, in its text-table order). The rows persist in
 their own table (store layout 20) because GuildRecord stays comparable:
 a slice on the record would break the round-trip equality the store's
 residue guard keys on, the same reason cube storages ride the stored
@@ -23,7 +23,10 @@ categories stand ready with no writer.
 package domain
 
 // GuildGPHistoryCategory is one spend category of the history list, in
-// the v1.696 list's order (UIIT_STT_GUILD_GP_HISTORY_*).
+// the v1.696 list's order: the category keys run UIIT_STT_FORTRESS_GP_
+// HISTORY_* in the text table (the window caption is the one GUILD_
+// key, UIIT_STT_GUILD_GP_HISTORY). The byte persists in recorded rows,
+// so the order is the client's, not a port preference.
 type GuildGPHistoryCategory uint8
 
 const (
@@ -39,10 +42,10 @@ const (
 	GuildGPHistoryGrowth
 	// GuildGPHistoryDungeon: UIIT_STT_FORTRESS_GP_HISTORY_DUNGEON (no spender yet).
 	GuildGPHistoryDungeon
-	// GuildGPHistoryItemBuy: UIIT_STT_FORTRESS_GP_HISTORY_GUILD_ITEM_BUY.
-	GuildGPHistoryItemBuy
 	// GuildGPHistoryEtc: UIIT_STT_FORTRESS_GP_HISTORY_ETC.
 	GuildGPHistoryEtc
+	// GuildGPHistoryItemBuy: UIIT_STT_FORTRESS_GP_HISTORY_GUILD_ITEM_BUY.
+	GuildGPHistoryItemBuy
 )
 
 // GuildGPHistoryEntry is one recorded spend: the member who spent
