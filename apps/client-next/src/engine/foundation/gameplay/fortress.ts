@@ -108,6 +108,24 @@ export interface FortressRow {
 
 /*
 ================
+FortressCrests
+
+The holder's crest identity a list or conquest row carries after its
+name: the guild id and crest revision, the union id and its crest
+revision. The v1.150 client hands them to its crest manager under the
+fortress id (client 76C870 -> 688EE0 -> 833D40), which re-skins the
+fortress's crest objects; a zero revision clears that crest.
+================
+*/
+export interface FortressCrests {
+	readonly guildId: number;
+	readonly guildCrest: number;
+	readonly allianceId: number;
+	readonly allianceCrest: number;
+}
+
+/*
+================
 FortressState
 ================
 */
@@ -128,6 +146,7 @@ export interface FortressState {
 		id: number;
 		name: string;
 		flags: number;
+		crests?: FortressCrests;
 		captureWait?: number;
 		stoneWait?: number;
 	}[];
@@ -288,15 +307,21 @@ export function fortressPacket( state: FortressState, frame: WireFrame, now = 0 
 		const n = u16(), at = take( n );
 		return new TextDecoder( "utf-8", { fatal: true } ).decode( p.subarray( at, at + n ) );
 	}
+	const crests = (): FortressCrests => ({
+		guildId: u32(),
+		guildCrest: u32(),
+		allianceId: u32(),
+		allianceCrest: u32()
+	});
 	const subtype = u8();
 	let next = state;
 	if ( subtype === 0 ) {
 		const count = u8(), wars: FortressState["wars"][number][] = [];
 		for ( let i = 0; i < count; i++ ) {
-			const id = u32(), name = str();
-			for ( let j = 0; j < 4; j++ ) u32();
+			const id = u32(), name = str(), holder = crests();
 			const captureWait = u8() === 1 ? u32() : 0, stoneWait = u8() === 1 ? u32() : 0;
-			const at = wars.findIndex( r => r.id === id ), row = { id, name, flags: 0, captureWait, stoneWait };
+			const at = wars.findIndex( r => r.id === id ),
+				row = { id, name, flags: 0, crests: holder, captureWait, stoneWait };
 			if ( at < 0 ) wars.push( row );
 			else wars[at] = row;
 		}
@@ -308,9 +333,8 @@ export function fortressPacket( state: FortressState, frame: WireFrame, now = 0 
 			countdownAtMs: state.countdownAtMs ?? now
 		};
 	} else if ( subtype === 8 ) {
-		const id = u32(), name = str();
-		for ( let j = 0; j < 4; j++ ) u32();
-		next = { ...state, wars: state.wars.map( r => r.id === id ? { ...r, name } : r ) };
+		const id = u32(), name = str(), holder = crests();
+		next = { ...state, wars: state.wars.map( r => r.id === id ? { ...r, name, crests: holder } : r ) };
 	} else if ( subtype === 0x0a ) {
 		const id = u32();
 		next = {

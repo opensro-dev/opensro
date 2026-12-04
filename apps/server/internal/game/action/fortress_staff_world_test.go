@@ -197,11 +197,11 @@ func TestHolderThroughTheFortressGateGetsTheManagerRows(t *testing.T) {
 	lane, err := siege.NewLane(siege.LaneConfig{
 		Division:   testDivision,
 		Fortresses: rt.Fortresses,
-		GuildName: func(id int64) string {
+		Holder: func(id int64) siege.FortressHolder {
 			if id == holderGuild {
-				return holderName
+				return siege.FortressHolder{Name: holderName, GuildID: uint32(id)}
 			}
-			return ""
+			return siege.FortressHolder{GuildID: uint32(id)}
 		},
 	})
 	if err != nil {
