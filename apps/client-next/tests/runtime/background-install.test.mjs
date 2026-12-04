@@ -5,7 +5,9 @@ background-install.test.mjs - tests for assets/worker/install.ts
 
 Loads the TypeScript sources directly through the shared native loader
 (tests/helpers/native-source-loader.mjs), so the tests exercise the same
-modules the client ships, not a per-test bundle.
+modules the client ships, not a per-test bundle. Covers the essentials'
+walk, and the whole-game tier behind the Experimental row (#3926): the
+gate, the pause reasons, and the resume.
 
 ===========================================================================
 */
@@ -111,7 +113,21 @@ test("installs every listed file in order, silently, counting fetched, skipped a
 		[ "install", "/assets/c.wav" ],
 		[ "install", "/assets/d.wav" ]
 	] );
-	assert.deepEqual( installer.stats(), { started: true, done: true, fetched: 2, skipped: 1, failed: 1 } );
+	assert.deepEqual( installer.stats(), {
+		started: true,
+		done: true,
+		fetched: 2,
+		skipped: 1,
+		failed: 1,
+		wholeGame: false,
+		phase: "complete",
+		pauseReason: null,
+		installed: 3,
+		total: 4,
+		essentialsTotal: 4,
+		restTotal: 0,
+		storage: null
+	} );
 });
 
 test("waits for the foreground to go idle before each file and starts only once", async () => {
@@ -186,7 +202,8 @@ test("the install document lists only actual release routes and omits compressed
 	);
 	const sound = "/assets/audio/sfx/prim/snd/player/swing.wav",
 		monster = "/assets/audio/sfx/prim/snd/monster/hit.wav",
-		model = "/assets/skillfx/hit.glb";
+		model = "/assets/skillfx/hit.glb",
+		tile = "/assets/world/china/tile.dds";
 	const document = backgroundInstallDocument( [
 		monster,
 		sound,
@@ -194,7 +211,267 @@ test("the install document lists only actual release routes and omits compressed
 		sound,
 		sound + ".gz",
 		model + ".br",
-		"/assets/music/theme.ogg"
+		tile,
+		"/assets/audio/music/theme.ogg"
 	] );
-	assert.deepEqual( backgroundInstallPaths( document ), [ sound, model, monster ] );
+	// Music is never listed; everything else delivered is, the rest last.
+	assert.deepEqual(
+		document.tiers.map( tier => tier.name ),
+		[ "interface", "combat", "world-sounds", "rest" ]
+	);
+	assert.deepEqual( backgroundInstallPaths( document ), [ sound, model, monster, tile ] );
+});
+
+/*
+================
+fakeEnvironment
+
+The pause gate's device (#3926), mutable mid-test: `state` is what the
+next read answers.
+================
+*/
+/**
+ * @param {{ saveData?: boolean, slow?: boolean, storage?: unknown }} [initial]
+ */
+function fakeEnvironment( { saveData = false, slow = false, storage = null } = {} ) {
+	const state = { saveData, slow, storage };
+	return {
+		state,
+		connection: () => ({ saveData: state.saveData, slow: state.slow }),
+		storage: async () => state.storage
+	};
+}
+
+/*
+================
+wholeGameList
+================
+*/
+function wholeGameList() {
+	return installList( [
+		{ name: "interface", paths: [ "/assets/ui/a.png" ] },
+		{ name: "combat", paths: [ "/assets/fx/b.wav" ] },
+		{ name: "rest", paths: [ "/assets/world/c.dds", "/assets/world/d.dds", "/assets/world/e.dds" ] }
+	] );
+}
+
+const WHOLE_GAME_OPTIONS = ( environment, extra = {} ) => ({
+	environment,
+	pauseRecheckMs: 1,
+	...extra
+});
+
+/*
+================
+settleRest
+
+Runs until the whole list has settled (the rest included), not merely
+until the essentials are in.
+================
+*/
+async function settleRest( installer ) {
+	for ( let i = 0; i < 1000; i++ ) {
+		const stats = installer.stats();
+		if ( stats.phase === "complete" && stats.installed + stats.failed >= stats.total ) return;
+		await new Promise( ( resolve ) => setImmediate( resolve ) );
+	}
+	throw new Error( "the install did not settle: " + JSON.stringify( installer.stats() ) );
+}
+
+/*
+================
+settlePaused
+
+Runs until the whole-game pass is waiting out a pause reason.
+================
+*/
+async function settlePaused( installer ) {
+	for ( let i = 0; i < 1000 && installer.stats().phase !== "paused"; i++ ) {
+		await new Promise( ( resolve ) => setImmediate( resolve ) );
+	}
+	assert.equal( installer.stats().phase, "paused" );
+}
+
+test("whole game off: the essentials install as before and the rest is not walked", async () => {
+	const source = fakeSource( wholeGameList() );
+	const installer = createBackgroundInstaller( source, async () => {}, WHOLE_GAME_OPTIONS( fakeEnvironment() ) );
+	installer.start( ORIGIN + "/assets/delivery/background-install.json" );
+	await settle( installer );
+
+	assert.deepEqual( source.calls.map( ( call ) => call[1] ), [
+		"/assets/delivery/background-install.json",
+		"/assets/ui/a.png",
+		"/assets/fx/b.wav"
+	] );
+	const stats = installer.stats();
+	assert.equal( stats.wholeGame, false );
+	assert.equal( stats.phase, "complete" );
+	assert.equal( stats.restTotal, 3 );
+	assert.equal( stats.installed, 2 );
+	installer.dispose();
+});
+
+test("whole game on from the start: every tier walks in list order, with status published", async () => {
+	const source = fakeSource( wholeGameList() );
+	const phases = [];
+	const installer = createBackgroundInstaller(
+		source,
+		async () => {},
+		WHOLE_GAME_OPTIONS( fakeEnvironment(), { onStatus: ( status ) => phases.push( status.phase ) } )
+	);
+	installer.setWholeGame( true );
+	installer.start( ORIGIN + "/assets/delivery/background-install.json" );
+	await settleRest( installer );
+
+	assert.deepEqual( source.calls.map( ( call ) => call[1] ), [
+		"/assets/delivery/background-install.json",
+		"/assets/ui/a.png",
+		"/assets/fx/b.wav",
+		"/assets/world/c.dds",
+		"/assets/world/d.dds",
+		"/assets/world/e.dds"
+	] );
+	assert.ok( phases.includes( "essential" ) && phases.includes( "rest" ), phases.join( "," ) );
+	assert.equal( phases.at( -1 ), "complete" );
+	assert.deepEqual( installer.stats(), {
+		started: true,
+		done: true,
+		fetched: 5,
+		skipped: 0,
+		failed: 0,
+		wholeGame: true,
+		phase: "complete",
+		pauseReason: null,
+		installed: 5,
+		total: 5,
+		essentialsTotal: 2,
+		restTotal: 3,
+		storage: null
+	} );
+	installer.dispose();
+});
+
+test("turning the row off stops the rest after the file in flight; on resumes at the next file", async () => {
+	const source = fakeSource( wholeGameList() );
+	/** @type {( value?: unknown ) => void} */
+	let releaseD = () => {};
+	const gateD = new Promise( ( resolve ) => releaseD = resolve );
+	const install = source.install;
+	source.install = async ( url ) => {
+		if ( new URL( url ).pathname === "/assets/world/d.dds" ) await gateD;
+		return install( url );
+	};
+	const installer = createBackgroundInstaller( source, async () => {}, WHOLE_GAME_OPTIONS( fakeEnvironment() ) );
+	installer.start( ORIGIN + "/assets/delivery/background-install.json" );
+	await settle( installer );
+	installer.setWholeGame( true );
+	for ( let i = 0; i < 1000 && !source.calls.some( ( call ) => call[1] === "/assets/world/d.dds" ); i++ ) {
+		await new Promise( ( resolve ) => setImmediate( resolve ) );
+	}
+	installer.setWholeGame( false );
+	releaseD();
+	await settle( installer );
+
+	assert.deepEqual(
+		source.calls.filter( ( call ) => call[0] === "install" ).map( ( call ) => call[1] ),
+		[ "/assets/ui/a.png", "/assets/fx/b.wav", "/assets/world/c.dds", "/assets/world/d.dds" ],
+		"the file in flight finished; the next one never started"
+	);
+	assert.equal( installer.stats().phase, "complete" );
+
+	installer.setWholeGame( true );
+	await settleRest( installer );
+	assert.deepEqual(
+		source.calls.filter( ( call ) => call[0] === "install" ).map( ( call ) => call[1] ),
+		[
+			"/assets/ui/a.png",
+			"/assets/fx/b.wav",
+			"/assets/world/c.dds",
+			"/assets/world/d.dds",
+			"/assets/world/e.dds"
+		],
+		"the resume walked only the file that was left"
+	);
+	installer.dispose();
+});
+
+test("a data saver pauses the rest, never the essentials; clearing it resumes on its own", async () => {
+	const source = fakeSource( wholeGameList() );
+	const environment = fakeEnvironment( { saveData: true } );
+	const installer = createBackgroundInstaller( source, async () => {}, WHOLE_GAME_OPTIONS( environment ) );
+	installer.setWholeGame( true );
+	installer.start( ORIGIN + "/assets/delivery/background-install.json" );
+	await settlePaused( installer );
+
+	assert.equal( installer.stats().pauseReason, "data-saver" );
+	assert.deepEqual(
+		source.calls.filter( ( call ) => call[0] === "install" ).map( ( call ) => call[1] ),
+		[ "/assets/ui/a.png", "/assets/fx/b.wav" ],
+		"the essentials installed despite the saver; no rest file started"
+	);
+
+	environment.state.saveData = false;
+	await settleRest( installer );
+	assert.equal( installer.stats().installed, 5 );
+	installer.dispose();
+});
+
+test("a slow connection pauses the rest with its own reason", async () => {
+	const source = fakeSource( wholeGameList() );
+	const environment = fakeEnvironment( { slow: true } );
+	const installer = createBackgroundInstaller( source, async () => {}, WHOLE_GAME_OPTIONS( environment ) );
+	installer.setWholeGame( true );
+	installer.start( ORIGIN + "/assets/delivery/background-install.json" );
+	await settlePaused( installer );
+
+	assert.equal( installer.stats().pauseReason, "slow-network" );
+	assert.equal( installer.stats().installed, 2 );
+	installer.dispose();
+});
+
+test("too little room under the quota pauses; more room resumes and the estimate is reported", async () => {
+	const source = fakeSource( wholeGameList() );
+	const environment = fakeEnvironment( {
+		storage: { usage: 900, quota: 1000, persisted: true }
+	} );
+	const installer = createBackgroundInstaller( source, async () => {}, WHOLE_GAME_OPTIONS( environment ) );
+	installer.setWholeGame( true );
+	installer.start( ORIGIN + "/assets/delivery/background-install.json" );
+	await settlePaused( installer );
+
+	assert.equal( installer.stats().pauseReason, "quota" );
+	assert.deepEqual( installer.stats().storage, { usage: 900, quota: 1000, persisted: true } );
+
+	environment.state.storage = { usage: 0, quota: 512 << 20, persisted: false };
+	await settleRest( installer );
+	const stats = installer.stats();
+	assert.equal( stats.installed, 5 );
+	assert.deepEqual( stats.storage, { usage: 0, quota: 512 << 20, persisted: false } );
+	installer.dispose();
+});
+
+test("a resumed whole-game pass skips what the store already holds", async () => {
+	const source = fakeSource( wholeGameList(), { installed: [ "/assets/world/c.dds", "/assets/world/e.dds" ] } );
+	const installer = createBackgroundInstaller( source, async () => {}, WHOLE_GAME_OPTIONS( fakeEnvironment() ) );
+	installer.setWholeGame( true );
+	installer.start( ORIGIN + "/assets/delivery/background-install.json" );
+	await settleRest( installer );
+
+	const stats = installer.stats();
+	assert.equal( stats.fetched, 3 );
+	assert.equal( stats.skipped, 2 );
+	assert.equal( stats.failed, 0 );
+	installer.dispose();
+});
+
+test("without an environment the rest walks unpaused and reports no storage", async () => {
+	const source = fakeSource( wholeGameList() );
+	const installer = createBackgroundInstaller( source, async () => {} );
+	installer.setWholeGame( true );
+	installer.start( ORIGIN + "/assets/delivery/background-install.json" );
+	await settleRest( installer );
+
+	assert.equal( installer.stats().installed, 5 );
+	assert.equal( installer.stats().storage, null );
+	installer.dispose();
 });

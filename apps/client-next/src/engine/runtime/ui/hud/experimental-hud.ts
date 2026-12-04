@@ -21,6 +21,7 @@ import {
 } from "@/engine/foundation/ui/experimental-options";
 import { OTHER_PLAYER_EFFECTS_STEPS } from "@/engine/foundation/animation/effect-owner";
 import type { SessionState } from "@/engine/contracts/session";
+import type { BackgroundInstallPauseReason, BackgroundInstallStatus } from "@/engine/contracts/assets";
 
 /*
 ================
@@ -514,6 +515,23 @@ export const EXPERIMENTAL_TABS: readonly ExperimentalTab[] = [
 						description: "Connect over QUIC/UDP; falls back to WebSocket."
 					}
 				]
+			},
+			{
+				title: "Downloads",
+				rows: [
+					{
+						// Port-only, not native (#3926): the row is live, no reload -
+						// on, the background install goes on past the essentials to
+						// every delivered file, pausing for a data saver, a slow
+						// connection, or too little storage room; off, it stops
+						// after the file in flight. The installer's state follows
+						// the description as it changes (installStatusText).
+						key: "wholeGameInstall",
+						id: "experimental-whole-game-install",
+						label: "Download the whole game",
+						description: "Every file local, in the background."
+					}
+				]
 			}
 		]
 	},
@@ -720,6 +738,67 @@ export function experimentalTabs(
 				.filter( section => section.rows.length > 0 )
 		}) )
 		.filter( tab => tab.sections.length > 0 );
+}
+
+// Bytes in one gibibyte and one mebibyte, for the whole-game row's
+// storage figures.
+const INSTALL_GIB_BYTES = 1 << 30;
+const INSTALL_MIB_BYTES = 1 << 20;
+
+// Why the whole-game pass waits, as the row tells it (#3926).
+const INSTALL_PAUSE_TEXT: Record<BackgroundInstallPauseReason, string> = {
+	"data-saver": "Paused: data saver is on",
+	"slow-network": "Paused: the connection is slow",
+	"quota": "Paused: not enough storage room"
+};
+
+/*
+================
+installBytesText
+
+A storage figure the way the row shows it: a decimal of GB once it is
+that large, whole MB below.
+================
+*/
+function installBytesText( bytes: number ): string {
+	if ( bytes >= INSTALL_GIB_BYTES ) return (bytes / INSTALL_GIB_BYTES).toFixed( 1 ) + " GB";
+	return Math.round( bytes / INSTALL_MIB_BYTES ) + " MB";
+}
+
+/*
+================
+installStatusText
+
+The whole-game row's live tail (#3926), drawn after its description: how
+far the install has got, why the rest is waiting when it is, and the
+storage it lives in - used against the quota, and whether the browser
+keeps it between visits. "" before the worker has reported, so the row
+reads as its static description alone.
+================
+*/
+export function installStatusText( status: BackgroundInstallStatus | null ): string {
+	if ( !status || status.phase === "waiting" ) return "";
+	const segments: string[] = [];
+	if ( status.phase === "paused" && status.pauseReason ) {
+		segments.push( INSTALL_PAUSE_TEXT[status.pauseReason] );
+	} else if ( status.phase === "essential" ) {
+		segments.push( `Essentials ${status.installed} of ${status.essentialsTotal}` );
+	} else if ( status.phase === "rest" ) {
+		segments.push( `${status.installed} of ${status.total} files` );
+	} else if ( status.wholeGame && status.restTotal > 0 && status.installed + status.failed >= status.total ) {
+		segments.push( "The whole game is on this device" );
+	} else if ( status.installed > status.essentialsTotal ) {
+		segments.push( `${status.installed} of ${status.total} files` );
+	} else if ( status.restTotal > 0 ) {
+		segments.push( "Essentials are in" );
+	}
+	if ( status.storage ) {
+		segments.push(
+			`${installBytesText( status.storage.usage )} of ${installBytesText( status.storage.quota )} stored`
+		);
+		segments.push( status.storage.persisted ? "Kept between visits" : "The browser may clear it" );
+	}
+	return segments.length ? " " + segments.join( " · " ) : "";
 }
 
 // A press that moved less than this (in pixels, as the platform's touch

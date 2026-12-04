@@ -34,6 +34,7 @@ function movingTargetEffect( action, options = {} ) {
 			install() {},
 			textureFeatures() {},
 			hdTextures() {},
+			wholeGameInstall() {},
 			dispose() {
 				jobs.clear();
 			},

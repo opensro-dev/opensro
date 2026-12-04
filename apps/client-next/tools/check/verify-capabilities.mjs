@@ -160,11 +160,14 @@ export const rules = {
 	cancelAnimationFrame: [ runtime + "runtime.ts" ],
 	// The asset loader owns progress/retry timers; persistent storage owns bounded
 	// optional-cache deadlines, cleared on settlement or owner timeout. The
-	// network owner arms the WebTransport connect and WELCOME deadlines (#1448),
-	// cleared on establishment, welcome, disconnect or disposal.
+	// background installer owns its whole-game pause recheck (#3926): one timer
+	// at a time, its loop ended by the row turning off or by disposal.
+	// The network owner arms the WebTransport connect and WELCOME deadlines
+	// (#1448), cleared on establishment, welcome, disconnect or disposal.
 	setTimeout: [
 		runtime + "simulation/worker/clock/clock.ts",
 		runtime + "assets/worker/loader.ts",
+		runtime + "assets/worker/install.ts",
 		runtime + "assets/worker/packs/persistent.ts",
 		runtime + "simulation/worker/network/network.ts",
 		uiBridge

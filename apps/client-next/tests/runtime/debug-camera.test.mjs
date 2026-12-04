@@ -255,6 +255,7 @@ function cameraWorldFixture( t ) {
 		health: unexpectedCameraWork,
 		textureFeatures: unexpectedCameraWork,
 		hdTextures: unexpectedCameraWork,
+		wholeGameInstall: unexpectedCameraWork,
 		install: unexpectedCameraWork,
 		dispose: unexpectedCameraWork,
 		request: unexpectedCameraWork,

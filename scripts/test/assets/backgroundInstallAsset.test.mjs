@@ -5,8 +5,9 @@ backgroundInstallAsset.test.mjs - the published background install list
 
 buildBackgroundInstallAsset decides which presentation files the client
 makes local after world entry, and in what order. These tests pin the tier
-rules (interface art first, combat second, other effect sounds third, music
-never) and the published document.
+rules (interface art first, combat second, other effect sounds third, every
+other delivered file last as the whole game's rest, music never) and the
+published document.
 
 ===========================================================================
 */
@@ -45,8 +46,9 @@ test("tiers: the player's combat set first, other effect sounds second, music ne
 	assert.equal( tier( "/assets/audio/sfx/prim/snd/monster/roar.wav" ), "world-sounds" );
 	assert.equal( tier( "/assets/audio/sfx/prim/snd/env/wind.wav" ), "world-sounds" );
 	assert.equal( tier( "/assets/audio/music/jangan_town.mp3" ), null );
-	assert.equal( tier( "/assets/skillfx/manifest.json" ), null );
-	assert.equal( tier( "/assets/world/china/object-textures/a.png" ), null );
+	// Everything else delivered is the whole game's rest (#3926).
+	assert.equal( tier( "/assets/skillfx/manifest.json" ), "rest" );
+	assert.equal( tier( "/assets/world/china/object-textures/a.png" ), "rest" );
 });
 
 test("tiers: interface art is what the native-ui and ui-icons packs hold", () => {
@@ -56,10 +58,12 @@ test("tiers: interface art is what the native-ui and ui-icons packs hold", () =>
 	// A button's state images, and its normal image only beside one of them.
 	assert.equal( tier( ROOT + "etc/ok_button_focus.png" ), "interface" );
 	assert.equal( tier( ROOT + "etc/ok_button.png", [ ROOT + "etc/ok_button_press.png" ] ), "interface" );
-	assert.equal( tier( ROOT + "etc/ok_button.png" ), null );
+	// Not interface art without its state sibling, but still delivered:
+	// the whole game's rest holds it (#3926).
+	assert.equal( tier( ROOT + "etc/ok_button.png" ), "rest" );
 	// Interface art that is not an image, and images that are not interface.
-	assert.equal( tier( ROOT + "interface/store/store_window.ddj" ), null );
-	assert.equal( tier( "/assets/images/map_extracted/tile2d/1x1.png" ), null );
+	assert.equal( tier( ROOT + "interface/store/store_window.ddj" ), "rest" );
+	assert.equal( tier( "/assets/images/map_extracted/tile2d/1x1.png" ), "rest" );
 	// Particle textures stay in the combat tier.
 	assert.equal( tier( "/assets/images/particles_extracted/spark.png" ), "combat" );
 });
@@ -75,7 +79,8 @@ test("publishes the listed files by tier, sorted, without precompressed sidecars
 			"assets/skillfx/item/blade.glb.br",
 			"assets/audio/music/theme.mp3",
 			"assets/images/Media_extracted/icon/item/b.png",
-			"assets/images/Media_extracted/interface/store/a.png"
+			"assets/images/Media_extracted/interface/store/a.png",
+			"assets/world/china/tile.dds"
 		];
 		for ( const file of files ) {
 			await mkdir( path.dirname( path.join( root, file ) ), { recursive: true } );
@@ -87,7 +92,7 @@ test("publishes the listed files by tier, sorted, without precompressed sidecars
 			await readFile( path.join( root, ...BACKGROUND_INSTALL_PUBLIC_PATH.slice( 1 ).split( "/" ) ), "utf8" )
 		);
 
-		assert.deepEqual( counts, { "interface": 2, "combat": 3, "world-sounds": 1 } );
+		assert.deepEqual( counts, { "interface": 2, "combat": 3, "world-sounds": 1, "rest": 1 } );
 		assert.equal( document.format, BACKGROUND_INSTALL_FORMAT );
 		assert.equal( document.version, BACKGROUND_INSTALL_VERSION );
 		assert.deepEqual( document.tiers, [
@@ -106,7 +111,8 @@ test("publishes the listed files by tier, sorted, without precompressed sidecars
 					"/assets/skillfx/item/blade.glb"
 				]
 			},
-			{ name: "world-sounds", paths: [ "/assets/audio/sfx/prim/snd/monster/m.wav" ] }
+			{ name: "world-sounds", paths: [ "/assets/audio/sfx/prim/snd/monster/m.wav" ] },
+			{ name: "rest", paths: [ "/assets/world/china/tile.dds" ] }
 		] );
 	} finally {
 		await rm( root, { recursive: true, force: true } );

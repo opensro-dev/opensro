@@ -445,6 +445,7 @@ export function startRuntime(
 			if ( event.kind === "experimental-preferences" ) {
 				renderer.experimentalVideo( experimentalVideo( event.value ) );
 				assets.hdTextures( event.value.hdTextures );
+				assets.wholeGameInstall( event.value.wholeGameInstall );
 				// Port-only, not native (#3921): the crowd step for other
 				// players' skill effects, live from this save.
 				characters.otherPlayerEffects( event.value.otherPlayerEffects );

@@ -465,6 +465,17 @@ test("HD textures are off unless explicitly true, so an old profile never downlo
 	assert.equal( experimentalOptions( { hdTextures: true } ).hdTextures, true );
 });
 
+test("the whole-game download is off unless explicitly true, so an old profile installs the essentials only", () => {
+	for (
+		const value of [ undefined, null, {}, { wholeGameInstall: 1 }, { wholeGameInstall: "true" }, {
+			wholeGameInstall: false
+		} ]
+	) {
+		assert.equal( experimentalOptions( value ).wholeGameInstall, false, JSON.stringify( value ) );
+	}
+	assert.equal( experimentalOptions( { wholeGameInstall: true } ).wholeGameInstall, true );
+});
+
 test("BC7 textures are off unless explicitly true, so an old profile never asks for the set", () => {
 	for (
 		const value of [ undefined, null, {}, { bc7Textures: 1 }, { bc7Textures: "true" }, { bc7Textures: false } ]

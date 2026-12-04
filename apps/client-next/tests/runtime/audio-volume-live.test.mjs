@@ -227,6 +227,7 @@ function fixture( t ) {
 			install: () => {},
 			textureFeatures() {},
 			hdTextures() {},
+			wholeGameInstall() {},
 			dispose: () => {},
 			available: () => 8,
 			request( path ) {

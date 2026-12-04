@@ -46,7 +46,7 @@ import { createWorldDecoder } from "./world/world";
 import { createModelDecoder } from "./model/model";
 import { AssetAbsentError, createPacks } from "./packs/packs";
 import { createPackMirror } from "@/engine/foundation/assets/pack-mirror";
-import { createBackgroundInstaller } from "./install";
+import { browserInstallEnvironment, createBackgroundInstaller } from "./install";
 import { pageEntryBundle } from "@/engine/foundation/assets/page-entry";
 import { readBytes } from "@/engine/foundation/assets/read-bytes";
 import { assetFailure, transientAssetFailure } from "@/engine/foundation/assets/asset-recovery";
@@ -789,10 +789,20 @@ export function createLoader( send: ( result: AssetWorkerMessage, transfer: Tran
 	// The install list describes this release, like the pack index itself.
 	// It is a release route rather than a member of the packs it enumerates;
 	// each listed asset still passes through packs.install and SHA verification.
-	const installer = createBackgroundInstaller( {
-		read: ( url, limit, signal ) => download( url.href, limit, signal ),
-		install: packs.install
-	}, foregroundIdle );
+	const installer = createBackgroundInstaller(
+		{
+			read: ( url, limit, signal ) => download( url.href, limit, signal ),
+			install: packs.install
+		},
+		foregroundIdle,
+		{
+			// Port-only (#3926): the whole-game tier's pause gate reads the
+			// device's connection and storage estimate; its state is the
+			// Experimental row's progress.
+			environment: browserInstallEnvironment(),
+			onStatus: status => send( { kind: "install-status", status }, [] )
+		}
+	);
 	/*
 	================
 	pump
@@ -1299,7 +1309,12 @@ export function createLoader( send: ( result: AssetWorkerMessage, transfer: Tran
 				return;
 			}
 			if ( request.kind === "install" ) {
+				installer.setWholeGame( request.wholeGame );
 				installer.start( request.url );
+				return;
+			}
+			if ( request.kind === "whole-game-install" ) {
+				installer.setWholeGame( request.enabled );
 				return;
 			}
 			if ( request.kind === "texture-variant" ) {
