@@ -27,13 +27,15 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { bootstrapSource, startHeadlessSimulation } from "../../tools/beta/headless-simulation.mjs";
-import { MOVE_DISTANCE, moveAndConfirm, moveConfirmed } from "../../tools/beta/release-gate.mjs";
+import { MOVE_DISTANCE, moveAndConfirm, moveConfirmed, openTab } from "../../tools/beta/release-gate.mjs";
 
 const HOME = { regionId: 25256, x: 1016, y: 20, z: 458, angle: 32768 };
 const GOAL = { ...HOME, x: HOME.x + MOVE_DISTANCE };
 // A wait long enough for the stand-in's receipt, short enough for the cases
 // that must time out.
 const TEST_BUDGET_MS = 1_500;
+// The character the stand-in's Agent remembers for the session cookie.
+const REMEMBERED = "probe";
 
 /*
 ================
@@ -95,14 +97,40 @@ globalThis.onmessage = ( { data } ) => {
 
 /*
 ================
-startStandIn
+restoreWorker
 
-The real headless runner over one stand-in worker, started and seeded.
+A release worker reduced to its session restore (session.ts, #5496): the
+Agent remembers a character for the cookie, and the server list resumes
+it only when the tab's own mark names it. Otherwise the tab gets
+character select.
 ================
 */
-async function startStandIn( t, answer ) {
+function restoreWorker() {
+	return `
+let tabCharacter;
+globalThis.onmessage = ( { data } ) => {
+	if ( data.kind !== "session" ) return;
+	if ( data.command.kind === "tab-character" ) {
+		tabCharacter = data.command.name;
+		return;
+	}
+	if ( data.command.kind !== "servers" ) return;
+	const phase = tabCharacter === ${JSON.stringify( REMEMBERED )} ? "world" : "character-select";
+	postMessage( { kind: "session", state: { phase } } );
+};
+`;
+}
+
+/*
+================
+startWorker
+
+The real headless runner over one stand-in worker source.
+================
+*/
+async function startWorker( t, source ) {
 	const directory = await mkdtemp( path.join( os.tmpdir(), "sro-gate-" ) );
-	await writeFile( path.join( directory, "worker.mjs" ), standInWorker( answer ) );
+	await writeFile( path.join( directory, "worker.mjs" ), source );
 	await writeFile( path.join( directory, "bootstrap.mjs" ), bootstrapSource() );
 	const simulation = await startHeadlessSimulation( {
 		origin: "http://127.0.0.1:1",
@@ -113,6 +141,18 @@ async function startStandIn( t, answer ) {
 		await simulation.stop();
 		await rm( directory, { recursive: true, force: true } );
 	} );
+	return simulation;
+}
+
+/*
+================
+startStandIn
+
+The real headless runner over one stand-in worker, started and seeded.
+================
+*/
+async function startStandIn( t, answer ) {
+	const simulation = await startWorker( t, standInWorker( answer ) );
 	await simulation.waitFor( state => state.gameplay?.authoritativePose ?? null, TEST_BUDGET_MS, "seed" );
 	return simulation;
 }
@@ -180,4 +220,16 @@ test("the gate fails a move the server never answers, with the state it last hel
 		moveAndConfirm( simulation, GOAL, 400 ),
 		/gameplay move: timed out after 400 ms .*"acknowledgedMove":0,"pendingMoves":1.*world batches since the request/
 	);
+});
+
+test("a reloaded tab that keeps its entry mark resumes into the world", async t => {
+	const simulation = await startWorker( t, restoreWorker() );
+	openTab( simulation, "http://127.0.0.1:1/api", REMEMBERED );
+	await simulation.waitFor( state => state.session?.phase === "world", TEST_BUDGET_MS, "resume" );
+});
+
+test("a fresh tab is offered character select, not the remembered character", async t => {
+	const simulation = await startWorker( t, restoreWorker() );
+	openTab( simulation, "http://127.0.0.1:1/api", undefined );
+	await simulation.waitFor( state => state.session?.phase === "character-select", TEST_BUDGET_MS, "select" );
 });
