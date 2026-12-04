@@ -29,7 +29,7 @@ from core import game_tree, sro_pk2
 from content import later_tables
 from content import variant_tables
 from core.atomic_write import write_atomically
-from core.sro_paths import EXTRACTED_ROOT, REPO_ROOT, checkout_state_path, shared_cache_path, trees_overlap
+from core.sro_paths import GAME_ARCHIVE_ROOT, REPO_ROOT, checkout_state_path, shared_cache_path, trees_overlap
 from core import build_env
 
 FLAG = "SRO_CAP110_ITEMS"
@@ -676,12 +676,12 @@ def merge_glow_tables(variant, media, index, equipment):
 def main():
 	parser = argparse.ArgumentParser(description=__doc__)
 	parser.add_argument("--vsro-root", type=Path, required=True)
-	parser.add_argument("--native-extracted", type=Path, default=EXTRACTED_ROOT)
+	parser.add_argument("--native-root", type=Path, default=GAME_ARCHIVE_ROOT)
 	parser.add_argument("--output-extracted", type=Path, default=checkout_state_path(REPO_ROOT, "cap110-weapons", "extracted"))
 	args = parser.parse_args()
 	if enabled():
 		tables.require_vsro_pin(args.vsro_root, tuple(FOLDERS))
-	summary = add_items(args.vsro_root, args.native_extracted, args.output_extracted)
+	summary = add_items(args.vsro_root, args.native_root, args.output_extracted)
 	print(f"Equipment: {summary['added']}; enabled: {summary['enabled']}")
 	if summary["enabled"]:
 		print(f"Categories: {summary['categories']}")

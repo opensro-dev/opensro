@@ -20,10 +20,12 @@ What the stamp covers:
 	           named. No other variable decides what the variant holds, so
 	           none is taken, and the stamp keeps digests only
 	arguments  the native, imported, VSRO and variant roots
-	sources    every file under each source root: the native extraction,
-	           the stage 1 import, the VSRO client, every source setting
-	           that names an existing path, and the defaults their owners
-	           fall back to (the v1.696 inputs)
+	sources    every file under each source root: the stage 1 import,
+	           the VSRO client, every source setting that names an
+	           existing path, and the defaults their owners fall back
+	           to (the v1.696 inputs). The native client is no folder
+	           walk: its archives key by content (native_archive_keys),
+	           the same keys the sources record carries as "archives"
 
 The variant tree itself must also still be what the last build left
 (variant_settle.ledger_difference). A tree edited or half-deleted since then is
@@ -34,8 +36,10 @@ succeeds, with the inputs it read before it started; if those changed during
 the build the stamp is not written, so the next run rebuilds.
 
 The large source roots are fingerprinted by (size, mtime), not hashed: the
-native extraction and the pinned archives are never rewritten in place, so
-a changed stat is at worst a needless rebuild. The stage 1 import is hashed
+pinned archives are never rewritten in place, so a changed stat is at
+worst a needless rebuild (the native client's own archives key by content
+instead: they are what the variant reads, listed through the game tree).
+The stage 1 import is hashed
 by content: the release train reruns stage 1 before every variant build
 (ops variant_build.py), which rewrites the same bytes with fresh times,
 and it is small (about 2,000 files, 150 MiB, about a second). So is any
@@ -309,52 +313,53 @@ def file_key(path: Path, content: bool, stat: os.stat_result | None = None, cach
 
 
 # ================
-# native_skipped
-#
-# The top folders of the native root no variant build reads through it:
-# the stage 1 import's own output. When that folder is the import in
-# use it is a source root of its own (taken by content); when the build
-# names another --imported-root (a release staging) it is never read. A
-# stage 1 run in the hub rewrote it and so invalidated every variant
-# step of an unrelated release build (r204h, 2188 s, #4251).
-# ================
-def native_skipped() -> tuple[str, ...]:
-	# Imported here, not at load: it imports build_alexandria_variant, which
-	# imports this module.
-	from vsro import import_vsro_alexandria
-	return (import_vsro_alexandria.OUTPUT_FOLDER,)
-
-
-# ================
 # tree_fingerprint
 #
 # sha256 over (relative path, file key) of a file or of every file under a
-# folder. A single file up to SMALL_FILE is always taken by content. skip
-# names top folders of root left out (native_skipped). The stat comes with
-# the directory listing (tree_scan.py): 58k native files in 0.2 s, not 7 s.
+# folder. A single file up to SMALL_FILE is always taken by content. The
+# stat comes with the directory listing (tree_scan.py).
 # ================
-def tree_fingerprint(root: Path, content: bool = False, skip: tuple[str, ...] = (), cache=None) -> str:
+def tree_fingerprint(root: Path, content: bool = False, cache=None) -> str:
 	digest = hashlib.sha256()
 	if root.is_file():
 		digest.update(file_key(root, content or root.stat().st_size <= SMALL_FILE, None, cache).encode())
 		return digest.hexdigest()
-	for relative, absolute, stat in tree_scan.scan_files(root, skip):
+	for relative, absolute, stat in tree_scan.scan_files(root):
 		digest.update(f"{relative}\0{file_key(absolute, content, stat, cache)}".encode("utf-8") + b"\n")
+	return digest.hexdigest()
+
+
+# ================
+# native_fingerprint
+#
+# The native client's fingerprint: its archives by content
+# (native_archive_keys), the files the variant reads through the game
+# tree. Until #5204 lane G the stamp walked the client's extracted tree
+# (58k files by stat, the stage 1 import's own output folder skipped);
+# the archives hold the same bytes, so an archive that changes rebuilds
+# the variant and nothing else in the client folder does.
+# ================
+def native_fingerprint(root: Path, cache=None) -> str:
+	digest = hashlib.sha256()
+	for name, key in sorted(native_archive_keys(root, cache).items()):
+		digest.update(f"{name}\0{key}\n".encode("utf-8"))
 	return digest.hexdigest()
 
 
 # ================
 # source_fingerprint
 #
-# One source root's fingerprint under the build's arguments: the stage 1
-# import in use is taken by content, and the native root leaves out the
-# folders native_skipped names. The stamp and the step journal both ask
-# here, so a root fingerprints the same way in both.
+# One source root's fingerprint under the build's arguments: the native
+# client keys by its archives' content (native_fingerprint), the stage 1
+# import in use is taken by content, and every other root walks by stat.
+# The stamp and the step journal both ask here, so a root fingerprints
+# the same way in both.
 # ================
 def source_fingerprint(root: Path, native=None, imported=None, cache=None) -> str:
+	if native is not None and root == Path(native).resolve():
+		return native_fingerprint(root, cache)
 	by_content = imported is not None and root == Path(imported).resolve()
-	skip = native_skipped() if native is not None and root == Path(native).resolve() else ()
-	return tree_fingerprint(root, by_content, skip, cache)
+	return tree_fingerprint(root, by_content, cache)
 
 
 # ================
@@ -417,10 +422,11 @@ def read_inputs(native: Path, imported: Path, vsro_root: Path, variant: Path, en
 # The native client's archives by content: the variant reads its native
 # files there in place (game_tree.variant_tree), so an archive that
 # changes rebuilds it. The digest cache answers an unchanged archive
-# without reading it again.
+# without reading it again. native names the archive root itself since
+# #5204 lane G (it named the extracted tree, whose parent held them).
 # ================
 def native_archive_keys(native: Path, cache) -> dict:
-	archive_root = Path(native).parent
+	archive_root = Path(native)
 	keys = {}
 	for name in game_tree.GAME_ARCHIVES:
 		archive = archive_root / f"{name}{game_tree.ARCHIVE_SUFFIX}"

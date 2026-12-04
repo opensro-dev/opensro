@@ -370,12 +370,12 @@ def stage_temple_quest_tables(vsro_root, variant):
 def main():
 	parser = argparse.ArgumentParser(description=__doc__)
 	parser.add_argument("--vsro-root", required=True)
-	parser.add_argument("--native-extracted", required=True)
+	parser.add_argument("--native-root", required=True)
 	parser.add_argument("--output", required=True)
 	args = parser.parse_args()
 	# Off, add_temple_quest_tables only removes its owned outputs and reads no
 	# archive.
 	if enabled():
 		tables.require_vsro_pin(args.vsro_root, ("Media",))
-	summary = add_temple_quest_tables(args.vsro_root, args.native_extracted, args.output)
+	summary = add_temple_quest_tables(args.vsro_root, args.native_root, args.output)
 	print(json.dumps({key: value for key, value in summary.items() if key not in ("rows", "text", "quests", "ended")}, indent=2))

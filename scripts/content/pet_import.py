@@ -83,7 +83,7 @@ from core import game_tree
 from core.atomic_write import write_atomically
 from core import sro_pk2
 from content import later_tables
-from core.sro_paths import AVATARS_ARCHIVE_PINS, EXTRACTED_ROOT, REPO_ROOT, V1696_ARCHIVE_PINS, checkout_state_path
+from core.sro_paths import AVATARS_ARCHIVE_PINS, GAME_ARCHIVE_ROOT, REPO_ROOT, V1696_ARCHIVE_PINS, checkout_state_path
 from core import build_env
 
 FLAG = "SRO_PETS"
@@ -953,10 +953,10 @@ def main():
 	parser = argparse.ArgumentParser(description=__doc__)
 	parser.add_argument("--vsro-root", type=Path, required=True)
 	parser.add_argument("--v1696-root", type=Path, default=v1696_root(), help=f"the v1.696 client (else {build_env.V1696_ROOT_ENV})")
-	parser.add_argument("--native-extracted", type=Path, default=EXTRACTED_ROOT)
+	parser.add_argument("--native-root", type=Path, default=GAME_ARCHIVE_ROOT)
 	parser.add_argument("--output-extracted", type=Path, default=checkout_state_path(REPO_ROOT, "pets", "extracted"))
 	args = parser.parse_args()
-	summaries = add_all_sources(args.vsro_root, args.native_extracted, args.output_extracted)
+	summaries = add_all_sources(args.vsro_root, args.native_root, args.output_extracted)
 	for name, summary in summaries.items():
 		added = summary.get("added", [])
 		print(f"[{name}] enabled: {summary.get('enabled')}; kinds added: {len(added)}; "

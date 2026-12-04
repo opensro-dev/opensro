@@ -232,13 +232,14 @@ class GameTree:
 # ================
 # build_game_tree
 #
-# The tree the build reads: the game root's extracted tree over the
-# archives of the client it was made from (sro_paths.GAME_ARCHIVE_ROOT).
-# Until the extracted tree retires (#5204 lane H) its files are exactly
-# today's bytes. gameTree.mjs buildGameTree is the twin.
+# The tree the build reads: the archives of the client the game root
+# names (sro_paths.GAME_ARCHIVE_ROOT), read in place. The extracted
+# tree that used to overlay them held exactly their bytes (#5204 lane
+# G); the JS twin (gameTree.mjs buildGameTree) keeps its overlay until
+# the JS build reads retire theirs (lanes C/D/H).
 # ================
 def build_game_tree():
-	return GameTree(sro_paths.GAME_ARCHIVE_ROOT, [Overlay(sro_paths.EXTRACTED_ROOT, extracted_layout)])
+	return GameTree(sro_paths.GAME_ARCHIVE_ROOT)
 
 
 # ================
@@ -362,11 +363,13 @@ def child_files(tree, folder):
 # variant_tree
 #
 # The tree a variant step reads and writes: out, the variant's folder,
-# over the archives of the native client whose extraction native names
-# (its parent holds the .pk2 files).
+# over the archives of the native client archive_root names (the
+# folder holding the .pk2 files, sro_paths.GAME_ARCHIVE_ROOT for the
+# build's own client). Until #5204 lane G the caller named the
+# client's extracted tree and its parent held the archives.
 # ================
-def variant_tree(native, out):
-	return VariantTree(out, Path(native).resolve().parent)
+def variant_tree(archive_root, out):
+	return VariantTree(out, Path(archive_root).resolve())
 
 
 # ================

@@ -7,8 +7,8 @@ The one owner of the pipeline's filesystem roots for Python tools. The
 repository root is this checkout. Generated output lives in the MAIN
 checkout's .generated unless SRO_GENERATED_ROOT names another absolute tree
 (the rule scripts/lib/generatedRoot.mjs owns), so a worktree reads the
-shared build with no junction and no environment. The game data
-(extracted/ and the client files) lives beside the main checkout, which a
+shared build with no junction and no environment. The game data (the
+client's archives and files) lives beside the main checkout, which a
 linked git worktree names in its .git file. Keep the rule identical to
 generatedRoot.mjs and paths.mjs.
 
@@ -100,7 +100,13 @@ def _resolve_game_root() -> Path:
 
 
 GAME_ROOT = _resolve_game_root()
-EXTRACTED_ROOT = GAME_ROOT / "extracted"
+# The folder of a game root holding files laid out as game paths: a
+# variant root's content (build_alexandria_variant's out, #5299's
+# layout) and the client extraction the release tooling still names
+# (tasks/release.mjs asks for the folder by this name). The extraction
+# itself retires with #5300; until then no Python builds or reads a
+# game path under it (#5204 lane G).
+EXTRACTED_FOLDER = "extracted"
 # An archive every client root holds (game_tree.GAME_ARCHIVES).
 PROBE_ARCHIVE = "Media.pk2"
 # The variant runner's record of what it was built from (variant_stamp.py).
@@ -115,9 +121,11 @@ STAGING_PREFIX = "@staging/"
 # The folder holding the client's resource archives (<name>.pk2) under the
 # game tree (game_tree.py): the game root itself for a client, the native
 # client a variant was built from for a variant root, which holds only its
-# extracted tree (variant_stamp.py records the native extracted tree; its
-# parent is the client). A root with neither keeps root, and the first
-# archive read names it. paths.mjs resolveGameArchiveRoot is the twin.
+# staging tree (variant_stamp.py records the native client; a stamp from
+# before #5204 lane G records its extracted tree, whose parent is the
+# client, and reads the same). A root with neither keeps root, and the
+# first archive read names it. paths.mjs resolveGameArchiveRoot is the
+# twin.
 # ================
 def game_archive_root(root: Path) -> Path:
 	stamp = Path(root) / STATE_FOLDER / VARIANT_STAMP
@@ -126,7 +134,8 @@ def game_archive_root(root: Path) -> Path:
 	native = json.loads(stamp.read_text(encoding="utf-8"))["inputs"]["arguments"]["native"]
 	if native.startswith(STAGING_PREFIX):
 		native = str(Path(root).parent / native[len(STAGING_PREFIX):])
-	return Path(native).resolve().parent
+	resolved = Path(native).resolve()
+	return resolved if (resolved / PROBE_ARCHIVE).exists() else resolved.parent
 
 
 GAME_ARCHIVE_ROOT = game_archive_root(GAME_ROOT)

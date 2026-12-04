@@ -5,15 +5,14 @@ test_alexandria_npcs.py - the VSRO city's NPCs in the v1.150 layout
 
 Synthetic tables: the characterdata column conversion and its element
 resists, the NPC class gate, and a merge of one NPC with its position,
-talk row, shop, size and texts. One census reads the built native tree
-when there is one.
+talk row, shop, size and texts. One census reads the native client's
+archive when there is one.
 
 	py -3 -B -m unittest discover -s scripts/test/python
 
 ===========================================================================
 """
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
-import pk2_fixture
 import later_fixtures
 import sys
 import unittest
@@ -23,10 +22,22 @@ from content import alexandria_npcs as npcs
 from cap110 import cap110_item_import
 from content_imports import require_native_tree
 from content import later_tables
-from core.sro_paths import EXTRACTED_ROOT
+from core.sro_paths import GAME_ARCHIVE_ROOT
 
-CENSUS_ROOT = pk2_fixture.variant_text(EXTRACTED_ROOT)
+# The native client's archive the census reads, when this machine holds
+# one (#5204 lane G: in place, not the extracted tree's copy).
+CENSUS_ARCHIVE = GAME_ARCHIVE_ROOT / "Media.pk2"
 CENSUS_UNIQUE_ROWS = 27
+
+
+# ================
+# census_rows
+#
+# The native client's rows of one textdata table, from its Media.pk2.
+# ================
+def census_rows(name):
+	with later_tables.Archive.open(GAME_ARCHIVE_ROOT) as archive:
+		return archive.rows(name)
 
 
 # ================
@@ -120,8 +131,8 @@ class ResistTests(unittest.TestCase):
 		carried = npcs.carried_resists()
 		self.assertTrue(carried)
 		self.assertTrue(all(len(values) == npcs.RESISTANCE_COUNT for values in carried.values()))
-		if (CENSUS_ROOT / "characterdata.txt").is_file():
-			native = {row[npcs.CODENAME_COLUMN] for row in later_tables.Archive.tree(CENSUS_ROOT).rows("characterdata.txt")
+		if CENSUS_ARCHIVE.is_file():
+			native = {row[npcs.CODENAME_COLUMN] for row in census_rows("characterdata.txt")
 				if len(row) > npcs.CODENAME_COLUMN}
 			self.assertFalse(native & set(carried), sorted(native & set(carried))[:5])
 
@@ -136,10 +147,10 @@ class ResistTests(unittest.TestCase):
 	def test_a_structure_resists_nothing(self):
 		self.assertEqual(self.converted(5, ("1", "2", npcs.STRUCTURE_TYPE)), ["0"] * npcs.RESISTANCE_COUNT)
 
-	@unittest.skipUnless((CENSUS_ROOT / "characterdata.txt").is_file(), "no built native tree")
+	@unittest.skipUnless(CENSUS_ARCHIVE.is_file(), "no native client")
 	def test_the_curve_is_every_native_rows_but_the_uniques(self):
 		require_native_tree(self)
-		rows = later_tables.Archive.tree(CENSUS_ROOT).rows("characterdata.txt")
+		rows = census_rows("characterdata.txt")
 		misses = [row[npcs.CODENAME_COLUMN] for row in rows
 			if len(row) == npcs.NATIVE_CHARACTER_COLUMNS and row[npcs.LEVEL_COLUMN].isdigit()
 			and row[npcs.RESISTANCE_AT:npcs.RESISTANCE_AT + npcs.RESISTANCE_COUNT] != [str(npcs.curve_element_resist(row))] * npcs.RESISTANCE_COUNT]

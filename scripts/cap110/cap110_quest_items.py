@@ -153,11 +153,11 @@ def stage_quest_items(variant, vsro_root, marker, prior):
 def main():
 	parser = argparse.ArgumentParser(description=__doc__)
 	parser.add_argument("--vsro-root", required=True)
-	parser.add_argument("--native-extracted", required=True)
+	parser.add_argument("--native-root", required=True)
 	parser.add_argument("--output", required=True)
 	args = parser.parse_args()
 	# Off, add_quest_items only removes its owned outputs and reads no archive.
 	if enabled():
 		tables.require_vsro_pin(args.vsro_root, tuple(item_import.FOLDERS))
-	summary = add_quest_items(args.vsro_root, args.native_extracted, args.output)
+	summary = add_quest_items(args.vsro_root, args.native_root, args.output)
 	print(json.dumps({key: value for key, value in summary.items() if key not in ("assets", "idMap")}, indent=2))

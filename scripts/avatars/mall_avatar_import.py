@@ -67,7 +67,7 @@ from content.mall_tables import (
 from content import variant_tables
 from core import game_tree
 from core.atomic_write import write_atomically
-from core.sro_paths import AVATARS_ARCHIVE_PINS, EXTRACTED_ROOT, REPO_ROOT, V1696_ARCHIVE_PINS, checkout_state_path, trees_overlap
+from core.sro_paths import AVATARS_ARCHIVE_PINS, GAME_ARCHIVE_ROOT, REPO_ROOT, V1696_ARCHIVE_PINS, checkout_state_path, trees_overlap
 from core import build_env
 
 FLAG = "SRO_MALL_AVATARS"
@@ -986,11 +986,11 @@ def main():
 	parser.add_argument("--vsro-root", type=Path, required=True)
 	parser.add_argument("--v1696-root", type=Path, default=v1696_root(), help=f"the v1.696 client (else {build_env.V1696_ROOT_ENV})")
 	parser.add_argument("--avatars-zip", type=Path, default=avatars_zip(), help=f"the pinned avatar archive (else {build_env.AVATARS_ZIP_ENV})")
-	parser.add_argument("--native-extracted", type=Path, default=EXTRACTED_ROOT)
+	parser.add_argument("--native-root", type=Path, default=GAME_ARCHIVE_ROOT)
 	parser.add_argument("--output-extracted", type=Path, default=checkout_state_path(REPO_ROOT, "mall-avatars", "extracted"))
 	args = parser.parse_args()
 	for source, root in ((VSRO_SOURCE, args.vsro_root), (V1696_SOURCE, args.v1696_root), (AVATARS_SOURCE, args.avatars_zip)):
-		summary = add_source(root, args.native_extracted, args.output_extracted, source)
+		summary = add_source(root, args.native_root, args.output_extracted, source)
 		print(f"[{source['name']}] Avatars: {summary['added']}; enabled: {summary['enabled']}")
 		if summary["enabled"]:
 			print_summary(summary, args.output_extracted / source["report"])

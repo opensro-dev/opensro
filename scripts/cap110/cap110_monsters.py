@@ -896,7 +896,7 @@ def stage_monsters(variant, vsro_root, source_root, marker, prior):
 def main():
 	parser = argparse.ArgumentParser(description=__doc__)
 	parser.add_argument("--vsro-root", required=True)
-	parser.add_argument("--native-extracted", required=True)
+	parser.add_argument("--native-root", required=True)
 	parser.add_argument("--output", required=True)
 	parser.add_argument("--source-root",
 		help=f"the monster database export (else {SOURCE_ENV}, else the client alone)")
@@ -904,4 +904,4 @@ def main():
 	# Off, add_monsters only removes its owned outputs and reads no archive.
 	if build_env.switch(FLAG):
 		tables.require_vsro_pin(args.vsro_root, ("Media",))
-	print(json.dumps(add_monsters(args.vsro_root, args.native_extracted, args.output, args.source_root), indent=2))
+	print(json.dumps(add_monsters(args.vsro_root, args.native_root, args.output, args.source_root), indent=2))

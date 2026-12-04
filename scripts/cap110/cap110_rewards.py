@@ -342,7 +342,7 @@ def stage_rewards(variant, vsro_root, source_root, marker, prior):
 def main():
 	parser = argparse.ArgumentParser(description=__doc__)
 	parser.add_argument("--vsro-root", required=True)
-	parser.add_argument("--native-extracted", required=True)
+	parser.add_argument("--native-root", required=True)
 	parser.add_argument("--output", required=True)
 	parser.add_argument("--source-root",
 		help=f"the monster database export (else {monsters.SOURCE_ENV}, else the client alone)")
@@ -350,5 +350,5 @@ def main():
 	# Off, add_rewards only removes its owned outputs and reads no archive.
 	if build_env.switch(monsters.FLAG):
 		tables.require_vsro_pin(args.vsro_root, tuple(item_import.FOLDERS))
-	summary = add_rewards(args.vsro_root, args.native_extracted, args.output, args.source_root)
+	summary = add_rewards(args.vsro_root, args.native_root, args.output, args.source_root)
 	print(json.dumps({key: value for key, value in summary.items() if key not in ("assets", "idMap")}, indent=2))

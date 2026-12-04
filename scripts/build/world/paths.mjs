@@ -201,9 +201,10 @@ resolveGameArchiveRoot
 The folder holding the client's resource archives (<name>.pk2) under the
 game tree (lib/gameTree.mjs): the game root itself for a client, the
 native client a variant was built from for a variant root, which holds
-only its extracted tree (variant_stamp.py records the native extracted
-tree; its parent is the client). A root with neither keeps gameRoot, and
-the first archive read names it.
+only its staging tree (variant_stamp.py records the native client; a
+stamp from before #5204 lane G records its extracted tree, whose parent
+is the client, and reads the same). A root with neither keeps gameRoot,
+and the first archive read names it.
 
 Untracked: what a step reads through the game tree is keyed by each
 entry's bytes in the build's tree (gameTree.mjs gameReadDigest), so a
@@ -230,5 +231,8 @@ function stampedArchiveRoot( root ) {
 	const resolved = native.startsWith( STAGING_PREFIX ) ?
 		path.join( path.dirname( root ), native.slice( STAGING_PREFIX.length ) ) :
 		native;
-	return path.dirname( path.resolve( resolved ) );
+	const absolute = path.resolve( resolved );
+	// Stamps since #5204 lane G record the client itself; older ones
+	// record its extracted tree, whose parent is the client.
+	return existsSync( path.join( absolute, PROBE_ARCHIVE ) ) ? absolute : path.dirname( absolute );
 }

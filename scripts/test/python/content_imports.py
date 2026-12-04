@@ -21,7 +21,13 @@ import os
 import re
 from pathlib import Path
 
-from core.sro_paths import EXTRACTED_ROOT
+from core.sro_paths import EXTRACTED_FOLDER, GAME_ROOT
+
+# The folder of a game root a variant build lays its content in, markers
+# included (build_alexandria_variant's out; sro_paths owns the name).
+# For the plain client it is the old extraction folder, which carries no
+# markers, so the tree reads native either way.
+CONTENT_FOLDER = EXTRACTED_FOLDER
 
 MARKER = re.compile(r"^\.opensro-(.+)\.json$")
 REQUIRE_ENV = "SRO_REQUIRE_GAME_DATA"
@@ -57,13 +63,14 @@ def marker_name(entry):
 # ================
 # require_native_tree
 #
-# Hold a test to a native tree (the extraction sro_paths names, or
-# root): pass on one, skip naming the imports on one built with them,
-# and fail instead under SRO_REQUIRE_GAME_DATA=1 - the Go rules, so a
-# required run reads a red test as the wrong tree, not a broken one.
+# Hold a test to a native tree (the content folder of the game root
+# sro_paths names, or root): pass on one, skip naming the imports on
+# one built with them, and fail instead under SRO_REQUIRE_GAME_DATA=1 -
+# the Go rules, so a required run reads a red test as the wrong tree,
+# not a broken one.
 # ================
 def require_native_tree(test, root=None):
-	imports = content_imports(EXTRACTED_ROOT if root is None else root)
+	imports = content_imports(GAME_ROOT / CONTENT_FOLDER if root is None else root)
 	if not imports:
 		return
 	reason = (f"the test needs a native game-data tree, but it was built with the content imports "

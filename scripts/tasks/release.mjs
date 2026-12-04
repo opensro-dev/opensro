@@ -79,9 +79,12 @@ export const RELEASE_MANIFEST = Object.freeze( {
 	} )
 } );
 
-// sro_paths is the one owner of the game root's overlay location; a
-// warning it raises goes to stderr, so stdout carries the path alone.
-const EXTRACTED_ROOT_QUERY = "from core.sro_paths import EXTRACTED_ROOT; print(EXTRACTED_ROOT)";
+// sro_paths is the one owner of the game root and its overlay folder's
+// name; a warning it raises goes to stderr, so stdout carries the path
+// alone. The overlay is the extraction the release tooling reads until
+// it retires (#5300); no build step reads game paths under it any more
+// (#5204 lane G took the root constant away).
+const EXTRACTED_ROOT_QUERY = "from core.sro_paths import EXTRACTED_FOLDER, GAME_ROOT; print(GAME_ROOT / EXTRACTED_FOLDER)";
 
 export const RELEASE_TASKS = [
 	commandTask( {
@@ -96,7 +99,7 @@ export const RELEASE_TASKS = [
 	} ),
 	commandTask( {
 		name: "release:extracted-root",
-		description: "Print the game root's overlay folder, extracted/ (sro_paths EXTRACTED_ROOT), as one line",
+		description: "Print the game root's overlay folder, extracted/ (sro_paths GAME_ROOT / EXTRACTED_FOLDER), as one line",
 		kind: "release",
 		ci: false,
 		requires: [],

@@ -202,10 +202,10 @@ def stage_quest_monsters(variant, media, marker, prior):
 def main():
 	parser = argparse.ArgumentParser(description=__doc__)
 	parser.add_argument("--vsro-root", required=True)
-	parser.add_argument("--native-extracted", required=True)
+	parser.add_argument("--native-root", required=True)
 	parser.add_argument("--output", required=True)
 	args = parser.parse_args()
 	# Off, add_quest_monsters only removes its owned outputs and reads no archive.
 	if enabled():
 		tables.require_vsro_pin(args.vsro_root, ("Media",))
-	print(json.dumps(add_quest_monsters(args.vsro_root, args.native_extracted, args.output), indent=2))
+	print(json.dumps(add_quest_monsters(args.vsro_root, args.native_root, args.output), indent=2))

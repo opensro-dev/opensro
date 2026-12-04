@@ -47,7 +47,7 @@ class Stamp(unittest.TestCase):
 	def setUp(self):
 		self.temp = tempfile.TemporaryDirectory()
 		root = Path(self.temp.name)
-		self.native = self.write(root / "extracted" / "Media_extracted" / "a.txt", b"native").parents[1]
+		self.native = self.write(root / "native" / "Media.pk2", b"native").parent
 		self.imported = self.write(root / "stage1" / "Map" / "r.m", b"region").parents[1]
 		self.vsro = self.write(root / "vsro" / "Data.pk2", b"archive").parent
 		self.variant = root / "variant"
@@ -93,10 +93,10 @@ class Stamp(unittest.TestCase):
 		shutil.copytree(self.temp.name, moved, copy_function=shutil.copy2)
 		self.addCleanup(shutil.rmtree, moved, True)
 		env = {key: value.replace(self.temp.name, str(moved)) for key, value in self.env.items()}
-		inputs = variant_stamp.read_inputs(moved / "extracted", moved / "stage1", moved / "vsro", moved / "variant", env, self.code)
+		inputs = variant_stamp.read_inputs(moved / "native", moved / "stage1", moved / "vsro", moved / "variant", env, self.code)
 		self.assertEqual(variant_stamp.stale_parts(moved / "variant", inputs, (MANIFEST,)), [])
 		(moved / "stage1" / "Map" / "r.m").write_bytes(b"another region")
-		inputs = variant_stamp.read_inputs(moved / "extracted", moved / "stage1", moved / "vsro", moved / "variant", env, self.code)
+		inputs = variant_stamp.read_inputs(moved / "native", moved / "stage1", moved / "vsro", moved / "variant", env, self.code)
 		self.assertEqual(variant_stamp.stale_parts(moved / "variant", inputs, (MANIFEST,)), ["sources:@staging/stage1"])
 
 	def test_a_stamp_from_before_the_relative_keys_stays_current(self):
@@ -120,10 +120,10 @@ class Stamp(unittest.TestCase):
 		moved = Path(self.temp.name + "-moved")
 		shutil.copytree(self.temp.name, moved, copy_function=shutil.copy2)
 		self.addCleanup(shutil.rmtree, moved, True)
-		inputs = variant_stamp.read_inputs(moved / "extracted", moved / "stage1", moved / "vsro", moved / "variant", env, self.code)
+		inputs = variant_stamp.read_inputs(moved / "native", moved / "stage1", moved / "vsro", moved / "variant", env, self.code)
 		self.assertEqual(variant_stamp.stale_parts(moved / "variant", inputs, (MANIFEST,)), [])
 		(moved / "vsro" / "Data.pk2").write_bytes(b"another archive")
-		inputs = variant_stamp.read_inputs(moved / "extracted", moved / "stage1", moved / "vsro", moved / "variant", env, self.code)
+		inputs = variant_stamp.read_inputs(moved / "native", moved / "stage1", moved / "vsro", moved / "variant", env, self.code)
 		self.assertEqual(variant_stamp.stale_parts(moved / "variant", inputs, (MANIFEST,)), ["sources:@staging/vsro"])
 
 	def test_a_touched_source_is_named(self):
@@ -142,11 +142,14 @@ class Stamp(unittest.TestCase):
 		self.assertEqual(self.stale(), [f"sources:{self.key(self.imported)}"])
 
 	def test_the_hubs_own_stage1_output_is_not_a_native_input(self):
-		# A stage 1 run in the hub rewrites extracted/Alexandria_extracted;
-		# a build that imports from elsewhere never reads it (#4251).
+		# A stage 1 run in the hub rewrites its own output; a build that
+		# imports from elsewhere never reads it (#4251). It used to sit
+		# inside the native extraction, so the stamp skipped it in the
+		# native walk; the native input is the client's archives now,
+		# and a folder beside them is no input at all.
 		self.write(self.native / "Alexandria_extracted" / "Data" / "navmesh" / "nv_4838.nvm", b"rewritten")
 		self.assertEqual(self.stale(), [])
-		(self.native / "Media_extracted" / "a.txt").write_bytes(b"changed native")
+		self.write(self.native / "Media.pk2", b"changed native")
 		self.assertEqual(self.stale(), [f"sources:{self.key(self.native)}"])
 
 	def test_a_changed_flag_is_named(self):

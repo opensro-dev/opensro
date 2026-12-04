@@ -182,10 +182,10 @@ def add_quest_items(read, root, variant):
 def main():
 	parser = argparse.ArgumentParser(description=__doc__)
 	parser.add_argument("--v1696-root", default=None)
-	parser.add_argument("--native-extracted", required=True)
+	parser.add_argument("--native-root", required=True)
 	parser.add_argument("--output", required=True)
 	args = parser.parse_args()
-	native, output = Path(args.native_extracted).resolve(), Path(args.output).resolve()
+	native, output = Path(args.native_root).resolve(), Path(args.output).resolve()
 	if native == output or native in output.parents or output in native.parents:
 		raise ValueError("quest item overlay must be separate from native extraction")
 	with game_tree.variant_tree(native, output) as variant:

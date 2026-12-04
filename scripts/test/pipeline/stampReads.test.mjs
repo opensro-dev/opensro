@@ -158,6 +158,17 @@ test("the archive root is resolved untracked: the stamp keys nothing", async t =
 	assert.deepEqual( [ ...reads ], [] );
 });
 
+test("a stamp naming the client itself resolves to it, not its parent", async t => {
+	const f = await variantFixture( t );
+	const client = path.resolve( f.variant, "..", "native" );
+	await mkdir( client, { recursive: true } );
+	await writeFile( path.join( client, "Media.pk2" ), "" );
+	await f.stamp( { native: client } );
+	const { result, reads } = await trackReads( async () => resolveGameArchiveRoot( f.variant ), { complete: true } );
+	assert.equal( result, client );
+	assert.deepEqual( [ ...reads ], [] );
+});
+
 test("the producer generation follows the content index, and the stamp only while there is none", async t => {
 	const f = await variantFixture( t );
 	assert.equal( variantContentGeneration( f.variant ), ABSENT_GENERATION );

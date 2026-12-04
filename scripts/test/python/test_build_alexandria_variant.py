@@ -707,9 +707,9 @@ class ClearContentTests(unittest.TestCase):
 		self.root = tempfile.TemporaryDirectory()
 		self.addCleanup(self.root.cleanup)
 		base = Path(self.root.name)
-		self.native = base / "native" / "extracted"
-		(self.native / "Media_extracted").mkdir(parents=True)
-		self.native_file = self.native / "Media_extracted" / "a.txt"
+		self.native = base / "native"
+		self.native.mkdir(parents=True)
+		self.native_file = self.native / "Media.pk2"
 		self.native_file.write_bytes(b"new native bytes")
 		self.variant = base / "variant"
 
@@ -734,9 +734,9 @@ class ClearContentTests(unittest.TestCase):
 		variant.clear_content(self.variant, self.native)
 		self.assertEqual(self.native_file.read_bytes(), b"new native bytes")
 
-	def test_the_native_extraction_is_never_cleared(self):
+	def test_the_native_client_is_never_cleared(self):
 		with self.assertRaises(SystemExit):
-			variant.clear_content(self.native.parent, self.native)
+			variant.clear_content(self.native, self.native)
 		self.assertTrue(self.native_file.is_file())
 
 
@@ -815,21 +815,20 @@ class MovedJournalTests(unittest.TestCase):
 	def test_stamped_build_refuses_a_game_root_without_its_archives(self):
 		with tempfile.TemporaryDirectory() as temp:
 			root = Path(temp)
-			missing = root / "beside-the-checkout" / "extracted"
+			missing = root / "beside-the-checkout"
 			args = SimpleNamespace(
 				budget=None, force=False, imported_root=None,
 				profile_phase=None, resume=False, step=None,
 			)
 			cleared = []
-			with mock.patch.object(variant, "EXTRACTED_ROOT", missing), \
-					mock.patch.object(variant, "GAME_ROOT", missing.parent), \
+			with mock.patch.object(variant, "GAME_ROOT", missing), \
 					mock.patch.object(variant.variant_stamp, "read_inputs", return_value={}), \
 					mock.patch.object(variant.variant_stamp, "stale_parts", return_value=["arguments"]), \
 					mock.patch.object(variant.variant_stamp, "clear_stamp", cleared.append):
 				with self.assertRaises(SystemExit) as raised:
 					variant.stamped_build(args, root / "vsro", root / "stage1", root / "variant")
 			message = str(raised.exception)
-			self.assertIn(str(missing.parent), message)
+			self.assertIn(str(missing), message)
 			self.assertIn("Media.pk2", message)
 			self.assertIn("SRO_GAME_ROOT", message)
 			self.assertEqual(cleared, [])
