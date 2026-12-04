@@ -30,9 +30,15 @@ import type {
 import { compose, multiplyDisjoint as multiply, multiplyQuaternion, slerp } from "@/engine/foundation/math/pose-math";
 import { paletteBindings } from "./palette-bindings";
 import { bodyBoneScale } from "./body-shape";
-import { gpuPoseRefusal, gpuPoseSample, type PoseLayer } from "./gpu-pose-layers";
+import {
+	createGpuSampleRequest,
+	DEFAULT_BODY_VOLUME,
+	gpuPoseRefusal,
+	gpuPoseSample,
+	type PoseLayer
+} from "./gpu-pose-layers";
+import { gpuClipRefusal } from "./gpu-animation-plan";
 
-const DEFAULT_BODY_VOLUME = 2;
 // A node's materialization state in one evaluation (createCharacterPose ready).
 const SETTLING = 1, SETTLED = 2;
 // The radial (Y and Z) rows of a global matrix body volume scales (paletteEntry).
@@ -166,7 +172,8 @@ visit
 		model.clips.reduce( ( max, clip ) => Math.max( max, clip.channels.length ), 0 ) * 4
 	).fill( NaN );
 	let rotationClip: CharacterClip | undefined;
-	const singleTrackClips = new Set<CharacterClip>(), gpuClips = new Set<CharacterClip>();
+	// Why the GPU pass cannot sample a clip (gpuClipRefusal), for each clip it cannot.
+	const singleTrackClips = new Set<CharacterClip>(), clipRefusals = new Map<CharacterClip, string>();
 	/*
 ================
 registerClip
@@ -186,10 +193,9 @@ without changing skeleton storage, the selected layers or their revision.
 		}
 		clips.set( clip.name, clip );
 		if ( singleTrack ) singleTrackClips.add( clip );
-		if (
-			singleTrack && clip.channels.length > 0 &&
-			clip.channels.every( channel => channel.interpolation !== "CUBICSPLINE" && channel.times.length > 0 )
-		) gpuClips.add( clip );
+		const refusal = gpuClipRefusal( clip );
+		if ( refusal ) clipRefusals.set( clip, refusal );
+		else clipRefusals.delete( clip );
 	}
 	for ( const clip of model.clips ) registerClip( clip );
 	const pass = model.nodes.map( () => [ new Float32Array( 3 ), new Float32Array( 4 ), new Float32Array( 3 ) ] );
@@ -210,7 +216,7 @@ without changing skeleton storage, the selected layers or their revision.
 	const boneRotation = new Float32Array( 4 );
 	let rotatedNode = -1, releasedNode = -1, rotationChanged = false;
 	let cpuPending = false, cpuEvaluations = 0;
-	const sampleRequest = { clip: model.clips[0]!, time: 0, next: null as CharacterClip | null, nextTime: 0, share: 0 };
+	const sampleRequest = createGpuSampleRequest( model.clips[0]! );
 	/*
 ================
 gpuRefusal / gpuSample
@@ -219,10 +225,15 @@ The GPU skeleton pass's view of this pose (gpu-pose-layers.ts).
 ================
 	*/
 	function gpuRefusal(): string | null {
-		return gpuPoseRefusal( resolved, gpuClips, volume === DEFAULT_BODY_VOLUME, rotatedNode );
+		return gpuPoseRefusal( resolved, clipRefusals );
 	}
 	function gpuSample(): CharacterGpuSample | null {
-		return gpuRefusal() ? null : gpuPoseSample( resolved, sampleRequest );
+		if ( gpuRefusal() ) return null;
+		sampleRequest.volume = volume;
+		sampleRequest.female = female;
+		sampleRequest.rotatedNode = rotatedNode;
+		sampleRequest.rotation.set( boneRotation );
+		return gpuPoseSample( resolved, sampleRequest );
 	}
 	/*
 ================

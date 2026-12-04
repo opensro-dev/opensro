@@ -172,6 +172,33 @@ function deviceFixture() {
 
 /*
 ================
+replaySample
+
+Puts reference in the pose sample describes: its body, its bone rotator
+and its layers at their resolved times (the sample's times are already
+inside each clip, so nothing loops).
+================
+*/
+function replaySample( reference, model, sample ) {
+	reference.bodyVolume( sample.volume, sample.female );
+	const rotated = sample.rotatedNode >= 0 ? model.nodes[sample.rotatedNode].name : "";
+	reference.setBoneRotation( rotated, sample.rotatedNode >= 0 ? [ ...sample.rotation ] : null );
+	reference.evaluate(
+		"",
+		0,
+		false,
+		sample.layers.map( layer => ({
+			clip: layer.clip.name,
+			time: layer.time,
+			weight: layer.weight,
+			lane: layer.event ? "event" : "timed",
+			loop: false
+		}) )
+	);
+}
+
+/*
+================
 captureGeometry
 
 Record the data a draw consumes. Palette offsets are expanded during hashing
@@ -295,41 +322,55 @@ function captureGeometry( tags, gpuAvailable, gpuTakes ) {
 		},
 		prepareGpuBones: /** @type {(() => boolean) | undefined} */ (undefined)
 	};
+	/*
+	================
+	samplePalettes
+
+	The palettes a GPU skeleton pass writes for samples, into into from base
+	(floats): each sample replayed exactly on a CPU reference pose, with its
+	layers, body and bone rotator (gpu-animation.test.mjs proves the real
+	pass equal to the CPU). Returns the slots it wrote.
+	================
+	*/
+	function samplePalettes( model, primitive, samples, into, base ) {
+		let reference = references.get( model );
+		if ( !reference ) {
+			reference = createCharacterPose( model );
+			references.set( model, reference );
+		}
+		const stride = primitive.joints.length * 16, written = [];
+		for ( let i = 0; i < samples.length; i++ ) {
+			const sample = samples[i];
+			if ( !sample ) continue;
+			replaySample( reference, model, sample );
+			reference.palette( primitive, into, base + i * stride );
+			written.push( i );
+		}
+		return written;
+	}
+	// A device that samples skeletons into the palette buffer it uploads
+	// (gpuAvailable): what the draw reads is the GPU's exact palette.
 	if ( gpuAvailable ) {
-		commands.prepareGpuBones = () => {
+		commands.prepareGpuBones = ( source, model, primitive, samples ) => {
 			gpuCalls++;
-			return false;
+			samplePalettes( model, primitive, samples, source, 0 );
+			return true;
 		};
 	}
-	// A device that samples skeletons (gpuTakes): each slot it takes lands in
-	// its own memory, computed by the CPU's evaluator for the same clip and
-	// time, and the CPU copy of that slot is poisoned, as a real GPU leaves it
+	// A device that samples skeletons into its own memory (gpuTakes): the
+	// CPU copy of each slot it takes is poisoned, as a real GPU leaves it
 	// stale. A consumer that reads the CPU copy reads NaN.
 	if ( gpuTakes ) {
 		commands.prepareGpuBones = ( source, model, primitive, samples ) => {
 			gpuCalls++;
-			// This stand-in replays one clip exactly; a crossfade's mix is the
-			// real pass's (gpu-animation.test.mjs parity), so it declines that
-			// batch and the CPU builds it, as a device that refuses would.
-			if ( samples.some( sample => sample?.next ) ) return false;
 			let memory = gpuMemory.get( source.buffer );
 			if ( !memory ) {
 				memory = new Float32Array( source.buffer.byteLength / 4 );
 				gpuMemory.set( source.buffer, memory );
 			}
-			let reference = references.get( model );
-			if ( !reference ) {
-				reference = createCharacterPose( model );
-				references.set( model, reference );
-			}
-			const stride = primitive.joints.length * 16, base = source.byteOffset / 4;
-			for ( let i = 0; i < samples.length; i++ ) {
-				const sample = samples[i];
-				if ( !sample ) continue;
-				reference.evaluate( sample.clip.name, sample.time, false );
-				reference.palette( primitive, memory, base + i * stride );
-				source.fill( NaN, i * stride, (i + 1) * stride );
-			}
+			const stride = primitive.joints.length * 16;
+			const written = samplePalettes( model, primitive, samples, memory, source.byteOffset / 4 );
+			for ( const i of written ) source.fill( NaN, i * stride, (i + 1) * stride );
 			return true;
 		};
 	}

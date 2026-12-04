@@ -3942,10 +3942,10 @@
 		},
 		{
 			"file": "src/engine/runtime/renderer/characters/palette-streams.ts",
-			"expression": "gpu!",
-			"function": "update",
+			"expression": "gpu",
+			"function": "gpuStream",
 			"kind": "callback",
-			"reason": "Optional GeometryCommands GPU palette producer; false selects the CPU palette path."
+			"reason": "Optional GeometryCommands GPU palette producer; false reports the batch as declined (no CPU palette stands in)."
 		},
 		{
 			"file": "src/engine/runtime/renderer/device/animation.ts",

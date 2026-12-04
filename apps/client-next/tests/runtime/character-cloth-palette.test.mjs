@@ -32,7 +32,7 @@ for ( const gpuAvailable of [ false, true ] ) {
 	test(`cloth and static palettes retain exact renderer output with GPU callback ${gpuAvailable}`, () => {
 		const actual = captureClothPalettes( gpuAvailable );
 		// Cloth batches offer their palettes to the GPU as the body's are; this
-		// device declines, so the CPU builds them and the output is unchanged.
+		// device samples them exactly, so the output is unchanged.
 		assert.equal( actual.gpuCalls > 0, gpuAvailable, "cloth palettes are offered to the GPU" );
 		assert.equal( actual.frames.length, baseline.frames.length );
 		assert.ok(
@@ -68,7 +68,7 @@ for ( const gpuAvailable of [ false, true ] ) {
 }
 
 test("with the GPU sampling cloth batches' palettes, the output is the baseline's and the CPU builds fewer skeletons", () => {
-	const declined = captureClothPalettes( true ), sampled = captureClothPalettes( true, false, { gpuTakes: true } );
+	const cpu = captureClothPalettes( false ), sampled = captureClothPalettes( true, false, { gpuTakes: true } );
 	assert.ok( sampled.gpuCalls > 0 );
 	for ( let frame = 0; frame < sampled.frames.length; frame++ ) {
 		for ( const [name, digest] of Object.entries( sampled.frames[frame].primitives ) ) {
@@ -82,8 +82,8 @@ test("with the GPU sampling cloth batches' palettes, the output is the baseline'
 	}
 	// The cloth solver asks for its skeleton only on the frames it re-anchors.
 	assert.ok(
-		sampled.cpuEvaluations < declined.cpuEvaluations,
-		`${sampled.cpuEvaluations} CPU skeletons with the GPU, ${declined.cpuEvaluations} without`
+		sampled.cpuEvaluations < cpu.cpuEvaluations,
+		`${sampled.cpuEvaluations} CPU skeletons with the GPU, ${cpu.cpuEvaluations} without`
 	);
 });
 

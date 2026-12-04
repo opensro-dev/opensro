@@ -57,6 +57,11 @@ function model() {
 }
 // A third layer: past the two the GPU skeleton pass mixes (MAX_GPU_LAYERS).
 const THIRD_LAYER = Object.freeze( { clip: "move", time: .6, weight: .25, lane: "timed", loop: true } );
+// Three more layers than THIRD_LAYER: with the two of a crossfade, five,
+// one past the four the GPU mixes (gpu-pose-layers.ts MAX_GPU_LAYERS).
+const PAST_GPU_LAYERS = Object.freeze( [ THIRD_LAYER, THIRD_LAYER, THIRD_LAYER ] );
+// The bind pose's palette: two identity joints, what a refused pose draws.
+const BIND_PALETTE = Float32Array.from( [ ...I(), ...I() ] );
 
 test("deferred poses preserve seeks, long clocks, CPU sockets, layers and failed-request isolation", () => {
 	const m = model(),
@@ -67,7 +72,7 @@ test("deferred poses preserve seeks, long clocks, CPU sockets, layers and failed
 	for ( const time of [ 0, .5, 86400.333333, .1, 1, 0 ] ) {
 		a.evaluate( "move", time );
 		const changed = b.evaluate( "move", time, true, undefined, true );
-		assert.equal( b.gpuSample().time, time % 1 );
+		assert.equal( b.gpuSample().layers[0].time, time % 1 );
 		const before = b.cpuEvaluations();
 		assert.deepEqual( b.socket( "socket" ), a.socket( "socket" ) );
 		assert.equal( b.cpuEvaluations(), before + Number( changed ) );
@@ -86,18 +91,17 @@ test("deferred poses preserve seeks, long clocks, CPU sockets, layers and failed
 	a.evaluate( "", 0, false, layers );
 	b.evaluate( "", 0, false, layers, true );
 	// A crossfade's two layers are one GPU sample: the event layer first,
-	// the timed one mixed in by the headroom it gets (sampleLayers).
-	const crossfade = b.gpuSample();
-	assert.deepEqual( [ crossfade.time, crossfade.next, crossfade.nextTime, crossfade.share ], [
-		.8,
-		m.clips[0],
-		.2,
-		.5
-	] );
+	// then the timed one, each with its weight (sampleLayers' lanes).
+	const layerWords = sample => sample.layers.map( layer => [ layer.clip, layer.time, layer.weight, layer.event ] );
+	assert.deepEqual( layerWords( b.gpuSample() ), [ [ m.clips[0], .8, .5, true ], [ m.clips[0], .2, .5, false ] ] );
 	assert.deepEqual( b.socket( "socket" ), a.socket( "socket" ) );
-	// Past the GPU's two layers the CPU mixes.
-	a.evaluate( "", 0, false, [ ...layers, THIRD_LAYER ] );
+	// A third layer is still one GPU sample, in its lane's order.
 	b.evaluate( "", 0, false, [ ...layers, THIRD_LAYER ], true );
+	assert.equal( b.gpuSample().layers.length, 3 );
+	// Past MAX_GPU_LAYERS the pose is refused and named.
+	const crowded = [ ...layers, THIRD_LAYER, THIRD_LAYER, THIRD_LAYER ];
+	a.evaluate( "", 0, false, crowded );
+	b.evaluate( "", 0, false, crowded, true );
 	assert.equal( b.gpuSample(), null );
 	assert.equal( b.gpuRefusal(), "layers" );
 	assert.deepEqual( b.socket( "socket" ), a.socket( "socket" ) );
@@ -116,7 +120,7 @@ test("deferred poses preserve seeks, long clocks, CPU sockets, layers and failed
 	assert.equal( p.evaluate( "move", .25 ), false );
 	assert.equal( p.cpuEvaluations(), 1 );
 });
-test("retained palettes use the appended GPU catalog and recover exact CPU data on fallback", () => {
+test("retained palettes use the appended GPU catalog; a declined batch is named and drawn in the bind pose", () => {
 	const m = model(), pose = createCharacterPose( m ), bank = createPaletteStreams( m, 1 );
 	const data = bank.streams[0].data;
 	const catalogs = [];
@@ -141,13 +145,14 @@ test("retained palettes use the appended GPU catalog and recover exact CPU data 
 	assert.deepEqual( catalogs, [ m, extended ] );
 	assert.equal( bank.streams[0].data, data );
 	gpuAccepts = false;
+	// Stale words in the stream: a declined batch uploads its data as it
+	// stands, so every slot must be rewritten.
+	data.fill( 7 );
 	pose.evaluate( clip.name, .6, true, undefined, true );
-	bank.update( [ pose ], prepareGpuBones, extended );
-	const expected = createCharacterPose( extended ), palette = new Float32Array( data.length );
-	expected.evaluate( clip.name, .6 );
-	expected.palette( extended.primitives[0], palette );
-	assert.deepEqual( data, palette );
-	assert.equal( bank.streams[0].cpuValid, true );
+	assert.deepEqual( bank.update( [ pose ], prepareGpuBones, extended ), [ "batch declined" ] );
+	assert.deepEqual( data.subarray( 0, BIND_PALETTE.length ), BIND_PALETTE, "the bind pose, not stale words" );
+	assert.equal( pose.cpuEvaluations(), 0 );
+	assert.equal( bank.streams[0].cpuValid, false );
 });
 
 test("missing socket probes preserve deferred CPU work and later real sockets and palettes", () => {
@@ -169,7 +174,7 @@ test("missing socket probes preserve deferred CPU work and later real sockets an
 	}
 });
 
-test("CPU fallback restores every palette after GPU ownership, including unchanged poses", () => {
+test("without a GPU pass the CPU restores every palette after GPU ownership, including unchanged poses", () => {
 	const m = model(),
 		a = createCharacterPose( m ),
 		b = createCharacterPose( m ),
@@ -185,7 +190,7 @@ test("CPU fallback restores every palette after GPU ownership, including unchang
 	assert.equal( requests, 1 );
 	assert.equal( a.cpuEvaluations() + b.cpuEvaluations(), 0 );
 	a.evaluate( "move", .6, true, undefined, true );
-	bank.update( [ a, b ], () => false );
+	bank.update( [ a, b ] );
 	a.palette( m.primitives[0], expected );
 	b.palette( m.primitives[0], expected, 32 );
 	assert.deepEqual( bank.streams[0].data, expected );
@@ -225,7 +230,7 @@ test("models that share clips share one clip plan; a skeleton is per model", () 
 	assert.ok( a.data.length < clips.data.length + a.data.length, "skeleton holds no keyframes" );
 });
 
-test("one pose past the GPU layers cannot force eligible siblings onto CPU", () => {
+test("one pose past the GPU layers draws the bind pose, named, beside GPU siblings", () => {
 	const m = model(), a = createCharacterPose( m ), b = createCharacterPose( m ), bank = createPaletteStreams( m, 2 );
 	a.evaluate( "move", .2, true, undefined, true );
 	b.evaluate( "", 0, true, [ { clip: "move", time: .5, weight: .5, lane: "event", loop: true }, {
@@ -234,24 +239,16 @@ test("one pose past the GPU layers cannot force eligible siblings onto CPU", () 
 		weight: .5,
 		lane: "timed",
 		loop: true
-	}, THIRD_LAYER ], true );
-	bank.update( [ b, a ], ( source, model, primitive, samples ) => {
+	}, ...PAST_GPU_LAYERS ], true );
+	const refusals = bank.update( [ b, a ], ( source, model, primitive, samples ) => {
 		assert.equal( samples[0], null );
-		assert.equal( samples[1].clip, m.clips[0] );
-		const expected = new Float32Array( 32 );
-		b.palette( primitive, expected );
-		assert.deepEqual( source.subarray( 0, 32 ), expected );
+		assert.equal( samples[1].layers[0].clip, m.clips[0] );
+		assert.deepEqual( source.subarray( 0, 32 ), BIND_PALETTE );
 		return true;
 	} );
+	assert.deepEqual( refusals, [ "layers" ] );
 	assert.equal( a.cpuEvaluations(), 0 );
-	assert.equal( b.cpuEvaluations(), 1 );
-	a.evaluate( "move", .7, true, undefined, true );
-	bank.update( [ a, b ], () => false );
-	assert.equal( a.cpuEvaluations(), 1 );
-	const expected = new Float32Array( 64 );
-	a.palette( m.primitives[0], expected );
-	b.palette( m.primitives[0], expected, 32 );
-	assert.deepEqual( bank.streams[0].data, expected );
+	assert.equal( b.cpuEvaluations(), 1, "past the GPU layers the pose evaluates for its CPU readers" );
 });
 
 test("a pose deferred to its consumers builds no skeleton until one asks, then the eager one's bytes", () => {
@@ -265,7 +262,7 @@ test("a pose deferred to its consumers builds no skeleton until one asks, then t
 	} ];
 	// More layers than the GPU mixes: deferral true builds at once.
 	const hybrid = createCharacterPose( m );
-	hybrid.evaluate( "", 0, true, [ ...layers, THIRD_LAYER ], true );
+	hybrid.evaluate( "", 0, true, [ ...layers, ...PAST_GPU_LAYERS ], true );
 	assert.equal( hybrid.cpuEvaluations(), 1 );
 	const out = new Float32Array( 32 ), expected = new Float32Array( 32 );
 	for ( const time of [ .1, .4, .9 ] ) {

@@ -42,22 +42,40 @@ export interface CharacterChannel {
 }
 /*
 ================
+CharacterGpuLayer
+
+One live layer of a GPU-sampled pose: its clip, local time, weight and
+whether it is an event layer (event layers commit before timed ones).
+================
+*/
+export interface CharacterGpuLayer {
+	readonly clip: CharacterClip;
+	readonly time: number;
+	readonly weight: number;
+	readonly event: boolean;
+}
+
+/*
+================
 CharacterGpuSample
 
-One pose as the GPU skeleton pass samples it (CharacterPose.gpuSample): a
-clip at a time, and optionally a second clip mixed in by share. Per node
-and path the pass takes the first clip's value, mixed toward the second by
-share where both animate it, the one that animates it alone, or the rest
-pose: the CPU mixer's result for two layers (animation-pose.ts
-sampleLayers), with the event layer first.
+One pose as the GPU skeleton pass samples it (CharacterPose.gpuSample): its
+live layers, event layers first, each lane in the CPU mixer's order. Per
+node and path the pass mixes the layers of one lane that animate it by
+weight, then commits each lane into the headroom the earlier left, from
+the rest pose: the CPU mixer's result (animation-pose.ts sampleLayers).
 ================
 */
 export interface CharacterGpuSample {
-	readonly clip: CharacterClip;
-	readonly time: number;
-	readonly next: CharacterClip | null;
-	readonly nextTime: number;
-	readonly share: number;
+	readonly layers: readonly CharacterGpuLayer[];
+	// Body volume index (0 to 4, 2 the default) and sex: the radial scale of
+	// each bone's global matrix (body-shape.ts bodyBoneScale).
+	readonly volume: number;
+	readonly female: boolean;
+	// The node a bone rotator turns (-1 for none) and its quaternion, applied
+	// after the sampled local rotation.
+	readonly rotatedNode: number;
+	readonly rotation: ArrayLike<number>;
 }
 
 /*
