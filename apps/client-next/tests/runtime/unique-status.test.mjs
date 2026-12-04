@@ -310,6 +310,7 @@ test("a save against a corrupt or nameless store keeps what is readable", () => 
 	assert.deepEqual(
 		uniqueNotifySavedBook( { Bo: { refs: [ 7 ], spawns: true, deathsToo: true, browser: true } }, "", {
 			refs: [ 1 ],
+			spawns: true,
 			deathsToo: false,
 			browser: false
 		} ),
@@ -468,12 +469,15 @@ test("the browser notification speaks only when allowed and granted", () => {
 	const made = [];
 	class FakeNotification {
 		static permission = "granted";
+		static async requestPermission() {
+			return "granted";
+		}
 		constructor( title, options ) {
 			made.push( [ title, options ] );
 		}
 	}
 	const previous = globalThis.Notification;
-	globalThis.Notification = FakeNotification;
+	globalThis.Notification = /** @type {any} */ (FakeNotification);
 	try {
 		// Granted and allowed: the flip's alert line is the body.
 		notifyBrowserUnique( flip, true );
@@ -489,7 +493,8 @@ test("the browser notification speaks only when allowed and granted", () => {
 		notifyBrowserUnique( flip, false );
 		assert.equal( made.length, 1 );
 	} finally {
-		if ( previous === undefined ) delete globalThis.Notification;
+		// An undefined Notification reads as no API, which is the state restored.
+		if ( previous === undefined ) globalThis.Notification = /** @type {any} */ (undefined);
 		else globalThis.Notification = previous;
 	}
 	// No Notification API at all: quiet, and nothing throws.
