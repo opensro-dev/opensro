@@ -299,6 +299,13 @@ func (s *Store) commitTxLocked(phases *commitPhaseDurations, rows *commitRowCoun
 		}
 	}
 
+	// Guild GP history (#3917): whole-list replace per dirty key,
+	// beside the guild rows it belongs to (deleteGuildTx above takes
+	// a dissolved guild's history with it).
+	if err := s.flushGuildGPHistoryTx(tx); err != nil {
+		return err
+	}
+
 	// Training camps: the guild plane's commit shape exactly (whole-camp
 	// replace per dirty key; the unscoped dirtyAll sweep rewrites every
 	// live camp - the same lossless answer as the mailbox plane).

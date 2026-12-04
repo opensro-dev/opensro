@@ -159,6 +159,7 @@ type changeSet struct {
 	nextGuildID    map[string]bool
 	mailboxes      map[mailboxKey]bool
 	guilds         map[guildKey]bool
+	guildGPHistory map[guildKey]bool
 	camps          map[campKey]bool
 	dissolvedGuild map[guildKey]bool
 	dissolvedCamp  map[campKey]bool
@@ -181,6 +182,7 @@ func newChangeSet() changeSet {
 		nextGuildID:    map[string]bool{},
 		mailboxes:      map[mailboxKey]bool{},
 		guilds:         map[guildKey]bool{},
+		guildGPHistory: map[guildKey]bool{},
 		camps:          map[campKey]bool{},
 		dissolvedGuild: map[guildKey]bool{},
 		dissolvedCamp:  map[campKey]bool{},
@@ -194,6 +196,7 @@ func (changes changeSet) empty() bool {
 		len(changes.nextGuildID) == 0 &&
 		len(changes.mailboxes) == 0 &&
 		len(changes.guilds) == 0 &&
+		len(changes.guildGPHistory) == 0 &&
 		len(changes.camps) == 0 &&
 		len(changes.dissolvedGuild) == 0 &&
 		len(changes.dissolvedCamp) == 0 &&
@@ -306,6 +309,11 @@ type Store struct {
 	// the actor-authorized guild door, and the dirty unit is the WHOLE guild.
 	guilds       map[string]map[int64]domain.GuildRecord
 	guildMembers map[string]map[int64][]domain.GuildMemberRecord
+	// guildGPHistory is the guild GP spend plane (the guild_gp_history
+	// table, layout 20, #3917): guild key -> the spends, newest first.
+	// It rides the guild plane's commits but not its record, which
+	// stays comparable (domain/guild_gp_history.go).
+	guildGPHistory map[guildKey][]domain.GuildGPHistoryEntry
 	// guildRevisions counts committed writes per guild (runtime-only):
 	// the tick's kept guild appearance keys on it, so this door - the
 	// guild plane's owner - does the invalidation. Dissolving a guild
@@ -767,6 +775,7 @@ func (s *Store) adoptDB(db *sql.DB, loaded *loadedDB) {
 	s.mailboxes = loaded.mailboxes
 	s.guilds = loaded.guilds
 	s.guildMembers = loaded.guildMembers
+	s.guildGPHistory = loaded.guildGPHistory
 	s.camps = loaded.camps
 	s.campMembers = loaded.campMembers
 	s.nameReservations = loaded.nameReservations

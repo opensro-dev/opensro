@@ -65,7 +65,7 @@ import { buildStatePath, CLIENT_PUBLIC_ROOT } from "../../lib/generatedRoot.mjs"
 import { trackReads } from "../graph/reads.mjs";
 import { movedRead, readDigests } from "../graph/readDigests.mjs";
 import { mapWithConcurrency } from "./asyncUtils.mjs";
-import { exportsCodeHash, exportsReach } from "./codeStamp.mjs";
+import { exportsCodeHash, SETTINGS_TABLE } from "./codeStamp.mjs";
 import { openFileHashCache } from "./fileHashCache.mjs";
 import { claimKeptPublicPaths, recordClaims } from "./publicationLedger.mjs";
 import { writeStateJson } from "./stateFile.mjs";
@@ -82,6 +82,11 @@ const KEY_PARTS = [ "startup", "settings", "roots" ];
 const READ_KEY_PARTS = [ "roots" ];
 // The one code key of a lane: what its seeds reach.
 const LANE_CODE = "lane";
+// What a lane's code key stops at: the settings table is data its reads
+// key by answer (the settings part), never code. Hashed whole, any new
+// row reran every lane that reaches buildSettings.mjs (r-487e6d99c: six
+// lanes, about 12 minutes, for one unread row).
+const CODE_STOPS = [ SETTINGS_TABLE ];
 // The part only a record from before the reach keys holds: the whole
 // text of resourceBuild.mjs. Such a record is a plain miss (replay).
 const LEGACY_ENTRY = "entry";
@@ -391,7 +396,7 @@ async function laneParts( memo, { seeds, roots = [], key } ) {
 		startup: memo.upstream.startup,
 		settings: memo.settings,
 		roots: await rootsPart( roots, key ),
-		code: { [LANE_CODE]: await exportsCodeHash( seeds ) }
+		code: { [LANE_CODE]: await exportsCodeHash( seeds, undefined, CODE_STOPS ) }
 	};
 }
 

@@ -88,7 +88,6 @@ apps/client-next/src/engine/foundation/ui/progression-bars.ts
 apps/client-next/src/engine/foundation/ui/quest-guide.ts
 apps/client-next/src/engine/foundation/ui/quest-time.ts
 apps/client-next/src/engine/foundation/ui/quick-status.ts
-apps/client-next/src/engine/foundation/ui/rebirth-dialog.ts
 apps/client-next/src/engine/foundation/ui/resource-error.ts
 apps/client-next/src/engine/foundation/ui/retained-layout.ts
 apps/client-next/src/engine/foundation/ui/skill-layout.ts

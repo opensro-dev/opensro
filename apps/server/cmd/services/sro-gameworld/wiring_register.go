@@ -37,6 +37,7 @@ import (
 	"opensro.online/server/internal/game/world/battlearena"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/game/world/styria"
+	"opensro.online/server/internal/game/world/temple"
 	"opensro.online/server/internal/transport"
 )
 
@@ -108,6 +109,12 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	game.deps.InventorySort = action.InventorySortFromEnv()
 	if game.deps.InventorySort {
 		log.Infof("items: inventory sort button ON (%s)", action.EnvInventorySort)
+	}
+	// Port-only, not native: the 91-100 Shipwreck band admits level 90
+	// (temple/shipwreck90.go); the client prints the Hole band to match.
+	game.deps.ShipwreckFrom90 = temple.ShipwreckFrom90Enabled()
+	if game.deps.ShipwreckFrom90 {
+		log.Infof("temple: shipwreck 91-100 band admits level 90 ON (%s)", temple.EnvShipwreckFrom90)
 	}
 	// Port-only, not native: ten-billion stall prices and wider warehouse
 	// deposits (a billion, or the shard's chosen value).

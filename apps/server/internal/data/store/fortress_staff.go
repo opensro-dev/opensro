@@ -11,6 +11,8 @@ staff flags and charges 3000 GP and 30000 gold before acknowledging.
 package store
 
 import (
+	"time"
+
 	"opensro.online/server/internal/domain"
 )
 
@@ -66,6 +68,13 @@ func (door storeFortressDoor) HireFortressStaff(division string, record domain.F
 	gold := *actor.Gold - domain.FortressStaffGold
 	next.Gold = &gold
 	guild.GP -= domain.FortressStaffGP
+	// The hire is a fortress NPC employment spend (#3917): its history
+	// row rides this transaction and is published to the map with the
+	// guild row after the commit, the door's copies-first shape.
+	key := guildKey{division: division, guildID: guildID}
+	history := domain.GuildGPHistoryPrepend(s.guildGPHistory[key], domain.GuildGPHistoryEntry{
+		CharacterID: actorID, Name: actor.Name, Amount: domain.FortressStaffGP,
+		Category: domain.GuildGPHistoryNPCEmployment, AtMs: time.Now().UnixMilli()})
 	tx, err := s.beginCharacterTxLocked("fortress-staff")
 	if err != nil {
 		return 2, err
@@ -77,6 +86,9 @@ func (door storeFortressDoor) HireFortressStaff(division string, record domain.F
 	if err = replaceGuildTx(tx.Tx, division, guildID, guild, s.guildMembers[division][guildID], &s.residues); err != nil {
 		return 2, err
 	}
+	if err = replaceGuildGPHistoryTx(tx.Tx, division, guildID, history); err != nil {
+		return 2, err
+	}
 	if err = upsertFortressTx(tx.Tx, division, record); err != nil {
 		return 2, err
 	}
@@ -85,6 +97,7 @@ func (door storeFortressDoor) HireFortressStaff(division string, record domain.F
 	}
 	actor.Gold = &gold
 	s.guilds[division][guildID] = guild
+	s.publishGuildGPHistoryLocked(key, history)
 	s.recordWriteSuccessLocked()
 	return 0, nil
 }

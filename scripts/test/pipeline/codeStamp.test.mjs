@@ -115,6 +115,19 @@ test("a byte change in a Python file the entry can run changes the hash", async 
 	assert.notEqual( await codeHash( entryUrl, root ), before );
 });
 
+test("an omitted file leaves the hash standing; any other still moves it", async () => {
+	const root = path.join( temporaryRoot, "omit" );
+	await writeRepository( root );
+	const entryUrl = pathToFileURL( path.join( root, "scripts/build/entry.mjs" ) ).href;
+	const pins = path.join( root, "scripts/build/lib/pins.json" );
+	const before = await codeHash( entryUrl, root, [ pins ] );
+	assert.notEqual( before, await codeHash( entryUrl, root ), "the omitted file was in the hash" );
+	await writeFile( pins, '{ "row": 1 }\n' );
+	assert.equal( await codeHash( entryUrl, root, [ pins ] ), before );
+	await writeFile( path.join( root, "scripts/paths.py" ), "ROOT = 3\n" );
+	assert.notEqual( await codeHash( entryUrl, root, [ pins ] ), before );
+});
+
 test("the hash follows reached Node code: an unused export stands, a load-time statement moves it", async () => {
 	const root = path.join( temporaryRoot, "reach" );
 	await writeRepository( root );
@@ -380,5 +393,51 @@ test("a stopped module leaves an exports hash standing, a byte module moves it",
 	assert.equal( await stopped(), stoppedBefore );
 	// A module that forms the bytes still moves it.
 	await edit( "scripts/build/codec.mjs", "return text;", "return String( text );" );
+	assert.notEqual( await stopped(), stoppedBefore );
+});
+
+/*
+================
+writeStoppedDataRepository
+
+A byte-code repository whose seed runs a Python tool that names a data
+table in scripts/data, the way a lane reaches build-settings.json.
+================
+*/
+async function writeStoppedDataRepository( root ) {
+	const files = {
+		"scripts/build/pass.mjs": [
+			"export function generate( run ) {",
+			'\treturn run( "tool.py" );',
+			"}"
+		].join( "\n" ),
+		"scripts/build/tool.py": 'TABLE = "table.json"\nprint(TABLE)\n',
+		"scripts/data/table.json": '{ "rows": 1 }\n'
+	};
+	for ( const [name, text] of Object.entries( files ) ) {
+		await mkdir( path.dirname( path.join( root, name ) ), { recursive: true } );
+		await writeFile( path.join( root, name ), text );
+	}
+	return {
+		seeds: [ { file: path.join( root, "scripts/build/pass.mjs" ), names: [ "generate" ] } ],
+		tableFile: path.join( root, "scripts/data/table.json" ),
+		toolFile: path.join( root, "scripts/build/tool.py" )
+	};
+}
+
+test("a stopped data table leaves an exports hash standing, the tool naming it moves it", async () => {
+	const root = path.join( temporaryRoot, "data-stops" );
+	const { seeds, tableFile, toolFile } = await writeStoppedDataRepository( root );
+	const unstopped = () => exportsCodeHash( seeds, root );
+	const stopped = () => exportsCodeHash( seeds, root, [ tableFile ] );
+	const before = await unstopped();
+	const stoppedBefore = await stopped();
+	// A new row: keyed without the stop, inert with it (laneMemo keys the
+	// settings table's rows by the answers its lanes read).
+	await writeFile( tableFile, '{ "rows": 1, "added": 2 }\n' );
+	assert.notEqual( await unstopped(), before );
+	assert.equal( await stopped(), stoppedBefore );
+	// The tool that reads the table is still code.
+	await writeFile( toolFile, 'TABLE = "table.json"\nprint(TABLE, 1)\n' );
 	assert.notEqual( await stopped(), stoppedBefore );
 });

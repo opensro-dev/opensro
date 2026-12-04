@@ -41,8 +41,9 @@ export const CHECKOUT_PREFIX = "~/";
 // key; its value is read by its owner, scripts/build/world/paths.mjs.
 const GAME_ROOT_ENV = "SRO_GAME_ROOT";
 // Source trees, read as build settings (scripts/data/build-settings.json):
-// whether each is named is in the settings' answers, so only their
-// paths are named here; an empty value means unset.
+// a test that asks whether one is named resolves settings through a
+// Python child and is never cached, so only their paths are named here;
+// an empty value means unset.
 const V1696_ROOT_ENV = "SRO_V1696_ROOT";
 const PACK_BASELINE_ENV = "SRO_ASSET_PACK_BASELINE";
 

@@ -59,10 +59,12 @@ const rosterExports = new Map();
 const EVIDENCE_TOOL_ROOT = buildStatePath( "sro-evidence" );
 const EVIDENCE_TOOL_STALE_MS = 60 * 60 * 1000;
 // serverExportsKey under the identity of what the exports read
-// (serverExportsInputs), one record per server tree.
+// (serverExportsInputs), one record per distinct inputs, whichever checkout.
 // v2: the build settings' answers and the Go variables that change the
 // binary replace every SRO_/GO/CGO_ variable.
 const EXPORTS_KEY_CACHE_VERSION = 2;
+// Hex digits of the inputs digest that name its record file.
+const RECORD_NAME_LENGTH = 16;
 // The Go variables that change what a tool build compiles; the rest
 // (GOCACHE, GOPATH, GOMAXPROCS) say where or how fast, never what.
 const GO_BINARY_VARIABLES = [ "GOFLAGS", "GOOS", "GOARCH", "GOAMD64", "GOEXPERIMENT", "GOTOOLCHAIN", "CGO_ENABLED" ];
@@ -452,10 +454,12 @@ export async function cachedServerExportsKey() {
 	const serverRoot = serverSourceRoot();
 	const inputs = await serverExportsInputs( serverRoot );
 	if ( inputs === null ) return serverExportsKey();
-	const tag = createHash( "sha256" ).update( serverRoot ).digest( "hex" ).slice( 0, 12 );
-	// One record per server root, inside the one registered folder: the
-	// state layout names fixed entries, never a name built from a hash.
-	const recordPath = buildStatePath( "server-exports-key", `${tag}.json` );
+	// The record is named by its inputs, which name the server's files by
+	// relative path and blob, never by where the checkout sits: named by the
+	// server root's absolute path, every new freeze worktree missed and ran
+	// the four exports again (12 s of every release's step keys, 2026-12-04).
+	// One registered folder holds them; a record is a few hundred bytes.
+	const recordPath = buildStatePath( "server-exports-key", `${inputs.slice( 0, RECORD_NAME_LENGTH )}.json` );
 	try {
 		const recorded = JSON.parse( fs.readFileSync( recordPath, "utf8" ) );
 		if ( recorded.version === EXPORTS_KEY_CACHE_VERSION && recorded.inputs === inputs ) return recorded.key;

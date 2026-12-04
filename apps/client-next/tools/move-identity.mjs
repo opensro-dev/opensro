@@ -30,17 +30,17 @@ Usage:
   node tools/move-identity.mjs --removed <file> --added <file>
       [--census <census.json>] [--fields a,b,c]
 
-The census file is the #2515 field list (tests/runtime/ui-census.json):
-an object with a "fields" array of rows, each with a "name". Without a
-census, no rewrite is allowed and `state.x` in the added text is
-residue like anything else.
+The field list is the #2515 census of the current ui.ts, computed by
+tools/census/ui-census.mjs. `--census` reads a saved one instead (an
+object with a "fields" array of rows, each with a "name"), for a move
+proved against an older ui.ts; `--fields` names them by hand.
 
 ===========================================================================
 */
 
 import fs from "node:fs";
-import path from "node:path";
-import { root, ts } from "./project.mjs";
+import { census, UI_PATH } from "./census/ui-census.mjs";
+import { ts } from "./project.mjs";
 
 // The window state record every moved window reads its shared fields
 // through. A census field may appear under this name and no other.
@@ -401,13 +401,11 @@ function main( argv ) {
 			"Usage: node tools/move-identity.mjs --removed <file> --added <file> [--census <file>] [--fields a,b,c]"
 		);
 	}
-	const censusPath = args.get( "census" ) ??
-		path.join( root, "tests/runtime/ui-census.json" );
 	const fields = args.has( "fields" ) ?
 		args.get( "fields" ).split( "," ).filter( Boolean ) :
-		fs.existsSync( censusPath ) ?
-		readCensusFields( censusPath ) :
-		[];
+		args.has( "census" ) ?
+		readCensusFields( args.get( "census" ) ) :
+		census( fs.readFileSync( UI_PATH, "utf8" ) ).fields.map( field => field.name );
 	const proof = proveMove(
 		fs.readFileSync( removedPath, "utf8" ),
 		fs.readFileSync( addedPath, "utf8" ),

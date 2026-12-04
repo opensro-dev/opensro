@@ -41,6 +41,24 @@ talk window latches the last requested word; only 0 and 2 offer a row.
 export const GATE_STATE_SHUT = 0;
 export const GATE_STATE_OPEN = 2;
 
+// The fortress smith's repair row (action 0x36 row 2, 5D84FA).
+export const FORTRESS_SMITH_REPAIR_ROW = "npc-fortress-repair";
+
+/*
+================
+fortressShopTaxLine
+
+5D9337: SN_FORTRESS_SHOP_TAX through swprintf, the fortress's name
+(7D4E70) for %s and the signed ratio for %d; %% prints one percent.
+================
+*/
+export function fortressShopTaxLine( template: string, fortressName: string, rate: number ): string {
+	return template.replace(
+		/%(%|s|d)/g,
+		( _, kind: string ) => kind === "%" ? "%" : kind === "s" ? fortressName : String( rate )
+	);
+}
+
 /*
 ================
 gatePulleyRow
@@ -215,6 +233,9 @@ export interface NpcTalkInput {
 	// member is hired (#5316).
 	readonly canFortressSmith?: boolean;
 	readonly canFortressTrainer?: boolean;
+	// 5D9337: the SN_FORTRESS_SHOP_TAX line of an NPC bound to a fortress,
+	// already formatted (fortressShopTaxLine); empty for any other NPC.
+	readonly taxLine?: string;
 	// gatePulley is the gate pulley's operate row (5D7AD0 case 0x35,
 	// capability 0x40000000): present only for the holding guild, with
 	// the window's requested-state latch and the role 1/2/4 test.
@@ -263,6 +284,13 @@ export function npcTalkLayout( input: NpcTalkInput ) {
 		textBoxParagraphs( value ).flatMap( paragraph => textLines( paragraph, bounds[2], measure ) );
 	if ( !dialogue && prompt ) {
 		for ( const text of wrap( prompt ) ) rows.push( { text, color: [ 1, 1, 1, 1 ] } );
+		rows.push( { text: "", color: normal } );
+	}
+	// 5D9100 appends the tax line after the greeting, in 0xFFD6FF7E (5D9386), then
+	// one empty line, before the service rows.
+	if ( !dialogue && input.taxLine ) {
+		const taxColor: UiQuad["color"] = [ 0xd6 / 255, 1, 0x7e / 255, 1 ];
+		for ( const text of wrap( input.taxLine ) ) rows.push( { text, color: taxColor } );
 		rows.push( { text: "", color: normal } );
 	}
 	if ( dialogue ) {
@@ -369,8 +397,13 @@ export function npcTalkLayout( input: NpcTalkInput ) {
 					...(input.canFortressAide ?
 						[ { id: "npc-fortress-structure", label: copy( "SN_FORTRESS_BATTLEAIDE_STRUCTURE" ) } ] :
 						[]),
+					// 5D8439/5D84FA: action 0x36 row 1 produces, row 2 repairs
+					// everything like the shop's Repair All (5D8C6F).
 					...(input.canFortressSmith ?
-						[ { id: "npc-fortress-production:smith", label: copy( "SN_FORTRESS_SMITH_PRODUCT" ) } ] :
+						[
+							{ id: "npc-fortress-production:smith", label: copy( "SN_FORTRESS_SMITH_PRODUCT" ) },
+							{ id: FORTRESS_SMITH_REPAIR_ROW, label: copy( "SN_FORTRESS_SMITH_REPAIR" ) }
+						] :
 						[]),
 					...(input.canFortressTrainer ?
 						[ { id: "npc-fortress-production:trainer", label: copy( "UIIT_STT_FORT_ETC_TRAINING" ) } ] :

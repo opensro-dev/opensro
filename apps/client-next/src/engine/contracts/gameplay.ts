@@ -1094,6 +1094,10 @@ export interface GameplayState extends MoverPublication {
 	// Port-only SRO_INVENTORY_SORT, published at world entry: the bag, the
 	// warehouses and companion bags carry a sort button (inventory-sort-run.ts).
 	readonly inventorySort?: boolean;
+	// Port-only SRO_SHIPWRECK_FROM_90, published at world entry: the
+	// 91-100 Shipwreck Holes print their level band from 90
+	// (item-tooltip-hole.ts); absent is native.
+	readonly shipwreckFrom90?: boolean;
 	// Port-only SRO_ACTIVITY_HONOR, published at world entry: the buy confirm
 	// lists one price row per currency (merchantPriceRows); absent is native.
 	readonly activityHonor?: boolean;
@@ -1154,6 +1158,9 @@ export interface GameplayState extends MoverPublication {
 	// The flag-war timer and carrier, owned by the gameplay worker.
 	readonly flagWar?: { readonly timerEndsAt: number; readonly carrierGid: number; };
 	readonly targetTaxRate?: number;
+	// The fortress whose ratio targetTaxRate is (a bound merchant's or
+	// gate's); absent for an unbound target. It names the tax line.
+	readonly targetTaxFortress?: number;
 	// targetGateRows is a quest exit gate's rows (talk bit 0x8000000):
 	// each a row of action 0x2A whose click sends 0x7495 type 3.
 	readonly targetGateRows?: readonly GateRow[];

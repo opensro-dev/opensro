@@ -94,6 +94,7 @@ import {
 } from "@/engine/foundation/gameplay/withdrawal";
 import { positionSkillRequest } from "@/engine/foundation/gameplay/position-skill";
 import {
+	REPAIR_ALL_SLOTS,
 	REPAIR_ONE_SLOT,
 	REPAIR_REFUSED_BY_OPTIONS,
 	REPAIR_RESPONSE_OPCODE,
@@ -196,6 +197,7 @@ import {
 	fortressInteraction,
 	fortressManagerReply,
 	fortressRegistrationNotice,
+	fortressTaxRateRefresh,
 	fortressBattleRankNotice,
 	fortressCaptureNotice,
 	fortressStructureState,
@@ -834,6 +836,7 @@ export function createGameplay(
 	// Port-only SRO_RAISED_GOLD_CAPS: the shard's chosen warehouse deposit cap, when published.
 	let publishedStorageGoldDepositLimit: number | undefined;
 	let inventorySortRule = false; // Port-only SRO_INVENTORY_SORT: the containers' sort button.
+	let shipwreckFrom90Rule = false; // Port-only SRO_SHIPWRECK_FROM_90: the 91-100 Shipwreck Hole band prints from 90.
 	let activityHonorRule = false; // Port-only SRO_ACTIVITY_HONOR: the buy confirm lists each currency.
 	let jobWarGuideRule = false; // Port-only SRO_JOB_WAR: the H guide lists the Job War articles.
 	// The port-only reverse return map table (reverse-return-map.ts).
@@ -2775,6 +2778,7 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 				(value as { storageGoldDepositLimit?: unknown; } | null)?.storageGoldDepositLimit
 			);
 			inventorySortRule = (value as { inventorySort?: unknown; } | null)?.inventorySort === true;
+			shipwreckFrom90Rule = (value as { shipwreckFrom90?: unknown; } | null)?.shipwreckFrom90 === true;
 			activityHonorRule = (value as { activityHonor?: unknown; } | null)?.activityHonor === true;
 			jobWarGuideRule = (value as { jobWarGuide?: unknown; } | null)?.jobWarGuide === true;
 			reverseMapPoints = decodeReverseMapPoints(
@@ -5004,7 +5008,11 @@ state here before a command can claim a native wire conversation.
 				return inventory.openShop( command.gid, now, targeting.state().targetCapabilities ?? 0 );
 			}
 			if ( command.kind === "shop-repair" ) {
-				if ( inventory.state().shop?.npc !== targeting.state().target ) {
+				// 5D8C6F: the fortress smith's talk row repairs everything with
+				// no shop open, at the NPC it talks to.
+				const shopNpc = inventory.state().shop?.npc,
+					talkRepair = !shopNpc && command.mode === REPAIR_ALL_SLOTS;
+				if ( !talkRepair && shopNpc !== targeting.state().target ) {
 					throw Error( "Merchant selection changed" );
 				}
 				if ( !((targeting.state().targetCapabilities ?? 0) & 8) ) return null;
@@ -5022,7 +5030,12 @@ state here before a command can claim a native wire conversation.
 					}
 					if ( verdict !== "send" ) return null;
 				}
-				return inventory.repair( command.mode, command.slot, now );
+				return inventory.repair(
+					command.mode,
+					command.slot,
+					now,
+					talkRepair ? targeting.state().target : shopNpc
+				);
 			}
 			if ( command.kind === "shop-buyback" ) {
 				if ( inventory.state().shop?.npc !== targeting.state().target ) {
@@ -5979,6 +5992,8 @@ Packet handling must not depend on which HUD panel is currently open.
 					}
 					if ( frame.opcode === FORTRESS_WAR_STATE_OPCODE ) {
 						musicMode = fortressMusicMode( musicMode, fortress, fortressNext, frame.payload[0]! );
+						const taxRefresh = fortressTaxRateRefresh( frame );
+						if ( taxRefresh ) targeting.refreshTax( taxRefresh.fortress, taxRefresh.rate );
 					}
 					fortress = fortressNext;
 					if ( social.guild && frame.opcode === FORTRESS_WAR_STATE_OPCODE && frame.payload[0] === 0 ) {
@@ -7844,6 +7859,7 @@ The published plane when something changed since the last take, else null.
 					{ storageGoldDepositLimit: publishedStorageGoldDepositLimit } :
 					{}),
 				...(inventorySortRule ? { inventorySort: true } : {}),
+				...(shipwreckFrom90Rule ? { shipwreckFrom90: true } : {}),
 				...(activityHonorRule ? { activityHonor: true } : {}),
 				...(jobWarGuideRule ? { jobWarGuide: true } : {}),
 				...(homingProjectiles ? { homingProjectiles } : {}),

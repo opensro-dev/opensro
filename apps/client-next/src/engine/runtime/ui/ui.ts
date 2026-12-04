@@ -285,7 +285,13 @@ import {
 	skillTrainingReason
 } from "@/engine/foundation/gameplay/skill-catalog";
 import { alchemySelection, alchemySlotCapacity } from "@/engine/foundation/ui/alchemy-selection";
-import { EVENT_EXCHANGE_FUNCTION, npcTalkLayout, npcChoiceColor } from "@/engine/foundation/ui/npc-talk";
+import {
+	EVENT_EXCHANGE_FUNCTION,
+	FORTRESS_SMITH_REPAIR_ROW,
+	fortressShopTaxLine,
+	npcTalkLayout,
+	npcChoiceColor
+} from "@/engine/foundation/ui/npc-talk";
 import {
 	merchantBinding,
 	merchantSelection,
@@ -1152,6 +1158,7 @@ import { resourceErrorLines } from "@/engine/foundation/ui/resource-error";
 import { disconnectDialog } from "@/engine/foundation/ui/disconnect-dialog";
 import { noticeDialog, noticeDialogLines } from "@/engine/foundation/ui/notice-dialog";
 import { rebirthDialog } from "@/engine/foundation/ui/rebirth-dialog";
+import { fortressReviveLines, fortressReviveNotice } from "@/engine/foundation/ui/fortress-revive";
 import {
 	createResurrectionPrompt,
 	resurrectionBoxLayout,
@@ -2331,7 +2338,12 @@ export function createUi( ports: UiPorts ) {
 				changed = true;
 			}
 			if ( !(world && next.gameplay?.vitals?.find( v => v.gid === local )?.deathState) ) deathStateAt = null;
-			else if ( deathStateAt === null ) deathStateAt = now;
+			else if ( deathStateAt === null ) {
+				deathStateAt = now;
+				// 864AD0 state 1: a death during the fortress war shows the revive count.
+				const notice = fortressReviveNotice( next.gameplay?.fortress );
+				if ( notice ) notificationBanner.show( notice );
+			}
 		}
 		// Port-only: survival deaths return automatically, without the native town-rebirth prompt.
 		const definition = (next.gameplay?.fortress?.worldId ?? 0) & 65535;
@@ -2387,6 +2399,7 @@ export function createUi( ports: UiPorts ) {
 		sex: number | undefined;
 		sealUnderHeading: boolean;
 		expansion: boolean;
+		shipwreckFrom90: boolean;
 		setGroups: unknown;
 		setEquipment: unknown;
 		cooldownRows: unknown;
@@ -7102,6 +7115,12 @@ export function createUi( ports: UiPorts ) {
 				fortressScheduleHud.request( conversation.gid, state?.serviceSequence ?? 0 );
 				sendGameplay( { kind: "fortress-schedule", gid: conversation.gid, fortress: fortress.id } );
 			}
+		} else if ( id === FORTRESS_SMITH_REPAIR_ROW ) {
+			// 5D8C6F: the fortress smith's repair row is the shop's Repair All:
+			// the total cost asks first, or nothing needs repairing.
+			const cost = repairAllCost( view?.gameplay?.inventory ?? [] );
+			if ( cost ) repairHud.ask( cost );
+			else hudMessages.append( hudCopy( "UIIT_MSG_STRGERR_THERE_IS_NO_ITEM_TO_REPAIR" ), 0xffffffff );
 		} else if ( id.startsWith( "npc-fortress-production:" ) ) {
 			// 5D8C86: the smith's row checks that the player's guild holds the
 			// fortress (else notice 0x10/0x1E); the trainer's row does not. Each
@@ -10775,11 +10794,12 @@ export function createUi( ports: UiPorts ) {
 				event.kind === "drag" && event.id === "rebirth-drag" && rebirthDue && !deathDismissed &&
 				view?.session?.phase === "world"
 			) {
-				const layout = rebirthDialog( view.width, view.height, deathPosition ),
+				const war = !!fortressReviveLines( view.gameplay?.fortress, view.gameplay?.social?.guild ),
+					layout = rebirthDialog( view.width, view.height, deathPosition, war ),
 					next = rebirthDialog( view.width, view.height, [
 						layout.frame[0] + event.dx,
 						layout.frame[1] + event.dy
-					] );
+					], war );
 				deathPosition = [ next.frame[0], next.frame[1] ];
 				dirty = true;
 				return;
@@ -11756,11 +11776,17 @@ export function createUi( ports: UiPorts ) {
 					next.session?.phase === "world" && !next.travel
 				)
 			) dirty = true;
+			// 5D8C6F: the fortress smith's talk row asks its Repair All with no
+			// shop open; that confirmation lives as long as the talk does.
+			const talkRepair = !repairHud.armed() && !next.gameplay?.shop &&
+				next.gameplay?.npcConversation?.phase === "menu" &&
+				next.gameplay.npcConversation.gid === next.gameplay.target;
 			if (
 				(repairHud.armed() || repairHud.confirmCost() !== null) &&
-				(next.session?.phase !== "world" || next.travel || !next.gameplay?.shop ||
-					next.gameplay.shop.npc !== next.gameplay.target || next.gameplay.shop.error ||
-					!((next.gameplay.targetCapabilities ?? 0) & 8))
+				(next.session?.phase !== "world" || next.travel ||
+					(!talkRepair && (!next.gameplay?.shop || next.gameplay.shop.npc !== next.gameplay.target ||
+						next.gameplay.shop.error)) ||
+					!((next.gameplay?.targetCapabilities ?? 0) & 8))
 			) {
 				repairHud.reset();
 				dirty = true;
@@ -19491,6 +19517,17 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							fortressStaffView().holder && !!(fortressStaffView().flags & FORTRESS_STAFF_SMITH_BIT),
 						canFortressTrainer: !!(capabilities & 0x4000000) &&
 							fortressStaffView().holder && !!(fortressStaffView().flags & FORTRESS_STAFF_TRAINER_BIT),
+						// 5D92B1: a talk context bound to a fortress prints its ratio.
+						taxLine: game.targetTaxFortress ?
+							fortressShopTaxLine(
+								copy( "SN_FORTRESS_SHOP_TAX" ),
+								copy(
+									game.fortress?.fortresses.find( row => row.id === game.targetTaxFortress )
+										?.nameStrId ?? ""
+								),
+								game.targetTaxRate ?? 0
+							) :
+							"",
 						// 5D7AD0 case 0x35: the pulley row belongs to the
 						// holding guild; its latch rides the select grant.
 						gatePulley: (capabilities & FORTRESS_GATE_PULLEY_CAPABILITY) &&
@@ -28470,7 +28507,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					}
 				}
 			}
-			if ( panel !== "Shop" ) repairHud.reset();
+			// 5D8C6F: the fortress smith's talk row asks with no shop window.
+			const talkRepairAsk = !repairHud.armed() && !view?.gameplay?.shop &&
+				view?.gameplay?.npcConversation?.phase === "menu";
+			if ( panel !== "Shop" && !talkRepairAsk ) repairHud.reset();
 			const repairCost = repairHud.confirmCost();
 			if ( worldVisible && repairCost !== null ) {
 				// 5B2B10 raises box 0x0C: Repair All's question and its total.
@@ -29463,7 +29503,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				}
 			}
 			if ( worldVisible && rebirthDue && !deathDismissed ) {
-				const layout = rebirthDialog( w, h, deathPosition ),
+				const reviveLines = fortressReviveLines( game?.fortress, game?.social?.guild ),
+					layout = rebirthDialog( w, h, deathPosition, !!reviveLines ),
 					art = nativeImage( ROOT + "interface/messagebox/msgbox_rebirth.ddj" ),
 					baseFile = ROOT + "interface/messagebox/msgbox_rebirth_button.ddj",
 					base = nativeImage( baseFile );
@@ -29498,11 +29539,15 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						full
 					)
 				);
+				const lines = reviveLines ?? [ "UIIT_MSG_MSGBOX_ASK_SELF_REBIRTH_2" ];
 				for (
-					const [key, r] of [ [ "UIIT_STT_CONFIRM_BOX", layout.title ], [
-						"UIIT_MSG_MSGBOX_ASK_SELF_REBIRTH_2",
-						layout.second
-					] ] as const
+					const [key, r] of [
+						[ "UIIT_STT_CONFIRM_BOX", layout.title ] as const,
+						...lines.flatMap( ( key, i ) => {
+							const r = layout.lines[i];
+							return r ? [ [ key, r ] as const ] : [];
+						} )
+					]
 				) quads.push( ...text.quads( hudCopy( key ), r, full, white, { hAlign: 1, vAlign: 0 } ) );
 				const tokens = guideTokens( hudCopy( "UIIT_MSG_MSGBOX_ASK_SELF_REBIRTH_1" ) ),
 					width = tokens.reduce( ( n, t ) => n + (t.kind === "text" ? text.run( t.value ).width : 0), 0 );
@@ -32282,6 +32327,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							// The Hole block's reuse line: the session's cooldown
 							// rows on the quickslot's simulation clock.
 							cooldowns = { rows: game.itemCooldowns ?? [], nowMs: quickslotTime },
+							// Port-only SRO_SHIPWRECK_FROM_90: the shard admits level
+							// 90 to the 91-100 Shipwreck Holes; the band prints it.
+							shipwreckFrom90 = game.shipwreckFrom90 === true,
 							// Its live whole second rides the memo key below, so a
 							// running clock ticks under a held hover.
 							cooldownSecond = item ? holeClockSecond( item, cooldowns ) : HOLE_CLOCK_STILL;
@@ -32291,6 +32339,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							tooltipMemo.catalog === hudData.tooltipSkills && tooltipMemo.country === country &&
 							tooltipMemo.sex === sex && tooltipMemo.sealUnderHeading === sealUnderHeading &&
 							tooltipMemo.expansion === expansion &&
+							tooltipMemo.shipwreckFrom90 === shipwreckFrom90 &&
 							tooltipMemo.setGroups === setGroups && tooltipMemo.setEquipment === setEquipment &&
 							tooltipMemo.cooldownRows === game.itemCooldowns &&
 							tooltipMemo.cooldownSecond === cooldownSecond
@@ -32303,7 +32352,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 									item,
 									game.progression ?? { masteries: [] },
 									lookup,
-									{ country, sex, sealUnderHeading, expansion, sets, cooldowns }
+									{ country, sex, sealUnderHeading, expansion, sets, cooldowns, shipwreckFrom90 }
 								) :
 								skillTooltip(
 									{
@@ -32328,6 +32377,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								sex,
 								sealUnderHeading,
 								expansion,
+								shipwreckFrom90,
 								setGroups,
 								setEquipment,
 								cooldownRows: game.itemCooldowns,
@@ -32343,7 +32393,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 									item,
 									game.progression ?? { masteries: [] },
 									lookup,
-									{ country, sex, sealUnderHeading, expansion, sets, cooldowns }
+									{ country, sex, sealUnderHeading, expansion, sets, cooldowns, shipwreckFrom90 }
 								)
 							);
 						}

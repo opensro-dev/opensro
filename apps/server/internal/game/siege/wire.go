@@ -16,6 +16,7 @@ Subtypes this file writes:
 	1     war begins in 30 minutes        2    war begins
 	3/4/5 war ends in 30/20/10 minutes    9    war ends in 1 minute
 	6     war ends
+	7     a fortress's new tax ratio (the talk pane refresh)
 	8     a fortress changed hands (the conquest notice)
 	0x0A  the last guard tower fell: the stone's countdown starts
 	0x0B  a structure's state changed (destroyed)
@@ -44,6 +45,7 @@ const (
 	SubtypeWarEnds20         uint8 = 0x04
 	SubtypeWarEnds10         uint8 = 0x05
 	SubtypeWarEnd            uint8 = 0x06
+	SubtypeTaxRate           uint8 = 0x07
 	SubtypeConquest          uint8 = 0x08
 	SubtypeWarEnds1          uint8 = 0x09
 	SubtypeTowersFallen      uint8 = 0x0a
@@ -195,6 +197,21 @@ func EncodeConquest3887(fortressID uint32, holder FortressHolder) []byte {
 	writer.U32(fortressID)
 	writeHolder(writer, holder)
 	return writer.Payload()
+}
+
+/*
+================
+EncodeTaxRate3887
+
+Subtype 7 (case 7): u32 the fortress, u16 its new tax ratio (signed).
+The reference server sends it to every player after the holder's master
+changes the rate; the client rebuilds an open talk pane whose context
+is that fortress, so its SN_FORTRESS_SHOP_TAX line shows the new rate
+(client 76D28E).
+================
+*/
+func EncodeTaxRate3887(fortressID uint32, rate int16) []byte {
+	return wire.NewWriter(7).U8(SubtypeTaxRate).U32(fortressID).U16(uint16(rate)).Payload()
 }
 
 /*

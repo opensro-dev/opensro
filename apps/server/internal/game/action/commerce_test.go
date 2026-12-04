@@ -355,4 +355,12 @@ func TestGuildStoreTwoCurrencyShopPurchase(t *testing.T) {
 	if !foundBuyerPush {
 		t.Fatalf("buyer frames missing 0x3E74 GP push: %+v", r.Frames)
 	}
+
+	// The one final buy joins the guild's GP history (#3917); the four
+	// refused buys above recorded nothing.
+	history := guilds.GuildGPHistory(testDivision, guildID)
+	if len(history) != 1 || history[0].Category != domain.GuildGPHistoryItemBuy ||
+		history[0].Amount != 3000 || history[0].CharacterID != c.ID || history[0].Name != c.Name {
+		t.Fatalf("guild GP history = %+v, want one 3000 GP item buy by the master", history)
+	}
 }

@@ -59,6 +59,8 @@ const ARENA_MANAGER_GRANT_BYTES = NPC_GRANT_BYTES + 2;
 // capability word says which of the two arrived in those bytes.
 const GATE_PULLEY_FLAG = 0x40000000;
 const GATE_PULLEY_GRANT_BYTES = NPC_GRANT_BYTES + 2;
+// 764EF9: the signed tax ratio a fortress-bound object's grant ends with.
+const TAX_WORD_BYTES = 2;
 // CPSMission_OnNpcSelectResponse0xB45A gates a CICMonster or CICCos
 // target's talk pane on its grant word: talk 0x2 set and 0x10 clear.
 const MONSTER_TALK_BIT = 0x2;
@@ -137,6 +139,9 @@ export function createTargeting(
 	readEntity: ( gid: number ) => import("@/engine/contracts/world").EntityState | undefined = () => undefined
 ) {
 	let capabilities = 0, taxRate = 0, flagWarMode = 0;
+	// The talk context's fortress (+0x800): the one whose tax ratio the
+	// grant carried, 0 for an unbound target. Subtype 7 refreshes by it.
+	let taxFortress = 0;
 	// Port-only (#3910): the Battle Arena manager's word, or undefined.
 	let arenaManager: number | undefined;
 	// The gate pulley's requested-state latch (the talk context's +0x92):
@@ -162,6 +167,7 @@ transaction are each caller's own to settle.
 		arenaManager = undefined;
 		gateState = undefined;
 		taxRate = 0;
+		taxFortress = 0;
 		gateRows = [];
 		talkPane = false;
 	}
@@ -330,6 +336,15 @@ receive
 			const gate = replied?.kind === "teleport" || pending?.family === "teleport" ||
 				p.length === TELEPORT_GRANT_BYTES;
 			const fortress = replied ? !!replied.teleport?.fortressId : pending?.fortress;
+			// 764EF0: an NPC whose reference names a fortress (record +0x118)
+			// ends its grant with the fortress's tax ratio, after every other
+			// tail; the rest of the grant reads as any NPC's.
+			const npcFortress = !gate && replied?.kind === "npc" ? replied.fortressId ?? 0 : 0;
+			const npcTax = npcFortress && p.length >= NPC_GRANT_BYTES + TAX_WORD_BYTES ?
+				viewOf( p ).getInt16( p.length - TAX_WORD_BYTES, true ) :
+				undefined;
+			if ( npcFortress && npcTax === undefined ) throw Error( "Missing fortress tax word" );
+			if ( npcFortress ) p = p.subarray( 0, p.length - TAX_WORD_BYTES );
 			// A teleport gate's word may carry 0x8000000, a quest exit gate's
 			// rows after the base (CIFNPCTalk_AppendTeleportRows 5D32C0).
 			const base = gate ? (fortress ? 11 : TELEPORT_GRANT_BYTES) : 0;
@@ -349,7 +364,8 @@ receive
 			localSelection = false;
 			taxRate = gate && fortress ?
 				viewOf( p ).getInt16( 9, true ) :
-				0;
+				npcTax ?? 0;
+			taxFortress = gate && fortress ? replied?.teleport?.fortressId ?? 0 : npcFortress;
 			capabilities = gate ?
 				viewOf( p ).getUint32( 5, true ) :
 				npcGrant ?
@@ -453,8 +469,22 @@ noteGateRequest
 		noteGateRequest( state: number ) {
 			gateState = state;
 		},
+		/*
+================
+refreshTax
+
+0x3887 subtype 7 (76D28E): a fortress's new ratio replaces the talk
+context's when the context is that fortress; other targets keep theirs.
+================
+		*/
+		refreshTax( fortress: number, rate: number ) {
+			if ( !taxFortress || taxFortress !== fortress ) return false;
+			taxRate = rate;
+			return true;
+		},
 		state: () => ({
 			targetTaxRate: taxRate,
+			...(taxFortress ? { targetTaxFortress: taxFortress } : {}),
 			target,
 			targetPending: pending?.gid ?? 0,
 			...(capabilities ? { targetCapabilities: capabilities } : {}),

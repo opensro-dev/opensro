@@ -27,7 +27,6 @@ sum. `verify:test-types` is the critical path of this run.
 | `typecheck:gallery` | 112.4 s | The UI gallery's own TypeScript program. |
 | `typecheck` | 111.2 s | The client TypeScript program. |
 | `verify:dependencies` | 9.1 s | In-process source parses. |
-| `verify:ui-census` | 4.6 s | In-process source parses. |
 | `verify:layout` | 1.6 s | In-process source parses. |
 
 So even an instant test suite would leave this job waiting ~128 s on the

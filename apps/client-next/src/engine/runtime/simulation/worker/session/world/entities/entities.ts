@@ -177,6 +177,7 @@ export function createEntities(
 	const entities = new Map<number, EntityState>(),
 		refs = new Map<number, {
 			teleport?: EntityState["teleport"];
+			fortressId?: number;
 			kind: string;
 			tidWord: number;
 			name?: string;
@@ -1064,7 +1065,8 @@ export function createEntities(
 								255
 							],
 							[ "sexSelector1ac", 255 ],
-							[ "fortressUpgradeRef", 0xffffffff ]
+							[ "fortressUpgradeRef", 0xffffffff ],
+							[ "fortressId", 0xffffffff ]
 						] as const
 					) {
 						if (
@@ -1114,7 +1116,8 @@ export function createEntities(
 						maxHp: row.maxHp,
 						countryByte9c: row.countryByte9c,
 						sexSelector1ac: row.sexSelector1ac,
-						...(row.kind === "npc" ? { merchantBranches: merchantBranches( row.npcTalkStoreGroups ) } : {})
+						...(row.kind === "npc" ? { merchantBranches: merchantBranches( row.npcTalkStoreGroups ) } : {}),
+						...(row.kind === "npc" && row.fortressId ? { fortressId: row.fortressId } : {})
 					} );
 				}
 			}

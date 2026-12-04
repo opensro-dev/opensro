@@ -148,6 +148,37 @@ func TestFortressConstructionRefusalOrder(t *testing.T) {
 
 /*
 ================
+TestFortressConstructionDistantAideIsTooFar
+
+The aide admission tests range before the aide's service: an aide beyond
+the gate-class range (the fixture aide wears the gate codename)
+answers the hit-range code (4, too far), not 3.
+================
+*/
+func TestFortressConstructionDistantAideIsTooFar(t *testing.T) {
+	rt, c, store, jangan := constructionFixture(t)
+	for i := range rt.worldNpcs {
+		if rt.worldNpcs[i].Npc.Codename == fortressFixtureGate {
+			rt.worldNpcs[i].Npc.SpawnOffsetX += teleportHitRange + 10
+			rt.worldNpcs[i].Npc.Services = 0
+		}
+	}
+	for i := range rt.NpcRoster {
+		if rt.NpcRoster[i].Codename == fortressFixtureGate {
+			rt.NpcRoster[i].SpawnOffsetX += teleportHitRange + 10
+			rt.NpcRoster[i].Services = 0
+		}
+	}
+	if got := construct(rt, c, jangan, testBarricadeZone); !bytes.Equal(got, []byte{siege.ActionConstruct, 2, hitRangeTooFar}) {
+		t.Fatalf("distant aide answered % x", got)
+	}
+	if len(store.rows) != 0 {
+		t.Fatalf("a refusal stored a row: %+v", store.rows)
+	}
+}
+
+/*
+================
 TestFortressConstructionBuildsTheBarricade
 
 The success reply is {0x0A, 1, fortress, zone}, whoever's guild asks;

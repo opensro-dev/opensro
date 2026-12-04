@@ -48,6 +48,10 @@ type RefObjRow struct {
 	// type -1). Nil means no row, which resolves to this reference; zero is
 	// a named target with no character reference, not a fallback.
 	FortressUpgradeRef *uint32 `json:"fortressUpgradeRef,omitempty"`
+	// FortressID is an NPC's bound fortress (the reference row's column 55
+	// codename; a gate carries its own in Teleport). The client reads its
+	// select grant's tax word by it (client 764EF0) and prints the tax line.
+	FortressID uint32 `json:"fortressId,omitempty"`
 	// BodyRadius is the row's RefObjChar BCRadius: the body combat spacing
 	// adds around the action's reach. A monster's instance grades it (the
 	// client applies the grade from the live spawn's rarity byte); a
@@ -345,6 +349,10 @@ type BootstrapResult struct {
 	// warehouses and companion bags (port-only, not native; false is
 	// native).
 	InventorySort bool
+	// ShipwreckFrom90 tells the client the shard admits level 90 to the
+	// 91-100 Shipwreck Holes, whose tooltip band then prints from 90
+	// (port-only, not native; false is native).
+	ShipwreckFrom90 bool
 	// ActivityHonor tells the client the shard runs Activity Honor
 	// (SRO_ACTIVITY_HONOR, port-only, not native; false is native): the buy
 	// confirm then lists one price row per currency.
@@ -447,6 +455,7 @@ type bootstrapSuccessView struct {
 	QuickFuse               bool                     `json:"quickFuse,omitempty"`
 	MoonlitThiefSuit        bool                     `json:"moonlitThiefSuit,omitempty"`
 	InventorySort           bool                     `json:"inventorySort,omitempty"`
+	ShipwreckFrom90         bool                     `json:"shipwreckFrom90,omitempty"`
 	ActivityHonor           bool                     `json:"activityHonor,omitempty"`
 	JobWarGuide             bool                     `json:"jobWarGuide,omitempty"`
 	Alexandria              bool                     `json:"alexandria,omitempty"`
@@ -552,6 +561,7 @@ type bootstrapBlobSuccessView struct {
 	QuickFuse               bool                     `json:"quickFuse,omitempty"`
 	MoonlitThiefSuit        bool                     `json:"moonlitThiefSuit,omitempty"`
 	InventorySort           bool                     `json:"inventorySort,omitempty"`
+	ShipwreckFrom90         bool                     `json:"shipwreckFrom90,omitempty"`
 	ActivityHonor           bool                     `json:"activityHonor,omitempty"`
 	JobWarGuide             bool                     `json:"jobWarGuide,omitempty"`
 	Alexandria              bool                     `json:"alexandria,omitempty"`
@@ -614,6 +624,7 @@ type bootstrapReferenceBlobSuccessView struct {
 	QuickFuse               bool                     `json:"quickFuse,omitempty"`
 	MoonlitThiefSuit        bool                     `json:"moonlitThiefSuit,omitempty"`
 	InventorySort           bool                     `json:"inventorySort,omitempty"`
+	ShipwreckFrom90         bool                     `json:"shipwreckFrom90,omitempty"`
 	ActivityHonor           bool                     `json:"activityHonor,omitempty"`
 	JobWarGuide             bool                     `json:"jobWarGuide,omitempty"`
 	Alexandria              bool                     `json:"alexandria,omitempty"`
@@ -704,6 +715,7 @@ func (r *BootstrapResult) blobView() any {
 		QuickFuse:                 r.QuickFuse,
 		MoonlitThiefSuit:          r.MoonlitThiefSuit,
 		InventorySort:             r.InventorySort,
+		ShipwreckFrom90:           r.ShipwreckFrom90,
 		ActivityHonor:             r.ActivityHonor,
 		JobWarGuide:               r.JobWarGuide,
 		Alexandria:                r.Alexandria,
@@ -783,6 +795,7 @@ func (r *BootstrapResult) referenceBlobView() any {
 		QuickFuse:                 r.QuickFuse,
 		MoonlitThiefSuit:          r.MoonlitThiefSuit,
 		InventorySort:             r.InventorySort,
+		ShipwreckFrom90:           r.ShipwreckFrom90,
 		ActivityHonor:             r.ActivityHonor,
 		JobWarGuide:               r.JobWarGuide,
 		Alexandria:                r.Alexandria,
@@ -876,6 +889,7 @@ func (r *BootstrapResult) MarshalJSON() ([]byte, error) {
 		QuickFuse:                 r.QuickFuse,
 		MoonlitThiefSuit:          r.MoonlitThiefSuit,
 		InventorySort:             r.InventorySort,
+		ShipwreckFrom90:           r.ShipwreckFrom90,
 		ActivityHonor:             r.ActivityHonor,
 		JobWarGuide:               r.JobWarGuide,
 		Alexandria:                r.Alexandria,

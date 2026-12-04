@@ -649,7 +649,18 @@ test("a same-origin frame the script list missed keeps the failure ours", t => {
 	].join( "\n" );
 	throwNow( page, missed );
 	assert.equal( filed.length, 1 );
-	assert.deepEqual( filed[0].frames, [ "    at <same-origin>", "    at <extension>" ] );
+	// Our own origin's frame keeps its path and numbers, never its name.
+	assert.deepEqual( filed[0].frames, [ "    at <same-origin> /assets/late-chunk-123.js:4:2", "    at <extension>" ] );
+	assert.equal( filed[0].foreign, false );
+});
+
+test("a same-origin recursion folds to one located frame", t => {
+	const { page, filed } = incidentPage( t );
+	// Safari's shape (2026-12-02/03): no V8 frame limit, a hundred frames.
+	const safari = new RangeError( "Maximum call stack size exceeded." );
+	safari.stack = Array.from( { length: 100 }, () => `walk@${ORIGIN}/assets/entry-abc.js:9:17` ).join( "\n" );
+	throwNow( page, safari );
+	assert.deepEqual( filed[0].frames, [ "    at <same-origin> /assets/entry-abc.js:9:17 x100" ] );
 	assert.equal( filed[0].foreign, false );
 });
 

@@ -749,6 +749,14 @@ test("attack-pet training has no experimental toggle or saved opt-out", () => {
 	);
 });
 
+test("unlimited zoom out is off unless explicitly true, with its row", () => {
+	assert.equal( experimentalOptions( {} ).unlimitedZoom, false );
+	assert.equal( experimentalOptions( { unlimitedZoom: 1 } ).unlimitedZoom, false );
+	assert.equal( experimentalOptions( { unlimitedZoom: "true" } ).unlimitedZoom, false );
+	assert.equal( experimentalOptions( { unlimitedZoom: true } ).unlimitedZoom, true );
+	assert.ok( EXPERIMENTAL_TABS.some( tab => experimentalRows( tab ).some( row => row.key === "unlimitedZoom" ) ) );
+});
+
 test("item links in chat are on unless explicitly false", () => {
 	assert.equal( experimentalOptions( {} ).chatItemLinks, true );
 	assert.equal( experimentalOptions( { chatItemLinks: false } ).chatItemLinks, false );

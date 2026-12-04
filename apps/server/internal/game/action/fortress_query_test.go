@@ -231,3 +231,31 @@ func TestFortressTaxAdmissionAndSignedWire(t *testing.T) {
 		}
 	}
 }
+
+/*
+================
+TestFortressServiceRangeBeforeService
+
+The reference server tests the NPC's range before its function
+option, and the range refusal is the hit-range code itself (4, too far).
+A distant NPC answers too far whether or not it offers the service; a
+near one without the service answers 3.
+================
+*/
+func TestFortressServiceRangeBeforeService(t *testing.T) {
+	rt, c := merchantFixture(t)
+	rt.Selected.Set(testDivision, c.Name, 17)
+	request := wire.NewWriter(9).U32(17).U8(siege.ActionSchedule).U32(1).Payload()
+	out := rt.HandleFortressInteraction(testDivision, c, request)
+	if len(out.Frames) != 1 || !bytes.Equal(out.Frames[0].Payload, []byte{siege.ActionSchedule, 2, fortressErrInvalid}) {
+		t.Fatalf("near NPC without the service: %+v", out.Frames)
+	}
+	moveMerchantAway(rt, npcHitRange+10)
+	for _, services := range []simulation.NpcServices{0, simulation.NpcServices(0).With(simulation.NpcServiceFortressManager)} {
+		rt.NpcRoster[0].Services = services
+		out = rt.HandleFortressInteraction(testDivision, c, request)
+		if len(out.Frames) != 1 || !bytes.Equal(out.Frames[0].Payload, []byte{siege.ActionSchedule, 2, hitRangeTooFar}) {
+			t.Fatalf("distant NPC (services %v): %+v", services, out.Frames)
+		}
+	}
+}

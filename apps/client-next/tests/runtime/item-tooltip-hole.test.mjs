@@ -99,6 +99,25 @@ test("a Hole prints its level band from Param3 and Param4", () => {
 	}
 });
 
+test("the shipwreck rule prints the 91-100 band from 90, and no other band moves", () => {
+	// Port-only SRO_SHIPWRECK_FROM_90: the server admits level 90 to
+	// the 91-100 Shipwreck Holes (temple.HoleMinimum), so with the
+	// shard's rule published the Hole prints the admitted band. The
+	// item data stays native (Param3 91): without the rule the same
+	// item prints 91, the 101-110 and 81-90 bands print as authored
+	// either way, and the family at any other authored minimum too.
+	const wreck = { ...hole( 91, 100 ), codename: "ITEM_ETC_TELEPORT_HOLE_WRECK_91_100_LEVEL_1" };
+	const ruled = item => itemTooltip( item, { masteries: [] }, text, { shipwreckFrom90: true } ).map( r => r.value );
+	assert.ok( values( wreck ).includes( "Level : 91 - 100" ) );
+	assert.ok( ruled( wreck ).includes( "Level : 90 - 100" ) );
+	const wreckTop = { ...hole( 101, 110 ), codename: "ITEM_ETC_TELEPORT_HOLE_WRECK_100_110_LEVEL_1" };
+	assert.ok( ruled( wreckTop ).includes( "Level : 101 - 110" ) );
+	const flame = { ...hole( 81, 90 ), codename: "ITEM_ETC_TELEPORT_HOLE_FLAME_81_90_LEVEL_1" };
+	assert.ok( ruled( flame ).includes( "Level : 81 - 90" ) );
+	const offBand = { ...hole( 92, 100 ), codename: "ITEM_ETC_TELEPORT_HOLE_WRECK_91_100_LEVEL_1" };
+	assert.ok( ruled( offBand ).includes( "Level : 92 - 100" ) );
+});
+
 test("the level line precedes the amount rows with no blank line after it", () => {
 	// The native Hole block 0x66F400 emits the grade, party and clock
 	// lines after the level line, and the builder then jumps

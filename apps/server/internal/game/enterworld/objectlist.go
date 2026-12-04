@@ -174,9 +174,9 @@ func (c NpcSpawnConfig) NpcRefObjSnapshot() []RefObjRow {
 			)
 			storeGroups = &copyOfGroups
 		}
-		kind := "npc"
+		kind, fortressID := "npc", npc.FortressID
 		if npc.Teleport != nil {
-			kind = "teleport"
+			kind, fortressID = "teleport", 0
 		}
 		rows = append(rows, RefObjRow{
 			Teleport:           npc.Teleport,
@@ -187,6 +187,7 @@ func (c NpcSpawnConfig) NpcRefObjSnapshot() []RefObjRow {
 			Name:               npc.Name,
 			Level:              npc.Level,
 			MaxHP:              npc.MaxHP,
+			FortressID:         fortressID,
 			Kind:               kind,
 			NpcTalkStoreGroups: storeGroups,
 		})

@@ -70,6 +70,10 @@ export const FORTRESS_NOTICE_CATEGORY = 0x1e;
 // (764E82) that the operate row offers from.
 export const FORTRESS_GATE_PULLEY_CAPABILITY = 0x40000000;
 
+// 0x3887 case 7 (76D28E): a fortress's new tax ratio, [7][u32][i16].
+const FORTRESS_TAX_RATE_SUBTYPE = 0x07;
+const FORTRESS_TAX_RATE_BYTES = 7;
+
 /*
 ================
 fortressGateOperator
@@ -342,6 +346,11 @@ export function fortressPacket( state: FortressState, frame: WireFrame, now = 0 
 			countdownAtMs: state.countdownAtMs ?? now,
 			wars: state.wars.map( row => row.id === id ? { ...row, stoneWait: FORTRESS_STONE_WAIT_SECONDS } : row )
 		};
+	} else if ( subtype === FORTRESS_TAX_RATE_SUBTYPE ) {
+		// 76D28E: the fortress list keeps no ratio; the talk context takes
+		// it (fortressTaxRateRefresh).
+		u32();
+		u16();
 	} else if ( subtype === 0x0c || subtype === 0x0d ) {
 		const id = u32();
 		u8();
@@ -396,6 +405,24 @@ export function fortressPacket( state: FortressState, frame: WireFrame, now = 0 
 	} else if ( ![ 1, 3, 4, 5, 9 ].includes( subtype ) ) return null;
 	if ( o !== p.length ) throw Error( "Trailing fortress frame bytes" );
 	return next;
+}
+
+/*
+================
+fortressTaxRateRefresh
+
+76C870 case 7 (76D28E): [u32 fortress][i16 ratio], sent to everyone
+after the holder changes the rate. The client rebuilds an open talk
+pane whose context names that fortress, so its tax line reads the new
+ratio. Null for any other frame.
+================
+*/
+export function fortressTaxRateRefresh( frame: WireFrame ): { fortress: number; rate: number; } | null {
+	const p = frame.payload;
+	if ( frame.opcode !== OP_FORTRESS_WAR_STATE || p[0] !== FORTRESS_TAX_RATE_SUBTYPE ) return null;
+	if ( p.length !== FORTRESS_TAX_RATE_BYTES ) throw Error( "Invalid fortress tax rate" );
+	const v = viewOf( p );
+	return { fortress: v.getUint32( 1, true ), rate: v.getInt16( 5, true ) };
 }
 
 /*

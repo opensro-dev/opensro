@@ -119,8 +119,8 @@ export function createUi( assets, commands ) {
 test("moves: blank lines change no key, in the fixture or the real ui.ts", () => {
 	assert.deepEqual( census( "\n\n\n\n\n" + SOURCE ), census( SOURCE ) );
 	// The acceptance of #4456 on the real file: reflow alone must leave
-	// the census byte-identical, or every ui.ts change keeps rewriting
-	// tests/runtime/ui-census.json and conflicting every open UI PR.
+	// the census identical, or a move PR's base and head prints differ
+	// for no reason.
 	const source = fs.readFileSync(
 		new URL( "../../src/engine/runtime/ui/ui.ts", import.meta.url ),
 		"utf8"

@@ -200,3 +200,26 @@ func TestRuntimeGateKindRidesTheSnapshot(t *testing.T) {
 		t.Fatalf("a runtime gate kind spawned: %d object-list rows for %d roster NPCs", len(rows), len(config.Roster))
 	}
 }
+
+/*
+================
+TestNpcRefObjSnapshotNamesTheBoundFortress
+
+A merchant bound to a fortress names it on its reference row, which the
+client reads the select grant's tax word by; a gate keeps its own in
+Teleport and an unbound NPC names none.
+================
+*/
+func TestNpcRefObjSnapshotNamesTheBoundFortress(t *testing.T) {
+	gate := &simulation.TeleportGateBounds{Radius: 10, Height: 25, FortressID: 3}
+	config := NpcSpawnConfig{Enabled: true, Roster: []simulation.NpcDef{
+		{ObjectID: 1, RefObjID: 2003, Codename: "NPC_CH_SMITH", FortressID: 1},
+		{ObjectID: 2, RefObjID: 2094, Codename: "STORE_CH", FortressID: 3, Teleport: gate},
+		{ObjectID: 3, RefObjID: 7495, Codename: "NPC_EU_SMITH"},
+	}}
+	rows := config.NpcRefObjSnapshot()
+	if len(rows) != 3 || rows[0].FortressID != 1 || rows[1].FortressID != 0 || rows[1].Teleport.FortressID != 3 ||
+		rows[2].FortressID != 0 {
+		t.Fatalf("refObj snapshot = %+v", rows)
+	}
+}

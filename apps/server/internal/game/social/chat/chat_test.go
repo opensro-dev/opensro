@@ -250,6 +250,14 @@ func (g stubGuilds) LevelUpGuildAs(string, int64) (enterworld.GuildSnapshot, ent
 	return enterworld.GuildSnapshot{}, enterworld.GuildRefusalUpdateRejected
 }
 
+func (g stubGuilds) GuildGPHistory(string, int64) []domain.GuildGPHistoryEntry {
+	return nil
+}
+
+func (g stubGuilds) RecordGuildGPSpend(string, int64, domain.GuildGPHistoryEntry) bool {
+	return false
+}
+
 /*
 ================
 testDeps

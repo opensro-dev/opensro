@@ -88,6 +88,7 @@ var layoutSteps = []layoutStep{
 	{17, true, "empty AI caravan escort-day ledger table", []string{"caravan_escort_days"}, caravanEscortDaySchema},
 	{18, true, "empty Activity Honor balance, ledger, evaluation, evaluation-audit, week-archive and state tables", []string{"honor_balances", "honor_ledger", "honor_evaluations", "honor_evaluation_runs", "honor_week_archive", "honor_state"}, activityHonorSchema},
 	{19, true, "empty fortress siege-object table", []string{"fortress_siege_objects"}, fortressSiegeObjectSchema},
+	{20, true, "empty guild GP history table", []string{"guild_gp_history"}, guildGPHistorySchema},
 }
 
 /*
