@@ -447,7 +447,6 @@ import {
 	isMacroHuntNeverTarget,
 	macroUsageTimeEnded,
 	pickMacroHuntAction,
-	spiritNeedsWake,
 	wornEquipmentBroken
 } from "@/engine/foundation/gameplay/sro-macro-hunt";
 import {
@@ -458,7 +457,6 @@ import {
 	macroSwitchRefuseNotice,
 	macroTownDisableKinds
 } from "@/engine/foundation/gameplay/sro-macro-notices";
-import { isSpiritItem } from "@/engine/foundation/gameplay/avatar-socket";
 import { macroRegionIsTown } from "@/engine/foundation/gameplay/region-combat";
 import {
 	currentMacroSkills,
@@ -8372,12 +8370,36 @@ native combat step's own fallback (006de280, #5170).
 			}
 			return undefined;
 		};
-		const findSpiritWakeSlot = () => {
-			for ( const entry of bag ) {
-				if ( entry.slot < BAG_FIRST_SLOT || entry.quantity <= 0 ) continue;
-				if ( isSpiritItem( entry.typeFlags ) && spiritNeedsWake( entry.durability ) ) {
-					return entry.slot;
+		// 006872d0: the worn Spirit's first granted skill that may be cast
+		// now — the step needs skill-on (+0x181), the buff not already on
+		// (00abd630, macroBuffAlreadyOn) and the cooldown ready
+		// (SkillCoolTimeManager). spiritSkills is the server-sent lent list,
+		// present only while a Spirit is worn and awake.
+		const findSpiritSkill = () => {
+			if ( !settings.skillOn || spiritSkills.length === 0 ) return undefined;
+			const mine = combat.state().attachedEffects.filter( effect => effect.gid === localGid );
+			const buffCatalog = catalog.map( row => ({
+				id: row.id,
+				group: row.group,
+				...(row.admit?.replace ? { replace: row.admit.replace } : {})
+			}) );
+			for ( const id of spiritSkills ) {
+				const metadata = catalog.find( row => row.id === id );
+				if ( !metadata || metadata.groundTarget || metadata.basicAttack ) continue;
+				if ( skillCooldown( combat.state().skillCooldowns, id, metadata.cooldownGroup ?? 0, now ) ) {
+					continue;
 				}
+				const alreadyOn = macroBuffAlreadyOn(
+					{
+						id,
+						group: metadata.group,
+						...(metadata.admit?.replace ? { replace: metadata.admit.replace } : {})
+					},
+					mine,
+					buffCatalog,
+					now
+				);
+				if ( !alreadyOn ) return id;
 			}
 			return undefined;
 		};
@@ -8406,8 +8428,8 @@ native combat step's own fallback (006de280, #5170).
 			) :
 			undefined;
 		const wornBroken = wornEquipmentBroken( bag );
-		const spiritSlot = findSpiritWakeSlot();
-		// 006872d0 requires skill-on (+0x181) before the VIP walk.
+		const spiritSkill = findSpiritSkill();
+		// Port-only byte 9: the usage-time return also requires skill-on.
 		const usageTimeEnded = !!settings.skillOn &&
 			macroUsageTimeEnded( paramJobs.state(), countJobs.state(), now );
 		const action = pickMacroHuntAction( settings.hunt, {
@@ -8425,7 +8447,7 @@ native combat step's own fallback (006de280, #5170).
 			hasEnergyOfLife: findKindSlot( "energy" ) !== undefined,
 			equipmentBroken: wornBroken,
 			usageTimeEnded,
-			hasSpiritToWake: spiritSlot !== undefined,
+			spiritSkill,
 			// 006de280's scan, in the lane's vocabulary: an entry counts
 			// only when the skill lane could cast it at all.
 			hasAttackSkill: settings.attack.some( entry => {
@@ -8491,9 +8513,9 @@ native combat step's own fallback (006de280, #5170).
 					dirty = true;
 					return;
 				}
-				case "spirit-use": {
-					const slot = findSpiritWakeSlot();
-					if ( slot === undefined || !useAutomaticItem( slot, now, true ) ) return;
+				case "spirit-skill": {
+					// 006872d0 casts through the same command a buff press uses.
+					if ( !api.command( { kind: "skill", skillId: action.skill }, now, undefined, local ) ) return;
 					dirty = true;
 					return;
 				}

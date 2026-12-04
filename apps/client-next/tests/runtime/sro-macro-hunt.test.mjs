@@ -42,12 +42,10 @@ const {
 	isDimensionPillarTarget,
 	isMacroHuntNeverTarget,
 	macroUsageTimeEnded,
-	pickMacroHuntAction,
-	spiritNeedsWake
+	pickMacroHuntAction
 } = hunt;
 const regionCombat = await import( "../../src/engine/foundation/gameplay/region-combat.ts" );
 const { macroRegionIsTown, regionAllowsPlayerCombat } = regionCombat;
-const { isSpiritItem } = await import( "../../src/engine/foundation/gameplay/avatar-socket.ts" );
 
 /*
 ================
@@ -94,7 +92,7 @@ function facts( overrides = {} ) {
 		hasEnergyOfLife: true,
 		equipmentBroken: false,
 		usageTimeEnded: false,
-		hasSpiritToWake: false,
+		spiritSkill: undefined,
 		hasAttackSkill: true,
 		targetGid: undefined,
 		targetLivingMonster: false,
@@ -311,22 +309,30 @@ test("macroUsageTimeEnded follows param/count remaining clocks", () => {
 	);
 });
 
-test("Spirit wake fires when byte 9 is on and a dormant Spirit is in the bag", () => {
-	assert.equal( isSpiritItem( 0x72c ), true );
-	assert.equal( isSpiritItem( 0x6ac ), false );
-	assert.equal( spiritNeedsWake( 0 ), true );
-	assert.equal( spiritNeedsWake( 1 ), false );
+test("Spirit step casts on byte 11 when a granted Spirit skill is ready (006872d0)", () => {
+	// Caption slot 5 (UIIT_MSG_MACRO_USE_NAS_AMAL_RUNE) -> UI entry 10 ->
+	// hunt[11] (MacroSettingsLoad +0x4c8); TIME_FIN_TOWN is byte 9.
+	assert.equal( HUNT_BYTE_SPIRIT, 11 );
+	assert.equal( HUNT_BYTE_TIME_TOWN, 9 );
 	assert.deepEqual(
 		pickMacroHuntAction(
 			block( { [HUNT_BYTE_SPIRIT]: 1 } ),
-			facts( { hasSpiritToWake: true } )
+			facts( { spiritSkill: 7001 } )
 		),
-		{ kind: "spirit-use" }
+		{ kind: "spirit-skill", skill: 7001 }
 	);
 	assert.deepEqual(
 		pickMacroHuntAction(
 			block( { [HUNT_BYTE_SPIRIT]: 1 } ),
-			facts( { hasSpiritToWake: false } )
+			facts( { spiritSkill: undefined } )
+		),
+		{ kind: "select", gid: 42 }
+	);
+	// Byte 9 alone must never fire the Spirit step.
+	assert.deepEqual(
+		pickMacroHuntAction(
+			block( { [HUNT_BYTE_TIME_TOWN]: 1 } ),
+			facts( { spiritSkill: 7001 } )
 		),
 		{ kind: "select", gid: 42 }
 	);
@@ -361,7 +367,7 @@ test("Dimension pillar skip matches 68c3d0 CodeNames; English name is fallback o
 	assert.equal( isMacroHuntNeverTarget( "Flower", "STRUCTURE_SUMMON_FLOWER_01" ), true );
 	assert.equal( isMacroHuntNeverTarget( "Tiger", "MOB_TIGER" ), false );
 	assert.equal( HUNT_BYTE_PILLAR, 10, "00686720 reads 017b3810" );
-	assert.equal( HUNT_BYTE_SPIRIT, 9 );
+	assert.equal( HUNT_BYTE_SPIRIT, 11, "006872d0 reads 017b3811" );
 });
 
 test("Energy of Life and berserk All fire when their gauges want them", () => {

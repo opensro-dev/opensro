@@ -156,7 +156,7 @@ test("hunt action notices queue every return / use UIIT key", () => {
 	assert.equal( macroHuntNoticeText( { kind: "none" } ), undefined );
 	assert.equal( macroHuntNoticeText( { kind: "wait-resurrect" } ), undefined );
 	assert.equal( macroHuntNoticeText( { kind: "resurrect-scroll" } ), undefined );
-	assert.equal( macroHuntNoticeText( { kind: "spirit-use" } ), undefined );
+	assert.equal( macroHuntNoticeText( { kind: "spirit-skill", skill: 1 } ), undefined );
 	assert.equal( MACRO_NOTICE_TOWN_OFF, "UIIT_STT_SRO_MACRO_SYSTEM_RETURN_TOWN_MACRO_OFF" );
 	assert.equal( MACRO_NOTICE_TELEPORT_OFF, "UIIT_STT_SRO_MACRO_AUTO_HUNTING_TELEPORT_OFF" );
 	assert.equal( MACRO_NOTICE_RETURN, "UIIT_STT_SRO_MACRO_SYSTEM_RETURN_TOWN_ERORR" );
