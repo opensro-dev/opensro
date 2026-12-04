@@ -29,10 +29,11 @@ TestTickTraceSlowTickRendersNestedZones
 */
 func TestTickTraceSlowTickRendersNestedZones(t *testing.T) {
 	tracer := NewTickTracer()
+	var scope labelScope
 	start := time.Now()
 	tracer.beginTick(start)
-	endPhase := tracer.zone("phase:hooks")
-	endHook := tracer.zone("hook:action")
+	endPhase := tracer.zone("phase:hooks", &scope)
+	endHook := tracer.zone("hook:action", &scope)
 	endHook()
 	endPhase()
 
@@ -77,8 +78,9 @@ TestTickTraceFastTickKeepsNothing
 */
 func TestTickTraceFastTickKeepsNothing(t *testing.T) {
 	tracer := NewTickTracer()
+	var scope labelScope
 	tracer.beginTick(time.Now())
-	end := tracer.zone("phase:hooks")
+	end := tracer.zone("phase:hooks", &scope)
 	end()
 	if _, events := tracer.finish(tickTraceSlowThreshold - time.Millisecond); events != nil {
 		t.Fatalf("a fast tick kept %d events, want none", len(events))
@@ -87,26 +89,42 @@ func TestTickTraceFastTickKeepsNothing(t *testing.T) {
 
 /*
 ================
-TestTickTraceZonesCarryTheirGoroutine
+TestTickTraceZonesLandOnTheirScopesLane
+
+Each goroutine's label scope is its lane: a shard worker's zone lands
+on the worker's named track, apart from the tick goroutine's.
 ================
 */
-func TestTickTraceZonesCarryTheirGoroutine(t *testing.T) {
+func TestTickTraceZonesLandOnTheirScopesLane(t *testing.T) {
 	tracer := NewTickTracer()
-	tracer.beginTick(time.Now())
+	start := time.Now()
+	tracer.beginTick(start)
+	tick := labelScope{track: tickTrack}
+	endPhase := tracer.zone("phase:divisions", &tick)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		end := tracer.zone("division:worker")
-		end()
+		worker := labelScope{track: shardTrackPrefix + "0"}
+		tracer.zone("division:worker", &worker)()
 	}()
 	<-done
+	endPhase()
 	_, events := tracer.finish(tickTraceSlowThreshold)
-	if len(events) != 2 {
-		t.Fatalf("worker zones = %d events, want a begin/end pair", len(events))
+	rendered := renderTickTrace(start, events, tickTraceSlowThreshold)
+	var trace struct {
+		TraceEvents []perfettoEvent `json:"traceEvents"`
 	}
-	main := currentGoroutineID()
-	if events[0].gid == 0 || events[0].gid == main {
-		t.Fatalf("worker zone carries goroutine %d, want its own (main is %d)", events[0].gid, main)
+	if err := json.Unmarshal(rendered.JSON, &trace); err != nil {
+		t.Fatal(err)
+	}
+	lanes := make(map[string]uint64)
+	for _, event := range trace.TraceEvents {
+		if event.Ph == "M" {
+			lanes[event.Args.Name] = event.Tid
+		}
+	}
+	if len(lanes) != 2 || lanes[tickTrack] == 0 || lanes[shardTrackPrefix+"0"] == 0 || lanes[tickTrack] == lanes[shardTrackPrefix+"0"] {
+		t.Fatalf("tracks %v, want a tick lane and a shard 0 lane", lanes)
 	}
 }
 
@@ -148,8 +166,9 @@ TestStepTimerZoneSeam
 */
 func TestStepTimerZoneSeam(t *testing.T) {
 	tracer := NewTickTracer()
+	var scope labelScope
 	tracer.beginTick(time.Now())
-	steps := StepTimer{Zone: tracer.zone}
+	steps := StepTimer{Zone: func(name string) func() { return tracer.zone(name, &scope) }}
 	steps.Time("attackStep", func() {})
 	_, events := tracer.finish(tickTraceSlowThreshold)
 	if len(events) != 2 || events[0].name != "attackStep" || events[1].name != "attackStep" {
@@ -190,10 +209,11 @@ it live.
 */
 func BenchmarkTickTraceZonesArmed(b *testing.B) {
 	tracer := NewTickTracer()
+	var scope labelScope
 	tracer.beginTick(time.Now())
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		end := tracer.zone("phase:hooks")
+		end := tracer.zone("phase:hooks", &scope)
 		end()
 		if len(tracer.events) > 8*tickTraceEventPrealloc {
 			tracer.events = tracer.events[:0]

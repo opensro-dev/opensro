@@ -34,7 +34,7 @@ func TestTickerSettlesActionsBeforeDivisionAIInBothExecutionModes(t *testing.T) 
 			ctx, cancel := context.WithCancel(context.Background())
 			inbox := make(chan shardTickBatch)
 			done := make(chan struct{})
-			go func() { ticker.runShard(ctx, inbox); close(done) }()
+			go func() { ticker.runShard(ctx, 0, inbox); close(done) }()
 			ticker.runScheduledTick(ctx, 100000, []chan shardTickBatch{inbox})
 			cancel()
 			<-done

@@ -34,6 +34,11 @@ const (
 	// rankRoundUp turns a fractional rank into the next whole sample
 	// without lifting a whole one: p99 of 100 samples is the 99th.
 	rankRoundUp = 0.999999999
+	// tickCountKey is the key every metrics snapshot carries.
+	tickCountKey = "tick_count"
+	// concurrentCaptureSnapshots is a capture whose profile and trace
+	// ran together between its first two snapshots (capture.go).
+	concurrentCaptureSnapshots = 3
 )
 
 /*
@@ -137,18 +142,30 @@ type window struct {
 /*
 ================
 loadSnapshot
+
+One metrics snapshot. ok is false for a JSON file that is not one: a
+snapshot is a document that carries the tick_count key. Its value can
+be 0 - a capture taken from the server's first tick reads 0 there -
+and was once the test, which dropped that first snapshot and scaled
+every source of a boot capture by the wrong window.
 ================
 */
-func loadSnapshot(path string) (metricsSnapshot, error) {
-	var snap metricsSnapshot
+func loadSnapshot(path string) (snap metricsSnapshot, ok bool, err error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return snap, err
+		return snap, false, err
+	}
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &keys); err != nil {
+		return snap, false, fmt.Errorf("%s: %w", path, err)
+	}
+	if _, ok := keys[tickCountKey]; !ok {
+		return snap, false, nil
 	}
 	if err := json.Unmarshal(raw, &snap); err != nil {
-		return snap, fmt.Errorf("%s: %w", path, err)
+		return snap, false, fmt.Errorf("%s: %w", path, err)
 	}
-	return snap, nil
+	return snap, true, nil
 }
 
 /*
@@ -156,8 +173,9 @@ func loadSnapshot(path string) (metricsSnapshot, error) {
 snapshotPaths
 
 The snapshot files of a capture directory, in capture order. The
-capture half writes metrics-1.json .. metrics-5.json; the coordinator's
-hand captures name them m0.json / m1.json. Any root *.json that decodes
+capture half writes metrics-1.json .. metrics-3.json (an older one
+.. metrics-5.json); the coordinator's hand captures name them
+m0.json / m1.json. Any root *.json that decodes
 with a tick_count is accepted, so a hand-assembled directory works too.
 ================
 */
@@ -183,8 +201,9 @@ func snapshotPaths(dir string) ([]string, error) {
 loadSnapshots
 
 Every decodable metrics snapshot in the directory, in capture order:
-the file order snapshotPaths returns (metrics-1.json .. metrics-5.json,
-or a hand capture's m0.json / m1.json). The order is load-bearing -
+the file order snapshotPaths returns (metrics-1.json .. metrics-3.json,
+an older capture's .. metrics-5.json, or a hand capture's m0.json /
+m1.json). The order is load-bearing -
 pickWindows pairs the profile and the trace by their bracketing
 snapshots - so snapshots are never re-sorted by tick counter and
 never deduplicated: two back-to-back pulls inside one tick share a
@@ -200,9 +219,9 @@ func loadSnapshots(dir string) ([]metricsSnapshot, error) {
 	}
 	var snaps []metricsSnapshot
 	for _, path := range paths {
-		snap, err := loadSnapshot(path)
-		if err != nil || snap.TickCount == 0 {
-			continue // not a metrics snapshot (budget.json, notes, ...)
+		snap, ok, err := loadSnapshot(path)
+		if err != nil || !ok {
+			continue // not a metrics snapshot (notes, ...)
 		}
 		snaps = append(snaps, snap)
 	}
@@ -328,12 +347,15 @@ func waitPercentile(delta []uint64, boundsMs []float64, q, maxMs float64) float6
 pickWindows
 
 Which snapshot pairs bracket the CPU profile and the trace, in
-capture (file) order: a capture directory holds five snapshots - the
-profile between the first pair (metrics-1, metrics-2), the trace
-between the second (metrics-3, metrics-4) - so each source scales by
-its own bracketing pair, never by the whole capture (#3103). A hand
-capture holds one pair for everything; the zone table always spans
-the full first-to-last window.
+capture (file) order. A capture holds three snapshots: the profile
+and the trace run together between the first pair (metrics-1,
+metrics-2), so both read one window (#4587) - before, the 30 s
+profile and a separate 5 s trace saw different load and their
+comparison failed on every capture of a moving player. An older
+capture holds five - the profile between metrics-1 and -2, the trace
+between metrics-3 and -4 (#3103). A hand capture holds one pair for
+everything; the zone table always spans the full first-to-last
+window.
 ================
 */
 func pickWindows(snaps []metricsSnapshot) (overall, cpuWin, traceWin window, err error) {
@@ -342,6 +364,12 @@ func pickWindows(snaps []metricsSnapshot) (overall, cpuWin, traceWin window, err
 		return
 	}
 	cpuWin, traceWin = overall, overall
+	if len(snaps) == concurrentCaptureSnapshots {
+		if cpuWin, err = diffWindow(snaps[0], snaps[1]); err != nil {
+			return
+		}
+		return overall, cpuWin, cpuWin, nil
+	}
 	if len(snaps) >= 5 {
 		if cpuWin, err = diffWindow(snaps[0], snaps[1]); err != nil {
 			return

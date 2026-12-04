@@ -213,6 +213,9 @@ inside its zones for that wait.
 ================
 */
 func checkTraceWall(m *measurements) check {
+	if m.trace != nil && m.trace.Regioned {
+		return checkRegionWall(m)
+	}
 	zoneWall, ok := onTickWall(m.traceZones())
 	if m.trace == nil || m.traceTick <= 0 || !ok {
 		return skipCheck(checkTraceWallName, "needs both an execution trace and tick_zones in the window")
@@ -230,9 +233,39 @@ func checkTraceWall(m *measurements) check {
 
 /*
 ================
+checkRegionWall
+
+(b) on a trace with zone regions: one tick's wall measured two ways -
+the trace's phase:total regions, begin to end, over the ticks the
+trace closed, against the ledger's phase:total over the window that
+brackets the trace. The same span on two clocks; nothing is summed
+across goroutines, so the shard and plan workers running inside it
+cannot count twice.
+================
+*/
+func checkRegionWall(m *measurements) check {
+	zoneWall, ok := m.traceZones()[zonePhaseTotal]
+	if m.trace.Ticks <= 0 || !ok {
+		return skipCheck(checkTraceWallName, "needs a phase:total region closed in the trace and phase:total in tick_zones")
+	}
+	traceWall := m.trace.TickWallMs / float64(m.trace.Ticks)
+	if within(traceWall, zoneWall, crossTolerance) {
+		return passCheck(checkTraceWallName, "trace phase:total regions %.3f ms/tick over %d ticks vs zones phase:total %.3f ms/tick (within %.0f%%)",
+			traceWall, m.trace.Ticks, zoneWall, crossTolerance*100)
+	}
+	return failCheck(checkTraceWallName, "execution trace times phase:total at %.3f ms/tick over %d ticks but metrics zones give %.3f ms/tick (tolerance %.0f%%)",
+		traceWall, m.trace.Ticks, zoneWall, crossTolerance*100)
+}
+
+/*
+================
 checkProfile
 
-(c) profile CPU vs trace running: both sides are the tick goroutines.
+(c) profile CPU vs trace running: both sides are the tick. With the
+server's zone labels and regions, that is every sample that carries a
+zone label against every goroutine's running time inside a zone
+region, over one window (the capture runs the two together); an older
+capture falls back to the goroutines whose stacks pass a tick entry.
 The rest of the process (session loops, store lanes, the collector) is
 reported beside it and broken down by owner in the profile section,
 never compared.

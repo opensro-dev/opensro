@@ -187,6 +187,11 @@ type MonsterState struct {
 	// bandits is built once from the immutable template (BanditTables).
 	banditsOnce sync.Once
 	bandits     *monster.BanditTables
+	// announced is every announced unique of the immutable template,
+	// by reference id, its fields the template's alone; announcedAt
+	// indexes it by reference. Built once (announcedUniquesLocked).
+	announced   []UniqueState
+	announcedAt map[uint32]int
 	// tombChain owns the Qin-Shi tomb trigger chain (#2362); installed
 	// by bootstrap only while SRO_QINSHI_TOMB is on, nil otherwise.
 	tombChain *TombChain

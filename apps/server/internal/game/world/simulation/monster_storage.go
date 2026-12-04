@@ -121,8 +121,11 @@ type monsterStorage struct {
 	abnormal       map[uint32]*abnormal.Block         // immutable non-nil blocks
 	owners         map[uint32]*monster.StructureOwner // a camp's guild
 	cold           map[uint32]archivedMonster
-	archive        *monsterArchive
-	maxBodyRadius  float64
+	// hurtQueue holds the gids set wrote alive and below their maximum
+	// since the recovery pass last took it (noteHurt).
+	hurtQueue     []uint32
+	archive       *monsterArchive
+	maxBodyRadius float64
 }
 
 /*
@@ -231,6 +234,7 @@ func (s *monsterStorage) set(gid uint32, row monster.Instance) {
 	if radius := float64(row.Ref.BodyRadius); radius > s.maxBodyRadius {
 		s.maxBodyRadius = radius
 	}
+	s.noteHurt(gid, &row)
 	resident := residentMonster{row.ConditionalUsed, sparse, ref, nest, row.Help, row.Motion, row.Spawn,
 		row.NestDetached, row.GMSpawned, row.Arena, row.SpawnHeading, row.TradeVariant, row.BodyStatus, row.StructureState, row.InertScenery, row.CurrentHP, row.DamageSinceSummon, row.LastSummonCommandMs,
 		row.Opponents, row.SummonActionUntilMs, row.SummonerGID,
