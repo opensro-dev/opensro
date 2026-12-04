@@ -69,6 +69,22 @@ func JanganCaveRespawnEnabled() bool {
 
 /*
 ================
+CaveRespawnWindow
+
+The fast cave respawn window as the operator surfaces read it: the
+delay range a respawning non-unique Ch'in Tomb nest draws while the
+window is on, and whether it is on. #5162 shipped blind because this
+state was on no surface - the boot log announced the tomb door but
+never the respawn rule the camp's refill depends on - so the first
+investigation could only guess at the deployed state.
+================
+*/
+func CaveRespawnWindow() (minSec, maxSec int, on bool) {
+	return janganCaveRespawnMinSec, janganCaveRespawnMaxSec, JanganCaveRespawnEnabled()
+}
+
+/*
+================
 janganCaveRegion
 
 The Ch'in Tomb cave regions: the six tomb floors, 0x8002..0x8007

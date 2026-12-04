@@ -435,6 +435,17 @@ func NewDevDepsWithRoster(paths DevPaths, textdata *TextdataCatalogs, roster *Ro
 		}
 		log.Infof("bootstrap: monster population ON (kill switch MISSION_SPAWN_MONSTERS=0): template %d nest rows / %d spawnable types; per-viewer native 320-unit block interest",
 			len(template.Nests), len(template.SpawnableRefs()))
+		// The camp a cave grinder stands in refills on this rule or on
+		// the authored delays; #5162 shipped blind because the state
+		// was on no surface. Announce it like every other port-only
+		// feature so a dropped job row shows in the first boot line.
+		if minSec, maxSec, on := simulation.CaveRespawnWindow(); on {
+			log.Infof("bootstrap: fast cave respawn ON (%s): respawning non-unique nests in the Ch'in Tomb regions 32770-32775 draw %d-%d s instead of their authored delays (port-only, not native)",
+				simulation.EnvJanganCaveRespawn, minSec, maxSec)
+		} else {
+			log.Infof("bootstrap: fast cave respawn OFF (%s): the Ch'in Tomb regions keep their authored respawn delays",
+				simulation.EnvJanganCaveRespawn)
+		}
 	} else {
 		log.Infof("bootstrap: monster population KILLED via MISSION_SPAWN_MONSTERS=0 (retail default is ON)")
 	}
