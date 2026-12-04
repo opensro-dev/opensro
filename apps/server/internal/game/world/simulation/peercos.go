@@ -65,8 +65,10 @@ type cosActor struct {
 	division     string
 	world        uint32
 	appearance   bool
-	block        worldgeom.InterestBlock
-	pet          *PeerCOS
+	// ownerHidden: the owner is GM-invisible (gmInvisibleBodyStatus).
+	ownerHidden bool
+	block       worldgeom.InterestBlock
+	pet         *PeerCOS
 }
 
 type cosActorKey struct {
@@ -81,6 +83,7 @@ type cosActorKey struct {
 	revision     uint64
 	mounted      bool
 	ownerGid     uint32
+	ownerHidden  bool
 	block        worldgeom.InterestBlock
 }
 
@@ -252,6 +255,7 @@ func (t *Ticker) runPeerCOSVisibility(state *divisionTickState, nowMs int64, ses
 			pets = single[:]
 		}
 		hasAppearance := session.Appearance != nil
+		ownerHidden := session.NativeBodyStatus == gmInvisibleBodyStatus
 		for _, pet := range pets {
 			if pet == nil {
 				continue
@@ -262,6 +266,7 @@ func (t *Ticker) runPeerCOSVisibility(state *divisionTickState, nowMs int64, ses
 				division:     session.DivisionID,
 				world:        session.WorldInstance,
 				appearance:   hasAppearance,
+				ownerHidden:  ownerHidden,
 				block:        block,
 				pet:          pet,
 			})
@@ -277,6 +282,7 @@ func (t *Ticker) runPeerCOSVisibility(state *divisionTickState, nowMs int64, ses
 				revision:     pet.Revision,
 				mounted:      pet.Mounted,
 				ownerGid:     pet.Row.OwnerGid,
+				ownerHidden:  ownerHidden,
 				block:        block,
 			})
 		}
@@ -374,6 +380,15 @@ func (t *Ticker) runPeerCOSVisibility(state *divisionTickState, nowMs int64, ses
 			// mounted vehicle is shown only to viewers the player lane has
 			// shown the rider to this tick.
 			if p.Mounted && !state.shownPeers[viewer.SessionID][p.Row.OwnerGid] {
+				continue
+			}
+			// A GM-invisible owner's companions share its audience: shown
+			// only to the viewers the player lane shows the owner to (its
+			// party). Neither binary shows a pet rule for body state 4; the
+			// inference is that the original's invisible GM spawns nothing
+			// that names it, since a pet row carries its owner and would
+			// give the GM away.
+			if owner.ownerHidden && !state.shownPeers[viewer.SessionID][p.Row.OwnerGid] {
 				continue
 			}
 			state.cosPresent[gid] = true

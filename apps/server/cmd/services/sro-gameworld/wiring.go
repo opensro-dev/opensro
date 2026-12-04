@@ -40,6 +40,7 @@ import (
 	"opensro.online/server/internal/platform/processguard"
 	"opensro.online/server/internal/platform/readiness"
 	"opensro.online/server/internal/platform/settingsapi"
+	"opensro.online/server/internal/platform/vpnblock"
 	"opensro.online/server/internal/security/auth"
 	"opensro.online/server/internal/transport"
 )
@@ -99,6 +100,9 @@ type gameWorldApplication struct {
 	// certificateWatch is the served WebTransport pair's staff alert
 	// (ops only, #1447); it reports nothing outside the public posture.
 	certificateWatch *transport.CertificateWatch
+	// vpnBlock is the SRO_VPN_BLOCK address lists the transport asks at
+	// HELLO (port-only, not native); nil while the switch is off.
+	vpnBlock *vpnblock.List
 	// killStatsFlush writes the final kill-stat rollup at shutdown
 	// (port-only, #1639); nil while SRO_KILL_STATS is off.
 	killStatsFlush       func() error
@@ -388,6 +392,9 @@ func newGameWorldApplication(
 		return nil, fmt.Errorf("gameplay construction: %w", err)
 	}
 	installCertificateWatch(application, ts, ownedShard.ID)
+	if err := installVPNBlock(application, ts); err != nil {
+		return nil, err
+	}
 	application.preserveArenaRewards = gameplay.items.PrepareSookShutdown
 	application.stopBattleArena = gameplay.items.ShutdownBattleArena
 	if gameplay.eventBot != nil {
@@ -738,6 +745,14 @@ func (application *gameWorldApplication) Run(ctx context.Context) error {
 			ticker := time.NewTicker(transport.CertificateCheckInterval)
 			defer ticker.Stop()
 			application.certificateWatch.Run(groupContext, ticker.C)
+			return nil
+		})
+	}
+	if application.vpnBlock != nil {
+		group.Go(func() error {
+			ticker := time.NewTicker(vpnblock.ReloadInterval)
+			defer ticker.Stop()
+			application.vpnBlock.Run(groupContext, ticker.C)
 			return nil
 		})
 	}

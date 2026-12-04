@@ -380,6 +380,7 @@ func TestModelledSettingsMoveTheOutput(t *testing.T) {
 		{"SRO_PHARAOH_TEMPLE", "on", nil, "monsters", "pharaoh-temple.txt"},
 		{"SRO_JUPITER_TEMPLE", "on", nil, "monsters", "SRO_JUPITER_TEMPLE requires"},
 		{"SRO_QINSHI_TOMB", "off", nil, "monsters", ""},
+		{"SRO_JANGAN_CAVE_EXTRA_NESTS", "on", nil, "monsters", ""},
 		{"SRO_ALEXANDRIA", "on", nil, "npcs-alexandria", ""},
 		{"SRO_HALLOWEEN_EVENT", "on", map[string]string{"SRO_HALLOWEEN_EVENT_WINDOW": halloweenWindow}, "events", ""},
 		{"SRO_HALLOWEEN_EVENT_WINDOW", "2026-10-25T00:00:00Z/2026-11-16T00:00:00Z",
