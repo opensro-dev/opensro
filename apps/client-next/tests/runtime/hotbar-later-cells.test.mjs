@@ -67,7 +67,9 @@ re-resolution without instrumenting the draw.
 */
 function fakeLayout() {
 	const raw = {};
-	const put = ( node ) => { raw[node.key] = node; };
+	const put = ( node ) => {
+		raw[node.key] = node;
+	};
 	put( control( MOUSE_CELL, [ 30, 24, 32, 32 ] ) );
 	for ( let n = 1; n < CELL_COUNT; n++ ) put( control( FIRST_CELL + n - 1, [ 30 + n * 36, 24, 32, 32 ] ) );
 	put( control( MOUSE_DIGIT, [ 30, 58, 10, 12 ], "interface/ifcommon/com_qs_mouse.ddj" ) );
@@ -93,9 +95,19 @@ function fakeLayout() {
 		children: Object.keys( raw )
 	};
 	return {
-		layout: { format: "res-ui-layout", version: 2, reparented: [], images: null, name: "fake", root, controls },
+		layout: /** @type {any} */ ({
+			format: "res-ui-layout",
+			version: 2,
+			reparented: [],
+			images: null,
+			name: "fake",
+			root,
+			controls
+		}),
 		reads: () => reads,
-		resetReads: () => { reads = 0; }
+		resetReads: () => {
+			reads = 0;
+		}
 	};
 }
 
@@ -108,7 +120,7 @@ that keep the quads they are handed.
 ================
 */
 function fakeFrame() {
-	return {
+	return /** @type {any} */ ({
 		w: 1024,
 		h: 768,
 		quads: [],
@@ -122,7 +134,7 @@ function fakeFrame() {
 		focus: null,
 		resources: { has: () => false },
 		text: { quads: () => [] }
-	};
+	});
 }
 
 /*
@@ -134,23 +146,25 @@ draw is the later cells and digits and nothing else.
 ================
 */
 function fakeHotbar() {
-	return createHotbarHud( {
-		draw: {
-			rect: ( frame, r, color, texture, uv ) => frame.quads.push( { rect: r, texture, uv } ),
-			image: ( frame, r, path, tint, uv ) => frame.quads.push( { rect: r, texture: path, uv } ),
-			button: () => {},
-			authoredImage: () => {},
-			itemEffects: () => {},
-			itemCount: () => {}
-		},
-		localization: { text: ( symbol, fallback ) => fallback },
-		experimental: { state: () => ({ saved: { autoSelect: false } }) },
-		iconPath: () => null,
-		cosCommandContext: () => ( {} ),
-		hudCopy: ( key ) => key,
-		resources: { has: () => false },
-		askPetTrainingState: () => {}
-	} );
+	return createHotbarHud(
+		/** @type {any} */ ({
+			draw: {
+				rect: ( frame, r, color, texture, uv ) => frame.quads.push( { rect: r, texture, uv } ),
+				image: ( frame, r, path, tint, uv ) => frame.quads.push( { rect: r, texture: path, uv } ),
+				button: () => {},
+				authoredImage: () => {},
+				itemEffects: () => {},
+				itemCount: () => {}
+			},
+			localization: { text: ( symbol, fallback ) => fallback },
+			experimental: { state: () => ({ saved: { autoSelect: false } }) },
+			iconPath: () => null,
+			cosCommandContext: () => ({}),
+			hudCopy: ( key ) => key,
+			resources: { has: () => false },
+			askPetTrainingState: () => {}
+		})
+	);
 }
 
 /*
@@ -162,7 +176,7 @@ under-menu bar at the given origin.
 ================
 */
 function fakeView( layout, origin ) {
-	return {
+	return /** @type {any} */ ({
 		hudData: { bar: {} },
 		game: null,
 		compact: null,
@@ -173,7 +187,7 @@ function fakeView( layout, origin ) {
 		itemSlots: {},
 		localQuickslots: [],
 		underMenuBar: { layout, origin }
-	};
+	});
 }
 
 test("child stops at the first matching child", () => {
@@ -186,7 +200,7 @@ test("child stops at the first matching child", () => {
 	// controls where a whole-list copy reads every one.
 	assert.equal( fake.reads(), 2 );
 	assert.equal( child( layout, layout.root, 9999 ), undefined );
-} );
+});
 
 test("later cells resolve once per layout and draw identically after", () => {
 	const fake = fakeLayout();
@@ -230,4 +244,4 @@ test("later cells resolve once per layout and draw identically after", () => {
 	hotbar.draw( third, fakeView( republished.layout, ORIGIN_A ) );
 	assert.ok( republished.reads() > 0 );
 	assert.deepEqual( third.quads.map( q => [ q.texture, q.uv ] ), firstDigits );
-} );
+});
