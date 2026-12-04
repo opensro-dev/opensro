@@ -36,6 +36,7 @@ from content import reset_scroll_import
 from content import rigid_import
 from content import skytemple_import
 from content import socket_stone_items_import
+from content import socket_stone_skills_import
 from content import styria_import
 from content import styria_items_import
 from content import switch_scroll_import
@@ -96,6 +97,10 @@ LATER_LAYERS = (
 	# stone rows alone, ahead of the server socket rules and the client
 	# window that give them their use.
 	("socketStones", socket_stone_items_import.add_socket_stone_items),
+	# The socket stones' granted skills (#3911): the same switch stages
+	# the passive skill rows the stones' params name (178 of the later
+	# client's 248 authored socket skills), after the stones themselves.
+	("socketStoneSkills", socket_stone_skills_import.add_socket_stone_skills),
 	# The Constantinople fortress: its own switch and source (the v1.696
 	# client), on the merge machinery the Sky Temple shares.
 	("constantinople", constantinople_import.add_constantinople),
