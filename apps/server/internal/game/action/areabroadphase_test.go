@@ -1,0 +1,367 @@
+/*
+===========================================================================
+
+areabroadphase_test.go - the broad phase admits what the full walk admitted
+
+The broad phase (areabroadphase.go) may only shrink the set of players
+an area strike weighs, never change which it admits. These tests place
+a crowd across neighbouring regions, some walking between them, and
+check that every present player within reach of a centre reaches the
+judge, and that the admitted candidates equal the full walk's. The
+benchmark is the live shape: 220 players in a division, four beside the
+caster. Run:
+
+	go test -run xxx -bench AreaBroadPhase -benchmem ./internal/game/action/
+
+===========================================================================
+*/
+package action
+
+import (
+	"sort"
+	"strings"
+	"testing"
+
+	"opensro.online/server/internal/game/enterworld"
+	worldgeom "opensro.online/server/internal/game/world"
+	"opensro.online/server/internal/game/world/simulation"
+)
+
+const (
+	// broadPhaseCrowd is the live division's head count (capture 2026-12-04).
+	broadPhaseCrowd = 220
+	// broadPhaseNear is how many of the crowd stand beside the caster.
+	broadPhaseNear = 4
+	// broadPhaseRegionSpread is how many regions east of the caster's
+	// the crowd scatters over.
+	broadPhaseRegionSpread = 6
+	// broadPhaseRegionSize is the side of one outdoor region.
+	broadPhaseRegionSize = 1920
+	// broadPhaseStride is how far a walking victim's segment starts from
+	// its goal on each axis at most: one click of ground travel.
+	broadPhaseStride = 400
+	// broadPhaseSeed seeds the crowd's deterministic placement.
+	broadPhaseSeed = 0x2545F491
+	// broadPhaseReach is an area skill's ordinary reach.
+	broadPhaseReach = 50
+)
+
+/*
+================
+broadPhaseRandom
+
+A small deterministic generator (xorshift32): the placement must be
+the same every run.
+================
+*/
+type broadPhaseRandom uint32
+
+func (r *broadPhaseRandom) next(limit int) int {
+	x := uint32(*r)
+	x ^= x << 13
+	x ^= x >> 17
+	x ^= x << 5
+	*r = broadPhaseRandom(x)
+	return int(x % uint32(limit))
+}
+
+/*
+================
+broadPhaseSpawn
+
+A position in the region east of the caster's by offset.
+================
+*/
+func broadPhaseSpawn(r *broadPhaseRandom, offset int) simulation.Spawn {
+	return simulation.Spawn{RegionID: pvpRegion + uint16(offset), Y: 20,
+		X: float64(r.next(broadPhaseRegionSize)), Z: float64(r.next(broadPhaseRegionSize))}
+}
+
+/*
+================
+placeBroadPhaseCrowd
+
+Stand the first near victims beside the caster (960, 458 in its
+region) and scatter the rest. Every third scattered victim walks a
+segment of up to broadPhaseStride per axis, crossing cell and region
+edges the index must cover; the last walks from another region, too
+far to file, so the unbounded set is in play.
+================
+*/
+func placeBroadPhaseCrowd(rt *Runtime, victims []*enterworld.Character, near int, now int64) {
+	r := broadPhaseRandom(broadPhaseSeed)
+	for i, victim := range victims {
+		goal := broadPhaseSpawn(&r, r.next(broadPhaseRegionSpread))
+		var segment *simulation.MoveSegment
+		if i < near {
+			goal = simulation.Spawn{RegionID: pvpRegion, X: 960 + float64(i*10), Y: 20, Z: 458}
+		} else if i%3 == 0 {
+			from := goal
+			from.X += float64(r.next(2*broadPhaseStride) - broadPhaseStride)
+			from.Z += float64(r.next(2*broadPhaseStride) - broadPhaseStride)
+			segment = &simulation.MoveSegment{From: from, StartedAtMs: now - 1000, ArrivesAtMs: now + 1000}
+		}
+		if i == len(victims)-1 {
+			segment = &simulation.MoveSegment{From: broadPhaseSpawn(&r, broadPhaseRegionSpread*8),
+				StartedAtMs: now - 1000, ArrivesAtMs: now + 1000}
+		}
+		rt.Worlds.Update(simulation.WorldKey(testDivision, victim.Name), func() simulation.WorldState { return simulation.SeedWorldState(victim) },
+			func(w *simulation.WorldState) {
+				w.Spawn, w.MoveSegment, w.SpawnSet = goal, segment, true
+			})
+	}
+}
+
+/*
+================
+broadPhaseLookup
+
+The crowd's character source, indexed by name and ID as the store's is
+(data/store/character_lookup.go): the static source's linear scans
+would measure the fixture, not the walk.
+================
+*/
+type broadPhaseLookup struct {
+	enterworld.StaticCharacterSource
+	names map[string]*enterworld.Character
+	ids   map[int64]*enterworld.Character
+}
+
+func (l broadPhaseLookup) CharacterByName(_, name string) *enterworld.Character {
+	return l.names[strings.ToLower(name)]
+}
+
+func (l broadPhaseLookup) CharacterByID(_ string, id int64) *enterworld.Character {
+	return l.ids[id]
+}
+
+/*
+================
+broadPhaseRuntime
+
+The crowd fixture: count victims placed by placeBroadPhaseCrowd, behind
+an indexed character source.
+================
+*/
+func broadPhaseRuntime(tb testing.TB, count, near int) (*Runtime, *enterworld.Character, []*enterworld.Character, int64) {
+	tb.Helper()
+	rt, attacker, victims, now := targetSnapshotBenchRuntime(tb, count, 100)
+	deps := rt.deps.(*enterworld.Deps)
+	static := deps.Characters.(enterworld.StaticCharacterSource)
+	lookup := broadPhaseLookup{StaticCharacterSource: static,
+		names: map[string]*enterworld.Character{}, ids: map[int64]*enterworld.Character{}}
+	for _, c := range static[testDivision] {
+		lookup.names[strings.ToLower(c.Name)], lookup.ids[c.ID] = c, c
+	}
+	deps.Characters = lookup
+	placeBroadPhaseCrowd(rt, victims, near, now)
+	return rt, attacker, victims, now
+}
+
+/*
+================
+areaFullWalk
+
+The walk before the broad phase: every present player of the
+division, judged one by one.
+================
+*/
+func areaFullWalk(rt *Runtime, q areaQuery) []areaCandidate {
+	var out []areaCandidate
+	var scratch areaPlayerScratch
+	for _, present := range rt.PopulationPlayers(q.division, q.now) {
+		out = rt.appendAreaPlayer(out, &q, present, &scratch)
+	}
+	return out
+}
+
+/*
+================
+candidateGIDs
+================
+*/
+func candidateGIDs(candidates []areaCandidate) []uint32 {
+	gids := make([]uint32, 0, len(candidates))
+	for _, candidate := range candidates {
+		gids = append(gids, candidate.target.gid)
+	}
+	sort.Slice(gids, func(i, j int) bool { return gids[i] < gids[j] })
+	return gids
+}
+
+/*
+================
+broadPhaseQuery
+
+An area of reach at every centre the test probes: each victim's live
+position and the caster's.
+================
+*/
+func broadPhaseQuery(rt *Runtime, attacker *enterworld.Character, center simulation.Spawn, reach float64, now int64) areaQuery {
+	skill := enterworld.SkillRow{Attack: enterworld.SkillAttack{Present: true}}
+	return areaQuery{selects: areaSelectHostile, division: testDivision, caster: attacker, skill: skill,
+		center: center, reach: reach, now: now}
+}
+
+/*
+================
+TestAreaBroadPhaseHoldsEveryPlayerInReach
+
+Every present player but the caster (whom the judge always refuses)
+whose live position lies within reach plus the pad of a centre is
+handed to the judge, at every victim's position and at
+reaches from a melee swing to past one region.
+================
+*/
+func TestAreaBroadPhaseHoldsEveryPlayerInReach(t *testing.T) {
+	rt, attacker, victims, now := broadPhaseRuntime(t, broadPhaseCrowd, broadPhaseNear)
+	for _, reach := range []float64{broadPhaseReach, 600, 2500} {
+		for _, victim := range victims {
+			center := rt.liveSpawn(simulation.WorldKey(testDivision, victim.Name), victim, now)
+			q := broadPhaseQuery(rt, attacker, center, reach, now)
+			assertBroadPhaseHolds(t, rt, q)
+		}
+	}
+}
+
+/*
+================
+assertBroadPhaseHolds
+================
+*/
+func assertBroadPhaseHolds(t *testing.T, rt *Runtime, q areaQuery) {
+	t.Helper()
+	held := map[uint32]bool{}
+	for _, present := range rt.areaPresentPlayers(q) {
+		held[present.GID] = true
+	}
+	caster := enterworld.ObjectIDForCharacter(q.caster)
+	for _, present := range rt.PopulationPlayers(q.division, q.now) {
+		if present.GID == caster || !worldgeom.SamePlane(present.Spawn.RegionID, q.center.RegionID) ||
+			areaDistance(q.center, present.Spawn) > q.reach+areaBroadPhasePad {
+			continue
+		}
+		if !held[present.GID] {
+			t.Fatalf("player %d at %+v within %.0f of %+v is missing from the broad phase", present.GID, present.Spawn, q.reach, q.center)
+		}
+	}
+}
+
+/*
+================
+TestAreaBroadPhaseAdmitsWhatTheFullWalkAdmitted
+
+The candidates of every probe equal the full walk's.
+================
+*/
+func TestAreaBroadPhaseAdmitsWhatTheFullWalkAdmitted(t *testing.T) {
+	rt, attacker, victims, now := broadPhaseRuntime(t, broadPhaseCrowd, broadPhaseNear)
+	admitted := 0
+	for _, victim := range victims {
+		center := rt.liveSpawn(simulation.WorldKey(testDivision, victim.Name), victim, now)
+		q := broadPhaseQuery(rt, attacker, center, broadPhaseReach, now)
+		got, want := candidateGIDs(rt.areaPlayerCandidates(q)), candidateGIDs(areaFullWalk(rt, q))
+		if len(got) != len(want) {
+			t.Fatalf("at %+v the broad phase admitted %v, the full walk %v", center, got, want)
+		}
+		for i := range got {
+			if got[i] != want[i] {
+				t.Fatalf("at %+v the broad phase admitted %v, the full walk %v", center, got, want)
+			}
+		}
+		admitted += len(want)
+	}
+	if admitted == 0 {
+		t.Fatal("no probe admitted anyone: the test proves nothing")
+	}
+}
+
+/*
+================
+TestAreaBroadPhaseFollowsAMove
+
+A player who walks away leaves the caster's broad phase, and one who
+walks in joins it: the store's commits keep the index.
+================
+*/
+func TestAreaBroadPhaseFollowsAMove(t *testing.T) {
+	rt, attacker, victims, now := targetSnapshotBenchRuntime(t, 2, 100)
+	center := rt.liveSpawn(simulation.WorldKey(testDivision, attacker.Name), attacker, now)
+	q := broadPhaseQuery(rt, attacker, center, broadPhaseReach, now)
+	far := simulation.Spawn{RegionID: pvpRegion + broadPhaseRegionSpread, X: 960, Y: 20, Z: 458}
+	moveVictim(rt, victims[0], func(w *simulation.WorldState) { w.Spawn = far })
+	if got := len(rt.areaPresentPlayers(q)); got != 1 {
+		t.Fatalf("after one victim left, the broad phase holds %d players, want the other victim", got)
+	}
+	moveVictim(rt, victims[0], func(w *simulation.WorldState) { w.Spawn = center })
+	if got := len(rt.areaPresentPlayers(q)); got != 2 {
+		t.Fatalf("after the victim came back, the broad phase holds %d players, want both victims", got)
+	}
+}
+
+/*
+================
+moveVictim
+================
+*/
+func moveVictim(rt *Runtime, victim *enterworld.Character, move func(*simulation.WorldState)) {
+	rt.Worlds.Update(simulation.WorldKey(testDivision, victim.Name), func() simulation.WorldState { return simulation.SeedWorldState(victim) }, move)
+}
+
+/*
+================
+BenchmarkAreaBroadPhaseCrowd / BenchmarkAreaFullWalkCrowd
+
+The live shape, through the broad phase and through the old walk.
+================
+*/
+func BenchmarkAreaBroadPhaseCrowd(b *testing.B) {
+	benchmarkAreaCrowd(b, broadPhaseNear, broadPhaseWalk)
+}
+
+func BenchmarkAreaFullWalkCrowd(b *testing.B) {
+	benchmarkAreaCrowd(b, broadPhaseNear, areaFullWalk)
+}
+
+/*
+================
+BenchmarkAreaBroadPhaseAlone / BenchmarkAreaFullWalkAlone
+
+The common live cast: an area at monsters with no player near, in the
+same crowd.
+================
+*/
+func BenchmarkAreaBroadPhaseAlone(b *testing.B) {
+	benchmarkAreaCrowd(b, 0, broadPhaseWalk)
+}
+
+func BenchmarkAreaFullWalkAlone(b *testing.B) {
+	benchmarkAreaCrowd(b, 0, areaFullWalk)
+}
+
+/*
+================
+broadPhaseWalk
+================
+*/
+func broadPhaseWalk(rt *Runtime, q areaQuery) []areaCandidate {
+	return rt.areaPlayerCandidates(q)
+}
+
+/*
+================
+benchmarkAreaCrowd
+================
+*/
+func benchmarkAreaCrowd(b *testing.B, near int, walk func(*Runtime, areaQuery) []areaCandidate) {
+	rt, attacker, _, now := broadPhaseRuntime(b, broadPhaseCrowd, near)
+	center := rt.liveSpawn(simulation.WorldKey(testDivision, attacker.Name), attacker, now)
+	q := broadPhaseQuery(rt, attacker, center, broadPhaseReach, now)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if got := walk(rt, q); len(got) != near {
+			b.Fatalf("the crowd produced %d candidates, want %d", len(got), near)
+		}
+	}
+}

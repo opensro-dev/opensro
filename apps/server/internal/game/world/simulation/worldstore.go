@@ -42,6 +42,9 @@ type WorldStore struct {
 	groundConfig  GroundWalkConfig
 	groundUpdates map[string]GroundUpdate
 	tethers       map[string]Tether
+	// interest is the players' spatial broad phase
+	// (worldstore_interest.go), kept by every commit below.
+	interest worldInterest
 }
 
 /*
@@ -90,6 +93,7 @@ func (st *WorldStore) state(key string, seed func() WorldState) *WorldState {
 	}
 	st.states[key] = &seeded
 	st.clocks[key] = new(atomic.Uint64)
+	st.interest.set(key, worldInterestEntryFor(&seeded))
 	return &seeded
 }
 
@@ -132,10 +136,15 @@ noteMovementLocked
 Bumps the actor's movement revision when a change under the lock moved
 any field MovementCurrent compares. Every method that changes a kept
 state calls it, so an unchanged revision proves those fields unchanged.
+It also refreshes the spatial index first: a ground walk's step moves
+its pose without changing the fields the revision compares.
 Caller holds st.mu.
 ================
 */
 func (st *WorldStore) noteMovementLocked(key string, before movementFields, w *WorldState) {
+	if _, kept := st.states[key]; kept {
+		st.interest.set(key, worldInterestEntryFor(w))
+	}
 	if movementFieldsOf(w) == before {
 		return
 	}
@@ -448,6 +457,7 @@ func (st *WorldStore) Forget(key string) {
 
 	delete(st.states, key)
 	delete(st.groundUpdates, key)
+	st.interest.remove(key)
 	if clock := st.clocks[key]; clock != nil {
 		// A watch taken before the Forget must not outlive it: the
 		// re-seeded actor gets a fresh clock.

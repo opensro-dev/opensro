@@ -27,7 +27,7 @@ import (
 // targetSnapshotBenchPlayers stands one attacker beside count victims
 // in a PvP region. hp is every victim's current HP: zero makes every
 // victim a rejected target, 100 admits them all.
-func targetSnapshotBenchRuntime(b *testing.B, count int, hp int64) (*Runtime, *enterworld.Character, []*enterworld.Character, int64) {
+func targetSnapshotBenchRuntime(b testing.TB, count int, hp int64) (*Runtime, *enterworld.Character, []*enterworld.Character, int64) {
 	b.Helper()
 	clock := &fakeClock{now: time.UnixMilli(1_000_000)}
 	attacker := &enterworld.Character{

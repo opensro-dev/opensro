@@ -196,108 +196,143 @@ func areaTargetAggressionRefusal(target *enterworld.Character) bool {
 areaPlayerCandidates
 
 Present players of the caster's world within reach (plus their body
-radius) that the row may strike.
+radius) that the row may strike, and their companions. The broad phase
+(areaPresentPlayers) hands over only players who can stand near the
+centre, or own a companion that can; every judgment below is the full
+walk's, so the admitted set is unchanged (the caller orders it by
+distance and object ID).
 ================
 */
 func (rt *Runtime) areaPlayerCandidates(q areaQuery) []areaCandidate {
 	if q.caster == nil {
 		return nil
 	}
-	world := domain.CharacterWorldInstance(q.caster)
 	var out []areaCandidate
-	// The door pass's out-values live for the whole walk: fresh slots
-	// per player would box three variables per head the strike weighs.
-	var snapshot *enterworld.Character
-	var radius float64
-	var petGIDs []uint32
-	for _, present := range rt.PopulationPlayers(q.division, q.now) {
-		if present.World != world || present.GID == enterworld.ObjectIDForCharacter(q.caster) ||
-			!worldgeom.SamePlane(present.Spawn.RegionID, q.center.RegionID) {
+	var scratch areaPlayerScratch
+	for _, present := range rt.areaPresentPlayers(q) {
+		out = rt.appendAreaPlayer(out, &q, present, &scratch)
+	}
+	return out
+}
+
+/*
+================
+areaPlayerScratch
+
+The door pass's out-values, reused across the walk: fresh slots per
+player would box three variables per head the strike weighs.
+================
+*/
+type areaPlayerScratch struct {
+	snapshot *enterworld.Character
+	radius   float64
+	petGIDs  []uint32
+}
+
+/*
+================
+appendAreaPlayer
+
+One present player and its companions, judged as the full walk judged
+them. q comes by pointer: the read door's closure captures it, and a
+captured value would copy the whole skill row to the heap per player.
+================
+*/
+func (rt *Runtime) appendAreaPlayer(out []areaCandidate, q *areaQuery, present simulation.PopulationPlayer, scratch *areaPlayerScratch) []areaCandidate {
+	world := domain.CharacterWorldInstance(q.caster)
+	if present.World != world || present.GID == enterworld.ObjectIDForCharacter(q.caster) ||
+		!worldgeom.SamePlane(present.Spawn.RegionID, q.center.RegionID) {
+		return out
+	}
+	distance := areaDistance(q.center, present.Spawn)
+	player := rt.findCharacterByGid(q.division, present.GID)
+	if player == nil {
+		return out
+	}
+	// One door pass weighs the gates on the live record and
+	// detaches a copy only for a player the strike may actually
+	// take: dead and deletion-pending players, riders and
+	// out-of-range players never pay for their whole record, and
+	// neither does a player the attack validation refuses on its
+	// own record facts alone - the pre-filter reads fields only,
+	// no runtime calls, no locks, and every refusal it gives is
+	// one the full validation gives too, so the copy is judged by
+	// the full validation outside the door exactly as before
+	// (#1820 part C, #1943). Companion gids ride out as values;
+	// resolveCOSTarget re-judges each companion's summons and form
+	// on its owner itself.
+	scratch.snapshot, scratch.radius, scratch.petGIDs = nil, 0, scratch.petGIDs[:0]
+	rt.deps.Read(q.division, func() {
+		if player.DeletePending || !enterworld.CharacterAlive(player) {
+			return
+		}
+		for _, pet := range player.Companions() {
+			if pet != nil && pet.Summoned {
+				scratch.petGIDs = append(scratch.petGIDs, pet.GID)
+			}
+		}
+		// The reference server excludes a mounted player (it reads
+		// the ride and skips the rider); the ride itself is a
+		// candidate below.
+		if ridingCOS(player) != 0 {
+			return
+		}
+		// No body radius exceeds areaBroadPhasePad, so a companionless
+		// player past it is out of range whatever its model: skip the
+		// appearance resolution. One with companions still asks, since an
+		// unmeasurable owner drops them.
+		if len(scratch.petGIDs) == 0 && distance > q.reach+areaBroadPhasePad {
+			return
+		}
+		bodyRadius, ok := rt.deps.CharacterBodyRadius(player)
+		if !ok {
+			// The old walk dropped an unmeasurable player whole,
+			// companions included; keep that verdict.
+			scratch.petGIDs = scratch.petGIDs[:0]
+			return
+		}
+		limit := q.reach
+		if !q.nearest {
+			limit += bodyRadius
+		}
+		if distance > limit {
+			return
+		}
+		if areaPlayerPreRefusal(player, q.skill) {
+			return
+		}
+		scratch.radius = bodyRadius
+		scratch.snapshot = player.Snapshot()
+	})
+	if scratch.snapshot != nil {
+		// The reference server asks its attack validation with mode 3 for a player caster.
+		if rt.hostilePlayerRefusalWith(q.division, q.caster, scratch.snapshot, q.skill, q.now, playerAttackArea) == 0 {
+			out = append(out, areaCandidate{target: combatTarget{gid: present.GID, player: player, snapshot: scratch.snapshot,
+				at: present.Spawn}, distance: distance, radius: scratch.radius})
+		}
+	}
+	// The present player's companions are candidates through their
+	// owner (the reference server's mode 3 on the COS), a ridden transport included:
+	// enumerated from the owner's record, not companionTargets, whose
+	// mounted filter serves the pet strike lane.
+	for _, gid := range scratch.petGIDs {
+		target, ok := rt.resolveCOSTarget(q.division, q.caster, gid, q.now)
+		if !ok || !worldgeom.SamePlane(target.at.RegionID, q.center.RegionID) {
 			continue
 		}
-		distance := areaDistance(q.center, present.Spawn)
-		player := rt.findCharacterByGid(q.division, present.GID)
-		if player == nil {
+		cosDistance := areaDistance(q.center, target.at)
+		limit := q.reach
+		if !q.nearest {
+			limit += float64(target.cosRef.Parameters.BodyRadius)
+		}
+		if cosDistance > limit {
 			continue
 		}
-		// One door pass weighs the gates on the live record and
-		// detaches a copy only for a player the strike may actually
-		// take: dead and deletion-pending players, riders and
-		// out-of-range players never pay for their whole record, and
-		// neither does a player the attack validation refuses on its
-		// own record facts alone - the pre-filter reads fields only,
-		// no runtime calls, no locks, and every refusal it gives is
-		// one the full validation gives too, so the copy is judged by
-		// the full validation outside the door exactly as before
-		// (#1820 part C, #1943). Companion gids ride out as values;
-		// resolveCOSTarget re-judges each companion's summons and form
-		// on its owner itself.
-		snapshot, radius, petGIDs = nil, 0, nil
-		rt.deps.Read(q.division, func() {
-			if player.DeletePending || !enterworld.CharacterAlive(player) {
-				return
-			}
-			for _, pet := range player.Companions() {
-				if pet != nil && pet.Summoned {
-					petGIDs = append(petGIDs, pet.GID)
-				}
-			}
-			// The reference server excludes a mounted player (it reads
-			// the ride and skips the rider); the ride itself is a
-			// candidate below.
-			if ridingCOS(player) != 0 {
-				return
-			}
-			bodyRadius, ok := rt.deps.CharacterBodyRadius(player)
-			if !ok {
-				// The old walk dropped an unmeasurable player whole,
-				// companions included; keep that verdict.
-				petGIDs = nil
-				return
-			}
-			limit := q.reach
-			if !q.nearest {
-				limit += bodyRadius
-			}
-			if distance > limit {
-				return
-			}
-			if areaPlayerPreRefusal(player, q.skill) {
-				return
-			}
-			radius = bodyRadius
-			snapshot = player.Snapshot()
-		})
-		if snapshot != nil {
-			// The reference server asks its attack validation with mode 3 for a player caster.
-			if rt.hostilePlayerRefusalWith(q.division, q.caster, snapshot, q.skill, q.now, playerAttackArea) == 0 {
-				out = append(out, areaCandidate{target: combatTarget{gid: present.GID, player: player, snapshot: snapshot,
-					at: present.Spawn}, distance: distance, radius: radius})
-			}
+		if rt.cosTargetRefusalWith(q.division, q.caster, target, q.now, playerAttackArea) != 0 {
+			continue
 		}
-		// The present player's companions are candidates through their
-		// owner (the reference server's mode 3 on the COS), a ridden transport included:
-		// enumerated from the owner's record, not companionTargets, whose
-		// mounted filter serves the pet strike lane.
-		for _, gid := range petGIDs {
-			target, ok := rt.resolveCOSTarget(q.division, q.caster, gid, q.now)
-			if !ok || !worldgeom.SamePlane(target.at.RegionID, q.center.RegionID) {
-				continue
-			}
-			cosDistance := areaDistance(q.center, target.at)
-			limit := q.reach
-			if !q.nearest {
-				limit += float64(target.cosRef.Parameters.BodyRadius)
-			}
-			if cosDistance > limit {
-				continue
-			}
-			if rt.cosTargetRefusalWith(q.division, q.caster, target, q.now, playerAttackArea) != 0 {
-				continue
-			}
-			out = append(out, areaCandidate{target: target, distance: cosDistance,
-				radius: float64(target.cosRef.Parameters.BodyRadius)})
-		}
+		out = append(out, areaCandidate{target: target, distance: cosDistance,
+			radius: float64(target.cosRef.Parameters.BodyRadius)})
 	}
 	return out
 }
