@@ -23,6 +23,7 @@ Buttons and checkboxes retain their existing interaction and face rules.
 import { imageUrlStem, nativeImageFile } from "@/engine/foundation/assets/native-image-path";
 import type { UiQuad, UiRect, UiControl } from "@/engine/contracts/ui";
 import { frameParts, frameRing } from "@/engine/foundation/ui/frame-ring";
+import { stretchRing, stretchRingParts } from "@/engine/foundation/ui/stretch-ring";
 import { normalTile } from "@/engine/foundation/ui/normal-tile";
 import {
 	resLayoutUvRect,
@@ -48,7 +49,7 @@ import type { UiFrame } from "./../frame/frame-contract";
 // 13 CNIFVerticalScroll, 14 CNIFPageManager, 15 CNIFBarWnd,
 // 16 CNIFTabButton, 17 CNIFBothSidesGauge, 18 CNIFWnd, 19 CNIFSlideCtrl,
 // 20 CNIFSpinButtonCtrl, 21 CNIF2DAni, 22 CNIFRadioButton,
-// 23 CNIFTreeView, 24 CNIFStaticWithPictureClip. Types 0, 1, 2, 4, 5,
+// 23 CNIFTreeView, 24 CNIFStaticWithPictureClip. Types 0, 1, 2, 3, 4, 5,
 // 10, 11, 15, 16, 18, 21 and 22 have draw rules here; the rest draw their
 // texture as one image. Type 18 uses a ring only when it names a frame.
 export const RES_LAYOUT_TYPE_WINDOW = 0;
@@ -60,6 +61,9 @@ export const RES_LAYOUT_TYPE_SLOT = 8;
 export const RES_LAYOUT_TYPE_CHECKBOX = 11;
 export const RES_LAYOUT_TYPE_SCROLLBAR = 13;
 export const RES_LAYOUT_TYPE_STRETCH = 3; // CNIFStretch
+// A CNIFStretch whose layout names no frame stem borrows the black-square
+// border: v1.696 CNIFLayout_CreateControlByType case 3 (0x532842).
+const STRETCH_DEFAULT_FRAME = "interface/ifcommon/com_blacksquare_";
 export const RES_LAYOUT_TYPE_EDIT = 6; // CNIFEdit
 export const RES_LAYOUT_TYPE_TEXT_BOX = 7; // CNIFTextBox
 export const RES_LAYOUT_TYPE_LATTICE = 9; // CNIFLattice
@@ -616,6 +620,30 @@ function drawPlain( draw: ControlDraw ) {
 
 /*
 ================
+drawStretch
+
+A CNIFStretch: the six-piece border native loads from the control's
+frame stem (v1.696 CNIFStretchWnd_LoadBorderTexturesFromPrefix 0x5648D0,
+v1.150 0x6FAEB0): four corners and the two sides, which also tile the top
+and bottom. No mid_* piece is requested, and none ships for these stems.
+================
+*/
+function drawStretch( draw: ControlDraw ) {
+	const frame = draw.frame;
+	const prefix = resLayoutFramePrefix( draw.control.frame || STRETCH_DEFAULT_FRAME, draw.images );
+	const ring = stretchRing(
+		draw.rect,
+		stretchRingParts().map( part => nativeImageFile( prefix + part ) ),
+		path => frame.resources.size( path ),
+		frame.full
+	);
+	frame.paths.push( ...ring.paths );
+	frame.quads.push( ...ring.quads );
+	drawPlain( draw );
+}
+
+/*
+================
 drawControl
 
 One control (and nothing else; the window draws children by key order),
@@ -633,6 +661,8 @@ function drawControl( draw: ControlDraw ) {
 			return drawStatic( draw );
 		case RES_LAYOUT_TYPE_TILE:
 			return drawTile( draw );
+		case RES_LAYOUT_TYPE_STRETCH:
+			return drawStretch( draw );
 		case RES_LAYOUT_TYPE_BUTTON:
 			return drawButton( draw );
 		case RES_LAYOUT_TYPE_CHECKBOX:

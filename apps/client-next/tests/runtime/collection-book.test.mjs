@@ -364,6 +364,7 @@ function windowLayout() {
 			layoutControl( "1087/980", "1087", 5, [ 514, 198, 16, 24 ], {
 				texture: "interface/guild/gil_shape.ddj"
 			} ),
+			layoutControl( "1087/145", "1087", 13, [ 513, 236, 16, 116 ] ),
 			layoutControl( "1087/991", "1087", 15, [ 269, 220, 244, 24 ], {
 				className: "CNIFCollectionThemeSlot",
 				texture: "interface/ifcommon/com_bar01_left.ddj"
@@ -396,6 +397,7 @@ function windowLayout() {
 			layoutControl( "1112/979", "1112", 5, [ 889, 196, 16, 24 ], {
 				texture: "interface/guild/gil_shape.ddj"
 			} ),
+			layoutControl( "1112/983", "1112", 13, [ 888, 234, 16, 210 ] ),
 			layoutControl( "1112/52", "1112", 8, [ 535, 218, 88, 128 ], {
 				className: "CNIFCollectionItemSlot"
 			} ),
@@ -587,4 +589,46 @@ test("the view needs a viewState with a model", () => {
 		[]
 	);
 	assert.ok( ops.some( op => op.kind === "text" && op.value === "Theme" ), "the headers still draw" );
+});
+
+test("the stretch borders, scroll bars and text boards follow the controls' classes", () => {
+	const window = windowLayout(), story = storyLayout();
+	const ops = collectionBookView( {
+		origin: [ 0, 0 ],
+		state: viewState( [ { themeId: 1, mask: 0b11 } ], 1 ),
+		copy: key => COPY[key] ?? "",
+		measure: value => 7 * [ ...value ].length,
+		window,
+		story,
+		storyOrigin: [ 600, 100 ]
+	} );
+	// Every CNIFStretch (.2dt type 3) is the six-piece stretch border, named
+	// by its archive stem so the op loop resolves real pieces; none is the
+	// eight-piece frame ring, whose mid_* pieces these families never ship.
+	const borders = ops.filter( op => op.kind === "stretch" || op.kind === "frame" );
+	assert.ok( borders.length > 0 );
+	for ( const op of borders ) {
+		assert.equal( op.kind, "stretch", op.prefix );
+		assert.match(
+			op.prefix,
+			/^Media\/interface\/ifcommon\/(com_blacksquare_|lattice_window\/com_lattice_outline_)$/
+		);
+	}
+	// Both authored CNIFVerticalScroll controls draw their track.
+	const tracks = ops.filter( op => op.kind === "image" && op.path.endsWith( "com_scroll_bar.texture" ) );
+	assert.deepEqual( tracks.map( op => op.rect ), [ [ 513 - 245, 236 - 139, 16, 132 ], [
+		888 - 245,
+		234 - 139,
+		16,
+		226
+	] ] );
+	// A theme name is cut at its static, never drawn over the scroll bar.
+	const name = ops.find( op => op.kind === "text" && op.value === COPY.SN_THEME_A );
+	assert.ok( name?.clip, "the theme name carries its board" );
+	assert.ok( name.clip[0] + name.clip[2] <= 513 - 245, "the board ends before the scroll bar" );
+	// The description is a CNIFEdit board: every line is clipped to the box.
+	const body = [ 273 - 245, 394 - 139, 256, 75 ];
+	const lines = ops.filter( op => op.kind === "text" && op.clip && op.clip[1] === body[1] );
+	assert.ok( lines.length > 0 );
+	for ( const op of lines ) assert.deepEqual( op.clip, body );
 });

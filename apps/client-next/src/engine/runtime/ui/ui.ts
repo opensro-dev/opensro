@@ -14887,10 +14887,20 @@ export function createUi( ports: UiPorts ) {
 									full
 								)
 							);
+						} else if ( op.kind === "stretch" ) {
+							// A CNIFStretch's six pieces (0x5648D0): corners and sides.
+							const ring = stretchRing(
+								op.rect,
+								stretchRingParts().map( p => nativeImage( op.prefix + p + ".ddj" ) ),
+								resources.size,
+								full
+							);
+							paths.push( ...ring.paths );
+							quads.push( ...ring.quads );
 						} else if ( op.kind === "rect" ) {
 							rect( op.rect, op.color );
 						} else if ( op.kind === "text" ) {
-							quads.push( ...text.quads( op.value, op.rect, full, op.color, {
+							quads.push( ...text.quads( op.value, op.rect, op.clip ?? full, op.color, {
 								hAlign: op.hAlign,
 								vAlign: op.vAlign
 							} ) );

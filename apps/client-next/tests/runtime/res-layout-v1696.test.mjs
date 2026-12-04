@@ -327,3 +327,56 @@ test("only the v1.696 set shares, and only interface stems", () => {
 	);
 	assert.throws( () => model.resLayoutImages( "/elsewhere/" ), /image root/ );
 });
+
+test("a CNIFStretch draws the six-piece border, the black square when it names none", () => {
+	// v1.696 CNIFLayout_CreateControlByType case 3 (0x5327A0): the layout's
+	// frame stem, else com_blacksquare_, through the six-piece loader
+	// 0x5648D0 (corners and sides; no mid_* piece is ever requested).
+	const control = ( key, extra = {} ) => ({
+		key,
+		id: Number( key ),
+		parent: "0",
+		children: [],
+		type: 3,
+		className: "",
+		rect: [ 0, 0, 40, 30 ],
+		frame: "",
+		texture: "",
+		text: "",
+		color: 0xffffffff,
+		flags: 0,
+		rootWord: 0,
+		...extra
+	});
+	const root = { ...control( "0" ), type: 18, parent: null, children: [ "1", "2" ] };
+	const layout = model.decodeResLayout( {
+		format: "res-ui-layout",
+		version: 2,
+		name: "stretch",
+		root: "0",
+		controls: [
+			root,
+			control( "1", { frame: "interface/ifcommon/lattice_window/com_lattice_outline_" } ),
+			control( "2" )
+		]
+	}, V1696_IMAGES );
+	const frame = /** @type {any} */ ({
+		paths: [],
+		quads: [],
+		controls: [],
+		full: [ 0, 0, 100, 100 ],
+		white: [ 1, 1, 1, 1 ],
+		resources: { has: () => true, size: () => [ 4, 4 ] },
+		text: { quads: () => [] }
+	});
+	createResLayoutWindow( layout ).draw( frame, 0, 0 );
+	const root6 = "/assets/images/v1696/interface/ifcommon/";
+	for ( const stem of [ "lattice_window/com_lattice_outline_", "com_blacksquare_" ] ) {
+		for ( const part of [ "left_up", "right_up", "right_down", "left_down", "left_side", "right_side" ] ) {
+			assert.ok( frame.paths.includes( root6 + stem + part + ".texture" ), stem + part );
+		}
+	}
+	assert.ok( !frame.paths.some( path => path.includes( "mid_up" ) || path.includes( "mid_down" ) ) );
+	// Two borders of eight quads each: four corners, four strips.
+	assert.equal( frame.quads.filter( quad => quad.texture.includes( "com_" ) ).length, 16 );
+});

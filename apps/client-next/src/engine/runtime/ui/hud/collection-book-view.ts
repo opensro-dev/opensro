@@ -42,16 +42,21 @@ import {
 	type ResLayout,
 	type ResLayoutControl
 } from "@/engine/foundation/ui/res-layout";
-import { textBoxLines } from "@/engine/foundation/ui/text-lines";
+import { RES_LAYOUT_TYPE_STRETCH } from "@/engine/runtime/ui/res-layout/res-layout";
+import { restingScrollOps } from "./battle-arena-view";
+import { textBoardLines } from "@/engine/foundation/ui/text-lines";
 
 type Color = readonly [number, number, number, number];
 
+// The archive root the layouts' frame stems sit under (interface/...).
+const ARCHIVE_ROOT = "Media/";
 const WHITE: Color = [ 1, 1, 1, 1 ];
 // The theme's count in the collection header: gold once it is complete.
 const GOLD: Color = [ 1, 222 / 255, 0, 1 ];
 
 // The retail 12-pixel UI font's line box, one row per pitch in a
-// CIFTextBox (text-lines.ts textBoxLines breaks the rows).
+// CIFTextBox or text board (text-lines.ts breaks the rows; ui-glyphs.ts:
+// the board's line box is the font height plus 5).
 const LINE_PITCH = 15;
 // The CNIFBarWnd pieces' own widths (com_bar01_ 4x24, com_bar02_ 12x24;
 // battle-arena-view.ts reads the same class's art).
@@ -66,11 +71,14 @@ const THEME_BACKDROP = "1087/8";
 const THEME_TILE = "1087/11";
 const THEME_HEADER = "1087/143";
 const THEME_END = "1087/980";
+// The theme list's and the grid's CNIFVerticalScroll (.2dt type 13).
+const THEME_SCROLL = "1087/145";
 const CONTENT_PARENT = "1112";
 const CONTENT_BACKDROP = "1112/10";
 const CONTENT_TILE = "1112/13";
 const CONTENT_HEADER = "1112/144";
 const CONTENT_END = "1112/979";
+const CONTENT_SCROLL = "1112/983";
 const DESCRIPTION_BACKDROP = "1103/9";
 const DESCRIPTION_TILE = "1103/12";
 const DESCRIPTION_BODY = "1103/53";
@@ -95,6 +103,7 @@ export type CollectionBookOp =
 	| { readonly kind: "tile"; readonly path: string; readonly rect: UiRect; }
 	| { readonly kind: "image"; readonly path: string; readonly rect: UiRect; }
 	| { readonly kind: "frame"; readonly prefix: string; readonly rect: UiRect; }
+	| { readonly kind: "stretch"; readonly prefix: string; readonly rect: UiRect; }
 	| { readonly kind: "rect"; readonly rect: UiRect; readonly color: Color; }
 	| {
 		readonly kind: "text";
@@ -103,6 +112,9 @@ export type CollectionBookOp =
 		readonly color: Color;
 		readonly hAlign: number;
 		readonly vAlign: number;
+		// The control's text board: glyphs outside it are cut, as a
+		// CNIFStatic/CNIFEdit draws into a board its own size (CNIFTextBoard).
+		readonly clip?: UiRect;
 	}
 	| {
 		readonly kind: "button";
@@ -210,6 +222,21 @@ export function collectionBookView( input: CollectionBookViewInput ): Collection
 
 	/*
 	================
+	scrollBar
+
+	An authored CNIFVerticalScroll as verticalScrollPieces reads it: its
+	placed x and y, and its height as the thumb's travel (the arrows sit
+	outside, which fills the list's rows exactly: 1087/145 spans rows
+	220-384, 1112/983 the grid's 218-476).
+	================
+	*/
+	function scrollBar( node: ResLayoutControl ): readonly [number, number, number] {
+		const rect = at( node );
+		return [ rect[0], rect[1], rect[3] ];
+	}
+
+	/*
+	================
 	at
 
 	A control's rect below the draw origin: the record holds absolute
@@ -270,7 +297,7 @@ export function collectionBookView( input: CollectionBookViewInput ): Collection
 	*/
 	function panel( backdrop: string, tile: string ) {
 		const ring = control( window, backdrop );
-		ops.push( { kind: "frame", prefix: resLayoutFramePrefix( ring.frame ), rect: at( ring ) } );
+		ops.push( borderOp( ring, at( ring ) ) );
 		const body = control( window, tile ), path = resLayoutImagePath( body.frame || body.texture );
 		if ( path ) ops.push( { kind: "tile", path, rect: at( body ) } );
 	}
@@ -286,12 +313,14 @@ export function collectionBookView( input: CollectionBookViewInput ): Collection
 	*/
 	function drawCard( card: ResLayoutControl, slot: CollectionBookSlotModel | undefined, label: string ) {
 		const picture = card.children.map( key => window.controls[key]! ).find( node => node.type === 5 );
-		const outline = card.children.map( key => window.controls[key]! ).find( node => node.type === 3 );
+		const outline = card.children.map( key => window.controls[key]! ).find( node =>
+			node.type === RES_LAYOUT_TYPE_STRETCH
+		);
 		const cardRect = at( card ), pictureRect = picture ? at( picture ) : cardRect;
 		if ( slot?.registered ) image( slot.icon, pictureRect );
 		else if ( picture ) image( resLayoutImagePath( picture.texture ), pictureRect );
 		if ( outline ) {
-			ops.push( { kind: "frame", prefix: resLayoutFramePrefix( outline.frame ), rect: at( outline ) } );
+			ops.push( borderOp( outline, at( outline ) ) );
 		}
 		if ( slot?.registered ) {
 			ops.push( {
@@ -321,7 +350,14 @@ export function collectionBookView( input: CollectionBookViewInput ): Collection
 		const theme = themes[index];
 		bar( row, at( row ), theme !== undefined && theme === selected, ROW_PIECE );
 		const nameNode = row.children.map( key => window.controls[key]! ).find( node => node.type === 5 );
-		if ( theme && nameNode ) text( themeLabels[index] ?? "", at( nameNode ) );
+		// A name wider than its static is cut at the static's edge, never
+		// drawn over the scroll bar (the CIFStatic text board's own size).
+		const label = themeLabels[index] ?? "";
+		if ( theme && nameNode && label ) {
+			const name = at( nameNode ), bar = at( row );
+			const board: UiRect = [ name[0], bar[1], name[2], bar[3] ];
+			ops.push( { kind: "text", value: label, rect: name, color: WHITE, hAlign: 0, vAlign: 1, clip: board } );
+		}
 		// The row's click opens that theme; an authored row past the
 		// catalogue's fourth has no theme and no click.
 		if ( theme ) {
@@ -336,6 +372,8 @@ export function collectionBookView( input: CollectionBookViewInput ): Collection
 			} );
 		}
 	} );
+
+	ops.push( ...restingScrollOps( scrollBar( control( window, THEME_SCROLL ) ) ) );
 
 	// The collection grid: the selected theme's eight slots, the
 	// registered ones lit with their big icon and a click that opens
@@ -359,13 +397,17 @@ export function collectionBookView( input: CollectionBookViewInput ): Collection
 		);
 	}
 	cardControls.forEach( ( card, index ) => drawCard( card, selected?.slots[index], cardLabels[index] ?? "" ) );
+	ops.push( ...restingScrollOps( scrollBar( control( window, CONTENT_SCROLL ) ) ) );
 
 	// The description box: the selected theme's own words.
 	panel( DESCRIPTION_BACKDROP, DESCRIPTION_TILE );
 	if ( selected ) {
 		const bodyRect = at( control( window, DESCRIPTION_BODY ) );
-		textBoxLines( copy( selected.descKey ), bodyRect[2], measure ).forEach( ( line, index ) => {
-			text( line, [ bodyRect[0], bodyRect[1] + index * LINE_PITCH, bodyRect[2], LINE_PITCH ] );
+		// The body is a CNIFEdit (.2dt type 6, a CNIFTextBoard): native
+		// breaks per glyph and draws inside the board, never past the box.
+		textBoardLines( copy( selected.descKey ), bodyRect[2], measure ).forEach( ( line, index ) => {
+			const rect: UiRect = [ bodyRect[0], bodyRect[1] + index * LINE_PITCH, bodyRect[2], LINE_PITCH ];
+			ops.push( { kind: "text", value: line, rect, color: WHITE, hAlign: 0, vAlign: 1, clip: bodyRect } );
 		} );
 	}
 
@@ -380,18 +422,20 @@ export function collectionBookView( input: CollectionBookViewInput ): Collection
 			node.rect[3]
 		];
 		const backdrop = control( story, STORY_BACKDROP );
-		ops.push( { kind: "frame", prefix: resLayoutFramePrefix( backdrop.frame ), rect: storyAt( backdrop ) } );
+		ops.push( borderOp( backdrop, storyAt( backdrop ) ) );
 		const tile = control( story, STORY_TILE ), tilePath = resLayoutImagePath( tile.frame || tile.texture );
 		if ( tilePath ) ops.push( { kind: "tile", path: tilePath, rect: storyAt( tile ) } );
 		const outline = control( story, STORY_OUTLINE );
-		ops.push( { kind: "frame", prefix: resLayoutFramePrefix( outline.frame ), rect: storyAt( outline ) } );
+		ops.push( borderOp( outline, storyAt( outline ) ) );
 		image( open.icon, storyAt( control( story, STORY_CARD ) ) );
 		// The story's title is the talisman's display name (SN_<codename>,
 		// the key the item rows stage), never its server codename.
 		text( `[${copy( open.nameKey ) || open.codeName}]`, storyAt( control( story, STORY_NAME ) ) );
 		const storyBody = storyAt( control( story, STORY_BODY ) );
-		textBoxLines( copy( open.storyKey ), storyBody[2], measure ).forEach( ( line, index ) => {
-			text( line, [ storyBody[0], storyBody[1] + index * LINE_PITCH, storyBody[2], LINE_PITCH ] );
+		// Story 14 is a CNIFEdit too: the description's text-board rule.
+		textBoardLines( copy( open.storyKey ), storyBody[2], measure ).forEach( ( line, index ) => {
+			const rect: UiRect = [ storyBody[0], storyBody[1] + index * LINE_PITCH, storyBody[2], LINE_PITCH ];
+			ops.push( { kind: "text", value: line, rect, color: WHITE, hAlign: 0, vAlign: 1, clip: storyBody } );
 		} );
 		// The story window's own close (control 6, com_mid_button02).
 		const close = control( story, STORY_CLOSE );
@@ -407,6 +451,24 @@ export function collectionBookView( input: CollectionBookViewInput ): Collection
 	}
 
 	return ops;
+}
+
+/*
+================
+borderOp
+
+A control's border op by its .2dt class, as native's
+CNIFLayout_CreateControlByType picks it: a CNIFStretch (the black
+square, the lattice outline) is the six-piece stretch border, every
+other framed control the eight-piece frame ring. The renderer's op loop
+names each piece from a game path (ui.ts framePart), so the prefix is
+the archive stem, never resLayoutFramePrefix's public URL: that one was
+wrapped a second time and every border of the window drew nothing.
+================
+*/
+function borderOp( node: ResLayoutControl, rect: UiRect ): CollectionBookOp {
+	const prefix = ARCHIVE_ROOT + node.frame;
+	return node.type === RES_LAYOUT_TYPE_STRETCH ? { kind: "stretch", prefix, rect } : { kind: "frame", prefix, rect };
 }
 
 /*

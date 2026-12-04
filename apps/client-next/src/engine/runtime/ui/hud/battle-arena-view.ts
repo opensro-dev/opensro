@@ -255,6 +255,7 @@ export type BattleArenaOp =
 	| { readonly kind: "tile"; readonly path: string; readonly rect: UiRect; }
 	| { readonly kind: "image"; readonly path: string; readonly rect: UiRect; }
 	| { readonly kind: "frame"; readonly prefix: string; readonly rect: UiRect; }
+	| { readonly kind: "stretch"; readonly prefix: string; readonly rect: UiRect; }
 	| { readonly kind: "rect"; readonly rect: UiRect; readonly color: Color; }
 	| {
 		readonly kind: "text";
@@ -263,6 +264,9 @@ export type BattleArenaOp =
 		readonly color: Color;
 		readonly hAlign: number;
 		readonly vAlign: number;
+		// The control's text board: glyphs outside it are cut, as a
+		// CNIFStatic/CNIFEdit draws into a board its own size (CNIFTextBoard).
+		readonly clip?: UiRect;
 	}
 	| {
 		readonly kind: "button";
@@ -502,11 +506,13 @@ export function battleArenaView( input: BattleArenaViewInput ): BattleArenaOp[] 
  ================
  box
 
- A com_blacksquare_ ring (the lists' and text boxes' frames).
+ A com_blacksquare_ CNIFStretch border (the lists' and text boxes'
+ frames): six pieces, corners and sides (v1.696 0x5648D0), never the
+ eight-piece frame ring, whose mid_* pieces this family does not ship.
  ================
  */
 	function box( rect: UiRect ) {
-		ops.push( { kind: "frame", prefix: BLACK_SQUARE, rect: at( ox, oy, rect ) } );
+		ops.push( { kind: "stretch", prefix: BLACK_SQUARE, rect: at( ox, oy, rect ) } );
 	}
 
 	/*
@@ -546,12 +552,9 @@ export function battleArenaView( input: BattleArenaViewInput ): BattleArenaOp[] 
  ================
  */
 	function scroll( bar: readonly [number, number, number], top: number, lastTop: number, ids?: [string, string] ) {
-		const [x, y, travel] = bar;
-		const thumb = lastTop ? Math.trunc( top * travel / lastTop ) : 0;
-		const up: UiRect = [ x, y - SCROLL_PIECE, SCROLL_PIECE, SCROLL_PIECE ];
-		const down: UiRect = [ x, y + travel + SCROLL_PIECE, SCROLL_PIECE, SCROLL_PIECE ];
-		image( SCROLL_TRACK, [ x, y, SCROLL_PIECE, travel + SCROLL_PIECE ] );
-		image( SCROLL_THUMB, [ x, y + thumb, SCROLL_PIECE, SCROLL_PIECE ] );
+		const { track, thumb, up, down } = verticalScrollPieces( bar, top, lastTop );
+		image( SCROLL_TRACK, track );
+		image( SCROLL_THUMB, thumb );
 		if ( ids ) {
 			button( ids[0], "", up, SCROLL_UP );
 			button( ids[1], "", down, SCROLL_DOWN );
@@ -885,6 +888,45 @@ export function battleArenaGauge(
 	if ( !arena ) return own;
 	if ( !own ) return arena;
 	return arena.startedAtMs >= own.startedAtMs ? arena : own;
+}
+
+/*
+================
+verticalScrollPieces
+
+One .2dt vertical scroll's (type 13) pieces: x, y and the thumb's
+travel give the track, the thumb at the first shown row of lastTop, and
+the arrows just above and below the travel. The Collection Book's bars
+use the same geometry.
+================
+*/
+export function verticalScrollPieces( bar: readonly [number, number, number], top: number, lastTop: number ) {
+	const [x, y, travel] = bar;
+	const offset = lastTop ? Math.trunc( top * travel / lastTop ) : 0;
+	return {
+		track: [ x, y, SCROLL_PIECE, travel + SCROLL_PIECE ] as UiRect,
+		thumb: [ x, y + offset, SCROLL_PIECE, SCROLL_PIECE ] as UiRect,
+		up: [ x, y - SCROLL_PIECE, SCROLL_PIECE, SCROLL_PIECE ] as UiRect,
+		down: [ x, y + travel + SCROLL_PIECE, SCROLL_PIECE, SCROLL_PIECE ] as UiRect
+	};
+}
+
+/*
+================
+restingScrollOps
+
+A vertical scroll with nothing to scroll, as image ops: the track, the
+thumb at the top and both arrows.
+================
+*/
+export function restingScrollOps( bar: readonly [number, number, number] ) {
+	const { track, thumb, up, down } = verticalScrollPieces( bar, 0, 0 );
+	return [
+		{ kind: "image" as const, path: SCROLL_TRACK, rect: track },
+		{ kind: "image" as const, path: SCROLL_THUMB, rect: thumb },
+		{ kind: "image" as const, path: SCROLL_UP, rect: up },
+		{ kind: "image" as const, path: SCROLL_DOWN, rect: down }
+	];
 }
 
 /*
