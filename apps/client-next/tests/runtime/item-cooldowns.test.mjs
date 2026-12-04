@@ -318,3 +318,24 @@ test("a world entry restores the item groups still cooling down, with the author
 	owner.bootstrap( fixture(), 60 );
 	assert.deepEqual( owner.state().itemCooldowns, [] );
 });
+
+test("a world entry restores a group-0 cooldown on its own reference only (#5326)", () => {
+	const owner = createInventory( () => {} );
+	const snapshot = fixture( 1 );
+	snapshot.refItemSnapshot = snapshot.refItemSnapshot.map( ref => ({
+		...ref,
+		typeFlags: word( 10 ),
+		nativeFields: { useCooldownGroup524: 0, useCooldownDuration528: 1800000 }
+	}) );
+	owner.bootstrap( {
+		...snapshot,
+		itemCooldowns: [ { group: 0, refObjId: 1, remainingMs: 600000 }, { group: 0, remainingMs: 5000 } ]
+	}, 2000000 );
+	const rows = owner.state().itemCooldowns, [first, other] = owner.state().inventory;
+	assert.deepEqual( rows, [
+		{ category: 18, group: 0, refObjId: 1, startedAtMs: 2000000 - 1200000, durationMs: 1800000 }
+	], "a group-0 row without a reference holds no item and is skipped" );
+	assert.equal( p.itemCooldown( rows, first, 2000000 )?.durationMs, 1800000 );
+	assert.equal( p.itemCooldown( rows, other, 2000000 ), undefined );
+	assert.equal( p.itemCooldown( rows, first, 2600000 ), undefined );
+});

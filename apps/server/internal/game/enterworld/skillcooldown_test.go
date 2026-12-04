@@ -150,14 +150,21 @@ TestBootstrapRestoresRunningItemCooldownGroups
 */
 func TestBootstrapRestoresRunningItemCooldownGroups(t *testing.T) {
 	character := chinaSpearman()
-	character.ItemGroupCooldowns = map[uint32]int64{0xc9: 1201000, 7: 1000, 9: 500}
+	character.ItemGroupCooldowns = map[uint32]int64{0xc9: 1201000, 7: 1000, 9: 500, 0: 5000}
+	// Group-0 clocks are per item reference (#5326): a running camp manual
+	// (19230) and shock bomb (19233) each come back with their reference.
+	character.ItemRefCooldowns = map[uint32]int64{19233: 300000, 19230: 1801000, 19231: 900}
 	deps := testDeps(character)
 	deps.Now = func() time.Time { return time.UnixMilli(1000) }
 	result := Build(deps, BootstrapRequest{CharacterName: character.Name})
 	if result.NativeResult != nativeResultSuccess {
 		t.Fatalf("bootstrap refused: %+v", result)
 	}
-	want := []EntryItemCooldown{{Group: 0xc9, RemainingMs: 1200000}}
+	want := []EntryItemCooldown{
+		{RefObjID: 19230, RemainingMs: 1800000},
+		{RefObjID: 19233, RemainingMs: 299000},
+		{Group: 0xc9, RemainingMs: 1200000},
+	}
 	if !reflect.DeepEqual(result.ItemCooldowns, want) {
 		t.Fatalf("entry item cooldowns %+v, want %+v (an ended group is not restored)", result.ItemCooldowns, want)
 	}
