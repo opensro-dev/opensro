@@ -144,8 +144,9 @@ for ( const on of [ false, true ] ) {
 		f.ui.event( { kind: "activate", id: "open-window:Party Matching" } );
 		const first = () => draw().controls.find( c => c.id.startsWith( "party-match-row:" ) )?.id;
 		assert.equal( first(), "party-match-row:100" );
+		const listed = draw();
 		for ( const id of [ "party-match-scroll-up", "party-match-scroll-thumb", "party-match-scroll-down" ] ) {
-			assert.ok( frame.controls.some( c => c.id === id ), id );
+			assert.ok( listed.controls.some( c => c.id === id ), id );
 		}
 		f.ui.event( { kind: "activate", id: "party-match-scroll-down" } );
 		assert.equal( first(), "party-match-row:101" );

@@ -132,7 +132,7 @@ measured on the original client; every control is drawn as authored.
 export function drawLaterCharacterInfo(
 	draw: {
 		image( path: string, rect: UiRect, alpha: number, uv: UiRect ): void;
-		text( value: string, rect: UiRect, hAlign: number ): void;
+		text( value: string, rect: UiRect, alpha: number, hAlign: number ): void;
 		data: { text: Record<string, string>; };
 		later: TitleLater;
 		top: number;
@@ -168,9 +168,47 @@ export function drawLaterCharacterInfo(
 		draw.text(
 			values[node.key] ?? draw.data.text[node.textKey] ?? "",
 			[ x + r[0] - root.rect[0], y + r[1] - root.rect[1], r[2], r[3] ],
+			1,
 			node.flags & LOBBY_INFO_CENTRED ? 1 : 0
 		);
 	}
+}
+
+/*
+================
+lobbyBounds
+
+The bounds the lobby's character panel fits into. The later panel sits 4
+pixels under the band, inside the retail playfield's 8-pixel inset, so it
+fits the scene between the bands instead.
+================
+*/
+export function lobbyBounds(
+	later: TitleLater | undefined,
+	playfield: UiRect,
+	w: number,
+	top: number,
+	bottom: number
+): UiRect {
+	return later ? [ 0, top, w, Math.max( 1, bottom - top ) ] : playfield;
+}
+
+/*
+================
+drawLoginArt
+
+Draws the login box art through the title's image call (loginArt's parts).
+================
+*/
+export function drawLoginArt(
+	later: TitleLater | undefined,
+	node: TitleNode,
+	box: UiRect,
+	alpha: number,
+	image: ( path: string, rect: UiRect, alpha: number, uv: UiRect ) => void
+) {
+	if ( !node.ddj ) return;
+	for ( const part of loginArt( later, box ) ) image( node.ddj.publicPath, part.rect, alpha, part.uv );
 }
 
 /*

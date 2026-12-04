@@ -199,7 +199,7 @@ test("the later lobby panel fills ST, SP and the town", async () => {
 	drawLaterCharacterInfo(
 		{
 			image() {},
-			text: ( value, rect, hAlign ) => shown.push( [ value, rect, hAlign ] ),
+			text: ( value, rect, _alpha, hAlign ) => shown.push( [ value, rect, hAlign ] ),
 			data: { text: { UIO_CHARINFO_STT_SP: "ST", UIIT_STT_LOGIN_CHARACTER_STATE_1: "SP" } },
 			later: /** @type {any} */ ({
 				charInfo: {

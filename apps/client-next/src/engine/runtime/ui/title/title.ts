@@ -514,13 +514,7 @@ export function createTitleUi(
 					// Port-only, not native (v1.696 interface, #5118): draw the later lobby panel.
 					if ( selectedLater ) {
 						v1696Title.drawLaterCharacterInfo(
-							{
-								image,
-								text: ( value, rect, hAlign ) => text( value, rect, 1, hAlign ),
-								data,
-								later: selectedLater,
-								top
-							},
+							{ image, text, data, later: selectedLater, top },
 							chosen
 						);
 					} else {
@@ -563,16 +557,8 @@ export function createTitleUi(
 							if ( value ) authoredText( node, value, area, 1 );
 						}
 					}
-					// The later panel sits 4 pixels under the band, inside the
-					// retail playfield's 8-pixel inset: it fits the scene instead.
-					fitUiGroup(
-						quads,
-						controls,
-						q,
-						c,
-						selectedLater ? [ 0, top, w, Math.max( 1, bottom - top ) ] : playfield,
-						full
-					);
+					const fit = v1696Title.lobbyBounds( selectedLater, playfield, w, top, bottom );
+					fitUiGroup( quads, controls, q, c, fit, full );
 				}
 				if ( state.camera ) {
 					roster.slice( 0, 4 ).forEach( ( row, index ) => {
@@ -789,12 +775,7 @@ export function createTitleUi(
 						const login = v1696Title.loginBox( selectedLater, nodes!.GDR_STA_LOGINWINDOW!, cx, cy );
 						const loginLocal = ( name: string ) =>
 							v1696Title.loginRow( selectedLater, nodes!, name, local( name, login ) );
-						const loginArt = nodes!.GDR_STA_LOGINWINDOW!.ddj;
-						if ( loginArt ) {
-							for ( const part of v1696Title.loginArt( selectedLater, login ) ) {
-								image( loginArt.publicPath, part.rect, mainAlpha, part.uv );
-							}
-						}
+						v1696Title.drawLoginArt( selectedLater, nodes!.GDR_STA_LOGINWINDOW!, login, mainAlpha, image );
 						for ( const name of [ "GDR_STATIC1", "GDR_STATIC2", "GDR_STATIC3" ] ) {
 							const n = nodes![name]!;
 							authoredText( n, data.text[n.text!] ?? "", loginLocal( name ), mainAlpha );
