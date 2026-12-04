@@ -67,6 +67,8 @@ import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/p
 import path from "node:path";
 import { CLIENT_PUBLIC_ROOT, generatedPath } from "../../lib/generatedRoot.mjs";
 import { PUBLISH_FAMILIES, REFRESH_FAMILIES } from "../../tasks/assets.mjs";
+import { isGzipPrimaryJson } from "../world/constants.mjs";
+import { GZIP_SUFFIX } from "./compressionUtils.mjs";
 import { detachedString, namedPublicPaths, processNamedPathsLedger } from "./namedPathsLedger.mjs";
 
 const LEDGER_FORMAT = "sro-publication-ledger";
@@ -463,12 +465,7 @@ A public file's size, or null when it is not there.
 ================
 */
 async function sizeOf( publicPath ) {
-	try {
-		return (await stat( publicFilePath( publicPath ) )).size;
-	} catch ( error ) {
-		if ( error.code === "ENOENT" ) return null;
-		throw error;
-	}
+	return storedFile( publicPath, async ( file ) => (await stat( file )).size );
 }
 
 /*
@@ -478,6 +475,42 @@ publicFilePath
 */
 function publicFilePath( publicPath ) {
 	return path.join( CLIENT_PUBLIC_ROOT, ...publicPath.split( "/" ).filter( Boolean ) );
+}
+
+/*
+================
+storedFile
+
+read( file ) over the file that holds a claimed path's bytes, or null when
+there is none: the path itself, else for a gzip-primary .json (world/
+constants.mjs isGzipPrimaryJson) its .json.gz. A kept object index names
+its meshes by their .json path while the disk holds only the .json.gz;
+read at the bare path, the 10,995 meshes were recorded with no digest, and
+a replayed outdoor lane, which claims every output kept, was refused at
+every commit ("keeps 10995 output(s) that are not its last committed
+bytes", ops #625 rehearsals 10 and 11 of r-d1532a7a0).
+================
+*/
+async function storedFile( publicPath, read ) {
+	const file = publicFilePath( publicPath );
+	const forms = isGzipPrimaryJson( publicPath ) ? [ file, file + GZIP_SUFFIX ] : [ file ];
+	for ( const form of forms ) {
+		const result = await read( form ).catch( absentAsNull );
+		if ( result !== null ) return result;
+	}
+	return null;
+}
+
+/*
+================
+absentAsNull
+
+A file that is not there is an answer; any other fault is thrown on.
+================
+*/
+function absentAsNull( error ) {
+	if ( error?.code !== "ENOENT" ) throw error;
+	return null;
 }
 
 /*
@@ -540,12 +573,7 @@ not there (the audit names it).
 ================
 */
 async function fileDigest( publicPath ) {
-	try {
-		return digestOf( await readFile( publicFilePath( publicPath ) ) );
-	} catch ( error ) {
-		if ( error.code === "ENOENT" ) return null;
-		throw error;
-	}
+	return storedFile( publicPath, async ( file ) => digestOf( await readFile( file ) ) );
 }
 
 /*

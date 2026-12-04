@@ -816,3 +816,20 @@ test("a replayed claim set is kept: its committed digests stand and nothing is h
 	ledger.claimKeptPublicPaths( [ kept ] );
 	await assert.rejects( ledger.commitPublication(), /not its last committed bytes/ );
 });
+
+test("a gzip-primary .json is recorded by its .json.gz bytes, so a replay that keeps it commits", async () => {
+	// The kept object index names its meshes by their .json path; the
+	// disk holds only the .json.gz (ops #625: a replayed outdoor lane
+	// was refused over 10,995 meshes the record held without a digest).
+	const named = "/assets/world/outdoor/object-meshes/ab.json";
+	await publicFile( named + ".gz", "gzip bytes" );
+	ledger.beginPublication( "outdoor-world" );
+	ledger.claimPublicPaths( [ named ] );
+	await ledger.commitPublication();
+	const record = JSON.parse( await readFile( path.join( ledger.ledgerRoot(), "outdoor-world.json" ), "utf8" ) );
+	assert.ok( Array.isArray( record.digests[named] ), "the .json carries the .json.gz bytes' digest" );
+	// A replay claims every recorded output kept; its commit must stand.
+	ledger.beginPublication( "outdoor-world" );
+	ledger.claimKeptPublicPaths( [ named ] );
+	await ledger.commitPublication();
+});
