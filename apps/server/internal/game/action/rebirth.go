@@ -241,15 +241,14 @@ func (rt *Runtime) appointedRebirth(division string, character *enterworld.Chara
 ================
 SettleDeadExitPlace
 
-The native exit settlement (v1.188 CGObjPC_HandleExitReason 0x4DF050,
-#4490 U20-10): a character that leaves the world dead (life state 2), in
-a type-0 world, has its saved place rewritten to the appointed town
-recall position before the record is released, so the next entry stands
-in town with the rebirth still to choose. Only the place moves: the
-vitals stay dead, the recorded death point stands, and a living player
-or a corpse inside an instance world keeps the place it had. Called
-from the session-close door (wiring), never from inside a character
-transaction of its own.
+The native exit settlement (#4490 U20-10): a character that leaves the
+world dead (life state 2), in a type-0 world, has its saved place
+rewritten to the appointed town recall position before the record is
+released, so the next entry stands in town with the rebirth still to
+choose. Only the place moves: the vitals stay dead, the recorded death
+point stands, and a living player or a corpse inside an instance world
+keeps the place it had. Called from the session-close door (wiring),
+never from inside a character transaction of its own.
 ================
 */
 func (rt *Runtime) SettleDeadExitPlace(division string, c *enterworld.Character) {
