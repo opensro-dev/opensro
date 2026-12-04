@@ -889,7 +889,7 @@ simFrames
 func simFrames(in []wire.Frame) []simulation.Frame {
 	out := make([]simulation.Frame, len(in))
 	for i, frame := range in {
-		out[i] = simulation.Frame{Opcode: frame.Opcode, Payload: frame.Payload, Current: frame.Current, Scope: frame.Scope}
+		out[i] = simulation.Frame{Opcode: frame.Opcode, Payload: frame.Payload, Current: frame.Current, OnceKey: frame.OnceKey, Scope: frame.Scope}
 	}
 	return out
 }

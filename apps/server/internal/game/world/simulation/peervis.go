@@ -12,6 +12,10 @@ import (
 	worldgeom "opensro.online/server/internal/game/world"
 )
 
+// itemReferenceOnceSpace is the high word of an item reference row's
+// OnceKey (ItemReferenceOnceKey); the low word is the item's RefObjID.
+const itemReferenceOnceSpace uint64 = 1 << 32
+
 // Peer visibility: the character-appearance / object-list lane that makes a
 // second connected character SPAWN as a CICUser on other clients.
 //
@@ -186,28 +190,55 @@ func BuildPeerSpawnRow(appearance PeerAppearance, gid uint32, pose Spawn) []byte
 
 /*
 ================
-freshReferenceIDs
+ItemReferenceOnceKey
 
-The demanded ids the viewer has not been sent yet, each marked sent.
-A viewer's client keeps every reference row for the whole session
-(the client contract, core.ts: "References stay: a re-entry does not
-resend the item snapshot"), so a row needs to cross to a viewer once,
-however many shown peers wear it and however often a peer is evicted
-and shown again. Without this record a crowded square re-sent each
-peer's full item set on every show - the ~150 KB reference frames
-every 1.5 s to one viewer in the 2026-11-05 stall journal (#2148),
-ahead of which that viewer's inventory answer queued for 8.8 s.
-First-show order is untouched: the fresh rows still ride ahead of
-the spawn row that names them, in the same pushed batch.
+The OnceKey (Frame.OnceKey) of an item's reference row. A client keeps
+every reference row until its next bootstrap (the client contract,
+core.ts: "References stay: a re-entry does not resend the item
+snapshot"), so a row crosses to a session once per scene, whichever
+producer sends it: a peer's equipment, a drop, an item use. The high
+word keeps item ids apart from any other keyed content.
 ================
 */
-func freshReferenceIDs(sent map[uint32]bool, ids []uint32) []uint32 {
+func ItemReferenceOnceKey(refObjID uint32) uint64 {
+	return itemReferenceOnceSpace | uint64(refObjID)
+}
+
+/*
+================
+OnceLedger
+
+The Pusher face that tells whether a session's current scene already
+queued a keyed frame (transport.Session.OnceQueued). The transport drops
+a repeated key on its own; the tick asks first only to skip building
+rows the viewer holds.
+================
+*/
+type OnceLedger interface {
+	OnceQueued(sessionID string, key uint64) bool
+}
+
+/*
+================
+Ticker.unsentReferenceIDs
+
+The demanded ids the viewer's scene has not been sent yet. A crowded
+square re-showed each peer's full item set on every show - the ~150 KB
+reference frames every 1.5 s to one viewer in the 2026-11-05 stall
+journal (#2148), ahead of which that viewer's inventory answer queued
+for 8.8 s. The transport's record of what each scene queued (OnceKey)
+now covers every producer; this read only spares the tick the rows.
+First-show order is untouched: the fresh rows still ride ahead of the
+spawn row that names them, in the same pushed batch.
+================
+*/
+func (t *Ticker) unsentReferenceIDs(viewerID string, ids []uint32) []uint32 {
+	ledger, _ := t.Push.(OnceLedger)
 	fresh := make([]uint32, 0, len(ids))
 	for _, id := range ids {
-		if id == 0 || sent[id] {
+		if id == 0 || ledger != nil && ledger.OnceQueued(viewerID, ItemReferenceOnceKey(id)) {
 			continue
 		}
-		sent[id] = true
 		fresh = append(fresh, id)
 	}
 	return fresh

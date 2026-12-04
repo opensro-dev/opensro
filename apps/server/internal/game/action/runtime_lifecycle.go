@@ -580,7 +580,7 @@ func (rt *Runtime) sealTickPrivate(in []simulation.DivisionFrames) []simulation.
 		publish := rt.CaptureObjectFrames(routed.DivisionID, simulation.PlayerObjectID(routed.OnlyCharacterID))
 		frames := make([]wire.Frame, len(routed.Frames))
 		for j, frame := range routed.Frames {
-			frames[j] = wire.Frame{Opcode: frame.Opcode, Payload: frame.Payload, Current: frame.Current, Scope: frame.Scope}
+			frames[j] = wire.Frame{Opcode: frame.Opcode, Payload: frame.Payload, Current: frame.Current, OnceKey: frame.OnceKey, Scope: frame.Scope}
 		}
 		out[i] = simulation.DivisionFrames{DivisionID: routed.DivisionID, Deliver: func() {
 			if publish != nil {

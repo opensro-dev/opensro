@@ -105,7 +105,7 @@ func (rt *Runtime) prepareMonsterCast(division string, instance monster.Instance
 	if p.selfEffect {
 		frame = wire.SkillCastSelfFrame(wire.SkillCastSuccess{SkillId: skill.ID, CasterGid: instance.Gid, InstanceToken: p.token})
 	}
-	return simulation.MonsterAttackResult{Accepted: true, TargetAlive: true, Frames: []simulation.Frame{{Opcode: frame.Opcode, Payload: frame.Payload, Current: frame.Current, Scope: frame.Scope}}}
+	return simulation.MonsterAttackResult{Accepted: true, TargetAlive: true, Frames: []simulation.Frame{{Opcode: frame.Opcode, Payload: frame.Payload, Current: frame.Current, OnceKey: frame.OnceKey, Scope: frame.Scope}}}
 }
 
 /*
@@ -202,7 +202,7 @@ func (rt *Runtime) advanceMonsterCastInDivision(p pendingMonsterCast, now int64)
 	}
 	if !result.Accepted {
 		frame := wire.SkillCastFinalizeFrame(p.token)
-		result.Frames = []simulation.Frame{{Opcode: frame.Opcode, Payload: frame.Payload, Current: frame.Current, Scope: frame.Scope}}
+		result.Frames = []simulation.Frame{{Opcode: frame.Opcode, Payload: frame.Payload, Current: frame.Current, OnceKey: frame.OnceKey, Scope: frame.Scope}}
 	}
 	if rt.PushMonsterCast != nil {
 		rt.PushMonsterCast(p.division, p.instance.Gid, result)

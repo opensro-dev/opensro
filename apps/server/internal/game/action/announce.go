@@ -308,10 +308,10 @@ func (rt *Runtime) announce(division string, kind announceKind, text string, lin
 	frames := make([]simulation.Frame, 0, 2)
 	if refObjID != 0 {
 		for _, ref := range rt.itemReferencesByID([]uint32{refObjID}) {
-			frames = append(frames, simulation.Frame{Opcode: ref.Opcode, Payload: ref.Payload})
+			frames = append(frames, simulation.Frame{Opcode: ref.Opcode, Payload: ref.Payload, OnceKey: ref.OnceKey})
 		}
 	}
-	frames = append(frames, simulation.Frame{Opcode: frame.Opcode, Payload: frame.Payload})
+	frames = append(frames, simulation.Frame{Opcode: frame.Opcode, Payload: frame.Payload, OnceKey: frame.OnceKey})
 	a.queued = append(a.queued, simulation.DivisionFrames{DivisionID: division, Frames: frames})
 	a.feed = append(a.feed, announcedLine{division, text})
 	return true

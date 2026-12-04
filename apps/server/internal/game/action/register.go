@@ -486,7 +486,7 @@ The game lane's frames as the transport queues them, scope changes included.
 func transportFrames(frames []wire.Frame) []transport.Frame {
 	batch := make([]transport.Frame, len(frames))
 	for i, f := range frames {
-		batch[i] = transport.Frame{Opcode: f.Opcode, Payload: f.Payload, Current: f.Current, Scope: transport.ScopeChanges(f.Scope)}
+		batch[i] = transport.Frame{Opcode: f.Opcode, Payload: f.Payload, Current: f.Current, OnceKey: f.OnceKey, Scope: transport.ScopeChanges(f.Scope)}
 	}
 	return batch
 }

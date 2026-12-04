@@ -78,7 +78,7 @@ func (rt *Runtime) actionHubHandler(hub *transport.Hub, op actionOpFunc) transpo
 func broadcastObservedMotion(hub *transport.Hub, division string, exceptSession uint64, sourceGID uint32, frames []wire.Frame) {
 	batch := make([]transport.Frame, len(frames))
 	for i, frame := range frames {
-		batch[i] = transport.Frame{Opcode: frame.Opcode, Payload: frame.Payload, Current: frame.Current, Scope: transport.ScopeChanges(frame.Scope)}
+		batch[i] = transport.Frame{Opcode: frame.Opcode, Payload: frame.Payload, Current: frame.Current, OnceKey: frame.OnceKey, Scope: transport.ScopeChanges(frame.Scope)}
 	}
 	hub.BroadcastObserved(division, exceptSession, sourceGID, batch)
 }

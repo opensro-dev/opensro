@@ -465,6 +465,20 @@ func (b *Bridge) PushToSession(sessionID string, frames []simulation.Frame) {
 
 /*
 ==================
+OnceQueued
+
+simulation.OnceLedger: whether the scene a tick session id names already
+queued the keyed frame. A closed session or malformed id has queued
+nothing.
+==================
+*/
+func (b *Bridge) OnceQueued(sessionID string, key uint64) bool {
+	s, revision, ok := b.SceneSession(sessionID)
+	return ok && s.OnceQueued(revision, key)
+}
+
+/*
+==================
 SceneSession
 
 The live session and scene revision a tick session id names (sceneSessionID).
@@ -589,7 +603,7 @@ func (b *Bridge) deliver(s *transport.Session, frames []simulation.Frame, revisi
 	if len(changes) != 0 || ordered {
 		batch := make([]transport.Frame, len(frames))
 		for i, f := range frames {
-			batch[i] = transport.Frame{Opcode: f.Opcode, Payload: f.Payload, Current: f.Current}
+			batch[i] = transport.Frame{Opcode: f.Opcode, Payload: f.Payload, Current: f.Current, OnceKey: f.OnceKey}
 		}
 		if len(changes) != 0 {
 			_ = s.PublishSceneObjects(revision, changes, batch)

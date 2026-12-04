@@ -525,7 +525,7 @@ func (rt *Runtime) drainStoppedCharacterEffects() []simulation.DivisionFrames {
 		}
 		var frames []simulation.Frame
 		for _, frame := range statusFrames {
-			frames = append(frames, simulation.Frame{Opcode: frame.Opcode, Payload: frame.Payload, Current: frame.Current, Scope: frame.Scope})
+			frames = append(frames, simulation.Frame{Opcode: frame.Opcode, Payload: frame.Payload, Current: frame.Current, OnceKey: frame.OnceKey, Scope: frame.Scope})
 		}
 		frames = append(frames, simulation.Frame{Opcode: wire.OpEndedEffectInstances, Payload: payload})
 		out = append(out, simulation.DivisionFrames{

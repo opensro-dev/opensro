@@ -301,7 +301,7 @@ func (state *divisionTickState) sessionIndex(sessions []SessionSnapshot, session
 Ticker.showPeerTo
 
 Sends viewer the peer's spawn: the item references it has not been sent
-ride ahead of the row (freshReferenceIDs), the body state and, for a
+ride ahead of the row (unsentReferenceIDs), the body state and, for a
 moving peer, its move state and path follow it.
 ================
 */
@@ -311,7 +311,7 @@ func (t *Ticker) showPeerTo(state *divisionTickState, viewer, peer *SessionSnaps
 	appearance.Walk, appearance.Run = peer.World.MovementSpeeds()
 	var frames []Frame
 	if t.ItemReferences != nil {
-		frames = t.ItemReferences(freshReferenceIDs(state.referencesFor(viewer.SessionID), appearance.ItemIDs()))
+		frames = t.ItemReferences(t.unsentReferenceIDs(viewer.SessionID, appearance.ItemIDs()))
 	}
 	frames = append(frames, Frame{
 		ScopeGID: gid, ScopeVisible: true,
@@ -396,7 +396,6 @@ func (state *divisionTickState) dropDepartedViewers(live map[string]bool) {
 		}
 		delete(state.shownPeers, sessionID)
 		delete(state.peerPaths, sessionID)
-		delete(state.peerReferences, sessionID)
 	}
 }
 
@@ -412,23 +411,6 @@ func (state *divisionTickState) shownFor(viewerID string) map[uint32]bool {
 		state.shownPeers[viewerID] = shown
 	}
 	return shown
-}
-
-/*
-================
-divisionTickState.referencesFor
-================
-*/
-func (state *divisionTickState) referencesFor(viewerID string) map[uint32]bool {
-	if state.peerReferences == nil {
-		state.peerReferences = make(map[string]map[uint32]bool)
-	}
-	sent := state.peerReferences[viewerID]
-	if sent == nil {
-		sent = make(map[uint32]bool)
-		state.peerReferences[viewerID] = sent
-	}
-	return sent
 }
 
 /*

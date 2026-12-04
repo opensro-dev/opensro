@@ -205,7 +205,7 @@ progression frames to the caster alone.
 func hawkDivisionFrames(division string, source uint32, only int64, frames []wire.Frame) simulation.DivisionFrames {
 	batch := simulation.DivisionFrames{DivisionID: division, SourceGID: source, OnlyCharacterID: only}
 	for _, f := range frames {
-		batch.Frames = append(batch.Frames, simulation.Frame{Opcode: f.Opcode, Payload: f.Payload, Current: f.Current, Scope: f.Scope})
+		batch.Frames = append(batch.Frames, simulation.Frame{Opcode: f.Opcode, Payload: f.Payload, Current: f.Current, OnceKey: f.OnceKey, Scope: f.Scope})
 	}
 	return batch
 }
