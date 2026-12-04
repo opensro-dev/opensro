@@ -80,6 +80,7 @@ export const RESET_CLIENT_ACK_OPCODE = 0x36dd;
 export const GM_RESTRICTION_NOTICE_OPCODE = 0x36ea;
 export const MOVEMENT_SPEED_OPCODE = 0x376f;
 export const UNEQUIP_VISUAL_OPCODE = 0x377c;
+export const PEER_FORTRESS_ROLE_OPCODE = 0x37d4;
 export const PEER_GUILD_CLEARED_OPCODE = 0x37e6;
 export const FORTRESS_WAR_STATE_OPCODE = 0x3887;
 export const TC_STATUS_OPCODE = 0x3ac5;

@@ -54,6 +54,7 @@ import {
 	OBJECT_STATE_REFRESH_OPCODE,
 	PARTY_INFO_OPCODE,
 	PARTY_UPDATE_OPCODE,
+	PEER_FORTRESS_ROLE_OPCODE,
 	PET_BOND_OPCODE,
 	PICKUP_ANIM_OPCODE,
 	SERVER_CLOCK_GID_LATCH_OPCODE,
@@ -410,8 +411,12 @@ cross-owner follow-ups (name colours, displacements, cancellations).
 			{} :
 			undefined;
 		const leftMount = localRideEnd( frame, localGid );
-		// Port-only Bond carries both paid damage feedback and an entity animation cue.
-		if ( !gameplay.receive( frame, now, chatSender, stallReceipt ) || frame.opcode === PET_BOND_OPCODE ) {
+		// Port-only Bond carries both paid damage feedback and an entity animation cue;
+		// 0x37D4 updates the own guild list row and the named in-view player.
+		if (
+			!gameplay.receive( frame, now, chatSender, stallReceipt ) || frame.opcode === PET_BOND_OPCODE ||
+			frame.opcode === PEER_FORTRESS_ROLE_OPCODE
+		) {
 			entities.receive( frame, now );
 		}
 		if ( leftMount ) entities.placeMount( leftMount, gameplay.localPose() );

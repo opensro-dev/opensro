@@ -179,7 +179,6 @@ export interface SocialState {
 		readonly names: readonly string[];
 		readonly sequence: number;
 	};
-	readonly roleUpdates?: readonly { name: string; role: number; }[];
 	readonly crestUpdates?: readonly {
 		name: string;
 		guildId?: number;

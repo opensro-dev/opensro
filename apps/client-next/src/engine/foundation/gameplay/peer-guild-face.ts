@@ -13,6 +13,8 @@ re-sends the guild face to everyone who already sees them (#4413):
     u8 fortress role (CICPlayer_BindGuild 869810)
   0x37E6 CPSMission_OnPeerGuildCleared 75C890
     u32 gid (CICPlayer_UnbindGuild 868800)
+  0x37D4 fortress role (client handler in 768EA0)
+    u32 guildId, ascii name, u8 role: the named player's officer title
 
 Both are registered in CPSMission_RegisterPacketHandlers (74E833,
 74E854). The fields are the spawn row's guild sub-block
@@ -92,4 +94,23 @@ export function decodePeerGuildCleared( p: Uint8Array ): PeerGuildFace {
 		guildCrests: undefined,
 		guildWarTeam: undefined
 	};
+}
+
+/*
+================
+decodePeerFortressRole
+
+0x37D4: the client handler in 768EA0 reads u32 guildId, an ascii name and
+a u8 role, finds the player by name (768F55) and, only when one is in view,
+stores the role on it (client 768F76 -> 869973 +0x7E0). The spawn row calls
+the same setter (client 86A1BE), so nothing outlives the entity.
+================
+*/
+export function decodePeerFortressRole( p: Uint8Array ): { readonly name: string; readonly role: number; } {
+	const v = viewOf( p );
+	if ( p.length < 7 ) throw new Error( "Invalid peer fortress role" );
+	const n = v.getUint16( 4, true );
+	if ( p.length !== 6 + n + 1 ) throw new Error( "Invalid peer fortress role" );
+	const name = Array.from( p.subarray( 6, 6 + n ), c => String.fromCharCode( c ) ).join( "" );
+	return { name, role: p[6 + n] as number };
 }
