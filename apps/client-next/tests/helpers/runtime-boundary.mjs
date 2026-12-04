@@ -146,7 +146,8 @@ dispose
 	owners.renderer.setSelectionDecal = () => {};
 	// The frame hands the free-fly arm its keys before each world step.
 	owners.world.setFreeCameraKeys = () => {};
-	Object.assign( owners.characters, { frameWork() {} } );
+	// Each polled session state hands the fortress banners their crest source.
+	Object.assign( owners.characters, { frameWork() {}, crestSource() {} } );
 	Object.assign( owners.platform, {
 		report: value => reports.push( value ),
 		runningEntry: () => null,
