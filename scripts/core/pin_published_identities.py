@@ -28,6 +28,10 @@ Refresh it from each published release, before the next one is built:
 
 	py -3 scripts/core/pin_published_identities.py CATALOGUE/<release> --textdata SERVER_TEXTDATA
 
+--pin PATH refreshes another pin file in place of the checkout's: the
+release tool keeps the pin it builds from live in its staging, so a
+release no longer waits for the re-pin PR to land.
+
 A refresh never drops or moves a pinned entry: an id a player may hold
 stays with its code even when the new catalogue leaves the code out (a
 flag turned off since). Moving one refuses; drop it from the file by hand
@@ -136,6 +140,20 @@ def build_pin(catalogue, previous, textdata):
 
 
 # ================
+# refresh
+#
+# The pin file at path, refreshed over itself (none yet: an empty pin)
+# from the catalogue folder and the served textdata. Returns the document.
+# ================
+def refresh(catalogue, textdata, path):
+	path = Path(path)
+	previous = published_ids.read_pin(path) if path.exists() else {}
+	document = build_pin(catalogue, previous, textdata)
+	path.write_text(json.dumps(document, indent="\t") + "\n", encoding="utf-8", newline="\n")
+	return document
+
+
+# ================
 # main
 # ================
 def main():
@@ -143,12 +161,12 @@ def main():
 	parser.add_argument("catalogue", type=Path, help="the published catalogue's folder (monsters, items, skills)")
 	parser.add_argument("--textdata", type=Path, required=True,
 		help="the same release's server textdata (every object it served)")
+	parser.add_argument("--pin", type=Path, default=published_ids.PIN,
+		help="the pin file to refresh (default: the checkout's)")
 	arguments = parser.parse_args()
-	previous = published_ids.read_pin(published_ids.PIN) if published_ids.PIN.exists() else {}
-	document = build_pin(arguments.catalogue, previous, arguments.textdata)
-	published_ids.PIN.write_text(json.dumps(document, indent="\t") + "\n", encoding="utf-8", newline="\n")
+	document = refresh(arguments.catalogue, arguments.textdata, arguments.pin)
 	counts = ", ".join(f"{len(document[name])} {name}" for name in SOURCES)
-	print(f"pinned {counts} to {published_ids.PIN.name} (release {document['release']})")
+	print(f"pinned {counts} to {arguments.pin.name} (release {document['release']})")
 
 
 if __name__ == "__main__":

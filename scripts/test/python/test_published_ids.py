@@ -312,6 +312,29 @@ class PinToolTest(unittest.TestCase):
 				pin_tool.build_pin(folder, {}, Path(folder))
 
 	# ================
+	# test_refresh_rewrites_the_named_pin_over_itself
+	#
+	# The release refreshes a pin in its staging, never the checkout's
+	# (--pin). The named file's entries carry over; a missing file starts
+	# empty.
+	# ================
+	def test_refresh_rewrites_the_named_pin_over_itself(self):
+		with tempfile.TemporaryDirectory() as folder:
+			for file, key, rows in (("monsters.json", "monsters", [{"codename": "MOB", "id": 3}]),
+					("items.json", "items", [{"codename": "ITEM", "id": 4}]), ("skills.json", "skills", [])):
+				(Path(folder) / file).write_text(json.dumps({"release": "abc", key: rows}), encoding="utf-8")
+			textdata = served_textdata(folder, "1\t3\tMOB\n", "1\t4\tITEM\n")
+			pin = Path(folder) / "staging" / "pin.json"
+			pin.parent.mkdir()
+			pin.write_text(json.dumps({"format": published_ids.PIN_FORMAT, "release": "old",
+				"characters": {}, "items": {"OLD": 9}, "skills": {}}), encoding="utf-8")
+			pin_tool.refresh(folder, textdata, pin)
+			written = json.loads(pin.read_text(encoding="utf-8"))
+			self.assertEqual((written["release"], written["items"]), ("abc", {"ITEM": 4, "OLD": 9}))
+			fresh = Path(folder) / "staging" / "new.json"
+			self.assertEqual(pin_tool.refresh(folder, textdata, fresh)["items"], {"ITEM": 4})
+
+	# ================
 	# test_a_refresh_settles_a_shared_id_and_keeps_the_former_map
 	#
 	# A refresh from a catalogue that still lists a monster on a scroll's
