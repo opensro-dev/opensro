@@ -14,6 +14,7 @@ export default {
 	description: "Asset build, packing, cache, and authored-resource contracts",
 	runner: "node",
 	files: [
+		"scripts/test/assets/packageItemIcons.test.mjs",
 		"scripts/test/assets/petItemIcons.test.mjs",
 		"scripts/test/assets/survivalBuffIcons.test.mjs",
 		"scripts/test/assets/nativeImageAssumptions.test.mjs",
