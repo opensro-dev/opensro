@@ -139,6 +139,7 @@ const PNG_READERS = new Map( [
 	[ "scripts/build/shared/cifResources.mjs", "reads a sprite's size from a container or a port-drawn PNG" ],
 	[ "scripts/build/shared/nativeCharacterTextures.mjs", "a GLB embeds image/png for non-block textures" ],
 	[ "scripts/build/shared/pet_item_icons.py", "pet item icons are drawn by the port (PNG)" ],
+	[ "scripts/build/shared/port_icon_textures.py", "port-drawn icon art is painted as PNG; it ships as .texture" ],
 	[ "scripts/build/shared/skillPaneImageReferences.mjs", "slices a .ddj name" ],
 	[ "scripts/build/textures/gameImages.mjs", "the owner: writes the PNGs the build draws" ],
 	[ "scripts/build/world/assets/water_bump.py", "the water bump is drawn by the build (PNG)" ],
