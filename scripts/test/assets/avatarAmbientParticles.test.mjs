@@ -14,11 +14,8 @@ are injected, so these run without the extracted tree.
 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-	AMBIENT_MODIFIER_KIND,
-	equipmentAmbientParticles,
-	requireAmbientSockets
-} from "../../build/char/equipmentParticles.mjs";
+import { equipmentAmbientParticles, requireAmbientSockets } from "../../build/char/equipmentParticles.mjs";
+import { AMBIENT_MODIFIER_KIND } from "../../build/char/equipmentSources.mjs";
 import { isAvatarItem, visualSocket } from "../../build/char/equipmentVisualRecords.mjs";
 
 const ATTACH = "res/item/avatar/avatar_w_steampunk_attach.bsr";

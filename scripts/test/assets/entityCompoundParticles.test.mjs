@@ -25,22 +25,29 @@ const SHINMU = "res/char/china/shinmu.cpd";
 const ABSENT_BRANCH = "res/item/china/man_item/heavy_10_aa.bsr";
 const HAIR_PARTICLES = 1;
 const SHINMU_BODY = "res/char/china/chinaman_warrior.bsr";
+// The switches behind the tomb combat posture (qinshiTomb.mjs).
+const POSTURE_ENV = [ "SRO_QINSHI_TOMB", "SRO_SOOK_SURVIVAL_ARENA" ];
 
 /*
 ================
 withTomb
 
-Runs body with SRO_QINSHI_TOMB set to value, restoring it afterwards.
+Runs body with the tomb combat posture set to value, restoring it
+afterwards. The degree-9 stand-in follows qinshiTombCombatEnabled: the
+tomb OR the Sook arena, which the shard deploys on. So "off" pins both,
+or the shard's arena keeps the stand-in and the refusal never fires.
 ================
 */
 function withTomb( value, body ) {
-	const previous = process.env.SRO_QINSHI_TOMB;
-	process.env.SRO_QINSHI_TOMB = value;
+	const previous = POSTURE_ENV.map( ( name ) => process.env[name] );
+	for ( const name of POSTURE_ENV ) process.env[name] = value;
 	try {
 		return body();
 	} finally {
-		if ( previous === undefined ) delete process.env.SRO_QINSHI_TOMB;
-		else process.env.SRO_QINSHI_TOMB = previous;
+		POSTURE_ENV.forEach( ( name, index ) => {
+			if ( previous[index] === undefined ) delete process.env[name];
+			else process.env[name] = previous[index];
+		} );
 	}
 }
 

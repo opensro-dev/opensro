@@ -56,6 +56,7 @@ import { qinshiTombBranchFallback } from "../shared/qinshiTomb.mjs";
 import { parseJmxBmsStaticMesh, parseJmxResourceBsr } from "../world/objects/formats.mjs";
 import { buildGameTree, TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
 import { extractedRoot, gameRoot, normalizeAssetPath, publicRoot, rebuildRoot } from "../world/paths.mjs";
+import { collectMeshPaths } from "./effectMeshPaths.mjs";
 import { collectJmxEffectTexturePaths, parseJmxVisualEffect } from "./parseJmxVisualEffect.mjs";
 import { buildEffectRecordTable } from "../char/parseSkillEffect.mjs";
 import { loadCharacterDataRows } from "../char/resolveCharRoster.mjs";
@@ -539,30 +540,6 @@ export function collectModelParticleReferences(
 		for ( const effectPath of [ ...effects ].sort() ) references.push( { modelPath, effectPath } );
 	}
 	return references;
-}
-
-/*
-================
-collectMeshPaths
-
-The BMS meshes an effect's object tree and controllers reference.
-================
-*/
-export function collectMeshPaths( effect ) {
-	const paths = new Set();
-	const visitResource = ( resource ) => {
-		for ( const mesh of resource?.meshes ?? [] ) {
-			const normalized = normalizeAssetPath( mesh.path ?? "" );
-			if ( normalized.endsWith( ".bms" ) ) paths.add( normalized );
-		}
-	};
-	const visit = ( object ) => {
-		visitResource( object.resource );
-		for ( const controller of object.controllers ?? [] ) visitResource( controller.resource );
-		for ( const child of object.children ?? [] ) visit( child );
-	};
-	visit( effect.root );
-	return paths;
 }
 
 /*

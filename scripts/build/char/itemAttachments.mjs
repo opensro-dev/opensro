@@ -29,7 +29,7 @@ import { characterMaterialVariants } from "./materialVariants.mjs";
 import { loadDataAsset } from "../shared/jmxAssetIO.mjs";
 import { loadOptionalDataAsset } from "../shared/optionalDataAsset.mjs";
 import { qinshiTombBranchFallback } from "../shared/qinshiTomb.mjs";
-import { AMBIENT_MODIFIER_KIND, ANIMATION_MODIFIER_KIND } from "./equipmentParticles.mjs";
+import { AMBIENT_MODIFIER_KIND, ANIMATION_MODIFIER_KIND } from "./equipmentSources.mjs";
 import { authoredAnimationBindings } from "./authoredAnimationBindings.mjs";
 import { publicAssetsRoot } from "../world/paths.mjs";
 

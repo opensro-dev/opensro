@@ -14,7 +14,7 @@ import { readCountedString } from "../../shared/jmxBinaryReader.mjs";
 import { readBsrMeshSection } from "../../shared/bsrMeshSection.mjs";
 import { SIGNATURE_BYTES } from "../constants.mjs";
 import { cleanFloat, ensureAvailable, readSignature } from "../jmx/common.mjs";
-import { normalizeAssetPath } from "../paths.mjs";
+import { normalizeAssetPath } from "../../shared/assetPaths.mjs";
 
 export const BSR_SIGNATURE = "JMXVRES 0109";
 export const BMS_SIGNATURE = "JMXVBMS 0110";

@@ -13,8 +13,8 @@ resource framing and existence, not browser rendering or combat behavior.
 */
 import { readFileSync } from "node:fs";
 import { parseCharacterBsr } from "../build/char/formats.mjs";
-import { ANIMATION_MODIFIER_KIND, equipmentSources, isAnimatedHandle } from "../build/char/equipmentParticles.mjs";
-import { collectMeshPaths } from "../build/effects/buildEffectPrograms.mjs";
+import { ANIMATION_MODIFIER_KIND, equipmentSources, isAnimatedHandle } from "../build/char/equipmentSources.mjs";
+import { collectMeshPaths } from "../build/effects/effectMeshPaths.mjs";
 import { collectJmxEffectTexturePaths, parseJmxVisualEffect } from "../build/effects/parseJmxVisualEffect.mjs";
 import { parseCompound } from "../build/world/objects/compound.mjs";
 import { parseJmxBmtMaterialSet, parseJmxResourceBsr, resolveBmtTexturePath } from "../build/world/objects/formats.mjs";
