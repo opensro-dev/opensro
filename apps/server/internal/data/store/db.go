@@ -109,7 +109,7 @@ CREATE TABLE IF NOT EXISTS beta_silk_progress (
 ) WITHOUT ROWID;
 `
 
-const dbSchema = mallAccountsSchema + mallEarnedSilkSchema + silkHistoryEarnedSchema + betaSilkProgressSchema + marketSchema + accountStorageSchema + fortressSchema + fortressSiegeObjectSchema + allianceSchema + guildWarSchema + fortressItemForgeSchema + uniqueKillsSchema + economyLedgerSchema + economyBucketSchema + itemLedgerSchema + grantDaySchema + referralSchema + nameReservationsSchema + silkHistorySchema + tradeHistorySchema + caravanAgentSchema + caravanEscortDaySchema + activityHonorSchema + `
+const dbSchema = mallAccountsSchema + mallEarnedSilkSchema + silkHistoryEarnedSchema + betaSilkProgressSchema + marketSchema + accountStorageSchema + fortressSchema + fortressSiegeObjectSchema + allianceSchema + guildWarSchema + fortressItemForgeSchema + uniqueKillsSchema + economyLedgerSchema + economyBucketSchema + itemLedgerSchema + grantDaySchema + referralSchema + nameReservationsSchema + silkHistorySchema + tradeHistorySchema + caravanAgentSchema + caravanEscortDaySchema + activityHonorSchema + guildGPHistorySchema + `
 CREATE TABLE IF NOT EXISTS meta (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL
@@ -206,9 +206,10 @@ const (
 // wallet and silk-history split tables for layout 15, the beta silk
 // hour-progress table for layout 16, the AI caravan escort-day
 // ledger for layout 17, the Activity Honor tables for layout 18 and
-// the fortress siege-object table for layout 19 (authority_upgrade.go).
+// the fortress siege-object table for layout 19 and the guild GP
+// history table for layout 20 (authority_upgrade.go).
 // The release receiver runs it.
-const CurrentLayoutVersion = 19
+const CurrentLayoutVersion = 20
 
 /*
 ==================
@@ -383,8 +384,11 @@ type loadedDB struct {
 	mailboxes    map[string]map[int64][]domain.LetterRecord
 	guilds       map[string]map[int64]domain.GuildRecord
 	guildMembers map[string]map[int64][]domain.GuildMemberRecord
-	camps        map[string]map[int64]domain.TrainingCampRecord
-	campMembers  map[string]map[int64][]domain.TrainingCampMemberRecord
+	// guildGPHistory is layout 20's plane (#3917): a store loaded
+	// below it keeps the map empty.
+	guildGPHistory map[guildKey][]domain.GuildGPHistoryEntry
+	camps          map[string]map[int64]domain.TrainingCampRecord
+	campMembers    map[string]map[int64][]domain.TrainingCampMemberRecord
 	// nameReservations is layout 11's plane (name_reservation.go):
 	// division -> lower-cased name -> the reservation row.
 	nameReservations map[string]map[string]NameReservation

@@ -14,6 +14,7 @@ import (
 	"database/sql"
 	"errors"
 	"math/bits"
+	"time"
 
 	log "github.com/sirupsen/logrus"
 
@@ -115,6 +116,11 @@ func (door storeGuildDoor) PurchaseMercenaryAttribute(division string, actorID i
 	remaining := *actor.Gold - gold
 	actor.Gold = &remaining
 	guild.GP -= gp
+	// The attribute is a guild-soldier spend with no closer v1.696
+	// category: misc (domain/guild_gp_history.go, #3917).
+	s.noteGuildGPHistoryLocked(division, id, domain.GuildGPHistoryEntry{
+		CharacterID: actorID, Name: actor.Name, Amount: gp,
+		Category: domain.GuildGPHistoryEtc, AtMs: time.Now().UnixMilli()})
 	s.guilds[division][id] = guild
 	s.markGuildLocked(guildKey{division: division, guildID: id})
 	// The server refreshes only the requester and skips dead/unspawned actors.

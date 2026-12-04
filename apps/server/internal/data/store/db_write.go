@@ -691,7 +691,38 @@ func deleteGuildTx(tx sqlExecer, division string, guildID int64, residues *recor
 	if _, err := tx.Exec("DELETE FROM guild_members WHERE division = ? AND guild_id = ?", division, guildID); err != nil {
 		return err
 	}
+	if _, err := tx.Exec("DELETE FROM guild_gp_history WHERE division = ? AND guild_id = ?", division, guildID); err != nil {
+		return err
+	}
 	forgetGroupResidues(residues.guilds, residues.guildMembers, division, guildID)
+	return nil
+}
+
+/*
+================
+replaceGuildGPHistoryTx
+
+Replace one guild's GP history row (the guild_gp_history table,
+layout 20): the whole list as one JSON row, newest first, deleted
+when the list runs empty. A plain marshal, not encodeRecordFields:
+the row is the history plane's own format, read only by binaries
+that carry the table.
+================
+*/
+func replaceGuildGPHistoryTx(tx sqlExecer, division string, guildID int64, entries []domain.GuildGPHistoryEntry) error {
+	if _, err := tx.Exec("DELETE FROM guild_gp_history WHERE division = ? AND guild_id = ?", division, guildID); err != nil {
+		return err
+	}
+	if len(entries) == 0 {
+		return nil
+	}
+	record, err := json.Marshal(entries)
+	if err != nil {
+		return fmt.Errorf("marshaling guild gp history %s/%d: %w", division, guildID, err)
+	}
+	if _, err := tx.Exec("INSERT INTO guild_gp_history (division, guild_id, record) VALUES (?, ?, ?)", division, guildID, string(record)); err != nil {
+		return err
+	}
 	return nil
 }
 

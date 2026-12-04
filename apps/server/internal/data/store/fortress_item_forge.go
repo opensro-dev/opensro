@@ -17,6 +17,7 @@ package store
 import (
 	"database/sql"
 	"fmt"
+	"time"
 
 	"opensro.online/server/internal/domain"
 )
@@ -236,6 +237,16 @@ func (door storeFortressDoor) StartFortressItemForge(division string, start doma
 	gold -= start.Gold
 	next.Gold = &gold
 	guild.GP -= start.GP
+	// The start is a fortress item production spend (#3917) when it
+	// charges points: its history row rides this transaction and is
+	// published to the map with the guild row after the commit.
+	key := guildKey{division: division, guildID: guildID}
+	history := s.guildGPHistory[key]
+	if start.GP > 0 {
+		history = domain.GuildGPHistoryPrepend(history, domain.GuildGPHistoryEntry{
+			CharacterID: start.ActorID, Name: actor.Name, Amount: start.GP,
+			Category: domain.GuildGPHistoryItemCreate, AtMs: time.Now().UnixMilli()})
+	}
 	tx, err := s.beginCharacterTxLocked("fortress-item-forge")
 	if err != nil {
 		return domain.FortressForgeErrFailure, err
@@ -247,6 +258,11 @@ func (door storeFortressDoor) StartFortressItemForge(division string, start doma
 	if err = replaceGuildTx(tx.Tx, division, guildID, guild, s.guildMembers[division][guildID], &s.residues); err != nil {
 		return domain.FortressForgeErrFailure, err
 	}
+	if start.GP > 0 {
+		if err = replaceGuildGPHistoryTx(tx.Tx, division, guildID, history); err != nil {
+			return domain.FortressForgeErrFailure, err
+		}
+	}
 	if err = saveFortressItemForgeTx(tx.Tx, division, start.Forge, true); err != nil {
 		return domain.FortressForgeErrFailure, err
 	}
@@ -255,6 +271,9 @@ func (door storeFortressDoor) StartFortressItemForge(division string, start doma
 	}
 	actor.Gold = &gold
 	s.guilds[division][guildID] = guild
+	if start.GP > 0 {
+		s.publishGuildGPHistoryLocked(key, history)
+	}
 	s.recordWriteSuccessLocked()
 	return 0, nil
 }

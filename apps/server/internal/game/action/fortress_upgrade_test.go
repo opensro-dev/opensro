@@ -44,6 +44,9 @@ A guild store holding one guild whose points the upgrade spends.
 type upgradeGuilds struct {
 	fortressGuilds
 	gp *uint32
+	// spends records the GP history entries the upgrade flow files
+	// (#3917), shared by pointer like gp.
+	spends *[]domain.GuildGPHistoryEntry
 }
 
 /*
@@ -96,6 +99,33 @@ func (g upgradeGuilds) UpdateGuildAs(_ string, _ int64, _ string, _ domain.Guild
 
 /*
 ================
+upgradeGuilds.GuildGPHistory
+
+The spends RecordGuildGPSpend filed, newest first (#3917).
+================
+*/
+func (g upgradeGuilds) GuildGPHistory(string, int64) []domain.GuildGPHistoryEntry {
+	if g.spends == nil {
+		return nil
+	}
+	return *g.spends
+}
+
+/*
+================
+upgradeGuilds.RecordGuildGPSpend
+================
+*/
+func (g upgradeGuilds) RecordGuildGPSpend(_ string, _ int64, entry domain.GuildGPHistoryEntry) bool {
+	if g.spends == nil {
+		return false
+	}
+	*g.spends = domain.GuildGPHistoryPrepend(*g.spends, entry)
+	return true
+}
+
+/*
+================
 upgradeFixture
 
 The construction fixture plus a level-0 defensive position standing on
@@ -134,7 +164,8 @@ func upgradeFixtureNeeding(t *testing.T, reqLevel uint8) (*Runtime, *enterworld.
 		"STRUCTURE_SMALL_DEFENSIVE_POSITION_01": {"STRUCTURE_SMALL_DEFENSIVE_POSITION_02"},
 	}
 	gp := uint32(100000)
-	rt.Guilds = upgradeGuilds{fortressGuilds: rt.Guilds.(fortressGuilds), gp: &gp}
+	spends := []domain.GuildGPHistoryEntry{}
+	rt.Guilds = upgradeGuilds{fortressGuilds: rt.Guilds.(fortressGuilds), gp: &gp, spends: &spends}
 	gold := int64(1000000)
 	c.Gold = &gold
 	return rt, c, store, jangan, &gp, clock
@@ -267,6 +298,43 @@ func TestStructureUpgradeBuildsADefensivePosition(t *testing.T) {
 	row := store.rows[testPositionZone]
 	if row.RefObjID != testPositionRef1 || row.MadeAtMs != clock.NowMs() {
 		t.Fatalf("stored row %+v, want level 1 made at %d", row, clock.NowMs())
+	}
+}
+
+/*
+================
+TestStructureUpgradeRecordsTheStructureSpend
+
+A paid upgrade files one structures entry in the guild's GP history
+(#3917); an upgrade whose gold side fails refunds the points and files
+nothing.
+================
+*/
+func TestStructureUpgradeRecordsTheStructureSpend(t *testing.T) {
+	rt, c, _, jangan, _, _ := upgradeFixture(t)
+	out := upgradeRequest(rt, c, jangan, testPositionZone, 0)
+	if got := upgradeAnswer(t, out); got[1] != 1 {
+		t.Fatalf("answer % x, want a built upgrade", got)
+	}
+	spends := rt.Guilds.(upgradeGuilds).GuildGPHistory(testDivision, 0)
+	if len(spends) != 1 {
+		t.Fatalf("history holds %d entries, want 1", len(spends))
+	}
+	entry := spends[0]
+	if entry.Category != domain.GuildGPHistoryStructures || entry.Amount != testPositionGP ||
+		entry.CharacterID != c.ID || entry.Name != c.Name {
+		t.Fatalf("structure entry = %+v", entry)
+	}
+
+	poor, poorActor, _, poorFortress, _, _ := upgradeFixture(t)
+	broke := int64(1)
+	poorActor.Gold = &broke
+	out = upgradeRequest(poor, poorActor, poorFortress, testPositionZone, 0)
+	if got := upgradeAnswer(t, out); got[1] == 1 {
+		t.Fatalf("answer % x, want a refused upgrade", got)
+	}
+	if spends := poor.Guilds.(upgradeGuilds).GuildGPHistory(testDivision, 0); len(spends) != 0 {
+		t.Fatalf("a refunded upgrade recorded %d entries", len(spends))
 	}
 }
 
