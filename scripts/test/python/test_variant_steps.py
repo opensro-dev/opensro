@@ -681,6 +681,53 @@ class VariantSteps(unittest.TestCase):
 		self.assertEqual(same.moved_arguments, [])
 
 	# ================
+	# test_the_client_root_loads_a_journal_of_its_extraction
+	#
+	# #5593 moved the native argument from the client's extraction
+	# (<root>/extracted) to the client root its archives sit in. A journal
+	# recorded at the extraction, loaded with that root, is the same
+	# client: it loads, nothing moved, so a variant built before #5593
+	# is not refused on the release road, which has no --force. Another
+	# client's root still names the move.
+	# ================
+	def test_the_client_root_loads_a_journal_of_its_extraction(self):
+		counters: dict = {}
+		step = self.write_step(counters, "first", "first.txt", b"one", {"n": 1})
+		root = Path(self.temp.name) / "native-a"
+		(self.variant / "extracted").mkdir(parents=True, exist_ok=True)
+		runner = variant_steps.Runner(self.variant, ())
+		runner.register(*step)
+		runner.load({"native": str((root / "extracted").resolve()), "variant": str(self.variant)})
+		runner.begin()
+		runner.result(0)
+		runner.finish()
+
+		same = variant_steps.Runner(self.variant, ())
+		same.register(*step)
+		self.assertTrue(same.load({"native": str(root.resolve()), "variant": str(self.variant)}))
+		self.assertEqual(same.moved_arguments, [])
+		# The first build under the root journals the root: the next load
+		# needs no remap, so the equivalence retires with the old journals.
+		same.begin()
+		same.result(0)
+		same.finish()
+		after = variant_steps.Runner(self.variant, ())
+		after.register(*step)
+		self.assertTrue(after.load({"native": str(root.resolve()), "variant": str(self.variant)}))
+		recorded = variant_steps.state_document.read_document(variant_steps.journal_path(self.variant),
+			variant_steps.JOURNAL_FORMAT, variant_steps.JOURNAL_FIELD, variant_steps.JOURNAL_VERSION)["arguments"]
+		self.assertEqual(variant_steps.variant_stamp.located_path(recorded["native"], self.variant).resolve(), root.resolve())
+
+		other = Path(self.temp.name) / "native-b"
+		moved = variant_steps.Runner(self.variant, ())
+		moved.register(*step)
+		self.assertFalse(moved.load({"native": str(other.resolve()), "variant": str(self.variant)}))
+		self.assertEqual(
+			moved.moved_arguments,
+			[("native", str(root.resolve()), str(other.resolve()))],
+		)
+
+	# ================
 	# test_only_code_the_step_ran_keys_it
 	#
 	# A module only an uncalled function imports is not the step's code;
