@@ -142,5 +142,5 @@ func announceMemberStatus(
 	if !found {
 		return
 	}
-	sendToOnlineMembers(presence, divisionID, guildID, names, EncodeMemberOnline3B29(jid, offline))
+	sendToOnlineMembers(presence, OpGuildUpdatePush, divisionID, guildID, names, EncodeMemberOnline3B29(jid, offline))
 }

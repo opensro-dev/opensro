@@ -776,6 +776,13 @@ func (s *Store) adoptDB(db *sql.DB, loaded *loadedDB) {
 	s.guilds = loaded.guilds
 	s.guildMembers = loaded.guildMembers
 	s.guildGPHistory = loaded.guildGPHistory
+	// The GP history's thirty-day window applies as the list loads,
+	// the way the reference read loads it (UsedTime >= GETDATE() - 30):
+	// prune each guild's spends to the window before the first read
+	// serves them. The rows converge on the next spend's commit.
+	for key, entries := range s.guildGPHistory {
+		s.guildGPHistory[key] = domain.GuildGPHistoryInWindow(entries, s.now().UnixMilli())
+	}
 	s.camps = loaded.camps
 	s.campMembers = loaded.campMembers
 	s.nameReservations = loaded.nameReservations

@@ -110,7 +110,9 @@ func TestRecordGuildGPSpendRoundTrips(t *testing.T) {
 	guildID, _, _ := seedTestGuild(t, s, leader, member)
 	for index := 1; index <= 105; index++ {
 		spend.Amount = uint32(index)
-		spend.AtMs = int64(index)
+		// Inside the thirty-day window around the test clock, as a
+		// live shard's stamps would be: the read hides older spends.
+		spend.AtMs = 1_700_000_000_000 + int64(index)
 		if !s.Guilds().RecordGuildGPSpend(testDivision, guildID, spend) {
 			t.Fatalf("spend %d refused", index)
 		}
@@ -127,6 +129,49 @@ func TestRecordGuildGPSpendRoundTrips(t *testing.T) {
 	got := gpHistoryOf(reopened, guildID)
 	if len(got) != len(history) || got[0] != history[0] || got[len(got)-1] != history[len(history)-1] {
 		t.Fatalf("reopened history runs %+v..%+v", got[0], got[len(got)-1])
+	}
+}
+
+/*
+================
+TestGuildGPHistoryLoadPrunesSpendsPastTheWindow
+
+A spend older than thirty days falls off as the store loads, even
+though no newer spend landed to prune it: the window applies at the
+load, the way the reference read loads (UsedTime >= GETDATE() - 30).
+================
+*/
+func TestGuildGPHistoryLoadPrunesSpendsPastTheWindow(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	clock := newTestClock()
+	s := openTest(t, dir, clock)
+	leader := guildTestCharacter("windowmaster")
+	member := guildTestCharacter("windowmember")
+	for _, character := range []*domain.Character{leader, member} {
+		if err := s.CreateCharacter(testDivision, "test-account", character); err != nil {
+			t.Fatal(err)
+		}
+	}
+	guildID, _, _ := seedTestGuild(t, s, leader, member)
+	aged := domain.GuildGPHistoryEntry{
+		CharacterID: leader.ID, Name: leader.Name, Amount: 10,
+		Category: domain.GuildGPHistoryEtc, AtMs: 1_700_000_000_000 - domain.GuildGPHistoryWindowMs - 1}
+	if !s.Guilds().RecordGuildGPSpend(testDivision, guildID, aged) {
+		t.Fatal("aged spend refused")
+	}
+	s.Close()
+	reopened := openTest(t, dir, clock)
+	if got := gpHistoryOf(reopened, guildID); len(got) != 0 {
+		t.Fatalf("reopened history answers %d spends past the window, want 0", len(got))
+	}
+	fresh := aged
+	fresh.AtMs = 1_700_000_000_000
+	if !reopened.Guilds().RecordGuildGPSpend(testDivision, guildID, fresh) {
+		t.Fatal("fresh spend refused")
+	}
+	if got := gpHistoryOf(reopened, guildID); len(got) != 1 || got[0] != fresh {
+		t.Fatalf("history = %+v, want only the fresh spend", got)
 	}
 }
 
@@ -153,7 +198,7 @@ func TestDissolvedGuildLosesItsGPHistory(t *testing.T) {
 	guildID, _, _ := seedTestGuild(t, s, leader, member)
 	if !s.Guilds().RecordGuildGPSpend(testDivision, guildID, domain.GuildGPHistoryEntry{
 		CharacterID: leader.ID, Name: leader.Name, Amount: 10,
-		Category: domain.GuildGPHistoryEtc, AtMs: 1}) {
+		Category: domain.GuildGPHistoryEtc, AtMs: 1_700_000_000_000}) {
 		t.Fatal("spend refused")
 	}
 	if got := gpHistoryOf(s, guildID); len(got) != 1 {

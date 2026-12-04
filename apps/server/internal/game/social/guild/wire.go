@@ -5,7 +5,9 @@
 // (0x766E -> 0xB66E + 0x3B29 subOp 1 dissolve), name grant (0x72BC ->
 // 0xB2BC + 0x3B29 subOp 6 &0x20), fortress-position grant (0x765F ->
 // 0xB65F + 0x3B29 subOp 6 &0x40) and GP donate (0x740F -> 0xB40F +
-// 0x3B29 subOp 5 &0x08 + subOp 6 &0x08) - plus the INVITE HANDSHAKE
+// 0x3B29 subOp 5 &0x08 + subOp 6 &0x08) - plus the v1.696 About Guild
+// edit (port-only 0x7FD8 -> 0x3FD8 + 0x3FD9 update) and GP history
+// read (0x7501 -> 0xB501) of #3917, and the INVITE HANDSHAKE
 // (0x73AD -> 0x3393 type-5 prompt -> consent -> 0x32C4/0x3B29 subOp-2
 // commit, invite.go) over the authority store's guild door.
 //
@@ -90,6 +92,7 @@ import (
 	"errors"
 	"unicode/utf8"
 
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/item/wire"
 )
 
@@ -152,6 +155,17 @@ const (
 	// OpGuildNoticeEditRequest: {u16-len ANSI subject}{u16-len ANSI
 	// contents}.
 	OpGuildNoticeEditRequest uint16 = 0x777A
+	// OpGuildGpHistoryRequest: {u32 guild-manager gid}. The v1.696
+	// client's GP history read (#3917): the reference server takes the
+	// same 0x7501 at a guild NPC and answers 0xB501 below. The opcode
+	// pair is the later client's own, not a port invention.
+	OpGuildGpHistoryRequest uint16 = 0x7501
+	// OpGuildIntroduceEditRequest: {u16-len ANSI about text}. Port-only
+	// (the 0x7Fxx client->server band): the v1.696 About Guild edit has
+	// no opcode in the held references - the reference server predates
+	// the feature - so the port carries it on its own number and a
+	// client that predates it never sends it.
+	OpGuildIntroduceEditRequest uint16 = 0x7FD8
 )
 
 // OpGuildInfo is the S->C 0x32C4 guild-info frame (client fold
@@ -186,6 +200,20 @@ const (
 	// evidenced empty-field refusals (errors.go). Emitted to the acting
 	// editor.
 	OpGuildNoticeEditAck uint16 = 0xB77A
+	// OpGuildGpHistoryAck is the 0xB501 GP history answer (#3917):
+	// {u8 1}{u8 count}{count x [u32 unix time][u16-len ANSI spender]
+	// [u32 GP][u8 category]}, newest first - the reference server's own
+	// entry layout - or {u8 2}{u8 code} on refusal.
+	OpGuildGpHistoryAck uint16 = 0xB501
+	// OpGuildIntroduceEditAck is the port-only About edit answer:
+	// {u8 1}, or {u8 2}{u8 code} on the evidenced refusal codes.
+	OpGuildIntroduceEditAck uint16 = 0x3FD8
+	// OpGuildIntroduceUpdate is the port-only About text frame
+	// {u16-len ANSI about text}: fanned to every online member on a
+	// committed edit and seeded at entry, so a member's About page and
+	// fortress tooltip read the standing text. A client that predates
+	// it drops the unknown frame (the 0x3FD4 precedent).
+	OpGuildIntroduceUpdate uint16 = 0x3FD9
 	// OpGuildLeaveAck is the 0xB56E leave answer: {u8 1} with no
 	// payload beyond the result byte, emitted to the leaving actor ONLY
 	// on success (the client's 0xB56E handler, mission registry
@@ -585,6 +613,78 @@ func EncodeNoticeUpdate3B29(subject, contents string) []byte {
 	writer.U8(0x10)
 	writeGuildString(writer, subject)
 	writeGuildString(writer, contents)
+	return writer.Payload()
+}
+
+// IntroduceEditRequest is one decoded 0x7FD8 body.
+type IntroduceEditRequest struct {
+	Text string
+}
+
+// DecodeIntroduceEditRequest strict-decodes the port-only About edit
+// body: {u16-len ANSI about text}, nothing else.
+func DecodeIntroduceEditRequest(payload []byte) (IntroduceEditRequest, error) {
+	reader := wire.NewReader(payload)
+	text, err := readSizedString(reader)
+	if err != nil {
+		return IntroduceEditRequest{}, err
+	}
+	if err := reader.Done(); err != nil {
+		return IntroduceEditRequest{}, err
+	}
+	return IntroduceEditRequest{Text: text}, nil
+}
+
+// EncodeIntroduceEditAck composes the port-only edit answer: the
+// result byte 1 and nothing else; the text itself rides
+// EncodeIntroduceUpdate, as the notice ack rides its push.
+func EncodeIntroduceEditAck() []byte {
+	return []byte{1}
+}
+
+// EncodeIntroduceUpdate composes the port-only About text frame:
+// {u16-len ANSI about text}. Sent to every online member of the
+// guild including the acting editor, and seeded at entry.
+func EncodeIntroduceUpdate(text string) []byte {
+	writer := wire.NewWriter(2 + len(text))
+	writeGuildString(writer, text)
+	return writer.Payload()
+}
+
+// GpHistoryRequest is one decoded 0x7501 body: the guild manager the
+// member is standing at, as the reference server reads it.
+type GpHistoryRequest struct {
+	SelectedTargetGid uint32
+}
+
+// DecodeGpHistoryRequest strict-decodes the 0x7501 body {u32 gid}.
+func DecodeGpHistoryRequest(payload []byte) (GpHistoryRequest, error) {
+	reader := wire.NewReader(payload)
+	gid, err := reader.U32()
+	if err != nil {
+		return GpHistoryRequest{}, err
+	}
+	if err := reader.Done(); err != nil {
+		return GpHistoryRequest{}, err
+	}
+	return GpHistoryRequest{SelectedTargetGid: gid}, nil
+}
+
+// EncodeGpHistoryAck composes the 0xB501 history answer in the
+// reference server's own layout: {u8 1}{u8 count} then per spend,
+// newest first, {u32 unix time}{u16-len ANSI spender}{u32 GP}
+// {u8 category}. The recorded history is capped at GuildGPHistoryRows,
+// so the count always fits its byte.
+func EncodeGpHistoryAck(entries []domain.GuildGPHistoryEntry) []byte {
+	writer := wire.NewWriter(2)
+	writer.U8(1)
+	writer.U8(uint8(len(entries)))
+	for _, entry := range entries {
+		writer.U32(uint32(entry.AtMs / 1000))
+		writeGuildString(writer, entry.Name)
+		writer.U32(entry.Amount)
+		writer.U8(uint8(entry.Category))
+	}
 	return writer.Payload()
 }
 

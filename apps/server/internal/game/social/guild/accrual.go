@@ -195,9 +195,9 @@ func (a *GpAccrual) credit(key gpAccrualKey, amount int64) bool {
 		for _, member := range result.Snapshot.Members {
 			names = append(names, member.Name)
 		}
-		sendToOnlineMembers(a.presence, key.divisionID, guildID, names,
+		sendToOnlineMembers(a.presence, OpGuildUpdatePush, key.divisionID, guildID, names,
 			EncodeGuildGp3B29(result.Snapshot.Guild.GP))
-		sendToOnlineMembers(a.presence, key.divisionID, guildID, names,
+		sendToOnlineMembers(a.presence, OpGuildUpdatePush, key.divisionID, guildID, names,
 			EncodeMemberDonatedGp3B29(result.Donor.JID, result.Donor.DonatedGP))
 		left -= chunk
 	}

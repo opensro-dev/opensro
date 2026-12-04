@@ -24,8 +24,13 @@ type GuildRecord struct {
 	GP             uint32 `json:"gp"`
 	NoticeSubject  string `json:"noticeSubject"`
 	NoticeContents string `json:"noticeContents"`
-	CrestParam     uint32 `json:"crestParam"`
-	Byte10         uint8  `json:"byte10"`
+	// Introduce is the guild's About text (v1.696, #3917): written
+	// through the introduce edit, shown by the later client's guild
+	// window page and its fortress tooltip. Empty until a guild
+	// writes one; records from before the field decode empty.
+	Introduce  string `json:"introduce,omitempty"`
+	CrestParam uint32 `json:"crestParam"`
+	Byte10     uint8  `json:"byte10"`
 	// WarCompensation is the gold guild wars owe the guild (v1.188 guild
 	// +0x8C, paid to the master at a guild manager, by the server's compensation handlers).
 	WarCompensation int64 `json:"warCompensation,omitempty"`
