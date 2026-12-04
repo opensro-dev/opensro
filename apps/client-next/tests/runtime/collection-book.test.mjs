@@ -350,6 +350,10 @@ function windowLayout() {
 		root: "210",
 		controls: wireChildren( [
 			layoutControl( "210", null, 0, [ 245, 139, 683, 395 ], { frame: "interface/frame/mframe_wnd_" } ),
+			layoutControl( "992", "210", 4, [ 795, 486, 112, 24 ], {
+				texture: "interface/ifcommon/com_mid_button02.ddj",
+				textKey: "UIIT_CTL_LETTER_WINDOWSCLOSE"
+			} ),
 			layoutControl( "1087", "210", 18, [ 264, 192, 260, 190 ] ),
 			layoutControl( "1087/8", "1087", 3, [ 266, 195, 264, 189 ], {
 				frame: "interface/ifcommon/com_blacksquare_"
@@ -524,7 +528,12 @@ test("the window draws the themes, the cards and the count", () => {
 	const buttons = ops.filter( op => op.kind === "button" );
 	assert.deepEqual(
 		buttons.map( op => op.id ),
-		[ "collection-book-theme:1", "collection-book-theme:2", "collection-book-slot:1" ]
+		[
+			"collection-book-theme:1",
+			"collection-book-theme:2",
+			"collection-book-slot:1",
+			"close-window:Collection Book"
+		]
 	);
 	assert.equal( buttons[2].label, "Red Tears", "the card is labelled by its display name" );
 
@@ -586,7 +595,8 @@ test("the view needs a viewState with a model", () => {
 	} );
 	assert.deepEqual(
 		ops.filter( op => op.kind === "button" ).map( op => op.id ),
-		[]
+		[ "close-window:Collection Book" ],
+		"no theme or slot without a model; the window's own Close stays"
 	);
 	assert.ok( ops.some( op => op.kind === "text" && op.value === "Theme" ), "the headers still draw" );
 });
@@ -631,4 +641,16 @@ test("the stretch borders, scroll bars and text boards follow the controls' clas
 	const lines = ops.filter( op => op.kind === "text" && op.clip && op.clip[1] === body[1] );
 	assert.ok( lines.length > 0 );
 	for ( const op of lines ) assert.deepEqual( op.clip, body );
+	// Both Close buttons carry their caption on the face: the op loop
+	// draws a button's art, never its label.
+	for ( const id of [ "close-window:Collection Book", "collection-book-story-close" ] ) {
+		const button = ops.find( op => op.kind === "button" && op.id === id );
+		assert.ok( button, id );
+		assert.ok(
+			ops.some( op =>
+				op.kind === "text" && op.value === "Close" && op.rect.every( ( v, i ) => v === button.rect[i] )
+			),
+			id + " shows its caption"
+		);
+	}
 });
