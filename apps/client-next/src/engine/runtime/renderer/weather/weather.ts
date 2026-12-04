@@ -63,9 +63,9 @@ const REGION_UVS: readonly (readonly number[])[] = [
 	[ .5, 0, 0, 1, 1, 1 ]
 ];
 const RAIN_GRAVITY = 4.900000095367432;
-// Drops emitted a second per weather amount point. Rain keeps the native
-// 2 (8CE9C0). Port-only, not native (owner, 2026-12-04): snow emits a
-// quarter where the original emits a half, so half the flakes fall.
+// Drops emitted a second per weather amount point. Rain keeps the rate
+// the port shipped. Port-only, not native (owner, 2026-12-04): snow emits
+// half the rate the port shipped (0.5), so half the flakes fall.
 const RAIN_EMISSION_RATE = 2;
 const SNOW_EMISSION_RATE = .25;
 // World units a batch's height bound keeps above its drops: snow
