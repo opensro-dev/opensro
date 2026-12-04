@@ -217,7 +217,6 @@ apps/client-next/tests/oracles/legacy/packages/wip-bridge/src/navmesh/nativeObje
 apps/client-next/tests/oracles/legacy/packages/wip-bridge/src/navmesh/navmeshRuntimeTypes.ts
 apps/client-next/tests/oracles/legacy/packages/wip-bridge/src/navmesh/navmeshWireDecode.ts
 apps/client-next/tests/runtime/character-info.test.mjs
-apps/client-next/tests/runtime/snapshot-age.test.mjs
 apps/client-next/tests/runtime/ui-cleanup.test.mjs
 scripts/build/char/avatarVisualOverrides.mjs
 scripts/build/char/compileBanTimeline.mjs

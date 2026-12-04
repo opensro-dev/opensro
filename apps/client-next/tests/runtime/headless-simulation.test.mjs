@@ -6,7 +6,7 @@ headless-simulation.test.mjs - the release gate runs a worker the way a page doe
 A stand-in release worker talks to a local HTTP origin through the headless
 runner: it must see browser same-origin behaviour (Origin header, cookies on
 credentialed requests only, cookies kept across a reload), and the runner
-must acknowledge world batches and recycle snapshot buffers. It must also
+must acknowledge world batches and send nothing back for a snapshot. It must also
 keep the gameplay state the way the page does: a delta names only what
 changed, and a reset empties it.
 
@@ -28,22 +28,22 @@ import {
 // A stand-in for the release's simulation worker: HostMessage in,
 // WorkerMessage out, with one credentialed and one anonymous request.
 const FAKE_WORKER = `
-let sequence = 0, acked = 0, recycled = 0;
+let sequence = 0, acked = 0, unexpected = 0;
 globalThis.onmessage = async ( { data } ) => {
-	if ( data.kind === "recycle" ) recycled++;
+	if ( data.kind !== "session" && data.kind !== "world-ack" && data.kind !== "start" ) unexpected++;
 	if ( data.kind === "world-ack" ) acked = data.sequence;
 	if ( data.kind !== "session" ) return;
 	const base = data.command.apiBase;
 	const login = await fetch( base + "/login", { method: "POST", credentials: "include" } );
 	const anonymous = await fetch( base + "/anonymous", { credentials: "omit" } );
 	const again = await fetch( base + "/login", { method: "POST", credentials: "include" } );
-	postMessage( { kind: "snapshot", buffer: new ArrayBuffer( 8 ) }, [] );
+	postMessage( { kind: "snapshot", snapshot: { sequence: 1, timeMs: 16, publishedAtMs: 1, acceptedInputSequence: 0 } } );
 	postMessage( { kind: "world", batch: { sequence: ++sequence, events: [
 		{ kind: "spawn", entity: { gid: 7, name: "Probe", x: 1, y: 0, z: 2 } }
 	] } } );
 	await new Promise( resolve => setTimeout( resolve, 100 ) );
 	postMessage( { kind: "session", state: { phase: "signed-out", seen: {
-		login: await login.json(), anonymous: await anonymous.json(), again: await again.json(), acked, recycled,
+		login: await login.json(), anonymous: await anonymous.json(), again: await again.json(), acked, unexpected,
 		// The incident report's build name, as the bundler compiles import.meta.url in a worker.
 		build: new URL( self.location.href ).pathname.split( "/" ).at( -1 )
 	} } } );
@@ -99,7 +99,7 @@ test("the worker gets browser same-origin behaviour and the page's acknowledgeme
 	assert.deepEqual( state.seen.anonymous, { origin, cookie: null } );
 	assert.deepEqual( state.seen.again, { origin, cookie: "session=abc" } );
 	assert.equal( state.seen.acked, 1 );
-	assert.equal( state.seen.recycled, 1 );
+	assert.equal( state.seen.unexpected, 0 );
 	assert.equal( state.seen.build, "worker.mjs", "the worker scope has self and its own location" );
 	assert.equal( simulation.entityNamed( "Probe" )?.gid, 7 );
 	const cookies = simulation.cookies();

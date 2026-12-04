@@ -169,10 +169,7 @@ export async function startHeadlessSimulation( { workerUrl, origin, cookies = []
 			state.timeline.push( { event: message.event, atMs: message.at - startedAt } );
 			return;
 		}
-		if ( message.kind === "snapshot" ) {
-			worker.postMessage( { kind: "recycle", buffer: message.buffer }, [ message.buffer ] );
-			return;
-		}
+		if ( message.kind === "snapshot" ) return;
 		if ( message.kind === "session" ) {
 			if ( message.state.phase !== state.session?.phase ) {
 				state.timeline.push( { event: "session " + message.state.phase, atMs: Date.now() - startedAt } );
