@@ -1821,6 +1821,7 @@
 			"consumer": "src/engine/foundation/ui/world-map-fortress.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": [
+				"feature",
 				"hudCopy"
 			]
 		},

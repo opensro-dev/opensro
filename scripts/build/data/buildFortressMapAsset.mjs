@@ -14,6 +14,8 @@ the status panel (65D970) read the standing structure's RefObjChar fields:
 
 	column  5 -> +0x060 name symbol (the zone record's +0x24)
 	column 27 -> +0x0B4 repair cost   column 28 -> +0x0B8 revive cost
+	column 33 -> +0x0D8 required level (CRefObjCommon_ParseTextRow 808DDD);
+	                  the tooltip's PARAM_REQ_LV reads it off the upgrade target
 	column 54 -> +0x154 icon; "_d" is drawn at 0 HP, "_r" below full
 	column 57 -> +0x1A8 level (the panel's rank)
 	column 59 -> +0x1B0 max HP        column 77 -> +0x1E0 physical defence
@@ -59,6 +61,7 @@ const CHAR_COLUMN_CODENAME = 2;
 const CHAR_COLUMN_NAME = 5;
 const CHAR_COLUMN_COST_REPAIR = 27;
 const CHAR_COLUMN_COST_REVIVE = 28;
+const CHAR_COLUMN_REQ_LEVEL = 33;
 const CHAR_COLUMN_ICON = 54;
 const CHAR_COLUMN_LEVEL = 57;
 const CHAR_COLUMN_MAX_HP = 59;
@@ -177,6 +180,7 @@ export function fortressStructures( characterRows, upgradeRows ) {
 			skill: integer( cols[CHAR_COLUMN_SKILL], `${codeName} skill` ),
 			costRepair: integer( cols[CHAR_COLUMN_COST_REPAIR], `${codeName} repair cost` ),
 			costRevive: integer( cols[CHAR_COLUMN_COST_REVIVE], `${codeName} revive cost` ),
+			requiredLevel: integer( cols[CHAR_COLUMN_REQ_LEVEL], `${codeName} required level` ),
 			upgradeGold: integer( cols[CHAR_COLUMN_UPGRADE_GOLD], `${codeName} upgrade gold` ),
 			upgradeGuildPoints: integer( cols[CHAR_COLUMN_UPGRADE_POINTS], `${codeName} upgrade points` ),
 			upgrades: null

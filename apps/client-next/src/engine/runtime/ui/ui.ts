@@ -542,7 +542,7 @@ import {
 } from "./hud/fortress-war-hud";
 import { createFortressTaxHud, FORTRESS_TAX_MAX, FORTRESS_TAX_MIN } from "./hud/fortress-tax-hud";
 import { createFortressMapHud, fortressMapLayout } from "./hud/fortress-map-hud";
-import { fortressMarkerAt } from "@/engine/foundation/ui/world-map-fortress";
+import { fortressAideHolder, fortressMarkerAt, fortressZoneTooltip } from "@/engine/foundation/ui/world-map-fortress";
 import {
 	FORTRESS_AIDE_CAPABILITY,
 	FORTRESS_STRUCTURE_LIST,
@@ -20456,6 +20456,23 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						} );
 						// 57BE10 then 57C6D0: the markers, then the selected one again.
 						const selected = fortressMapHud.zone();
+						// CIFWorldMap_OnMouseMessage (client 57FDDB): a hovered marker's tooltip,
+						// with both flags under the battle aide's guild match (client 65ED4F).
+						const holder = fortressAideHolder(
+							catalog,
+							view?.gameplay?.fortress,
+							page.id,
+							view?.gameplay?.social?.guild?.name ?? ""
+						);
+						const viewer = {
+							holder,
+							upgrade: holder,
+							guild: view?.gameplay?.social?.guild?.name ?? "",
+							feature: ( skill: number ) => {
+								const row = hudData.tooltipSkills.get( skill );
+								return row && { name: row.nameSymbol, text: row.tooltipDescriptionSymbol };
+							}
+						};
 						let highlight: { image: string; rect: UiRect; } | null = null;
 						for ( const zone of catalog.zones ) {
 							if ( zone.world !== page.world ) continue;
@@ -20474,11 +20491,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							const x1 = Math.min( box[0] + box[2], clip[0] + clip[2] ),
 								y1 = Math.min( box[1] + box[3], clip[1] + clip[3] );
 							if ( x1 > x0 && y1 > y0 ) {
+								const record = records.find( row => row.zone === zone.id );
+								const lines = fortressZoneTooltip( catalog, zone, record, viewer, hudCopy );
 								controls.push( {
 									id: "fortress-map-zone:" + zone.id,
 									label: zone.codeName,
 									kind: "button",
-									rect: [ x0, y0, x1 - x0, y1 - y0 ]
+									rect: [ x0, y0, x1 - x0, y1 - y0 ],
+									...lines && { helpText: lines.join( "\n" ) }
 								} );
 							}
 						}

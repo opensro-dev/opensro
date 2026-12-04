@@ -102,6 +102,7 @@ export interface FortressStructureReference {
 	readonly skill: number;
 	readonly costRepair: number;
 	readonly costRevive: number;
+	readonly requiredLevel: number;
 	readonly upgradeGold: number;
 	readonly upgradeGuildPoints: number;
 	readonly upgrades: readonly number[] | null;
@@ -188,6 +189,7 @@ export function decodeFortressMap( raw: unknown ): FortressMapCatalog {
 				row.skill,
 				row.costRepair,
 				row.costRevive,
+				row.requiredLevel,
 				row.upgradeGold,
 				row.upgradeGuildPoints
 			].every( isCount ) ||
