@@ -7,7 +7,9 @@ Intel's gen-12lp D3D12 driver hangs the GPU on indirect draws
 (gpu-facts.ts adapterHangsOnIndirectDraws), so on that adapter the two
 geometry culls choose on the CPU: object draws submit their counts
 (zero for a sphere outside the view) and terrain draws their packed
-kept count, and no draw ever holds indirect arguments. These tests pin
+kept count, and a rain or snow draw submits its whole region (its
+vertex stage drops the drops past the compact's count), so no draw ever
+holds indirect arguments. These tests pin
 the gate and both CPU paths on fake devices; the GPU paths stay pinned
 by index-cull.test.mjs and object-cull-slot.test.mjs.
 
@@ -27,7 +29,12 @@ const { createObjectCull } = await import(
 	sourceFileUrl( "src/engine/runtime/renderer/device/object-cull.ts" ).href
 );
 const { createIndexCull } = await import( sourceFileUrl( "src/engine/runtime/renderer/device/index-cull.ts" ).href );
-const { RANGE_WORDS } = await import( sourceFileUrl( "src/engine/foundation/rendering/gpu-record-layouts.ts" ).href );
+const { createWeatherParticles } = await import(
+	sourceFileUrl( "src/engine/runtime/renderer/device/weather-particles.ts" ).href
+);
+const { RANGE_WORDS, WEATHER_CAPACITY } = await import(
+	sourceFileUrl( "src/engine/foundation/rendering/gpu-record-layouts.ts" ).href
+);
 const { DeviceDraw } = await import( sourceFileUrl( "src/engine/runtime/renderer/device/device-draw.ts" ).href );
 
 /*
@@ -180,4 +187,22 @@ test("on a gated adapter a terrain draw packs its survivors on the CPU", async (
 	assert.ok( DeviceDraw.revision > revision, "a changed kept count re-records the bundles that baked it" );
 	const packedFar = new Uint32Array( indices.bytes.buffer, 40 * 4, 20 );
 	assert.deepEqual( [ ...packedFar ], [ ...source.subarray( 10, 30 ) ] );
+});
+
+test("on a gated adapter a weather draw submits its whole region, never indirect", () => {
+	const { device } = fakeDevice();
+	const region = 1, count = WEATHER_CAPACITY[region] * 3;
+	const draw = () =>
+		new DeviceDraw(
+			/** @type {any} */ ({ pipeline: {}, vertices: {}, indices: {}, count }),
+			/** @type {any} */ ({}),
+			9,
+			9
+		);
+	const gated = draw(), open = draw();
+	createWeatherParticles( device, () => {}, false ).attach( region, gated, new Float32Array( 6 ) );
+	createWeatherParticles( device, () => {} ).attach( region, open, new Float32Array( 6 ) );
+	assert.equal( gated.indirect, null );
+	assert.equal( gated.indexCount, count, "the draw submits every slot of its region" );
+	assert.notEqual( open.indirect, null, "other adapters keep the compact's indirect count" );
 });

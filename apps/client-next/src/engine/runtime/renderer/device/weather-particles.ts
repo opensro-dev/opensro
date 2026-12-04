@@ -84,6 +84,10 @@ const PARTICLE_VISIBLE = 8;
 export const WEATHER_HEADER_WORDS = 32;
 // The header's capacity word; the draw's baseVertex follows it.
 export const WEATHER_CAPACITY_WORD = 28;
+// The header's visible vertex count, the compact's copy of the indirect
+// count: a draw that submits its whole region directly (Intel gen-12lp,
+// gpu-facts.ts adapterHangsOnIndirectDraws) drops the vertices past it.
+export const WEATHER_COUNT_WORD = 30;
 const CORNER_FLOATS = 12;
 const UV_FLOATS = 6;
 const REGION_ALIGN = 256;
@@ -246,6 +250,7 @@ fn compact(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index)
 	}
 	if (lane == ${WORKGROUP - 1}u && at.last) {
 		args[at.region * ${ARG_WORDS}u] = (start + local + mark) * 3u;
+		words[at.base + ${WEATHER_COUNT_WORD}u] = (start + local + mark) * 3u;
 	}
 }
 `;
@@ -277,7 +282,7 @@ One owner per device generation: a lost device takes the pool with it,
 and weather.ts starts its regions empty on the next.
 ================
 */
-export function createWeatherParticles( device: GPUDevice, retire: Retire ) {
+export function createWeatherParticles( device: GPUDevice, retire: Retire, indirectDraws = true ) {
 	let failure: string | null = null, disposed = false;
 	let stepPipeline: GPUComputePipeline | undefined, compactPipeline: GPUComputePipeline | undefined;
 	let pool: GPUBuffer | null = null, args: GPUBuffer | null = null, stepBuffer: GPUBuffer | null = null;
@@ -423,7 +428,9 @@ export function createWeatherParticles( device: GPUDevice, retire: Retire ) {
 			const buffer = ensurePool();
 			for ( const [other, at] of attached ) if ( at === region ) attached.delete( other );
 			attached.set( draw, region );
-			DeviceDraw.drawIndirect( draw, args!, region * ARG_BYTES );
+			// Without indirect draws the draw submits the region's whole
+			// capacity and vsWeather drops what WEATHER_COUNT_WORD excludes.
+			if ( indirectDraws ) DeviceDraw.drawIndirect( draw, args!, region * ARG_BYTES );
 			const at = region * ARG_WORDS;
 			argWords.set( [ 0, draw.instanceCount, draw.firstIndex, draw.baseVertex, 0 ], at );
 			write( args!, at * 4, argWords.subarray( at, at + ARG_WORDS ) );
@@ -580,7 +587,9 @@ export function createWeatherParticles( device: GPUDevice, retire: Retire ) {
 					if ( regionGroups[index * WEATHER_REGIONS + region] ) written = true;
 				}
 				drawn[region] = !!regionGroups[lastStep + region];
-				if ( written && !drawn[region] ) encoder.clearBuffer( args!, region * ARG_BYTES, 4 );
+				if ( !written || drawn[region] ) continue;
+				encoder.clearBuffer( args!, region * ARG_BYTES, 4 );
+				encoder.clearBuffer( pool!, (REGION_OFFSETS[region]! + WEATHER_COUNT_WORD) * 4, 4 );
 			}
 			pending = 0;
 		},
