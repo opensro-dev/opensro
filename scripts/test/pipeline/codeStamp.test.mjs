@@ -395,3 +395,49 @@ test("a stopped module leaves an exports hash standing, a byte module moves it",
 	await edit( "scripts/build/codec.mjs", "return text;", "return String( text );" );
 	assert.notEqual( await stopped(), stoppedBefore );
 });
+
+/*
+================
+writeStoppedDataRepository
+
+A byte-code repository whose seed runs a Python tool that names a data
+table in scripts/data, the way a lane reaches build-settings.json.
+================
+*/
+async function writeStoppedDataRepository( root ) {
+	const files = {
+		"scripts/build/pass.mjs": [
+			"export function generate( run ) {",
+			'\treturn run( "tool.py" );',
+			"}"
+		].join( "\n" ),
+		"scripts/build/tool.py": 'TABLE = "table.json"\nprint(TABLE)\n',
+		"scripts/data/table.json": '{ "rows": 1 }\n'
+	};
+	for ( const [name, text] of Object.entries( files ) ) {
+		await mkdir( path.dirname( path.join( root, name ) ), { recursive: true } );
+		await writeFile( path.join( root, name ), text );
+	}
+	return {
+		seeds: [ { file: path.join( root, "scripts/build/pass.mjs" ), names: [ "generate" ] } ],
+		tableFile: path.join( root, "scripts/data/table.json" ),
+		toolFile: path.join( root, "scripts/build/tool.py" )
+	};
+}
+
+test("a stopped data table leaves an exports hash standing, the tool naming it moves it", async () => {
+	const root = path.join( temporaryRoot, "data-stops" );
+	const { seeds, tableFile, toolFile } = await writeStoppedDataRepository( root );
+	const unstopped = () => exportsCodeHash( seeds, root );
+	const stopped = () => exportsCodeHash( seeds, root, [ tableFile ] );
+	const before = await unstopped();
+	const stoppedBefore = await stopped();
+	// A new row: keyed without the stop, inert with it (laneMemo keys the
+	// settings table's rows by the answers its lanes read).
+	await writeFile( tableFile, '{ "rows": 1, "added": 2 }\n' );
+	assert.notEqual( await unstopped(), before );
+	assert.equal( await stopped(), stoppedBefore );
+	// The tool that reads the table is still code.
+	await writeFile( toolFile, 'TABLE = "table.json"\nprint(TABLE, 1)\n' );
+	assert.notEqual( await stopped(), stoppedBefore );
+});
