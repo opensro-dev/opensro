@@ -288,6 +288,10 @@ func shardPopulation(dir string, cap110 bool) (monster.Template, error) {
 	if err != nil {
 		return monster.Template{}, fmt.Errorf("catalogue population: %w", err)
 	}
+	template, err = template.WithAlexandriaExtraNests(monster.AlexandriaExtraNestsEnabled(), cap110)
+	if err != nil {
+		return monster.Template{}, fmt.Errorf("catalogue alexandria extra nests: %w", err)
+	}
 	template, err = monster.AppendPharaohTomb(template, dir, monster.PharaohTombEnabled())
 	if err != nil {
 		return monster.Template{}, fmt.Errorf("catalogue tomb population: %w", err)

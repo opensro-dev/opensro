@@ -45,6 +45,7 @@ var catalogueReaders = map[string]string{
 	"SRO_PHARAOH_TEMPLE":                     "shardPopulation reads it (monster.PharaohTempleEnabled) to append the temple's population in its seven dungeons",
 	"SRO_QINSHI_TOMB":                        "shardPopulation reads it (monster.QinShiTombFromEnv) to append the shipped tomb population",
 	"SRO_JANGAN_CAVE_EXTRA_NESTS":            "shardPopulation reads it (monster.JanganCaveExtraNestsEnabled) to append the tomb nests' copies in the floors' gaps",
+	"SRO_ALEXANDRIA_EXTRA_NESTS":             "shardPopulation reads it (monster.AlexandriaExtraNestsEnabled) to raise the cap-110 field nests and append their copies",
 	"SRO_PHARAOH_TOMB_GEAR_RATE":             "AppendPharaohTomb reads it (monster.PharaohGearRateFromEnv); BuildMonsters models it in the tomb variants' gearRate field and the uniques' prepass equipment counts",
 	"SRO_HALLOWEEN_EVENT":                    "BuildEvents reads it (progression.HalloweenEventFromEnv), and run withholds the event's box row while it is off",
 	"SRO_HALLOWEEN_EVENT_WINDOW":             "BuildEvents reads the window with the event (progression.HalloweenEventFromEnv): events.json's start and end",

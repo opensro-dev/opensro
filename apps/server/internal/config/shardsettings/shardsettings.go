@@ -797,6 +797,11 @@ var Settings = []Setting{
 	// of nearby tomb nests stand in those gaps (monster/jangan_cave_nests.go).
 	// The catalogue publishes the nests the shard runs. "off" is native.
 	{Env: "SRO_JANGAN_CAVE_EXTRA_NESTS", NomadVar: "jangan_cave_extra_nests", Default: "off", Catalogue: true},
+	// Port-only, not native: Alexandria's cap-110 field nests hold one
+	// monster each; when on, each holds six and 922 copies stand on its
+	// empty ground (monster/alexandria_nests.go). Needs SRO_CAP110_MONSTERS.
+	// The catalogue publishes the nests the shard runs. "off" is native.
+	{Env: "SRO_ALEXANDRIA_EXTRA_NESTS", NomadVar: "alexandria_extra_nests", Default: "off", Catalogue: true},
 	// Owner, 2026-10-13 (F7): Lucky Powder stacks to 500; 2026-10-14:
 	// arrows and bolts stack to 2500. "off" is native. The catalogue
 	// publishes the caps the shard runs, so it reads the setting too.
