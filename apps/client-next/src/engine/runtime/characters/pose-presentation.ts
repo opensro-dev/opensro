@@ -58,6 +58,10 @@ const MAX_RECOVERY_STEP_SECONDS = 0.033;
 const MAX_CORRECTION_DISTANCE = 96;
 const MAX_RECOVERY_PATHS = 4;
 const MAX_WALK_RECOVERY_SPEED_FACTOR = 1.5;
+// A carried settle's longest run (the #5310 death carry): the sampled
+// recovery closes a correction within a few hundred milliseconds, so the
+// linear settled row matches that envelope instead of sliding visibly.
+const MAX_CARRIED_SETTLE_SECONDS = .5;
 
 /*
 ================
@@ -76,6 +80,9 @@ interface Track {
 	moving: boolean;
 	settled?: Pose;
 	displayed?: Pose;
+	// Seeded from a sampled track's drawn pose (the #5310 carry): settles
+	// over its duration instead of seating at the target in one frame.
+	carried?: boolean;
 }
 
 /*
@@ -442,6 +449,10 @@ this sample.
 */
 export function createPosePresentation() {
 	const rows = new Map<number, Track>(), tracks = new Map<number, SampleTrack>();
+	// Drawn poses of tracks the samples just retired (a walk that ended in
+	// a server stop or a death): presentedPose's settled row carries from
+	// one instead of seating at the server pose in one frame (#5310).
+	const retired = new Map<number, { pose: Pose; speed: number; }>();
 	let inputs: ReadonlyMap<number, SampleInput> = new Map();
 	// Frame-clock milliseconds of simulation time zero (ClockSample.originMs).
 	let originMs: number | null = null;
@@ -820,6 +831,7 @@ export function createPosePresentation() {
 	function presentedPose( gid: number, target: Pose, now: number, settledTranslation: boolean ): Pose {
 		if ( lastPoseAt !== undefined && now - lastPoseAt > MAX_UNSEEN_GAP_SECONDS ) {
 			tracks.clear();
+			retired.clear();
 			ownWalks.clear();
 			rows.clear();
 		}
@@ -844,12 +856,56 @@ export function createPosePresentation() {
 			return { ...last };
 		}
 		ownWalks.take( gid );
+		// A sampled walk that ends here (the server's stop correction, a
+		// death) hands its drawn pose to the settled row, so the body is
+		// given back bounded instead of seating where the server stands in
+		// one frame (#5310); the ring, which follows the server pose, and
+		// the model then agree within the settle.
+		const track = tracks.get( gid ), kept = retired.get( gid );
+		retired.delete( gid );
+		const drawn = (track?.displacementAtMs === undefined ? track?.displayed : undefined) ?? kept?.pose;
 		tracks.delete( gid );
 		let row = rows.get( gid );
+		// Only a correction-sized gap carries: a body further away than the
+		// shared correction bound was not stopped here, it teleported.
+		if (
+			!row && drawn && sameCoordinateSpace( drawn.regionId, target.regionId ) &&
+			poseDistance( drawn, target ) <= MAX_CORRECTION_DISTANCE
+		) {
+			// The settle runs at the sampled correction's own bound: the
+			// walk's speed times the recovery factor, capped so a corpse
+			// still lands promptly (sampledPose's recover envelope).
+			const speed = Math.max(
+				track?.pathVelocity ? hypot2( ...track.pathVelocity ) : 0,
+				track?.recoverySpeed ?? kept?.speed ?? 0
+			);
+			row = {
+				from: { ...drawn },
+				target: { ...target },
+				at: now,
+				duration: speed > 0 ?
+					Math.min(
+						MAX_CARRIED_SETTLE_SECONDS,
+						Math.max(
+							TICK_SECONDS,
+							poseDistance( drawn, target ) / (MAX_WALK_RECOVERY_SPEED_FACTOR * speed)
+						)
+					) :
+					TICK_SECONDS,
+				last: now,
+				angle: target.angle,
+				moving: false,
+				displayed: { ...drawn },
+				carried: true
+			};
+			rows.set( gid, row );
+		}
 		// Death navigation is already settled by the world owner. Do not spend an
 		// additional delivery interpolation interval sliding a falling corpse.
 		// Keep accepting authoritative corrections; this is not a cached death pose.
-		if ( settledTranslation && row ) {
+		// A carried row keeps its settle: the corpse starts where the body
+		// was drawn and lands within it (#5310).
+		if ( settledTranslation && row && !row.carried ) {
 			row.from = { ...target };
 			row.target = { ...target };
 			row.at = now - TICK_SECONDS;
@@ -906,7 +962,10 @@ export function createPosePresentation() {
 		// but do not pass fractional words to the model's strict angle decoder.
 		const output = { ...result, angle: Math.round( row.angle ) % 65536 };
 		row.displayed = { ...output };
-		if ( now - row.at >= row.duration && row.angle === target.angle ) row.settled = { ...output };
+		if ( now - row.at >= row.duration && row.angle === target.angle ) {
+			row.settled = { ...output };
+			row.carried = undefined;
+		}
 		return output;
 	}
 	/*
@@ -941,7 +1000,28 @@ export function createPosePresentation() {
 		*/
 		samples( next: ReadonlyMap<number, SampleInput> ) {
 			inputs = next;
-			for ( const gid of tracks.keys() ) if ( !next.has( gid ) ) tracks.delete( gid );
+			for ( const gid of tracks.keys() ) {
+				if ( next.has( gid ) ) {
+					retired.delete( gid );
+					continue;
+				}
+				// The track retires with the roster, but a walking track's
+				// drawn pose is the body's last drawn truth: keep it for
+				// the settled row's carry (#5310) instead of dropping it
+				// here. A displacement track keeps its own clock's bridge
+				// (the untimed seed in sampledPose) and never carries.
+				const track = tracks.get( gid );
+				if ( track?.displayed && track.displacementAtMs === undefined ) {
+					retired.set( gid, {
+						pose: { ...track.displayed },
+						speed: Math.max(
+							track.pathVelocity ? hypot2( ...track.pathVelocity ) : 0,
+							track.recoverySpeed
+						)
+					} );
+				}
+				tracks.delete( gid );
+			}
 			ownWalks.retain( next );
 		},
 		/*
@@ -1035,6 +1115,7 @@ export function createPosePresentation() {
 		retain( gids: ReadonlySet<number> ) {
 			for ( const gid of rows.keys() ) if ( !gids.has( gid ) ) rows.delete( gid );
 			for ( const gid of tracks.keys() ) if ( !gids.has( gid ) ) tracks.delete( gid );
+			for ( const gid of retired.keys() ) if ( !gids.has( gid ) ) retired.delete( gid );
 			for ( const gid of shown.keys() ) if ( !gids.has( gid ) ) shown.delete( gid );
 			ownWalks.retain( gids );
 		},
@@ -1046,6 +1127,7 @@ export function createPosePresentation() {
 		reset() {
 			rows.clear();
 			tracks.clear();
+			retired.clear();
 			ownWalks.clear();
 			inputs = new Map();
 			lastPoseAt = undefined;
