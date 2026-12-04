@@ -12,9 +12,19 @@ yet moved (#5204 lanes C-G) and go with the last of them.
 ===========================================================================
 */
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	readFileSync,
+	readdirSync,
+	renameSync,
+	rmSync,
+	utimesSync,
+	writeFileSync
+} from "node:fs";
 import path from "node:path";
 import { buildStatePath } from "../../lib/generatedRoot.mjs";
+import { removeIdleEntries } from "./cacheRetention.mjs";
 import { readdir } from "node:fs/promises";
 
 import { buildGameTree, canonicalGamePath, TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
@@ -28,6 +38,14 @@ const GAME_SEPARATOR = "/";
 const TEXTDATA_CACHE_ENTRY = "retail-textdata";
 const TEXTDATA_KEY_CHARS = 16;
 const STAGING_SUFFIX = ".laying-";
+// A laid textdata is about 97 MB and a new one is laid each time the
+// textdata changes (four in two days of releases, 2026-12-04), so it keeps
+// a day, not the shared caches' two weeks: a build marks the one it uses,
+// and one no build used for a day is gone by the next build's cache prune.
+export const TEXTDATA_MAX_IDLE_MS = 24 * 60 * 60 * 1000;
+// A laid folder, or a laying a killed build left: <key>[.laying-<pid>].
+// The Go test helper's own layings (clientdata.go: <size>-<mtime>) are not.
+const TEXTDATA_ENTRY_NAME = new RegExp( `^[0-9a-f]{${TEXTDATA_KEY_CHARS}}(\\${STAGING_SUFFIX}\\d+)?$` );
 let laidTextdataDir = null;
 
 /**
@@ -190,9 +208,43 @@ export function retailTextdataDir() {
 	const hash = createHash( "sha256" );
 	for ( const gamePath of files ) hash.update( gamePath ).update( tree.read( gamePath ) );
 	const dir = buildStatePath( TEXTDATA_CACHE_ENTRY, hash.digest( "hex" ).slice( 0, TEXTDATA_KEY_CHARS ) );
-	if ( !existsSync( dir ) ) layTextdata( tree, files, dir );
+	if ( existsSync( dir ) ) markUsed( dir );
+	else layTextdata( tree, files, dir );
 	laidTextdataDir = dir;
 	return dir;
+}
+
+/*
+================
+markUsed
+
+Sets a reused laid folder's mtime to now, so the prune (which goes by
+mtime, pruneRetailTextdata) sees it in use. A refused touch only costs a
+relay after a day.
+================
+*/
+function markUsed( dir ) {
+	const now = new Date();
+	try {
+		utimesSync( dir, now, now );
+	} catch {}
+}
+
+/*
+================
+pruneRetailTextdata
+
+Removes the laid textdata folders (and abandoned layings) no build used
+for TEXTDATA_MAX_IDLE_MS. Called by the build's cache prune step
+(resourceBuild.mjs). Returns the removed names.
+================
+*/
+export async function pruneRetailTextdata( { root = buildStatePath( TEXTDATA_CACHE_ENTRY ), now = Date.now() } = {} ) {
+	return removeIdleEntries( root, {
+		accept: name => TEXTDATA_ENTRY_NAME.test( name ),
+		idleMs: TEXTDATA_MAX_IDLE_MS,
+		now
+	} );
 }
 
 /*

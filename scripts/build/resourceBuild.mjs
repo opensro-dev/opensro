@@ -114,6 +114,7 @@ import { serverRosterKey } from "./char/npcModelRoster.mjs";
 import { pruneSharedActionStore } from "./graph/store.mjs";
 import { timedStep } from "./shared/timedStep.mjs";
 import { capGeneratedArtifactArchive, pruneGeneratedArtifactArchive } from "./artifacts/generatedArtifactArchive.mjs";
+import { pruneRetailTextdata } from "./shared/textDataIo.mjs";
 
 // Bytes in a MiB, for the cache prune's log line.
 const MIB = 1024 * 1024;
@@ -126,18 +127,21 @@ The build's last step: the shared action store keeps only what a build
 used in the retention period (swept at most once a day, #5204), and the
 shared archive of superseded output (the build state's
 generated-artifacts-archive) loses its day folders older than that, then
-its oldest files past its size bound.
+its oldest files past its size bound. The laid retail textdata loses the
+folders no build used for a day (pruneRetailTextdata, 2026-12-04).
 ================
 */
 async function pruneBuildCachesStep() {
 	const swept = await pruneSharedActionStore();
 	const archiveDays = await pruneGeneratedArtifactArchive();
 	const capped = await capGeneratedArtifactArchive();
+	const textdata = await pruneRetailTextdata();
 	console.log(
 		`build caches: superseded-output archive dropped ${archiveDays.length} day folder(s) and ` +
-			`${capped.removed} file(s) past its size bound (${(capped.bytes / MIB).toFixed( 1 )} MiB)`
+			`${capped.removed} file(s) past its size bound (${(capped.bytes / MIB).toFixed( 1 )} MiB); ` +
+			`retail textdata dropped ${textdata.length} idle folder(s)`
 	);
-	return { ...swept, archiveDays, archiveCapped: capped };
+	return { ...swept, archiveDays, archiveCapped: capped, textdataPruned: textdata };
 }
 
 /*
