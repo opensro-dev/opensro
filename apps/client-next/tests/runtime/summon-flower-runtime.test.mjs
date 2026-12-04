@@ -89,6 +89,11 @@ async function drivenRuntime( t ) {
 	};
 	globalThis.cancelAnimationFrame = () => {};
 	const runtime = startRuntime( {}, {} );
+	// The boot offers the tab's entered-character mark before any title
+	// command (#5496): pin it here, then the placement tests read only
+	// the commands their clicks send.
+	assert.deepEqual( sent, [ { kind: "tab-character", name: undefined } ] );
+	sent.length = 0;
 	// One frame publishes the world session the ports gate on.
 	assert.ok( frame, "no frame was scheduled" );
 	/** @type {(time: number) => void} */ (frame)( 1_000_000 );
