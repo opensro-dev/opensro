@@ -12,7 +12,7 @@ is the one reader of that column for itemdata and refpackageitem alike.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { firstDdjIcons } from "../../build/shared/cifResources.mjs";
+import { firstDdjIcons } from "../../build/shared/textDataIconReferences.mjs";
 
 // A live refpackageitem row (v1.150 server textdata): its icon sits at
 // column 8, after the name and description keys.
