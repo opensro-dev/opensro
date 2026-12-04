@@ -38,7 +38,7 @@ const BONE_RANGES: Readonly<Record<string, readonly [number, number, number, num
 	"Bip01 R Thigh": [ .9, 1.15, .9, 1.15 ],
 	"Bip01 Pelvis": [ .9, 1, .9, 1.08 ],
 	"Bone01": [ 1, 1, .8, 1.18 ]
-};
+} as const;
 
 /*
 ================
