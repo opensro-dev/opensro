@@ -33,8 +33,20 @@ the door.
 ================
 */
 func (rt *Runtime) PopulationPlayers(division string, now int64) []simulation.PopulationPlayer {
+	return rt.populationPlayersOf(division, now, rt.deps.CharactersForDivision(division))
+}
+
+/*
+================
+populationPlayersOf
+
+PopulationPlayers over a given set of the division's characters (the
+area broad phase's, areabroadphase.go): the same presence filter and
+live position, in the set's order.
+================
+*/
+func (rt *Runtime) populationPlayersOf(division string, now int64, characters []*enterworld.Character) []simulation.PopulationPlayer {
 	var out []simulation.PopulationPlayer
-	characters := rt.deps.CharactersForDivision(division)
 	rt.deps.Read(division, func() {
 		for _, c := range characters {
 			if c == nil || c.DeletePending || rt.RewardActorPresent == nil || !rt.RewardActorPresent(division, c.Name) {
