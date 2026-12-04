@@ -590,7 +590,14 @@ def rewards(code, text, sql):
 	else:
 		raise Unsupported("reward unavailable")
 	items = row["items"] if row else []
-	for column in ("skillPoints", "ap", "hwan"):
+	# A direct skill-point payment is a spec scalar of its own: the
+	# Forgotten World RS quests pay it from this same reward row, and the
+	# popup text never advertises it (its parse carries no such key).
+	# Ability points and the Blue Berserk level have no spec carrier and
+	# still refuse.
+	if row and row["skillPoints"]:
+		spec["RewardSkillPoints"] = row["skillPoints"]
+	for column in ("ap", "hwan"):
 		if row and row[column]:
 			raise Unsupported("reward " + column)
 	# Slots follow the same precedence: the popup's count, else the row's.

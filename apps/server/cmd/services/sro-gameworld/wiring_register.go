@@ -344,7 +344,7 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	stats.RecoverLevelVitals = func(character *enterworld.Character) error {
 		return game.items.RecoverLevelVitals(game.divisionID, character)
 	}
-	quests, err := quest.NewRuntime(game.deps, definitions, stats.ExperienceUpdater())
+	quests, err := quest.NewRuntime(game.deps, definitions, stats.ExperienceUpdater(), stats.SkillPointsUpdater())
 	if err != nil {
 		return fmt.Errorf("quest runtime: %w", err)
 	}

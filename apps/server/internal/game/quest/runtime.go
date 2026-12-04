@@ -58,6 +58,10 @@ type Runtime struct {
 	// quest-reward authority transaction. It opens no door itself, allowing
 	// quest completion, gold, and experience to commit atomically.
 	ApplyExperience func(character *enterworld.Character, expDelta, skillExpDelta int64, sourceGid uint32) ([]wire.Frame, bool)
+	// ApplySkillPoints is the progression updater that pays a
+	// definition's direct skill-point reward inside the same
+	// transaction (the Forgotten World RS quests).
+	ApplySkillPoints func(character *enterworld.Character, skillPoints int64) ([]wire.Frame, bool)
 	// instanceHandlers is the instanced-world handler registry
 	// (instance_handlers.go), keyed by instance definition.
 	instanceHandlers instanceHandlerTable
@@ -132,6 +136,7 @@ func NewRuntime(
 	deps Dependencies,
 	defs *Definitions,
 	applyExperience func(*enterworld.Character, int64, int64, uint32) ([]wire.Frame, bool),
+	applySkillPoints func(*enterworld.Character, int64) ([]wire.Frame, bool),
 ) (*Runtime, error) {
 	if defs == nil {
 		return nil, fmt.Errorf("quest runtime: nil definitions")
@@ -148,7 +153,19 @@ func NewRuntime(
 			}
 		}
 	}
-	rt := &Runtime{deps: deps, Defs: defs, ApplyExperience: applyExperience, CalendarNow: calendar.Current, DailyNow: realToday, periodStarts: make(map[uint32]uint32)}
+	if applySkillPoints == nil {
+		for _, def := range defs.All() {
+			for _, stage := range def.Stages {
+				if stage.RewardSkillPoints > 0 {
+					return nil, fmt.Errorf("quest %s stage requires skill-point granter", def.Codename)
+				}
+			}
+			if def.RewardSkillPoints > 0 {
+				return nil, fmt.Errorf("quest runtime: definition %s pays %d skill points but no skill-point granter is wired (progression SkillPointsUpdater)", def.Codename, def.RewardSkillPoints)
+			}
+		}
+	}
+	rt := &Runtime{deps: deps, Defs: defs, ApplyExperience: applyExperience, ApplySkillPoints: applySkillPoints, CalendarNow: calendar.Current, DailyNow: realToday, periodStarts: make(map[uint32]uint32)}
 	for _, def := range defs.All() {
 		rt.periodStarts[def.RefID] = def.PeriodStartLimit
 	}
@@ -841,6 +858,7 @@ func (rt *Runtime) settleReward(character *enterworld.Character, def *Definition
 	var capacityFrame *wire.Frame
 	var hwanFrames []wire.Frame
 	var experienceFrames []wire.Frame
+	var skillPointFrames []wire.Frame
 	var inventoryFrames []wire.Frame
 	var objectiveFrames []wire.Frame
 	var advanced *enterworld.ActiveQuestRecord
@@ -957,6 +975,22 @@ func (rt *Runtime) settleReward(character *enterworld.Character, def *Definition
 				experienceFrames = nil
 			}
 		}
+		if def.RewardSkillPoints > 0 {
+			var applied bool
+			if rt.ApplySkillPoints != nil {
+				skillPointFrames, applied = rt.ApplySkillPoints(character, def.RewardSkillPoints)
+			}
+			// A balance already at the SP cap absorbs the whole payment.
+			// An ordinary turn-in refuses rather than lose the reward;
+			// /COMPQ is a GM test tool and completes for what it can pay.
+			if !applied && !force {
+				refusal = fmt.Errorf("quest reward: %s (id %d) skill points could not be applied", def.Codename, refID)
+				return false
+			}
+			if !applied {
+				skillPointFrames = nil
+			}
+		}
 		if inventoryRows != nil {
 			character.MissionInventory = inventoryRows
 		}
@@ -1047,6 +1081,7 @@ func (rt *Runtime) settleReward(character *enterworld.Character, def *Definition
 	frames = append(inventoryFrames, frames...)
 	frames = append(frames, objectiveFrames...)
 	frames = append(frames, experienceFrames...)
+	frames = append(frames, skillPointFrames...)
 	frames = append(frames, hwanFrames...)
 	// The server's POTION_3 end talk sends its notice before it completes
 	// and pays the quest.

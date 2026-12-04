@@ -29,13 +29,13 @@ import (
 	"opensro.online/server/internal/testsupport/clientdata"
 )
 
-// The committed table: 79 of the 94 quests the talisman four leave, by
-// objective (the other 15 wait in the audit for a direct skill-point reward).
+// The committed table: all 94 quests the talisman four leave, by
+// objective; 15 of them (the RS quests) pay skill points directly.
 const (
-	forgottenWorldProjected = 79
-	// Projected dailies: 52 LuaSetRealTime quests in the snapshot, 42 of
-	// them among the 79 (the rest wait in the audit).
-	forgottenWorldDailies = 42
+	forgottenWorldProjected = 94
+	// Projected dailies: all 52 LuaSetRealTime quests in the snapshot
+	// project (the ten RS2 dailies among them).
+	forgottenWorldDailies = 52
 	// The fixture questdata ids start above every shipped and imported id.
 	forgottenWorldFixtureID = 900000
 	// The first fixture RefObjID of the table's quest items and weapons.
@@ -46,7 +46,16 @@ const (
 )
 
 var forgottenWorldObjectives = map[ObjectiveKind]int{
-	ObjectiveKill: 37, ObjectiveCollect: 31, ObjectiveDelivery: 6, ObjectiveTalk: 4, ObjectiveParallel: 1,
+	ObjectiveKill: 41, ObjectiveCollect: 41, ObjectiveDelivery: 6, ObjectiveTalk: 5, ObjectiveParallel: 1,
+}
+
+// The RS quests' direct skill-point payments, each its reward row's
+// amount in the snapshot; no other generated quest pays any.
+var forgottenWorldSkillPoints = map[string]int64{
+	"QNO_FW_RS1_002": 100, "QNO_FW_RS1_003": 500, "QNO_FW_RS1_004": 500, "QNO_FW_RS1_005": 500,
+	"QNO_FW_RS1_006": 1000, "QNO_FW_RS2_001": 100, "QNO_FW_RS2_002": 100, "QNO_FW_RS2_003": 100,
+	"QNO_FW_RS2_004": 100, "QNO_FW_RS2_005": 100, "QNO_FW_RS2_006": 100, "QNO_FW_RS2_007": 100,
+	"QNO_FW_RS2_008": 100, "QNO_FW_RS2_009": 100, "QNO_FW_RS2_010": 100,
 }
 
 // The four reward quests' weapons: degree 6 to 9 rares.
@@ -175,7 +184,7 @@ func forgottenWorldFixture(t *testing.T, withRows bool) (*Catalog, []QuestSpec) 
 ================
 TestForgottenWorldQuestTableIsTheCensus
 
-The generated table is the 79 projected quests: every one a native
+The generated table is the 94 projected quests: every one a native
 Forgotten World quest the talisman table does not author, once each, with
 the script's achievement limit and kill-share byte.
 ================
@@ -204,8 +213,8 @@ func TestForgottenWorldQuestTableIsTheCensus(t *testing.T) {
 		if spec.MaxCompletions != 1 || spec.DivideType != 5 || spec.KindByte != 1 {
 			t.Errorf("%s: limit %d divide %d kind %d", spec.Codename, spec.MaxCompletions, spec.DivideType, spec.KindByte)
 		}
-		// The LuaSetRealTime quests are dailies (#4933 slice 3): 52 in the
-		// snapshot, 42 of them projected here, each with its limit line.
+		// The LuaSetRealTime quests are dailies (#4933 slice 3): all 52
+		// in the snapshot project here, each with its limit line.
 		if spec.DailyReset {
 			dailies++
 			if spec.CountLimitSymbol == "" {
@@ -220,6 +229,15 @@ func TestForgottenWorldQuestTableIsTheCensus(t *testing.T) {
 		if objectives[kind] != want {
 			t.Errorf("objective %d: %d quests, want %d", kind, objectives[kind], want)
 		}
+	}
+	skillPoints := map[string]int64{}
+	for _, spec := range specs {
+		if spec.RewardSkillPoints > 0 {
+			skillPoints[spec.Codename] = spec.RewardSkillPoints
+		}
+	}
+	if !maps.Equal(skillPoints, forgottenWorldSkillPoints) {
+		t.Errorf("skill-point payments %v, want %v", skillPoints, forgottenWorldSkillPoints)
 	}
 }
 

@@ -80,7 +80,7 @@ func TestQuestRewardUsesOneCharacterTransaction(t *testing.T) {
 	}
 
 	stats := progression.NewRuntime(deps)
-	runtime, err := NewRuntime(deps, definitions, stats.ExperienceUpdater())
+	runtime, err := NewRuntime(deps, definitions, stats.ExperienceUpdater(), stats.SkillPointsUpdater())
 	if err != nil {
 		t.Fatalf("NewRuntime: %v", err)
 	}

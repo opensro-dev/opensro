@@ -38,7 +38,7 @@ func captureCatalogRuntime(t *testing.T) *Runtime {
 		t.Fatal(err)
 	}
 	deps := &enterworld.Deps{Items: items, Levels: enterworld.NewTextdataLevels(textdata)}
-	rt, err := NewRuntime(deps, defs, progression.NewRuntime(deps).ExperienceUpdater())
+	rt, err := NewRuntime(deps, defs, progression.NewRuntime(deps).ExperienceUpdater(), progression.NewRuntime(deps).SkillPointsUpdater())
 	if err != nil {
 		t.Fatal(err)
 	}

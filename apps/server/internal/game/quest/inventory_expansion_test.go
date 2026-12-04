@@ -35,7 +35,7 @@ func expansionRuntime(t *testing.T) *Runtime {
 	defs, items := loadShippedDefinitions(t)
 	rt, err := NewRuntime(&enterworld.Deps{Items: items}, defs, func(*enterworld.Character, int64, int64, uint32) ([]wire.Frame, bool) {
 		return nil, true
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("NewRuntime: %v", err)
 	}

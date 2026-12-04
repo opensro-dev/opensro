@@ -47,7 +47,7 @@ func TestTimedQuestProductionStoreAndCharacterPulse(t *testing.T) {
 		deps = &enterworld.Deps{Characters: authority.Characters(), Items: items, Levels: enterworld.NewTextdataLevels(textdata), UpdateCharacter: authority.UpdateCharacter, MutateCharacter: authority.MutateCharacter}
 		actions = action.NewRuntime(deps, nil)
 		actions.Now = func() time.Time { return now }
-		rt, err = NewRuntime(deps, defs, progression.NewRuntime(deps).ExperienceUpdater())
+		rt, err = NewRuntime(deps, defs, progression.NewRuntime(deps).ExperienceUpdater(), progression.NewRuntime(deps).SkillPointsUpdater())
 		if err != nil {
 			t.Fatal(err)
 		}

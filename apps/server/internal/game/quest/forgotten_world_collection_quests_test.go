@@ -138,7 +138,7 @@ func collectionQuestRuntime(t *testing.T) *Runtime {
 		t.Fatalf("LoadDefinitions: %v", err)
 	}
 	rt, err := NewRuntime(&enterworld.Deps{Items: items}, defs,
-		func(*enterworld.Character, int64, int64, uint32) ([]wire.Frame, bool) { return nil, true })
+		func(*enterworld.Character, int64, int64, uint32) ([]wire.Frame, bool) { return nil, true }, nil)
 	if err != nil {
 		t.Fatalf("NewRuntime: %v", err)
 	}

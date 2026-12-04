@@ -25,9 +25,9 @@ QUEST = compiler.QUEST
 NO_REWARD = {"gold": 0, "exp": 100, "skillExp": 50, "skillPoints": 0, "ap": 0, "hwan": 0, "inventorySlots": 0,
 	"selectionCount": 0, "checkCountry": False, "items": []}
 # The committed catalog (generate_forgotten_world_quests.py on the
-# committed snapshot): 94 quests besides the talisman four, of which the
-# 15 RS quests that pay skill points directly wait.
-PROJECTED, PENDING, SKILL_POINT_QUESTS = 79, 19, 15
+# committed snapshot): all 94 quests besides the talisman four project,
+# 15 of them (the RS quests) paying skill points directly.
+PROJECTED, PENDING, SKILL_POINT_QUESTS = 94, 4, 15
 
 
 # ================
@@ -160,9 +160,13 @@ class ProjectionTest(unittest.TestCase):
 				self.project("QNO_FW_T_8", missions)
 		with self.assertRaisesRegex(compiler.Unsupported, "call LuaSomethingNew"):
 			self.project("QNO_FW_T_9", [kill(0, ["MOB_A"], 1)], extra=[["LuaSomethingNew", 1]])
+		# A direct skill-point payment projects as its own spec scalar;
+		# ability points still refuse (no spec carrier).
 		skill_points = dict(NO_REWARD, skillPoints=100)
-		with self.assertRaisesRegex(compiler.Unsupported, "reward skillPoints"):
-			compiler.project("QNO_FW_T_10", chunk("QNO_FW_T_10", [kill(0, ["MOB_A"], 1)]), skill_points)
+		spec = compiler.project("QNO_FW_T_10", chunk("QNO_FW_T_10", [kill(0, ["MOB_A"], 1)]), skill_points)
+		self.assertEqual(spec["RewardSkillPoints"], 100)
+		with self.assertRaisesRegex(compiler.Unsupported, "reward ap"):
+			compiler.project("QNO_FW_T_11", chunk("QNO_FW_T_11", [kill(0, ["MOB_A"], 1)]), dict(NO_REWARD, ap=1))
 
 	# ================
 	# test_a_quest_after_a_pending_one_waits
@@ -191,14 +195,18 @@ class CommittedCatalogTest(unittest.TestCase):
 		self.assertEqual((compiler.OUTPUT / compiler.SPECS_FILE).read_text(encoding="utf-8"), compiler.render(specs))
 		self.assertEqual((compiler.OUTPUT / compiler.AUDIT_FILE).read_text(encoding="utf-8"), compiler.render(audit))
 		self.assertEqual((len(specs), len(audit)), (PROJECTED, PENDING))
-		self.assertEqual(sum(reason == "reward skillPoints" for reason in audit.values()), SKILL_POINT_QUESTS)
+		# The RS quests pay skill points directly, each its reward row's
+		# amount; nothing waits in the audit for one any more.
+		paid = {spec["Codename"]: spec["RewardSkillPoints"] for spec in specs if "RewardSkillPoints" in spec}
+		self.assertEqual(len(paid), SKILL_POINT_QUESTS)
+		self.assertTrue(all(code.startswith("QNO_FW_RS") for code in paid))
 		for spec in specs:
 			self.assertEqual((spec["DivideType"], spec["MaxCompletions"]), (5, 1), spec["Codename"])
 		# The LuaSetRealTime quests are the dailies (#4933 slice 3), each
-		# with its count-limit line: 52 in the snapshot, 42 projected (the
-		# rest wait in the audit and project as dailies when they land).
+		# with its count-limit line: all 52 in the snapshot project (the
+		# ten RS2 dailies landed with the skill-point reward).
 		dailies = [spec for spec in specs if spec.get("DailyReset")]
-		self.assertEqual(len(dailies), 42)
+		self.assertEqual(len(dailies), 52)
 		for spec in dailies:
 			self.assertIn("CountLimitSymbol", spec, spec["Codename"])
 

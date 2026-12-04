@@ -73,7 +73,7 @@ func newRahid6World(t *testing.T) *rahid6World {
 	}
 	division := enterworld.StaticCharacterSource{}
 	deps := &enterworld.Deps{Items: items, Levels: enterworld.NewTextdataLevels(textdata), Characters: division}
-	rt, err := NewRuntime(deps, defs, progression.NewRuntime(deps).ExperienceUpdater())
+	rt, err := NewRuntime(deps, defs, progression.NewRuntime(deps).ExperienceUpdater(), progression.NewRuntime(deps).SkillPointsUpdater())
 	if err != nil {
 		t.Fatal(err)
 	}

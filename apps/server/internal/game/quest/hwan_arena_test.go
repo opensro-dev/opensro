@@ -47,7 +47,7 @@ func newHwanWorld(t *testing.T) *hwanWorld {
 	}
 	division := enterworld.StaticCharacterSource{}
 	deps := &enterworld.Deps{Items: items, Characters: division}
-	rt, err := NewRuntime(deps, defs, progression.NewRuntime(deps).ExperienceUpdater())
+	rt, err := NewRuntime(deps, defs, progression.NewRuntime(deps).ExperienceUpdater(), progression.NewRuntime(deps).SkillPointsUpdater())
 	if err != nil {
 		t.Fatal(err)
 	}

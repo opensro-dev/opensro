@@ -49,9 +49,8 @@ OPENER_ENGLISH = "The governor of the Egyptian province greets you."
 HEAD_TITLE = "SRO_GGW_MENU_QSD_FW01_MSG"
 HEAD_ENGLISH = "The Phantom of the Crimson Blood"
 CODES = tuple(quest.code for quest in quest_tables.COLLECTION_QUESTS)
-# One compiled quest the fixtures carry (later id 726, a weapon reward), and
-# one the server's table audits (it pays skill points directly).
-COMPILED_CODE, COMPILED_ID, AUDITED_CODE = "QNO_FW_RB1_010", 726, "QNO_FW_RS1_002"
+# One compiled quest the fixtures carry (later id 726, a weapon reward).
+COMPILED_CODE, COMPILED_ID = "QNO_FW_RB1_010", 726
 # The Korean cell a replaced row keeps from the variant's own line.
 KOREAN_COLUMN = 2
 
@@ -208,7 +207,8 @@ class QuestTablesTest(unittest.TestCase):
 	def test_a_quest_the_server_cannot_run_gets_no_row(self):
 		audit = json.loads((compiled.OUTPUT / compiled.AUDIT_FILE).read_text(encoding="utf-8"))
 		owned = {quest.code for quest in quest_tables.QUESTS}
-		self.assertIn(AUDITED_CODE, audit)
+		# Only the four talisman quests are both audited (as authored in
+		# Go) and owned; any other audited quest would get no row.
 		self.assertEqual(owned & set(audit), set(CODES))
 
 	# ================
