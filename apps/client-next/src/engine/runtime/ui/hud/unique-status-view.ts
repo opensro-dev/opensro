@@ -9,7 +9,7 @@ notify draft - into a flat list of draw operations; the renderer
 (ui.ts) paints them with its ordinary primitives between beginWindow
 and endWindow and owns nothing else of the window. The window is the
 "Unique Status" panel; every other action id is one ui.ts already
-dispatches (unique-status-tab:/-mark:/-deaths/-browser/-save/-scroll).
+dispatches (unique-status-tab:/-mark:/-spawns/-deaths/-browser/-save/-scroll).
 
 Row text is shaped here from the server's clock, run forward by the
 caller: the Died column reads "HH:MM (x min ago)" beside the killer,
@@ -47,7 +47,8 @@ const LIST_TOP = 98;
 const LIST_HEIGHT = UNIQUE_STATUS_PAGE_ROWS * ROW_PITCH;
 const TOGGLES_TOP = LIST_TOP + LIST_HEIGHT + 12;
 
-export const UNIQUE_STATUS_HEIGHT = TOGGLES_TOP + 56;
+// Three toggle rows under the list, then the footer and Save band.
+export const UNIQUE_STATUS_HEIGHT = TOGGLES_TOP + 78;
 
 // [left, width, hAlign] of the name, level, status, died and killer columns.
 const COLUMNS = [
@@ -265,6 +266,7 @@ export function uniqueStatusView( input: UniqueStatusViewInput ): UniqueStatusVi
 	}
 
 	const toggles = [
+		[ "unique-status-spawns", "When it appears", input.draft.spawns ],
 		[ "unique-status-deaths", "Also when it dies", input.draft.deathsToo ],
 		[ "unique-status-browser", "Browser notifications", input.draft.browser ]
 	] as const;
