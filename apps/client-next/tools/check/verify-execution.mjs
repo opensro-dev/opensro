@@ -18,7 +18,7 @@ a scan over the whole graph or contract.
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { main, root } from "../project.mjs";
+import { main, root, ts, visit } from "../project.mjs";
 import { executionFlow } from "../execution/flow.mjs";
 import { SYNCHRONOUS_ARRAY_METHODS } from "../execution/facts.mjs";
 import { rules } from "./verify-capabilities.mjs";
@@ -29,18 +29,46 @@ const SYNCHRONOUS_CALLBACKS = new RegExp( `:(?:${[ ...SYNCHRONOUS_ARRAY_METHODS 
 
 /*
 ================
+barrierSource
+
+The source bytes a barrier seals: its function's own text, from the
+declaration's first keyword through its closing brace, or null when the
+file names no such declaration or names it twice. The seal once covered
+the whole file, so any edit anywhere in it demanded a fresh proof read
+and an appendix to the barrier's reason; of the last 50 contract commits
+18 resealed runtime.ts and none of them touched frame (#5514). Only a
+function or method declaration seals; a declaration the extractor
+cannot find fails the seal closed, the same as a hash mismatch.
+================
+*/
+export function barrierSource( text, name ) {
+	const spans = [];
+	visit( ts.createSourceFile( "barrier.ts", text, ts.ScriptTarget.Latest, true ), node => {
+		if ( (ts.isFunctionDeclaration( node ) || ts.isMethodDeclaration( node )) && node.name?.text === name ) {
+			spans.push( text.slice( node.getStart(), node.end ) );
+		}
+	} );
+	return spans.length === 1 ? spans[0] : null;
+}
+
+/*
+================
 verifyBarriers
 
-A sealed frame barrier names the exact source bytes it was proven against,
-the native evidence and its regression tests.
+A sealed frame barrier names the exact bytes of the one function it was
+proven against (barrierSource), the native evidence and its regression
+tests.
 ================
 */
 function verifyBarriers( base, barriers, issues ) {
 	for ( const barrier of barriers ) {
 		const source = path.join( base, barrier.file ), evidence = path.join( base, barrier.evidence );
+		const sealed = fs.existsSync( source ) ?
+			barrierSource( fs.readFileSync( source, "utf8" ), barrier.function ) :
+			null;
 		if (
-			!barrier.reason || !fs.existsSync( source ) ||
-			createHash( "sha256" ).update( fs.readFileSync( source ) ).digest( "hex" ) !== barrier.sourceSha256 ||
+			!barrier.reason || sealed === null ||
+			createHash( "sha256" ).update( sealed ).digest( "hex" ) !== barrier.sourceSha256 ||
 			!fs.existsSync( evidence ) || !barrier.tests?.length ||
 			barrier.tests.some( test => !fs.existsSync( path.join( base, test ) ) )
 		) {
@@ -208,4 +236,32 @@ export function verifyExecution( base = root, graph = executionFlow( base ) ) {
 	return issues;
 }
 
-if ( process.argv[1] === import.meta.filename ) main( () => verifyExecution() );
+/*
+================
+sealBarriers
+
+--seal: rewrite each barrier's sourceSha256 in execution-contract.json
+from its sealed function's current bytes, once a change inside one has
+been reviewed. Only the hash values move; the contract's text is
+otherwise kept as written.
+================
+*/
+function sealBarriers() {
+	const file = path.join( root, "execution-contract.json" );
+	let text = fs.readFileSync( file, "utf8" );
+	const contract = JSON.parse( text );
+	for ( const barrier of contract.frameBarriers ?? [] ) {
+		const span = barrierSource( fs.readFileSync( path.join( root, barrier.file ), "utf8" ), barrier.function );
+		if ( span === null ) throw Error( `seal: no single ${barrier.function} declaration in ${barrier.file}` );
+		const hash = createHash( "sha256" ).update( span ).digest( "hex" );
+		if ( hash === barrier.sourceSha256 ) continue;
+		text = text.replace( `"${barrier.sourceSha256}"`, `"${hash}"` );
+		console.log( `sealed ${barrier.file}#${barrier.function}: ${hash}` );
+	}
+	fs.writeFileSync( file, text );
+}
+
+if ( process.argv[1] === import.meta.filename ) {
+	if ( process.argv.includes( "--seal" ) ) sealBarriers();
+	else main( () => verifyExecution() );
+}
