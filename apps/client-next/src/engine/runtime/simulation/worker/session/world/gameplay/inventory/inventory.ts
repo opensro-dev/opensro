@@ -1309,7 +1309,8 @@ bootstrap
 				}
 				const item = body( Uint8Array.from( row.body ), 0 );
 				if (
-					!item || item.refObjId !== row.refObjId || !isAvatarItem( item.typeFlags ) ||
+					!item || item.refObjId !== row.refObjId ||
+					!isAvatarItem( item.typeFlags, codenames.get( item.refObjId ) ?? item.codename ) ||
 					!avatarSlotFits( item.typeFlags, n )
 				) {
 					throw Error( "Invalid avatar item" );
@@ -1950,7 +1951,8 @@ avatarMove
 			slot( destination );
 			const from = equip ? slots : avatars, to = equip ? avatars : slots, item = from.get( source );
 			if (
-				!item || !isAvatarItem( item.typeFlags ) || (equip && to.has( destination )) || (equip ?
+				!item || !isAvatarItem( item.typeFlags, codenames.get( item.refObjId ) ?? item.codename ) ||
+				(equip && to.has( destination )) || (equip ?
 					(source < (equipmentSlotCount ?? 13) || source >= (inventorySlotCount ?? 0) ||
 						!avatarSlotFits( item.typeFlags, destination )) :
 					(source >= AVATAR_STORAGE_CAPACITY || destination < (equipmentSlotCount ?? 13) ||
@@ -2808,7 +2810,9 @@ receive
 						to = equip ? nextAvatar : nextBag,
 						item = from.get( source );
 					if (
-						quantity !== 1 || !item || !isAvatarItem( item.typeFlags ) || to.has( destination ) ||
+						quantity !== 1 || !item ||
+						!isAvatarItem( item.typeFlags, codenames.get( item.refObjId ) ?? item.codename ) ||
+						to.has( destination ) ||
 						(equip ?
 							(source < (equipmentSlotCount ?? 13) || source >= (inventorySlotCount ?? 0) ||
 								!avatarSlotFits( item.typeFlags, destination )) :

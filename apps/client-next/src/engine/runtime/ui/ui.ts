@@ -3644,7 +3644,7 @@ export function createUi( ports: UiPorts ) {
 		const bag = game.inventory,
 			avatars = game.avatarInventory ?? [],
 			item = (equip ? bag : avatars).find( i => i.slot === source );
-		if ( !item || !isAvatarItem( item.typeFlags ) ) return;
+		if ( !item || !isAvatarItem( item.typeFlags, item.codename ) ) return;
 		// Port-only (SRO_NASRUN, #4364): a Spirit arrives dormant and the
 		// server wears only an awake one, so an equip gesture on a dormant
 		// Spirit sends the use that wakes it (the v1.188 server's 3/1/14/1
@@ -11407,7 +11407,7 @@ export function createUi( ports: UiPorts ) {
 						dirty = true;
 						return;
 					}
-					if ( item && isAvatarItem( item.typeFlags ) ) moveAvatar( true, item.slot );
+					if ( item && isAvatarItem( item.typeFlags, item.codename ) ) moveAvatar( true, item.slot );
 					else if ( item && useInventorySlot( item.slot ) ) dirty = true;
 					return;
 				}
@@ -11448,7 +11448,7 @@ export function createUi( ports: UiPorts ) {
 				}
 				if ( event.id.startsWith( "slot:" ) && view?.gameplay ) {
 					const avatar = view.gameplay.inventory.find( i =>
-						i.slot === Number( event.id.slice( 5 ) ) && isAvatarItem( i.typeFlags )
+						i.slot === Number( event.id.slice( 5 ) ) && isAvatarItem( i.typeFlags, i.codename )
 					);
 					if ( avatar ) {
 						moveAvatar( true, avatar.slot );

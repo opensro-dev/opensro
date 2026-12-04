@@ -181,7 +181,7 @@ function localAvatarSeed(
 			!Number.isInteger( row.slot ) || row.slot < 0 || row.slot >= AVATAR_STORAGE_CAPACITY ||
 			seen.has( row.slot ) ||
 			typeFlags === undefined || !(equipmentBand( typeFlags ) || balloon) ||
-			!isAvatarItem( typeFlags ) ||
+			!isAvatarItem( typeFlags, itemCodenames.get( row.refObjId ) ) ||
 			!avatarSlotFits( typeFlags, row.slot )
 		) throw new Error( "Invalid local avatar" );
 		seen.add( row.slot );
