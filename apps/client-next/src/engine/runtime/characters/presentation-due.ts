@@ -23,6 +23,8 @@ import type {
 	PresentationDue,
 	RecordStamp
 } from "./internal/presentation-contract";
+import type { EntityState } from "@/engine/contracts/world";
+import { ENTITY_MOTION_FIELDS } from "@/engine/foundation/world/record-identity";
 
 /*
 ================
@@ -45,6 +47,29 @@ samePlacement
 */
 function samePlacement( a: RecordStamp, b: RecordStamp ): boolean {
 	return a.regionId === b.regionId && a.x === b.x && a.y === b.y && a.z === b.z && a.yaw === b.yaw;
+}
+
+/*
+================
+sameAppearanceEntity
+
+Whether two entity records are the same appearance input: one object, or
+two with the same fields whose values are identical but for motion
+(ENTITY_MOTION_FIELDS, record-identity.ts). A moving entity is a new record every update and a new
+copy every frame, so identity alone made every walker resolve its dress
+again each frame. Every other field is compared, including ones added
+later; the world keeps unchanged parts' objects (record-identity.ts).
+================
+*/
+export function sameAppearanceEntity( a: EntityState, b: EntityState ): boolean {
+	if ( a === b ) return true;
+	const fields = Object.keys( a );
+	if ( fields.length !== Object.keys( b ).length ) return false;
+	for ( const field of fields ) {
+		if ( Object.hasOwn( ENTITY_MOTION_FIELDS, field ) ) continue;
+		if ( !Object.is( a[field as keyof EntityState], b[field as keyof EntityState] ) ) return false;
+	}
+	return true;
 }
 
 /*
@@ -84,7 +109,7 @@ Every term compared by value or identity, none skipped.
 ================
 */
 export function sameAppearanceStamp( a: AppearanceStamp, b: AppearanceStamp ): boolean {
-	return a.entity === b.entity && a.manifest === b.manifest && a.resource === b.resource &&
+	return sameAppearanceEntity( a.entity, b.entity ) && a.manifest === b.manifest && a.resource === b.resource &&
 		a.disguise === b.disguise && a.skin === b.skin && a.local === b.local && a.weaponHidden === b.weaponHidden &&
 		a.emoteHidden === b.emoteHidden && a.dead === b.dead && a.fortressIndex === b.fortressIndex &&
 		a.localTeam === b.localTeam && a.normalFortressClothes === b.normalFortressClothes &&
