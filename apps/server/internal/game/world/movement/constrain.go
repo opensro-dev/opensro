@@ -90,9 +90,10 @@ wall between two open tiles still blocks both ways.
 
 When the final leg entered an object across a 0x80-flagged outline
 edge (SightFlaggedEntry, the move test's result bit 0x80), the native
-judgment replaces the failure-bit test with the endpoint cell types:
-the line is blocked only when both endpoints stand on terrain cells -
-an object or dungeon endpoint sees through the entry (#5345). The
+judgment replaces the failure-bit test with the cell types of the
+final leg's two endpoints (its start is the point the previous leg
+reached): the line is blocked only when both stand on terrain cells -
+an object or dungeon side sees through the entry (#5345). The
 native word's companion bit (0x100, the entered mesh's region flags)
 has no shipped source in the server projection, so the port never
 sets it; a flagged entry with a terrain cell at both ends still
@@ -128,13 +129,13 @@ func (rt *Runtime) LineOfSight(from simulation.Spawn, fromOwner simulation.NavOw
 	for leg := 0; leg < maxLineOfSightLegs; leg++ {
 		report = segments.ClipMovementSegmentFrom(legFrom, legOwner, to)
 		if report.NativeResult&monster.NavResultBlocked != 0 {
-			return lineOfSightVerdict(clip.Validator, report, from, fromOwner, to)
+			return lineOfSightVerdict(clip.Validator, report, legFrom, legOwner, to)
 		}
 		if report.BlockedAtGoal {
 			return true
 		}
 		if !report.continuation {
-			return lineOfSightVerdict(clip.Validator, report, from, fromOwner, to)
+			return lineOfSightVerdict(clip.Validator, report, legFrom, legOwner, to)
 		}
 		// A continued leg is not a failure: when the leg started within
 		// the native completion distance of the target, the movement query settles
@@ -171,10 +172,12 @@ func lineOfSightVerdict(validator ClipPathValidator, report ClipReport, from sim
 lineOfSightStep3Clear
 
 Step 3 of the native judgment (#5345): a leg that entered an object
-across a 0x80-flagged outline edge blocks the line only when both
-endpoint cells are terrain. Either endpoint standing on an object or
-dungeon cell clears it - the failure bits the leg collected inside
-the object do not refuse sight to the object's own floor.
+across a 0x80-flagged outline edge blocks the line only when both of
+the final leg's endpoint cells are terrain (its start is the point the
+previous leg reached, not the line's origin). Either side standing on
+an object or dungeon cell clears it - the failure bits the leg
+collected inside the object do not refuse sight to the object's own
+floor.
 ================
 */
 func lineOfSightStep3Clear(validator ClipPathValidator, report ClipReport, from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn) bool {

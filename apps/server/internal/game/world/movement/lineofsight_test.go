@@ -453,6 +453,33 @@ func TestLineOfSightFlaggedEntryObjectTargetClears(t *testing.T) {
 	}
 }
 
+// On a chained line the step-3 test judges the FINAL leg's endpoints
+// (its start is the point the previous leg reached), not the line's
+// origin: the first leg continues with its rest on an object stand, so
+// the flagged second leg starts there and clears toward the terrain
+// target, even though the line's origin stands on terrain.
+func TestLineOfSightChainedFlaggedLegJudgedByItsOwnStart(t *testing.T) {
+	from := spawnAt(0x6B4F, 30, 110)
+	mid := spawnAt(0x6B4F, 90, 110)
+	to := spawnAt(0x6B4F, 190, 110)
+	object := simulation.NavOwner{Kind: simulation.NavOwnerObject}
+	validator := &fakeSegmentClipValidator{
+		reports: []ClipReport{
+			{Outcome: ClipArrived, Rest: mid, RestOwner: object, continuation: true},
+			{Outcome: ClipBlocked, NativeResult: monster.NavResultBlocked, SightFlaggedEntry: true, Rest: mid},
+		},
+		owners: map[simulation.Spawn]simulation.NavOwner{
+			from: simulation.TerrainOwner(),
+			mid:  object,
+			to:   simulation.TerrainOwner(),
+		},
+	}
+	rt := &Runtime{ClientClip: &ClientClip{Mode: ClipApply, Validator: validator}}
+	if !rt.LineOfSight(from, simulation.NavOwner{}, to) {
+		t.Fatal("chained line whose final flagged leg starts on an object stand reported blocked")
+	}
+}
+
 // The same flagged, failed leg between two terrain stands stays
 // blocked: only terrain-to-terrain is refused, but it is refused.
 func TestLineOfSightFlaggedEntryTerrainPairStaysBlocked(t *testing.T) {
