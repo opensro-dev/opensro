@@ -18,6 +18,7 @@ is the world the GPU composed (replayAttached).
 
 ===========================================================================
 */
+import type { ActorScene } from "./actor-scene";
 import type { CharacterActor } from "@/engine/contracts/character";
 import type { Radians } from "@/engine/foundation/math/angles";
 import { multiply } from "@/engine/foundation/math/pose-math";
@@ -300,7 +301,7 @@ function setBasis( matrix: Float32Array, basis: ArrayLike<number> ) {
 createActorTransforms
 ================
 */
-export function createActorTransforms( poses: CharacterPoses, sockets: GpuSockets ) {
+export function createActorTransforms( poses: CharacterPoses, sockets: GpuSockets, scene: ActorScene ) {
 	// One gid index per frame, not one per query: a frame's socket, matrix
 	// and localMatrix queries pass the same rows array (the orbs lane reuses
 	// one, footsteps share the frame's actors), so the index is rebuilt only
@@ -356,6 +357,7 @@ export function createActorTransforms( poses: CharacterPoses, sockets: GpuSocket
 		const name = attachment?.bone ?? SADDLE_BONE;
 		const node = attachment?.root || !pose ? NO_SOCKET_NODE : sockets.gpuNode( pose, name );
 		const compound = node !== NO_SOCKET_NODE && attachment?.basis === "compound";
+		scene.attached( cache, actor, node );
 		const job = sockets.attach( {
 			actor,
 			owner,
@@ -608,6 +610,7 @@ export function createActorTransforms( poses: CharacterPoses, sockets: GpuSocket
 		const replayed = follows ? replayAttached( actor, ownerId!, follow ) : null;
 		if ( replayed ) {
 			cache.set( actor.gid, replayed );
+			scene.placed( cache, actor, replayed, sockets.jobOf( actor, cache ) );
 			return replayed;
 		}
 		// An attached actor takes its owner's matrix; its own placement
@@ -629,6 +632,7 @@ export function createActorTransforms( poses: CharacterPoses, sockets: GpuSocket
 		const job = follows ? sockets.jobOf( actor, cache ) : NO_JOB;
 		if ( job !== NO_JOB ) jobPlacement( job, actor );
 		cache.set( actor.gid, matrix );
+		scene.placed( cache, actor, matrix, job );
 		return matrix;
 	}
 

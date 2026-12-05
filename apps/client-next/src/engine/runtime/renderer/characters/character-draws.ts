@@ -33,6 +33,8 @@ import type { CharacterModels } from "./character-models";
 import type { CharacterPoses } from "./character-poses";
 import type { CharacterRibbons } from "./character-ribbons";
 import { batchPoseKey, stableSlots, type CharacterRows } from "./character-rows";
+import type { ActorAnimation, ActorInstances, ActorScene } from "./actor-scene";
+import { ACTOR_VISIBLE_DRAWN } from "@/engine/foundation/rendering/actor-scene-layout";
 import type { GroupFrame, MaterialClocks, PrepareFrame, PrimitiveRows } from "./character-types";
 import type { GpuSockets } from "./gpu-sockets";
 import type { RenderHooks } from "./render-hooks";
@@ -77,6 +79,7 @@ export type DrawPorts = {
 	materialClocks: MaterialClocks;
 	hooks: RenderHooks;
 	sockets: GpuSockets;
+	scene: ActorScene;
 };
 
 /*
@@ -87,6 +90,10 @@ createCharacterDraws
 export function createCharacterDraws( ports: DrawPorts ) {
 	const { models, batches, plan, poses, rows: rowWriter, emitters, ribbons, cloth, modifiers } = ports;
 	const { rowStreams, materialClocks, hooks, sockets } = ports;
+	const scene = ports.scene;
+	// One row's render instance and skeletal sample, refilled per row.
+	const rowInstances: ActorInstances = { row: 0, rows: 0, draws: 0, visibility: ACTOR_VISIBLE_DRAWN };
+	const rowAnimation: ActorAnimation = { owner: null, revision: 0, sampled: false, lod: 0, time: 0 };
 	// One actor's inputs to its particle streams, refilled per actor.
 	const particleRow = createParticleRow();
 	let boneUploadBytes = 0;
@@ -216,12 +223,14 @@ export function createCharacterDraws( ports: DrawPorts ) {
 			const actor = rows[i]!, pose = poses.current( actor.gid )!.pose;
 			particleRow.transform = frame.transforms.get( actor.gid );
 			particleRow.actor = actor;
-			particleRow.history = emitters.history( actor.gid )!;
+			const history = emitters.history( actor.gid )!;
+			particleRow.history = history;
 			particleRow.pose = pose;
 			particleRow.follow = gpuRows.channel ? sockets.jobOf( actor, frame.transforms ) : -1;
 			particleRow.gpuPalette = paletteStreams ? paletteStreams.gpuMatrix( p, pose ) : -1;
 			particleRow.opacity = group.fading ? frame.opacity( actor ) : 1;
 			writeParticleRow( particles, i, particleRow, emitters.random );
+			scene.emitting( actor.gid, history.origin );
 		}
 		let draw = batch.draws[p];
 		if ( !draw ) {
@@ -515,6 +524,35 @@ export function createCharacterDraws( ports: DrawPorts ) {
 
 	/*
 	================
+	publishRows
+
+	Each row's render instance, skeletal sample and cloth into the actor
+	scene (actor-scene.ts): the loop the batch already runs, and a write
+	that changes nothing marks nothing.
+	================
+	*/
+	function publishRows( group: GroupFrame ) {
+		const { rows, batch, model } = group;
+		let clothPrimitives = 0;
+		for ( const primitive of model.primitives ) clothPrimitives += primitive.cloth ? 1 : 0;
+		rowInstances.rows = rows.length;
+		rowInstances.draws = model.primitives.length;
+		for ( let i = 0; i < rows.length; i++ ) {
+			const actor = rows[i]!, pose = poses.current( actor.gid )?.pose;
+			rowInstances.row = i;
+			scene.instanced( actor.gid, rowInstances );
+			rowAnimation.owner = pose?.gpuOwned() ? pose : null;
+			rowAnimation.revision = pose ? pose.revision() : 0;
+			rowAnimation.sampled = !!rowAnimation.owner;
+			rowAnimation.lod = actor.animationLod?.fraction ?? 0;
+			rowAnimation.time = actor.time;
+			scene.animated( actor.gid, rowAnimation );
+			scene.clothed( actor.gid, !!batch.clothSchedules?.size, clothPrimitives );
+		}
+	}
+
+	/*
+	================
 	prepareGroup
 
 	Build one planned batch's draws into frame.output.
@@ -527,6 +565,7 @@ export function createCharacterDraws( ports: DrawPorts ) {
 		prepared.push( group );
 		const poseKey = batchPoseKey( frame, group );
 		for ( let i = 0; i < rows.length; i++ ) batch.times[i] = rows[i]!.time;
+		publishRows( group );
 		if ( poseKey !== undefined && batch.poseKey === poseKey ) {
 			for ( let p = 0; p < batch.draws.length; p++ ) {
 				modifiers.updateModifiers( frame.geometry, group, batch.draws[p]!, p );

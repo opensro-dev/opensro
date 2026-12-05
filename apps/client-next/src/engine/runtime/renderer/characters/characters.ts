@@ -43,6 +43,7 @@ import type { PickBounds, PickRay } from "@/engine/foundation/rendering/picking"
 import type { PortraitSource } from "@/engine/contracts/portrait";
 import type { GeometryCommands, GeometryDraw, ImageCommands } from "../internal/gpu-contract";
 import { createActorPublication } from "./actor-publication";
+import { createActorScene } from "./actor-scene";
 import { createActorTransforms } from "./actor-transforms";
 import { createGpuSockets } from "./gpu-sockets";
 import { createBatchPlan } from "./batch-plan";
@@ -107,7 +108,9 @@ function createOwners( random: PresentationRandom | undefined ) {
 	const models = createCharacterModels( { planCaches, batches, publication, materialClocks } );
 	const poses = createCharacterPoses( models, planCaches, hooks );
 	const sockets = createGpuSockets( poses );
-	const transforms = createActorTransforms( poses, sockets );
+	// The drawn actors' one persistent scene: every GPU subsystem's records.
+	const scene = createActorScene();
+	const transforms = createActorTransforms( poses, sockets, scene );
 	const culling = createCharacterCulling( models, poses, transforms );
 	const emitters = createCharacterEmitters( { models, transforms, culling, deferred } );
 	const frameActors = createFrameActors( { publication, models, emitters, transforms, hierarchy, deferred } );
@@ -126,7 +129,8 @@ function createOwners( random: PresentationRandom | undefined ) {
 		rowStreams,
 		materialClocks,
 		hooks,
-		sockets
+		sockets,
+		scene
 	} );
 	return {
 		hooks,
@@ -139,6 +143,7 @@ function createOwners( random: PresentationRandom | undefined ) {
 		models,
 		poses,
 		sockets,
+		scene,
 		transforms,
 		culling,
 		emitters,
@@ -164,6 +169,7 @@ draw batches.
 export function createCharacters( random?: PresentationRandom ) {
 	const owners = createOwners( random );
 	const { hooks, publication, materialClocks, deferred, hierarchy, rowStreams, batches, models } = owners;
+	const scene = owners.scene;
 	const { poses, culling, emitters, frameActors, plan, rows, draws } = owners;
 	// The current scene's authored per-block dungeon lights (dungeonLights());
 	// rows index it by their own dungeonBlock.
@@ -215,6 +221,7 @@ export function createCharacters( random?: PresentationRandom ) {
 		const { byGid, chains } = hierarchy.update( list );
 		const transforms = new Map<number, Float32Array>();
 		owners.sockets.begin( geometry, transforms );
+		scene.sync( byGid, transforms );
 		return {
 			geometry,
 			images,
@@ -619,6 +626,7 @@ export function createCharacters( random?: PresentationRandom ) {
 			poses.evaluateNeeded( frame.frameActors, needed );
 			for ( const [id, group] of draws.orderGroups( frame, grouped ) ) draws.prepareGroup( frame, id, group );
 			owners.sockets.queue( draws.prepared() );
+			geometry.publishActors?.( scene.update() );
 			const probe = hooks.probe();
 			probe?.characterMark( "character-upload" );
 			probe?.characterCount( "pose-evaluations", poses.evaluations() );
@@ -635,6 +643,7 @@ export function createCharacters( random?: PresentationRandom ) {
 		*/
 		invalidate() {
 			clearRowStreams( rowStreams );
+			scene.invalidate();
 			batches.invalidate();
 			models.invalidate();
 		},

@@ -8,6 +8,7 @@ Draw handles and the command interfaces the device owners implement
 
 ===========================================================================
 */
+import type { ActorSceneUpdate } from "@/engine/foundation/rendering/actor-scene-layout";
 import type { UiScene } from "@/engine/contracts/ui";
 import type { Geometry } from "@/engine/contracts/geometry";
 import type { Disposable, RuntimePhase, Viewport } from "@/engine/contracts/runtime";
@@ -568,6 +569,10 @@ export interface GeometryCommands {
 	clothStep?( draw: GeometryDraw, plan: ClothGpuPlan, command: ClothCommand ): boolean;
 	// Queues request's palette (GpuBonesRequest); false leaves it to the CPU.
 	prepareGpuBones?( request: GpuBonesRequest ): boolean;
+	// The persistent actor records' changes this frame (actor-scene-layout.ts)
+	// and the GPU table every subsystem reads them from.
+	publishActors?( update: ActorSceneUpdate ): void;
+	actorTable?(): GPUBuffer | null;
 	gpuAnimationStats?(): {
 		enabled: boolean;
 		ready: boolean;

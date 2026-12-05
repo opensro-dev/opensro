@@ -672,6 +672,7 @@ export function createGpuAnimationResources( device: GPUDevice, retire: Retire =
 		================
 		*/
 		skeleton: ( owner: object ): SkeletonTransforms | null => samples.view( owner ),
+		skeletonMoves: () => samples.takeMoved(),
 		/*
 		================
 		cancel

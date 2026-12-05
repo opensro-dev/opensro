@@ -49,6 +49,8 @@ import type { createParticlePresentation } from "./particles";
 import { destroyNow, type Retire } from "./retirement";
 import { createSocketPass, createSocketPipeline, type SocketPass } from "./socket-pass";
 import { createClothPass } from "./cloth-pass";
+import { createActorTable } from "./actor-table";
+import type { ActorSceneUpdate } from "@/engine/foundation/rendering/actor-scene-layout";
 import { createPlacementPass } from "./placement-pass";
 import type { ClothGpuPlan } from "@/engine/foundation/animation/cloth-gpu-plan";
 import type { ClothCommand } from "@/engine/foundation/animation/cloth-schedule";
@@ -190,6 +192,14 @@ export function createGeometryResources(
 	const cloth = createClothPass( created, registry, retire );
 	// Character instance matrices from a batch table (placement-pass.ts).
 	const placement = createPlacementPass( created, registry, retire );
+	// The persistent actor records' GPU mirror (actor-table.ts): one for the
+	// device, its skeleton words resolved through the skeletal pass.
+	const actorTable = animation ? createActorTable( {
+		device: created,
+		retire,
+		view: owner => animation.skeleton( owner ),
+		moved: () => animation.skeletonMoves()
+	} ) : null;
 	// The scratch calls of the two positional commands with most streams,
 	// refilled on every call: a ribbon or a batch updates every frame.
 	const positionUpdate: PositionUpdate = { positions: NO_FLOATS };
@@ -255,7 +265,9 @@ export function createGeometryResources(
 		return {
 			gpuAnimationStats: () => ({ ...skeletal.stats(), cpuUploadBytes: palettes.cpuUploadBytes() }),
 			socketChannel: () => socketChannel( skeletal ),
-			prepareGpuBones: ( request: GpuBonesRequest ) => palettes.prepareGpuBones( request )
+			prepareGpuBones: ( request: GpuBonesRequest ) => palettes.prepareGpuBones( request ),
+			publishActors: ( update: ActorSceneUpdate ) => actorTable?.update( update ),
+			actorTable: () => actorTable?.buffer() ?? null
 		};
 	}
 
@@ -589,6 +601,7 @@ export function createGeometryResources(
 			socketChannels.clear();
 			cloth.dispose();
 			placement.dispose();
+			actorTable?.dispose();
 			animation?.dispose();
 			particles?.dispose();
 			for ( const buffers of registry.buffers.values() ) {

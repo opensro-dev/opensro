@@ -116,7 +116,8 @@ const placementPass = runtime + "renderer/device/placement-pass.ts";
 // on the animation owner's encoder (animation.ts).
 const skeletalSamples = runtime + "renderer/device/skeletal-samples.ts";
 const boneArena = runtime + "renderer/device/bone-arena.ts";
-const characterPasses = [ socketPass, clothPass, placementPass, skeletalSamples, boneArena ];
+const actorTable = runtime + "renderer/device/actor-table.ts";
+const characterPasses = [ socketPass, clothPass, placementPass, skeletalSamples, boneArena, actorTable ];
 // The particle pass's resident material frame tables (#4692).
 const particleMaterials = runtime + "renderer/device/particle-materials.ts";
 const geometryUploads = runtime + "renderer/device/geometry-uploads.ts";
