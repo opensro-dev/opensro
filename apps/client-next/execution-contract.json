@@ -4003,6 +4003,13 @@
 			"reason": "Optional device-owned GpuTimingFrame callback for the GPU cloth solver compute pass."
 		},
 		{
+			"file": "src/engine/runtime/renderer/device/placement-pass.ts",
+			"expression": "timing?.pass",
+			"function": "encode",
+			"kind": "callback",
+			"reason": "Optional device-owned GpuTimingFrame callback for the character placement compute pass."
+		},
+		{
 			"file": "src/engine/runtime/renderer/device/index-cull.ts",
 			"expression": "timing?.pass",
 			"function": "encode",

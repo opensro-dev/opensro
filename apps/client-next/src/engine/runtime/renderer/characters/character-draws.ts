@@ -260,6 +260,25 @@ export function createCharacterDraws( ports: DrawPorts ) {
 
 	/*
 	================
+	placeRows
+
+	When only the rows' matrices changed and the draw keeps its count, the
+	GPU copies the changed rows' matrices from the batch's table into the
+	draw (device/placement-pass.ts) instead of the CPU packing and uploading
+	them for every primitive. False: update the instances.
+	================
+	*/
+	function placeRows( frame: PrepareFrame, group: GroupFrame, draw: GeometryDraw ): boolean {
+		const rows = group.rows.length;
+		if ( draw.instanceCount !== rows || !frame.geometry.placeInstances ) return false;
+		const first = Math.min( group.dirtyFirst, rows ), end = Math.min( group.dirtyEnd, rows );
+		if ( !frame.geometry.placeInstances( draw, group.batch.instances, first, end ) ) return false;
+		hooks.probe()?.characterCount( "placed-rows", Math.max( 0, end - first ) );
+		return true;
+	}
+
+	/*
+	================
 	uploadPalette
 
 	The draw's bones from the batch's CPU palette for its rows.
@@ -303,7 +322,8 @@ export function createCharacterDraws( ports: DrawPorts ) {
 		let draw = batch.draws[p];
 		const full = !draw || fading || !!streams.appearance || !!streams.pointLights || !!stream?.mappingChanged;
 		if ( !draw ) draw = uploadPrimitive( frame, group, p, batch.instances, stream?.offsets );
-		if ( group.instancesChanged || full ) {
+		const placed = !full && group.instancesChanged && placeRows( frame, group, draw );
+		if ( !placed && (group.instancesChanged || full) ) {
 			draw = updateInstances( frame, group, draw, streams, stream?.offsets, full );
 		}
 		batch.draws[p] = draw;
@@ -353,7 +373,8 @@ export function createCharacterDraws( ports: DrawPorts ) {
 			draw = firstSkinned( frame, group, p, streams );
 		} else {
 			const full = fading || !!streams.appearance || !!streams.pointLights || !!stream?.mappingChanged;
-			const changed = group.instancesChanged || full;
+			const placed = !full && group.instancesChanged && placeRows( frame, group, draw );
+			const changed = !placed && (group.instancesChanged || full);
 			if ( changed ) draw = updateInstances( frame, group, draw, streams, stream?.offsets, full );
 			batch.draws[p] = draw;
 			if ( !stream ) uploadPalette( frame, group, draw, p );

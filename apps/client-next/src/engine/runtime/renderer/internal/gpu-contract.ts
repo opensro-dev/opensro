@@ -515,6 +515,10 @@ export interface GeometryCommands {
 	// cloth draw's command for this frame on plan's state (false: draw is
 	// not a live cloth draw, nothing queued).
 	clothAvailable?(): boolean;
+	// Rows [first, end) of a character draw take their instance matrices
+	// from matrices, the batch's table, on the GPU (device/placement-pass.ts);
+	// the other row fields and the count stay. False: update the instances.
+	placeInstances?( draw: GeometryDraw, matrices: Float32Array, first: number, end: number ): boolean;
 	// Whether the particle pass runs emitted particles' ticks on the GPU
 	// (device/particle-shader.ts advanceTicks): its pipeline is built.
 	particleTicks?(): boolean;

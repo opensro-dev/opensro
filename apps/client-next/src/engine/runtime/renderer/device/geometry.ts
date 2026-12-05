@@ -49,6 +49,7 @@ import type { createParticlePresentation } from "./particles";
 import { destroyNow, type Retire } from "./retirement";
 import { createSocketPass, createSocketPipeline, type SocketPass } from "./socket-pass";
 import { createClothPass } from "./cloth-pass";
+import { createPlacementPass } from "./placement-pass";
 import type { ClothGpuPlan } from "@/engine/foundation/animation/cloth-gpu-plan";
 import type { ClothCommand } from "@/engine/foundation/animation/cloth-schedule";
 import { createWeatherParticles } from "./weather-particles";
@@ -180,6 +181,8 @@ export function createGeometryResources(
 	const socketChannels = new Set<SocketPass>();
 	// GPU cloth: every skinned cloth draw's solver (cloth-pass.ts).
 	const cloth = createClothPass( created, registry, retire );
+	// Character instance matrices from a batch table (placement-pass.ts).
+	const placement = createPlacementPass( created, registry, retire );
 	// The scratch calls of the two positional commands with most streams,
 	// refilled on every call: a ribbon or a batch updates every frame.
 	const positionUpdate: PositionUpdate = { positions: NO_FLOATS };
@@ -448,6 +451,10 @@ export function createGeometryResources(
 		release( draw: GeometryDraw ) {
 			lifetime.release( draw );
 			cloth.forget( draw );
+			placement.forget( draw );
+		},
+		placeInstances( draw: GeometryDraw, matrices: Float32Array, first: number, end: number ) {
+			return placement.place( draw, matrices, first, end );
 		},
 		clothAvailable() {
 			return cloth.available();
@@ -521,6 +528,7 @@ export function createGeometryResources(
 		prepare
 
 		The frame's compute passes, in order: the culls and weather, the
+		character placements (instance matrices the later passes read), the
 		skeletal pass, each socket channel (which reads the skeletal pass's
 		bones), the cloth solvers (which read this frame's palettes), the
 		particles and the character shadows.
@@ -530,6 +538,7 @@ export function createGeometryResources(
 			indexCull.encode( encoder, timing );
 			weatherParticles.encode( encoder, timing );
 			objectCull.encode( encoder, timing );
+			placement.encode( encoder, timing );
 			animation?.encode( encoder, timing );
 			for ( const channel of socketChannels ) channel.encode( encoder, timing );
 			cloth.encode( encoder, timing );
@@ -579,6 +588,7 @@ export function createGeometryResources(
 			for ( const channel of socketChannels ) channel.dispose();
 			socketChannels.clear();
 			cloth.dispose();
+			placement.dispose();
 			animation?.dispose();
 			particles?.dispose();
 			for ( const buffers of registry.buffers.values() ) {
