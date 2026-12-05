@@ -323,9 +323,11 @@ type Character struct {
 	TransformMode uint8 `json:"-"`
 	// TransformShape and TransformEquipment are a Duplicate's copy of the
 	// other player's record byte and nine worn slots (the server's copy
-	// step).
+	// step). The slots ride behind a pointer: the block exists only while
+	// a Duplicate wears it, and a value array would tax every copy of the
+	// record (the tick allocation guard) with nine dead words.
 	TransformShape     uint8          `json:"-"`
-	TransformEquipment [9]uint32      `json:"-"`
+	TransformEquipment *[9]uint32     `json:"-"`
 	BuybackNext        uint32         `json:"buybackNext,omitempty"`
 	Buyback            []BuybackEntry `json:"-"`
 	BuybackSession     uint64         `json:"-"`

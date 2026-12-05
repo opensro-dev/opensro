@@ -154,7 +154,7 @@ func cloneCharacterCompanion(source *Character) *Character {
 		BattleUntilMs: source.BattleUntilMs, Job: source.Job, GMPrivilege: source.GMPrivilege, GMCapabilities: source.GMCapabilities,
 		PublicHidden: source.PublicHidden, TransformRefObjID: source.TransformRefObjID,
 		TransformMode: source.TransformMode, TransformShape: source.TransformShape,
-		TransformEquipment: source.TransformEquipment,
+		TransformEquipment: clonePointer(source.TransformEquipment),
 	}
 	clone.PK = clonePointer(source.PK)
 	clone.EventMembership = clonePointer(source.EventMembership)
@@ -273,6 +273,7 @@ func cloneCharacterFilteredFrom(source *Character, rows cloneRows, previous *Cha
 	clone.Online = stagedChild(source.Online, previousChild.Online, cloneOnlineRecord)
 	clone.EventMembership = stagedChild(source.EventMembership, previousChild.EventMembership, clonePointer)
 	clone.Aggressions = stagedChild(source.Aggressions, previousChild.Aggressions, cloneMapValue)
+	clone.TransformEquipment = stagedChild(source.TransformEquipment, previousChild.TransformEquipment, clonePointer)
 
 	clone.RaceIndex = stagedChild(source.RaceIndex, previousChild.RaceIndex, clonePointer)
 	clone.Gender = stagedChild(source.Gender, previousChild.Gender, clonePointer)
@@ -331,6 +332,7 @@ func cloneCharacterFilteredFrom(source *Character, rows cloneRows, previous *Cha
 	clone.ItemRefCooldowns = stagedChild(source.ItemRefCooldowns, previousChild.ItemRefCooldowns, cloneMapValue)
 	clone.InstanceGroupCooldowns = stagedChild(source.InstanceGroupCooldowns, previousChild.InstanceGroupCooldowns, cloneMapValue)
 	clone.CollectionBook = stagedChild(source.CollectionBook, previousChild.CollectionBook, cloneMapValue)
+	clone.OwnedTitles = stagedChild(source.OwnedTitles, previousChild.OwnedTitles, cloneOwnedTitleRows)
 	clone.TimedSkillJobs = stagedChild(source.TimedSkillJobs, previousChild.TimedSkillJobs, cloneSlice)
 	if rows == rowsEquipment {
 		clone.AvatarInventory = nil
@@ -392,6 +394,22 @@ func cloneSlice[T any](source []T) []T {
 	clone := make([]T, len(source))
 	copy(clone, source)
 	return clone
+}
+
+/*
+================
+cloneOwnedTitleRows
+
+Detach the owned title list behind its pointer, keeping absence
+absent: a character that never earned a title clones to the same nil.
+================
+*/
+func cloneOwnedTitleRows(source *OwnedTitleRows) *OwnedTitleRows {
+	if source == nil {
+		return nil
+	}
+	rows := OwnedTitleRows(cloneSlice(*source))
+	return &rows
 }
 
 /*
