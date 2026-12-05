@@ -15,6 +15,8 @@ package quest
 
 import (
 	"testing"
+
+	"opensro.online/server/internal/testsupport/clientdata"
 )
 
 /*
@@ -28,6 +30,7 @@ minutes converted to seconds instead of reading expired.
 ================
 */
 func TestTimedQuestCountsOnlyInWorldSeconds(t *testing.T) {
+	clientdata.RequireGameData(t)
 	rt := testRuntime(t)
 	base, _ := rt.Defs.ByCodename("QSP_ALL_POTION_1")
 	def := *base
