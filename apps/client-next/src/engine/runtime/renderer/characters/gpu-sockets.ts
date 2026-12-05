@@ -168,7 +168,7 @@ export function createGpuSockets( poses: CharacterPoses ) {
 		actors: new Float64Array( 0 )
 	}) );
 	// The landed readback: its ticket, bones and each key's row in them.
-	let landed = 0, bones = new Float32Array( 0 );
+	let landed = 0, bones: Float32Array = new Float32Array( 0 );
 	const landedRows = new Map<number, number>();
 	let channel: SocketChannel | null = null, channelOf: GeometryCommands | null = null;
 	// The frame cache whose placements record jobs (begin); null records none.

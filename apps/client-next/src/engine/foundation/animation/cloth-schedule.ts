@@ -30,7 +30,8 @@ import type { ClothGpuPlan } from "./cloth-gpu-plan";
 // cloth.ts: the step and the accumulator cap (A9EFB0).
 const STEP_MS = 50;
 const MAX_ACCUMULATOR_MS = 200;
-export const CLOTH_MAX_STEPS = MAX_ACCUMULATOR_MS / STEP_MS;
+// MAX_ACCUMULATOR_MS / STEP_MS.
+export const CLOTH_MAX_STEPS = 4;
 // A77530: positive speed clamps to .2..1 before scaling by 900; +100.
 const WIND_MIN = 0.2;
 const WIND_MAX = 1;

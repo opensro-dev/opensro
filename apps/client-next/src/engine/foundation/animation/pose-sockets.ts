@@ -14,8 +14,9 @@ both weapons carry an identically named marker.
 import type { CharacterModel } from "@/engine/contracts/character";
 import { createAttachmentBindPose } from "./equipment-sockets";
 
-// An attached equipment branch's node name; the capture is its marker.
-const EQUIPMENT_MARKER = /^equipment:\d+:[^:]+:(.+)$/;
+// An attached equipment branch's node name pattern; the capture is its
+// marker (a string: shared module state is a literal, never a RegExp).
+const EQUIPMENT_MARKER = "^equipment:\d+:[^:]+:(.+)$";
 // A branch's own root, never a marker.
 const BRANCH_ROOT = "$root";
 // A 4x4 matrix's column stride and its rotation's size.
@@ -34,11 +35,11 @@ marker by its bare name, first come first served.
 ================
 */
 function socketTable( model: CharacterModel ): Map<string, number> {
-	const sockets = new Map<string, number>();
+	const sockets = new Map<string, number>(), pattern = new RegExp( EQUIPMENT_MARKER );
 	for ( let index = 0; index < model.nodes.length; index++ ) {
 		const name = model.nodes[index]!.name;
 		if ( !sockets.has( name ) ) sockets.set( name, index );
-		const marker = EQUIPMENT_MARKER.exec( name )?.[1];
+		const marker = pattern.exec( name )?.[1];
 		if ( marker && marker !== BRANCH_ROOT && !sockets.has( marker ) ) sockets.set( marker, index );
 	}
 	return sockets;

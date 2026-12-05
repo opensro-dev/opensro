@@ -63,6 +63,9 @@ import type { GeometryDraw, GpuTimingFrame } from "../internal/gpu-contract";
 import type { DrawRegistry } from "./geometry-types";
 import { destroyNow, type Retire } from "./retirement";
 
+// GPUShaderStage.COMPUTE (the WebGPU flag value): read here, not from the
+// global, which a module may be created without (Node fakes).
+const SHADER_STAGE_COMPUTE = 0x4;
 const WORD_BYTES = 4;
 // Invocations a cloth's workgroup.
 const WORKGROUP = 64;
@@ -361,7 +364,7 @@ createClothPass
 ================
 */
 export function createClothPass( device: GPUDevice, registry: DrawRegistry, retire: Retire = destroyNow ) {
-	const compute = GPUShaderStage.COMPUTE;
+	const compute = SHADER_STAGE_COMPUTE;
 	const storage = ( binding: number, type: GPUBufferBindingType ) => ({
 		binding,
 		visibility: compute,
@@ -400,7 +403,7 @@ export function createClothPass( device: GPUDevice, registry: DrawRegistry, reti
 	function createState( plan: ClothGpuPlan ): ClothState {
 		const usage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST;
 		const planBuffer = device.createBuffer( { label: "cloth-plan", size: plan.words.byteLength, usage } );
-		device.queue.writeBuffer( planBuffer, 0, plan.words );
+		device.queue.writeBuffer( planBuffer, 0, plan.words.buffer, plan.words.byteOffset, plan.words.byteLength );
 		const slots = Math.max( 1, plan.slots.length );
 		const state = device.createBuffer( { label: "cloth-state", size: slots * STATE_FLOATS * WORD_BYTES, usage } );
 		const gustWords = Math.ceil( plan.integrated / GUST_BITS );

@@ -69,7 +69,12 @@ createSharedPalettes
 ================
 */
 export function createSharedPalettes( ports: PalettePorts ) {
-	const { current, retire, animation, stores } = ports;
+	// One read a port (not a destructuring), so the execution map follows each
+	// callback the ports carry (tools/execution/facts.mjs).
+	const current = ports.current;
+	const retire = ports.retire;
+	const animation = ports.animation;
+	const stores = ports.stores;
 	const palettes = new Map<Float32Array, SharedPalette>();
 	// The CPU-refused slots' bytes written beside the skeletal pass.
 	let mixedCpuUploadBytes = 0;

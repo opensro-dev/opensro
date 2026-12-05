@@ -966,7 +966,10 @@
 				"updateEquipmentGlow",
 				"presentParticles",
 				"writeVertices",
-				"writeClothStream"
+				"writeClothStream",
+				"particleTicks",
+				"placeInstances",
+				"clothStep"
 			]
 		},
 		{
@@ -2367,7 +2370,7 @@
 		},
 		{
 			"consumer": "src/engine/runtime/renderer/frame/frame.ts",
-			"provider": "src/engine/runtime/renderer/device/geometry.ts",
+			"provider": "src/engine/runtime/renderer/device/geometry-bindings.ts",
 			"functions": [
 				"encode"
 			]
@@ -3621,6 +3624,21 @@
 			"consumer": "src/engine/runtime/viewer-runtime.ts",
 			"provider": "src/engine/runtime/renderer/renderer.ts",
 			"functions": ["createRenderer", "textureFeatures", "dispose"]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/characters/character-emitters.ts",
+			"provider": "src/engine/runtime/renderer/device/geometry.ts",
+			"functions": ["particleTicks"]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/characters/character-cloth.ts",
+			"provider": "src/engine/runtime/renderer/device/geometry.ts",
+			"functions": ["clothAvailable"]
+		},
+		{
+			"consumer": "src/engine/foundation/animation/cloth-schedule.ts",
+			"provider": "src/engine/runtime/renderer/characters/character-cloth.ts",
+			"functions": ["clothRandom"]
 		}
 	],
 	"boundaries": [
@@ -6744,6 +6762,69 @@
 			"function": "callback:map:0",
 			"kind": "callback",
 			"reason": "The UI lends the frame resource size lookup to the later underbar menu frame."
+		},
+		{
+			"file": "src/engine/runtime/renderer/characters/character-draws.ts",
+			"expression": "probe?.characterCount",
+			"function": "placeRows",
+			"kind": "callback",
+			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
+		},
+		{
+			"file": "src/engine/runtime/renderer/characters/character-poses.ts",
+			"expression": "state.lod.sample",
+			"function": "resolvePose",
+			"kind": "callback",
+			"reason": "The pose's animation level-of-detail sampler, set by the pose owner for the actor's significance."
+		},
+		{
+			"file": "src/engine/runtime/renderer/characters/gpu-sockets.ts",
+			"expression": "channel?.readback",
+			"function": "land",
+			"kind": "callback",
+			"reason": "The geometry's optional GPU socket channel (device/socket-pass.ts), present only on a device with the skeletal pass."
+		},
+		{
+			"file": "src/engine/runtime/renderer/characters/gpu-sockets.ts",
+			"expression": "channel?.dispose",
+			"function": "begin",
+			"kind": "callback",
+			"reason": "The geometry's optional GPU socket channel (device/socket-pass.ts), present only on a device with the skeletal pass."
+		},
+		{
+			"file": "src/engine/runtime/renderer/characters/gpu-sockets.ts",
+			"expression": "geometry.socketChannel",
+			"function": "begin",
+			"kind": "callback",
+			"reason": "The geometry's optional GPU socket channel (device/socket-pass.ts), present only on a device with the skeletal pass."
+		},
+		{
+			"file": "src/engine/runtime/renderer/characters/gpu-sockets.ts",
+			"expression": "channel?.available",
+			"function": "begin",
+			"kind": "callback",
+			"reason": "The geometry's optional GPU socket channel (device/socket-pass.ts), present only on a device with the skeletal pass."
+		},
+		{
+			"file": "src/engine/runtime/renderer/characters/gpu-sockets.ts",
+			"expression": "channel?.available",
+			"function": "queue",
+			"kind": "callback",
+			"reason": "The geometry's optional GPU socket channel (device/socket-pass.ts), present only on a device with the skeletal pass."
+		},
+		{
+			"file": "src/engine/runtime/renderer/characters/gpu-sockets.ts",
+			"expression": "channel.queue",
+			"function": "queue",
+			"kind": "callback",
+			"reason": "The geometry's optional GPU socket channel (device/socket-pass.ts), present only on a device with the skeletal pass."
+		},
+		{
+			"file": "src/engine/runtime/renderer/characters/gpu-sockets.ts",
+			"expression": "channel?.dispose",
+			"function": "dispose",
+			"kind": "callback",
+			"reason": "The geometry's optional GPU socket channel (device/socket-pass.ts), present only on a device with the skeletal pass."
 		}
 	],
 	"sequences": [

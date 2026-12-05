@@ -249,9 +249,13 @@ export function createSocketPass(
 	let binding: GPUBindGroup | undefined, ticket = 0;
 	// The newest landed readback, one record rewritten in place; ticket 0
 	// until one lands.
-	const latest = { ticket: 0, bones: new Float32Array( 0 ), count: 0 };
+	const latest: { ticket: number; bones: Float32Array; count: number; } = {
+		ticket: 0,
+		bones: new Float32Array( 0 ),
+		count: 0
+	};
 	let queued: SocketJobs | null = null, dispatches = 0, readbacks = 0;
-	const targets: Target[] = [];
+	const targets: (Target | null)[] = [];
 	const levelData = new Uint32Array( SOCKET_MAX_LEVELS * LEVEL_STRIDE / WORD_BYTES );
 	const levelFloats = new Float32Array( levelData.buffer );
 	const levels = device.createBuffer( {

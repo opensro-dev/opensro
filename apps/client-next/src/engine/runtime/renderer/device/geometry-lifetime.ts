@@ -170,7 +170,18 @@ createGeometryLifetime
 ================
 */
 export function createGeometryLifetime( ports: LifetimePorts ) {
-	const { current, fail, registry, images, stores, meshes, palettes, bindings, tables, shadows } = ports;
+	// One read a port (not a destructuring), so the execution map follows each
+	// callback the ports carry (tools/execution/facts.mjs).
+	const current = ports.current;
+	const fail = ports.fail;
+	const registry = ports.registry;
+	const images = ports.images;
+	const stores = ports.stores;
+	const meshes = ports.meshes;
+	const palettes = ports.palettes;
+	const bindings = ports.bindings;
+	const tables = ports.tables;
+	const shadows = ports.shadows;
 	// Released draws and their release records (releasedDraw).
 	const releasedDraws = new WeakMap<GeometryDraw, { atMs: number; error: Error; }>();
 

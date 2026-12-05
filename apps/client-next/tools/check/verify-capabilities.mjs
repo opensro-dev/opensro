@@ -94,6 +94,25 @@ const indexCull = runtime + "renderer/device/index-cull.ts";
 // The resident GPU weather drops (#4692).
 const weatherParticles = runtime + "renderer/device/weather-particles.ts";
 const objectCull = runtime + "renderer/device/object-cull.ts";
+// Geometry's parts (the split of geometry.ts by responsibility): each owns
+// what geometry owned for its share, on geometry's device and encoder.
+const geometryParts = [
+	"bindings",
+	"instance-tables",
+	"lifetime",
+	"material",
+	"meshes",
+	"palettes",
+	"shadows",
+	"stores",
+	"streams"
+].map( part => runtime + `renderer/device/geometry-${part}.ts` );
+// The GPU-resident character passes geometry prepares on the frame encoder:
+// sockets (with their bone and world readback), cloth and placements.
+const socketPass = runtime + "renderer/device/socket-pass.ts";
+const clothPass = runtime + "renderer/device/cloth-pass.ts";
+const placementPass = runtime + "renderer/device/placement-pass.ts";
+const characterPasses = [ socketPass, clothPass, placementPass ];
 // The particle pass's resident material frame tables (#4692).
 const particleMaterials = runtime + "renderer/device/particle-materials.ts";
 const geometryUploads = runtime + "renderer/device/geometry-uploads.ts";
@@ -101,6 +120,8 @@ const geometryUploads = runtime + "renderer/device/geometry-uploads.ts";
 const bufferSlabs = runtime + "renderer/device/buffer-slabs.ts";
 const deviceInternals = [
 	allocationMeter,
+	...geometryParts,
+	...characterPasses,
 	// The GPU-resident culls and weather drops (#4692) take the device as
 	// particles.ts does: created and retired by geometry preparation.
 	indexCull,
@@ -289,6 +310,33 @@ for (
 		"popErrorScope"
 	]
 ) rules[name].push( geometry );
+for (
+	const name of [
+		"createBuffer",
+		"createTexture",
+		"createBindGroup",
+		"writeBuffer",
+		"writeTexture",
+		"pushErrorScope",
+		"popErrorScope",
+		"createSampler"
+	]
+) rules[name] ??= [], rules[name].push( ...geometryParts );
+// The character passes: their shaders, layouts, pipelines, buffers and
+// bind groups, encoded by geometry preparation; sockets map their readback.
+for (
+	const name of [
+		"createShaderModule",
+		"createBindGroupLayout",
+		"createPipelineLayout",
+		"createComputePipelineAsync",
+		"createBuffer",
+		"createBindGroup",
+		"writeBuffer",
+		"beginComputePass"
+	]
+) rules[name] ??= [], rules[name].push( ...characterPasses );
+for ( const name of [ "mapAsync", "getMappedRange" ] ) rules[name].push( socketPass );
 // The sun cascade's comparison sampler (bindings 13/14) is geometry-owned:
 // every world draw binds it, so it lives with the draws' other samplers.
 rules.createSampler.push( geometry );
@@ -604,6 +652,8 @@ export function verifyCapabilities( base = root ) {
 					weatherParticles,
 					objectCull,
 					geometry,
+					...geometryParts,
+					...characterPasses,
 					shadows,
 					sunShadow,
 					waterReflection,

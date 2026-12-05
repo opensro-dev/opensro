@@ -28,6 +28,9 @@ import type { GeometryDraw, GpuTimingFrame } from "../internal/gpu-contract";
 import { destroyNow, type Retire } from "./retirement";
 import type { DrawRegistry } from "./geometry-types";
 
+// GPUShaderStage.COMPUTE (the WebGPU flag value): read here, not from the
+// global, which a module may be created without (Node fakes).
+const SHADER_STAGE_COMPUTE = 0x4;
 // A matrix's floats and bytes; an instance row's vec4s (INSTANCE_ROW_BYTES).
 const MATRIX_FLOATS = 16;
 const MATRIX_BYTES = MATRIX_FLOATS * 4;
@@ -94,7 +97,7 @@ createPlacementPass
 ================
 */
 export function createPlacementPass( device: GPUDevice, registry: DrawRegistry, retire: Retire = destroyNow ) {
-	const compute = GPUShaderStage.COMPUTE;
+	const compute = SHADER_STAGE_COMPUTE;
 	const layout = device.createBindGroupLayout( {
 		label: "character-placement",
 		entries: [
@@ -132,7 +135,7 @@ export function createPlacementPass( device: GPUDevice, registry: DrawRegistry, 
 			const usage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST;
 			const size = matrices.byteLength;
 			const buffer = device.createBuffer( { label: "character-placement-table", size, usage } );
-			device.queue.writeBuffer( buffer, 0, matrices );
+			device.queue.writeBuffer( buffer, 0, matrices.buffer, matrices.byteOffset, matrices.byteLength );
 			table = { buffer, capacity: matrices.byteLength, uploaded: frame, users: table?.users ?? new Set() };
 			tables.set( matrices, table );
 			return table;
@@ -240,7 +243,7 @@ export function createPlacementPass( device: GPUDevice, registry: DrawRegistry, 
 			job.words[0] = first;
 			job.words[1] = end;
 			job.words[2] = ROW_VEC4S;
-			device.queue.writeBuffer( job.params, 0, job.words );
+			device.queue.writeBuffer( job.params, 0, job.words.buffer, 0, PARAM_BYTES );
 			job.groups = Math.ceil( Math.max( 0, end - first ) / WORKGROUP );
 			if ( job.groups ) queued.push( draw );
 			return true;

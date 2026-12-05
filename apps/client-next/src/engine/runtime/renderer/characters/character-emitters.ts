@@ -417,7 +417,7 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 	function advanceBirthEmitter(
 		actor: CharacterActor,
 		model: CharacterModel,
-		history: ParticleHistory,
+		history: EmitterHistory,
 		transform: Float32Array,
 		shift: Shift
 	) {

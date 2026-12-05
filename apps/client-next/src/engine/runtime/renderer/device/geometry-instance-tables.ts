@@ -94,7 +94,16 @@ createGeometryInstances
 ================
 */
 export function createGeometryInstanceTables( ports: InstancePorts ) {
-	const { current, fail, registry, stores, bindings, shadows, objectCull, retire } = ports;
+	// One read a port (not a destructuring), so the execution map follows each
+	// callback the ports carry (tools/execution/facts.mjs).
+	const current = ports.current;
+	const fail = ports.fail;
+	const registry = ports.registry;
+	const stores = ports.stores;
+	const bindings = ports.bindings;
+	const shadows = ports.shadows;
+	const objectCull = ports.objectCull;
+	const retire = ports.retire;
 	const packInstances = createInstancePacking();
 
 	/*

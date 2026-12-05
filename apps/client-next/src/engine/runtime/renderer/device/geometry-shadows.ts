@@ -57,7 +57,16 @@ createGeometryShadows
 ================
 */
 export function createGeometryShadows( ports: ShadowPorts ) {
-	const { current, registry, images, worldUniform, environment, format, scene, retire } = ports;
+	// One read a port (not a destructuring), so the execution map follows each
+	// callback the ports carry (tools/execution/facts.mjs).
+	const current = ports.current;
+	const registry = ports.registry;
+	const images = ports.images;
+	const worldUniform = ports.worldUniform;
+	const environment = ports.environment;
+	const format = ports.format;
+	const scene = ports.scene;
+	const retire = ports.retire;
 	let shadows: ReturnType<typeof createCharacterShadows> | undefined;
 	let sunShadows: ReturnType<typeof createSunShadow> | undefined;
 
@@ -70,17 +79,11 @@ export function createGeometryShadows( ports: ShadowPorts ) {
 	released draw.
 	================
 	*/
-	function casterOf( draw: GeometryDraw, withImage: boolean ) {
+	function casterOf( draw: GeometryDraw ) {
 		const meta = registry.metadata.get( draw ), buffers = registry.buffers.get( draw );
 		if ( !meta || !buffers ) return undefined;
-		const caster = {
-			instances: meta.drawn.instances,
-			material: meta.material,
-			skin: meta.skin,
-			bones: meta.drawn.bones
-		};
-		if ( !withImage ) return caster;
-		return { ...caster, image: meta.image ? images.texture( meta.image ) : undefined };
+		const image = meta.image ? images.texture( meta.image ) : undefined;
+		return { instances: meta.drawn.instances, material: meta.material, skin: meta.skin, bones: meta.drawn.bones, image };
 	}
 
 	/*
@@ -89,10 +92,10 @@ export function createGeometryShadows( ports: ShadowPorts ) {
 	================
 	*/
 	function silhouetteCaster( draw: GeometryDraw ) {
-		return casterOf( draw, false );
+		return casterOf( draw );
 	}
 	function cascadeCaster( draw: GeometryDraw ) {
-		return casterOf( draw, true );
+		return casterOf( draw );
 	}
 
 	/*
@@ -120,8 +123,8 @@ export function createGeometryShadows( ports: ShadowPorts ) {
 	*/
 	function sun() {
 		const offset = ENVIRONMENT_SHADOW_MATRIX_OFFSET;
-		sunShadows ??= createSunShadow( current(), environment, offset, cascadeCaster, retire );
-		return sunShadows;
+		// The assignment's value, returned as is: the execution map follows it.
+		return sunShadows ??= createSunShadow( current(), environment, offset, cascadeCaster, retire );
 	}
 
 	return {

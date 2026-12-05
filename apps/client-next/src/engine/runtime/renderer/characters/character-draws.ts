@@ -273,7 +273,8 @@ export function createCharacterDraws( ports: DrawPorts ) {
 		if ( draw.instanceCount !== rows || !frame.geometry.placeInstances ) return false;
 		const first = Math.min( group.dirtyFirst, rows ), end = Math.min( group.dirtyEnd, rows );
 		if ( !frame.geometry.placeInstances( draw, group.batch.instances, first, end ) ) return false;
-		hooks.probe()?.characterCount( "placed-rows", Math.max( 0, end - first ) );
+		const probe = hooks.probe();
+		probe?.characterCount( "placed-rows", Math.max( 0, end - first ) );
 		return true;
 	}
 

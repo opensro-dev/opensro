@@ -155,7 +155,17 @@ createGeometryBindings
 ================
 */
 export function createGeometryBindings( ports: BindingPorts ) {
-	const { created, current, registry, pipelines, images, environment, scene, shadows, defaultSkin } = ports;
+	// One read a port (not a destructuring), so the execution map follows each
+	// callback the ports carry (tools/execution/facts.mjs).
+	const created = ports.created;
+	const current = ports.current;
+	const registry = ports.registry;
+	const pipelines = ports.pipelines;
+	const images = ports.images;
+	const environment = ports.environment;
+	const scene = ports.scene;
+	const shadows = ports.shadows;
+	const defaultSkin = ports.defaultSkin;
 	let { worldSampler, lightmapSampler } = ports;
 	// 8BA130 fixes water MIN/MAG to linear independently of the video filter.
 	const waterSampler = worldSampler;

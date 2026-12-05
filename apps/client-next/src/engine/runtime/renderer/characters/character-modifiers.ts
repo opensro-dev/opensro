@@ -102,7 +102,7 @@ export function createCharacterModifiers( rowStreams: RowStreams, materialClocks
 		clock: Clock
 	) {
 		const glow = group.model.primitives[index]!.equipmentGlow;
-		if ( !glow || !clock.glow ) return;
+		if ( !glow || !clock?.glow ) return;
 		if ( rowGlow( group, index ) ) {
 			writeRowGlows( geometry, group, draw, index );
 			return;

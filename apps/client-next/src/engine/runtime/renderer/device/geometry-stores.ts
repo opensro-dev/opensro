@@ -45,7 +45,12 @@ createGeometryStores
 ================
 */
 export function createGeometryStores( ports: StorePorts ) {
-	const { created, current, retire, work } = ports;
+	// One read a port (not a destructuring), so the execution map follows each
+	// callback the ports carry (tools/execution/facts.mjs).
+	const created = ports.created;
+	const current = ports.current;
+	const retire = ports.retire;
+	const work = ports.work;
 	const uploads = createGeometryUploads( created, retire, work );
 	const instanceUsage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC;
 	const uniformUsage = GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST;

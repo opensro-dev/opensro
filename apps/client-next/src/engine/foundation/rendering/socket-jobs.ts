@@ -23,11 +23,11 @@ parent is always a job of a lower level, so it is composed first.
 */
 
 // A vec4's floats.
-const VEC4_FLOATS = 4;
 // A record's vec4s, in order: header (parent, flags, level), the native offset
 // (x, y, z), the producer basis (three columns), left, right, post.
 export const SOCKET_JOB_VEC4S = 17;
-export const SOCKET_JOB_FLOATS = SOCKET_JOB_VEC4S * VEC4_FLOATS;
+// SOCKET_JOB_VEC4S vec4s of four floats.
+export const SOCKET_JOB_FLOATS = 68;
 export const SOCKET_JOB_PARENT = 0;
 export const SOCKET_JOB_FLAGS = 1;
 export const SOCKET_JOB_LEVEL = 2;

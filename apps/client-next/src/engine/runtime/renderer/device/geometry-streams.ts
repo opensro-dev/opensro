@@ -150,7 +150,13 @@ createGeometryStreams
 ================
 */
 export function createGeometryStreams( ports: StreamPorts ) {
-	const { current, registry, meshes, stores, objectCull } = ports;
+	// One read a port (not a destructuring), so the execution map follows each
+	// callback the ports carry (tools/execution/facts.mjs).
+	const current = ports.current;
+	const registry = ports.registry;
+	const meshes = ports.meshes;
+	const stores = ports.stores;
+	const objectCull = ports.objectCull;
 
 	/*
 	================
