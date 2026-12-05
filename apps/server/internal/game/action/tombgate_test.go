@@ -18,18 +18,18 @@ import (
 	"opensro.online/server/internal/testsupport/gamedatatest"
 )
 
-// tombGateTestHour is an hour the tests open and close the gate in.
-var tombGateTestHour = time.Date(2026, 11, 23, 14, 0, 0, 0, time.UTC)
+// tombGateTestStart is the morning window's native start, 10:59:12.
+var tombGateTestStart = time.Date(2026, 11, 23, 10, 59, 12, 0, time.UTC)
 
 /*
 ================
 TestTombGateAdmitsOnlyInsideItsWindow
 
 The shipped catalogue's Sarin gate row names the snake gate building.
-The gate catalogue's first city gate, renamed the Sarin gate: at
-14:20 (window closed) a trip through it is refused and costs nothing;
-at 14:05 (open) the same trip enters. Another gate is never refused
-by the schedule.
+The gate catalogue's first city gate, renamed the Sarin gate: an hour
+before the morning window a trip through it is refused and costs
+nothing; five minutes into the window the same trip enters. Another
+gate is never refused by the schedule.
 ================
 */
 func TestTombGateAdmitsOnlyInsideItsWindow(t *testing.T) {
@@ -62,12 +62,12 @@ func TestTombGateAdmitsOnlyInsideItsWindow(t *testing.T) {
 	entered := func(out OpResult) bool {
 		return len(out.Frames) > 0 && out.Frames[0].Opcode == enterworld.OpcodeResetClient
 	}
-	clock.now = tombGateTestHour.Add(20 * time.Minute)
+	clock.now = tombGateTestStart.Add(-time.Hour)
 	gold := *c.Gold
 	if out := travel(); entered(out) || *c.Gold != gold {
 		t.Fatalf("the shut gate let a traveller through: %+v", out)
 	}
-	clock.now = tombGateTestHour.Add(5 * time.Minute)
+	clock.now = tombGateTestStart.Add(5 * time.Minute)
 	if out := travel(); !entered(out) {
 		t.Fatalf("the open gate refused: %+v", out)
 	}
@@ -94,7 +94,7 @@ func TestTombGateAnnouncesEachEdgeOnce(t *testing.T) {
 	rt.ConfigureTombGate(true)
 	rt.tombGate.loc = time.UTC
 	tick := func(at time.Duration) []byte {
-		clock.now = tombGateTestHour.Add(at)
+		clock.now = tombGateTestStart.Add(at)
 		var kinds []byte
 		for _, out := range rt.advanceTombGate(clock.now.UnixMilli()) {
 			for _, frame := range out.Frames {
@@ -109,12 +109,12 @@ func TestTombGateAnnouncesEachEdgeOnce(t *testing.T) {
 		at   time.Duration
 		want []byte
 	}{
-		{-30 * time.Second, nil},                                     // boots shut: silence
-		{time.Second, []byte{tombGateKindOpened}},                    // 14:00:01 opens
-		{5 * time.Minute, nil},                                       // still open
-		{10*time.Minute + 2*time.Second, []byte{tombGateKindClosed}}, // 14:10:01 closed
-		{30 * time.Minute, nil},                                      // still shut
-		{time.Hour + time.Second, []byte{tombGateKindOpened}},        // 15:00:01
+		{-time.Minute, nil},                                        // 10:58:12 boots shut: silence
+		{0, []byte{tombGateKindOpened}},                            // 10:59:12 opens
+		{5 * time.Minute, nil},                                     // still open
+		{10*time.Minute + time.Second, []byte{tombGateKindClosed}}, // 11:09:13 closed
+		{time.Hour, nil},                                           // 11:59:12 still shut
+		{3 * time.Hour, []byte{tombGateKindOpened}},                // 13:59:12 opens again
 	}
 	for _, step := range steps {
 		if got := tick(step.at); string(got) != string(step.want) {
@@ -123,7 +123,7 @@ func TestTombGateAnnouncesEachEdgeOnce(t *testing.T) {
 	}
 	rt.ConfigureTombGate(true)
 	rt.tombGate.loc = time.UTC
-	if got := tick(time.Hour + 3*time.Minute); string(got) != string([]byte{tombGateKindOpened}) {
+	if got := tick(3*time.Hour + 3*time.Minute); string(got) != string([]byte{tombGateKindOpened}) {
 		t.Fatalf("a boot inside the window announced %x", got)
 	}
 }
