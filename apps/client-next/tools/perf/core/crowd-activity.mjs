@@ -85,6 +85,10 @@ const CHAT_LINES = Object.freeze( [
 // put-back moves it from there. A refused take-off asks for the next slot.
 export const BUSY_IMBUE_SKILL = 90;
 const IMBUE_MIN_MS = 5500, IMBUE_MAX_MS = 8000, DRESS_MIN_MS = 3000, DRESS_MAX_MS = 6000;
+// The first imbue comes inside this spread of the crowd starting to act: a
+// busy window opens a few seconds after admission and must already draw the
+// imbue (fps-bench verifyCombatWorkload), not wait a whole recast interval.
+const IMBUE_FIRST_MAX_MS = 1000;
 const CHEST_SOCKET = 1, BAG_SLOTS = Object.freeze( [ 40, 39, 38, 37, 36, 35, 34, 33, 32, 31, 30 ] );
 const OP_ITEM_MOVE_RESULT = 0xb06d, ITEM_MOVE_OK = 1, ITEM_MOVE_DESTINATION = 3;
 const OP_SKILL_CAST_RESULT = 0xb245, CAST_OK = 1, CAST_SUCCESS_BYTES = 10;
@@ -270,15 +274,21 @@ busyScript
 
 A busy peer's second and third clocks, from their own streams of the
 peer's seed so adding them leaves its walk script unchanged: the waits
-between imbue casts and between dress changes.
+between imbue casts and between dress changes. The first imbue comes
+within IMBUE_FIRST_MAX_MS, so the crowd is busy from its first window.
 ================
 */
 export function busyScript( { index, seed } ) {
 	const imbue = createRandom( streamSeed( seed, 0x10000 + index ) );
 	const dress = createRandom( streamSeed( seed, 0x20000 + index ) );
 	const wait = ( random, min, max ) => Math.round( min + random() * (max - min) );
+	let cast = false;
 	return {
-		imbueMs: () => wait( imbue, IMBUE_MIN_MS, IMBUE_MAX_MS ),
+		imbueMs: () => {
+			const first = !cast;
+			cast = true;
+			return first ? wait( imbue, 0, IMBUE_FIRST_MAX_MS ) : wait( imbue, IMBUE_MIN_MS, IMBUE_MAX_MS );
+		},
 		dressMs: () => wait( dress, DRESS_MIN_MS, DRESS_MAX_MS )
 	};
 }
