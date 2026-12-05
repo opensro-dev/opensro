@@ -188,6 +188,7 @@ export function createMallPreview( childBase = MALL_PREVIEW_GID ) {
 					hwanHair: false,
 					mounted: false,
 					weaponHidden: false,
+					shieldHidden: false,
 					attachmentsHidden: false,
 					fortressIndex: -1,
 					player: true,

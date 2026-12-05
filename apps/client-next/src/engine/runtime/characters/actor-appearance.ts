@@ -12,7 +12,7 @@ the per-actor loop: a loop `continue` is `return null` here.
 */
 import { carryClock } from "@/engine/foundation/animation/actor-clock";
 import { dressedAvatars } from "@/engine/foundation/gameplay/avatar-socket";
-import { costumeHidesWeapon, visualChangeAvatars } from "@/engine/foundation/animation/visual-changes";
+import { costumeArmsAway, visualChangeAvatars } from "@/engine/foundation/animation/visual-changes";
 import { castAnimating } from "@/engine/foundation/animation/auxiliary-motion";
 import { fortressAppearance } from "@/engine/foundation/animation/fortress-appearance";
 import { isGoldHeapType, isSurvivalPowerEgg } from "@/engine/foundation/gameplay/ground-item";
@@ -123,15 +123,16 @@ export function createActorAppearance( owner: ActorOwner ) {
 	}
 	/*
 	================
-	costumeWeaponHidden
+	armsAway
 
-	Whether the Devil's Spirit costume puts the entity's weapon away this
-	frame: while no skill animates (#4407, visual-changes.ts
-	costumeHidesWeapon). The stamp and the resolve both add it to the
-	effects' hidden weapon, so a cast starting or ending redresses.
+	Whether the Devil's Spirit costume puts the entity's hand items away
+	this frame: while no skill animates (#4407, visual-changes.ts
+	costumeArmsAway). The stamp and the resolve both add it to the
+	effects' hidden weapon, and the resolve also hides the shield on it,
+	so a cast starting or ending redresses.
 	================
 	*/
-	function costumeWeaponHidden( entity: EntityState, frame: ActorFrame ): boolean {
+	function armsAway( entity: EntityState, frame: ActorFrame ): boolean {
 		const costumed = visualChangeAvatars(
 			entity.gid,
 			frame.gameplay?.attachedEffects,
@@ -141,7 +142,7 @@ export function createActorAppearance( owner: ActorOwner ) {
 			frame.castByActor.get( entity.gid ),
 			frame.actionLayersByActor.get( entity.gid )?.length ?? 0
 		);
-		return costumeHidesWeapon( costumed, casting );
+		return costumeArmsAway( costumed, casting );
 	}
 	// The stamp resolve fills each frame; a due entity's is copied before
 	// resolve, and only a steady resolve retains the copy.
@@ -175,7 +176,7 @@ export function createActorAppearance( owner: ActorOwner ) {
 		stamp.disguise = referenceAppearances.get( entity.gid );
 		stamp.skin = activeSkin( entity );
 		stamp.local = entity.gid === gameplay?.localGid;
-		stamp.weaponHidden = effects.appearance( entity.gid ).weaponHidden || costumeWeaponHidden( entity, frame );
+		stamp.weaponHidden = effects.appearance( entity.gid ).weaponHidden || armsAway( entity, frame );
 		stamp.emoteHidden = !!presentationState.idleStates.get( entity.gid )?.attachmentsHidden;
 		stamp.dead = !!state?.dead;
 		stamp.fortressIndex = state?.fortressIndex;
@@ -428,6 +429,7 @@ export function createActorAppearance( owner: ActorOwner ) {
 							hwanHair: false,
 							mounted: entity.mountedOn !== undefined,
 							weaponHidden: false,
+							shieldHidden: false,
 							attachmentsHidden: false,
 							fortressIndex: -1,
 							player: entity.kind === "player" || entity.kind === "local-player",
@@ -447,8 +449,8 @@ export function createActorAppearance( owner: ActorOwner ) {
 					published.manifest >= 3
 				) {
 					const equipment = wornEquipment( entity, gameplay );
-					const hidden = effects.appearance( entity.gid ).weaponHidden ||
-						costumeWeaponHidden( entity, frame );
+					const arms = armsAway( entity, frame );
+					const hidden = effects.appearance( entity.gid ).weaponHidden || arms;
 					const hwanHair = entity.appearanceState?.[2] === 1 &&
 						resource.codename.startsWith( "CHAR_CH_" );
 					const freezeWear = defaultWearFrozen(
@@ -509,6 +511,7 @@ export function createActorAppearance( owner: ActorOwner ) {
 							hwanHair,
 							mounted: entity.mountedOn !== undefined,
 							weaponHidden: hidden,
+							shieldHidden: arms,
 							attachmentsHidden,
 							fortressIndex,
 							player,
@@ -537,6 +540,7 @@ export function createActorAppearance( owner: ActorOwner ) {
 									hwanHair,
 									mounted: entity.mountedOn !== undefined,
 									weaponHidden: hidden,
+									shieldHidden: arms,
 									attachmentsHidden,
 									fortressIndex,
 									player,
