@@ -378,6 +378,10 @@ export interface ExperimentalOptions {
 	// interface (CNIFUnderMenuBar, CNIFMinimap, the v1.696 resinfo windows)
 	// in place of v1.150's. Off unless turned on; off, every window is v1.150's.
 	readonly v1696Interface: boolean;
+	// Port-only, not native (#3917): the guild manager's GP history row
+	// in the NPC talk menu (the later client's read). Off unless turned
+	// on; off, the manager's menu is the native 5D9100 list.
+	readonly guildGpHistory: boolean;
 }
 
 /*
@@ -629,7 +633,8 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		jobHonor: enabled( "jobHonor" ),
 		attendanceCalendar: enabled( "attendanceCalendar" ),
 		maintenanceNotice: enabled( "maintenanceNotice" ),
-		v1696Interface: enabled( "v1696Interface" )
+		v1696Interface: enabled( "v1696Interface" ),
+		guildGpHistory: enabled( "guildGpHistory" )
 	};
 }
 

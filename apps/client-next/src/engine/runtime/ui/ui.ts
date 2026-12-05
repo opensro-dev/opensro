@@ -19947,7 +19947,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						canWithdrawSkill: !!(capabilities & 0x200),
 						// 5D9100 lists the guild set ahead of the job menu.
 						jobRows: [
-							...guildManagerRows( capabilities, game.social?.guild, game.social?.localName ?? "" ).map(
+							...guildManagerRows(
+								capabilities,
+								game.social?.guild,
+								game.social?.localName ?? "",
+								experimental.state().saved.guildGpHistory
+							).map(
 								row => ({
 									id: "npc-guild:" + row.row,
 									label: copy( row.symbol )

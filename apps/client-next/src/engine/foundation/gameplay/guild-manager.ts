@@ -122,7 +122,8 @@ guildManagerRows
 export function guildManagerRows(
 	capabilities: number,
 	guild: Guild | null | undefined,
-	localName: string
+	localName: string,
+	gpHistory: boolean
 ): readonly { readonly row: GuildManagerRow; readonly symbol: string; }[] {
 	if ( !(capabilities & GUILD_CAPABILITY) ) return [];
 	const rows: GuildManagerRow[] = [];
@@ -135,9 +136,10 @@ export function guildManagerRows(
 		);
 		rows.push( guild.votes?.some( v => v.kind === MASTER_RELEASE_VOTE ) ? "vote" : "release" );
 		// Port-only (#3917): the later client's GP usage history read
-		// stands at this manager (the server's 0x7501 gate), so every
-		// member's menu offers it here.
-		rows.push( "gp-history" );
+		// stands at this manager (the server's 0x7501 gate), offered
+		// only with its Experimental row on; off, the list is
+		// 5D9100's own.
+		if ( gpHistory ) rows.push( "gp-history" );
 		rows.push( "warehouse" );
 	}
 	return rows.map( row => ({ row, symbol: rowLabel( row ) }) );
