@@ -55,6 +55,17 @@ test("trigger notices route the notify and system windows", () => {
 	assert.throws( () => godTriggerNotice( 0x300c, new Uint8Array( [ 0x1c, 0x0c, 1, 5, 0, 0x41 ] ) ) );
 });
 
+test("the layer-close alert reads its minutes byte", () => {
+	assert.deepEqual( godTriggerNotice( 0x300c, new Uint8Array( [ 0x1a, 0x0c, 60 ] ) ), {
+		key: "UIIT_PORT_INSTANCE_CLOSE_ALERT",
+		value: 60,
+		nativeType: 0,
+		banner: true
+	} );
+	assert.throws( () => godTriggerNotice( 0x300c, new Uint8Array( [ 0x1a, 0x0c ] ) ) );
+	assert.throws( () => godTriggerNotice( 0x300c, new Uint8Array( [ 0x1a, 0x0c, 5, 0 ] ) ) );
+});
+
 test("event zone state reads only the OBJECT kind", () => {
 	const payload = Uint8Array.from( [ 0x04, 0x03, 0x02, 0x01, 0x10, 0x01 ] );
 	assert.deepEqual( eventZoneState( payload ), { gid: 0x01020304, kind: 0x10, flag: 1 } );

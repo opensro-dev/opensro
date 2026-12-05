@@ -36,9 +36,15 @@ import (
 
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/simulation"
 )
+
+// instanceCloseWarningMinuteMs is one minute on the layer clock: the
+// close alert carries whole minutes, as the native rows are minute
+// multiples (#5284).
+const instanceCloseWarningMinuteMs int64 = 60 * 1000
 
 /*
 ================
@@ -54,6 +60,12 @@ type InstanceOpenRequest struct {
 	Definition    instance.DefinitionID
 	DeadlineMs    int64
 	EmptyRemainMs int64
+	// CloseWarningsMs are the remaining-time marks (descending) at which
+	// the layer's residents are warned that it will close: the native
+	// disappearance rows of the layer's group, handed over at open as
+	// native layer creation hands them to the layer (#5284). Empty means
+	// the layer closes without warning.
+	CloseWarningsMs []int64
 }
 
 /*
@@ -87,6 +99,11 @@ type trackedInstanceWorld struct {
 	allocation    uint64
 	emptyRemainMs int64
 	emptySinceMs  int64
+	// closeWarningsMs is the normalized (descending, distinct) form of
+	// the open request's marks; closeWarningsSent counts how many the
+	// tick has already fired or skipped past (#5284).
+	closeWarningsMs   []int64
+	closeWarningsSent int
 }
 
 /*
@@ -136,8 +153,9 @@ func (rt *Runtime) OpenInstanceWorld(req InstanceOpenRequest) (instance.Lease, i
 		return instance.Lease{}, instance.AllocationFull
 	}
 	rt.instanceWorlds.Store(instanceWorldKey{division: req.Division, id: lease.ID},
-		trackedInstanceWorld{lease: lease, deadlineMs: req.DeadlineMs, allocation: binary.LittleEndian.Uint64(nonce[:]),
-			emptyRemainMs: req.EmptyRemainMs, emptySinceMs: rt.Now().UnixMilli()})
+		&trackedInstanceWorld{lease: lease, deadlineMs: req.DeadlineMs, allocation: binary.LittleEndian.Uint64(nonce[:]),
+			emptyRemainMs: req.EmptyRemainMs, emptySinceMs: rt.Now().UnixMilli(),
+			closeWarningsMs: normalizeCloseWarnings(req.CloseWarningsMs)})
 	rt.instanceEvent(InstanceEventSetup, req.Division, req.Definition, lease.ID, nil, false)
 	return lease, instance.Success
 }
@@ -473,11 +491,11 @@ func (rt *Runtime) tickInstanceWorlds(nowMs int64) {
 	rt.expireInstanceInvites(nowMs)
 	type trackedRef struct {
 		key     instanceWorldKey
-		tracked trackedInstanceWorld
+		tracked *trackedInstanceWorld
 	}
 	var tracked []trackedRef
 	rt.instanceWorlds.Range(func(key, value any) bool {
-		tracked = append(tracked, trackedRef{key: key.(instanceWorldKey), tracked: value.(trackedInstanceWorld)})
+		tracked = append(tracked, trackedRef{key: key.(instanceWorldKey), tracked: value.(*trackedInstanceWorld)})
 		return true
 	})
 	sort.Slice(tracked, func(i, j int) bool {
@@ -492,11 +510,11 @@ func (rt *Runtime) tickInstanceWorlds(nowMs int64) {
 		// record, so a layer reallocated in between (same packed id, new
 		// lease) or an occupancy change is judged on its current state.
 		current, exists := rt.instanceWorlds.Load(ref.key)
-		if !exists || current.(trackedInstanceWorld).lease != ref.tracked.lease {
+		if !exists || current.(*trackedInstanceWorld).lease != ref.tracked.lease {
 			unlock()
 			continue
 		}
-		ref.tracked = current.(trackedInstanceWorld)
+		ref.tracked = current.(*trackedInstanceWorld)
 		live, open := rt.Monsters.PopulationLease(ref.key.division, ref.key.id)
 		if !open || live != ref.tracked.lease {
 			rt.untrackInstanceWorld(ref.key.division, ref.tracked.lease)
@@ -520,6 +538,10 @@ func (rt *Runtime) tickInstanceWorlds(nowMs int64) {
 		deadlinePassed := ref.tracked.deadlineMs != 0 && nowMs >= ref.tracked.deadlineMs
 		if deadlinePassed || emptyExpired || rt.instanceWorldRetiring(ref.key.division, ref.tracked.lease) {
 			rt.closeInstanceWorld(ref.key.division, ref.tracked.lease)
+		} else if ref.tracked.closeWarningsSent < len(ref.tracked.closeWarningsMs) {
+			// A layer that closes this tick evacuates instead of
+			// warning; a surviving one warns at its marks (#5284).
+			rt.instanceCloseWarning(ref.key.division, ref.tracked, nowMs)
 		}
 		unlock()
 	}
@@ -607,7 +629,7 @@ func (rt *Runtime) untrackInstanceWorld(division string, lease instance.Lease) {
 	rt.removeTempleEntryGates(division, lease)
 	rt.releaseTempleTriggers(division, lease)
 	key := instanceWorldKey{division: division, id: lease.ID}
-	if value, exists := rt.instanceWorlds.Load(key); exists && value.(trackedInstanceWorld).lease == lease {
+	if value, exists := rt.instanceWorlds.Load(key); exists && value.(*trackedInstanceWorld).lease == lease {
 		rt.instanceWorlds.CompareAndDelete(key, value)
 	}
 }
@@ -625,7 +647,7 @@ func (rt *Runtime) instanceAllocation(division string, lease instance.Lease) uin
 	if !exists {
 		return 0
 	}
-	tracked := value.(trackedInstanceWorld)
+	tracked := value.(*trackedInstanceWorld)
 	if tracked.lease != lease {
 		return 0
 	}
@@ -646,7 +668,7 @@ func (rt *Runtime) noteInstanceOccupancy(division string, lease instance.Lease) 
 	if !exists {
 		return
 	}
-	tracked := value.(trackedInstanceWorld)
+	tracked := value.(*trackedInstanceWorld)
 	if tracked.lease != lease || tracked.emptyRemainMs == 0 {
 		return
 	}
@@ -658,4 +680,64 @@ func (rt *Runtime) noteInstanceOccupancy(division string, lease instance.Lease) 
 		tracked.emptySinceMs = 0
 	}
 	rt.instanceWorlds.Store(key, tracked)
+}
+
+/*
+================
+normalizeCloseWarnings
+
+The tracked form of a request's close warnings: descending, positive,
+distinct. Native rows arrive sorted; normalizing here keeps a caller
+from arming a warning after a nearer one has already fired (#5284).
+================
+*/
+func normalizeCloseWarnings(marks []int64) []int64 {
+	out := make([]int64, 0, len(marks))
+	for _, mark := range marks {
+		if mark > 0 {
+			out = append(out, mark)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i] > out[j] })
+	kept := out[:0]
+	for _, mark := range out {
+		if len(kept) == 0 || kept[len(kept)-1] != mark {
+			kept = append(kept, mark)
+		}
+	}
+	if len(kept) == 0 {
+		return nil
+	}
+	return kept
+}
+
+/*
+================
+instanceCloseWarning
+
+Sends the close warning due for one tracked layer: the freshest unsent
+mark the remaining time has reached, once. A tick that jumps past
+several marks (a stalled shard) warns only the nearest one, so
+residents never stack stale alerts; the counter still advances past
+the skipped marks. The caller holds the division lock and stores the
+advanced counter (#5284).
+================
+*/
+func (rt *Runtime) instanceCloseWarning(division string, tracked *trackedInstanceWorld, nowMs int64) {
+	remainingMs := tracked.deadlineMs - nowMs
+	if remainingMs <= 0 {
+		return
+	}
+	due := int64(0)
+	for tracked.closeWarningsSent < len(tracked.closeWarningsMs) && tracked.closeWarningsMs[tracked.closeWarningsSent] >= remainingMs {
+		due = tracked.closeWarningsMs[tracked.closeWarningsSent]
+		tracked.closeWarningsSent++
+	}
+	if due == 0 || rt.PushCharacterFrames == nil {
+		return
+	}
+	frame := wire.Frame{Opcode: wire.OpEventNotice, Payload: wire.EncodeInstanceCloseNotice(uint8(due / instanceCloseWarningMinuteMs))}
+	for _, name := range rt.instanceResidentNames(division, tracked.lease) {
+		rt.PushCharacterFrames(division, name, []wire.Frame{frame})
+	}
 }
