@@ -35,7 +35,8 @@ import {
 	EFFECT_MESHES_BYTES,
 	EFFECT_PROGRAM_FORMAT,
 	EFFECT_PROGRAM_VERSION,
-	effectProgramKey
+	effectProgramKey,
+	isNasrunEffect
 } from "@/engine/foundation/assets/effect-programs";
 import { multiply } from "@/engine/foundation/math/pose-math";
 
@@ -284,6 +285,10 @@ export function compileEffectProgram(
 	}
 	const effectScale = effect.scale;
 	if ( !Number.isFinite( effectScale ) || effectScale <= 0 ) throw new Error( "Invalid effect scale" );
+	// Later-client (SRO_NASRUN) content: born instances live in world space
+	// (particle-graph.ts), as the later engine leaves them where they were
+	// born; the EFP data itself is the v1.150 format byte for byte (#4754).
+	const worldSpace = isNasrunEffect( path );
 	const nodes: CharacterNode[] = [],
 		primitives: CharacterPrimitive[] = [],
 		channels: CharacterChannel[] = [],
@@ -560,6 +565,7 @@ export function compileEffectProgram(
 			matrix: combinedMatrix ?? undefined,
 			localMotion: !!node.byte2,
 			shapeMotion: !!node.byte3,
+			worldSpace,
 			// The header's links as the element's LinkMode overrides them
 			// (effect-link-mode.ts, B298F0 then B1F6F0).
 			...links.get( node )!,

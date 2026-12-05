@@ -564,6 +564,9 @@ export function createCharacters( random?: import("@/engine/contracts/presentati
 		gids: readonly number[];
 		draws: GeometryDraw[];
 		instances: Float32Array;
+		// instances' first rows * 16 words, the view the draws take: rebuilt
+		// only when the row count changes (drawnInstances).
+		drawn: Float32Array;
 		times: Float64Array;
 		palettes: Float32Array[];
 		streams?: ReturnType<typeof createPaletteStreams>;
@@ -2528,12 +2531,14 @@ the next full prepare pass, so this may run between frames.
 			const streams = plan.sharedPalette ?
 				createPaletteStreams( model, capacity ) :
 				undefined;
+			const instances = new Float32Array( capacity * 16 );
 			batch = {
 				signature,
 				capacity,
 				gids: rows.map( row => row.gid ),
 				draws: [],
-				instances: new Float32Array( capacity * 16 ),
+				instances,
+				drawn: instances.subarray( 0, 0 ),
 				times: new Float64Array( capacity ).fill( NaN ),
 				streams,
 				palettes: streams ?
@@ -3241,8 +3246,7 @@ the next full prepare pass, so this may run between frames.
 		const palette = batch.palettes[p]!;
 		if ( cloth ) {
 			if ( stream ) {
-				boneUploadBytes +=
-					geometry.updateBones( draw, stream.data.subarray( 0, stream.length ), stream.revision ) ?? 0;
+				boneUploadBytes += geometry.updateBones( draw, stream.words, stream.revision ) ?? 0;
 			} else {
 				const upload = palette.subarray( 0, rows.length * primitive.joints.length * 16 );
 				boneUploadBytes += upload.byteLength;
@@ -3288,8 +3292,7 @@ the next full prepare pass, so this may run between frames.
 		const geometry = frame.geometry;
 		const { preview, view } = frame, { rows, batch, fading, capacity } = group;
 		const { instances, appearance, pointLights } = streams, primitive = group.model.primitives[p]!;
-		const stream = batch.streams?.streams[p],
-			paletteOffsets = stream?.offsets.subarray( 0, rows.length );
+		const stream = batch.streams?.streams[p];
 		let draw = batch.draws[p];
 		if ( !draw ) {
 			draw = uploadPrimitive( frame, group, p, batch.instances, stream?.offsets );
@@ -3301,7 +3304,7 @@ the next full prepare pass, so this may run between frames.
 					group.opacities,
 					appearance?.subarray( 0, instances.length / 2 ),
 					pointLights,
-					paletteOffsets,
+					stream?.offsets.subarray( 0, rows.length ),
 					instanceRows( group, true )
 				);
 				batch.draws[p] = draw;
@@ -3315,7 +3318,7 @@ the next full prepare pass, so this may run between frames.
 					group.opacities,
 					appearance?.subarray( 0, instances.length / 2 ),
 					pointLights,
-					paletteOffsets,
+					stream?.offsets.subarray( 0, rows.length ),
 					instanceRows( group, full )
 				);
 			}
@@ -3328,12 +3331,23 @@ the next full prepare pass, so this may run between frames.
 			if ( preview ) geometry.updateTransform( draw, view! );
 		}
 		if ( stream ) {
-			boneUploadBytes +=
-				geometry.updateBones( draw, stream.data.subarray( 0, stream.length ), stream.revision ) ??
-					0;
+			boneUploadBytes += geometry.updateBones( draw, stream.words, stream.revision ) ??
+				0;
 		}
 		updateModifiers( geometry, group, draw, p, true );
 		return draw;
+	}
+	/*
+	================
+	drawnInstances
+
+	The batch's instance words for rows rows, kept while the count holds:
+	every primitive of every batch took a new view each frame.
+	================
+	*/
+	function drawnInstances( batch: CharacterBatch, rows: number ): Float32Array {
+		if ( batch.drawn.length !== rows * 16 ) batch.drawn = batch.instances.subarray( 0, rows * 16 );
+		return batch.drawn;
 	}
 	/*
 	================
@@ -3361,7 +3375,7 @@ the next full prepare pass, so this may run between frames.
 		}
 		const streams: PrimitiveRows = {
 			appearance: writeAppearance( group, p ),
-			instances: group.batch.instances.subarray( 0, group.rows.length * 16 ),
+			instances: drawnInstances( group.batch, group.rows.length ),
 			pointLights: group.pointLights
 		};
 		if ( primitive.cloth ) return drawCloth( frame, group, p, streams );

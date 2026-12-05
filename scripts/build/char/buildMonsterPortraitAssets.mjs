@@ -73,6 +73,10 @@ const STILL_TIMEOUT_MS = 45000;
 // Viewer pages drawing at once (collectPortraitRows): four drew 3.2x one
 // page's rate with identical bytes, and eight no faster (#4337).
 const PORTRAIT_DRAW_LANES = 4;
+// Draws a row gets once the viewer has drawn a still (drawLane): the guild
+// flags failed a bare "render" now and then, and passed on the rerun of the
+// same inputs (#5658). A model that cannot draw fails every attempt.
+const LANE_DRAW_ATTEMPTS = 2;
 const PNG_DATA_URL = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/;
 // The renderer fingerprint's parts, in the order the key hashes them
 // (monsterPortraitFingerprintParts).
@@ -566,7 +570,8 @@ answer PNG bytes or null; ports.publishedBytes answers the published
 still's bytes or null. The first draw failure before any still is drawn
 means the environment cannot draw (#4015): it is kept in `down` and no
 later row asks the viewer again. A draw failure after a drawn still is
-the viewer's named error and propagates, once every lane has stopped.
+the viewer's named error and propagates, once every lane has stopped,
+after the row was drawn again on a fresh page (LANE_DRAW_ATTEMPTS).
 
 The draws after the first run on `lanes` viewer pages at once
 (ports.draw( row, lane )): one page drew 84-89 ms a still, four pages
@@ -639,11 +644,30 @@ has failed anywhere.
 async function drawLane( queue, ports, state, lane ) {
 	while ( !state.failure && state.next < queue.length ) {
 		const slot = queue[state.next++];
-		await drawSlot( slot, ports, lane ).catch( error => {
+		await drawSlotAgain( slot, ports, lane ).catch( error => {
 			state.failure ??= error;
 		} );
 		if ( !state.failure ) state.drawn++;
 	}
+}
+
+/*
+================
+drawSlotAgain
+
+A lane's draw: a failed one is drawn again (renderMonsterPortrait left
+its page blank, so the next attempt loads a fresh viewer), up to
+LANE_DRAW_ATTEMPTS, and the last attempt's error stands. Each failed
+attempt is logged with its row's error, so a flake stays visible.
+================
+*/
+async function drawSlotAgain( slot, ports, lane ) {
+	for ( let attempt = 1; attempt < LANE_DRAW_ATTEMPTS; attempt++ ) {
+		const error = await drawSlot( slot, ports, lane ).then( () => null, failed => failed );
+		if ( !error ) return;
+		console.warn( `[families] hunting-portraits: drawing again after ${error?.message ?? error}` );
+	}
+	await drawSlot( slot, ports, lane );
 }
 
 /*
