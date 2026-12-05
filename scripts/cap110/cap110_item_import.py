@@ -582,7 +582,7 @@ def import_items(vsro_root, variant, marker, prior):
 		from content import roc_import
 		previous = {**prior.get("retiredIds", {}), **prior.get("idMap", {})}
 		equipment, summary = items.merge_equipment(native_rows, later_rows, reserved, previous,
-			roc=roc_import.flag_enabled(), pinned=published_ids.published(published_ids.OBJECTS))
+			roc=roc_import.flag_enabled(), pinned=published_ids.published(published_ids.OBJECTS), degrees=items.staged_degrees())
 		summary["fullSetModelsDropped"] = items.plain_worn_models(equipment)
 		set_groups, set_magic, catalogue = items.set_catalogue(
 			read_later.rows(items.SET_GROUP_TABLE),

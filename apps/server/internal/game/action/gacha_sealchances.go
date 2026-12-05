@@ -16,12 +16,11 @@ package action
 import (
 	"fmt"
 	"os"
-	"strconv"
-	"strings"
 
 	log "github.com/sirupsen/logrus"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/gacha"
+	"opensro.online/server/internal/game/progression"
 )
 
 // EnvMagicPopSealChances names the port-only Magic Pop seal win chances
@@ -30,6 +29,10 @@ import (
 // every sealed prize after the catalog loads
 // (gacha.Catalog.ApplySealChances).
 const EnvMagicPopSealChances = "SRO_MAGIC_POP_SEAL_CHANCES"
+
+// magicPopSealTiers names each seal tier by its index (enterworld.SealStar,
+// SealMoon, SealSun) as the knob spells it.
+var magicPopSealTiers = [3]string{"star", "moon", "sun"}
 
 /*
 ================
@@ -42,39 +45,16 @@ pay the shipped chances.
 ================
 */
 func MagicPopSealChancesFromEnv() (chances [3]uint32, named bool, err error) {
-	text := strings.TrimSpace(os.Getenv(EnvMagicPopSealChances))
-	if text == "" {
-		return chances, false, nil
+	percents, err := progression.SealPercents(EnvMagicPopSealChances, os.Getenv(EnvMagicPopSealChances), magicPopSealTiers[:]...)
+	if err != nil || len(percents) == 0 {
+		return chances, false, err
 	}
-	seen := [3]bool{}
-	for _, field := range strings.Split(text, ",") {
-		name, value, found := strings.Cut(field, "=")
-		if !found {
-			return chances, false, fmt.Errorf("%s: %q is not tier=percent", EnvMagicPopSealChances, field)
+	for tier, name := range magicPopSealTiers {
+		percent, ok := percents[name]
+		if !ok {
+			return chances, false, fmt.Errorf("%s: star, moon and sun must all be named", EnvMagicPopSealChances)
 		}
-		var tier int
-		switch strings.ToLower(strings.TrimSpace(name)) {
-		case "star":
-			tier = enterworld.SealStar
-		case "moon":
-			tier = enterworld.SealMoon
-		case "sun":
-			tier = enterworld.SealSun
-		default:
-			return chances, false, fmt.Errorf("%s: unknown seal tier %q", EnvMagicPopSealChances, name)
-		}
-		percent, convErr := strconv.Atoi(strings.TrimSpace(value))
-		if convErr != nil || percent < 0 || percent > 100 {
-			return chances, false, fmt.Errorf("%s: %s chance %q is not a percent 0..100", EnvMagicPopSealChances, name, value)
-		}
-		if seen[tier] {
-			return chances, false, fmt.Errorf("%s: seal tier %q named twice", EnvMagicPopSealChances, name)
-		}
-		seen[tier] = true
-		chances[tier] = uint32(percent) * (gachaRollDenominator / 100)
-	}
-	if seen != [3]bool{true, true, true} {
-		return chances, false, fmt.Errorf("%s: star, moon and sun must all be named", EnvMagicPopSealChances)
+		chances[tier] = percent * (gachaRollDenominator / 100)
 	}
 	return chances, true, nil
 }

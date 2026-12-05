@@ -344,6 +344,18 @@ func newGameplayPlane(
 	// degree. The cap itself comes from the same parse the progression
 	// runtime uses, so a malformed SRO_LEVEL_CAP stops the boot here too.
 	items.UniqueRules = progression.UniqueRulesFromEnv()
+	// SRO_UNIQUE_LOOT_DEGREE / SRO_UNIQUE_SEAL_CHANCES (port-only, owner
+	// 2026-12-06): the degree unique loot rolls at, and the Moon and Sun
+	// percents every unique shares. A typo stops the boot.
+	lootDegree, sealChances, err := progression.UniqueTuningFromEnv()
+	if err != nil {
+		return nil, err
+	}
+	items.UniqueRules.LootDegree, items.UniqueRules.SealChances = lootDegree, sealChances
+	if lootDegree > 0 || sealChances.Named {
+		log.Infof("loot: unique tuning (port-only): loot degree %d (0 = the cap's), seal chances named %t: moon %d%%, sun %d%% (%s, %s)",
+			lootDegree, sealChances.Named, sealChances.Moon, sealChances.Sun, progression.EnvUniqueLootDegree, progression.EnvUniqueSealChances)
+	}
 	levelCap, err := progression.LevelCapFromEnv()
 	if err != nil {
 		return nil, err

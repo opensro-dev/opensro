@@ -49,6 +49,7 @@ from collections import defaultdict
 
 from content import alexandria_npcs as npcs
 from content import alexandria_shop_d10 as d10
+from cap110.cap110_items import staged_degrees
 from vsro import import_vsro_alexandria as tables
 
 POTION_STORE, POTION_SOURCE = "STORE_SD_POTION", "STORE_KT_POTION"
@@ -90,6 +91,18 @@ OWNER_ALCHEMY_ITEMS = (
 	"ITEM_ETC_ARCHEMY_REINFORCE_PROB_UP_A_10",
 	"ITEM_ETC_ARCHEMY_REINFORCE_PROB_UP_A_11",
 )
+
+
+# ================
+# within_degrees
+#
+# codes less every alchemy item of a degree the build does not stage
+# (SRO_MAX_ITEM_DEGREE): with no degree-11 gear, nothing sells the
+# degree-11 stones, powders or potion that serve it.
+# ================
+def within_degrees(codes):
+	staged = {str(degree) for degree in staged_degrees()}
+	return [code for code in codes if code.rpartition("_")[2] not in ALCHEMY_DEGREES or code.rpartition("_")[2] in staged]
 
 
 # ================
@@ -283,7 +296,7 @@ def merge_supplies(raw, items, port_stock=False):
 			# both official databases have active, minted like any band
 			# package, and the owner's lucky powders. The band below is
 			# the port's, behind its flag.
-			stocked, count = stock_tab(alchemy_tab[3], [OFFICIAL_ALCHEMY_ITEM, *OWNER_ALCHEMY_ITEMS], degree9_source, goods_row)
+			stocked, count = stock_tab(alchemy_tab[3], within_degrees([OFFICIAL_ALCHEMY_ITEM, *OWNER_ALCHEMY_ITEMS]), degree9_source, goods_row)
 			if count:
 				replaced_tabs[alchemy_tab[3]] = stocked
 				summary["goods"] += count
@@ -292,7 +305,7 @@ def merge_supplies(raw, items, port_stock=False):
 			if count:
 				replaced_tabs[alchemy_tab[3]] = stocked
 				summary["goods"] += count
-			degree11 = [code for code in alchemy_items(ALCHEMY_DEGREES[1]) if code in items]
+			degree11 = [code for code in within_degrees(alchemy_items(ALCHEMY_DEGREES[1])) if code in items]
 			if degree11 and len(alchemy_tabs) > 1:
 				# A second alchemy tab is already there (staged by a previous
 				# build): it is the degree 11 tab, restocked in place, never
