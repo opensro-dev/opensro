@@ -222,11 +222,12 @@ test("six tabs group every preference once, in the spec's sections", () => {
 	// (#4961) joined Combat; 76: the Guild GP history row (#3917) joined
 	// Windows; 77: the Main Menu entries (#4962) joined Events; 78: the
 	// Dynamic Ranking window (#4960) joined Combat; 79: the Grant Name
-	// entry (#4959) joined Events.
+	// entry (#4959) joined Events; 80: Dungeon floor footsteps (#5802)
+	// joined Sound and connection.
 	// The Server Mission gauge (#3803) has no row: it is the v1.696 client's
 	// own window, native here. Retail typos are fixed in the reviewed
 	// English table (englishCorrections.json), not by a row.
-	assert.equal( keys.length, 79 );
+	assert.equal( keys.length, 80 );
 	assert.deepEqual( [ ...keys ].sort(), Object.keys( OFF ).sort() );
 	const kinds = EXPERIMENTAL_TABS.flatMap( experimentalRows ).filter( row => row.parent );
 	assert.deepEqual(

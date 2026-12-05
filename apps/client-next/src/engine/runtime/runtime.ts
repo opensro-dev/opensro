@@ -452,6 +452,8 @@ export function startRuntime(
 				assets.hdTextures( event.value.hdTextures );
 				// Port-only, not native: off keeps the native 150-unit rail.
 				input.zoomRail( !event.value.unlimitedZoom );
+				// Port-only, not native (#5802): off keeps DIRT on dungeon floors.
+				world.dungeonFootsteps( event.value.dungeonFootsteps );
 				assets.wholeGameInstall( event.value.wholeGameInstall );
 				// Port-only, not native (#3921): the crowd step for other
 				// players' skill effects, live from this save.

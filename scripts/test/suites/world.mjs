@@ -10,6 +10,7 @@ export default {
 				"scripts/test/world/animatedObjectBundles.test.mjs",
 				"scripts/test/world/outdoorObjectIndex.test.mjs",
 				"scripts/test/world/dungeonBlockObjects.test.mjs",
+				"scripts/test/world/dungeonSoundTiles.test.mjs",
 				"scripts/test/world/extractedCase.test.mjs",
 				"scripts/test/world/worldLayers.test.mjs"
 			]

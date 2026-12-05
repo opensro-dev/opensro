@@ -18,7 +18,9 @@ import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAss
 async function load( file ) {
 	return import( sourceFileUrl( "src/engine/" + file + ".ts" ).href );
 }
-const { decodeSoundTerrain, sampleSoundTerrain } = await load( "foundation/audio/terrain-sounds" );
+const { decodeSoundTerrain, sampleFootstepSurface, sampleSoundTerrain } = await load(
+	"foundation/audio/terrain-sounds"
+);
 const { createCharacterSounds } = await load( "runtime/characters/sounds/sounds" );
 test("retail pickup cue selects ITEM once for any picker, without positional attenuation", () => {
 	const heard = [], sounds = createCharacterSounds( e => heard.push( e ) );
@@ -226,6 +228,97 @@ test("published Jangan surface and player animation select authored movement sou
 	);
 	assert.equal( heard.length, 1 );
 	assert.match( heard[0].path, /mvwalkhground/i );
+});
+test("a dungeon bundle's region-frame tile grid answers its floors' surfaces (#5802)", () => {
+	// A synthetic dungeon bundle: region 0x8005, a 4x3 tile frame whose
+	// origin sits off the sector grid (negative X), one stone tile, one
+	// water tile, one tile whose texture carries no classification.
+	const tiles = new Uint16Array( 4 * 3 );
+	tiles[1] = 1;
+	tiles[1 * 4 + 2] = 3;
+	tiles[2 * 4 + 0] = 2;
+	const bundle = {
+		source: { sectorX: 5, sectorY: 128 },
+		navmesh: {
+			regions: [ {
+				dx: 0,
+				dz: 0,
+				tileOriginX: -40,
+				tileOriginZ: 100,
+				tilesX: 4,
+				tilesZ: 3,
+				tileTextureIds: Buffer.from( tiles.buffer ).toString( "base64" )
+			} ]
+		},
+		terrainTextures: {
+			tileCatalog: {
+				referencedTiles: [
+					{ textureId: 1, flags: 3 },
+					{ textureId: 2 },
+					{ textureId: 3, flags: 7 }
+				]
+			}
+		}
+	};
+	const terrain = decodeSoundTerrain( bundle );
+	assert.equal( terrain.length, 1 );
+	assert.equal( terrain[0].regionId, 0x8005 );
+	// Tile (1, 0) centre: the stone tomb floor.
+	assert.equal( sampleSoundTerrain( terrain, { regionId: 0x8005, x: -15, z: 105 } ), "STONE" );
+	// Tile (2, 1): the water-covered floor.
+	assert.equal( sampleSoundTerrain( terrain, { regionId: 0x8005, x: 5, z: 125 } ), "WATER" );
+	// Tile (0, 2): a texture with no classification stays unclassified.
+	assert.equal( sampleSoundTerrain( terrain, { regionId: 0x8005, x: -35, z: 145 } ), "DIRT" );
+	// Off the region frame, on either side: unclassified, not silence.
+	assert.equal( sampleSoundTerrain( terrain, { regionId: 0x8005, x: 100, z: 105 } ), "DIRT" );
+	assert.equal( sampleSoundTerrain( terrain, { regionId: 0x8005, x: -100, z: 105 } ), "DIRT" );
+	// A framed row whose grid lies about its size is refused.
+	const lying = structuredClone( bundle );
+	lying.navmesh.regions[0].tilesX = 0;
+	assert.throws( () => decodeSoundTerrain( lying ), /Invalid sound terrain frame/ );
+	const short = structuredClone( bundle );
+	short.navmesh.regions[0].tileTextureIds = Buffer.from( new Uint16Array( 3 ).buffer ).toString( "base64" );
+	assert.throws( () => decodeSoundTerrain( short ), /Invalid terrain sound tiles/ );
+});
+test("dungeon floor footsteps sound the grid only while the Experimental row is on (#5802)", () => {
+	// One dungeon row (0x8005, a single stone tile at the origin) and one
+	// outdoor row (region 0x0102, a single stone tile at the sector origin).
+	const stone = Buffer.from( new Uint16Array( [ 1 ] ).buffer ).toString( "base64" );
+	const outdoorTiles = new Uint16Array( 96 * 96 );
+	outdoorTiles[0] = 1;
+	const catalog = { tileCatalog: { referencedTiles: [ { textureId: 1, flags: 3 } ] } };
+	const rows = [
+		...decodeSoundTerrain( {
+			source: { sectorX: 5, sectorY: 128 },
+			navmesh: {
+				regions: [ {
+					dx: 0,
+					dz: 0,
+					tileOriginX: 0,
+					tileOriginZ: 0,
+					tilesX: 1,
+					tilesZ: 1,
+					tileTextureIds: stone
+				} ]
+			},
+			terrainTextures: catalog
+		} ),
+		...decodeSoundTerrain( {
+			source: { sectorX: 2, sectorY: 1 },
+			navmesh: {
+				regions: [ { dx: 0, dz: 0, tileTextureIds: Buffer.from( outdoorTiles.buffer ).toString( "base64" ) } ]
+			},
+			terrainTextures: catalog
+		} )
+	];
+	const cave = { regionId: 0x8005, x: 5, z: 5 }, field = { regionId: 0x0102, x: 5, z: 5 };
+	// Off (the default): every dungeon floor is unclassified, as #5538 left it.
+	assert.equal( sampleFootstepSurface( rows, cave, false ), "DIRT" );
+	// On: the dungeon grid answers.
+	assert.equal( sampleFootstepSurface( rows, cave, true ), "STONE" );
+	// Outdoors the row decides either way.
+	assert.equal( sampleFootstepSurface( rows, field, false ), "STONE" );
+	assert.equal( sampleFootstepSurface( rows, field, true ), "STONE" );
 });
 test("footstep variants match the complete surface selector instead of being dropped or mixed", () => {
 	const heard = [], sounds = createCharacterSounds( e => heard.push( e ), ( min, max ) => max - 1 );

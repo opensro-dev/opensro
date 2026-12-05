@@ -11,7 +11,7 @@ glides to the native wheel distance (camera-zoom-ease.ts).
 */
 
 import { createZoomEase } from "@/engine/foundation/rendering/camera-zoom-ease";
-import { sampleSoundTerrain, type SoundTerrain } from "@/engine/foundation/audio/terrain-sounds";
+import { sampleFootstepSurface, type SoundTerrain } from "@/engine/foundation/audio/terrain-sounds";
 import { decodeNativeTexture } from "@/engine/foundation/assets/native-texture";
 import type { AssetOwner, AssetResult } from "@/engine/contracts/assets";
 import type { Renderer } from "@/engine/contracts/runtime";
@@ -138,6 +138,9 @@ export function createWorldStream(
 	// up with. Walking keeps the scene; only a jump asks for a screen.
 	let jumped = false;
 	let soundTerrain: readonly SoundTerrain[] = [];
+	// Port-only, not native (#5802): the dungeon floor grid is sampled
+	// only while the Experimental row is on.
+	let dungeonFootsteps = false;
 	let transaction: Transaction = { phase: "idle" }, disposed = false;
 	// One predicted neighbouring scene, derived from movement near a sector edge.
 	// It never mutates the renderer until that region becomes authoritative.
@@ -763,7 +766,10 @@ export function createWorldStream(
 				recovery.failed( error, nowMs );
 			}
 		},
-		soundSurface: ( pose: Pose ) => sampleSoundTerrain( soundTerrain, pose ),
+		soundSurface: ( pose: Pose ) => sampleFootstepSurface( soundTerrain, pose, dungeonFootsteps ),
+		dungeonFootsteps: ( value: boolean ) => {
+			dungeonFootsteps = value;
+		},
 		ready: () => transaction.phase === "ready" && previous?.regionId === transaction.region,
 		/*
 		================

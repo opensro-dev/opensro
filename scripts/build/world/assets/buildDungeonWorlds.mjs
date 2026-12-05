@@ -18,6 +18,7 @@ import { buildTitleSectorObjectResources } from "../objects/buildTitleSectorObje
 import { normalizeAssetPath, publicRoot } from "../paths.mjs";
 import { copyReferencedWaterImages, resolveWaterTextures } from "./copyWaterImages.mjs";
 import { blockObjectDefinitions, blockObjectPlacements } from "./dungeonBlockObjects.mjs";
+import { buildDungeonSoundTiles } from "./dungeonSoundTiles.mjs";
 
 /*
 ================
@@ -80,10 +81,21 @@ export async function buildDungeonWorlds( manifest, options = {} ) {
 			}
 		}
 		const region = entry.sectorId;
+		// The floor's footstep surfaces (#5802): the placed block nav
+		// cells rasterized over the region frame, classified by texture.
+		const soundTiles = buildDungeonSoundTiles( {
+			blocks,
+			navResources: manifest.navResources,
+			objectResources: objects,
+			waterSurfaces: resource.waterSurfaces
+		} );
 		const bundle = {
 			source: { sectorX: region & 255, sectorY: region >>> 8 },
 			terrain: { blocks: [] },
-			terrainTextures: { tileCatalog: { referencedTiles: [] } },
+			...(soundTiles ? { navmesh: { regions: [ soundTiles.region ] } } : {}),
+			terrainTextures: {
+				tileCatalog: { referencedTiles: soundTiles ? soundTiles.referencedTiles : [] }
+			},
 			water,
 			dungeonBlocks: blocks.map( ( { index, visibleBlocks, ambientColor, fog, lights } ) => ({
 				index,
