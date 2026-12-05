@@ -181,7 +181,7 @@ export function createCharacterPoses(
 	const reportedRefusals = new Set<string>();
 	const poseOrder = createPoseOrder();
 	const sampledPose = ( gid: number ) => ownedPoses.get( gid )?.sampled;
-	let poseSeconds = 0, deferPoses = false;
+	let poseSeconds = 0, deferPoses = false, clockPoses = false;
 	// A frame may contain many instances requesting exactly the same model
 	// pose. Share only identical inputs; particles retain independent mutable
 	// age samples. Indexed by model, then sample time; samePoseInputs
@@ -365,7 +365,7 @@ export function createCharacterPoses(
 		// With the GPU skeleton pass the clocked layers run on the render
 		// clock (animation-pose.ts setClock); without it every frame is a
 		// new revision, as CPU palettes need.
-		pose.setClock( deferPoses, actor.clock );
+		pose.setClock( clockPoses, actor.clock );
 		if ( pose.evaluate( actor.clip, actor.time, actor.loop, actor.layers, deferral ) ) poseEvaluations++;
 		takeMissing( actor, pose );
 		state.sampled = poseSeconds;
@@ -566,9 +566,10 @@ export function createCharacterPoses(
 		palettes wait for the GPU skeleton pass, and fresh frame maps.
 		================
 		*/
-		beginFrame( seconds: number, gpuBones: boolean ) {
+		beginFrame( seconds: number, gpuBones: boolean, ownsClock: boolean ) {
 			poseSeconds = seconds;
 			deferPoses = gpuBones;
+			clockPoses = gpuBones && ownsClock;
 			poseRequests =
 				poseEvaluations =
 				poseSharingHits =

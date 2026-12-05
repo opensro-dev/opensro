@@ -275,3 +275,24 @@ test("groups draw opaque first, then fading, then blended and effect programs ba
 	assert.deepEqual( order( crowd ), [ 20, 10, 30, 60 ] );
 	characters.dispose( gpu, null );
 });
+
+/*
+================
+render clock owner
+
+The HUD portrait and the dolls prepare their own owners on the world's
+geometry at time 0, after the world. Clocking the GPU there reset the
+world's clocked layers to 0 every frame: a walk ramping in weighed
+nothing and the walker drew the T-pose.
+================
+*/
+test("only the world's character owner sets the GPU render clock; a portrait owner leaves it", () => {
+	const clocks = [], images = { upload: () => ({}), release() {} };
+	const gpu = geometryFake( { prepareGpuBones: () => true, clockGpuBones: seconds => clocks.push( seconds ) } );
+	const world = createCharacters(), portrait = createCharacters( undefined, { ownsClock: false } );
+	world.prepare( gpu, images, 0, undefined, false, 12.5 );
+	portrait.prepare( gpu, images, 0, undefined, true, 0 );
+	assert.deepEqual( clocks, [ 12.5 ], "the portrait leaves the world's clock" );
+	world.dispose( gpu, null );
+	portrait.dispose( gpu, null );
+});

@@ -164,10 +164,14 @@ function createOwners( random: PresentationRandom | undefined ) {
 createCharacters
 
 Own source resources separately from borrowed assemblies and per-frame
-draw batches.
+draw batches. ownsClock: whether this owner sets the GPU skeleton pass's
+render clock and runs its poses' clocked layers on it. The world's owner
+does; a portrait or doll owner, which prepares on the same geometry at
+time 0 after the world, must not, or the world's lines would read a
+clock of 0 (a walk ramping in weighs nothing: the T-pose).
 ================
 */
-export function createCharacters( random?: PresentationRandom ) {
+export function createCharacters( random?: PresentationRandom, { ownsClock = true } = {} ) {
 	const owners = createOwners( random );
 	const { hooks, publication, materialClocks, deferred, hierarchy, rowStreams, batches, models } = owners;
 	const scene = owners.scene;
@@ -193,8 +197,8 @@ export function createCharacters( random?: PresentationRandom ) {
 		const probe = hooks.probe();
 		probe?.characterBegin();
 		deferred.begin( seconds, frameActors.hasDeferred() ? publication.actors() : [], deferredEnabled, night );
-		poses.beginFrame( seconds, !!geometry.prepareGpuBones );
-		if ( geometry.clockGpuBones ) geometry.clockGpuBones( seconds );
+		poses.beginFrame( seconds, !!geometry.prepareGpuBones, ownsClock );
+		if ( ownsClock && geometry.clockGpuBones ) geometry.clockGpuBones( seconds );
 		gpuAnimation = geometry.gpuAnimationStats;
 		draws.beginFrame();
 		frameGroups = 0;
