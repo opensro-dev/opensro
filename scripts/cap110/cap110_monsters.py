@@ -191,6 +191,21 @@ def select_references(later, claims):
 
 
 # ================
+# staged_references
+#
+# The claimed rows this shard stages: refs less every codename the tree
+# already holds outside it. Such a species (the v1.150 client's own Qin-Shi
+# tomb rows, characterdata_10000) keeps its native row and id, as the header
+# promises native records win; its nests still name it by codename. Staging
+# it again put its own pinned id in occupied and the allocator refused the
+# build ("published identities collide").
+# ================
+def staged_references(tree, refs):
+	native = published_ids.object_codes(tree, (CHARACTER_SHARD,))
+	return {code: row for code, row in refs.items() if code not in native}
+
+
+# ================
 # family_strict_codes
 #
 # The claimed species a family's strict projection answers for: those
@@ -772,12 +787,15 @@ def stage_monsters(variant, vsro_root, source_root, marker, prior):
 		refs = select_references(later, claims)
 		if not refs:
 			raise ValueError("no ordinary level 100-110 Alexandria field monsters")
+		# refs stays whole for the population (nests name codenames);
+		# staged is what this shard writes and numbers.
+		staged = staged_references(variant, refs)
 		occupied = published_ids.occupied_objects(variant, (CHARACTER_SHARD,))
-		allocated = allocate_characters(occupied, sorted(refs), prior.get("characters", {}))
-		for code, row in sorted(refs.items()):
+		allocated = allocate_characters(occupied, sorted(staged), prior.get("characters", {}))
+		for code, row in sorted(staged.items()):
 			row[1] = str(allocated[code])
 		native_skills = tree_skills(variant, SKILL_SHARD)
-		needed = {int(s) for r in refs.values() for s in r[89:99] if int(s)}
+		needed = {int(s) for r in staged.values() for s in r[89:99] if int(s)}
 		# ================
 		# load_client_skills
 		#
@@ -796,7 +814,7 @@ def stage_monsters(variant, vsro_root, source_root, marker, prior):
 		else:
 			source_skills = add_native_client_skills(source_skills, needed, native_skills, load_client_skills)
 		added, skill_map = merge_skills(native_skills, source_skills, needed, prior.get("skills", {}))
-		for row in refs.values():
+		for row in staged.values():
 			row[89:99] = [str(skill_map[int(s)]) if int(s) else "0" for s in row[89:99]]
 		populations = {}
 		if source_root is None:
@@ -818,21 +836,21 @@ def stage_monsters(variant, vsro_root, source_root, marker, prior):
 		population = populations["field"]
 		# Sorted by identity: the codename set has no stable order, and a
 		# rebuild should write the same bytes.
-		variant.write(variant_tables.text_path(CHARACTER_SHARD), encode_rows(sorted(refs.values(), key=lambda row: int(row[1]))))
+		variant.write(variant_tables.text_path(CHARACTER_SHARD), encode_rows(sorted(staged.values(), key=lambda row: int(row[1]))))
 		variant.write(variant_tables.text_path(SKILL_SHARD), encode_rows(added))
 		variant_tables.list_shard(variant, "characterdata.txt", CHARACTER_SHARD)
 		variant_tables.list_shard(variant, "skilldata.txt", SKILL_SHARD)
 		write_populations(variant, populations)
 		base_text = variant.read(variant_tables.text_path("textdataname.txt"))
 		known = {r[1] for r in characters.translation_rows(base_text) if len(r) > 1}
-		wanted = {r[5] for r in refs.values()} - known
+		wanted = {r[5] for r in staged.values()} - known
 		texts = [[r[0], r[1], r[2], "", "", r[5], r[4], r[7], r[8], r[9], ""] for r in read.rows("textdata_object.txt", characters.translation_rows, width=10) if len(r) >= 10 and r[1] in wanted]
 		if wanted - {r[1] for r in texts}:
 			raise ValueError("missing field monster names")
 		# Name rows a family that is off this build owned leave with it: the
 		# marker's list is the previous build's owned set; a symbol stays
 		# owned while a current reference still names it.
-		stale_names = set(prior.get("nameSymbols", [])) - {r[5] for r in refs.values()}
+		stale_names = set(prior.get("nameSymbols", [])) - {r[5] for r in staged.values()}
 		if stale_names:
 			base_text = encode_rows(drop_symboled_rows(characters.translation_rows(base_text), stale_names))
 		variant.write(variant_tables.text_path("textdataname.txt"), characters.append_rows(base_text, texts))
@@ -840,10 +858,10 @@ def stage_monsters(variant, vsro_root, source_root, marker, prior):
 		# referenced loses its row, one still referenced keeps it.
 		effect_prefixes = tuple(prefix for family in enabled for prefix in family["Prefixes"])
 		presentation = effects.stage_later_effects(effects.LaterEffects(variant, effects.later_skill_effect_text(read),
-			{r[3] for r in added}, lambda code: code.startswith(effect_prefixes), refs, prior))
+			{r[3] for r in added}, lambda code: code.startswith(effect_prefixes), staged, prior))
 		from cap110.cap110_monster_loot import stage_field_equipment
 		loot_count = stage_field_equipment(variant, source_root)
-		summary = {"enabled": True, "characters": {c: int(r[1]) for c, r in refs.items()}, "skills": {r[3]: int(r[1]) for r in added}, "nests": len(population["Rows"]), "regions": sorted({r["RegionID"] for r in population["Rows"]}),
+		summary = {"enabled": True, "characters": {c: int(r[1]) for c, r in staged.items()}, "skills": {r[3]: int(r[1]) for r in added}, "nests": len(population["Rows"]), "regions": sorted({r["RegionID"] for r in population["Rows"]}),
 		# The stage pass's own fields, whole (stage_later_effects): its
 		# characterInfo is this build's owned set, so a family switched
 		# off shrinks it; animationBases and effectBases stay unions, the
@@ -855,7 +873,7 @@ def stage_monsters(variant, vsro_root, source_root, marker, prior):
 			# (#3767): the old union with the base table claimed rows
 			# this build never added, and the off reap drops them.
 			"nameSymbols": characters.owned_name_symbols(texts, prior.get("nameSymbols", []),
-				{r[5] for r in refs.values()})}
+				{r[5] for r in staged.values()})}
 		summary["equipmentLootRows"] = loot_count
 		tomb_population = populations.get("pharaoh")
 		summary["tombNests"] = len(tomb_population["Rows"]) if tomb_population else 0

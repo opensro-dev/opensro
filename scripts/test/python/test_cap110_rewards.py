@@ -149,30 +149,31 @@ class RewardsTest(unittest.TestCase):
 	# A native row wins with no import. Equipment waits instead of
 	# refusing (#5362): this step imports none of it, native or later,
 	# so its rules are left out for a step that installs the items.
-	# An item in neither client, or switched off, still refuses.
+	# An item in neither client is absent and leaves like a waiting one;
+	# a switched-off item still refuses.
 	# ================
 	def test_native_items_win_and_equipment_waits(self):
 		later = {"ITEM_NEW": item("ITEM_NEW"), "ITEM_NATIVE": item("ITEM_NATIVE"), "ITEM_SWORD": item("ITEM_SWORD", ("3", "1", "6", "2")),
 			"ITEM_OFF": item("ITEM_OFF", service="0")}
 		native = {"ITEM_NATIVE": item("ITEM_NATIVE"), "ITEM_NATIVE_SWORD": item("ITEM_NATIVE_SWORD", ("3", "1", "6", "2"))}
-		picked, waiting = rewards.select_imports(["ITEM_NATIVE", "ITEM_NEW"], later, native)
+		picked, waiting, absent = rewards.select_imports(["ITEM_NATIVE", "ITEM_NEW", "ITEM_MISSING"], later, native)
 		self.assertEqual([row[items.CODENAME] for row in picked], ["ITEM_NEW"])
 		self.assertEqual(waiting, set())
+		self.assertEqual(absent, {"ITEM_MISSING"})
 		for code in ("ITEM_SWORD", "ITEM_NATIVE_SWORD"):
 			with self.subTest(code=code):
-				picked, waiting = rewards.select_imports([code], later, native)
+				picked, waiting, _ = rewards.select_imports([code], later, native)
 				self.assertEqual(picked, [])
 				self.assertEqual(waiting, {code})
-		for code in ("ITEM_OFF", "ITEM_MISSING"):
-			with self.subTest(code=code), self.assertRaises(ValueError):
-				rewards.select_imports([code], later, native)
+		with self.assertRaisesRegex(ValueError, "switched off: ITEM_OFF"):
+			rewards.select_imports(["ITEM_OFF"], later, native)
 		linked = item("ITEM_LINKED")
 		linked[items.PARAM_FIRST], linked[items.PARAM_FIRST + 1] = "2", "ITEM_ELEMENT"
 		linked[items.PARAM_FIRST + 2], linked[items.PARAM_FIRST + 3] = "7", "a text label"
 		with self.assertRaises(ValueError):
 			rewards.select_imports(["ITEM_LINKED"], {"ITEM_LINKED": linked}, {})
 		# An element link to a native item, and text labels, are the authored shape.
-		picked, waiting = rewards.select_imports(["ITEM_LINKED"], {"ITEM_LINKED": linked}, {"ITEM_ELEMENT": item("ITEM_ELEMENT")})
+		picked, _, _ = rewards.select_imports(["ITEM_LINKED"], {"ITEM_LINKED": linked}, {"ITEM_ELEMENT": item("ITEM_ELEMENT")})
 		self.assertEqual([row[items.CODENAME] for row in picked], ["ITEM_LINKED"])
 
 	# ================

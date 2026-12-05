@@ -142,18 +142,26 @@ def reward_items(rules):
 # select_imports
 #
 # The later client's rows for the reward items the native table lacks,
-# and the reward items this step does not carry. A native row wins. An
-# item in neither client refuses. An item of a kind other than an
+# the reward items this step does not carry, and the ones no client has.
+# A native row wins. An item in neither client is absent: the export is a
+# private server's database, whose custom gear (the Pharaoh Tomb bosses'
+# 91 *_RARE_ACTIVE pieces) no client can show, so its rules leave as a
+# waiting item's do and the marker names it; the native server likewise
+# skips a drop whose item has no object row. A switched-off item still
+# refuses. An item of a kind other than an
 # alchemy material or token waits instead (native or not): this step
 # imports no equipment, so its rules are left out (drop_waiting) for a
 # step that installs the items, the Roc rewards' posture (#3399).
 # ================
 def select_imports(named, later, native):
-	selected, waiting = [], set()
+	selected, waiting, absent = [], set(), set()
 	for code in named:
 		row = native.get(code) or later.get(code)
-		if row is None or row[items.SERVICE] != "1":
-			raise ValueError("reward item is in neither client: " + code)
+		if row is None:
+			absent.add(code)
+			continue
+		if row[items.SERVICE] != "1":
+			raise ValueError("reward item is switched off: " + code)
 		if tuple(row[items.TYPE_FIRST:items.TYPE_FOURTH + 1]) not in ITEM_KINDS:
 			waiting.add(code)
 			continue
@@ -167,7 +175,7 @@ def select_imports(named, later, native):
 			if link.startswith("ITEM_") and link not in native:
 				raise ValueError(f"reward item links an item the native table lacks: {code} -> {link}")
 		selected.append(row)
-	return selected, waiting
+	return selected, waiting, absent
 
 
 # ================
@@ -349,8 +357,8 @@ def stage_rewards(variant, vsro_root, source_root, marker, prior):
 		later = items.index_items(later_rows)
 		native_items = items.index_items(item_import.read_item_tables(later_tables.Archive.game(variant.native)))
 		native_codes = set(native_items)
-		selected, waiting = select_imports(reward_items(rules), later, native_items)
-		rules, left_waiting = drop_waiting(rules, waiting)
+		selected, waiting, absent = select_imports(reward_items(rules), later, native_items)
+		rules, left_waiting = drop_waiting(rules, waiting | absent)
 		if not rules["Fixed"] and not rules["Random"]:
 			# Every rule waited: no rewards file, as a client-only build
 			# writes none - the monsters keep their native drops.
@@ -358,7 +366,7 @@ def stage_rewards(variant, vsro_root, source_root, marker, prior):
 			summary = {"enabled": True, "format": "opensro-cap110-rewards-v1", "portOnly": True,
 				"source": "export", "fixed": 0, "random": 0, "groups": 0,
 				"monsters": sorted(population), "imported": 0, "nameSymbols": [],
-				"waiting": sorted(left_waiting), "exportHashes": export_hashes}
+				"waiting": sorted(left_waiting), "absent": sorted(absent), "exportHashes": export_hashes}
 			write_atomically(marker, (json.dumps(summary, indent=2) + "\n").encode("utf-8"))
 			return summary
 		converted = convert_rows(selected, occupied_identities(variant, later_rows),
@@ -374,7 +382,7 @@ def stage_rewards(variant, vsro_root, source_root, marker, prior):
 		"fixed": len(rules["Fixed"]), "random": len(rules["Random"]), "groups": len(rules["Groups"]),
 		"monsters": sorted({rule["Monster"] for rule in rules["Fixed"] + rules["Random"]}),
 		"imported": len(converted), "alreadyNative": sorted(set(reward_items(rules)) & native_codes),
-		"waiting": sorted(left_waiting),
+		"waiting": sorted(left_waiting), "absent": sorted(absent),
 		"idMap": {row[items.CODENAME]: {"source": int(later[row[items.CODENAME]][items.IDENTITY]),
 			"target": int(row[items.IDENTITY])} for row in converted},
 		"nameSymbols": sorted(set(prior.get("nameSymbols", [])) | set(added_names)),

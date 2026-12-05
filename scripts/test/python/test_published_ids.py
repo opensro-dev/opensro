@@ -54,6 +54,16 @@ class PublishedIdsTest(unittest.TestCase):
 		self.assertEqual(held, {11})
 
 	# ================
+	# test_a_collide_refusal_names_the_codes
+	#
+	# The refusal once said only "published identities collide"; a release
+	# had to be rerun by hand to learn the eight Qin-Shi species behind it.
+	# ================
+	def test_a_collide_refusal_names_the_codes(self):
+		with self.assertRaisesRegex(ValueError, r"MOB_B=7 \(already taken\), MOB_C=8 \(also MOB_A\)"):
+			published_ids.allocate_identities({7}, ["MOB_D"], {"MOB_A": 8, "MOB_B": 7, "MOB_C": 8})
+
+	# ================
 	# test_a_pinned_live_collision_stays_with_the_item
 	#
 	# r202 shipped five ids under a monster and a pet scroll at once, and
