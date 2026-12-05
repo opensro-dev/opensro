@@ -10,9 +10,9 @@ saddle flip, the native column flip, cleared rotation and holder-axis
 offset, or a plain offset along the basis), and the placement's steps
 after the composition (normalized basis, producer basis, effect
 rotation, the native-bsr flip and the actor's scale). Each step is the
-right or post factor of the CPU step it mirrors (attachment-basis.ts). A
-"bsr" basis and a root with a fixed facing stay on the CPU: their jobs
-are dropped.
+right or post factor of the CPU step it mirrors (attachment-basis.ts; a
+"bsr" basis, bsr-particle-transform.ts factor). A root with a fixed
+facing stays on the CPU: its job is dropped.
 
 ===========================================================================
 */
@@ -20,6 +20,7 @@ import type { ActorScene } from "./actor-scene";
 import type { CharacterActor } from "@/engine/contracts/character";
 import { SOCKET_FLAG_CLEAR, SOCKET_FLAG_DELTA, SOCKET_FLAG_NORMALIZE } from "@/engine/foundation/rendering/socket-jobs";
 import type { CharacterPoses } from "./character-poses";
+import { createBsrAttachments } from "@/engine/foundation/animation/bsr-particle-transform";
 import { NO_SOCKET_NODE, type GpuSockets } from "./gpu-sockets";
 import {
 	columnFlip,
@@ -66,7 +67,7 @@ createAttachmentJobs
 export function createAttachmentJobs( ports: JobPorts ) {
 	const { poses, sockets, scene } = ports;
 	// Scratch right and post factors; the job copies each as it is given.
-	const factor = new Float32Array( MATRIX_FLOATS );
+	const factor = new Float32Array( MATRIX_FLOATS ), bsr = createBsrAttachments();
 
 	/*
 	================
@@ -102,8 +103,9 @@ export function createAttachmentJobs( ports: JobPorts ) {
 	================
 	attach
 
-	The attachment's steps after the socket on job: a "bsr" basis builds
-	its matrix on the CPU (the job is dropped); native takes its column
+	The attachment's steps after the socket on job: a "bsr" basis takes
+	its placement as one right factor (the SOX and equipment emitters on
+	a weapon's socket, AEC870); native takes its column
 	flip, optional cleared rotation and holder-axis offset; any other
 	basis moves along its own basis.
 	================
@@ -113,7 +115,7 @@ export function createAttachmentJobs( ports: JobPorts ) {
 		const attachment = actor.attachment;
 		if ( !attachment ) return;
 		if ( attachment.basis === "bsr" ) {
-			sockets.drop( actor );
+			sockets.right( job, bsr.factor( factor, attachment, owner.scale ) );
 			return;
 		}
 		if ( attachment.basis !== "native" && attachment.basis !== "native-bsr" ) {

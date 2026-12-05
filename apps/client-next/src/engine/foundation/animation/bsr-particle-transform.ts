@@ -1,3 +1,16 @@
+/*
+===========================================================================
+
+bsr-particle-transform.ts - a "bsr" attachment's particle placement
+
+Owns how a BSR-attached emitter (the SOX and equipment glows on a weapon
+socket, AEC870/AEC910 -> AEC1F0) is placed from its holder: the native
+matrix steps, its key ranges (AE0380), and the same placement as one right
+factor of the holder's matrix, which a GPU socket job composes from this
+frame's bone (attachment-jobs.ts).
+
+===========================================================================
+*/
 import { multiply } from "@/engine/foundation/math/pose-math";
 import { identity } from "@/engine/foundation/rendering/world-math";
 
@@ -245,7 +258,35 @@ export function createBsrAttachments() {
 		return out;
 	}
 
-	return { place };
+	/*
+	================
+	factor
+
+	place as a right factor of the holder's matrix, written into out: place(
+	parent, socket ) is ( parent x socket ) x factor at a socket and parent x
+	factor at the root, so a GPU socket job (attachment-jobs.ts) composes it
+	from this frame's bone. Every step of place after the holder's matrix
+	is linear in it: the unscale and mirror, the root's offset, the rotation
+	(translation kept) and the emitter's scale (basis only).
+	================
+	*/
+	function factor( out: Float32Array, attachment: BsrAttachment, ownerScale: number ): Float32Array {
+		if ( !Number.isFinite( ownerScale ) || ownerScale <= 0 ) throw Error( "Invalid BSR holder scale" );
+		const root = !!attachment.root, scale = attachment.modelScale ?? ownerScale, from = attachment.offset;
+		unscaleBasis( resetIdentity( base ), root, ownerScale );
+		offset[0] = from[0];
+		offset[1] = from[1];
+		offset[2] = -from[2];
+		if ( !validTransform( base, null, offset, scale, attachment.rotation ) ) {
+			throw Error( "Invalid BSR particle transform" );
+		}
+		turn.rotation = attachment.rotation;
+		compose( out, base, root ? placeLocal( resetIdentity( local ), offset, scale ) : resetIdentity( local ), turn );
+		for ( let n = 0; n < SCALED_FLOATS; n++ ) out[n] = out[n]! * scale;
+		return out;
+	}
+
+	return { place, factor };
 }
 
 export type BsrAttachments = ReturnType<typeof createBsrAttachments>;
