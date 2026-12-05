@@ -105,6 +105,7 @@ export default {
 		"scripts/test/assets/cosWalkClearance.test.mjs",
 		"scripts/test/mission/missionMinimapBuild.test.mjs",
 		"scripts/test/mission/minimapArtCoverage.test.mjs",
+		"scripts/test/mission/missionMinimapListing.test.mjs",
 		"scripts/test/world/authoredWorldRegionResources.test.mjs",
 		"scripts/test/assets/assetPackIntegrity.test.mjs",
 		"scripts/test/assets/rebuildLockInterop.test.mjs",
