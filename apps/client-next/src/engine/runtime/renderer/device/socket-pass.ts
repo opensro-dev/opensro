@@ -255,6 +255,9 @@ export function createSocketPass(
 		count: 0
 	};
 	let queued: SocketJobs | null = null, dispatches = 0, readbacks = 0;
+	// The jobs this frame's encode composed: a later pass of the frame
+	// copies their worlds (copyWorld); null after a frame with none.
+	let encoded: SocketJobs | null = null;
 	const targets: (Target | null)[] = [];
 	const levelData = new Uint32Array( SOCKET_MAX_LEVELS * LEVEL_STRIDE / WORD_BYTES );
 	const levelFloats = new Float32Array( levelData.buffer );
@@ -506,7 +509,9 @@ export function createSocketPass(
 			mapSubmitted();
 			const jobs = queued;
 			queued = null;
+			encoded = null;
 			if ( !jobs || !shared.pipeline ) return;
+			encoded = jobs;
 			reserve( jobs.count );
 			const words = jobs.count * SOCKET_JOB_FLOATS;
 			device.queue.writeBuffer( jobBuffer!, 0, jobs.records.buffer, jobs.records.byteOffset, words * WORD_BYTES );
@@ -523,6 +528,20 @@ export function createSocketPass(
 		================
 		*/
 		readback: (): SocketReadback | null => latest.ticket ? latest : null,
+		/*
+		================
+		copyWorld
+
+		Job's world as this frame's encode composed it, copied to buffer at
+		offset by a pass encoded after it; false for a job this frame did not
+		compose exactly (unknown, or its holder not GPU-sampled).
+		================
+		*/
+		copyWorld( encoder: GPUCommandEncoder, job: number, buffer: GPUBuffer, offset: number ): boolean {
+			if ( disposed || !encoded || job < 0 || job >= encoded.count || !encoded.valid[job] ) return false;
+			encoder.copyBufferToBuffer( worlds!, job * MATRIX_BYTES, buffer, offset, MATRIX_BYTES );
+			return true;
+		},
 		stats: () => ({ ready: !!shared.pipeline, failure: shared.failure, capacity, dispatches, readbacks, ticket }),
 		/*
 		================

@@ -39,6 +39,8 @@ flag.
 
 ===========================================================================
 */
+import { REBASE_POINT_SHIFT, RECORD_REBASE } from "@/engine/foundation/animation/particle-records";
+
 export const particleShader = `
 struct Actor {
 	clock: vec4f,		// time, opacity, graph tick fraction
@@ -74,6 +76,11 @@ struct Instance {
 
 const RECORD_LIVE = 1u;
 const RECORD_PRESENTED = 2u;
+// particle-records.ts RECORD_REBASE, the flags it keeps once applied, and
+// REBASE_POINT_SHIFT.
+const RECORD_REBASE = ${RECORD_REBASE}u;
+const REBASE_KEEP = ${RECORD_REBASE - 1}u;
+const REBASE_POINT_SHIFT = ${REBASE_POINT_SHIFT}u;
 // particle-holder-link.ts LINK_TRANSLATE, LINK_TURN, LINK_MATRIX.
 const LINK_TRANSLATE = 4u;
 const LINK_TURN = 8u;
@@ -263,6 +270,39 @@ fn faceColumn(
 	return vec4f( turned, fallback.w );
 }
 
+// A birth the CPU recorded at its own transform T (particle-records.ts
+// writeRebaseTerms), moved onto the actor's GPU follow F before its first
+// tick: the matrix becomes F, and each term the birth sampled through T
+// (velocity terms at step, position terms at motion) is mapped by F x T^-1,
+// its linear part, plus its translation once a term that is a point. A
+// follow the GPU did not compose this frame is T, and the move is none.
+fn rebaseBirth( base: u32, follow: mat4x4f ) {
+	let a = records[base].xyz;
+	let b = records[base + 1u].xyz;
+	let c = records[base + 2u].xyz;
+	let terms = records[base + 4u];
+	let motion = records[base + 5u];
+	let flags = u32( motion.w );
+	records[base + 4u] = vec4f( 0.0 );
+	records[base + 5u] = vec4f( 0.0, 0.0, 0.0, f32( flags & REBASE_KEEP ) );
+	let det = dot( a, cross( b, c ) );
+	if ( abs( det ) < MIN_DETERMINANT ) {
+		return;
+	}
+	let inverse = transpose( mat3x3f( cross( b, c ), cross( c, a ), cross( a, b ) ) ) * ( 1.0 / det );
+	let linear = mat3x3f( follow[0].xyz, follow[1].xyz, follow[2].xyz ) * inverse;
+	let shift = follow[3].xyz - linear * records[base + 3u].xyz;
+	let points = f32( flags >> REBASE_POINT_SHIFT );
+	let velocity = records[base + 15u];
+	records[base + 15u] = vec4f( velocity.xyz - terms.xyz + linear * terms.xyz + terms.w * shift, velocity.w );
+	let position = records[base + 6u];
+	records[base + 6u] = vec4f( position.xyz - motion.xyz + linear * motion.xyz + points * shift, position.w );
+	records[base] = follow[0];
+	records[base + 1u] = follow[1];
+	records[base + 2u] = follow[2];
+	records[base + 3u] = follow[3];
+}
+
 // The "v" view mode's basis along velocity (ahead, velocity, side), with
 // column 3's x at 1 when it exists: no speed, straight up, or a degenerate
 // cross product has none.
@@ -370,6 +410,9 @@ fn main( @builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) l
 	if ( ( flags & RECORD_LIVE ) == 0u || age < 0.0 || age >= lifetime || ended ) {
 		instances[output].matrix = mat4x4f();
 		return;
+	}
+	if ( gpuTicks && ( flags & RECORD_REBASE ) != 0u ) {
+		rebaseBirth( base, actor.follow );
 	}
 	if ( gpuTicks && params.sampling.w != 0u && ( flags & RECORD_PRESENTED ) != 0u ) {
 		advanceTicks( base, min( u32( floor( age * TICKS_PER_SECOND ) ), MAX_FRAME ), at + params.sampling.w );

@@ -72,6 +72,18 @@ const RIBBON_LIVE = 7;
 // holder links (particle-holder-link.ts LINK_*) take bits 4, 8 and 16.
 export const RECORD_LIVE = 1;
 export const RECORD_PRESENTED = 2;
+// A GPU-tick birth recorded at the CPU's transform, which the pass moves
+// onto the actor's GPU follow at its first draw (particle-shader.ts
+// rebaseBirth). Until then the matrix step and motion words hold the
+// birth's transform terms (writeRebaseTerms), and the flags above
+// REBASE_POINT_SHIFT count its position terms that are points.
+export const RECORD_REBASE = 32;
+export const REBASE_POINT_SHIFT = 6;
+// Words of the step and motion vec4s the terms take: velocity terms and
+// their point count, then position terms.
+const TERMS_VELOCITY = RECORD_MATRIX_STEP;
+const TERMS_VELOCITY_POINTS = RECORD_MATRIX_STEP + 3;
+const TERMS_POSITION = RECORD_MOTION;
 
 // Floats in one actor row: time, opacity, graph tick fraction, padding,
 // the palette every particle of the actor starts from, then a graph's
@@ -317,6 +329,31 @@ export function writeEmittedRecord(
 	if ( state ) writeTickPose( records, at, state, work );
 	records[at + RECORD_BIRTH] = birth;
 	records[at + RECORD_FLAGS] = state ? RECORD_LIVE | RECORD_PRESENTED : RECORD_LIVE;
+}
+
+/*
+================
+writeRebaseTerms
+
+Marks slot's fresh birth for the GPU's rebase (RECORD_REBASE) with the
+terms its program sampled through the CPU transform (ParticleTransformTerms).
+A GPU-tick birth's step and motion are zero, so they carry the terms.
+================
+*/
+export function writeRebaseTerms(
+	records: Float32Array,
+	slot: number,
+	terms: import("./particle-program").ParticleTransformTerms | undefined
+): void {
+	const at = slot * PARTICLE_RECORD;
+	let points = 0;
+	if ( terms ) {
+		for ( let i = 0; i < 3; i++ ) records[at + TERMS_VELOCITY + i] = terms.velocity[i]!;
+		for ( let i = 0; i < 3; i++ ) records[at + TERMS_POSITION + i] = terms.position[i]!;
+		records[at + TERMS_VELOCITY_POINTS] = terms.velocityPoints;
+		points = terms.positionPoints;
+	}
+	records[at + RECORD_FLAGS] = records[at + RECORD_FLAGS]! + RECORD_REBASE + (points << REBASE_POINT_SHIFT);
 }
 
 /*

@@ -207,12 +207,19 @@ export function createCharacterDraws( ports: DrawPorts ) {
 		setTickMode( particles, ticks && !!frame.geometry.particleTicks?.() );
 		beginParticleFrame( particles, frame.view, rows.length );
 		particleRow.origin = frame.origin;
+		// This frame's GPU transforms: an attached actor's composed world is its
+		// follow, the GPU skin palette its emitter bone (ParticleGpuRows).
+		const gpuRows = particles.gpuRows!, paletteStreams = batch.streams;
+		gpuRows.channel = sockets.channel();
+		gpuRows.palette = paletteStreams?.streams[p]?.data ?? null;
 		for ( let i = 0; i < rows.length; i++ ) {
-			const actor = rows[i]!;
+			const actor = rows[i]!, pose = poses.current( actor.gid )!.pose;
 			particleRow.transform = frame.transforms.get( actor.gid );
 			particleRow.actor = actor;
 			particleRow.history = emitters.history( actor.gid )!;
-			particleRow.pose = sockets.particlePose( actor, poses.current( actor.gid )!.pose );
+			particleRow.pose = pose;
+			particleRow.follow = gpuRows.channel ? sockets.jobOf( actor, frame.transforms ) : -1;
+			particleRow.gpuPalette = paletteStreams ? paletteStreams.gpuMatrix( p, pose ) : -1;
 			particleRow.opacity = group.fading ? frame.opacity( actor ) : 1;
 			writeParticleRow( particles, i, particleRow, emitters.random );
 		}
@@ -320,7 +327,11 @@ export function createCharacterDraws( ports: DrawPorts ) {
 		const stream = skinned ? batch.streams?.streams[p] : undefined;
 		const gpu = skinned ? cloth.gpu( group, p, geometry ) : undefined;
 		const solver = skinned && !gpu ? cloth.stream( group, p ) : undefined;
-		let draw = batch.draws[p];
+		// A draw laid out for the CPU solver's slots is made again for the GPU's.
+		const stale = gpu?.migrated ? batch.draws[p] : undefined;
+		if ( stale ) geometry.release( stale );
+		if ( gpu ) gpu.migrated = false;
+		let draw = stale ? undefined : batch.draws[p];
 		const full = !draw || fading || !!streams.appearance || !!streams.pointLights || !!stream?.mappingChanged;
 		if ( !draw ) draw = uploadPrimitive( frame, group, p, batch.instances, stream?.offsets );
 		const placed = !full && group.instancesChanged && placeRows( frame, group, draw );

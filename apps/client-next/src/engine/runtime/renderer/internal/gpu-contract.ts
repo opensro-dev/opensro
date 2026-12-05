@@ -29,6 +29,9 @@ readback: the newest bones that landed, a frame or more old.
 export type SocketChannel = {
 	available(): boolean;
 	queue( jobs: SocketJobs<GeometryDraw> ): number;
+	// Copies job's composed world of this frame's encode to buffer at
+	// offset, on encoder; false for an invalid or unknown job.
+	copyWorld?( encoder: GPUCommandEncoder, job: number, buffer: GPUBuffer, offset: number ): boolean;
 	readback(): SocketReadback | null;
 	dispose(): void;
 };
@@ -468,6 +471,25 @@ export interface ParticlePresentation {
 	gpuTicks?: boolean;
 	readonly program?: Float32Array;
 	random?: Float32Array;
+	// The rows whose follow and emitter palette the pass takes from this
+	// frame's GPU transforms (ParticleGpuRows).
+	readonly gpuRows?: ParticleGpuRows;
+}
+/*
+================
+ParticleGpuRows
+
+Per row: follows[r], the socket job (channel's) whose composed world is
+the row's follow this frame, and palettes[r], the matrix of palette's GPU
+skin palette that is its emitter palette; -1 keeps the CPU's words. Read
+at the frame's encode, after the skeletal and socket passes wrote them.
+================
+*/
+export interface ParticleGpuRows {
+	readonly follows: Int32Array;
+	readonly palettes: Int32Array;
+	channel: SocketChannel | null;
+	palette: Float32Array | null;
 }
 /*
 ================

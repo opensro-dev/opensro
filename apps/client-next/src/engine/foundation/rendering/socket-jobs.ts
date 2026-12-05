@@ -72,6 +72,9 @@ export type SocketJobs<D = unknown> = {
 	targetJobs: Int32Array;
 	targetDraws: D[];
 	targetRows: Int32Array;
+	// valid[i]: job i's holder was GPU-sampled this frame, so its composed
+	// world is exact (gpu-sockets.ts queue); an invalid job's is not.
+	valid: Uint8Array;
 };
 
 /*
@@ -127,7 +130,8 @@ export function createSocketJobs<D>() {
 		targets: 0,
 		targetJobs: new Int32Array( INITIAL_JOBS ),
 		targetDraws: [],
-		targetRows: new Int32Array( INITIAL_JOBS )
+		targetRows: new Int32Array( INITIAL_JOBS ),
+		valid: new Uint8Array( 0 )
 	};
 
 	/*

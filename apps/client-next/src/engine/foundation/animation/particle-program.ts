@@ -64,6 +64,26 @@ export interface ParticleInstance {
 	frame: number;
 	angularVelocity?: Float32Array;
 	previous?: import("@/engine/foundation/animation/particle-presentation").ParticleTickPose;
+	// The birth's terms sampled through its transform (ParticleTransformTerms).
+	terms?: ParticleTransformTerms;
+}
+/*
+================
+ParticleTransformTerms
+
+What a birth sampled through its transform T: the velocity terms turned
+and moved by T (SetConeVel, ConeForce with flags 2) and how many there
+are, the position terms turned by T (SetConePos 2 and 7) and how many of
+those T also moved (7). The GPU moves a birth onto its current transform
+F from these alone (particle-shader.ts rebaseBirth): each term mapped by
+F x T^-1, no transform-dependent sampling repeated.
+================
+*/
+export interface ParticleTransformTerms {
+	readonly velocity: number[];
+	velocityPoints: number;
+	readonly position: number[];
+	positionPoints: number;
 }
 export interface ParticleAdvanceContext {
 	readonly origin?: ArrayLike<number>;
@@ -279,6 +299,8 @@ export interface ParticleSample {
 	readonly scale: ParticleVector;
 	readonly at: number;
 	readonly work: ParticleVector;
+	// Collects the transform-dependent terms when present.
+	readonly terms?: ParticleTransformTerms;
 }
 /*
 ================
@@ -323,6 +345,31 @@ function coneVector(
 }
 /*
 ================
+clearTerms
+================
+*/
+function clearTerms( terms: ParticleTransformTerms, velocity: boolean, position: boolean ): void {
+	for ( let i = 0; velocity && i < 3; i++ ) terms.velocity[i] = 0;
+	for ( let i = 0; position && i < 3; i++ ) terms.position[i] = 0;
+	if ( velocity ) terms.velocityPoints = 0;
+	if ( position ) terms.positionPoints = 0;
+}
+/*
+================
+addTerm
+
+A sampled term of terms' velocity or position: a turned cone, and whether
+it also carries the transform's translation (a point).
+================
+*/
+function addTerm( terms: ParticleTransformTerms, velocity: boolean, cone: ParticleVector, point: boolean ): void {
+	const into = velocity ? terms.velocity : terms.position;
+	for ( let i = 0; i < 3; i++ ) into[i] = into[i]! + cone[i]!;
+	if ( point && velocity ) terms.velocityPoints++;
+	if ( point && !velocity ) terms.positionPoints++;
+}
+/*
+================
 scaleVector
 
 An unturned authored length in the program's unit (ParticleGraphState unit).
@@ -350,6 +397,8 @@ export function sampleParticle(
 	unit = 1
 ): number {
 	const position = out.position, velocity = out.velocity, scale = out.scale, at = out.at, cone = out.work;
+	const terms = out.terms;
+	if ( terms ) clearTerms( terms, true, true );
 	for ( let i = 0; i < 3; i++ ) {
 		position[at + i] = 0;
 		velocity[at + i] = 0;
@@ -361,6 +410,7 @@ export function sampleParticle(
 		// The sibling base (0x39) is skipped without a sibling, and a birth
 		// sampled here has none; particle-graph.ts supplies one when it exists.
 		if ( op === "SetSpherePos" && program.sphere && program.sphereFlags !== SPHERE_POS_SIBLING ) {
+			if ( terms ) clearTerms( terms, false, true );
 			let attempts = 0, length = 0;
 			do {
 				for ( let i = 0; i < 3; i++ ) {
@@ -390,6 +440,8 @@ export function sampleParticle(
 			);
 			if ( program.coneFlags !== 2 || !transform ) scaleVector( cone, unit );
 			for ( let i = 0; i < 3; i++ ) velocity[at + i] = cone[i]!;
+			if ( terms ) clearTerms( terms, true, false );
+			if ( terms && program.coneFlags === 2 && transform ) addTerm( terms, true, cone, true );
 		}
 		if ( op === "ConeForce" && program.coneForce ) {
 			index = coneVector(
@@ -402,6 +454,7 @@ export function sampleParticle(
 			);
 			if ( program.coneForceFlags !== 2 || !transform ) scaleVector( cone, unit );
 			for ( let i = 0; i < 3; i++ ) velocity[at + i] = Math.fround( velocity[at + i]! + cone[i]! );
+			if ( terms && program.coneForceFlags === 2 && transform ) addTerm( terms, true, cone, true );
 		}
 		if ( op === "SetConePos" && program.conePos ) {
 			const turned = program.conePosFlags === 2 || program.conePosFlags === 7;
@@ -411,6 +464,7 @@ export function sampleParticle(
 				for ( let i = 0; i < 3; i++ ) cone[i] = Math.fround( cone[i]! + transform[12 + i]! );
 			}
 			for ( let i = 0; i < 3; i++ ) position[at + i] = Math.fround( position[at + i]! + cone[i]! );
+			if ( terms && turned && transform ) addTerm( terms, false, cone, program.conePosFlags === 7 );
 		}
 	}
 	return index;
@@ -427,7 +481,11 @@ export function initializeParticle(
 	transform?: ArrayLike<number>
 ) {
 	const position = [ 0, 0, 0 ], velocity = [ 0, 0, 0 ], scale = [ 1, 1, 1 ];
-	index = sampleParticle( program, table, index, transform, { position, velocity, scale, at: 0, work: [ 0, 0, 0 ] } );
+	const terms = transform ?
+		{ velocity: [ 0, 0, 0 ], velocityPoints: 0, position: [ 0, 0, 0 ], positionPoints: 0 } :
+		undefined;
+	const out = { position, velocity, scale, at: 0, work: [ 0, 0, 0 ], terms };
+	index = sampleParticle( program, table, index, transform, out );
 	const angularVelocity = program.rVelocity ? Float32Array.from( program.rVelocity ) : undefined;
 	return {
 		index,
@@ -437,7 +495,8 @@ export function initializeParticle(
 			scale,
 			rotation: program.shape ? Float32Array.from( program.shape ) : identity(),
 			frame: 0,
-			angularVelocity
+			angularVelocity,
+			terms
 		} as ParticleInstance
 	};
 }

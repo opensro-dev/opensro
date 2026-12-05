@@ -15,6 +15,7 @@ the slots it refused, so the two own disjoint canonical slots.
 import type { CharacterGpuSample, CharacterPrimitive } from "@/engine/contracts/character";
 import type { GpuBonesRequest } from "../internal/gpu-contract";
 import type { createGpuAnimationResources } from "./animation";
+import type { MatrixTarget } from "./particles";
 import type { Retire } from "./retirement";
 import type { GeometryStores } from "./geometry-stores";
 import { MATRIX_BYTES, type DrawMeta, type SharedPalette } from "./geometry-types";
@@ -96,7 +97,8 @@ export function createSharedPalettes( ports: PalettePorts ) {
 		const buffer = current().createBuffer( {
 			label: "geometry-palette",
 			size: source.byteLength,
-			usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
+			// COPY_SRC: a particle row copies its emitter palette (copyMatrix).
+			usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC
 		} );
 		palette = { source, buffer, refs: 0, revision: -1 };
 		palettes.set( source, palette );
@@ -194,6 +196,21 @@ export function createSharedPalettes( ports: PalettePorts ) {
 			return bones.byteLength;
 		},
 		cpuUploadBytes: () => mixedCpuUploadBytes,
+		/*
+		================
+		copyMatrix
+
+		Matrix matrix of source's GPU palette, as this frame's skeletal pass
+		left it, copied to target; false when source has no GPU palette.
+		================
+		*/
+		copyMatrix( source: Float32Array, matrix: number, target: MatrixTarget ): boolean {
+			const palette = palettes.get( source );
+			if ( !palette || palette.revision < 0 || (matrix + 1) * MATRIX_BYTES > palette.buffer.size ) return false;
+			const from = matrix * MATRIX_BYTES;
+			target.encoder.copyBufferToBuffer( palette.buffer, from, target.buffer, target.offset, MATRIX_BYTES );
+			return true;
+		},
 		/*
 		================
 		dispose

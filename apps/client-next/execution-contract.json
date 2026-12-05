@@ -969,7 +969,8 @@
 				"writeClothStream",
 				"particleTicks",
 				"placeInstances",
-				"clothStep"
+				"clothStep",
+				"release"
 			]
 		},
 		{

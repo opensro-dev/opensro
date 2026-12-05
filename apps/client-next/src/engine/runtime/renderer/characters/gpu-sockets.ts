@@ -15,12 +15,18 @@ item, compound part, rider and socket query. This owner removes that:
   jobs learn their holders' GPU slots and the instance rows they draw
   in, and the device's socket pass (device/socket-pass.ts) composes them
   from this frame's bones straight into those rows: exact, no readback.
-- Every bone a job reads comes back a frame or more later, without a
-  synchronous map. A CPU consumer of a GPU-sampled pose's socket (the
-  frame's placements for culling and emitters, socket queries) reads
-  that copy; only a bone never read back yet builds its CPU chain once.
-  A bone a consumer asked for keeps being read back while it is asked
-  for (WANTED_FRAMES).
+- Visual consumers never read back. Held items and compound parts take
+  their rows from the composition above; an attached emitter's follow
+  and an emitter's bone palette are copied on the GPU from this frame's
+  worlds and skin palettes (particles.ts ParticleGpuRows), and its
+  births are moved onto that follow there (particle-shader.ts
+  rebaseBirth); cloth reads its GPU skin palette (cloth-pass.ts).
+- Every bone a job reads also comes back a frame or more later, without
+  a synchronous map, for the CPU consumers that need a number: culling
+  bounds and socket queries (gameplay, picking, audio, spawn points).
+  Only a bone never read back yet builds its CPU chain once. A bone a
+  consumer asked for keeps being read back while it is asked for
+  (WANTED_FRAMES).
 
 A job whose holder the GPU did not sample this frame (refused, declined
 or not drawn) is dropped with its dependants, and their rows keep the
@@ -34,7 +40,7 @@ placement of the actor is the read-back world.
 
 ===========================================================================
 */
-import type { CharacterActor, CharacterPrimitive } from "@/engine/contracts/character";
+import type { CharacterActor } from "@/engine/contracts/character";
 import { GPU_ANIMATION_NODES } from "@/engine/foundation/animation/gpu-animation-plan";
 import { multiply } from "@/engine/foundation/math/pose-math";
 import {
@@ -51,7 +57,6 @@ import {
 	SOCKET_JOB_RIGHT,
 	SOCKET_MAX_LEVELS
 } from "@/engine/foundation/rendering/socket-jobs";
-import type { MatrixAt } from "@/engine/foundation/animation/pose-palette";
 import type { GeometryCommands, GeometryDraw, SocketChannel } from "../internal/gpu-contract";
 import {
 	captureSite,
@@ -83,15 +88,6 @@ const NO_NODE = -1;
 const NO_ACTOR = -1;
 
 type PaletteStreams = ReturnType<typeof createPaletteStreams>;
-/*
-================
-PaletteOut
-
-Where a read-back palette goes: out at offset, every entry or entries
-alone (ascending palette indices).
-================
-*/
-export type PaletteOut = { data: Float32Array; offset: number; entries: Int32Array | undefined; };
 /*
 ================
 TicketKeys
@@ -175,19 +171,6 @@ export function createGpuSockets( poses: CharacterPoses ) {
 	let recording: Map<number, Float32Array> | null = null;
 	// Scratch for appending a right or post factor.
 	const product = new Float32Array( MATRIX_FLOATS );
-	// The read-back bone and palette entry places (palette).
-	const bone: MatrixAt = { data: bones, at: 0 }, target: MatrixAt = { data: product, at: 0 };
-	// The particle row's pose (particlePose): one reused adapter.
-	const particleOut: PaletteOut = { data: product, offset: 0, entries: undefined };
-	let particleHolder: CharacterActor | null = null, particleSource: CharacterPose | null = null;
-	const particleAdapter = {
-		palette( primitive: CharacterPrimitive, out: Float32Array, offset: number ) {
-			particleOut.data = out;
-			particleOut.offset = offset;
-			if ( palette( particleHolder!, particleSource!, primitive, particleOut ) ) return;
-			particleSource!.palette( primitive, out, offset );
-		}
-	};
 
 	/*
 	================
@@ -298,49 +281,6 @@ export function createGpuSockets( poses: CharacterPoses ) {
 			return;
 		}
 		wanted.set( key, { gid: holder.gid, model: holder.model, node, frames: WANTED_FRAMES } );
-	}
-
-	/*
-	================
-	palette
-
-	primitive's palette of holder's GPU-sampled pose into out, from
-	read-back bones: every entry, or entries alone. False (nothing written)
-	when the pose is the CPU's or a joint has not landed yet; either way
-	its joints stay read back while asked for.
-	================
-	*/
-	function palette( holder: CharacterActor, pose: CharacterPose, primitive: CharacterPrimitive, out: PaletteOut ) {
-		if ( !channel || !pose.gpuOwned() ) return false;
-		const joints = pose.paletteJoints( primitive ), entries = out.entries;
-		const count = entries ? entries.length : joints.length;
-		let landedAll = true;
-		for ( let k = 0; k < count; k++ ) {
-			landedAll = wantJoint( holder, joints[entries ? entries[k]! : k]! ) && landedAll;
-		}
-		if ( !landedAll ) return false;
-		bone.data = bones;
-		target.data = out.data;
-		for ( let k = 0; k < count; k++ ) {
-			const i = entries ? entries[k]! : k;
-			bone.at = landedRows.get( keyOf( holder.gid, joints[i]! ) )! * MATRIX_FLOATS;
-			target.at = out.offset + i * MATRIX_FLOATS;
-			pose.paletteEntryFrom( primitive, i, bone, target );
-		}
-		return true;
-	}
-
-	/*
-	================
-	wantJoint
-
-	Keeps holder's node read back; whether it has landed.
-	================
-	*/
-	function wantJoint( holder: CharacterActor, node: number ): boolean {
-		if ( node >= KEY_NODES ) return false;
-		want( holder, node );
-		return landedRows.has( keyOf( holder.gid, node ) );
 	}
 
 	/*
@@ -526,21 +466,15 @@ export function createGpuSockets( poses: CharacterPoses ) {
 			multiply( bone, pose.compoundRight( node ), socket );
 			return socket;
 		},
-		palette,
 		/*
 		================
-		particlePose
+		channel
 
-		holder's pose as a particle row's pose (particle-streams.ts): its
-		emitter palette from read-back bones when they landed, the CPU's
-		otherwise. One reused adapter, valid until the next call.
+		This frame's socket channel: particle rows copy their jobs' worlds
+		from it on the GPU (ParticleGpuRows). Null without one.
 		================
 		*/
-		particlePose( holder: CharacterActor, pose: CharacterPose ) {
-			particleHolder = holder;
-			particleSource = pose;
-			return particleAdapter;
-		},
+		channel: (): SocketChannel | null => channel,
 		/*
 		================
 		gpuNode
@@ -717,6 +651,7 @@ export function createGpuSockets( poses: CharacterPoses ) {
 				if ( !valid[i] ) jobs.records[i * SOCKET_JOB_FLOATS + SOCKET_JOB_FLAGS] = 0;
 			}
 			for ( const group of groups ) targetGroup( group );
+			jobs.valid = valid;
 			const ticket = channel.queue( jobs );
 			if ( !ticket ) return;
 			keepKeys( ticket );

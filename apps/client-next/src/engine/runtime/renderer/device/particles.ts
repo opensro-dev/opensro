@@ -55,7 +55,13 @@ import {
 import { multiply } from "@/engine/foundation/math/pose-math";
 import { faceEffectMesh } from "@/engine/foundation/rendering/effect-billboard";
 import type { GpuWork } from "@/engine/foundation/rendering/gpu-work";
-import type { GeometryDraw, GpuTimingFrame, ParticlePresentation } from "../internal/gpu-contract";
+import type {
+	GeometryDraw,
+	GpuTimingFrame,
+	ParticleGpuRows,
+	ParticlePresentation,
+	SocketChannel
+} from "../internal/gpu-contract";
 import { bindingOffsetAlignment, type BufferSlice } from "./buffer-slabs";
 import {
 	createParticleMaterials,
@@ -72,6 +78,8 @@ const PARAMS_FLOATS = 24;
 const GPU_TICKS_WORD = 10;
 const PROGRAM_WORD = 11;
 const VEC4_FLOATS = 4;
+// A float word's bytes.
+const WORD_BYTES = 4;
 // particle-program.ts particleRandomTable: 5000 samples.
 const RANDOM_TABLE_FLOATS = 5000;
 const WORKGROUP = 64;
@@ -146,7 +154,36 @@ type Stream = {
 	initialized: boolean;
 	dirtyStart: number;
 	dirtyEnd: number;
+	// Which slots' records changed since their last upload: only those go
+	// up, so a GPU-advanced or GPU-rebased record a neighbour's birth
+	// coalesced into the dirty range is not replaced by its CPU copy.
+	readonly changed: Uint8Array;
+	// The rows whose follow and palette this frame's GPU transforms give.
+	gpuRows: ParticleGpuRows | undefined;
 	empty: boolean;
+};
+
+/*
+================
+MatrixTarget
+
+Where a GPU matrix copy lands: a byte offset of buffer, on encoder.
+================
+*/
+export type MatrixTarget = { encoder: GPUCommandEncoder; buffer: GPUBuffer; offset: number; };
+
+/*
+================
+ParticleSources
+
+How the pass reaches this frame's GPU transforms (geometry.ts): a socket
+job's composed world and a GPU skin palette's matrix, each copied to
+target; false when the job or palette has none this frame.
+================
+*/
+export type ParticleSources = {
+	world: ( channel: SocketChannel, job: number, target: MatrixTarget ) => boolean;
+	palette: ( source: Float32Array, matrix: number, target: MatrixTarget ) => boolean;
 };
 
 /*
@@ -207,6 +244,19 @@ type Arena = {
 
 /*
 ================
+sameRecord
+
+Whether held already holds records' slot s, word for word.
+================
+*/
+function sameRecord( held: Float32Array, records: Float32Array, s: number ): boolean {
+	const at = s * PARTICLE_RECORD;
+	for ( let i = at; i < at + PARTICLE_RECORD; i++ ) if ( held[i] !== records[i] ) return false;
+	return true;
+}
+
+/*
+================
 createParticlePresentation
 ================
 */
@@ -218,6 +268,11 @@ export function createParticlePresentation( device: GPUDevice, retire: Retire = 
 		slots = 0,
 		pageIndex = 0;
 	const streams = new Map<GeometryDraw, Stream>(), pages: Page[] = [];
+	// This frame's GPU transforms (connect), the reused copy target, and the
+	// page and output an encodeBatch stages records on (uploadChanged).
+	let sources: ParticleSources | undefined;
+	const gpuTarget: MatrixTarget = { encoder: undefined!, buffer: undefined!, offset: 0 };
+	const upload: { page: Page | undefined; target: Output | undefined; } = { page: undefined, target: undefined };
 	// The arenas with streams this frame: a new set after each encode.
 	let pending = new Set<Arena>();
 	const arenas: Arena[] = [], oldOutputs: Output[] = [], batch: Stream[] = [];
@@ -503,6 +558,79 @@ export function createParticlePresentation( device: GPUDevice, retire: Retire = 
 
 	/*
 	================
+	markChanged
+
+	Takes records' slots [start, end) the stream does not already hold
+	(every one for a stream not yet uploaded), marking them changed.
+	================
+	*/
+	function markChanged( stream: Stream, records: Float32Array, start: number, end: number ) {
+		for ( let s = start; s < end; s++ ) {
+			if ( stream.initialized && sameRecord( stream.records, records, s ) ) continue;
+			stream.records.set( records.subarray( s * PARTICLE_RECORD, (s + 1) * PARTICLE_RECORD ), s * PARTICLE_RECORD );
+			stream.changed[s] = 1;
+			stream.dirtyStart = Math.min( stream.dirtyStart, s );
+			stream.dirtyEnd = Math.max( stream.dirtyEnd, s + 1 );
+		}
+	}
+
+	/*
+	================
+	uploadChanged
+
+	Each run of the stream's changed slots, staged on upload's page at
+	dirtySlot and copied into its target's records; the next dirty slot.
+	================
+	*/
+	function uploadChanged( encoder: GPUCommandEncoder, stream: Stream, dirtySlot: number ): number {
+		const page = upload.page!, end = stream.dirtyEnd;
+		for ( let s = stream.dirtyStart; s < end; s++ ) {
+			if ( !stream.changed[s] ) continue;
+			let run = s;
+			while ( run < end && stream.changed[run] ) run++;
+			const words = stream.records.subarray( s * PARTICLE_RECORD, run * PARTICLE_RECORD );
+			page.records.set( words, dirtySlot * PARTICLE_RECORD );
+			encoder.copyBufferToBuffer(
+				page.buffers[0]!,
+				dirtySlot * PARTICLE_RECORD * 4,
+				upload.target!.records,
+				(stream.outputStart + s) * PARTICLE_RECORD * 4,
+				(run - s) * PARTICLE_RECORD * 4
+			);
+			stream.changed.fill( 0, s, run );
+			dirtySlot += run - s;
+			s = run;
+		}
+		stream.dirtyStart = stream.rows * stream.slots;
+		stream.dirtyEnd = 0;
+		return dirtySlot;
+	}
+
+	/*
+	================
+	copyGpuRows
+
+	Over the stream's actor rows in page's frame at at: each row's follow
+	from its socket job's composed world and its emitter palette from its
+	GPU skin palette, this frame's, after the writes that staged the CPU's.
+	================
+	*/
+	function copyGpuRows( encoder: GPUCommandEncoder, page: Page, stream: Stream, at: number ) {
+		const rows = stream.gpuRows;
+		if ( !rows || !sources || (!rows.channel && !rows.palette) ) return;
+		gpuTarget.encoder = encoder;
+		gpuTarget.buffer = page.buffers[1]!;
+		for ( let r = 0; r < stream.rows; r++ ) {
+			const row = (at + PARAMS_FLOATS + r * PARTICLE_ACTOR) * WORD_BYTES;
+			gpuTarget.offset = row + ACTOR_FOLLOW * WORD_BYTES;
+			if ( rows.channel && rows.follows[r]! >= 0 ) sources.world( rows.channel, rows.follows[r]!, gpuTarget );
+			gpuTarget.offset = row + ACTOR_PALETTE * WORD_BYTES;
+			if ( rows.palette && rows.palettes[r]! >= 0 ) sources.palette( rows.palette, rows.palettes[r]!, gpuTarget );
+		}
+	}
+
+	/*
+	================
 	encodeBatch
 
 	One device-bounded dispatch over immutable input staging, resident output
@@ -528,24 +656,11 @@ export function createParticlePresentation( device: GPUDevice, retire: Retire = 
 		let dirtySlot = 0, group = 0, at = groups * 4;
 		for ( const stream of selected ) {
 			const size = stream.rows * stream.slots;
-			if ( stream.dirtyStart < stream.dirtyEnd ) {
-				const dirty = stream.dirtyEnd - stream.dirtyStart;
-				page.records.set(
-					stream.records.subarray( stream.dirtyStart * PARTICLE_RECORD, stream.dirtyEnd * PARTICLE_RECORD ),
-					dirtySlot * PARTICLE_RECORD
-				);
-				encoder.copyBufferToBuffer(
-					page.buffers[0]!,
-					dirtySlot * PARTICLE_RECORD * 4,
-					target.records,
-					(stream.outputStart + stream.dirtyStart) * PARTICLE_RECORD * 4,
-					dirty * PARTICLE_RECORD * 4
-				);
-				dirtySlot += dirty;
-				stream.dirtyStart = size;
-				stream.dirtyEnd = 0;
-			}
+			upload.page = page;
+			upload.target = target;
+			dirtySlot = uploadChanged( encoder, stream, dirtySlot );
 			page.frame.set( stream.frame, at );
+			copyGpuRows( encoder, page, stream, at );
 			// Read here, not at presentation: a pack moves a table (beginFrame).
 			page.words[at + 9] = stream.table ? stream.table.start / 4 : 0;
 			for ( let offset = 0; offset < size; offset += WORKGROUP ) {
@@ -719,6 +834,16 @@ export function createParticlePresentation( device: GPUDevice, retire: Retire = 
 	}
 
 	return {
+		/*
+		================
+		connect
+
+		The GPU transforms rows read (ParticleSources), set once by geometry.
+		================
+		*/
+		connect( next: ParticleSources ) {
+			sources = next;
+		},
 		ready,
 		/*
 		================
@@ -817,6 +942,8 @@ export function createParticlePresentation( device: GPUDevice, retire: Retire = 
 					initialized: false,
 					dirtyStart: 0,
 					dirtyEnd: count,
+					changed: new Uint8Array( count ),
+					gpuRows: undefined,
 					empty: false
 				};
 				streams.set( draw, stream );
@@ -830,13 +957,9 @@ export function createParticlePresentation( device: GPUDevice, retire: Retire = 
 			}
 			if ( start < end ) {
 				if ( start < 0 || end > count ) throw Error( "Invalid particle record range" );
-				stream.records.set(
-					particles.records.subarray( start * PARTICLE_RECORD, end * PARTICLE_RECORD ),
-					start * PARTICLE_RECORD
-				);
-				stream.dirtyStart = Math.min( stream.dirtyStart, start );
-				stream.dirtyEnd = Math.max( stream.dirtyEnd, end );
+				markChanged( stream, particles.records, start, end );
 			}
+			stream.gpuRows = particles.gpuRows;
 			if ( particles.live === 0 && stream.empty ) return;
 			stream.empty = particles.live === 0;
 			const words = stream.words, frame = stream.frame;

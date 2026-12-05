@@ -118,6 +118,13 @@ export function createGeometryResources(
 	const stores = createGeometryStores( { created, current, retire, work } );
 	const meshes = createSharedMeshes( retire );
 	const palettes = createSharedPalettes( { current, retire, animation, stores } );
+	// Particle rows read this frame's GPU transforms: a socket job's world
+	// for an attached emitter's follow, a skin palette for its emitter bone.
+	particles?.connect( {
+		world: ( channel, job, target ) =>
+			channel.copyWorld?.( target.encoder, job, target.buffer, target.offset ) ?? false,
+		palette: ( source, matrix, target ) => palettes.copyMatrix( source, matrix, target )
+	} );
 	const materials = createMaterialWriter( registry, current, stores.dynamicMaterialSlabs );
 	const shadows = createGeometryShadows( {
 		current,
@@ -215,6 +222,7 @@ export function createGeometryResources(
 		return {
 			available: pass.available,
 			queue: jobs => pass.queue( jobs, socketRow ),
+			copyWorld: pass.copyWorld,
 			readback: pass.readback,
 			dispose() {
 				socketChannels.delete( pass );

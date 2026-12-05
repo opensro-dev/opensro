@@ -121,7 +121,7 @@ function createOwners( random: PresentationRandom | undefined ) {
 		rows,
 		emitters,
 		ribbons: createCharacterRibbons( emitters, hooks ),
-		cloth: createCharacterCloth( poses, planCaches, random, sockets ),
+		cloth: createCharacterCloth( poses, planCaches, random ),
 		modifiers: createCharacterModifiers( rowStreams, materialClocks ),
 		rowStreams,
 		materialClocks,

@@ -35,7 +35,10 @@ what each frame runs, and the mesh's plan (its slots, which the draw's
 slot map is built from).
 ================
 */
-export type GpuCloth = { schedule: ClothSchedule; plan: ClothGpuPlan; };
+// A cloth's GPU solver; migrated marks one that replaced the CPU solver a
+// batch began with (before the cloth pass was ready): its draw, laid out
+// for the CPU stream's slots, is made again once (drawCloth).
+export type GpuCloth = { schedule: ClothSchedule; plan: ClothGpuPlan; migrated: boolean; };
 export type MaterialClocks = ReturnType<typeof createModelMaterialClocks>;
 export type CharacterChains = ReturnType<ReturnType<typeof createCharacterHierarchy>["update"]>["chains"];
 

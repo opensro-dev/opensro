@@ -50,7 +50,8 @@ import {
 	PARTICLE_RECORD,
 	particleView,
 	recordLive,
-	writeEmittedRecord
+	writeEmittedRecord,
+	writeRebaseTerms
 } from "@/engine/foundation/animation/particle-records";
 import { cameraAxes } from "@/engine/foundation/rendering/effect-billboard";
 import type { ParticlePresentation } from "../internal/gpu-contract";
@@ -65,6 +66,8 @@ const MATRIX_LAST = 15;
 export const BORN_FLOATS = 2;
 export const BORN_REGION = 0;
 export const BORN_RANDOM = 1;
+// A row with no GPU follow or palette (ParticleGpuRows).
+const NO_GPU_ROW = -1;
 /*
 ================
 ParticleHistory
@@ -116,6 +119,10 @@ export interface ParticleRow {
 	// GPU births: the actor's placement this frame and the frame's region.
 	transform: Float32Array | undefined;
 	origin: number;
+	// The row's socket job, whose GPU world is its follow, and the matrix of
+	// the GPU palette that is its emitter palette (ParticleGpuRows); -1: none.
+	follow: number;
+	gpuPalette: number;
 }
 
 /*
@@ -124,7 +131,16 @@ createParticleRow
 ================
 */
 export function createParticleRow(): ParticleRow {
-	return { actor: undefined, history: undefined, pose: undefined, opacity: 1, transform: undefined, origin: 0 };
+	return {
+		actor: undefined,
+		history: undefined,
+		pose: undefined,
+		opacity: 1,
+		transform: undefined,
+		origin: 0,
+		follow: NO_GPU_ROW,
+		gpuPalette: NO_GPU_ROW
+	};
 }
 
 /*
@@ -201,6 +217,12 @@ export function createParticleStream( model: CharacterModel, index: number, rows
 		index,
 		graphPalette,
 		owners: new Array( rows ).fill( undefined ),
+		gpuRows: {
+			follows: new Int32Array( rows ).fill( NO_GPU_ROW ),
+			palettes: new Int32Array( rows ).fill( NO_GPU_ROW ),
+			channel: null,
+			palette: null
+		},
 		revisions: new Float64Array( rows ).fill( NaN ),
 		liveCounts: new Uint32Array( rows ),
 		extents: new Uint32Array( rows ),
@@ -252,7 +274,13 @@ matrix, its program's state at birth, its region and random cursor; an
 unborn birth (or a slot past the births) is empty.
 ================
 */
-function writeGpuSlot( stream: ParticleStream, index: number, b: number, history: ParticleHistory ): void {
+function writeGpuSlot(
+	stream: ParticleStream,
+	index: number,
+	b: number,
+	history: ParticleHistory,
+	rebase: boolean
+): void {
 	const slot = index * stream.slots + b, at = slot * PARTICLE_RECORD, birth = stream.primitive.emission!.births[b];
 	const matrices = history.matrices[stream.index]!, born = history.born[stream.index]!;
 	markDirty( stream, slot, slot + 1 );
@@ -264,6 +292,9 @@ function writeGpuSlot( stream: ParticleStream, index: number, b: number, history
 	writeEmittedRecord( stream.records, slot, matrices, b * MATRIX_FLOATS, birth, particle, stream.work );
 	stream.records[at + RECORD_REGION] = born[b * BORN_FLOATS + BORN_REGION]!;
 	stream.records[at + RECORD_RANDOM] = born[b * BORN_FLOATS + BORN_RANDOM]!;
+	// A birth this frame moves onto the GPU's follow at its first draw; a
+	// rewrite of an older one keeps the transform it was recorded at.
+	if ( rebase ) writeRebaseTerms( stream.records, slot, particle?.terms );
 }
 
 /*
@@ -279,7 +310,7 @@ function writeGpuRow( stream: ParticleStream, index: number, row: ParticleRow ):
 	const actor = row.actor!, history = row.history!, at = index * PARTICLE_ACTOR, actors = stream.actors;
 	const fresh = history.fresh[stream.index]!;
 	actors[at + ACTOR_FRACTION] = 0;
-	row.pose!.palette( stream.primitive, actors, at + ACTOR_PALETTE );
+	if ( row.gpuPalette === NO_GPU_ROW ) row.pose!.palette( stream.primitive, actors, at + ACTOR_PALETTE );
 	if ( row.transform ) actors.set( row.transform, at + ACTOR_FOLLOW );
 	actors[at + ACTOR_PIVOT] = row.origin;
 	actors[at + ACTOR_PIVOT + 1] = actor.emissionEnd ?? Infinity;
@@ -287,11 +318,11 @@ function writeGpuRow( stream: ParticleStream, index: number, row: ParticleRow ):
 	stream.live += stream.slots;
 	if ( stream.owners[index] !== history ) {
 		stream.owners[index] = history;
-		for ( let b = 0; b < stream.slots; b++ ) writeGpuSlot( stream, index, b, history );
+		for ( let b = 0; b < stream.slots; b++ ) writeGpuSlot( stream, index, b, history, fresh.includes( b ) );
 		fresh.length = 0;
 		return;
 	}
-	for ( const b of fresh ) if ( b < stream.slots ) writeGpuSlot( stream, index, b, history );
+	for ( const b of fresh ) if ( b < stream.slots ) writeGpuSlot( stream, index, b, history, true );
 	fresh.length = 0;
 }
 
@@ -432,6 +463,9 @@ export function writeParticleRow(
 	const actor = row.actor, history = row.history;
 	if ( !actor || !history ) throw Error( "Incomplete particle row" );
 	const at = index * PARTICLE_ACTOR, actors = stream.actors, graph = history.graph;
+	// A graph's follow is its holder's motion, not a placement: never the GPU's.
+	stream.gpuRows!.follows[index] = graph || stream.graphPalette ? NO_GPU_ROW : row.follow;
+	stream.gpuRows!.palettes[index] = stream.graphPalette ? NO_GPU_ROW : row.gpuPalette;
 	actors[at + ACTOR_TIME] = actor.time;
 	actors[at + ACTOR_OPACITY] = row.opacity;
 	if ( stream.graphPalette ) {
@@ -452,7 +486,7 @@ export function writeParticleRow(
 		return;
 	}
 	actors[at + ACTOR_FRACTION] = 0;
-	row.pose.palette( stream.primitive, actors, at + ACTOR_PALETTE );
+	if ( row.gpuPalette === NO_GPU_ROW ) row.pose.palette( stream.primitive, actors, at + ACTOR_PALETTE );
 	writeEmittedRow( stream, index, actor, history, random );
 }
 

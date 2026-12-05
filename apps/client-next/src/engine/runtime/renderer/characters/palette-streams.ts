@@ -246,6 +246,20 @@ export function createPaletteStreams( model: CharacterModel, capacity: number ) 
 		},
 		/*
 		================
+		gpuMatrix
+
+		The first matrix of pose's slot in primitive p's GPU palette (its
+		emitter bone, for a particle row), or -1 when this frame's GPU pass
+		did not sample the pose there.
+		================
+		*/
+		gpuMatrix( p: number, pose: Pose ): number {
+			const stream = streams[p], slot = unique.get( pose );
+			if ( !stream || slot === undefined || !stream.sampled[slot] || stream.previous[slot] !== pose ) return -1;
+			return slot * stream.primitive.joints.length;
+		},
+		/*
+		================
 		update
 
 		Use the current animation catalog for GPU admission while preserving the

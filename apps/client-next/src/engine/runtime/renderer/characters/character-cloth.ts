@@ -27,7 +27,6 @@ import {
 	type createCharacterPlanCaches
 } from "@/engine/foundation/animation/character-budget";
 import type { CharacterPoses } from "./character-poses";
-import type { GpuSockets, PaletteOut } from "./gpu-sockets";
 import type { CharacterPose, GpuCloth, GroupFrame } from "./character-types";
 
 // The cloth solver's random draws: [0, CLOTH_RANDOM_RANGE).
@@ -42,15 +41,12 @@ createCharacterCloth
 export function createCharacterCloth(
 	poses: CharacterPoses,
 	planCaches: ReturnType<typeof createCharacterPlanCaches>,
-	random: PresentationRandom | undefined,
-	sockets: GpuSockets
+	random: PresentationRandom | undefined
 ) {
 	// One cloth row's CPU palette for its solver (clothPalette), reused.
 	let clothScratch = new Float32Array( 0 );
 	// Each cloth mesh's GPU plan, shared by its wearers.
 	const gpuPlans = new WeakMap<CharacterPrimitive, ClothGpuPlan>();
-	// Where clothPalette asks the socket owner to write, reused.
-	const clothOut: PaletteOut = { data: clothScratch, offset: 0, entries: undefined };
 	// A cloth restart's scratch: the inputs its row's pose holds now
 	// (keptClothPalette).
 	const clothPoseNow = createCharacterPoseInputs();
@@ -95,18 +91,16 @@ export function createCharacterCloth(
 	================
 	clothPalette
 
-	The CPU palette of a cloth batch's one row for primitive, for the
-	solver: from the GPU bones read back when the GPU samples the pose and
-	they landed (gpu-sockets.ts), else the CPU skeleton, and only what
-	entries need (ClothPalettes current): the other entries of the scratch
-	keep an earlier request's words, which the solver never reads.
+	The CPU palette of a cloth batch's one row for primitive, for the CPU
+	solver, which runs only without the GPU cloth pass (gpu): the CPU
+	skeleton's, and only what entries need (ClothPalettes current): the
+	other entries of the scratch keep an earlier request's words, which the
+	solver never reads. No read-back bones: a GPU-owned visual is not
+	mirrored on the CPU.
 	================
 	*/
 	function clothPalette( group: GroupFrame, primitive: CharacterPrimitive, entries?: Int32Array ): Float32Array {
 		const pose = rowPose( group ), palette = scratch( primitive );
-		clothOut.data = palette;
-		clothOut.entries = entries;
-		if ( sockets.palette( group.rows[0]!, pose, primitive, clothOut ) ) return palette;
 		pose.palette( primitive, palette, 0, entries );
 		return palette;
 	}
@@ -190,9 +184,13 @@ export function createCharacterCloth(
 			const batch = group.batch, primitive = group.model.primitives[p]!;
 			const kept = batch.clothSchedules?.get( p );
 			if ( kept ) return kept;
-			if ( batch.clothStreams?.has( p ) || !geometry.clothAvailable?.() ) return undefined;
+			if ( !geometry.clothAvailable?.() ) return undefined;
+			// A batch the CPU solver began moves to the GPU once the pass is
+			// ready: no CPU solver or palette is kept beside a GPU pass.
+			const migrated = !!batch.clothStreams?.delete( p );
 			const plan = gpuPlan( primitive );
-			const cloth: GpuCloth = { schedule: createClothSchedule( primitive.cloth!, plan, clothRandom ), plan };
+			const schedule = createClothSchedule( primitive.cloth!, plan, clothRandom );
+			const cloth: GpuCloth = { schedule, plan, migrated };
 			(batch.clothSchedules ??= new Map()).set( p, cloth );
 			return cloth;
 		},
