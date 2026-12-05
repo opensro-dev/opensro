@@ -18,17 +18,16 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { groupDescriptions, verificationPicks } from "../../build/char/buildMonsterPortraitAssets.mjs";
 import {
 	descriptionHash,
 	descriptionRecordTrusted,
-	groupDescriptions,
 	movedParts,
 	portraitStillKey,
 	readDescriptionRecord,
 	stillReadsDigest,
-	verificationPicks,
 	writeDescriptionRecord
-} from "../../build/char/buildMonsterPortraitAssets.mjs";
+} from "../../build/char/monsterPortraitStills.mjs";
 import {
 	EFFECT_PROGRAM_INDEX,
 	effectProgramFile

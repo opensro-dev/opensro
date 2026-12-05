@@ -40,7 +40,8 @@ The queries over one dressed actor (gid 1) with a wing handle (gid 2),
 reading a displayed map the test fills as emission would.
 ================
 */
-function queries( appearance, displayed, resourceFor = () => undefined, published = {} ) {
+/** @param {( ( entity: any ) => any ) | undefined} resourceFor */
+function queries( appearance, displayed, resourceFor = undefined, published = {} ) {
 	const appearances = new Map( appearance ? [ [ 1, appearance ] ] : [] );
 	return createViewerQueries(
 		{
@@ -59,7 +60,7 @@ function queries( appearance, displayed, resourceFor = () => undefined, publishe
 			appearances,
 			output: { displayed }
 		},
-		resourceFor
+		resourceFor ?? (() => undefined)
 	);
 }
 
@@ -172,11 +173,13 @@ test("describe resolves the drawn state and names its reads, without identity", 
 		deathModels: new Map( [ [ "MOB_TEST", { glb: "/assets/npc/mob_test_dead.glb", clips: [ "death" ] } ] ] )
 	} );
 	const description = view.describe( ENTITY );
+	assert.ok( description );
 	assert.equal( description.model, "/assets/npc/mob_test.glb" );
 	assert.equal( description.clip.name, "stand" );
 	assert.equal( description.shadowSize, 2.5 );
 	assert.deepEqual( description.anchor, { bone: "Bip01", offset: [ 0, 1, 0 ] } );
 	assert.deepEqual( description.blood, [ "blood_a.efp", null ] );
+	assert.ok( description.death );
 	assert.equal( description.death.glb, "/assets/npc/mob_test_dead.glb" );
 	assert.equal( description.glows, false, "an ambient set alone does not warm the pose" );
 	assert.deepEqual( description.reads.models, [ "/assets/npc/mob_test.glb" ] );
@@ -219,6 +222,9 @@ test("describe carries the ride and its mode for a riding unique", () => {
 		riderModes: new Map( [ [ "RIDE_TEST", 3 ] ] )
 	} );
 	const description = view.describe( ENTITY );
+	assert.ok( description );
+	assert.ok( description.ride );
+	assert.ok( description.attachment );
 	assert.equal( description.ride.model, "/assets/npc/ride.glb" );
 	assert.equal( description.ride.riderMode, 3 );
 	assert.equal( description.attachment.bone, "Saddle" );

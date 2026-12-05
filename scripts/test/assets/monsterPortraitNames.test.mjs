@@ -15,7 +15,7 @@ every build; the still key now only keys the render cache.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
-import { monsterPortraitPublishedPath, portraitStillKey } from "../../build/char/buildMonsterPortraitAssets.mjs";
+import { monsterPortraitPublishedPath, portraitStillKey } from "../../build/char/monsterPortraitStills.mjs";
 
 const STILL_A = Buffer.from( "portrait bytes A" );
 const STILL_B = Buffer.from( "portrait bytes B" );
