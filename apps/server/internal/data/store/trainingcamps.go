@@ -56,6 +56,14 @@ const (
 	// campHonorRankingLimit caps the division Honor Ranking table at 50 entries
 	// (domain.HonorRankingLimit, shared with port-only Activity Honor).
 	campHonorRankingLimit = domain.HonorRankingLimit
+	// campMemberKindAssistant and campMemberKindStudent are the member
+	// classes an admission can install (the member record's kind byte;
+	// kind 0 is the master, installed only by OpenCamp).
+	campMemberKindAssistant = 1
+	campMemberKindStudent   = 2
+	// campMemberTotalCap is the camp's whole-roster ceiling (master,
+	// assistants and students together).
+	campMemberTotalCap = 8
 )
 
 /*
@@ -118,9 +126,10 @@ func (door storeCampDoor) CampOfCharacter(divisionID string, characterID int64) 
 ================
 AdmitStudent
 
-AdmitStudent appends one student to the master's existing camp. The gameplay
-layer supplies version-specific level/capacity policy, and this door applies
-it together with relationship and lifecycle invariants under one lock.
+AdmitStudent appends one member of the supplied class to the master's
+existing camp. The gameplay layer supplies version-specific class, level
+and capacity policy, and this door applies it together with relationship
+and lifecycle invariants under one lock.
 ================
 */
 func (door storeCampDoor) AdmitStudent(
@@ -136,9 +145,11 @@ func (door storeCampDoor) AdmitStudent(
 		admission.StudentCharID < 1 ||
 		admission.MasterCharID == admission.StudentCharID ||
 		admission.MasterMinLevel < 1 ||
-		admission.StudentMaxLevel < 1 ||
-		admission.StudentLimit < 1 ||
-		admission.StudentLimit > 7 {
+		admission.MemberKind != campMemberKindAssistant && admission.MemberKind != campMemberKindStudent ||
+		admission.MemberMinLevel < 1 ||
+		admission.MemberMaxLevel < admission.MemberMinLevel ||
+		admission.MemberLimit < 1 ||
+		admission.MemberLimit > 7 {
 		return refused, false
 	}
 	master := s.characterByIDLocked(divisionID, admission.MasterCharID)
@@ -148,7 +159,8 @@ func (door storeCampDoor) AdmitStudent(
 	}
 	studentLevel := resolvedCharacterLevel(student)
 	if resolvedCharacterLevel(master) < admission.MasterMinLevel ||
-		studentLevel > admission.StudentMaxLevel {
+		studentLevel < admission.MemberMinLevel ||
+		studentLevel > admission.MemberMaxLevel {
 		return refused, false
 	}
 	if _, joined := door.campOfCharacterLocked(divisionID, student.ID); joined {
@@ -165,13 +177,13 @@ func (door storeCampDoor) AdmitStudent(
 	}
 	members := s.campMembers[divisionID][campID]
 
-	studentCount := 0
+	classCount := 0
 	for _, member := range members {
-		if member.Kind == 2 {
-			studentCount++
+		if member.Kind == admission.MemberKind {
+			classCount++
 		}
 	}
-	if studentCount >= admission.StudentLimit || len(members) >= 8 {
+	if classCount >= admission.MemberLimit || len(members) >= campMemberTotalCap {
 		return refused, false
 	}
 
@@ -183,7 +195,7 @@ func (door storeCampDoor) AdmitStudent(
 	copy(next, members)
 	next = append(next, domain.TrainingCampMemberRecord{
 		CharID:     student.ID,
-		Kind:       2,
+		Kind:       admission.MemberKind,
 		JoinedAtMs: nowMs,
 		JoinLevel:  uint8(studentLevel),
 	})

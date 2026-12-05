@@ -88,21 +88,29 @@ type TrainingCampMemberBuffState struct {
 }
 
 // TrainingCampAdmission is the complete policy input for admitting one
-// student. ExpectedCampID names the camp the master opened at the NPC
+// member. ExpectedCampID names the camp the master opened at the NPC
 // (OpenCamp); the master must still own that exact camp. An admission never
 // creates a camp: v1.150 opens one only through the NPC's 0x72EC.
 //
-// The level and capacity values are supplied by the gameplay package because
-// they are protocol/version policy. The authority store applies them while it
+// The member's class (MemberKind), its current-level band and its class
+// place limit are supplied by the gameplay package because they are
+// protocol/version policy. The authority store applies them while it
 // owns the character and camp records, eliminating a check-then-commit race.
 type TrainingCampAdmission struct {
-	MasterCharID    int64
-	StudentCharID   int64
-	ExpectedCampID  int64
-	MasterMinLevel  int64
-	StudentMaxLevel int64
-	StudentLimit    int
-	NowMs           int64
+	MasterCharID   int64
+	StudentCharID  int64
+	ExpectedCampID int64
+	MasterMinLevel int64
+	// MemberKind is the member class the admission installs (the mentor
+	// lane's kind byte: assistant or student).
+	MemberKind uint8
+	// MemberMinLevel and MemberMaxLevel bound the member's CURRENT level
+	// for the class, both inclusive.
+	MemberMinLevel int64
+	MemberMaxLevel int64
+	// MemberLimit caps the camp's members OF THIS CLASS.
+	MemberLimit int
+	NowMs       int64
 }
 
 // TrainingCampAdmissionResult is the committed aggregate snapshot returned
