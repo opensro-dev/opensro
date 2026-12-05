@@ -196,7 +196,9 @@ TestExchangeAskInteractionStates
 a stall visitor is refused with the stall byte, a dead asker and one
 keeping a stall of their own with the asker-busy byte, and an asker
 already inside an exchange hears nothing at all. The asked side in a
-stall answers the asked busy byte.
+stall answers the asked busy byte. An NPC function window counts as
+busy on both sides (#5748): the asker-busy byte for the asker, the
+asked busy byte for the asked.
 ================
 */
 func TestExchangeAskInteractionStates(t *testing.T) {
@@ -234,6 +236,20 @@ func TestExchangeAskInteractionStates(t *testing.T) {
 			t.Fatal(err)
 		}
 		refused(t, ask(rt, a, b), wire.ExchangeErrAskerBusy)
+	})
+
+	t.Run("NPC window asker", func(t *testing.T) {
+		rt, a, b, _ := exchangeFixture(t)
+		rt.Selected.Set(testDivision, a.Name, 17)
+		rt.Selected.OpenFunction(testDivision, a.Name, 17)
+		refused(t, ask(rt, a, b), wire.ExchangeErrAskerBusy)
+	})
+
+	t.Run("NPC window asked", func(t *testing.T) {
+		rt, a, b, _ := exchangeFixture(t)
+		rt.Selected.Set(testDivision, b.Name, 17)
+		rt.Selected.OpenFunction(testDivision, b.Name, 17)
+		refused(t, ask(rt, a, b), wire.ExchangeErrBusy)
 	})
 
 	t.Run("trading asker hears nothing", func(t *testing.T) {
