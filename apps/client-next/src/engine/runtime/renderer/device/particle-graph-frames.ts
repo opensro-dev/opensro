@@ -5,10 +5,14 @@ particle-graph-frames.ts - each graph instance's frame, shared by its
 streams
 
 What a retained graph stream's rows read each frame instead of carrying it
-(particle-shader.ts): the graph's time on its own clock, its tick fraction
-and its holder follow (particle-holder-link.ts holderFollow), published
-once a frame by the simulation that already computes them
-(character-emitters.ts advanceGraphEmitter), and the frame's view axes.
+(particle-shader.ts): the graph's time on its own clock and its tick
+fraction, published once a frame by the simulation that already computes
+them (character-emitters.ts advanceGraphEmitter), its holder follow
+(particle-holder-link.ts), which the graph's step writes on the GPU after
+this table's upload (particle-graph-shader.ts), and the frame's view axes.
+The mirror holds an identity follow for every slot: an upload whose span
+covers a slot no step wrote this frame leaves its elements where they
+ticked, never collapsed.
 Every stream of a graph names the same frame, so a frame's dynamic input
 goes up in one write of the table instead of one actor row a stream.
 
@@ -41,6 +45,8 @@ const AXES = 3;
 const BASIS_FLOATS = 9;
 // No slot.
 const NO_SLOT = -1;
+// The identity follow's ones: the turn's diagonal and the move's w.
+const FOLLOW_ONES = [ 0, 5, 10, 15 ];
 
 /*
 ================
@@ -114,6 +120,7 @@ export function createGraphFrames( ports: GraphFramePorts ) {
 			const at = frameOffset( slot );
 			store.floats().fill( 0, at, at + GRAPH_FRAME_FLOATS );
 			store.floats()[at + GRAPH_FRAME_GENERATION] = generation;
+			for ( const one of FOLLOW_ONES ) store.floats()[at + GRAPH_FRAME_FOLLOW + one] = 1;
 			store.mark( at, GRAPH_FRAME_FLOATS );
 			slots.set( id, slot );
 		},
@@ -151,17 +158,16 @@ export function createGraphFrames( ports: GraphFramePorts ) {
 		================
 		publish
 
-		Graph id's frame: its time, tick fraction and holder follow.
+		Graph id's frame: its time and tick fraction.
 		================
 		*/
-		publish( id: number, time: number, fraction: number, follow: Float32Array ) {
+		publish( id: number, time: number, fraction: number ) {
 			const slot = slots.get( id );
 			if ( slot === undefined ) return;
 			const at = frameOffset( slot ), floats = store.floats();
 			floats[at + GRAPH_FRAME_TIME] = time;
 			floats[at + GRAPH_FRAME_FRACTION] = fraction;
-			floats.set( follow, at + GRAPH_FRAME_FOLLOW );
-			store.mark( at, GRAPH_FRAME_FLOATS );
+			store.mark( at, GRAPH_FRAME_FRACTION + 1 );
 		},
 		/*
 		================

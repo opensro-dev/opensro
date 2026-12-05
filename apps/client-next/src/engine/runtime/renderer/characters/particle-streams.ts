@@ -75,10 +75,9 @@ GraphClock
 
 The CPU's side of an actor's GPU particle graph instance
 (device/particle-graphs.ts): its id on the executor that holds it, its
-model's image, its clock (graphStartTick's start and the last tick it was
-stepped to) and the holder at that tick, which the holder follow is
-measured from (particle-holder-link.ts holderFollow). The instance's
-state itself never leaves the GPU.
+model's image and its clock (graphStartTick's start and the last tick it
+was stepped to). The instance's state, the holder at its last tick
+included, never leaves the GPU.
 ================
 */
 export interface GraphClock {
@@ -87,8 +86,6 @@ export interface GraphClock {
 	readonly image: ParticleGraphImage;
 	startTick: number;
 	frame: number;
-	readonly rootMatrix: Float32Array;
-	readonly rootPosition: Float64Array;
 }
 
 /*
@@ -101,8 +98,6 @@ lifetime): its graph, or its primitives' birth matrices and programs.
 */
 export interface ParticleHistory {
 	readonly graph?: GraphClock;
-	// The graph's holder follow this frame (particle-holder-link.ts).
-	readonly follow?: Float32Array;
 	readonly matrices: readonly (Float32Array | undefined)[];
 	readonly programs: readonly (ParticleInstance | undefined)[][];
 	// GPU ticks, per primitive: each birth's region and random cursor

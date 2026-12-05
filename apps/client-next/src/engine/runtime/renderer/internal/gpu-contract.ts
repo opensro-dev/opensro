@@ -505,7 +505,11 @@ ParticleGraphStep
 One frame's step of a graph instance (device/particle-graph-shader.ts):
 the ticks after last up to target on the graph clock that starts at actor
 tick start, the emission stop in actor seconds, the region shift since the
-last step and the holder transform the ticks run at.
+last step, the program header scale and the holder transform before it,
+which the ticks run at and the holder follow is measured by. job names
+the holder's GPU socket job on channel (-1: none): the step then takes the
+world this frame's socket pass composes over transform, which stays the
+CPU's placement of a job the pass did not compose.
 ================
 */
 export interface ParticleGraphStep {
@@ -516,8 +520,10 @@ export interface ParticleGraphStep {
 	keepRoots: boolean;
 	shiftX: number;
 	shiftZ: number;
-	unit: number;
-	readonly transform: Float32Array;
+	scale: ArrayLike<number>;
+	transform: Float32Array;
+	job: number;
+	channel: SocketChannel | null;
 }
 /*
 ================
@@ -534,10 +540,10 @@ export interface ParticleGraphs {
 	): number;
 	step( id: number, step: ParticleGraphStep ): void;
 	release( id: number ): void;
-	// The instance's frame this display frame: its graph time, tick fraction
-	// and holder follow (HOLDER_FOLLOW floats), which its retained streams'
-	// rows read (device/particle-graph-frames.ts).
-	publish( id: number, time: number, fraction: number, follow: Float32Array ): void;
+	// The instance's frame this display frame: its graph time and tick
+	// fraction, which its retained streams' rows read beside the holder
+	// follow its step writes (device/particle-graph-frames.ts).
+	publish( id: number, time: number, fraction: number ): void;
 	// The display frame's view matrix, whose camera and y axes they face.
 	view( view: Float32Array ): void;
 	// The instance's frame slot (-1: none) and that slot's generation.
@@ -566,9 +572,9 @@ export interface GraphRibbonLook {
 GraphRibbonRequest
 
 A graph ribbon draw's rows this frame (device/particle-ribbon-shader.ts):
-per row its instance, tick fraction, graph time, opacity and holder
-follow (HOLDER_FOLLOW floats); the primitive's look; the view its strips
-face.
+per row its instance, tick fraction, graph time and opacity (its holder
+follow is its instance's graph frame); the primitive's look; the view its
+strips face.
 ================
 */
 export interface GraphRibbonRequest {
@@ -581,7 +587,6 @@ export interface GraphRibbonRequest {
 	readonly fractions: Float32Array;
 	readonly times: Float32Array;
 	readonly opacities: Float32Array;
-	readonly follows: Float32Array;
 	readonly view: Float32Array;
 }
 /*

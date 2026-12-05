@@ -9,7 +9,8 @@ graph: its live elements newest first by birth (ties in slot order), a
 chain per element group (the parent that holds them, in the order the
 elements first name it), each element at its drawn frame this display
 frame (the last tick's rotation step and motion continued by the frame's
-fraction, then carried by the holder's motion since the tick). A chain is smoothed
+fraction, then carried by the holder's motion since the tick, which the
+graph step wrote into the instance's graph frame). A chain is smoothed
 (RenderLinkPipe AF9020) or drawn raw (LinkDPipe AF8E80, LinkObj AF73A0)
 and widened into a strip facing the camera (AF80E0), as
 foundation/rendering/particle-ribbon.ts describes them.
@@ -29,21 +30,17 @@ area (foundation/rendering/particle-ribbon.ts ribbonRowPoints).
 ===========================================================================
 */
 import * as I from "@/engine/foundation/animation/particle-graph-image";
-import {
-	FOLLOW_PIVOT,
-	LINK_MATRIX,
-	LINK_TRANSLATE,
-	LINK_TURN
-} from "@/engine/foundation/animation/particle-holder-link";
+import { LINK_MATRIX, LINK_TRANSLATE, LINK_TURN } from "@/engine/foundation/animation/particle-holder-link";
+import { GRAPH_FRAME_FLOATS, GRAPH_FRAME_FOLLOW, GRAPH_VIEW_FLOATS, VEC4_FLOATS } from "./particle-layout";
 import { RIBBON_MOTION, RIBBON_STEP, RIBBON_TICK } from "@/engine/foundation/animation/particle-records";
 import { MAX_RIBBON_POINTS } from "@/engine/foundation/rendering/particle-ribbon";
 
 // A request row's words (particle-graphs.ts ribbon): plan, state, emitter,
 // first output vertex, points, spline, descriptor offset (from the
-// descriptor area's start), then the fraction, the graph time, the
-// opacity, the holder follow and the view. Rows sit at a fixed stride
+// descriptor area's start), its graph frame slot, then the fraction, the
+// graph time, the opacity and the view. Rows sit at a fixed stride
 // after the header; the variable-length descriptors follow the last row.
-export const RIBBON_ROW_WORDS = 48;
+export const RIBBON_ROW_WORDS = 28;
 export const RR_PLAN = 0;
 export const RR_STATE = 1;
 export const RR_EMITTER = 2;
@@ -51,11 +48,11 @@ export const RR_VERTEX = 3;
 export const RR_POINTS = 4;
 export const RR_SPLINE = 5;
 export const RR_DESCRIPTOR = 6;
+export const RR_FRAME = 7;
 export const RR_FRACTION = 8;
 export const RR_TIME = 9;
 export const RR_OPACITY = 10;
-export const RR_FOLLOW = 12;
-export const RR_VIEW = 32;
+export const RR_VIEW = 12;
 // The request buffer opens with the row count and the descriptor area's
 // first word, padded to a vec4.
 export const RIBBON_HEADER = 4;
@@ -87,6 +84,7 @@ export const particleRibbonShader = /* wgsl */ `
 @group(0) @binding(1) var<storage, read> state: array<u32>;
 @group(0) @binding(2) var<storage, read> rows: array<u32>;
 @group(0) @binding(3) var<storage, read_write> vertices: array<f32>;
+@group(0) @binding(4) var<storage, read> frames: array<vec4f>;
 
 const TICKS_PER_SECOND = 20.0;
 const COINCIDENT = 1e-6;
@@ -96,6 +94,10 @@ const MAX_ELEMENTS = ${MAX_RIBBON_ELEMENTS}u;
 const MAX_POINTS = ${MAX_RIBBON_POINTS}u;
 const MAX_STRIPS = ${MAX_RIBBON_STRIPS}u;
 const NO_STRIP = 0xffffffffu;
+// The graph frames' view header and a frame, in vec4s, and a frame's follow.
+const FRAMES_VIEW = ${GRAPH_VIEW_FLOATS / VEC4_FLOATS}u;
+const FRAME_VEC4S = ${GRAPH_FRAME_FLOATS / VEC4_FLOATS}u;
+const FRAME_FOLLOW = ${GRAPH_FRAME_FOLLOW / VEC4_FLOATS}u;
 
 var<private> P: u32;
 var<private> S: u32;
@@ -108,6 +110,8 @@ var<private> limit: u32;
 var<private> blend: f32;
 var<private> right: vec3f;
 var<private> up: vec3f;
+var<private> follow: mat4x4f;
+var<private> pivot: vec3f;
 
 // The gathered live elements (slot, birth), then in draw order (slot,
 // parent), each one's group links, and its evaluated point.
@@ -149,7 +153,7 @@ fn sv3( i: u32 ) -> vec3f { return vec3f( sf( i ), sf( i + 1u ), sf( i + 2u ) );
 fn rf( i: u32 ) -> f32 { return bitcast<f32>( rows[i] ); }
 fn rv3( i: u32 ) -> vec3f { return vec3f( rf( i ), rf( i + 1u ), rf( i + 2u ) ); }
 fn sl( s: i32, field: u32 ) -> u32 { return pw( ${I.PLAN_SLOTS}u ) + u32( s ) * ${I.SLOT_WORDS}u + field; }
-fn followAxis( c: u32 ) -> vec3f { return rv3( R + ${RR_FOLLOW}u + c * 4u ); }
+fn followAxis( c: u32 ) -> vec3f { return follow[c].xyz; }
 fn alive( s: i32 ) -> bool { return ( sw( sl( s, ${I.SL_FLAGS}u ) ) & ${I.SLOT_ALIVE}u ) != 0u; }
 
 // The row's words into this thread's privates.
@@ -168,6 +172,9 @@ fn loadRow( row: u32 ) {
 	blend = clamp( rf( R + ${RR_FRACTION}u ), 0.0, 1.0 );
 	right = vec3f( view[0].x, view[1].x, view[2].x );
 	up = vec3f( view[0].y, view[1].y, view[2].y );
+	let at = FRAMES_VIEW + rows[R + ${RR_FRAME}u] * FRAME_VEC4S + FRAME_FOLLOW;
+	follow = mat4x4f( frames[at], frames[at + 1u], frames[at + 2u], frames[at + 3u] );
+	pivot = frames[at + 4u].xyz;
 }
 
 // An element's drawn translation and frame's first column this frame.
@@ -192,7 +199,6 @@ fn elementFrame( s: i32, tick: u32 ) -> vec4f {
 	let f0 = followAxis( 0u );
 	let f1 = followAxis( 1u );
 	let f2 = followAxis( 2u );
-	let pivot = rv3( R + ${RR_FOLLOW}u + ${FOLLOW_PIVOT}u );
 	if ( ( link & ${LINK_TURN}u ) != 0u ) { let d = at - pivot; at = f0 * d.x + f1 * d.y + f2 * d.z + pivot; }
 	if ( ( link & ${LINK_TRANSLATE}u ) != 0u ) { at += followAxis( 3u ); }
 	if ( ( link & ${LINK_MATRIX}u ) != 0u ) { column = f0 * column.x + f1 * column.y + f2 * column.z; }

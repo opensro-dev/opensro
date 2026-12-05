@@ -25,18 +25,33 @@ Values are float32, as the native stores them; a region shift is added in
 float32 too, so positions far from the origin round where the native's
 doubles did not. The plan and state words are particle-graph-image.ts.
 
+After its ticks the first thread writes the instance's holder follow
+(particle-holder-link.ts) into its graph frame, which the presentation and
+ribbon passes read: the holder the step names this frame against the
+holder the last tick ran at, which the root slot keeps (its frame, and its
+position moved by every region shift since). A holder on a GPU socket job
+reaches the step as this frame's composed world (particle-graphs.ts), so
+neither the ticks nor the follow wait for a readback.
+
 ===========================================================================
 */
 import * as I from "@/engine/foundation/animation/particle-graph-image";
 import { SPHERE_POS_PARENT, SPHERE_POS_SELF, SPHERE_POS_SIBLING } from "@/engine/foundation/animation/particle-program";
-import { RANDOM_TABLE_FLOATS } from "./particle-layout";
+import {
+	GRAPH_FRAME_FLOATS,
+	GRAPH_FRAME_FOLLOW,
+	GRAPH_VIEW_FLOATS,
+	RANDOM_TABLE_FLOATS,
+	VEC4_FLOATS
+} from "./particle-layout";
 import { graphRecordsWgsl } from "./particle-graph-records";
 
 // A step's words (particle-graphs.ts writeStep): plan and state word
 // offsets, the last tick and the target, the clock's start tick, the
-// emission stop (seconds), keep roots, the region shift, the length unit,
-// then the holder transform.
-export const STEP_WORDS = 28;
+// emission stop (seconds), keep roots, the region shift, the program
+// header scale (x, y, z; x is the length unit), the holder transform before
+// that scale, then the instance's graph frame slot.
+export const STEP_WORDS = 32;
 export const STEP_PLAN = 0;
 export const STEP_STATE = 1;
 export const STEP_FROM = 2;
@@ -46,8 +61,9 @@ export const STEP_STOP = 5;
 export const STEP_KEEP = 6;
 export const STEP_SHIFT_X = 7;
 export const STEP_SHIFT_Z = 8;
-export const STEP_UNIT = 9;
+export const STEP_SCALE = 9;
 export const STEP_TRANSFORM = 12;
+export const STEP_FRAME = 28;
 // The step buffer opens with the step count, then pads to a vec4.
 export const STEPS_HEADER = 4;
 // Threads a workgroup; one workgroup a step.
@@ -59,6 +75,7 @@ export const particleGraphShader = /* wgsl */ `
 @group(0) @binding(1) var<storage, read_write> state: array<u32>;
 @group(0) @binding(2) var<storage, read> steps: array<u32>;
 @group(0) @binding(3) var<storage, read> table: array<f32>;
+@group(0) @binding(4) var<storage, read_write> frames: array<vec4f>;
 
 const TICKS_PER_SECOND = 20.0;
 const GRAPH_THREADS = ${GRAPH_WORKGROUP}u;
@@ -68,6 +85,10 @@ const MAX_SPHERE_ATTEMPTS = 5000;
 const MAX_TICK_ROTATION = 1.5707963267948966;
 const MIN_DETERMINANT = 1e-12;
 const TWO_PI = 6.2831854820251465;
+// The graph frames' view header and a frame, in vec4s, and a frame's follow.
+const FRAMES_VIEW = ${GRAPH_VIEW_FLOATS / VEC4_FLOATS}u;
+const FRAME_VEC4S = ${GRAPH_FRAME_FLOATS / VEC4_FLOATS}u;
+const FRAME_FOLLOW = ${GRAPH_FRAME_FOLLOW / VEC4_FLOATS}u;
 
 var<private> P: u32;
 var<private> S: u32;
@@ -831,14 +852,47 @@ fn tickGraph( tick: i32, last: i32, transform: mat4x4f, held: vec3f ) {
 	for ( var n = 0u; n < emitters; n++ ) { tickEmitter( n, tick ); }
 }
 
+fn stepWord( at: u32 ) -> f32 { return bitcast<f32>( steps[at] ); }
+
+// The holder this step names: its transform under the program header scale
+// (character-emitters.ts graphHolderTransform's rule).
 fn stepTransform( at: u32 ) -> mat4x4f {
 	var m: mat4x4f;
 	for ( var c = 0u; c < 4u; c++ ) {
 		let w = at + ${STEP_TRANSFORM}u + c * 4u;
-		m[c] = vec4f( bitcast<f32>( steps[w] ), bitcast<f32>( steps[w + 1u] ), bitcast<f32>( steps[w + 2u] ),
-			bitcast<f32>( steps[w + 3u] ) );
+		m[c] = vec4f( stepWord( w ), stepWord( w + 1u ), stepWord( w + 2u ), stepWord( w + 3u ) );
 	}
+	let scale = vec3f( stepWord( at + ${STEP_SCALE}u ), stepWord( at + ${STEP_SCALE}u + 1u ),
+		stepWord( at + ${STEP_SCALE}u + 2u ) );
+	for ( var c = 0u; c < 3u; c++ ) { m[c] = vec4f( m[c].xyz * scale[c], m[c].w ); }
 	return m;
+}
+
+// The holder's motion since the last tick (holderFollow): its turn, the
+// current 3x3 times the inverse of the tick's (identity when that one is
+// degenerate), its move from the root's position, and that position as the
+// turn's pivot.
+fn writeFollow( at: u32, holder: mat4x4f ) {
+	let tick = frameOf( ${I.ROOT_SLOT} );
+	let pivot = position( ${I.ROOT_SLOT} );
+	let a = tick[0][0]; let b = tick[1][0]; let c = tick[2][0];
+	let d = tick[0][1]; let e = tick[1][1]; let f = tick[2][1];
+	let g = tick[0][2]; let h = tick[1][2]; let i = tick[2][2];
+	let det = a * ( e * i - f * h ) - b * ( d * i - f * g ) + c * ( d * h - e * g );
+	var inverse = mat3x3f( 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0 );
+	if ( abs( det ) >= MIN_DETERMINANT ) {
+		inverse = mat3x3f(
+			( e * i - f * h ) / det, ( f * g - d * i ) / det, ( d * h - e * g ) / det,
+			( c * h - b * i ) / det, ( a * i - c * g ) / det, ( b * g - a * h ) / det,
+			( b * f - c * e ) / det, ( c * d - a * f ) / det, ( a * e - b * d ) / det );
+	}
+	let turn = mat3x3f( holder[0].xyz, holder[1].xyz, holder[2].xyz ) * inverse;
+	let o = FRAMES_VIEW + steps[at + ${STEP_FRAME}u] * FRAME_VEC4S + FRAME_FOLLOW;
+	frames[o] = vec4f( turn[0], 0.0 );
+	frames[o + 1u] = vec4f( turn[1], 0.0 );
+	frames[o + 2u] = vec4f( turn[2], 0.0 );
+	frames[o + 3u] = vec4f( holder[3].xyz - pivot, 1.0 );
+	frames[o + 4u] = vec4f( pivot, 0.0 );
 }
 
 // Step at's words into this thread's privates.
@@ -848,7 +902,7 @@ fn loadStep( at: u32 ) {
 	clockStart = bitcast<i32>( steps[at + ${STEP_START}u] );
 	stopSeconds = bitcast<f32>( steps[at + ${STEP_STOP}u] );
 	keepRoots = steps[at + ${STEP_KEEP}u] != 0u;
-	unit = bitcast<f32>( steps[at + ${STEP_UNIT}u] );
+	unit = stepWord( at + ${STEP_SCALE}u );
 }
 
 // The instance's shift and ticks up to the step's target, in order.
@@ -858,13 +912,14 @@ fn advance( at: u32 ) {
 	cursor = sw( ${I.ST_INDEX}u );
 	let shift = vec3f( bitcast<f32>( steps[at + ${STEP_SHIFT_X}u] ), 0.0, bitcast<f32>( steps[at + ${STEP_SHIFT_Z}u] ) );
 	if ( any( shift != vec3f( 0.0 ) ) ) { shiftSlots( shift ); }
+	let transform = stepTransform( at );
 	if ( goal > last ) {
-		let transform = stepTransform( at );
 		let held = position( ${I.ROOT_SLOT} );
 		holdTransform( transform );
 		for ( var t = last + 1; t <= goal; t++ ) { tickGraph( t, last, transform, held ); }
 	}
 	setw( ${I.ST_INDEX}u, cursor );
+	writeFollow( at, transform );
 }
 
 @compute @workgroup_size( ${GRAPH_WORKGROUP} )

@@ -20,7 +20,6 @@ clock, opacity and holder follow.
 */
 import type { CharacterActor, CharacterPrimitive } from "@/engine/contracts/character";
 import { particleGraphTime } from "@/engine/foundation/animation/particle-graph-clock";
-import { HOLDER_FOLLOW } from "@/engine/foundation/animation/particle-holder-link";
 import { PARTICLE_TICKS_PER_SECOND } from "@/engine/foundation/animation/particle-presentation";
 import {
 	createRibbonChain,
@@ -157,7 +156,6 @@ function newGraphRequest( primitive: CharacterPrimitive, rows: number, points: n
 		fractions: new Float32Array( rows ),
 		times: new Float32Array( rows ),
 		opacities: new Float32Array( rows ),
-		follows: new Float32Array( rows * HOLDER_FOLLOW ),
 		view: new Float32Array( MATRIX_FLOATS )
 	};
 }
@@ -315,7 +313,8 @@ export function createCharacterRibbons( emitters: CharacterEmitters, hooks: Rend
 	graphRow
 
 	Row r of a graph ribbon request: the actor's instance, its tick
-	fraction and graph time, its opacity and its holder follow.
+	fraction and graph time and its opacity (its holder follow is its
+	instance's graph frame, which its step writes).
 	================
 	*/
 	function graphRow(
@@ -324,14 +323,13 @@ export function createCharacterRibbons( emitters: CharacterEmitters, hooks: Rend
 		r: number,
 		actor: CharacterActor | undefined
 	) {
-		const history = actor && emitters.history( actor.gid ), clock = history?.graph, follow = history?.follow;
+		const clock = actor && emitters.history( actor.gid )?.graph;
 		request.instances[r] = clock?.id ?? NO_INSTANCE;
-		if ( !actor || !clock || !follow ) return;
+		if ( !actor || !clock ) return;
 		const graphTime = particleGraphTime( clock, actor.time );
 		request.times[r] = graphTime;
 		request.fractions[r] = graphTime * PARTICLE_TICKS_PER_SECOND - clock.frame;
 		request.opacities[r] = frame.opacity( actor );
-		request.follows.set( follow, r * HOLDER_FOLLOW );
 	}
 
 	/*

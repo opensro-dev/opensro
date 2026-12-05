@@ -13,7 +13,10 @@ across culling and batch membership changes.
 A particle graph runs on the GPU (device/particle-graphs.ts): this module
 publishes its lifecycle only, an instance at a fresh history, a step a
 frame (the clock's target tick, the holder transform, the emission stop
-and a region shift) and its release with the history. A history whose
+and a region shift) and its release with the history. An attached
+holder's step names its GPU socket job, so its ticks and its holder
+follow (particle-holder-link.ts) take this frame's composed world on the
+GPU, not the readback its CPU transform replays. A history whose
 instance belongs to another device's executor starts over.
 
 The original ticks an object attached to a compound only on a frame the
@@ -27,7 +30,6 @@ query clock.
 import type { CharacterActor, CharacterModel, CharacterPrimitive } from "@/engine/contracts/character";
 import { regionOffsetXZ } from "@/engine/foundation/world/world-space";
 import { graphStartTick } from "@/engine/foundation/animation/particle-graph-clock";
-import { HOLDER_FOLLOW, holderFollow } from "@/engine/foundation/animation/particle-holder-link";
 import { particleRandomTable, initializeParticle } from "@/engine/foundation/animation/particle-program";
 import { scaleDraws } from "@/engine/foundation/animation/particle-gpu-program";
 import { particleGraphTime } from "@/engine/foundation/animation/particle-graph-clock";
@@ -44,6 +46,7 @@ import {
 	type ParticleRandom
 } from "./particle-streams";
 import type { ActorTransforms } from "./actor-transforms";
+import type { GpuSockets } from "./gpu-sockets";
 import type { CharacterCulling } from "./character-culling";
 import type { CharacterModels } from "./character-models";
 import type { ModelResource, PrepareFrame } from "./character-types";
@@ -53,9 +56,8 @@ const MATRIX_FLOATS = 16;
 const TRANSLATION_X = 12;
 const TRANSLATION_Z = 14;
 const MATRIX_LAST = 15;
-// The basis size the program header scale applies to, and a column's stride.
-const BASIS = 3;
-const COLUMN = 4;
+// A holder with no GPU socket job.
+const NO_JOB = -1;
 // A graph clock before its first step, and the slack an actor time takes
 // before it reaches a whole tick (advanceParticleGraph's 1e-6).
 const NO_TICK = -1;
@@ -79,15 +81,33 @@ type Shift = readonly [number, number];
 
 /*
 ================
+GraphStepInput
+
+What one graph emitter's frame steps by: its model, its holder's CPU
+transform (before the header scale) and GPU socket job, the region shift
+since the last frame and the tick the clock reaches.
+================
+*/
+type GraphStepInput = {
+	model?: CharacterModel;
+	transform: Float32Array;
+	job: number;
+	shift: Shift;
+	target: number;
+};
+
+/*
+================
 EmitterPorts
 
-The owners emitters read: residency, placement, the view test and the
-light effects' query samples.
+The owners emitters read: residency, placement, the holders' GPU socket
+jobs, the view test and the light effects' query samples.
 ================
 */
 export type EmitterPorts = {
 	models: CharacterModels;
 	transforms: ActorTransforms;
+	sockets: GpuSockets;
 	culling: CharacterCulling;
 	deferred: DeferredParticles;
 };
@@ -98,7 +118,7 @@ createCharacterEmitters
 ================
 */
 export function createCharacterEmitters( ports: EmitterPorts ) {
-	const { models, transforms, culling, deferred } = ports;
+	const { models, transforms, sockets, culling, deferred } = ports;
 	const random: ParticleRandom = { table: particleRandomTable(), index: 0 };
 	// This frame's choice: emitted particles tick on the GPU (simulate); a
 	// change restarts every history, whose state belongs to one mode.
@@ -112,9 +132,14 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 	// placement): offset is the time spent hidden, last the source time
 	// last seen, hidden this frame's view test.
 	const viewClocks = new Map<number, { offset: number; last: number; hidden: boolean; }>();
-	// graphHolderTransform's result, consumed by advanceGraphEmitter before
-	// the next emitter asks for it, and the step it publishes.
-	const graphHolder = new Float32Array( MATRIX_FLOATS );
+	// advanceEmitter's input to advanceGraphEmitter, and the step it
+	// publishes; the executor copies the step.
+	const graphInput: GraphStepInput = {
+		transform: new Float32Array( MATRIX_FLOATS ),
+		job: NO_JOB,
+		shift: [ 0, 0 ],
+		target: NO_TICK
+	};
 	const graphStep: ParticleGraphStep = {
 		last: NO_TICK,
 		target: NO_TICK,
@@ -123,35 +148,11 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 		keepRoots: false,
 		shiftX: 0,
 		shiftZ: 0,
-		unit: 1,
-		transform: graphHolder
+		scale: [ 1, 1, 1 ],
+		transform: new Float32Array( MATRIX_FLOATS ),
+		job: NO_JOB,
+		channel: null
 	};
-
-	/*
-	================
-	graphHolderTransform
-
-	The holder frame a program's particle graph simulates in: the holder's
-	transform under the program's header scale (an .efp v12+ header float,
-	the compiled model's "effect-scale" root node, program.ts). The compiled
-	nodes already sit under that root, so their positions scale with it;
-	the graph read only its palette, which sized the elements but left their
-	positions, sphere and cone radii and velocities at full size (v1.696
-	Steam Punk's avatar_m_steampunk.efp, scale 0.175, burst ~6x too wide).
-	INFERENCE: the header scale applies to the whole program, as it does to
-	its nodes. Every v1.150 program is v11 (scale 1), so native content is
-	unchanged.
-	================
-	*/
-	function graphHolderTransform( model: CharacterModel, transform: Float32Array ): Float32Array {
-		const scale = model.nodes[0]!.scale;
-		if ( scale[0] === 1 && scale[1] === 1 && scale[2] === 1 ) return transform;
-		graphHolder.set( transform );
-		for ( let c = 0; c < BASIS; c++ ) {
-			for ( let n = 0; n < BASIS; n++ ) graphHolder[c * COLUMN + n] = transform[c * COLUMN + n]! * scale[c]!;
-		}
-		return graphHolder;
-	}
 
 	/*
 	================
@@ -171,9 +172,7 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 			graphs,
 			image,
 			startTick: 0,
-			frame: NO_TICK,
-			rootMatrix: new Float32Array( MATRIX_FLOATS ),
-			rootPosition: new Float64Array( BASIS )
+			frame: NO_TICK
 		};
 	}
 
@@ -209,7 +208,6 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 			origin: frame.origin,
 			bytes: plan.particleBytes,
 			graph,
-			follow: graph ? new Float32Array( HOLDER_FOLLOW ) : undefined,
 			programs: model.primitives.map( () => [] ),
 			born: model.primitives.map( p =>
 				p.emission ?
@@ -255,26 +253,33 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 	================
 	stepGraph
 
-	The graph's step this frame: its ticks up to target at the holder
-	transform, and the region shift since the last step.
+	The graph's step this frame, every frame: its ticks up to target at the
+	holder, the region shift since the last step, and the holder follow the
+	step writes after its ticks. The holder is transform under the program
+	header scale (an .efp v12+ header float, the compiled model's
+	"effect-scale" root node, program.ts), applied on the GPU: the compiled
+	nodes already sit under that root, so their positions scale with it;
+	the graph read only its palette, which sized the elements but left their
+	positions, sphere and cone radii and velocities at full size (v1.696
+	Steam Punk's avatar_m_steampunk.efp, scale 0.175, burst ~6x too wide).
+	INFERENCE: the header scale applies to the whole program, as it does to
+	its nodes. Every v1.150 program is v11 (scale 1), so native content is
+	unchanged. job is the holder's GPU socket job (NO_JOB: none), whose
+	world this frame replaces transform on the GPU.
 	================
 	*/
-	function stepGraph(
-		actor: CharacterActor,
-		model: CharacterModel,
-		clock: GraphClock,
-		target: number,
-		shift: Shift
-	) {
+	function stepGraph( actor: CharacterActor, model: CharacterModel, clock: GraphClock, step: GraphStepInput ) {
 		graphStep.last = clock.frame;
-		graphStep.target = Math.max( target, clock.frame );
+		graphStep.target = Math.max( step.target, clock.frame );
 		graphStep.start = clock.startTick;
 		graphStep.stop = actor.emissionEnd ?? Infinity;
 		graphStep.keepRoots = !!actor.loop;
-		graphStep.shiftX = shift[0];
-		graphStep.shiftZ = shift[1];
-		// The program header scale (graphHolderTransform) as its length unit.
-		graphStep.unit = model.nodes[0]!.scale[0]!;
+		graphStep.shiftX = step.shift[0];
+		graphStep.shiftZ = step.shift[1];
+		graphStep.scale = model.nodes[0]!.scale;
+		graphStep.transform = step.transform;
+		graphStep.job = step.job;
+		graphStep.channel = step.job === NO_JOB ? null : sockets.channel();
 		clock.graphs.step( clock.id, graphStep );
 	}
 
@@ -283,44 +288,29 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 	advanceGraphEmitter
 
 	Step a particle-graph emitter's GPU instance to the actor's time: a
-	fresh clock starts at graphStartTick, a step runs only when a tick is
-	due or the region shifted, and the holder the ticks ran at is kept for
-	this frame's holder follow.
+	fresh clock starts at graphStartTick, and a step runs every frame, its
+	ticks only when one is due. B153A0 carries linked elements by the
+	holder every draw: the step measures this frame's holder against the
+	graph's last tick on the GPU (particle-graph-shader.ts writeFollow).
 	================
 	*/
 	function advanceGraphEmitter(
+		frame: PrepareFrame,
 		actor: CharacterActor,
-		model: CharacterModel,
 		history: EmitterHistory,
-		transform: Float32Array,
-		shift: Shift
+		step: GraphStepInput
 	) {
-		const clock = history.graph!, image = clock.image;
+		const clock = history.graph!, model = step.model!;
 		const actorTick = Math.floor( actor.time * PARTICLE_TICKS_PER_SECOND + TICK_SLACK );
 		if ( clock.frame < 0 ) clock.startTick = graphStartTick( model.particleGraph!, actorTick, !!actor.loop );
-		const target = Math.min( actorTick - clock.startTick, image.horizon );
-		const shifted = shift[0] !== 0 || shift[1] !== 0;
-		if ( transform !== graphHolder ) graphHolder.set( transform );
-		if ( target > clock.frame || shifted ) stepGraph( actor, model, clock, target, shift );
-		clock.rootPosition[0]! += shift[0];
-		clock.rootPosition[2]! += shift[1];
-		if ( target > clock.frame ) {
-			clock.rootMatrix.set( transform );
-			for ( let axis = 0; axis < BASIS; axis++ ) clock.rootPosition[axis] = transform[TRANSLATION_X + axis]!;
-			clock.frame = target;
-		}
-		// B153A0 carries linked elements by the holder every draw: this
-		// frame's holder against the graph's last tick (particle-holder-link.ts).
-		holderFollow( clock.rootMatrix, clock.rootPosition, transform, history.follow! );
+		step.target = Math.min( actorTick - clock.startTick, clock.image.horizon );
+		step.job = sockets.jobOf( actor, frame.transforms );
+		stepGraph( actor, model, clock, step );
+		clock.frame = Math.max( step.target, clock.frame );
 		// Its frame for every stream drawing it (device/particle-graph-frames.ts):
 		// the graph clock and the tick fraction the CPU rows once carried.
 		const graphTime = particleGraphTime( clock, actor.time );
-		clock.graphs.publish(
-			clock.id,
-			graphTime,
-			graphTime * PARTICLE_TICKS_PER_SECOND - clock.frame,
-			history.follow!
-		);
+		clock.graphs.publish( clock.id, graphTime, graphTime * PARTICLE_TICKS_PER_SECOND - clock.frame );
 	}
 
 	/*
@@ -525,7 +515,10 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 		// The current region: a GPU birth keeps the region it was born in.
 		history.origin = origin;
 		if ( history.graph && model.particleGraph ) {
-			advanceGraphEmitter( actor, model, history, graphHolderTransform( model, transform ), shift );
+			graphInput.model = model;
+			graphInput.transform = transform;
+			graphInput.shift = shift;
+			advanceGraphEmitter( frame, actor, history, graphInput );
 		} else if ( !model.particleGraph ) {
 			advanceBirthEmitter( actor, model, history, transform, shift );
 		}

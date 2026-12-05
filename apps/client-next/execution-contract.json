@@ -7450,6 +7450,13 @@
 			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
 		},
 		{
+			"file": "src/engine/runtime/renderer/device/particle-graphs.ts",
+			"expression": "sockets.copyWorld",
+			"function": "copyHolders",
+			"kind": "callback",
+			"reason": "Optional synchronous SocketChannel copy: encodes a buffer copy of this frame's composed socket world into a graph step's holder words; no state change, no reentry."
+		},
+		{
 			"file": "src/engine/runtime/renderer/device/instance-cull.ts",
 			"expression": "timing?.pass",
 			"function": "encode",

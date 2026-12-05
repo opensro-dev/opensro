@@ -9,14 +9,18 @@ passes that read it each frame, ahead of the particle presentation:
 
 - graph steps (particle-graph-shader.ts): one invocation per instance the
   CPU stepped this frame, ticking it to its target at 20 Hz and writing
-  its records and ribbon tick frames into its state;
+  its records and ribbon tick frames into its state, and its holder
+  follow into its graph frame;
 - graph ribbons (particle-ribbon-shader.ts): one invocation per ribbon
   row, writing its strips into a staging stream that is copied into each
   ribbon draw's vertices.
 
 The CPU publishes lifecycle only: an instance's creation (its model's plan
 image and random cursor), a step a frame (the clock, the holder transform
-and a region shift) and its release. A model's plan image is uploaded once
+and a region shift) and its release. A step whose holder is a GPU socket
+job takes the job's world as this frame's socket pass composed it, copied
+over the CPU's transform before the steps run (encodeSteps): the CPU's
+stays only for a job the pass did not compose. A model's plan image is uploaded once
 into the plan store. Instances live in state pages (one storage binding
 each); a page's steps are one dispatch. The particle presentation pass
 reads an instance's records where its steps write them, read-only: a
@@ -35,12 +39,12 @@ import {
 	PLAN_HEADER,
 	ST_INDEX
 } from "@/engine/foundation/animation/particle-graph-image";
-import { HOLDER_FOLLOW } from "@/engine/foundation/animation/particle-holder-link";
 import { particleRandomTable } from "@/engine/foundation/animation/particle-program";
-import type { GpuTimingFrame, GraphRibbonRequest, ParticleGraphStep } from "../internal/gpu-contract";
+import type { GpuTimingFrame, GraphRibbonRequest, ParticleGraphStep, SocketChannel } from "../internal/gpu-contract";
 import {
 	NEVER_STOPS,
 	particleGraphShader,
+	STEP_FRAME,
 	STEP_FROM,
 	STEP_KEEP,
 	STEP_PLAN,
@@ -50,8 +54,8 @@ import {
 	STEP_STATE,
 	STEP_STOP,
 	STEP_TARGET,
+	STEP_SCALE,
 	STEP_TRANSFORM,
-	STEP_UNIT,
 	STEP_WORDS,
 	STEPS_HEADER
 } from "./particle-graph-shader";
@@ -71,8 +75,8 @@ import {
 	RIBBON_VERTEX_FLOATS,
 	RR_DESCRIPTOR,
 	RR_EMITTER,
-	RR_FOLLOW,
 	RR_FRACTION,
+	RR_FRAME,
 	RR_OPACITY,
 	RR_PLAN,
 	RR_POINTS,
@@ -90,6 +94,10 @@ const WORD_BYTES = 4;
 // The state binding of a pass with no graph page (staged batches).
 const BLANK_STATE_BYTES = 16;
 const MATRIX_FLOATS = 16;
+// The header scale's axes.
+const AXES = 3;
+// A step whose holder is no socket job.
+const NO_JOB = -1;
 // Two vertices a ribbon point.
 const POINT_VERTICES = 2;
 // The largest state page, and the plan store's first size, in words.
@@ -122,6 +130,8 @@ type StatePage = {
 	// This frame's ribbon descriptors, appended after the rows at encode.
 	descriptors: Uint32Array<ArrayBuffer>;
 	descriptorWords: number;
+	// This frame's steps on a socket job: step index, then job, in pairs.
+	jobs: number[];
 	// Ranges released this frame: free only once its dispatches are recorded.
 	readonly released: [number, number][];
 };
@@ -137,6 +147,8 @@ type Instance = {
 	readonly words: number;
 	readonly image: ParticleGraphImage;
 	readonly plan: number;
+	// Its graph frame slot (particle-graph-frames.ts), fixed for its life.
+	readonly frame: number;
 	// This frame's step, as its index in its page's steps (-1: none).
 	step: number;
 };
@@ -210,6 +222,8 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 		usage: STORAGE_COPY
 	} );
 	let staging: GPUBuffer | undefined, stagingVertices = 0, blankState: GPUBuffer | undefined;
+	// This frame's socket channel, which the steps' jobs name.
+	let channel: SocketChannel | null = null;
 	const table = particleRandomTable();
 	const tableBuffer = device.createBuffer( {
 		label: "particle-graph-random",
@@ -300,6 +314,7 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 			rowBuffer: undefined,
 			descriptors: new Uint32Array( RIBBON_HEADER ),
 			descriptorWords: 0,
+			jobs: [],
 			released: []
 		};
 		pages.push( page );
@@ -359,8 +374,9 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 		words[at + STEP_START] = step.start | 0;
 		words[at + STEP_STOP] = bits( Number.isFinite( step.stop ) ? step.stop : NEVER_STOPS );
 		words[at + STEP_KEEP] = step.keepRoots ? 1 : 0;
-		words[at + STEP_UNIT] = bits( step.unit );
+		for ( let i = 0; i < AXES; i++ ) words[at + STEP_SCALE + i] = bits( step.scale[i]! );
 		for ( let i = 0; i < MATRIX_FLOATS; i++ ) words[at + STEP_TRANSFORM + i] = bits( step.transform[i]! );
+		words[at + STEP_FRAME] = instance.frame;
 	}
 
 	/*
@@ -386,6 +402,27 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 		view[at + STEP_SHIFT_X] = view[at + STEP_SHIFT_X]! + step.shiftX;
 		view[at + STEP_SHIFT_Z] = view[at + STEP_SHIFT_Z]! + step.shiftZ;
 		writeStep( instance, instance.step, step );
+		if ( step.job === NO_JOB || !step.channel ) return;
+		channel = step.channel;
+		page.jobs.push( instance.step, step.job );
+	}
+
+	/*
+	================
+	copyHolders
+
+	page's steps on a socket job take its world as sockets (this frame's
+	channel) composed it, over the CPU's transform (the queue's write of the steps
+	lands before the frame's commands); a job the pass did not compose keeps
+	the CPU's.
+	================
+	*/
+	function copyHolders( encoder: GPUCommandEncoder, page: StatePage, sockets: SocketChannel ) {
+		const jobs = page.jobs;
+		for ( let n = 0; n < jobs.length; n += 2 ) {
+			const offset = (STEPS_HEADER + jobs[n]! * STEP_WORDS + STEP_TRANSFORM) * WORD_BYTES;
+			sockets.copyWorld?.( encoder, jobs[n + 1]!, page.stepBuffer!, offset );
+		}
 	}
 
 	/*
@@ -435,19 +472,27 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 	================
 	encodeSteps
 
-	Every page's steps: one dispatch a page.
+	Every page's steps: their holders, then one dispatch a page, which
+	writes the graph frames' follows after the frames' upload.
 	================
 	*/
 	function encodeSteps( encoder: GPUCommandEncoder, timing: GpuTimingFrame | undefined ) {
 		const busy = pages.filter( page => page.stepCount > 0 );
-		if ( !busy.length ) return;
 		const label = "particle-graph";
-		const pass = encoder.beginComputePass( { label, timestampWrites: timing?.pass( label ) } );
 		for ( const page of busy ) {
 			page.steps[0] = page.stepCount;
 			page.stepBuffer = upload( page.stepBuffer, page.steps, STEPS_HEADER + page.stepCount * STEP_WORDS, label );
+			if ( channel ) copyHolders( encoder, page, channel );
+			page.jobs.length = 0;
+		}
+		channel = null;
+		if ( !busy.length ) return;
+		const pass = encoder.beginComputePass( { label, timestampWrites: timing?.pass( label ) } );
+		const framesBuffer = frames.buffer();
+		for ( const page of busy ) {
 			// One workgroup a step (particle-graph-shader.ts).
-			dispatch( pass, graphPipeline!, [ planBuffer, page.buffer, page.stepBuffer, tableBuffer ], page.stepCount );
+			const buffers = [ planBuffer, page.buffer, page.stepBuffer!, tableBuffer, framesBuffer ];
+			dispatch( pass, graphPipeline!, buffers, page.stepCount );
 			page.stepCount = 0;
 		}
 		pass.end();
@@ -495,7 +540,8 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 			page.rows[RIBBON_DESCRIPTORS] = page.rowWords;
 			page.rowBuffer = upload( page.rowBuffer, page.rows, words, label );
 			// One workgroup a row (particle-ribbon-shader.ts).
-			dispatch( pass, ribbonPipeline!, [ planBuffer, page.buffer, page.rowBuffer, output ], page.rowCount );
+			const buffers = [ planBuffer, page.buffer, page.rowBuffer, output, frames.buffer() ];
+			dispatch( pass, ribbonPipeline!, buffers, page.rowCount );
 			page.rowCount = 0;
 			page.rowWords = RIBBON_HEADER;
 			page.descriptorWords = 0;
@@ -584,9 +630,7 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 		words[at + RR_FRACTION] = bits( request.fractions[r]! );
 		words[at + RR_TIME] = bits( request.times[r]! );
 		words[at + RR_OPACITY] = bits( request.opacities[r]! );
-		for ( let i = 0; i < HOLDER_FOLLOW; i++ ) {
-			words[at + RR_FOLLOW + i] = bits( request.follows[r * HOLDER_FOLLOW + i]! );
-		}
+		words[at + RR_FRAME] = instance.frame;
 		for ( let i = 0; i < MATRIX_FLOATS; i++ ) words[at + RR_VIEW + i] = bits( request.view[i]! );
 	}
 
@@ -612,8 +656,9 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 			const state = image.state.slice();
 			state[ST_INDEX] = cursor;
 			device.queue.writeBuffer( page.buffer, offset * WORD_BYTES, state );
-			instances.set( id, { page, offset, words, image, plan: planOffset( image ), step: -1 } );
 			frames.claim( id );
+			const frame = frames.slot( id );
+			instances.set( id, { page, offset, words, image, plan: planOffset( image ), frame, step: -1 } );
 			return id;
 		},
 		/*

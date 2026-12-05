@@ -113,7 +113,7 @@ function createOwners( random: PresentationRandom | undefined ) {
 	const scene = createActorScene();
 	const transforms = createActorTransforms( poses, sockets, scene );
 	const culling = createCharacterCulling( models, poses, transforms );
-	const emitters = createCharacterEmitters( { models, transforms, culling, deferred } );
+	const emitters = createCharacterEmitters( { models, transforms, sockets, culling, deferred } );
 	const frameActors = createFrameActors( { publication, models, emitters, transforms, hierarchy, deferred } );
 	const plan = createBatchPlan( { models, batches, poses, emitters, frameActors, materialClocks, hooks } );
 	const rows = createCharacterRows( publication, poses, transforms, hooks );

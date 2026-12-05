@@ -85,7 +85,7 @@ const TERMS_POSITION = 20;
 
 // Floats in one actor row: time, opacity, graph tick fraction, padding,
 // the palette every particle of the actor starts from, then a graph's
-// holder follow (holderFollow) its linked elements ride this frame.
+// holder follow (particle-holder-link.ts) its linked elements ride this frame.
 export const ACTOR_TIME = 0;
 export const ACTOR_OPACITY = 1;
 export const ACTOR_FRACTION = 2;
