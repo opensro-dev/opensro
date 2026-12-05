@@ -49,19 +49,12 @@ const ACADEMY_V1696_TITLE = "UIIT_STT_TC_MACHING_TITLE";
 // Port-only, not native (v1.696 interface, #5118): the skin's Academy
 // window's own placement frame (mainPopupStart).
 const ACADEMY_V1696_PLACEMENT = "academy-v1696";
-// Port-only, not native (v1.696 interface, #5118): the later exchange
-// window's text-box lines (exchange-hud.ts), its subframe captions
-// "[guild - name]'s item" (0xa499b0) and the head-shot inset (0x7a8400
-// draws the view 2 px inside the visual box).
+// The exchange's note lines (exchange-hud.ts owns the list;
+// exchange-window.ts draws it under the later skin, #5118).
 const EXCHANGE_START = "UIIT_MSG_EXCHANGE_START";
 const EXCHANGE_DISTRUST = "UIIT_MSG_EXCHANGE_DECEPTION_COMPARE";
 const EXCHANGE_REAFFIRM = "UIIT_MSG_EXCHANGE_DECEPTION_REAFFIRM";
 const EXCHANGE_WAIT = "UIIT_MSG_EXCHANGE_AGREEMENT_WAIT";
-const EXCHANGE_ITEMS = "UIIT_STT_SOMEONESITEM_GUILD", EXCHANGE_NO_GUILD = "UIIT_STT_WITH_OUT_GUILD";
-const EXCHANGE_PORTRAIT_INSET = 2, EXCHANGE_NOTE_LINE = 14, EXCHANGE_NOTE_INSET = 4;
-// A subframe caption's box inside its frame, as authoredChrome places a
-// sub-frame's text: 10 px in, 7 px down, one 12 px line.
-const EXCHANGE_CAPTION_X = 10, EXCHANGE_CAPTION_Y = 7, EXCHANGE_CAPTION_H = 12;
 // The read and write windows (ifletter.txt ids 55 and 51): 439 x 271
 // popups framed by LETTER_CHILD_FRAME.
 const LETTER_CHILD_WIDTH = 439;
@@ -592,6 +585,7 @@ import { guildWarRequest, warScoreLimits, WAR_UNLIMITED } from "@/engine/foundat
 import { guildMemberTextColor, guildRankSymbol, guildSelf } from "@/engine/foundation/gameplay/social-roster";
 import { targetPlayer } from "@/engine/foundation/gameplay/target-player";
 import { createExchangeHud } from "./hud/exchange-hud";
+import { drawExchangeWindow, type ExchangePaint } from "./hud/exchange-window";
 import {
 	createStallHud,
 	stallNetworkOrder,
@@ -728,7 +722,6 @@ import {
 	itemIsMallItem,
 	itemIsRare,
 	itemSlotBlockedOverlay,
-	itemSlotExchangeOverlay,
 	slotGlowOverlay,
 	slotSeed
 } from "@/engine/foundation/ui/item-slot-effects";
@@ -22626,214 +22619,35 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					}
 					endWindow( admission, "service:Magic Pang" );
 				}
-				/*
-				================
-				laterExchangeContent
-
-				Port-only, not native (v1.696 interface, #5118): what the later
-				CIFExchange puts in its page. Each subframe's caption names its
-				side (0xa499b0); the visual boxes 150 / 250 show the partner's and
-				the own head shot (0xa48a50 aims each view at "Bip01 Head",
-				0xa484e0 draws it); the text box 304 lists the trade's notes.
-				Left out: the untraced name flash 153 and the distrust blink
-				155 / 156 (its warning reaches the text box instead).
-				================
-				*/
-				function laterExchangeContent(
-					page: AuthoredLayout,
-					px: number,
-					py: number,
-					partner: UiView["entities"][number] | undefined
-				) {
-					const self = next.entities.find( e => e.gid === game?.localGid );
-					for (
-						const [frame, who] of [
-							[ page.GDR_EXCHANGE_OTHER_SUBFRAME, partner ],
-							[ page.GDR_EXCHANGE_MY_SUBFRAME, self ]
-						] as const
-					) {
-						if ( !frame || !who ) continue;
-						const caption = v1696Copy( EXCHANGE_ITEMS )
-							.replace( "%s", () => who.guildName || v1696Copy( EXCHANGE_NO_GUILD ) )
-							.replace( "%s", () => who.name );
-						const r = authoredRect( frame, px, py );
-						quads.push(
-							...text.quads(
-								caption,
-								[
-									r[0] + EXCHANGE_CAPTION_X,
-									r[1] + EXCHANGE_CAPTION_Y,
-									r[2] - 2 * EXCHANGE_CAPTION_X,
-									EXCHANGE_CAPTION_H
-								],
-								full,
-								white,
-								{
-									hAlign: 1,
-									vAlign: 1,
-									overflow: "ellipsis"
-								}
-							)
-						);
-					}
-					for (
-						const [box, gid] of [
-							[ page.GDR_EXCHANGE_USER_VISUAL, partner?.gid ],
-							[ page.GDR_EXCHANGE_PLAYER_VISUAL, game?.localGid ]
-						] as const
-					) {
-						if ( !box || !gid ) continue;
-						const r = authoredRect( box, px, py ), inset = EXCHANGE_PORTRAIT_INSET;
-						quads.push( {
-							portraitGid: gid,
-							texture: "__portrait",
-							rect: [ r[0] + inset, r[1] + inset, r[2] - 2 * inset, r[3] - 2 * inset ],
-							uv: [ 0, 0, 1, 1 ],
-							color: white,
-							clip: r
-						} );
-					}
-					const box = page.GDR_EXCHANGE_TEXT_BOX;
-					if ( !box ) return;
-					const r = authoredRect( box, px, py ), width = r[2] - 2 * EXCHANGE_NOTE_INSET;
-					// CIFTextBox wraps each line to the box and shows the newest.
-					const rows = exchangeHud.notes().flatMap( note =>
-						textLines(
-							v1696Copy( note.key ).replace( "%s", () => note.name ),
-							width,
-							value => text.run( value, 0 ).width
-						).map( line => ({ line, color: note.color }) )
-					);
-					const shown = rows.slice( -Math.floor( (r[3] - 2 * EXCHANGE_NOTE_INSET) / EXCHANGE_NOTE_LINE ) );
-					shown.forEach( ( row, index ) => {
-						const y = r[1] + EXCHANGE_NOTE_INSET + index * EXCHANGE_NOTE_LINE;
-						quads.push(
-							...text.quads( row.line, [ r[0] + EXCHANGE_NOTE_INSET, y, width, EXCHANGE_NOTE_LINE ], r, [
-								...row.color
-							], { vAlign: 1 } )
-						);
-					} );
-				}
-				/*
-				================
-				exchangeWindow
-
-				CIFExchange (ginterface GDR_EXCHANGE, resinfo\ifexchange.txt): the
-				partner's twelve slots and gold above, the own below, the money
-				button and the confirm button that locks and then approves (6B2280).
-				================
-				*/
-				function exchangeWindow() {
-					const state = game?.exchange;
-					// Port-only, not native (v1.696 interface, #5118): the later
-					// window's size and page: the v1.696 ginterface root
-					// (GDR_EXCHANGE, 365x500) with the later resinfo page
-					// (resinfo\ifexchange.txt) when both are loaded, else the
-					// v1.150 pair unchanged. Asked for only while an exchange
-					// is open.
-					const later = state?.open && interfaceSkin.v1696() ? v1696Resources.window( "ifexchange" ) : null,
-						laterRoot = later ? v1696Resources.hud()?.layouts.ginterface?.GDR_EXCHANGE : undefined,
-						laterPage = !!(later && laterRoot);
-					const root = laterPage ? laterRoot : hudData?.root.GDR_EXCHANGE,
-						page = laterPage ? later : hudData?.windows.ifexchange;
-					if ( !state?.open || !root || !page ) {
-						exchangeHud.reset();
-						if ( goldDialog === "exchange" ) {
-							goldDialog = false;
-							focus = drawFrame.focus = null;
-						}
-						return;
-					}
-					if ( state.ownLocked && goldDialog === "exchange" ) {
+				const exchangeLater = game?.exchange?.open && interfaceSkin.v1696() ?
+					v1696Resources.window( "ifexchange" ) :
+					null;
+				const exchangePaint: ExchangePaint = {
+					endWindow: ( frame, mark, owner ) => frameDraw.endWindow( frame, mark, owner ),
+					windowOrigin: ( frame, spec ) => frameDraw.windowOrigin( frame, spec ),
+					nativePage: ( frame, spec ) => frameDraw.nativePage( frame, spec )
+				};
+				drawExchangeWindow( drawFrame, exchangePaint, {
+					draw: hudDraw,
+					state: game?.exchange,
+					entities: next.entities,
+					localGid: game?.localGid,
+					later: exchangeLater,
+					laterRoot: exchangeLater ? v1696Resources.hud()?.layouts.ginterface?.GDR_EXCHANGE : undefined,
+					root: hudData?.root.GDR_EXCHANGE,
+					classicPage: hudData?.windows.ifexchange,
+					goldOpen: goldDialog === "exchange",
+					dismissGoldDialog: () => {
 						goldDialog = false;
 						focus = drawFrame.focus = null;
-					}
-					const admission = beginWindow(),
-						[px, py] = windowOrigin( "Exchange", [
-							Math.max( 0, w / 2 - root.rect[2] - 8 ),
-							Math.max( 0, (h - root.rect[3]) / 2 ),
-							root.rect[2],
-							root.rect[3]
-						] ),
-						at = ( id: number ) => Object.values( page ).find( n => n.id === id )!,
-						partner = next.entities.find( e => e.gid === state.partner );
-					nativeFrame(
-						root,
-						px,
-						py,
-						// The later title is the bare caption: its subframes name both sides.
-						hudCopy( root.text ) + (partner && !laterPage ? " - " + partner.name : ""),
-						"exchange-close"
-					);
-					// Port-only, not native (v1.696 interface, #5118): under the
-					// later page also skip its two runtime-state arts, records 153
-					// (GDR_EXCHANGE_USER_NAME, effect\icon\icon_effect1) and 155
-					// (GDR_EXCHANGE_USER_VISUAL_EFFECT, ch_red 128x128): their
-					// trigger is not traced, so the port leaves them out. The
-					// visual boxes and the text box draw as their authored
-					// chrome, empty (Open item).
-					nativePage( page, px, py, laterPage ? [ 11, 12, 15, 153, 155 ] : [ 11, 12, 15 ] );
-					for ( const id of [ 13, 14 ] ) authoredText( at( id ), px, py, hudCopy( at( id ).text ) );
-					for (
-						const [rows, base, mine, locked] of [
-							[ state.theirs, 100, false, state.theirLocked ],
-							[ state.own, 200, true, state.ownLocked ]
-						] as const
-					) {
-						for ( let slot = 0; slot < 12; slot++ ) {
-							const node = at( base + slot ),
-								r = authoredRect( node, px, py ),
-								row = rows.find( offer => offer.slot === slot );
-							const icon = row ? iconPath( row.item.icon ) : null;
-							if ( row && icon ) {
-								image( r, icon );
-								itemEffects( (mine ? "exchange-my:" : "exchange-their:") + slot, row.item, r );
-								itemCount( row.item, r );
-							}
-							// 6B21B0 / 6B2120: a locked side washes all twelve slots.
-							if ( locked ) {
-								const overlay = itemSlotExchangeOverlay( r );
-								image( overlay.rect, overlay.path, white, overlay.uv );
-							}
-							controls.push( {
-								id: (mine ? "exchange-my:" : "exchange-their:") + slot,
-								label: row?.item.name ?? "Exchange slot " + slot,
-								rect: r,
-								kind: "button",
-								disabled: mine && state.ownLocked
-							} );
-						}
-					}
-					authoredText( { ...at( 18 ), rect: [ 71, 152, 100, 16 ] }, px, py, String( state.theirGold ) );
-					authoredText( { ...at( 19 ), rect: [ 71, 296, 100, 16 ] }, px, py, String( state.ownGold ) );
-					authoredButton(
-						at( 15 ),
-						px,
-						py,
-						"exchange-gold-set",
-						hudCopy( "UIIT_STT_GOLD" ),
-						state.ownLocked
-					);
-					// 6B21B0 (CIFExchange_SetConfirmMode): 0xB095 [1] accepting the
-					// own lock (75B450) turns confirm mode on, which relabels this
-					// button UIIT_CTL_ACKNOWLEDGMENT ("Approve") at 6B21F6. It stays
-					// disabled until the partner locks too (6B1F40 / 540740), and
-					// 0xB34A [1] (75B4B0) only disables it again (6B1F30).
-					authoredLabeledButton(
-						at( 11 ),
-						px,
-						py,
-						"exchange-confirm",
-						state.ownLocked ?
-							hudCopy( "UIIT_CTL_ACKNOWLEDGMENT" ) || hudCopy( at( 11 ).text ) :
-							hudCopy( at( 11 ).text ),
-						state.approved || state.ownLocked && !state.theirLocked
-					);
-					authoredLabeledButton( at( 12 ), px, py, "exchange-cancel", hudCopy( at( 12 ).text ) );
-					if ( laterPage ) laterExchangeContent( page, px, py, partner );
-					endWindow( admission, "service:Exchange" );
-				}
-				exchangeWindow();
+					},
+					notes: exchangeHud.notes(),
+					resetNotes: () => exchangeHud.reset(),
+					hudCopy,
+					v1696Copy,
+					iconPath,
+					itemSlots
+				} );
 				/*
 				================
 				stallWindow
