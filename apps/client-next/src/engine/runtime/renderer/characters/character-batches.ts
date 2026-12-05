@@ -141,6 +141,7 @@ export function createCharacterBatches( hooks: RenderHooks ) {
 			plan.capacity( Math.max( batch.gids.length, 1 ) ) !== capacity;
 		if ( !revived ) return;
 		batch.clothStreams = undefined;
+		batch.clothSchedules = undefined;
 		batch.cloth = undefined;
 		batch.clothInputs = undefined;
 	}

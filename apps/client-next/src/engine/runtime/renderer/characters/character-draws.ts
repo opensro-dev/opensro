@@ -116,7 +116,8 @@ export function createCharacterDraws( ports: DrawPorts ) {
 		if ( !skinned ) return { joints: undefined, weights: undefined, bones: undefined, dynamicVertices: true };
 		// A skinned cloth draw's slot map follows its stream's slots: drawCloth
 		// makes the stream first.
-		return { clothStream: group.batch.clothStreams?.get( p )?.slots };
+		const batch = group.batch;
+		return { clothStream: batch.clothSchedules?.get( p )?.plan.slots ?? batch.clothStreams?.get( p )?.slots };
 	}
 
 	/*
@@ -284,7 +285,8 @@ export function createCharacterDraws( ports: DrawPorts ) {
 		// A skinned piece of a shared-palette batch reads the body's palette
 		// stream, which the GPU may sample (writeBatchRows).
 		const stream = skinned ? batch.streams?.streams[p] : undefined;
-		const solver = skinned ? cloth.stream( group, p ) : undefined;
+		const gpu = skinned ? cloth.gpu( group, p, geometry ) : undefined;
+		const solver = skinned && !gpu ? cloth.stream( group, p ) : undefined;
 		let draw = batch.draws[p];
 		const full = !draw || fading || !!streams.appearance || !!streams.pointLights || !!stream?.mappingChanged;
 		if ( !draw ) draw = uploadPrimitive( frame, group, p, batch.instances, stream?.offsets );
@@ -293,7 +295,7 @@ export function createCharacterDraws( ports: DrawPorts ) {
 		}
 		batch.draws[p] = draw;
 		const palette = batch.palettes[p]!;
-		if ( !solver ) {
+		if ( !solver && !gpu ) {
 			const vertices = cloth.vertices( group, p ).update( palette, frame.seconds, enabled, motion );
 			geometry.writeVertices( draw, 0, vertices );
 		} else if ( stream ) {
@@ -301,6 +303,8 @@ export function createCharacterDraws( ports: DrawPorts ) {
 		} else uploadPalette( frame, group, draw, p );
 		const write = solver?.update( cloth.palettes( group, p, !!stream, palette ), frame.seconds, enabled, motion );
 		if ( write ) geometry.writeClothStream( draw, write.first, write.entries );
+		const command = gpu?.schedule.update( frame.seconds, enabled, motion );
+		if ( command ) geometry.clothStep!( draw, gpu!.plan, command );
 		if ( frame.preview ) geometry.updateTransform( draw, frame.view! );
 		modifiers.updateModifiers( geometry, group, draw, p, true );
 		return draw;

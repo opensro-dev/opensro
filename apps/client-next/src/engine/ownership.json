@@ -360,6 +360,7 @@
     "src/engine/runtime/renderer/device/animation.ts": "src/engine/runtime/renderer/device/device.ts",
     "src/engine/runtime/renderer/device/animation-shader.ts": "src/engine/runtime/renderer/device/device.ts",
     "src/engine/runtime/renderer/device/socket-pass.ts": "src/engine/runtime/renderer/device/device.ts",
+    "src/engine/runtime/renderer/device/cloth-pass.ts": "src/engine/runtime/renderer/device/device.ts",
     "src/engine/runtime/renderer/device/particle-query.ts": "src/engine/runtime/renderer/device/device.ts",
     "src/engine/runtime/renderer/device/particles.ts": "src/engine/runtime/renderer/device/device.ts",
     "src/engine/runtime/renderer/device/particle-materials.ts": "src/engine/runtime/renderer/device/device.ts",

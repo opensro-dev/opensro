@@ -13,6 +13,8 @@ import type { Geometry } from "@/engine/contracts/geometry";
 import type { Disposable, RuntimePhase, Viewport } from "@/engine/contracts/runtime";
 import type { UiTexture } from "@/engine/contracts/texture";
 import type { SocketJobs, SocketReadback } from "@/engine/foundation/rendering/socket-jobs";
+import type { ClothGpuPlan } from "@/engine/foundation/animation/cloth-gpu-plan";
+import type { ClothCommand } from "@/engine/foundation/animation/cloth-schedule";
 // Narrow capabilities: device and queue never leave their owner.
 /*
 ================
@@ -503,6 +505,11 @@ export interface GeometryCommands {
 	// attached actors composed from GPU bones, and bones read back a frame
 	// later. Absent without GPU animation.
 	socketChannel?(): SocketChannel;
+	// The GPU cloth solver (device/cloth-pass.ts): whether it runs, and a
+	// cloth draw's command for this frame on plan's state (false: draw is
+	// not a live cloth draw, nothing queued).
+	clothAvailable?(): boolean;
+	clothStep?( draw: GeometryDraw, plan: ClothGpuPlan, command: ClothCommand ): boolean;
 	// Null samples are CPU-owned slots already materialized in source; GPU samples preserve their canonical indices.
 	prepareGpuBones?(
 		source: Float32Array,

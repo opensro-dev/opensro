@@ -17,6 +17,9 @@ import type { CharacterPrimitive } from "@/engine/contracts/character";
 import type { PresentationRandom } from "@/engine/contracts/presentation-random";
 import { createClothVertices } from "@/engine/foundation/animation/cloth-vertices";
 import { createClothStream, type ClothPalettes } from "@/engine/foundation/animation/cloth-stream";
+import { createClothGpuPlan, type ClothGpuPlan } from "@/engine/foundation/animation/cloth-gpu-plan";
+import { createClothSchedule } from "@/engine/foundation/animation/cloth-schedule";
+import type { GeometryCommands } from "../internal/gpu-contract";
 import { createCharacterPoseInputs } from "@/engine/foundation/animation/animation-pose";
 import {
 	characterClothJoints,
@@ -25,7 +28,7 @@ import {
 } from "@/engine/foundation/animation/character-budget";
 import type { CharacterPoses } from "./character-poses";
 import type { GpuSockets, PaletteOut } from "./gpu-sockets";
-import type { CharacterPose, GroupFrame } from "./character-types";
+import type { CharacterPose, GpuCloth, GroupFrame } from "./character-types";
 
 // The cloth solver's random draws: [0, CLOTH_RANDOM_RANGE).
 const CLOTH_RANDOM_RANGE = 32768;
@@ -44,6 +47,8 @@ export function createCharacterCloth(
 ) {
 	// One cloth row's CPU palette for its solver (clothPalette), reused.
 	let clothScratch = new Float32Array( 0 );
+	// Each cloth mesh's GPU plan, shared by its wearers.
+	const gpuPlans = new WeakMap<CharacterPrimitive, ClothGpuPlan>();
 	// Where clothPalette asks the socket owner to write, reused.
 	const clothOut: PaletteOut = { data: clothScratch, offset: 0, entries: undefined };
 	// A cloth restart's scratch: the inputs its row's pose holds now
@@ -156,7 +161,41 @@ export function createCharacterCloth(
 		return palette;
 	}
 
+	/*
+	================
+	gpuPlan
+	================
+	*/
+	function gpuPlan( primitive: CharacterPrimitive ): ClothGpuPlan {
+		let plan = gpuPlans.get( primitive );
+		if ( plan ) return plan;
+		const slots = characterClothSlots( primitive.cloth!, planCaches );
+		plan = createClothGpuPlan( primitive.geometry, primitive.cloth!, slots );
+		gpuPlans.set( primitive, plan );
+		return plan;
+	}
+
 	return {
+		/*
+		================
+		gpu
+
+		The batch's GPU solver of skinned primitive p (cloth-pass.ts), made
+		on first use when the device runs it and the batch has no CPU stream
+		for p yet; undefined otherwise (the CPU stream solves it). The CPU
+		then decides only when the solver runs and its gusts: no skeleton.
+		================
+		*/
+		gpu( group: GroupFrame, p: number, geometry: GeometryCommands ): GpuCloth | undefined {
+			const batch = group.batch, primitive = group.model.primitives[p]!;
+			const kept = batch.clothSchedules?.get( p );
+			if ( kept ) return kept;
+			if ( batch.clothStreams?.has( p ) || !geometry.clothAvailable?.() ) return undefined;
+			const plan = gpuPlan( primitive );
+			const cloth: GpuCloth = { schedule: createClothSchedule( primitive.cloth!, plan, clothRandom ), plan };
+			(batch.clothSchedules ??= new Map()).set( p, cloth );
+			return cloth;
+		},
 		/*
 		================
 		stream

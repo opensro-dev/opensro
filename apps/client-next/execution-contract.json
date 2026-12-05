@@ -3996,6 +3996,13 @@
 			"reason": "Optional device-owned GpuTimingFrame callback for the socket composition compute pass."
 		},
 		{
+			"file": "src/engine/runtime/renderer/device/cloth-pass.ts",
+			"expression": "timing?.pass",
+			"function": "encode",
+			"kind": "callback",
+			"reason": "Optional device-owned GpuTimingFrame callback for the GPU cloth solver compute pass."
+		},
+		{
 			"file": "src/engine/runtime/renderer/device/index-cull.ts",
 			"expression": "timing?.pass",
 			"function": "encode",

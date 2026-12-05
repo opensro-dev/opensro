@@ -170,10 +170,16 @@ type Animation = ReturnType<typeof createGpuAnimationResources>;
 ================
 SocketPipeline
 
-The shared compute pipeline, set once it is built.
+The shared compute pipeline, set once it is built, and its explicit bind
+group layout: the level uniform takes a dynamic offset, which an "auto"
+layout never allows.
 ================
 */
-export type SocketPipeline = { pipeline: GPUComputePipeline | undefined; failure: string | null; };
+export type SocketPipeline = {
+	pipeline: GPUComputePipeline | undefined;
+	failure: string | null;
+	layout: GPUBindGroupLayout;
+};
 
 /*
 ================
@@ -181,10 +187,20 @@ createSocketPipeline
 ================
 */
 export function createSocketPipeline( device: GPUDevice ): SocketPipeline {
-	const shared: SocketPipeline = { pipeline: undefined, failure: null };
+	const compute = GPUShaderStage.COMPUTE;
+	const layout = device.createBindGroupLayout( {
+		label: "socket-composition",
+		entries: [
+			{ binding: BIND_JOBS, visibility: compute, buffer: { type: "read-only-storage" } },
+			{ binding: BIND_GATHERED, visibility: compute, buffer: { type: "read-only-storage" } },
+			{ binding: BIND_WORLDS, visibility: compute, buffer: { type: "storage" } },
+			{ binding: BIND_LEVEL, visibility: compute, buffer: { type: "uniform", hasDynamicOffset: true } }
+		]
+	} );
+	const shared: SocketPipeline = { pipeline: undefined, failure: null, layout };
 	device.createComputePipelineAsync( {
 		label: "socket-composition",
-		layout: "auto",
+		layout: device.createPipelineLayout( { label: "socket-composition", bindGroupLayouts: [ layout ] } ),
 		compute: { module: device.createShaderModule( { label: "socket-composition", code: socketShader } ) }
 	} ).then( value => {
 		shared.pipeline = value;
@@ -276,7 +292,7 @@ export function createSocketPass(
 		);
 		worlds = storage( "socket-worlds", capacity * MATRIX_BYTES, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC );
 		binding = device.createBindGroup( {
-			layout: shared.pipeline!.getBindGroupLayout( 0 ),
+			layout: shared.layout,
 			entries: [
 				{ binding: BIND_JOBS, resource: { buffer: jobBuffer } },
 				{ binding: BIND_GATHERED, resource: { buffer: gathered } },

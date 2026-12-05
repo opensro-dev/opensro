@@ -48,6 +48,9 @@ import { createObjectCull } from "./object-cull";
 import type { createParticlePresentation } from "./particles";
 import { destroyNow, type Retire } from "./retirement";
 import { createSocketPass, createSocketPipeline, type SocketPass } from "./socket-pass";
+import { createClothPass } from "./cloth-pass";
+import type { ClothGpuPlan } from "@/engine/foundation/animation/cloth-gpu-plan";
+import type { ClothCommand } from "@/engine/foundation/animation/cloth-schedule";
 import { createWeatherParticles } from "./weather-particles";
 import { createGeometryBindings, type Pipelines } from "./geometry-bindings";
 import { createGeometryInstanceTables, type InstanceUpdate } from "./geometry-instance-tables";
@@ -175,6 +178,8 @@ export function createGeometryResources(
 	// GPU sockets: one pipeline, one channel a character renderer.
 	const socketPipeline = animation ? createSocketPipeline( created ) : undefined;
 	const socketChannels = new Set<SocketPass>();
+	// GPU cloth: every skinned cloth draw's solver (cloth-pass.ts).
+	const cloth = createClothPass( created, registry, retire );
 	// The scratch calls of the two positional commands with most streams,
 	// refilled on every call: a ribbon or a batch updates every frame.
 	const positionUpdate: PositionUpdate = { positions: NO_FLOATS };
@@ -442,6 +447,13 @@ export function createGeometryResources(
 		},
 		release( draw: GeometryDraw ) {
 			lifetime.release( draw );
+			cloth.forget( draw );
+		},
+		clothAvailable() {
+			return cloth.available();
+		},
+		clothStep( draw: GeometryDraw, plan: ClothGpuPlan, command: ClothCommand ) {
+			return cloth.queue( draw, plan, command );
 		}
 	} );
 
@@ -507,7 +519,8 @@ export function createGeometryResources(
 
 		The frame's compute passes, in order: the culls and weather, the
 		skeletal pass, each socket channel (which reads the skeletal pass's
-		bones), the particles and the character shadows.
+		bones), the cloth solvers (which read this frame's palettes), the
+		particles and the character shadows.
 		================
 		*/
 		prepare( encoder: GPUCommandEncoder, timing?: GpuTimingFrame ) {
@@ -516,6 +529,7 @@ export function createGeometryResources(
 			objectCull.encode( encoder, timing );
 			animation?.encode( encoder, timing );
 			for ( const channel of socketChannels ) channel.encode( encoder, timing );
+			cloth.encode( encoder, timing );
 			particles?.encode( encoder, timing );
 			shadows.encode( encoder, timing );
 		},
@@ -561,6 +575,7 @@ export function createGeometryResources(
 			shadows.dispose();
 			for ( const channel of socketChannels ) channel.dispose();
 			socketChannels.clear();
+			cloth.dispose();
 			animation?.dispose();
 			particles?.dispose();
 			for ( const buffers of registry.buffers.values() ) {

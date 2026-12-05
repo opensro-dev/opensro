@@ -16,6 +16,8 @@ import type { createCharacterRenderPlan } from "@/engine/foundation/animation/ch
 import type { createCharacterHierarchy } from "@/engine/foundation/animation/character-hierarchy";
 import type { createClothVertices } from "@/engine/foundation/animation/cloth-vertices";
 import type { createClothStream } from "@/engine/foundation/animation/cloth-stream";
+import type { ClothGpuPlan } from "@/engine/foundation/animation/cloth-gpu-plan";
+import type { ClothSchedule } from "@/engine/foundation/animation/cloth-schedule";
 import type { CharacterPoseInputs } from "@/engine/foundation/animation/animation-pose";
 import type { createModelMaterialClocks } from "@/engine/foundation/animation/model-material-clock";
 import type { GeometryCommands, GeometryDraw, ImageCommands, ImageDraw } from "../internal/gpu-contract";
@@ -24,6 +26,16 @@ import type { createPaletteStreams } from "./palette-streams";
 import type { ParticleStream } from "./particle-streams";
 
 export type CharacterPose = ReturnType<typeof createCharacterPose>;
+/*
+================
+GpuCloth
+
+A skinned cloth primitive's GPU solver, CPU half: the schedule that says
+what each frame runs, and the mesh's plan (its slots, which the draw's
+slot map is built from).
+================
+*/
+export type GpuCloth = { schedule: ClothSchedule; plan: ClothGpuPlan; };
 export type MaterialClocks = ReturnType<typeof createModelMaterialClocks>;
 export type CharacterChains = ReturnType<ReturnType<typeof createCharacterHierarchy>["update"]>["chains"];
 
@@ -97,6 +109,10 @@ export type CharacterBatch = {
 	ribbons: (RibbonBuffers | undefined)[];
 	cloth?: Map<number, ReturnType<typeof createClothVertices>>;
 	clothStreams?: Map<number, ReturnType<typeof createClothStream>>;
+	// By skinned cloth primitive, its GPU solver's CPU half (character-cloth.ts
+	// gpu): the schedule and the mesh's plan. A batch's cloth is either here
+	// or in clothStreams, chosen on first use.
+	clothSchedules?: Map<number, GpuCloth>;
 	// By cloth primitive, the inputs of its row's pose on the last off
 	// frame it kept (ClothPalettes keep): what rebuilds that frame's
 	// palette when the cloth starts again (keptClothPalette).
