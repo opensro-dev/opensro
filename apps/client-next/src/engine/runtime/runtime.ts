@@ -1067,7 +1067,11 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 	function prepareAudio( phase: string, worldPresented: boolean ) {
 		audio.music( titleMusic( phase ), worldPresented );
 		audio.prepareUi( phase !== "world" );
-		audio.prepareCombat( worldPresented ? presentation.gameplay() : null, presentation.entities() );
+		audio.prepareCombat(
+			worldPresented ? presentation.gameplay() : null,
+			presentation.entities(),
+			characters.effectCatalog()
+		);
 	}
 
 	/*

@@ -4791,6 +4791,9 @@ export function createCharacterEffects(
 		// Refused effects are skipped and logged by refuse(); they never
 		// surface here. Only a failed load or an explicit failure does.
 		error: () => loadFailure ?? failure ?? null,
+		// The admitted skill effect catalogue, or null before its load.
+		// Audio selects its stage sounds from it (audio/preparation.ts).
+		catalog: () => catalog,
 		/*
 		================
 		unsupported

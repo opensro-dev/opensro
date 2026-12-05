@@ -4,13 +4,15 @@
 preparation.ts - sound dependencies for the admitted world
 
 Owns catalogue loading and selects sound bytes from the same authored tables
-as character presentation. Audio owns decoding and residency. Readiness covers
+as character presentation. Audio owns decoding and residency. The skill
+stage sounds come from the effect catalogue the character effects owner
+already holds (step's effects): loading it here too fetched, decoded and
+cloned its 22 MiB a second time during world entry. Readiness covers
 the current character, known skills, and resident character sound profiles;
 unrelated regions and unlearned skills do not delay world entry.
 
 ===========================================================================
 */
-import { effectRecordAlias, resolveEffectRecordAliases } from "@/engine/foundation/animation/effect-record-alias";
 import type { AssetOwner } from "@/engine/contracts/assets";
 import type { GameplayState } from "@/engine/contracts/gameplay";
 import type { EntityState } from "@/engine/contracts/world";
@@ -43,15 +45,12 @@ SoundEntity
 export type SoundEntity = Pick<EntityState, "refObjId" | "groundItem" | "transformSkin">;
 
 const CATALOG_LIMIT = 16 << 20;
-// Effect records share the 32 MiB admission contract of character effects.
-const EFFECT_CATALOG_LIMIT = 32 << 20;
 const CATALOG_PATHS = [
 	"/assets/audio/effectsound.json",
 	"/assets/char/roster.json",
 	"/assets/npc/manifest.json",
 	"/assets/anim/manifest.json",
-	"/assets/data/skillAudioData.json",
-	"/assets/skill/effectRecords.json"
+	"/assets/data/skillAudioData.json"
 ] as const;
 
 /*
@@ -78,11 +77,21 @@ interface CharacterRow {
 /*
 ================
 EffectRow
+
+The stage sounds of one record of the character effects owner's catalogue
+(Basic_Original aliases already resolved by its decode, 917240).
 ================
 */
 interface EffectRow {
-	stages?: readonly { sound?: string | null; soundEnd?: string | null; }[];
+	readonly stages?: readonly { readonly sound?: string | null; readonly soundEnd?: string | null; }[];
 }
+
+/*
+================
+SoundEffects
+================
+*/
+export type SoundEffects = Readonly<Record<string, EffectRow>>;
 
 /*
 ================
@@ -109,7 +118,7 @@ export function createSoundPreparation( assets: AssetOwner, origin: string ) {
 	const characters = new Map<number, CharacterRow>();
 	let profiles: Record<string, { soundProfileName?: string; }> = {};
 	let skills: ReturnType<typeof skillSoundRoots> | null = null;
-	let effects: Record<string, EffectRow> = {};
+	let effects: SoundEffects | null = null;
 	// The last selection's inputs. Runs every frame: equal inputs return
 	// before any set is built, equal members before any path is chosen.
 	const selection: {
@@ -178,32 +187,13 @@ export function createSoundPreparation( assets: AssetOwner, origin: string ) {
 					[name, row]
 				) => [ name, { soundProfileName: row.soundProfileName } ] )
 			);
-		} else if ( cursor === 4 ) {
+		} else {
 			// skillAudioData.json: the skill sound identity plane alone (buildSkillDataAsset.mjs).
 			const source = value as { format?: unknown; skillAudioRows: string[]; };
 			if ( source.format !== "sro-skill-audio" || !Array.isArray( source.skillAudioRows ) ) {
 				throw Error( "Missing skill sound roots" );
 			}
 			skills = skillSoundRoots( source.skillAudioRows );
-		} else {
-			// A Basic_Original alias sounds as its original (917240).
-			const records = value as Record<string, unknown>;
-			effects = resolveEffectRecordAliases(
-				records,
-				Object.fromEntries(
-					Object.entries( records ).filter( ( [, row] ) => effectRecordAlias( row ) === undefined ).map( (
-						[id, row]
-					) => {
-						const source = row as EffectRow;
-						return [ id, {
-							stages: (source.stages ?? []).map( stage => ({
-								sound: stage.sound,
-								soundEnd: stage.soundEnd
-							}) )
-						} ];
-					} )
-				)
-			);
 		}
 	}
 
@@ -214,7 +204,7 @@ export function createSoundPreparation( assets: AssetOwner, origin: string ) {
 	both root spellings because player and non-player dispatch use different ones.
 	================
 	*/
-	function select( gameplay: SoundScene, entities: readonly SoundEntity[] ) {
+	function select( gameplay: SoundScene, entities: readonly SoundEntity[], effects: SoundEffects ) {
 		if (
 			selection.ids && selection.petTraining === gameplay.petTraining && selection.entities === entities &&
 			selection.skills === gameplay.skills &&
@@ -299,55 +289,50 @@ export function createSoundPreparation( assets: AssetOwner, origin: string ) {
 		paths = [ ...wanted ].sort();
 	}
 
+	/*
+	================
+	collect
+
+	The finished catalogue job admitted, and the cursor advanced past it.
+	================
+	*/
+	function collect() {
+		if ( job === null ) return;
+		const result = assets.take( job );
+		if ( !result ) return;
+		job = null;
+		if ( result.kind !== "bytes" ) {
+			throw Error( result.kind === "error" ? result.error : "Invalid sound catalogue response" );
+		}
+		admit( JSON.parse( new TextDecoder( "utf-8", { fatal: true } ).decode( result.buffer ) ) );
+		cursor++;
+	}
+
 	return {
 		/*
 		================
 		step
 		Always collect owned work, including when the world is left mid-load.
+		effects is the character effects owner's catalogue, null until it has
+		one: selection waits for it.
 		================
 		*/
-		step( gameplay: SoundScene | null, entities: readonly SoundEntity[] ) {
+		step( gameplay: SoundScene | null, entities: readonly SoundEntity[], catalog: SoundEffects | null ) {
 			if ( disposed ) return;
 			active = !!gameplay?.localGid;
+			if ( catalog ) effects = catalog;
 			try {
-				if ( job !== null ) {
-					const result = assets.take( job );
-					if ( result ) {
-						job = null;
-						if ( cursor === CATALOG_PATHS.length - 1 ) {
-							if ( result.kind !== "effects" ) {
-								throw Error(
-									result.kind === "error" ? result.error : "Expected decoded effect catalogue"
-								);
-							}
-							admit( result.catalog );
-						} else {
-							if ( result.kind !== "bytes" ) {
-								throw Error(
-									result.kind === "error" ? result.error : "Invalid sound catalogue response"
-								);
-							}
-							admit( JSON.parse( new TextDecoder( "utf-8", { fatal: true } ).decode( result.buffer ) ) );
-						}
-						cursor++;
-					}
-				}
+				collect();
 				if ( active && !failure && cursor < CATALOG_PATHS.length && job === null && assets.available() > 0 ) {
-					const path = CATALOG_PATHS[cursor]!;
-					const limit = cursor === CATALOG_PATHS.length - 1 ? EFFECT_CATALOG_LIMIT : CATALOG_LIMIT;
-					job = assets.request(
-						new URL( path, origin ).href,
-						limit,
-						cursor === CATALOG_PATHS.length - 1 ? "effects" : undefined
-					);
+					job = assets.request( new URL( CATALOG_PATHS[cursor]!, origin ).href, CATALOG_LIMIT );
 				}
-				if ( active && cursor === CATALOG_PATHS.length ) select( gameplay!, entities );
+				if ( active && cursor === CATALOG_PATHS.length && effects ) select( gameplay!, entities, effects );
 			} catch ( error ) {
 				failure = `Sound preparation ${CATALOG_PATHS[cursor] ?? "selection"}: ${String( error )}`;
 			}
 		},
 		paths: () => active ? paths : [],
-		ready: () => !active || (!failure && cursor === CATALOG_PATHS.length),
+		ready: () => !active || (!failure && cursor === CATALOG_PATHS.length && effects !== null),
 		error: () => failure,
 		/*
 		================

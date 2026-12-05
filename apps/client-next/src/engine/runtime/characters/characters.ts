@@ -1415,6 +1415,8 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		damageText: () =>
 			presentationEvents.state.damageTexts as readonly import("@/engine/contracts/damage-text").DamageText[],
 		error: () => output.failure ?? resources.error() ?? effects.error(),
+		// The skill effect catalogue the effects owner admitted, or null.
+		effectCatalog: () => effects.catalog(),
 		/*
 		================
 		takePresentationDegradations
