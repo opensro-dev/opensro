@@ -210,14 +210,22 @@ const (
 // client cannot recognize would be undrivable.
 const MasterMinLevel = 0x3c
 
-// StudentMaxLevel is the student join ceiling. DECISION anchored on the
-// client's own band: the slot-exit route force-graduates a kind-2
-// member whose level EXCEEDS 0x28 (the apprentice pane's level
-// band), so admitting a student already past it would create a
-// born-graduated member; the cat-0x1D table carries level-gate codes
-// (0x22 UIIT_MSG_TC_ERROR_POSIBLE_41L) but no pinned trigger, so the
-// refusal stays silent.
+// StudentMaxLevel is the apprentice band's ceiling boundary (0x28):
+// the reference server classes an invitation target by its CURRENT
+// level - below the boundary it takes an apprentice (kind-2) place,
+// from the boundary up to the 0x3c master floor an assistant (kind-1)
+// place, and at the master floor it cannot be invited at all. Only
+// the current level counts here, never the highest level reached (the
+// graduation lanes keep reading the watermark - that split is
+// deliberate). The class refusals stay silent: this client's invite
+// answer opcode carries no pinned refusal for them.
 const StudentMaxLevel = 0x28
+
+// InviteHitRange is the reach an invitation target must stand within:
+// the reference server finds the invite target through its hit-range
+// check, which for a player target allows this distance on the same
+// plane with the sectors the same or neighbouring.
+const InviteHitRange = 600
 
 // NoticeInviteRejection is the category-0x1D code 0x11, PINNED to
 // UIIT_MSG_TC_ERROR_INVITE_REJECTION ("Invitation has been refused.")
