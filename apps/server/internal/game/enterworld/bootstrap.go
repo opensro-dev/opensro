@@ -301,6 +301,7 @@ func buildCharacterProjection(deps *Deps, divisionID string, character *Characte
 		adoptEntryPlacement(deps, divisionID, character.Name, saved, &entry, rescued)
 	}
 	eventGuideStateMask := ResolveEventGuideStateMask(character)
+	bubbleGuideStateMask := ResolveBubbleGuideStateMask(character)
 
 	// Inventory, appearance, and wire rows derive from one detached snapshot.
 	inventoryRows := InventoryWireItems(character.MissionInventory)
@@ -355,6 +356,7 @@ func buildCharacterProjection(deps *Deps, divisionID string, character *Characte
 		Character:               character,
 		AcademyMember:           academyMember,
 		EventGuideStateMask:     eventGuideStateMask,
+		BubbleGuideStateMask:    bubbleGuideStateMask,
 		RefObjSnapshot:          refObjSnapshot,
 		RefSkillSnapshot:        skillSnapshot,
 		SpiritSkills:            spiritSkills,

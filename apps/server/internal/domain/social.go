@@ -182,3 +182,38 @@ func MutateMission(
 	character.Mission = &next
 	characterPublicationMu.Unlock()
 }
+
+/*
+================
+ResolveBubbleGuideStateMask
+
+The persisted beginner-bubble mask (Character.BubbleGuideStateMask),
+read under the publication lock; zero for a nil character.
+================
+*/
+func ResolveBubbleGuideStateMask(character *Character) uint64 {
+	if character == nil {
+		return 0
+	}
+	characterPublicationMu.Lock()
+	defer characterPublicationMu.Unlock()
+	return uint64(character.BubbleGuideStateMask)
+}
+
+/*
+================
+SetBubbleGuideStateMask
+
+Publishes the beginner-bubble mask (last write wins, the 0x707B
+posture). Callers that persist characters must invoke it inside the
+authority-store mutation door.
+================
+*/
+func SetBubbleGuideStateMask(character *Character, mask uint64) {
+	if character == nil {
+		return
+	}
+	characterPublicationMu.Lock()
+	character.BubbleGuideStateMask = int64(mask)
+	characterPublicationMu.Unlock()
+}

@@ -271,7 +271,12 @@ func isVersionMismatch(err error) bool {
 // binary refuses inside its read window, so versions 71 and 72 are
 // skipped: no older binary ever opens a version-73 store, and the
 // offline upgrade (a maintenance release) preserves every record.
-const CurrentVersion = 73
+// Version 74 adds optional top-level bubbleGuideStateMask (the
+// beginner bubble's seen-article record, #5735 slice 2): a character
+// saved earlier carries none and has seen no bubble yet. The field sits
+// at the top of the character record, so the step is additive and
+// rides the schema-73 read window.
+const CurrentVersion = 74
 
 /*
 ================
@@ -345,7 +350,7 @@ var storeSteps = map[int]storeStep{
 	// 44 to 67 are no longer the current schema: each low end is the
 	// layout it ran at, and its high end follows the current layout
 	// (layouts 25 and up always end at the current one). The current
-	// schema (68) takes the wide low end so role repair can run on a
+	// schema takes the wide low end (5) so role repair can run on a
 	// store at any older layout (upgrade_tables_test.go).
 	44: {true, "optional top-level ravenRefugeReadyAtMs recovery deadline", 12, 20},
 	45: {true, "no record change; layout 13 adds trade_history", 13, 20},
@@ -370,7 +375,8 @@ var storeSteps = map[int]storeStep{
 	68: {true, "optional guild introduce (About Guild text, #3917)", 20, 20},
 	69: {true, "optional top-level ownedTitles (owned title list beside titleId, #3502)", 20, 20},
 	70: {true, "optional top-level achievements (achievement progress and completions, #3502)", 20, 20},
-	73: {false, "optional activeQuests remainingSeconds (timed quest countdown, #5740); nested in the quest record, so it skips the schema-70 read window", 5, 20},
+	73: {false, "optional activeQuests remainingSeconds (timed quest countdown, #5740); nested in the quest record, so it skips the schema-70 read window", 20, 20},
+	74: {true, "optional top-level bubbleGuideStateMask (beginner bubble seen articles, #5735 slice 2)", 5, 20},
 }
 
 /*
