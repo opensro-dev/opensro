@@ -185,6 +185,35 @@ function staticObjectGroup( group: WorldGroup, layered: boolean ): boolean {
 		group.dungeonBlock === undefined && !group.ranges;
 }
 
+/*
+================
+walkReason
+
+Why the prepare walk visits a group, the first rule that keeps it off the
+GPU cull (gpuCulledGroup, staticObjectGroup), for the frame benchmark's
+census: "static" when the GPU alone decides it. Port-only instrumentation
+(#4692); the walk itself does not read it.
+================
+*/
+function walkReason( group: WorldGroup, layered: boolean, isStatic: boolean ): string {
+	if ( isStatic ) return "static";
+	const phase = drawPhase( group );
+	if ( phase === -1 ) return "sky";
+	if ( phase === 0 || phase === 1 ) return group.ranges ? "terrain-ranges" : "terrain";
+	if ( phase === 2 ) return "lightmap";
+	if ( phase === 4 || group.material.blend ) return "blended";
+	if ( group.animation ) return "animated";
+	if ( group.geometry.cloth ) return "cloth";
+	if ( group.geometry.bones ) return "skinned";
+	if ( layered ) return "seasonal-layer";
+	if ( group.material.objectFade ) return "fading";
+	if ( group.instanceRadius !== undefined ) return "instanced";
+	if ( group.dungeonBlock !== undefined ) return "dungeon-block";
+	if ( group.ranges ) return "ranges";
+	// A static object group whose draw is not admitted yet, or blends.
+	return "pending";
+}
+
 // followInput's slots: target xyz, yaw, pitch, distance, height, mounted,
 // offset xy, collision distance.
 const FOLLOW_INPUT_LENGTH = 11;
@@ -766,6 +795,8 @@ export function createWorldRenderer(
 	let staticBlock: WorldPersistent | undefined;
 	// Groups the last prepare visited (0 when the stationary early-out took it).
 	let walkedGroups = 0;
+	// The current order's groups by walkReason, for stats().
+	let walkReasons: Record<string, number> = {};
 	/*
 	================
 	orderGroups
@@ -794,6 +825,11 @@ export function createWorldRenderer(
 		staticDraws = staticGroups.map( group => draws.get( group )! );
 		staticTriangles = staticGroups.reduce( ( sum, group ) => sum + group.geometry.indices.length / 3, 0 );
 		staticAdopted = false;
+		walkReasons = {};
+		for ( const group of groups ) {
+			const reason = walkReason( group, layers.member( group ), staticSet.has( group ) );
+			walkReasons[reason] = (walkReasons[reason] ?? 0) + 1;
+		}
 		// The static groups' runs in draw order: each run keeps its native
 		// place among the walked groups (submission inserts it before the
 		// first visible walked group ordered after it), so the submitted
@@ -3033,6 +3069,7 @@ export function createWorldRenderer(
 				visibleGroups: selected.length,
 				staticGroups: staticGroups.length,
 				walkedGroups,
+				walkReasons: { ...walkReasons },
 				triangles,
 				pendingTextures: missingTextures.size + selectionPaths().filter( path => !images.has( path ) ).length,
 				bundleRebuilds: rebuilds,

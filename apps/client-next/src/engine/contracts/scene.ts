@@ -279,6 +279,9 @@ export interface WorldRenderStats {
 	readonly visibleGroups: number;
 	readonly staticGroups?: number;
 	readonly walkedGroups?: number;
+	// The current scene's groups by why the walk visits them ("static": the
+	// GPU alone culls them), the census for moving the walk to the GPU.
+	readonly walkReasons?: Readonly<Record<string, number>>;
 	// Render bundles the frame recorded so far (frame.ts stats).
 	readonly bundleRecords?: { readonly geometryRecords: number; readonly persistentRecords: number; };
 	readonly triangles: number;
