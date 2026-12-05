@@ -90,6 +90,11 @@ const portraitReadback = runtime + "renderer/device/portrait-readback.ts";
 // The device's bundle-encoder wrapper: finishes the raw encoder it wraps (#2560).
 const bundleEncoder = runtime + "renderer/device/bundle-encoder.ts";
 const particles = runtime + "renderer/device/particles.ts";
+// The particle pass's owners particles.ts composes: output arenas, input
+// pages, device-bounded batches and the CPU fallback.
+const particleParts = [ "arenas", "pages", "batches", "cpu-fallback" ].map( part =>
+	runtime + "renderer/device/particle-" + part + ".ts"
+);
 const indexCull = runtime + "renderer/device/index-cull.ts";
 // The resident GPU weather drops (#4692).
 const weatherParticles = runtime + "renderer/device/weather-particles.ts";
@@ -150,6 +155,7 @@ const deviceInternals = [
 	particleQuery,
 	portraitReadback,
 	particles,
+	...particleParts,
 	particleMaterials,
 	shadows,
 	sunShadow,
@@ -413,7 +419,7 @@ for (
 		"writeBuffer",
 		"beginComputePass"
 	]
-) rules[name].push( particles );
+) rules[name].push( particles, ...particleParts );
 // The terrain index cull (index-cull.ts), like skinning, is encoded by
 // geometry preparation on the frame encoder into the draws' own buffers.
 for (
@@ -654,6 +660,7 @@ export function verifyCapabilities( base = root ) {
 				!([
 					animation,
 					particles,
+					...particleParts,
 					indexCull,
 					weatherParticles,
 					objectCull,

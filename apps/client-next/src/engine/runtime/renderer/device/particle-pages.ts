@@ -1,0 +1,171 @@
+/*
+===========================================================================
+
+particle-pages.ts - the particle pass's input pages and random table
+
+A frame can encode twice around deferred visibility. Each encode owns a
+different input page, so queue writes cannot overwrite an earlier pass's
+inputs before submission: a page is reused only from the next frame on
+(beginFrame), after the preceding frame has submitted. A page grows by
+retiring its buffers through the device's ordinary frame lifetime owner.
+
+The shared random table the GPU ticks draw from (binding 5) is written
+once per table the streams name.
+
+===========================================================================
+*/
+import { PARTICLE_RECORD } from "@/engine/foundation/animation/particle-records";
+import { particleCapacity } from "./particle-materials";
+import { type Output, type Page, RANDOM_TABLE_FLOATS, RECORD_BYTES, WORD_BYTES } from "./particle-layout";
+import type { Retire } from "./retirement";
+
+// A page's staging buffers: written, bound as storage, copied from.
+const PAGE_USAGE = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC;
+// Binding order (particle-shader.ts): resident records, frame, material
+// tables, instances, palettes, random table.
+const BINDING_FRAME = 1;
+
+/*
+================
+PagePorts
+================
+*/
+export type PagePorts = {
+	device: GPUDevice;
+	retire: Retire;
+	storageLimit: number;
+	pipeline: () => GPUComputePipeline;
+};
+
+/*
+================
+createParticlePages
+================
+*/
+export function createParticlePages( ports: PagePorts ) {
+	const device = ports.device, pages: Page[] = [];
+	let pageIndex = 0, randomSource: Float32Array | undefined;
+	const randomTable = device.createBuffer( {
+		label: "particle-random-table",
+		size: RANDOM_TABLE_FLOATS * WORD_BYTES,
+		usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
+	} );
+
+	/*
+	================
+	capacity
+	================
+	*/
+	function capacity( bytes: number ): number {
+		return particleCapacity( bytes, ports.storageLimit );
+	}
+
+	/*
+	================
+	bind
+	================
+	*/
+	function bind( buffers: readonly GPUBuffer[], output: Output, tables: GPUBuffer ): GPUBindGroup {
+		const order = [ output.records, buffers[BINDING_FRAME]!, tables, output.instances, output.bones, randomTable ];
+		return device.createBindGroup( {
+			layout: ports.pipeline().getBindGroupLayout( 0 ),
+			entries: order.map( ( buffer, binding ) => ({ binding, resource: { buffer } }) )
+		} );
+	}
+
+	/*
+	================
+	reuse
+
+	A held page large enough for the pass, rebound when its output or
+	material store moved.
+	================
+	*/
+	function reuse( page: Page, output: Output, tables: GPUBuffer ): Page {
+		if ( page.output === output && page.materials === tables ) return page;
+		page.binding = bind( page.buffers, output, tables );
+		page.output = output;
+		page.materials = tables;
+		return page;
+	}
+
+	/*
+	================
+	create
+
+	A new page; nothing is left behind when a buffer fails.
+	================
+	*/
+	function create( count: number, frameFloats: number, output: Output, tables: GPUBuffer ): Page {
+		const records = new Float32Array( capacity( count * RECORD_BYTES ) / WORD_BYTES );
+		const frame = new Float32Array( capacity( frameFloats * WORD_BYTES ) / WORD_BYTES );
+		const buffers: GPUBuffer[] = [];
+		try {
+			for ( const size of [ records.byteLength, frame.byteLength ] ) {
+				buffers.push( device.createBuffer( { label: "particle-batch", size, usage: PAGE_USAGE } ) );
+			}
+			const binding = bind( buffers, output, tables );
+			const words = new Uint32Array( frame.buffer );
+			const slots = records.length / PARTICLE_RECORD;
+			return { records, frame, words, buffers, binding, output, materials: tables, count: slots };
+		} catch ( error ) {
+			for ( const buffer of buffers ) buffer.destroy();
+			throw error;
+		}
+	}
+
+	return {
+		/*
+		================
+		next
+
+		The frame's next page, for count dirty slots and frameFloats of frame
+		words. This ordinal has not been encoded in the current frame.
+		================
+		*/
+		next( count: number, frameFloats: number, output: Output, tables: GPUBuffer ): Page {
+			const index = pageIndex++, previous = pages[index];
+			if ( previous && previous.count >= count && previous.frame.length >= frameFloats ) {
+				return reuse( previous, output, tables );
+			}
+			const page = create( count, frameFloats, output, tables );
+			pages[index] = page;
+			for ( const buffer of previous?.buffers ?? [] ) ports.retire( buffer );
+			return page;
+		},
+		/*
+		================
+		random
+
+		The streams' shared random table, written when it changed.
+		================
+		*/
+		random( table: Float32Array ) {
+			if ( table === randomSource ) return;
+			if ( table.length !== RANDOM_TABLE_FLOATS ) throw Error( "Particle random table has the wrong length" );
+			device.queue.writeBuffer( randomTable, 0, table.buffer, table.byteOffset, table.byteLength );
+			randomSource = table;
+		},
+		/*
+		================
+		beginFrame
+		================
+		*/
+		beginFrame() {
+			pageIndex = 0;
+		},
+		bytes: () => pages.reduce( ( sum, page ) => sum + page.frame.byteLength, 0 ),
+		/*
+		================
+		dispose
+		================
+		*/
+		dispose() {
+			for ( const page of pages ) for ( const buffer of page.buffers ) buffer.destroy();
+			pages.length = 0;
+			randomTable.destroy();
+		}
+	};
+}
+
+export type ParticlePages = ReturnType<typeof createParticlePages>;

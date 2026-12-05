@@ -15,7 +15,7 @@ the slots it refused, so the two own disjoint canonical slots.
 import type { CharacterGpuSample, CharacterPrimitive } from "@/engine/contracts/character";
 import type { GpuBonesRequest } from "../internal/gpu-contract";
 import type { createGpuAnimationResources } from "./animation";
-import type { MatrixTarget } from "./particles";
+import type { MatrixTarget } from "./particle-batches";
 import type { Retire } from "./retirement";
 import type { GeometryStores } from "./geometry-stores";
 import { MATRIX_BYTES, type DrawMeta, type SharedPalette } from "./geometry-types";

@@ -4258,13 +4258,6 @@
 			"reason": "Optional device-owned GpuTimingFrame callback for the world object cull compute pass."
 		},
 		{
-			"file": "src/engine/runtime/renderer/device/particles.ts",
-			"expression": "timing?.pass",
-			"function": "encodeBatch",
-			"kind": "callback",
-			"reason": "Optional device-owned GpuTimingFrame callback for the particle presentation compute pass."
-		},
-		{
 			"file": "src/engine/runtime/renderer/device/character-shadows.ts",
 			"expression": "timing?.pass",
 			"function": "encode",
@@ -4632,48 +4625,6 @@
 			"file": "src/engine/runtime/renderer/renderer.ts",
 			"expression": "probe?.renderMark",
 			"function": "frame",
-			"kind": "callback",
-			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
-		},
-		{
-			"file": "src/engine/runtime/renderer/world/world.ts",
-			"expression": "probe?.worldBegin",
-			"function": "prepare",
-			"kind": "callback",
-			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
-		},
-		{
-			"file": "src/engine/runtime/renderer/world/world.ts",
-			"expression": "probe?.worldCount",
-			"function": "prepare",
-			"kind": "callback",
-			"reason": "Optional synchronous frame-owner observer counts exact camera-query reuse without changing collision."
-		},
-		{
-			"file": "src/engine/runtime/renderer/world/world.ts",
-			"expression": "probe?.worldMark",
-			"function": "prepare",
-			"kind": "callback",
-			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
-		},
-		{
-			"file": "src/engine/runtime/renderer/world/world.ts",
-			"expression": "probe?.sampleDetails",
-			"function": "prepare",
-			"kind": "callback",
-			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
-		},
-		{
-			"file": "src/engine/runtime/renderer/world/world.ts",
-			"expression": "probe?.detailBegin",
-			"function": "prepare",
-			"kind": "callback",
-			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
-		},
-		{
-			"file": "src/engine/runtime/renderer/world/world.ts",
-			"expression": "probe?.detailEnd",
-			"function": "prepare",
 			"kind": "callback",
 			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
 		},
@@ -7420,6 +7371,13 @@
 			"function": "prepareFrame",
 			"kind": "callback",
 			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
+		},
+		{
+			"file": "src/engine/runtime/renderer/device/particle-batches.ts",
+			"expression": "timing?.pass",
+			"function": "encodeBatch",
+			"kind": "callback",
+			"reason": "Optional device-owned GpuTimingFrame callback for the skeletal compute pass."
 		}
 	],
 	"sequences": [
