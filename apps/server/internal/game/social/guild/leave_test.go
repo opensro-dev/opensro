@@ -30,7 +30,7 @@ func TestHandleLeaveEmitsAckAndSubOp3OracleAndClearsFK(t *testing.T) {
 	t.Parallel()
 	deps, _, alfa, berk, guildID := newTwoMemberGuildFixture(t)
 
-	outcome := guild.HandleLeave(deps, mutatorDivision, berk, mutatorLeavePayload(0x00C40007), "")
+	outcome := guild.HandleLeave(deps, mutatorDivision, berk, mutatorLeavePayload(0x00C40007), "", nil)
 	if outcome.Refusal != "" {
 		t.Fatalf("leave refused: %s", outcome.Refusal)
 	}
@@ -96,7 +96,7 @@ func TestHandleLeaveRefusalsStaySilent(t *testing.T) {
 		{"nil body", berk, nil, "payload"},
 	}
 	for _, tc := range cases {
-		outcome := guild.HandleLeave(deps, mutatorDivision, tc.actor, tc.payload, "")
+		outcome := guild.HandleLeave(deps, mutatorDivision, tc.actor, tc.payload, "", nil)
 		if outcome.Refusal == "" || outcome.AckPayload != nil || outcome.PushPayload != nil {
 			t.Errorf("%s: outcome = %+v, want a silent refusal", tc.name, outcome)
 			continue
@@ -107,12 +107,12 @@ func TestHandleLeaveRefusalsStaySilent(t *testing.T) {
 	}
 
 	// The identity arms refuse before the body is even decoded.
-	if outcome := guild.HandleLeave(deps, mutatorDivision, nil, mutatorLeavePayload(0), ""); outcome.Refusal != "characterNotFound" {
+	if outcome := guild.HandleLeave(deps, mutatorDivision, nil, mutatorLeavePayload(0), "", nil); outcome.Refusal != "characterNotFound" {
 		t.Errorf("nil-character refusal = %q, want characterNotFound", outcome.Refusal)
 	}
 	pending := mutatorCharacter("Dora", 3)
 	pending.DeletePending = true
-	if outcome := guild.HandleLeave(deps, mutatorDivision, pending, mutatorLeavePayload(0), ""); outcome.Refusal != "deletePending" {
+	if outcome := guild.HandleLeave(deps, mutatorDivision, pending, mutatorLeavePayload(0), "", nil); outcome.Refusal != "deletePending" {
 		t.Errorf("delete-pending refusal = %q, want deletePending", outcome.Refusal)
 	}
 

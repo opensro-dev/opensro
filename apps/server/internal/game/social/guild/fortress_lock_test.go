@@ -4,11 +4,12 @@ package guild_test
 // holding one (owner or temporary holder) or applied for its war -
 // cannot be dissolved at ANY time (the leader hears the worded disband
 // refusals: the war word 0x74 tested before the holder word 0x70), and
-// while the war runs no member can be kicked (the kicker hears 0x73).
-// Handler pins over the real authority store with the real fortress
-// authority as the war-status provider; the invite arm rides the wire
-// suite (fortress_invite_lock_test.go), the storage arm the action
-// suite.
+// while the war runs no member can be kicked (the kicker hears 0x73)
+// or leave (#5701: the leaver hears the band's shared word 0x72, ahead
+// of the holder and vote arms). Handler pins over the real authority
+// store with the real fortress authority as the war-status provider;
+// the invite arm rides the wire suite (fortress_invite_lock_test.go),
+// the storage arm the action suite.
 
 import (
 	"bytes"
@@ -125,4 +126,39 @@ func TestFortressWarKickRefused(t *testing.T) {
 	assertFortressKickLock(t, "applicant at war", stakeFortressApplicant, true, true)
 	assertFortressKickLock(t, "owner at peace", stakeFortressOwner, false, false)
 	assertFortressKickLock(t, "unstaked at war time", func(wars *fortress.Authority, guildID int64) {}, true, false)
+}
+
+// assertFortressLeaveLock has Berk walk out of a fresh two-member
+// guild under one stake: refused hears [02 72] and keeps the member,
+// admitted runs the standing leave.
+func assertFortressLeaveLock(t *testing.T, label string, stake func(*fortress.Authority, int64), war bool, refused bool) {
+	t.Helper()
+	deps, _, _, berk, guildID := newTwoMemberGuildFixture(t)
+	wars := fortressLockWars()
+	stake(wars, guildID)
+	wars.SetPeriod(mutatorDivision, fortress.PeriodWar, war)
+	outcome := guild.HandleLeave(deps, mutatorDivision, berk, mutatorLeavePayload(0), "", wars)
+	if refused {
+		if !bytes.Equal(outcome.AckPayload, []byte{2, guild.GuildErrFortressLeaveWar}) || berk.GuildID == nil {
+			t.Fatalf("%s: war leave = %+v (berk guild %v), want [02 72] with the member kept", label, outcome, berk.GuildID)
+		}
+		_, members, _ := deps.Guilds.Guild(mutatorDivision, guildID)
+		if len(members) != 2 {
+			t.Fatalf("%s: members after refused leave = %+v, want both kept", label, members)
+		}
+		return
+	}
+	if outcome.Refusal != "" || berk.GuildID != nil {
+		t.Fatalf("%s: peacetime leave = %+v (berk guild %v)", label, outcome, berk.GuildID)
+	}
+}
+
+// The leave lock is the kick lock's twin: tested ahead of the holder
+// and vote arms, and only while the war runs.
+func TestFortressWarLeaveRefused(t *testing.T) {
+	t.Parallel()
+	assertFortressLeaveLock(t, "owner at war", stakeFortressOwner, true, true)
+	assertFortressLeaveLock(t, "applicant at war", stakeFortressApplicant, true, true)
+	assertFortressLeaveLock(t, "owner at peace", stakeFortressOwner, false, false)
+	assertFortressLeaveLock(t, "unstaked at war time", func(wars *fortress.Authority, guildID int64) {}, true, false)
 }
