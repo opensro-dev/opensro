@@ -84,6 +84,7 @@ func (game *gameplayPlane) wireQuestDoors(quests *quest.Runtime) {
 	quests.RemoveExitGates = game.items.RemoveQuestExitGates
 	game.items.QuestTravelBlocks = quests.TravelBlocks
 	game.items.AdvanceQuestMinute = quests.AdvanceMinute
+	game.items.AdvanceQuestSecond = quests.AdvanceSecond
 	game.items.AdvanceQuestItem = quests.AdvanceItemUse
 	game.items.ForgetQuestItem = quests.ForgetItemUse
 	game.items.UseQuestItem = quests.BeginItemUse

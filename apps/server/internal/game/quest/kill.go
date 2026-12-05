@@ -90,7 +90,7 @@ func (rt *Runtime) CreditKillQuests(character *enterworld.Character, codename st
 		if ok {
 			def, ok = definitionAtStage(def, record.Stage)
 		}
-		if !ok || def.TimeLimitMinutes > 0 && record.RemainingMinutes == 0 || (def.Objective != ObjectiveKill && def.Objective != ObjectiveParallel) {
+		if !ok || def.TimeLimitSeconds > 0 && timedSecondsLeft(record) == 0 || (def.Objective != ObjectiveKill && def.Objective != ObjectiveParallel) {
 			continue
 		}
 		if (only == nil || only[record.RefID]) && (!def.StartParty() || rt.inSharingParty(character)) {
@@ -136,7 +136,7 @@ func (rt *Runtime) KillTakers(character *enterworld.Character, codename string, 
 		if ok {
 			def, ok = definitionAtStage(def, record.Stage)
 		}
-		if !ok || def.TimeLimitMinutes > 0 && record.RemainingMinutes == 0 || waitingBranch(def, record) {
+		if !ok || def.TimeLimitSeconds > 0 && timedSecondsLeft(record) == 0 || waitingBranch(def, record) {
 			continue
 		}
 		if killQuestTakes(def, record, codename, rarity) {
