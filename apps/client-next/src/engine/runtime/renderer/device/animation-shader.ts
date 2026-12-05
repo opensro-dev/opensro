@@ -26,6 +26,13 @@ Rotations interpolate with polynomial arccos and sine (under 1e-7 on
 key-to-key slerp hides but a mix of two poses, whose angle is large, does
 not (5e-4 against the CPU palette, gpu-animation.test.mjs).
 
+Two outputs, kept apart because their consumers differ. The skin palette
+(per joint) is the node's world matrix with the body-volume radial scale
+(AB6B20) times the inverse bind: only skinning may read it. The bone
+transforms (per node) are the plain model-space world matrices, the ones
+animation-pose.ts globals hold and its sockets read: held items, effects
+and cloth targets read these, never the palette.
+
 ===========================================================================
 */
 import { MAX_GPU_LAYERS } from "@/engine/foundation/animation/gpu-pose-layers";
@@ -35,14 +42,24 @@ import { GPU_ANIMATION_NODES } from "@/engine/foundation/animation/gpu-animation
 // (device/animation.ts SAMPLE_WORDS).
 const HEADER_VEC4S = 3;
 const SAMPLE_VEC4S = HEADER_VEC4S + MAX_GPU_LAYERS;
+// The pass's bind group 0 (device/animation.ts binds by these).
+export const ANIMATION_BINDING = {
+	skeleton: 0,
+	clips: 1,
+	actors: 2,
+	palettes: 3,
+	configuration: 4,
+	bones: 5
+} as const;
 
 export const animationShader = `
 struct Configuration {nodes:u32,depths:u32,joints:u32,jointAt:u32,parents:u32,rest:u32,fixed:u32,matrices:u32,depthAt:u32,clipNodes:u32,inverse:u32,volumes:u32}
-@group(0) @binding(0) var<storage,read> skeleton:array<f32>;
-@group(0) @binding(1) var<storage,read> clips:array<f32>;
-@group(0) @binding(2) var<storage,read> actors:array<vec4f>;
-@group(0) @binding(3) var<storage,read_write> palettes:array<mat4x4f>;
-@group(0) @binding(4) var<uniform> config:Configuration;
+@group(0) @binding(${ANIMATION_BINDING.skeleton}) var<storage,read> skeleton:array<f32>;
+@group(0) @binding(${ANIMATION_BINDING.clips}) var<storage,read> clips:array<f32>;
+@group(0) @binding(${ANIMATION_BINDING.actors}) var<storage,read> actors:array<vec4f>;
+@group(0) @binding(${ANIMATION_BINDING.palettes}) var<storage,read_write> palettes:array<mat4x4f>;
+@group(0) @binding(${ANIMATION_BINDING.configuration}) var<uniform> config:Configuration;
+@group(0) @binding(${ANIMATION_BINDING.bones}) var<storage,read_write> bones:array<mat4x4f>;
 var<workgroup> worlds:array<mat4x4f,${GPU_ANIMATION_NODES}>;
 fn v4(at:u32)->vec4f{return vec4f(skeleton[at],skeleton[at+1],skeleton[at+2],skeleton[at+3]);}
 fn matrix(at:u32)->mat4x4f{return mat4x4f(v4(at),v4(at+4),v4(at+8),v4(at+12));}
@@ -112,5 +129,6 @@ fn compose(t:vec4f,qr:vec4f,s:vec4f)->mat4x4f{
   if(node<config.nodes&&u32(skeleton[config.depthAt+node])==depth){let parent=i32(skeleton[config.parents+node]);if(parent<0){worlds[node]=local;}else{worlds[node]=worlds[u32(parent)]*local;}}
   workgroupBarrier();
  }
+ if(node<config.nodes){bones[u32(header.x)*config.nodes+node]=worlds[node];}
  for(var joint=node;joint<config.joints;joint+=${GPU_ANIMATION_NODES}u){let jointNode=u32(skeleton[config.jointAt+joint]);palettes[u32(header.x)*config.joints+joint]=thickened(worlds[jointNode],volumeFactor(jointNode,header.z,header.w))*matrix(config.inverse+joint*16);}
 }`;
