@@ -59,7 +59,15 @@ type recoverySession struct {
 	// holds a block or a buff, the stores are populated, and a pulse
 	// reads its resident's entries by the held keys instead of
 	// folding fresh ones (#2033).
-	abnormalKey, effectsKey    string
+	abnormalKey, effectsKey string
+	// vitalLatchHPDownUntilMs and vitalLatchMPDownUntilMs are the
+	// resident's deferred vital latches (playerdeferred.go): each
+	// gauge's latch is down while its instant is still ahead, and
+	// natural recovery skips that gauge meanwhile. Zero reads up,
+	// the spawn state; a fresh session starts unlatched, as the
+	// native actor initializer writes both latches to one.
+	vitalLatchHPDownUntilMs    int64
+	vitalLatchMPDownUntilMs    int64
 	nextMs                     int64
 	questNextMs                int64
 	questItemNextMs            int64
@@ -251,7 +259,8 @@ An overrun consumes one period per update, including blocked pulses. A failed
 stat projection leaves stored gauges untouched rather than healing at a
 guessed rate that ignores equipped options or active effects. The committed
 pulse appends its wrapper to the caller's frame set (out) and returns the
-grown set.
+grown set. A gauge under a deferred vital latch (playerdeferred.go) is not
+recovered while the latch stands.
 ================
 */
 func (rt *Runtime) recoverResident(key recoveryKey, nowMs int64, out []simulation.DivisionFrames) []simulation.DivisionFrames {
@@ -264,6 +273,8 @@ func (rt *Runtime) recoverResident(key recoveryKey, nowMs int64, out []simulatio
 	// The native timer advance subtracts one period and invokes once per owner update.
 	// Keep the residual phase, including pulses skipped while moving/dead.
 	state.nextMs += naturalRecoveryIntervalMs
+	hpLatched := nowMs < state.vitalLatchHPDownUntilMs
+	mpLatched := nowMs < state.vitalLatchMPDownUntilMs
 	rt.recoveryMu.Unlock()
 	c := state.character
 	casting := rt.hasOpenSkillCast(key.division, c.Name)
@@ -320,10 +331,12 @@ func (rt *Runtime) recoverResident(key recoveryKey, nowMs int64, out []simulatio
 		maxHP, maxMP := int64(hpLimit), int64(mpLimit)
 		hp, mp := clampKeeperVital(c.CurrentHP, maxHP), clampKeeperVital(c.CurrentMP, maxMP)
 		nextHP, nextMP := hp, mp
-		if hp < maxHP {
+		// A gauge whose deferred vital latch stands gains nothing this
+		// pulse; the latch, not the amount, is what the duration owns.
+		if hp < maxHP && !hpLatched {
 			nextHP = min(maxHP, hp+naturalRecoveryAmount(maxHP, hpRate))
 		}
-		if mp < maxMP {
+		if mp < maxMP && !mpLatched {
 			nextMP = min(maxMP, mp+naturalRecoveryAmount(maxMP, mpRate))
 		}
 		if nextHP == hp && nextMP == mp {
