@@ -108,6 +108,11 @@ type NpcQuestHooks struct {
 	// mask 0x200) with no dialog stage: the native 0x3230 open, or the
 	// owner's line for a player it refuses. Nil refuses the row.
 	OpenResuscitation func(character *enterworld.Character, npcCodename string) ([]wire.Frame, error)
+	// ResuscitationOffered says whether the herbalist offers the viewer
+	// the withdrawal row at all: the reference server adds talk option
+	// 0xA only for a player of level 20 or more (withdrawalOfferedFlags).
+	// Nil offers it to nobody.
+	ResuscitationOffered func(divisionID string, character *enterworld.Character, npcCodename string) bool
 }
 
 /*

@@ -170,6 +170,13 @@ func (game *gameplayPlane) wireQuestDoors(quests *quest.Runtime) {
 			result, err := quests.OpenResuscitation(character, npcCodename)
 			return result.Frames, err
 		},
+		ResuscitationOffered: func(divisionID string, character *enterworld.Character, npcCodename string) bool {
+			offered := false
+			game.deps.Read(divisionID, func() {
+				offered = quest.ResuscitationAvailable(character, npcCodename)
+			})
+			return offered
+		},
 	}
 	game.items.GMQuests = gmQuestHooks(quests)
 }

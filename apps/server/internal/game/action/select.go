@@ -454,6 +454,7 @@ func (rt *Runtime) HandleObjectSelect(divisionID string, character *enterworld.C
 		// The fortress services this viewer may not use are cleared
 		// before the word is offered (fortress_services.go).
 		flags = rt.fortressOfferedFlags(divisionID, character, *target.npc)
+		flags = rt.withdrawalOfferedFlags(divisionID, character, *target.npc, flags)
 	}
 	if target.npc != nil {
 		// npcExtra is the native event byte (the reference server's event writer): only the Capture

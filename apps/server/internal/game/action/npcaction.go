@@ -282,6 +282,28 @@ func (rt *Runtime) HandleNpcAction(divisionID string, character *enterworld.Char
 
 /*
 ================
+withdrawalOfferedFlags
+
+The select answer's withdrawal bit for this viewer. The reference
+server's herbalist quest (QuestResuscitation_DispatchEvent 0x88B760,
+event 11) inserts talk option 0xA into the NPC's option set only when
+the player's level is 20 or more, so a lower player is never shown row
+0x16 and has nothing to click; the quest owner decides (ResuscitationOffered).
+================
+*/
+func (rt *Runtime) withdrawalOfferedFlags(divisionID string, character *enterworld.Character, npc simulation.NpcDef, flags uint32) uint32 {
+	if flags&simulation.NpcTalkFlagWithdrawSkill == 0 {
+		return flags
+	}
+	offered := rt.NpcQuests.ResuscitationOffered
+	if offered == nil || !offered(divisionID, character, npc.Codename) {
+		return flags &^ simulation.NpcTalkFlagWithdrawSkill
+	}
+	return flags
+}
+
+/*
+================
 npcForCurrentViewer
 ================
 */

@@ -353,3 +353,34 @@ func TestGachaOpenForNpcWithoutSetIsRefused(t *testing.T) {
 	frames, refusal := rt.HandleGachaNpcAction(testDivision, c, npcActionBody(17, gacha.InteractionFlagGacha))
 	assertNpcFunctionRefusal(t, frames, refusal, npcFunctionNotOffered)
 }
+
+/*
+================
+TestNpcWithdrawalRowFollowsTheQuestOwner
+
+The select answer offers the herbalist's withdrawal bit only to a viewer
+the quest owner admits (the reference server adds option 0xA at level
+20); every other bit stands, and an unwired owner offers it to nobody.
+================
+*/
+func TestNpcWithdrawalRowFollowsTheQuestOwner(t *testing.T) {
+	rt, c := merchantFixture(t)
+	npc := simulation.NpcDef{Codename: "NPC_CH_POTION", TalkFlags: simulation.NpcTalkFlagShop | simulation.NpcTalkFlagWithdrawSkill}
+	if got := rt.withdrawalOfferedFlags(testDivision, c, npc, npc.TalkFlags); got != simulation.NpcTalkFlagShop {
+		t.Fatalf("unwired owner offered %#x", got)
+	}
+	admitted := false
+	rt.NpcQuests.ResuscitationOffered = func(division string, viewer *enterworld.Character, codename string) bool {
+		if division != testDivision || viewer != c || codename != npc.Codename {
+			t.Fatal(division, viewer.Name, codename)
+		}
+		return admitted
+	}
+	if got := rt.withdrawalOfferedFlags(testDivision, c, npc, npc.TalkFlags); got != simulation.NpcTalkFlagShop {
+		t.Fatalf("refused viewer offered %#x", got)
+	}
+	admitted = true
+	if got := rt.withdrawalOfferedFlags(testDivision, c, npc, npc.TalkFlags); got != npc.TalkFlags {
+		t.Fatalf("admitted viewer offered %#x, want %#x", got, npc.TalkFlags)
+	}
+}
