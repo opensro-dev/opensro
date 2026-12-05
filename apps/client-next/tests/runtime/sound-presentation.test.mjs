@@ -227,6 +227,57 @@ test("published Jangan surface and player animation select authored movement sou
 	assert.equal( heard.length, 1 );
 	assert.match( heard[0].path, /mvwalkhground/i );
 });
+test("a dungeon bundle's region-frame tile grid answers its floors' surfaces (#5802)", () => {
+	// A synthetic dungeon bundle: region 0x8005, a 4x3 tile frame whose
+	// origin sits off the sector grid (negative X), one stone tile, one
+	// water tile, one tile whose texture carries no classification.
+	const tiles = new Uint16Array( 4 * 3 );
+	tiles[1] = 1;
+	tiles[1 * 4 + 2] = 3;
+	tiles[2 * 4 + 0] = 2;
+	const bundle = {
+		source: { sectorX: 5, sectorY: 128 },
+		navmesh: {
+			regions: [ {
+				dx: 0,
+				dz: 0,
+				tileOriginX: -40,
+				tileOriginZ: 100,
+				tilesX: 4,
+				tilesZ: 3,
+				tileTextureIds: Buffer.from( tiles.buffer ).toString( "base64" )
+			} ]
+		},
+		terrainTextures: {
+			tileCatalog: {
+				referencedTiles: [
+					{ textureId: 1, flags: 3 },
+					{ textureId: 2 },
+					{ textureId: 3, flags: 7 }
+				]
+			}
+		}
+	};
+	const terrain = decodeSoundTerrain( bundle );
+	assert.equal( terrain.length, 1 );
+	assert.equal( terrain[0].regionId, 0x8005 );
+	// Tile (1, 0) centre: the stone tomb floor.
+	assert.equal( sampleSoundTerrain( terrain, { regionId: 0x8005, x: -15, z: 105 } ), "STONE" );
+	// Tile (2, 1): the water-covered floor.
+	assert.equal( sampleSoundTerrain( terrain, { regionId: 0x8005, x: 5, z: 125 } ), "WATER" );
+	// Tile (0, 2): a texture with no classification stays unclassified.
+	assert.equal( sampleSoundTerrain( terrain, { regionId: 0x8005, x: -35, z: 145 } ), "DIRT" );
+	// Off the region frame, on either side: unclassified, not silence.
+	assert.equal( sampleSoundTerrain( terrain, { regionId: 0x8005, x: 100, z: 105 } ), "DIRT" );
+	assert.equal( sampleSoundTerrain( terrain, { regionId: 0x8005, x: -100, z: 105 } ), "DIRT" );
+	// A framed row whose grid lies about its size is refused.
+	const lying = structuredClone( bundle );
+	lying.navmesh.regions[0].tilesX = 0;
+	assert.throws( () => decodeSoundTerrain( lying ), /Invalid sound terrain frame/ );
+	const short = structuredClone( bundle );
+	short.navmesh.regions[0].tileTextureIds = Buffer.from( new Uint16Array( 3 ).buffer ).toString( "base64" );
+	assert.throws( () => decodeSoundTerrain( short ), /Invalid terrain sound tiles/ );
+});
 test("footstep variants match the complete surface selector instead of being dropped or mixed", () => {
 	const heard = [], sounds = createCharacterSounds( e => heard.push( e ), ( min, max ) => max - 1 );
 	const rule = ( event2, file ) => ({
