@@ -297,3 +297,89 @@ test("the write window's caps count UTF-8 bytes and never split a character", ()
 	assert.equal( letters.clampLetterText( "ab한", 4 ), "ab" );
 	assert.equal( new TextEncoder().encode( letters.clampLetterText( "한".repeat( 10 ), 12 ) ).length, 12 );
 });
+
+test("the group send composes 0x7600 and its answer decodes both arms", () => {
+	assert.deepEqual( letters.groupLetterSend( 1, [ "Berk", "Cale" ], "Hi all" ), {
+		opcode: 0x7600,
+		payload: bytes( 1, 2, "Berk", "Cale", "Hi all" )
+	} );
+	// An empty recipient list still composes, as the original sends it.
+	assert.deepEqual( letters.groupLetterSend( 2, [], "Hi" ), {
+		opcode: 0x7600,
+		payload: bytes( 2, 0, "Hi" )
+	} );
+	assert.equal( letters.groupLetterSend( 0, [ "Berk" ], "Hi" ), null );
+	assert.equal( letters.groupLetterSend( 3, [ "Berk" ], "Hi" ), null );
+	assert.equal( letters.groupLetterSend( 1, [ "" ], "Hi" ), null );
+	assert.equal( letters.groupLetterSend( 1, [ "Berk" ], "" ), null );
+	assert.equal( letters.groupLetterSend( 1, [ "Berk" ], "x".repeat( 257 ) ), null );
+	assert.equal( letters.groupLetterSend( 1, Array( 256 ).fill( "A" ), "Hi" ), null );
+	assert.deepEqual( letters.decodeGroupLetterSendResult( bytes( 1, 0 ) ), { kind: "ok", failed: [] } );
+	assert.deepEqual( letters.decodeGroupLetterSendResult( bytes( 1, 1, "Berk" ) ), {
+		kind: "ok",
+		failed: [ "Berk" ]
+	} );
+	assert.deepEqual( letters.decodeGroupLetterSendResult( bytes( 2, 0x10 ) ), { kind: "code", code: 0x10 } );
+	assert.throws( () => letters.decodeGroupLetterSendResult( bytes( 1, 1 ) ), /Truncated/ );
+	assert.throws( () => letters.decodeGroupLetterSendResult( bytes( 3 ) ) );
+});
+
+test("a group send refuses an empty body and its answer banners and names full boxes", () => {
+	const { sent, g } = lane();
+	g.command( { kind: "letter-send-group", mode: 1, names: [ "Berk", "Cale" ], body: "" }, 0, undefined );
+	assert.equal( lastNotice( g.take() ).key, "UIIT_MSG_LETTERERR_MESSAGEWRITE" );
+	assert.equal( sent.length, 0 );
+	g.command( { kind: "letter-send-group", mode: 1, names: [ "Berk", "Cale" ], body: "Hi all" }, 0, undefined );
+	assert.deepEqual( sent.at( -1 ), {
+		opcode: 0x7600,
+		payload: bytes( 1, 2, "Berk", "Cale", "Hi all" )
+	} );
+	// Every letter landed: the plain SENDOK banner.
+	assert.equal( g.receive( { opcode: 0xb600, payload: bytes( 1, 0 ) }, 0 ), true );
+	assert.deepEqual( lastNotice( g.take() ), {
+		key: "UIIT_MSG_LETTER_SENDOK",
+		value: 0,
+		notificationBanner: true,
+		bannerOnly: true,
+		sequence: undefined
+	} );
+	// One box full of two: still SENDOK, the full box named in chat.
+	g.command( { kind: "letter-send-group", mode: 2, names: [ "Berk", "Cale" ], body: "Hi" }, 0, undefined );
+	g.receive( { opcode: 0xb600, payload: bytes( 1, 1, "Cale" ) }, 0 );
+	let lastNotices = [];
+	const noticesNow = () => {
+		const state = g.take();
+		if ( state ) lastNotices = state.notices.map( notice => ({ ...notice, sequence: undefined }) );
+		return lastNotices;
+	};
+	assert.deepEqual( noticesNow().slice( -2 ), [
+		{
+			key: "UIIT_MSG_LETTERERR_GUILD_FULLLETTERBOX",
+			value: 0,
+			arguments: [ "Cale" ],
+			formatKinds: [ "s" ],
+			nativeType: 0,
+			sequence: undefined
+		},
+		{ key: "UIIT_MSG_LETTER_SENDOK", value: 0, notificationBanner: true, bannerOnly: true, sequence: undefined }
+	] );
+	// Every box full: SENDERR, each name in chat first.
+	g.command( { kind: "letter-send-group", mode: 1, names: [ "Berk", "Cale" ], body: "Hi" }, 0, undefined );
+	g.receive( { opcode: 0xb600, payload: bytes( 1, 2, "Berk", "Cale" ) }, 0 );
+	const tail = noticesNow().slice( -3 );
+	assert.equal( tail.length, 3 );
+	assert.deepEqual( tail.map( notice => notice.key ), [
+		"UIIT_MSG_LETTERERR_GUILD_FULLLETTERBOX",
+		"UIIT_MSG_LETTERERR_GUILD_FULLLETTERBOX",
+		"UIIT_MSG_LETTERERR_SENDERR"
+	] );
+	assert.deepEqual( tail[1].arguments, [ "Cale" ] );
+	// A refusal code shows its 0x14 notice; one with no row shows nothing.
+	g.command( { kind: "letter-send-group", mode: 1, names: [ "Berk" ], body: "Hi" }, 0, undefined );
+	g.receive( { opcode: 0xb600, payload: bytes( 2, 0x10 ) }, 0 );
+	assert.deepEqual( noticesNow().at( -1 ), { ...constantNativeNotice( 0x14, 0x10 ), sequence: undefined } );
+	const before = noticesNow().length;
+	g.command( { kind: "letter-send-group", mode: 1, names: [ "Berk" ], body: "Hi" }, 0, undefined );
+	g.receive( { opcode: 0xb600, payload: bytes( 2, 0x15 ) }, 0 );
+	assert.equal( noticesNow().length, before );
+});

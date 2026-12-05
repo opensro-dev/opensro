@@ -278,6 +278,12 @@ export type GameplayCommand =
 	| { readonly kind: "friend-delete"; readonly jid: number; }
 	| { readonly kind: "friend-conclusion-close"; }
 	| { readonly kind: "letter-send"; readonly receiver: string; readonly body: string; }
+	| {
+		readonly kind: "letter-send-group";
+		readonly mode: number;
+		readonly names: readonly string[];
+		readonly body: string;
+	}
 	| { readonly kind: "letter-read"; readonly index: number; }
 	| { readonly kind: "letter-close"; }
 	| { readonly kind: "letter-delete"; readonly index: number; }

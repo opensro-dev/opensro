@@ -124,6 +124,8 @@ export function createHudResources(
 		"ifletterslot",
 		"ifletterread",
 		"ifletterwrite",
+		"ifmultiletter",
+		"ifmultiletterslot",
 		"ifguild",
 		"ifguildmemberslot",
 		"ifguildnotifywrite",
