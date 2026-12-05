@@ -48,12 +48,16 @@ func fullBagWith(c *enterworld.Character, codename string, refID uint32) []enter
 }
 
 func TestCompletionTalkSaysBagFullWhenTheRewardHasNoRoom(t *testing.T) {
-	rt := testRuntime(t)
-	c := questCharacter()
 	def := talkRoomTestDef(992001, "SN_TALK_QTEST_ROOM_FULL")
-	rt.Defs.byRefID[def.RefID] = def
-	rt.Defs.byCodename[def.Codename] = def
-	rt.Defs.ordered = append(rt.Defs.ordered, def)
+	// A hand-built definition set: the talk projection reads no
+	// shipped quest, and the shared fixture's shipped tutorial rows
+	// refuse to load where no game-data bundle is generated (CI).
+	rt := &Runtime{Defs: &Definitions{
+		ordered:    []*Definition{def},
+		byCodename: map[string]*Definition{def.Codename: def},
+		byRefID:    map[uint32]*Definition{def.RefID: def},
+	}}
+	c := questCharacter()
 	c.ActiveQuests = []enterworld.ActiveQuestRecord{BuildActiveQuestRecord(def, 0)}
 
 	room := func(_ *enterworld.Character, _, _ []inventory.ItemAmount) bool { return true }
@@ -77,8 +81,9 @@ func TestCompletionTalkSaysBagFullWhenTheRewardHasNoRoom(t *testing.T) {
 }
 
 func TestRewardRoomTestCountsTheHandInsRemovals(t *testing.T) {
-	rt := testRuntime(t)
-	rt.RewardRoom = actionRoomTester()
+	// The room predicate alone: it consults no definition set, and
+	// the shared fixture needs a generated bundle (see above).
+	rt := &Runtime{RewardRoom: actionRoomTester()}
 	c := questCharacter()
 	def := &Definition{
 		RefID: 992002, Codename: "QTEST_ROOM_COLLECT", Objective: ObjectiveCollect,
