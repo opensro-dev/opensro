@@ -233,6 +233,7 @@
 				"dressed",
 				"glows",
 				"glowing",
+				"describe",
 				"linkedRide"
 			]
 		},
@@ -3920,6 +3921,13 @@
 			"function": "linkedRide",
 			"kind": "callback",
 			"reason": "Port-only 3D viewer query: the characters owner lends its synchronous catalogue lookup to tell whether the entity's model rides a linked ride the viewer must wait for."
+		},
+		{
+			"file": "src/engine/runtime/characters/viewer-queries.ts",
+			"expression": "resourceFor",
+			"function": "describe",
+			"kind": "callback",
+			"reason": "Port-only 3D viewer query: the characters owner lends its synchronous catalogue lookup so a batch description reads the same resource the draw resolves (#5204 item 3 PR B)."
 		},
 		{
 			"file": "src/engine/runtime/assets/worker/packs/persistent.ts",

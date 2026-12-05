@@ -13,7 +13,9 @@ the game never calls them.
 */
 import type { EntityState } from "@/engine/contracts/world";
 import type { CharacterActor } from "@/engine/contracts/character";
-import type { ItemPresentation, Resource } from "./internal/presentation-contract";
+import type { AnimationMetadata } from "@/engine/foundation/animation/animation-metadata";
+import type { StillDescription } from "@/engine/foundation/ui/viewer-request";
+import type { DeathModel, ItemPresentation, Resource } from "./internal/presentation-contract";
 import { isEffectProgramModel } from "@/engine/foundation/assets/effect-programs";
 import { modelAmbientParticles } from "@/engine/foundation/animation/model-emission";
 
@@ -29,7 +31,12 @@ export interface ViewerQuerySources {
 		readonly manifest: number;
 		readonly manifests: readonly string[];
 		readonly items: Readonly<Record<string, ItemPresentation>>;
-		readonly ridesByRider: ReadonlyMap<string, unknown>;
+		readonly ridesByRider: ReadonlyMap<string, { readonly codename: string; readonly glb: string; }>;
+		readonly animationStates: ReadonlyMap<string, Record<string, AnimationMetadata>>;
+		readonly nativeMotionUrls: ReadonlyMap<string, ReadonlyMap<string, string>>;
+		readonly deathModels: ReadonlyMap<string, DeathModel>;
+		readonly bloodEffects: ReadonlyMap<string, readonly [string | null, string | null]>;
+		readonly riderModes: ReadonlyMap<string, number>;
 	};
 	readonly appearances: ReadonlyMap<
 		number,
@@ -37,6 +44,7 @@ export interface ViewerQuerySources {
 			readonly parts: readonly unknown[];
 			readonly model: string;
 			readonly particles: readonly unknown[];
+			readonly dependencies: readonly string[];
 			readonly auxiliary: readonly { readonly entry: { readonly particleModifiers?: unknown; }; }[];
 		}
 	>;
@@ -65,6 +73,24 @@ function carriedEffectCount(
 		count += modelAmbientParticles( entry.particleModifiers ).length;
 	}
 	return count;
+}
+
+/*
+================
+describedParticles
+
+The particle definitions a still of this entity emits: the appearance's
+own list when one is assembled, else the resource's ambient set plus its
+animation-keyed sets flattened, as the frame's emission reads them.
+================
+*/
+function describedParticles(
+	resource: Resource,
+	appearance: { readonly particles: readonly unknown[]; } | undefined
+): readonly unknown[] {
+	if ( appearance ) return appearance.particles;
+	const sets = (resource.animationParticles ?? []).flatMap( set => [ ...set.particles ] );
+	return [ ...(resource.ambientParticles ?? []), ...sets ];
 }
 
 /*
@@ -178,6 +204,95 @@ export function createViewerQueries(
 				if ( actor.pickOwner === entity.gid && actor.gid !== entity.gid ) return actor.gid;
 			}
 			return null;
+		},
+		/*
+		================
+		describe
+
+		The entity's still description (StillDescription), or undefined
+		while the catalogue or the drawn actor is not in yet. Read from
+		the same state the draw reads - the displayed actor, its
+		assembled appearance and the published tables by the resource's
+		codename - never re-derived, so the description cannot drift
+		from what the batch draws (#5204 item 3 PR B).
+		================
+		*/
+		describe( entity: EntityState ): StillDescription | undefined {
+			const resource = resourceFor( entity );
+			const actor = output.displayed.get( entity.gid );
+			if ( !resource || !actor ) return undefined;
+			const appearance = appearances.get( entity.gid );
+			const particles = describedParticles( resource, appearance );
+			const auxiliaryParticles = (appearance?.auxiliary ?? []).flatMap( ( { entry } ) =>
+				modelAmbientParticles( entry.particleModifiers )
+			);
+			const rideRow = published.ridesByRider.get( resource.codename );
+			const rideActor = rideRow ?
+				[ ...output.displayed.values() ].find(
+					candidate => candidate.pickOwner === entity.gid && candidate.gid !== entity.gid
+				) :
+				undefined;
+			const models = new Set<string>( [ resource.glb ] );
+			for ( const path of appearance?.dependencies ?? [] ) models.add( path );
+			if ( rideRow ) models.add( rideRow.glb );
+			const effects = new Set<string>();
+			for ( const particle of [ ...particles, ...auxiliaryParticles ] ) {
+				const path = (particle as { effectPath?: unknown; }).effectPath;
+				if ( typeof path === "string" ) effects.add( path );
+			}
+			return {
+				model: actor.model,
+				body: resource.glb,
+				scale: actor.scale,
+				clip: { name: actor.clip, loop: actor.loop },
+				layers: (actor.layers ?? []).map( layer => ({
+					clip: layer.clip,
+					loop: layer.loop,
+					weight: layer.weight,
+					lane: layer.lane
+				}) ),
+				shadowSize: actor.shadowSize ?? null,
+				height: actor.height ?? null,
+				heightFactor: actor.heightFactor ?? null,
+				anchor: actor.effectAnchor ?
+					{ bone: actor.effectAnchor.bone, offset: [ ...actor.effectAnchor.offset ] } :
+					null,
+				attachment: actor.attachment ?
+					{
+						bone: actor.attachment.bone,
+						offset: [ ...actor.attachment.offset ],
+						rootIfMissing: actor.attachment.rootIfMissing ?? false,
+						root: actor.attachment.root ?? false,
+						basis: actor.attachment.basis ?? null,
+						keepRotation: actor.attachment.keepRotation ?? null,
+						modelScale: actor.attachment.modelScale ?? null,
+						ground: actor.attachment.ground ?? false
+					} :
+					null,
+				parts: appearance?.parts ?? [],
+				particles,
+				auxiliaryParticles,
+				glows: carriedEffectCount( appearance ) > 0,
+				ride: rideRow ?
+					{
+						model: rideActor?.model ?? rideRow.glb,
+						glb: rideRow.glb,
+						clip: rideActor?.clip ?? null,
+						scale: rideActor?.scale ?? null,
+						riderMode: published.riderModes.get( rideRow.codename ) ?? null
+					} :
+					null,
+				animation: resource.animationStates ?? published.animationStates.get( resource.codename ) ?? null,
+				motion: published.nativeMotionUrls.has( resource.codename ) ?
+					Object.fromEntries( published.nativeMotionUrls.get( resource.codename )! ) :
+					null,
+				death: published.deathModels.get( resource.codename ) ?? null,
+				blood: actor.bloodEffects ?? published.bloodEffects.get( resource.codename ) ?? null,
+				reads: {
+					models: [ ...models ].filter( model => model.startsWith( "/" ) ).sort(),
+					effects: [ ...effects ].sort()
+				}
+			};
 		}
 	};
 }

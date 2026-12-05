@@ -486,7 +486,7 @@ export function createPresentationCatalog( owners: CatalogOwners, demanded?: rea
 						!Array.isArray( row.requiredBy ) || row.requiredBy.some( rider => typeof rider !== "string" )
 					) throw new Error( "Invalid linked ride" );
 					for ( const rider of row.requiredBy as string[] ) {
-						nextRides.set( rider, { glb: row.glb, clips: row.clips } );
+						nextRides.set( rider, { codename: row.codename, glb: row.glb, clips: row.clips } );
 					}
 				}
 				for ( const row of rows ) {

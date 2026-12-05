@@ -1379,6 +1379,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		glows: viewerQueries.glows,
 		glowing: viewerQueries.glowing,
 		linkedRide: viewerQueries.linkedRide,
+		describe: viewerQueries.describe,
 		/*
 		================
 		entryReady

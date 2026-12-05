@@ -20,6 +20,11 @@ A batch still (batch=1, the catalogue's portraits) keeps the owners after
 its picture and offers window.__viewerNext(refObjId): the next monster
 replaces the drawn one in the same page, so assets, pipelines and shared
 textures load once for the whole catalogue instead of once per monster.
+A batch page also offers window.__viewerDescribe(refObjId): the monster
+is stepped until its presentation is drawn, then described
+(viewer-queries.ts StillDescription) without a picture, so the portrait
+builder can draw one still per description instead of one per monster
+(#5204 item 3 PR B).
 
 ===========================================================================
 */
@@ -32,6 +37,7 @@ import {
 	parseViewerRequest,
 	viewerError,
 	viewerReason,
+	type StillDescription,
 	type ViewerLook,
 	type ViewerReason,
 	type ViewerRequest,
@@ -120,6 +126,7 @@ declare global {
 	interface Window {
 		__viewerStill?: Promise<string>;
 		__viewerNext?: ( refObjId: number ) => Promise<string>;
+		__viewerDescribe?: ( refObjId: number ) => Promise<StillDescription>;
 	}
 }
 
@@ -139,6 +146,7 @@ export interface ViewerCharacters {
 	dressed( gid: number ): boolean;
 	glows( gid: number ): boolean;
 	glowing( gid: number ): boolean;
+	describe( entity: EntityState ): StillDescription | undefined;
 	linkedRide( entity: EntityState ): number | null | undefined;
 	error(): string | null | undefined;
 	failure?(): { path: string | null; message: string; } | null;
@@ -325,6 +333,12 @@ export function createViewer( host: ViewerHost ) {
 	let settle: (
 		outcome: { png: string; } | { reason: ViewerReason; stage: ViewerStage; detail?: string; }
 	) => void = () => {};
+	// A batch description in flight (__viewerDescribe): settleDescribe is
+	// its one way out, a description or a reason, as settle is a still's.
+	let settleDescribe: (
+		outcome: StillDescription | { reason: ViewerReason; stage: ViewerStage; detail?: string; }
+	) => void = () => {};
+	let describeArmed = false;
 	/*
 	================
 	armStill
@@ -399,6 +413,10 @@ export function createViewer( host: ViewerHost ) {
 		else if ( reason === "render" ) detail = readbackError ?? host.renderer.error() ?? undefined;
 		post( { type: "viewer-error", reason, stage: at, ...(detail ? { detail } : {}) } );
 		settle( { reason, stage: at, detail } );
+		if ( describeArmed ) {
+			describeArmed = false;
+			settleDescribe( { reason, stage: at, detail } );
+		}
 	};
 	/*
 	================
@@ -436,7 +454,10 @@ export function createViewer( host: ViewerHost ) {
 	================
 	*/
 	const next = ( refObjId: number ): Promise<string> => {
-		if ( !finished || !Number.isInteger( refObjId ) || refObjId < 1 || refObjId > 0xffffffff ) {
+		if (
+			!finished || describeArmed ||
+			!Number.isInteger( refObjId ) || refObjId < 1 || refObjId > 0xffffffff
+		) {
 			return Promise.reject( viewerError( "bad-request" ) );
 		}
 		const still = armStill();
@@ -462,6 +483,56 @@ export function createViewer( host: ViewerHost ) {
 		return still;
 	};
 	if ( request?.batch ) window.__viewerNext = next;
+	/*
+	================
+	describeNext
+
+	A batch description's next monster: placed like next(), but its
+	promise is settled by frame() from the stepped presentation - no
+	still is read back (#5204 item 3 PR B, the portrait builder's
+	grouping pass).
+	================
+	*/
+	const describeNext = ( refObjId: number ): Promise<StillDescription> => {
+		if (
+			describeArmed ||
+			!Number.isInteger( refObjId ) || refObjId < 1 || refObjId > 0xffffffff
+		) {
+			return Promise.reject( viewerError( "bad-request" ) );
+		}
+		const described = new Promise<StillDescription>( ( resolve, reject ) => {
+			settleDescribe = outcome =>
+				"reason" in outcome ?
+					reject( Error(
+						outcome.detail ? `${outcome.reason}: ${outcome.detail}` : outcome.reason,
+						{ cause: { stage: outcome.stage } }
+					) ) :
+					resolve( outcome );
+		} );
+		describeArmed = true;
+		// An unawaited rejection is still reported through fail().
+		described.catch( () => {} );
+		const gid = entity.gid + 1;
+		host.characters.receiveLifecycle( [ { kind: "despawn", gid: entity.gid } ] );
+		entity = viewerEntity( { kind: "monster", refObjId, still: true, size: viewport.width, batch: true }, gid );
+		entities = [ entity ];
+		last = -1;
+		elapsed = 0;
+		settled = 0;
+		glowWaitAt = -1;
+		glowingAt = -1;
+		pose += BATCH_GAP_SECONDS;
+		reading = false;
+		finished = false;
+		camera = null;
+		box = null;
+		framing = true;
+		fitting = { widened: 0, refits: 0 };
+		host.characters.receiveLifecycle( [ { kind: "spawn", entity } ] );
+		host.wake();
+		return described;
+	};
+	if ( request?.batch ) window.__viewerDescribe = describeNext;
 	/*
 	================
 	stopped
@@ -632,6 +703,21 @@ export function createViewer( host: ViewerHost ) {
 						mount: true
 					} )
 				);
+			}
+			// A pending batch description settles from this stepped state;
+			// its page draws nothing for it (no readback, no PNG), and a
+			// linked ride that is not drawn yet keeps it waiting.
+			if ( describeArmed ) {
+				const described = host.characters.describe( entity );
+				if ( described && host.characters.linkedRide( entity ) !== null ) {
+					describeArmed = false;
+					// The monster's turn is over, as a settled still's is:
+					// a following __viewerNext may replace it.
+					finished = true;
+					settleDescribe( described );
+					return stopped();
+				}
+				return "draw";
 			}
 			host.renderer.frame( viewport, seconds );
 			if ( !camera ) return "draw";
