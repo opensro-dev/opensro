@@ -54,12 +54,12 @@ func TestDuplicateCopiesTheAllysLook(t *testing.T) {
 		t.Fatalf("duplicate refused: %+v", result)
 	}
 	model := rt.deps.(*enterworld.Deps).CharacterModelRef(ally)
-	if c.TransformRefObjID != model || c.TransformShape != 3 || c.TransformEquipment[6] != ally.MissionInventory[0].RefObjID {
+	if c.TransformRefObjID != model || c.TransformShape != 3 || c.TransformEquipment == nil || c.TransformEquipment[6] != ally.MissionInventory[0].RefObjID {
 		t.Fatalf("block ref %d shape %d equipment %v", c.TransformRefObjID, c.TransformShape, c.TransformEquipment)
 	}
 	skin, ok := findFrame(result.Broadcast, wire.OpSkinChange)
 	want := wire.SkinChange{GID: enterworld.ObjectIDForCharacter(c), Skin: wire.TransformSkin{
-		RefObjID: model, Player: true, Shape: 3, Equipment: c.TransformEquipment}}.Encode()
+		RefObjID: model, Player: true, Shape: 3, Equipment: *c.TransformEquipment}}.Encode()
 	if !ok || !bytes.Equal(skin.Payload, want) {
 		t.Fatalf("skin frame %x, want %x", skin.Payload, want)
 	}
@@ -121,7 +121,7 @@ cheaper than the full one on the same stuffed holder.
 */
 func TestDuplicateLookIgnoresTheTargetsBagAndAvatar(t *testing.T) {
 	rt, _, c, ally := duplicateFixture(t)
-	wantEquipment := c.TransformEquipment
+	wantEquipment := [9]uint32{}
 	for _, row := range ally.MissionInventory {
 		if row.Slot < int64(len(wantEquipment)) {
 			wantEquipment[row.Slot] = row.RefObjID
@@ -151,7 +151,7 @@ func TestDuplicateLookIgnoresTheTargetsBagAndAvatar(t *testing.T) {
 	if result.DiagnosticRefusal != "" || c.TransformMode != 2 {
 		t.Fatalf("duplicate refused on a stuffed target: %+v", result)
 	}
-	if c.TransformEquipment != wantEquipment {
+	if c.TransformEquipment == nil || *c.TransformEquipment != wantEquipment {
 		t.Fatalf("look %v, want the worn slots of the full record %v", c.TransformEquipment, wantEquipment)
 	}
 }

@@ -10,7 +10,10 @@ func CharacterTransformSkin(c *Character) wire.TransformSkin {
 	}
 	skin := wire.TransformSkin{RefObjID: c.TransformRefObjID}
 	if c.TransformMode == 2 {
-		skin.Player, skin.Shape, skin.Equipment = true, c.TransformShape, c.TransformEquipment
+		skin.Player, skin.Shape = true, c.TransformShape
+		if c.TransformEquipment != nil {
+			skin.Equipment = *c.TransformEquipment
+		}
 	}
 	return skin
 }

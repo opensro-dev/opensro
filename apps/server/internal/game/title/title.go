@@ -175,3 +175,16 @@ func Known(id uint32) bool {
 	_, ok := table[id]
 	return ok
 }
+
+/*
+================
+Row
+
+The table's row for a title id (codename, category, format); false
+for id 0 and for ids the table does not carry.
+================
+*/
+func Row(id uint32) (Title, bool) {
+	row, ok := table[id]
+	return row, ok
+}

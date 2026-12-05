@@ -255,7 +255,11 @@ func isVersionMismatch(err error) bool {
 // Version 68 adds optional guild introduce (the v1.696 About Guild
 // text, #3917): a guild saved earlier carries none, which reads as
 // no About text. The offline upgrade preserves every existing record.
-const CurrentVersion = 68
+// Version 69 adds optional top-level ownedTitles (the later client's
+// owned title list beside the worn titleId, #3502): a character saved
+// earlier carries none and owns no title. The offline upgrade
+// preserves every existing record.
+const CurrentVersion = 69
 
 /*
 ================
@@ -351,7 +355,8 @@ var storeSteps = map[int]storeStep{
 	65: {true, "no record change; layout 18 adds Activity Honor balance, ledger, evaluation, week-archive and state tables (port-only, SRO_ACTIVITY_HONOR)", 18, 20},
 	66: {true, "optional top-level dailyCompletionDays (daily quest reset, #4933)", 19, 20},
 	67: {true, "optional top-level itemRefCooldowns (group-0 item cooldowns per item reference, #5326)", 20, 20},
-	68: {true, "optional guild introduce (About Guild text, #3917)", 5, 20},
+	68: {true, "optional guild introduce (About Guild text, #3917)", 20, 20},
+	69: {true, "optional top-level ownedTitles (owned title list beside titleId, #3502)", 5, 20},
 }
 
 /*
