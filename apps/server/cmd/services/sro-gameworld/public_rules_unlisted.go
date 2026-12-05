@@ -120,7 +120,11 @@ var unlistedSettings = map[string]string{
 	// screens are the epic's last slice, so the setting is stated.
 	"SRO_REFERRALS":    "the website's referral page shows its own numbers from the referral route",
 	"SRO_STYRIA_CLASH": "Styria Clash: the arena ground (build) and its match engine; players cannot reach it until #3648",
-	"SRO_CONSIGNMENT":  "the market pages state their own fee, duration and listing cap",
+	// The Cave of Discipline (#5726): slice 1 registers the dungeon
+	// world behind the switch; players cannot reach it until the
+	// manager doors land.
+	"SRO_SIEGE_DUNGEON": "the Cave of Discipline's world registration and manager doors; players cannot reach it until #5726",
+	"SRO_CONSIGNMENT":   "the market pages state their own fee, duration and listing cap",
 	// Staff telemetry (#1639): name-free kill and EXP rates for the
 	// staff console; players never meet it.
 	action.EnvKillStats: "staff kill and EXP rate telemetry, not a rule players meet",
