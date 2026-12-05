@@ -15,10 +15,29 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 // A sample's header words (device/animation.ts): three vec4 records.
 const SAMPLE_HEADER_WORDS = 12;
-// One layer record's words: one vec4.
-const LAYER_WORDS = 4;
-// The header word holding the sample's palette slot.
-const SLOT_WORD = 0;
+// One layer record's words: two vec4s (time, clip, weight, event lane; the
+// clock's time rate, weight rate, end and loop period).
+const LAYER_WORDS = 8;
+// A layer record's time and clip words.
+const LAYER_TIME = 0;
+const LAYER_CLIP = 1;
+// An unclocked layer's end: no end (skeletal-samples.ts NO_END), as an f32.
+const NO_END = Math.fround( 3e38 );
+// The header word holding the sample's bone arena base.
+const BASE_WORD = 0;
+// How far a written phase may sit below its time: one f32 step near 1.
+const PHASE_TOLERANCE = 1e-6;
+// A palette row's words (animation.ts): bone base, palette slot, volume,
+// female.
+const ROW_WORDS = 4;
+const ROW_BASE = 0;
+const ROW_SLOT = 1;
+// The skeleton pass's sample binding and its clock binding, which only
+// that pass binds (animation-shader.ts ANIMATION_BINDING), and the palette
+// pass's row binding (PALETTE_BINDING).
+const SAMPLE_BINDING = 2;
+const CLOCK_BINDING = 5;
+const ROW_BINDING = 1;
 
 /*
 ================
@@ -40,20 +59,29 @@ const single = ( clip, time ) => ({
 ================
 sampleRow
 
-The input words single( clip 0, time ) puts in palette slot: the header
-(slot, one layer, default volume, male; no rotated node; the identity
-rotator), its one layer (phase, clip, weight, timed lane), three unused
-layers.
+The skeleton pass's input words single( clip 0, time ) puts at bone base:
+the header (base, one layer, default volume, male; no rotated node; the
+identity rotator), its one unclocked layer (phase, clip, weight, timed
+lane; no rates, no end, no period), three unused layers.
 ================
 */
-const sampleRow = ( slot, time ) => [
-	...[ slot, 1, 2, 0 ],
+const sampleRow = ( base, time ) => [
+	...[ base, 1, 2, 0 ],
 	...[ -1, 0, 0, 0 ],
 	...[ 0, 0, 0, 1 ],
-	...[ time, 0, 1, 0 ],
+	...[ time, 0, 1, 0, 0, 0, NO_END, 0 ],
 	// The unused layer records.
 	...Array( (MAX_GPU_LAYERS - 1) * LAYER_WORDS ).fill( 0 )
 ];
+
+/*
+================
+paletteRow
+
+The palette pass's row for palette slot reading the bones at base.
+================
+*/
+const paletteRow = ( base, slot ) => [ base, slot, 2, 0 ];
 
 /*
 ================
@@ -185,13 +213,14 @@ function fixture( { reject = false, failBinding = false } = {} ) {
 	================
 	encode
 
-	Encodes the pending streams. Each dispatch reports its bound input
-	range and the rows it holds when the pass is encoded: every write comes
-	before it, as every write comes before the frame's submit.
+	Encodes the pending work. Each dispatch reports what its bound range
+	holds when the pass is encoded (every write comes before it, as every
+	write comes before the frame's submit): a skeleton dispatch its sample
+	rows, a palette dispatch its palette rows.
 	================
 	*/
 	function encode() {
-		const dispatches = [];
+		const samples = [], streams = [];
 		let group;
 		owner.encode( {
 			/*
@@ -216,17 +245,47 @@ function fixture( { reject = false, failBinding = false } = {} ) {
 					================
 					*/
 					dispatchWorkgroups( count ) {
-						const { buffer, offset, size } = group.entries.find( e => e.binding === 2 ).resource;
-						const values = [ ...new Float32Array( buffer.bytes.buffer, offset, count * SAMPLE_WORDS ) ];
-						dispatches.push( { count, buffer, offset, size, values } );
+						const skeleton = group.entries.some( e => e.binding === CLOCK_BINDING );
+						const binding = skeleton ? SAMPLE_BINDING : ROW_BINDING;
+						const words = skeleton ? SAMPLE_WORDS : ROW_WORDS;
+						const { buffer, offset, size } = group.entries.find( e => e.binding === binding ).resource;
+						const values = [ ...new Float32Array( buffer.bytes.buffer, offset, count * words ) ];
+						(skeleton ? samples : streams).push( { count, buffer, offset, size, values } );
 					},
 					end() {}
 				};
 			}
 		} );
-		return dispatches;
+		return { samples, streams };
+	}
+	/*
+	================
+	prepare
+
+	owner.prepare on one request: an owner object a palette slot of source,
+	kept across calls as a pose is, and a new pose version every call, so
+	every GPU slot is evaluated again.
+	================
+	*/
+	const owners = new Map();
+	let version = 0;
+	function prepare( source, output, model, primitive, samples ) {
+		let slots = owners.get( source );
+		if ( !slots ) owners.set( source, slots = [] );
+		while ( slots.length < samples.length ) slots.push( {} );
+		version++;
+		return owner.prepare( {
+			source,
+			model,
+			primitive,
+			samples,
+			owners: slots.slice( 0, samples.length ),
+			versions: samples.map( () => version ),
+			revision: version
+		}, output );
 	}
 	return {
+		prepare,
 		buffers,
 		writes,
 		primitive,
@@ -241,13 +300,17 @@ function fixture( { reject = false, failBinding = false } = {} ) {
 test("an appended clip rebinds compute inputs while retaining the geometry palette", async () => {
 	const f = fixture();
 	await f.owner.ready;
-	assert.equal( f.owner.prepare( f.source, f.output, f.model, f.primitive, [ single( f.clip, .2 ) ] ), true );
+	assert.equal( f.prepare( f.source, f.output, f.model, f.primitive, [ single( f.clip, .2 ) ] ), true );
 	const clip = { ...f.clip, name: "new-action" }, model = { ...f.model, clips: [ f.clip, clip ] };
-	assert.equal( f.owner.prepare( f.source, f.output, model, f.primitive, [ single( clip, .3 ) ] ), true );
+	assert.equal( f.prepare( f.source, f.output, model, f.primitive, [ single( clip, .3 ) ] ), true );
 	assert.equal( f.owner.stats().models, 1 );
-	assert.equal( f.encode()[0].values[1], 1, "new catalog selects the appended clip" );
+	assert.equal(
+		f.encode().samples[0].values[SAMPLE_HEADER_WORDS + LAYER_CLIP],
+		1,
+		"new catalog selects the appended clip"
+	);
 	assert.throws( () =>
-		f.owner.prepare(
+		f.prepare(
 			f.source,
 			f.output,
 			{ ...model, nodes: [ ...model.nodes ] },
@@ -259,45 +322,37 @@ test("an appended clip rebinds compute inputs while retaining the geometry palet
 	assert.ok( f.buffers.every( buffer => buffer.destroyed === 1 ) );
 });
 
-test("STEP phase cannot round forward across a key; cancellation removes queued work", async () => {
+test("STEP phase cannot round forward across a key; cancellation drops the stream's palette dispatch", async () => {
 	const f = fixture();
 	await f.owner.ready;
 	assert.ok(
-		f.owner.prepare( f.source, f.output, f.model, f.primitive, [ single( f.clip, .5 - Number.EPSILON ) ] )
+		f.prepare( f.source, f.output, f.model, f.primitive, [ single( f.clip, .5 - Number.EPSILON ) ] )
 	);
-	assert.ok( f.encode()[0].values[0] < .5 );
-	f.owner.prepare( f.source, f.output, f.model, f.primitive, [ single( f.clip, .2 ) ] );
+	assert.ok( f.encode().samples[0].values[SAMPLE_HEADER_WORDS + LAYER_TIME] < .5 );
+	f.prepare( f.source, f.output, f.model, f.primitive, [ single( f.clip, .2 ) ] );
 	f.owner.cancel( f.source );
-	f.owner.encode( {
-		/*
-		================
-		beginComputePass
-		================
-		*/
-		beginComputePass() {
-			throw Error( "cancelled dispatch" );
-		}
-	} );
+	// The CPU palette replaced the stream's (geometry-palettes.ts updateBones):
+	// no palette row overwrites it. Its skeletal sample is shared by sockets
+	// and other streams, so the skeleton pass may still evaluate it.
+	assert.deepEqual( f.encode().streams, [], "a cancelled stream dispatches no palette row" );
 	f.owner.release( f.source );
 	assert.equal( f.owner.stats().models, 0 );
 	assert.equal( f.owner.stats().streamBytes, 0 );
 	f.owner.dispose();
 	assert.ok( f.buffers.every( b => b.destroyed === 1 ) );
 });
-test("failed pipeline permits CPU fallback and partial allocation failure retires owned buffers", async () => {
+test("failed pipeline permits CPU fallback; a failed binding still retires every owned buffer", async () => {
 	const f = fixture( { reject: true } );
 	await f.owner.ready;
-	assert.equal( f.owner.prepare( f.source, f.output, f.model, f.primitive, [ single( f.clip, 0 ) ] ), false );
+	assert.equal( f.prepare( f.source, f.output, f.model, f.primitive, [ single( f.clip, 0 ) ] ), false );
 	assert.match( f.owner.stats().failure, /pipeline failed/ );
 	f.owner.dispose();
 	const g = fixture( { failBinding: true } );
 	await g.owner.ready;
-	assert.throws(
-		() => g.owner.prepare( g.source, g.output, g.model, g.primitive, [ single( g.clip, 0 ) ] ),
-		/binding failed/
-	);
-	assert.equal( g.owner.stats().models, 0 );
-	assert.equal( g.owner.stats().staticBytes, 0 );
+	// Bind groups are made when the pass is encoded (the bone arena may have
+	// grown since prepare): a failing one fails the encode.
+	assert.ok( g.prepare( g.source, g.output, g.model, g.primitive, [ single( g.clip, 0 ) ] ) );
+	assert.throws( () => g.encode(), /binding failed/ );
 	g.owner.dispose();
 	assert.ok( g.buffers.every( b => b.destroyed === 1 ) );
 });
@@ -305,13 +360,13 @@ test("invalid requests cannot admit orphan model storage; disposal invalidates p
 	const f = fixture();
 	await f.owner.ready;
 	assert.throws(
-		() => f.owner.prepare( f.source, { size: 1 }, f.model, f.primitive, [ single( f.clip, 0 ) ] ),
+		() => f.prepare( f.source, { size: 1 }, f.model, f.primitive, [ single( f.clip, 0 ) ] ),
 		/capacity/
 	);
 	assert.equal( f.owner.stats().models, 0 );
-	assert.equal( f.owner.prepare( f.source, f.output, f.model, f.primitive, [ single( f.clip, NaN ) ] ), false );
+	assert.equal( f.prepare( f.source, f.output, f.model, f.primitive, [ single( f.clip, NaN ) ] ), false );
 	assert.equal( f.owner.stats().models, 0 );
-	f.owner.prepare( f.source, f.output, f.model, f.primitive, [ single( f.clip, 0 ) ] );
+	f.prepare( f.source, f.output, f.model, f.primitive, [ single( f.clip, 0 ) ] );
 	f.owner.dispose();
 	assert.throws( () => f.owner.encode( {} ), /Disposed/ );
 	assert.ok( f.buffers.every( b => b.destroyed === 1 ) );
@@ -320,18 +375,29 @@ test("invalid requests cannot admit orphan model storage; disposal invalidates p
 test("sparse GPU inputs preserve destination indices around CPU-owned slots", async () => {
 	const f = fixture();
 	await f.owner.ready;
-	f.owner.prepare( new Float32Array( 64 ), { size: 256 }, f.model, f.primitive, [
+	f.prepare( new Float32Array( 64 ), { size: 256 }, f.model, f.primitive, [
 		null,
 		single( f.clip, .1 ),
 		null,
 		single( f.clip, .6 )
 	] );
-	const [dispatch] = f.encode();
-	const inputs = dispatch.values;
-	assert.equal( inputs.length, 2 * SAMPLE_WORDS );
-	assert.equal( inputs[SLOT_WORD], 1 );
-	assert.equal( inputs[SAMPLE_WORDS + SLOT_WORD], 3 );
-	assert.equal( dispatch.count, 2 );
+	const { samples: [evaluated], streams: [palette] } = f.encode();
+	assert.equal( evaluated.count, 2, "one skeleton row a GPU slot" );
+	assert.equal( palette.count, 2, "one palette row a GPU slot" );
+	assert.deepEqual( [ palette.values[ROW_SLOT], palette.values[ROW_WORDS + ROW_SLOT] ], [ 1, 3 ] );
+	// Each palette row reads the bones its own slot's sample was evaluated into.
+	const baseOf = time => {
+		for ( let at = 0; at < evaluated.values.length; at += SAMPLE_WORDS ) {
+			// A phase is written at or below its f32 (writePhase): never past a key.
+			if ( Math.abs( evaluated.values[at + SAMPLE_HEADER_WORDS + LAYER_TIME] - time ) < PHASE_TOLERANCE ) {
+				return evaluated.values[at + BASE_WORD];
+			}
+		}
+		return undefined;
+	};
+	assert.notEqual( baseOf( .1 ), baseOf( .6 ) );
+	assert.equal( palette.values[ROW_BASE], baseOf( .1 ) );
+	assert.equal( palette.values[ROW_WORDS + ROW_BASE], baseOf( .6 ) );
 	f.owner.dispose();
 });
 
@@ -349,8 +415,8 @@ test("models on the same clips share one clip buffer until the last one is relea
 	await f.owner.ready;
 	const assembled = { ...f.model, nodes: [ ...f.model.nodes ], primitives: [ { ...f.primitive } ] };
 	const other = new Float32Array( 16 );
-	assert.ok( f.owner.prepare( f.source, f.output, f.model, f.primitive, [ single( f.clip, .1 ) ] ) );
-	assert.ok( f.owner.prepare( other, f.output, assembled, assembled.primitives[0], [ single( f.clip, .2 ) ] ) );
+	assert.ok( f.prepare( f.source, f.output, f.model, f.primitive, [ single( f.clip, .1 ) ] ) );
+	assert.ok( f.prepare( other, f.output, assembled, assembled.primitives[0], [ single( f.clip, .2 ) ] ) );
 	assert.equal( f.owner.stats().models, 2 );
 	assert.equal( f.owner.stats().clipSets, 1 );
 	assert.equal( f.buffers.filter( b => b.label === "animation-clips" ).length, 1 );
@@ -370,20 +436,29 @@ test("models on the same clips share one clip buffer until the last one is relea
 stream
 
 A stream of capacity poses on the fixture's one-joint primitive, with
-the rows its samples must put in the bound input range.
+the palette slots its GPU samples fill.
 ================
 */
 function stream( f, capacity, times ) {
 	const samples = times.map( time => time === null ? null : single( f.clip, time ) );
-	const rows = times.flatMap( ( time, i ) => time === null ? [] : sampleRow( i, time ) );
+	const slots = times.flatMap( ( time, i ) => time === null ? [] : [ i ] );
 	return {
 		source: new Float32Array( capacity * 16 ),
 		output: { size: capacity * 64 },
 		capacity,
 		samples,
-		rows
+		slots
 	};
 }
+
+/*
+================
+rowWords
+
+Word index of every palette row a dispatch's values hold.
+================
+*/
+const rowWords = ( values, word ) => values.filter( ( _, i ) => i % ROW_WORDS === word );
 
 /*
 ================
@@ -409,21 +484,32 @@ test("stream inputs share one slab, uploaded once an encode, through release and
 	await f.owner.ready;
 	const check = ( streams, label ) => {
 		const before = f.writes.length;
-		for ( const s of streams ) assert.ok( f.owner.prepare( s.source, s.output, f.model, f.primitive, s.samples ) );
+		for ( const s of streams ) assert.ok( f.prepare( s.source, s.output, f.model, f.primitive, s.samples ) );
 		assert.equal( inputWrites( f, before ), 0, `${label}: prepare writes only the mirror` );
-		const dispatches = f.encode();
+		const { samples, streams: dispatches } = f.encode();
 		assert.equal( inputWrites( f, before ), 1, `${label}: one input write an encode` );
 		assert.equal( dispatches.length, streams.length );
+		// Every bone base a palette row reads is one the skeleton pass wrote.
+		const bases = new Set( samples.flatMap( d => d.values.filter( ( _, i ) => i % SAMPLE_WORDS === BASE_WORD ) ) );
 		dispatches.forEach( ( d, i ) => {
 			assert.equal(
 				d.size,
-				streams[i].capacity * SAMPLE_WORDS * 4,
+				streams[i].capacity * ROW_WORDS * 4,
 				`${label}: the binding keeps its own buffer's size`
 			);
 			assert.equal( d.offset % ALIGNMENT, 0 );
-			assert.deepEqual( d.values, streams[i].rows, `${label}: stream ${i} reads its own rows` );
+			assert.deepEqual(
+				rowWords( d.values, ROW_SLOT ),
+				streams[i].slots,
+				`${label}: stream ${i} reads its own rows`
+			);
+			assert.ok(
+				rowWords( d.values, ROW_BASE ).every( base => bases.has( base ) ),
+				`${label}: stream ${i}'s bones`
+			);
 		} );
-		assert.equal( new Set( dispatches.map( d => d.buffer ) ).size, 1, `${label}: one input buffer` );
+		const buffers = new Set( [ ...samples, ...dispatches ].map( d => d.buffer ) );
+		assert.equal( buffers.size, 1, `${label}: one input buffer` );
 		return dispatches;
 	};
 	const a = stream( f, 1, [ .25 ] ),
@@ -437,11 +523,11 @@ test("stream inputs share one slab, uploaded once an encode, through release and
 	assert.deepEqual( [ second[0].offset, second[1].offset ], [ first[0].offset, first[2].offset ] );
 	assert.equal( f.owner.stats().inputUploads, 2 );
 	const idle = f.writes.length;
-	assert.deepEqual( f.encode(), [] );
-	f.owner.prepare( a.source, a.output, f.model, f.primitive, a.samples );
-	f.owner.cancel( a.source );
-	assert.deepEqual( f.encode(), [] );
+	assert.deepEqual( f.encode(), { samples: [], streams: [] } );
 	assert.equal( inputWrites( f, idle ), 0, "nothing pending, nothing written" );
+	f.prepare( a.source, a.output, f.model, f.primitive, a.samples );
+	f.owner.cancel( a.source );
+	assert.deepEqual( f.encode().streams, [], "a cancelled stream dispatches no palette row" );
 	for ( const s of [ a, c, d ] ) f.owner.release( s.source );
 	f.owner.dispose();
 	assert.ok( f.buffers.every( buffer => buffer.destroyed === 1 ) );
@@ -458,14 +544,16 @@ stream at the budget fits the arena at its limit, one pose more does not.
 test("the stream budget admits a stream at the limit and refuses one past it", async () => {
 	const f = fixture();
 	await f.owner.ready;
-	// Two 16-byte records a pose plus the 48-byte configuration uniform, within 8 MB.
-	const fits = Math.floor( ((8 << 20) - 48) / (SAMPLE_WORDS * 4) );
+	// One palette row a pose plus the 48-byte configuration uniform, within 8 MB.
+	const fits = Math.floor( ((8 << 20) - 48) / (ROW_WORDS * 4) );
 	const over = stream( f, fits + 1, [ .5 ] );
-	assert.equal( f.owner.prepare( over.source, over.output, f.model, f.primitive, over.samples ), false );
+	assert.equal( f.prepare( over.source, over.output, f.model, f.primitive, over.samples ), false );
 	assert.equal( f.owner.stats().models, 0 );
 	const most = stream( f, fits, [ .5 ] );
-	assert.ok( f.owner.prepare( most.source, most.output, f.model, f.primitive, most.samples ) );
-	assert.deepEqual( f.encode()[0].values, most.rows );
+	assert.ok( f.prepare( most.source, most.output, f.model, f.primitive, most.samples ) );
+	const { samples, streams } = f.encode();
+	assert.deepEqual( streams[0].values, paletteRow( samples[0].values[BASE_WORD], 0 ) );
+	assert.deepEqual( samples[0].values, sampleRow( samples[0].values[BASE_WORD], Math.fround( .5 ) ) );
 	f.owner.release( most.source );
 	f.owner.dispose();
 	assert.ok( f.buffers.every( buffer => buffer.destroyed === 1 ) );

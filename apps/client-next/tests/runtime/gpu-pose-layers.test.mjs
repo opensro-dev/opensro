@@ -28,6 +28,7 @@ const SPENT = { at: 0, time: 0, rate: 1, weight: 0, weightRate: -4, end: 0.25 };
 layer
 ================
 */
+/** @returns {import("../../src/engine/foundation/animation/gpu-pose-layers").PoseLayer} */
 function layer( weight, clock ) {
 	return { clip: CLIP, time: 0, weight, lane: "event", loop: true, clock };
 }

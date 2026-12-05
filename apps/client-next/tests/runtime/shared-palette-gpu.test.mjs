@@ -56,6 +56,21 @@ function fixture() {
 			createBindGroup( { entries } ) {
 				return entries;
 			},
+			// The compute passes (character placement) start their
+			// pipelines on first use; these stay compiling, so the draws
+			// keep their CPU paths.
+			createBindGroupLayout() {
+				return {};
+			},
+			createPipelineLayout() {
+				return {};
+			},
+			createShaderModule() {
+				return {};
+			},
+			createComputePipelineAsync() {
+				return new Promise( () => {} );
+			},
 			pushErrorScope() {},
 			popErrorScope() {
 				return Promise.resolve( null );

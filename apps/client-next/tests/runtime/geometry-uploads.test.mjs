@@ -15,7 +15,7 @@ import "../helpers/native-source-loader.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { GPU_BUFFER_USAGE, GPU_TEXTURE_USAGE } from "../helpers/strict-gpu.mjs";
+import { GPU_BUFFER_USAGE, GPU_SHADER_STAGE, GPU_TEXTURE_USAGE } from "../helpers/strict-gpu.mjs";
 
 const { createGeometryResources } = await import(
 	sourceFileUrl( "src/engine/runtime/renderer/device/geometry.ts" ).href
@@ -23,6 +23,7 @@ const { createGeometryResources } = await import(
 const { createRetirement } = await import( sourceFileUrl( "src/engine/runtime/renderer/device/retirement.ts" ).href );
 globalThis.GPUBufferUsage = GPU_BUFFER_USAGE;
 globalThis.GPUTextureUsage = GPU_TEXTURE_USAGE;
+globalThis.GPUShaderStage = GPU_SHADER_STAGE;
 
 const ACTORS = 32;
 const VERTEX_FLOATS = 14;
@@ -64,6 +65,20 @@ function fixture( options = {} ) {
 		createBindGroup( { entries } ) {
 			bindings++;
 			return entries;
+		},
+		// GPU animation's socket pipeline starts compiling at creation and
+		// stays compiling here.
+		createBindGroupLayout() {
+			return {};
+		},
+		createPipelineLayout() {
+			return {};
+		},
+		createShaderModule() {
+			return {};
+		},
+		createComputePipelineAsync() {
+			return new Promise( () => {} );
 		},
 		pushErrorScope() {},
 		popErrorScope: async () => null,
@@ -308,7 +323,7 @@ GPU-written palettes and particle destinations bypass staging
 ================
 */
 test("GPU-written palettes and particle destinations bypass staging", () => {
-	const particles = { beginFrame() {}, release() {}, dispose() {} };
+	const particles = { connect() {}, beginFrame() {}, release() {}, dispose() {} };
 	const animation = { cancel() {}, release() {}, dispose() {} };
 	for ( const options of [ { particles }, { animation } ] ) {
 		const arena = fixture( options ), data = geometry(), shared = !!options.animation;

@@ -28,6 +28,10 @@ const {
 	GRAPHIC_OPTION_WIRE_FRAME
 } = await import( "../../src/engine/foundation/rendering/graphic-options.ts" );
 const { radians } = await import( "../../src/engine/foundation/math/angles.ts" );
+// The fixture's scene, and the frames its loading slice may take to admit it:
+// the slice runs on the wall clock, so a loaded machine spreads it over frames.
+const SCENE_ID = "render-modes";
+const ADMIT_FRAMES = 1000;
 const identity = () => new Float32Array( [ 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 ] );
 /*
 ================
@@ -167,7 +171,7 @@ function worldFixture() {
 		far: 3500
 	} );
 	world.scene( {
-		id: "render-modes",
+		id: SCENE_ID,
 		originRegion: 0,
 		groups: [ sky, terrain, prop ],
 		warnings: [],
@@ -181,6 +185,9 @@ function worldFixture() {
 	function prepare() {
 		return world.prepare( geometry, textures, 1 );
 	}
+	// The scene stands once its loading slices admitted every group.
+	for ( let frame = 0; frame < ADMIT_FRAMES && world.stats().sceneId !== SCENE_ID; frame++ ) prepare();
+	assert.equal( world.stats().sceneId, SCENE_ID, "the scene is admitted" );
 	return { world, prepare, indexUploads };
 }
 

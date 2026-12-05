@@ -93,7 +93,7 @@ async function withDeviceMemory( gib, run ) {
 		await run();
 	} finally {
 		if ( before ) Object.defineProperty( globalThis, "navigator", before );
-		else delete globalThis.navigator;
+		else Reflect.deleteProperty( globalThis, "navigator" );
 	}
 }
 

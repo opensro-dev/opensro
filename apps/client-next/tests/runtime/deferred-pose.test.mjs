@@ -138,9 +138,9 @@ test("retained palettes use the appended GPU catalog; a declined batch is named 
 	prepareGpuBones
 	================
 	*/
-	function prepareGpuBones( storage, source ) {
-		assert.equal( storage, data );
-		catalogs.push( source );
+	function prepareGpuBones( { source, model } ) {
+		assert.equal( source, data );
+		catalogs.push( model );
 		return gpuAccepts;
 	}
 	pose.evaluate( "move", .1, true, undefined, true );
@@ -273,7 +273,7 @@ test("a clip-less model with a mirrored root keeps the mirror in its bind palett
 	assert.equal( words[13], -.75, "the root's offset" );
 });
 
-test("one pose past the GPU layers draws the bind pose, named, beside GPU siblings", () => {
+test("one pose past the GPU layers samples its heaviest layers beside GPU siblings", () => {
 	const m = model(), a = createCharacterPose( m ), b = createCharacterPose( m ), bank = createPaletteStreams( m, 2 );
 	a.evaluate( "move", .2, true, undefined, true );
 	b.evaluate( "", 0, true, [ { clip: "move", time: .5, weight: .5, lane: "event", loop: true }, {
@@ -283,15 +283,17 @@ test("one pose past the GPU layers draws the bind pose, named, beside GPU siblin
 		lane: "timed",
 		loop: true
 	}, ...PAST_GPU_LAYERS ], true );
-	const refusals = bank.update( [ b, a ], ( source, model, primitive, samples ) => {
-		assert.equal( samples[0], null );
+	const refusals = bank.update( [ b, a ], ( { samples } ) => {
+		// The crossfade's two halves outweigh the faintest third layer the
+		// sample leaves out (gpu-pose-layers.ts gpuPoseSample).
+		assert.equal( samples[0].layers.length, MAX_GPU_LAYERS );
+		assert.deepEqual( samples[0].layers.slice( 0, 2 ).map( layer => layer.weight ), [ .5, .5 ] );
 		assert.equal( samples[1].layers[0].clip, m.clips[0] );
-		assert.deepEqual( source.subarray( 0, 32 ), BIND_PALETTE );
 		return true;
 	} );
-	assert.deepEqual( refusals, [ "layers" ] );
+	assert.deepEqual( refusals, [] );
 	assert.equal( a.cpuEvaluations(), 0 );
-	assert.equal( b.cpuEvaluations(), 1, "past the GPU layers the pose evaluates for its CPU readers" );
+	assert.equal( b.cpuEvaluations(), 0, "the GPU samples the pose: nothing builds on the CPU" );
 });
 
 test("a pose deferred to its consumers builds no skeleton until one asks, then the eager one's bytes", () => {

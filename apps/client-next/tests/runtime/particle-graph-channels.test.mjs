@@ -53,9 +53,19 @@ function graphStep( job, channel ) {
 	};
 }
 
+/*
+================
+deviceOf
+
+The strict fake's device as the WebGPU device it stands in for: it
+implements every call the graphs make, not the whole interface.
+================
+*/
+const deviceOf = gpu => /** @type {GPUDevice} */ (/** @type {unknown} */ (gpu.device));
+
 test("each graph step copies its holder from the channel that queued it", async () => {
 	const gpu = createStrictGpu();
-	const graphs = createParticleGraphs( { device: gpu.device, retire: () => {}, storageLimit: STORAGE_LIMIT } );
+	const graphs = createParticleGraphs( { device: deviceOf( gpu ), retire: () => {}, storageLimit: STORAGE_LIMIT } );
 	await graphs.ready;
 	const image = { plan: new Uint32Array( IMAGE_WORDS ), state: new Uint32Array( IMAGE_WORDS ), horizon: 1 };
 	const world = graphs.create( image, 0 ), portrait = graphs.create( image, 0 );
@@ -68,14 +78,14 @@ test("each graph step copies its holder from the channel that queued it", async 
 	});
 	graphs.step( world, graphStep( SHARED_JOB, channel( "world" ) ) );
 	graphs.step( portrait, graphStep( SHARED_JOB, channel( "portrait" ) ) );
-	graphs.encode( gpu.device.createCommandEncoder() );
+	graphs.encode( deviceOf( gpu ).createCommandEncoder() );
 	assert.deepEqual( copies, [ [ "world", SHARED_JOB ], [ "portrait", SHARED_JOB ] ] );
 	graphs.dispose();
 });
 
 test("every pass claims its own view header", () => {
 	const gpu = createStrictGpu();
-	const graphs = createParticleGraphs( { device: gpu.device, retire: () => {}, storageLimit: STORAGE_LIMIT } );
+	const graphs = createParticleGraphs( { device: deviceOf( gpu ), retire: () => {}, storageLimit: STORAGE_LIMIT } );
 	const world = graphs.claimView(), portrait = graphs.claimView();
 	assert.notEqual( world, portrait, "two passes never share a camera" );
 	graphs.releaseView( portrait );

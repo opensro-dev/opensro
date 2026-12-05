@@ -351,7 +351,7 @@ function captureGeometry( tags, gpuAvailable, gpuTakes ) {
 	// A device that samples skeletons into the palette buffer it uploads
 	// (gpuAvailable): what the draw reads is the GPU's exact palette.
 	if ( gpuAvailable ) {
-		commands.prepareGpuBones = ( source, model, primitive, samples ) => {
+		commands.prepareGpuBones = ( { source, model, primitive, samples } ) => {
 			gpuCalls++;
 			samplePalettes( model, primitive, samples, source, 0 );
 			return true;
@@ -361,7 +361,7 @@ function captureGeometry( tags, gpuAvailable, gpuTakes ) {
 	// CPU copy of each slot it takes is poisoned, as a real GPU leaves it
 	// stale. A consumer that reads the CPU copy reads NaN.
 	if ( gpuTakes ) {
-		commands.prepareGpuBones = ( source, model, primitive, samples ) => {
+		commands.prepareGpuBones = ( { source, model, primitive, samples } ) => {
 			gpuCalls++;
 			let memory = gpuMemory.get( source.buffer );
 			if ( !memory ) {
