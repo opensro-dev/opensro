@@ -291,12 +291,16 @@ export function createParticleGraphPlan(
 	for ( let n = 0; n < graph.length; n++ ) {
 		const def = graph[n]!;
 		if ( def.parent >= n ) throw Error( "Particle emitter after its child" );
-		rootLink[n] = rootLinkFlags(
-			node( ancestorEmitter( graph, n, def.positionDepth ) ),
-			node( ancestorEmitter( graph, n, def.followDepth ) ),
-			def.matrixDepth > 0 ? node( ancestorEmitter( graph, n, def.matrixDepth ) ) : undefined,
-			root
-		);
+		// A world-space emitter's instances are never carried at draw either
+		// (particle-graph.ts worldSpace): their records carry no holder link.
+		rootLink[n] = def.worldSpace ?
+			0 :
+			rootLinkFlags(
+				node( ancestorEmitter( graph, n, def.positionDepth ) ),
+				node( ancestorEmitter( graph, n, def.followDepth ) ),
+				def.matrixDepth > 0 ? node( ancestorEmitter( graph, n, def.matrixDepth ) ) : undefined,
+				root
+			);
 	}
 	const emittingChildren = graph.map( ( _, n ) => {
 		const children: number[] = [];
