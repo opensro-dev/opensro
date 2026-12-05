@@ -32,6 +32,11 @@ import (
 	"opensro.online/server/internal/game/world/simulation"
 )
 
+// dungeonQuietBeforeWar is how long before the war the manager's
+// dungeon flag falls: the span the AlertSiegeStartAfter30Min notice
+// (subtype 1) opens, thirty minutes ahead of the war.
+const dungeonQuietBeforeWar = 30 * time.Minute
+
 /*
 ================
 scheduleEdge
@@ -351,6 +356,29 @@ server stamps it from the shard's war edges).
 func (l *Lane) WarStart(nowMs int64) time.Time {
 	start, _, _ := l.config.Schedules["SiegeProgressing"].Window(time.UnixMilli(nowMs).In(l.config.Location))
 	return start
+}
+
+/*
+================
+DungeonAllowed
+
+Whether the Cave of Discipline may be created or entered now: the
+manager's dungeon flag stands outside the war's shadow and falls
+dungeonQuietBeforeWar before the war begins, rising again at its end
+(the war lane's own before-begin and end notices drive the same edges
+natively). No scheduled war means the flag always stands.
+================
+*/
+func (l *Lane) DungeonAllowed(nowMs int64) bool {
+	if l == nil {
+		return true
+	}
+	now := time.UnixMilli(nowMs).In(l.config.Location)
+	start, end, ok := l.config.Schedules["SiegeProgressing"].Window(now)
+	if !ok {
+		return true
+	}
+	return now.Before(start.Add(-dungeonQuietBeforeWar)) || !now.Before(end)
 }
 
 /*

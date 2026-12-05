@@ -55,6 +55,10 @@ func TestInteractionNativeRequests(t *testing.T) {
 		{"443322111608070605", 22, 0, 0, 0, 0, 0},
 		{"443322111708070605", 23, 0, 0, 0, 0, 0},
 		{"443322111808070605", 24, 0x19, 0, 0, 0, 0},
+		// The Cave doors are not the stock client's bytes: the later
+		// dispatcher's {target, action, fortress} shape, port-numbered.
+		{"443322111d08070605", 29, 0x17, 0, 0, 0, 0},
+		{"443322111e08070605", 30, 0x17, 0, 0, 0, 0},
 	} {
 		t.Run(fmt.Sprintf("action_%02x", tc.action), func(t *testing.T) {
 			payload, err := hex.DecodeString(tc.hex)
@@ -124,10 +128,17 @@ func TestConstructionHeaderIsExplicit(t *testing.T) {
 /*
 ================
 TestLaterServerActionsAreOutsideClientScope
+
+Every later action stays outside the wire's scope except the two Cave
+of Discipline doors the port composes itself (#5726 slice 2): they keep
+the later dispatcher's numbering, so their bytes are spoken for.
 ================
 */
 func TestLaterServerActionsAreOutsideClientScope(t *testing.T) {
 	for action := 25; action <= 255; action++ {
+		if uint8(action) == ActionDungeonQuery || uint8(action) == ActionDungeonCreate {
+			continue
+		}
 		if _, err := DecodeInteraction([]byte{1, 0, 0, 0, byte(action), 1, 0, 0, 0}); err == nil {
 			t.Fatalf("accepted later action %x", action)
 		}

@@ -667,6 +667,7 @@ func newGameplayPlane(
 	}
 	items.FortressWindows = siegeRuntime.WarStart
 	items.FortressWarDates = siegeRuntime.WarDates
+	items.FortressDungeonAllowed = siegeRuntime.DungeonAllowed
 	items.FortressList = siegeRuntime.FortressList
 	items.WarGuilds = siegeRuntime.WarGuilds
 
