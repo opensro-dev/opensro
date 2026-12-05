@@ -225,6 +225,8 @@ export function createCharacterDraws( ports: DrawPorts ) {
 		endParticleFrame( particles );
 		const probe = hooks.probe();
 		probe?.characterCount( "particles", particles.live );
+		if ( particles.gpuBirths ) probe?.characterCount( "particles-gpu-births", particles.live );
+		if ( particles.overflow ) probe?.characterCount( "particle-overflow", particles.overflow * rows.length );
 		modifiers.updateModifiers( frame.geometry, group, draw, p, true );
 		return draw;
 	}

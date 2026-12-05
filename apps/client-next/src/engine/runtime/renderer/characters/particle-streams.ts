@@ -136,6 +136,9 @@ export interface ParticleStream extends ParticlePresentation {
 	live: number;
 	// The pass runs this stream's births (setBirthMode).
 	gpuBirths: boolean;
+	// Births a row's slots cannot hold (past the emission's capacity): never
+	// drawn on either path, reported by the frame probe.
+	readonly overflow: number;
 }
 
 /*
@@ -186,7 +189,8 @@ export function createParticleStream( model: CharacterModel, index: number, rows
 		work: new Float64Array( ROTATION_WORK ),
 		basis: new Float64Array( 9 ),
 		live: 0,
-		gpuBirths: false
+		gpuBirths: false,
+		overflow: Math.max( 0, emission.births.length - slots )
 	};
 }
 
