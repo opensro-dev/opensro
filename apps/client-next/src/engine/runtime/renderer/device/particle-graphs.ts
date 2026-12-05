@@ -37,7 +37,6 @@ import { PARTICLE_RECORD } from "@/engine/foundation/animation/particle-records"
 import { particleRandomTable } from "@/engine/foundation/animation/particle-program";
 import type { GpuTimingFrame, GraphRibbonRequest, ParticleGraphStep } from "../internal/gpu-contract";
 import {
-	GRAPH_WORKGROUP,
 	NEVER_STOPS,
 	particleGraphShader,
 	STEP_FROM,
@@ -441,8 +440,8 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 		for ( const page of busy ) {
 			page.steps[0] = page.stepCount;
 			page.stepBuffer = upload( page.stepBuffer, page.steps, STEPS_HEADER + page.stepCount * STEP_WORDS, label );
-			const groups = Math.ceil( page.stepCount / GRAPH_WORKGROUP );
-			dispatch( pass, graphPipeline!, [ planBuffer, page.buffer, page.stepBuffer, tableBuffer ], groups );
+			// One workgroup a step (particle-graph-shader.ts).
+			dispatch( pass, graphPipeline!, [ planBuffer, page.buffer, page.stepBuffer, tableBuffer ], page.stepCount );
 			page.stepCount = 0;
 		}
 		pass.end();

@@ -156,11 +156,13 @@ fn writeSlot( n: u32, b: i32 ) {
 	if ( ribbons >= 0 ) { writeRibbonTick( ribbonAt, s, snapshot, link ); }
 }
 
-fn writeTickRecords() {
+// This thread's share of the drawn emitters' slots: a slot's records read
+// its own words and the holder's, and write only its own blocks.
+fn writeTickRecords( local: u32 ) {
 	let emitters = pw( ${I.PLAN_EMITTERS}u );
 	for ( var n = 0u; n < emitters; n++ ) {
 		if ( ew( n, ${I.E_DRAWS}u ) == 0u ) { continue; }
-		for ( var b = 0; b < count( n ); b++ ) { writeSlot( n, b ); }
+		for ( var b = i32( local ); b < count( n ); b += i32( GRAPH_THREADS ) ) { writeSlot( n, b ); }
 	}
 }
 `;

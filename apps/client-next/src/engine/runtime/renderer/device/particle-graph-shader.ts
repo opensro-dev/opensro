@@ -3,17 +3,18 @@
 
 particle-graph-shader.ts - the EFP element tree, ticked on the GPU
 
-One invocation advances one particle graph instance from its last tick to
+One workgroup advances one particle graph instance from its last tick to
 the frame's target tick at the native 20 Hz (A2E980), in the order the
 native interpreter keeps within a graph: per tick, retirement of every
 live element (AF2A40), release of identities no descendant holds (AF2AC0),
 then every emitter parents first, each with its emission (AEFEA0), its
 births, its live elements' links (AF13D0) and commands (AF4410). An
-instance runs alone, so instances run concurrently; within one, every
-step stays sequential, as its order decides the random draws and the slot
-reuse. The tick ends by writing the records and ribbon tick frames of the
-emitters a primitive draws (particle-records.ts layout), which the
-particle presentation pass and the ribbon pass read without the CPU.
+instance runs alone, so instances run concurrently; within one, the
+simulation is its first thread's alone, as its order decides the random
+draws and the slot reuse. The tick ends by writing the records and ribbon
+tick frames of the emitters a primitive draws (particle-records.ts
+layout), which the particle presentation pass and the ribbon pass read
+without the CPU: a slot's are its own, so every thread writes its share.
 
 Each instance draws from its own cursor into the shared CRT table
 (particle-program.ts particleRandomTable): INFERENCE, the native cursor
@@ -49,7 +50,7 @@ export const STEP_UNIT = 9;
 export const STEP_TRANSFORM = 12;
 // The step buffer opens with the step count, then pads to a vec4.
 export const STEPS_HEADER = 4;
-// Invocations a workgroup.
+// Threads a workgroup; one workgroup a step.
 export const GRAPH_WORKGROUP = 64;
 // The stop of an emission that never stops: WGSL may assume no infinities.
 export const NEVER_STOPS = 3.0e38;
@@ -60,6 +61,7 @@ export const particleGraphShader = /* wgsl */ `
 @group(0) @binding(3) var<storage, read> table: array<f32>;
 
 const TICKS_PER_SECOND = 20.0;
+const GRAPH_THREADS = ${GRAPH_WORKGROUP}u;
 const TABLE_SIZE = ${RANDOM_TABLE_FLOATS}u;
 const NO_SLOT = -1;
 const MAX_SPHERE_ATTEMPTS = 5000;
@@ -839,18 +841,20 @@ fn stepTransform( at: u32 ) -> mat4x4f {
 	return m;
 }
 
-@compute @workgroup_size( ${GRAPH_WORKGROUP} )
-fn main( @builtin( global_invocation_id ) id: vec3u ) {
-	if ( id.x >= steps[0] ) { return; }
-	let at = ${STEPS_HEADER}u + id.x * ${STEP_WORDS}u;
+// Step at's words into this thread's privates.
+fn loadStep( at: u32 ) {
 	P = steps[at + ${STEP_PLAN}u];
 	S = steps[at + ${STEP_STATE}u];
-	let last = bitcast<i32>( steps[at + ${STEP_FROM}u] );
-	let goal = bitcast<i32>( steps[at + ${STEP_TARGET}u] );
 	clockStart = bitcast<i32>( steps[at + ${STEP_START}u] );
 	stopSeconds = bitcast<f32>( steps[at + ${STEP_STOP}u] );
 	keepRoots = steps[at + ${STEP_KEEP}u] != 0u;
 	unit = bitcast<f32>( steps[at + ${STEP_UNIT}u] );
+}
+
+// The instance's shift and ticks up to the step's target, in order.
+fn advance( at: u32 ) {
+	let last = bitcast<i32>( steps[at + ${STEP_FROM}u] );
+	let goal = bitcast<i32>( steps[at + ${STEP_TARGET}u] );
 	cursor = sw( ${I.ST_INDEX}u );
 	let shift = vec3f( bitcast<f32>( steps[at + ${STEP_SHIFT_X}u] ), 0.0, bitcast<f32>( steps[at + ${STEP_SHIFT_Z}u] ) );
 	if ( any( shift != vec3f( 0.0 ) ) ) { shiftSlots( shift ); }
@@ -861,6 +865,15 @@ fn main( @builtin( global_invocation_id ) id: vec3u ) {
 		for ( var t = last + 1; t <= goal; t++ ) { tickGraph( t, last, transform, held ); }
 	}
 	setw( ${I.ST_INDEX}u, cursor );
-	writeTickRecords();
+}
+
+@compute @workgroup_size( ${GRAPH_WORKGROUP} )
+fn main( @builtin( workgroup_id ) group: vec3u, @builtin( local_invocation_index ) local: u32 ) {
+	if ( group.x >= steps[0] ) { return; }
+	let at = ${STEPS_HEADER}u + group.x * ${STEP_WORDS}u;
+	loadStep( at );
+	if ( local == 0u ) { advance( at ); }
+	storageBarrier();
+	writeTickRecords( local );
 }
 `;
