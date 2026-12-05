@@ -123,5 +123,62 @@ skipped, and its last result is used again.
 | Extend the actor-snapshot and actor-clock contracts | Clock entries for moved steady actors (#5630) |
 | Publish versioned, complete snapshots; prevent torn or stale reads | Frozen rows and the journal sequence; renderer snapshots are owned copies (#5628) |
 | Keep local-player movement and camera responsive | The local mover is always mandatory and never deferred |
-| Move suitable expensive computations to jobs or workers; bounded buffers; no render-thread waits | Open: fullplan P1.4 (job system) |
+| Move suitable expensive computations to jobs or workers; bounded buffers; no render-thread waits | Superseded by the GPU-resident character scene below (owner decision 2026-12-06: no isolated functions in workers) |
 | Benchmark snapshot processing and communication costs | `fps-bench`, the presentation replay harness, and `stats().poseWork` |
+
+## GPU-resident character scene
+
+Owner decision 2026-12-06: the renderer's character preparation
+(`characters.prepare`) drops below 0.20 ms on the busy crowd by
+separating scene updates from rendering, not by moving functions into
+workers. A first worker slice (`actor-motion.ts` and `actor-advance.ts`)
+measured 0.32 ms a frame in all, too little to pay for replicating its
+inputs, so it was not built.
+
+- **Scene updates** run when an input changes: actor admission and
+  removal, equipment, animation transitions, effect lifecycle, batch
+  membership.
+- **Rendering** runs every display frame at its timestamp: the camera,
+  GPU animation sampling, movement interpolation, sockets, particles,
+  cloth and retained draw submission.
+
+### What runs at render frequency today
+
+Busy crowd, drag row (`fps-bench --at crowd --only drag --cpu`, 158 fps):
+`characters.prepare` takes 2.12 ms of a 5.62 ms frame.
+
+| Stage | ms/frame | Why it runs every frame |
+| --- | --- | --- |
+| `prepareGroup` | 0.96 | `batchPoseKey` is undefined whenever a row's `actor.time` changed, so every animated batch rebuilds its draws: `placeRows` (0.20) rewrites instance matrices from `actor.pose`, `drawRetainedParticles` (0.14), the palette streams' GPU sample requests (`gpuStream`, 0.10), `publishRows` (0.09), `groupFrame` (0.06) |
+| `simulate` | 0.26 | Emitter holder placement (`transformFor`) for every emitting actor |
+| `evaluateNeeded` | 0.28 | `poseFor` evaluates every visible pose's layers at the frame's seconds (`animation-pose.ts evaluate`, 0.11) and creates poses (0.07) |
+| `plan` | 0.23 | The batch plan is rebuilt from the frame's actors: `retainBatches`, `admitEmitter`, `rowCost`, `retainedBytes` |
+| `frameOf` | 0.10 | Frame actor sampling and hierarchy update |
+
+The two inputs that make retained draws impossible are the per-frame
+animation time (`actor.time`, `actor.layers`) and position (`actor.pose`).
+Both are continuous functions of time between transitions.
+
+### Design
+
+- **Persistent batch membership.** The plan is kept across frames and
+  changed only by admission, removal, model, equipment or visibility
+  changes. An unchanged actor set does not replan.
+- **GPU actor descriptors.** Each slot of the actor scene
+  (`actor-scene.ts`, already stable and dirty-uploaded through
+  `device/actor-table.ts`) gains its animation clocks and movement
+  interpolation parameters: per layer the clip, the time at a reference
+  timestamp, the rate and the weight ramp; for movement the start
+  position, velocity and heading at a reference timestamp. The runtime
+  writes a descriptor at a transition. The GPU evaluates time, weight and
+  position at the render timestamp.
+- **Retained draws.** With time and position out of the batch key, a
+  batch rebuilds only when its descriptors' identities change; the draws,
+  rows and palette requests of an unchanged batch are resubmitted as they
+  stand.
+- **The CPU keeps the logical clocks.** Sounds, animation events and
+  gameplay read the runtime's own clocks (`actor-advance.ts`) at their own
+  cadence; the descriptor only tells the GPU how to continue them.
+
+Order of work: persistent batch membership, then actor descriptors for
+animation clocks, then movement interpolation, then retained draws.
