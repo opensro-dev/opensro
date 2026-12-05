@@ -136,6 +136,8 @@ type Instance = {
 	readonly plan: number;
 	// This frame's step, as its index in its page's steps (-1: none).
 	step: number;
+	// Bumped each time a step is encoded: its records changed then only.
+	revision: number;
 };
 
 /*
@@ -445,7 +447,11 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 			page.stepCount = 0;
 		}
 		pass.end();
-		for ( const instance of instances.values() ) instance.step = -1;
+		for ( const instance of instances.values() ) {
+			if ( instance.step < 0 ) continue;
+			instance.revision++;
+			instance.step = -1;
+		}
 	}
 
 	/*
@@ -606,7 +612,7 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 			const state = image.state.slice();
 			state[ST_INDEX] = cursor;
 			device.queue.writeBuffer( page.buffer, offset * WORD_BYTES, state );
-			instances.set( id, { page, offset, words, image, plan: planOffset( image ), step: -1 } );
+			instances.set( id, { page, offset, words, image, plan: planOffset( image ), step: -1, revision: 0 } );
 			return id;
 		},
 		/*
@@ -648,6 +654,15 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 			for ( let r = 0; r < request.rows; r++ ) ribbonRow( request, r, vertex + r * rowVertices, descriptors );
 			copies.push( { vertex, vertices: request.rows * rowVertices, target, offset } );
 		},
+		/*
+		================
+		revision
+
+		How many steps of the instance were encoded; its records change only
+		then (-1: no such instance).
+		================
+		*/
+		revision: ( id: number ): number => instances.get( id )?.revision ?? -1,
 		/*
 		================
 		copyRecords

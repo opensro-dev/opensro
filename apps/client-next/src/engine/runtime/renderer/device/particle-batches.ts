@@ -29,6 +29,7 @@ import {
 	type Arena,
 	GROUP_BYTES,
 	GROUP_WORDS,
+	type GraphCopied,
 	INSTANCE_BYTES,
 	type Output,
 	type Page,
@@ -46,6 +47,8 @@ import type { createParticleMaterials, MaterialStore } from "./particle-material
 import type { ParticlePages } from "./particle-pages";
 
 // A page's staging buffers: dirty records, then the frame.
+// A graph row's copy memory that matches no instance.
+const NOT_COPIED = -1;
 const PAGE_RECORDS = 0;
 const PAGE_FRAME = 1;
 
@@ -212,23 +215,56 @@ export function createParticleBatches( ports: BatchPorts ) {
 
 	/*
 	================
+	graphCopied
+
+	The stream's copy memory, forgotten when its rows or its resident place
+	changed: every row then copies again.
+	================
+	*/
+	function graphCopied( stream: Stream ): GraphCopied {
+		let copied = stream.graphCopied;
+		if ( copied?.ids.length !== stream.rows ) {
+			copied = stream.graphCopied = {
+				ids: new Int32Array( stream.rows ),
+				revisions: new Float64Array( stream.rows ),
+				start: -1,
+				target: undefined
+			};
+		}
+		if ( copied.start === stream.outputStart && copied.target === staged.target.records ) return copied;
+		copied.ids.fill( NOT_COPIED );
+		copied.start = stream.outputStart;
+		copied.target = staged.target.records;
+		return copied;
+	}
+
+	/*
+	================
 	copyGraphRows
 
 	Each graph row's records from its instance's state into the stream's
-	resident records, after the staged CPU records.
+	resident records, after the staged CPU records. A row copies only when
+	its instance stepped since (its revision) or another took the row:
+	records change on a tick, a few times a second, not every frame.
 	================
 	*/
 	function copyGraphRows( stream: Stream ) {
 		const rows = stream.graphRows;
 		if ( !rows ) return;
+		const copied = graphCopied( stream );
 		recordCopy.emitter = rows.emitter;
 		recordCopy.slots = stream.slots;
 		recordCopy.target = staged.target.records;
 		for ( let r = 0; r < stream.rows; r++ ) {
-			recordCopy.id = rows.instances[r]!;
-			if ( recordCopy.id < 0 ) continue;
+			const id = rows.instances[r]!, revision = ports.graphs.revision( id );
+			// A row without an instance had its records hidden: copy again.
+			if ( id < 0 ) copied.ids[r] = NOT_COPIED;
+			if ( id < 0 || (copied.ids[r] === id && copied.revisions[r] === revision) ) continue;
+			recordCopy.id = id;
 			recordCopy.offset = (stream.outputStart + r * stream.slots) * RECORD_BYTES;
-			ports.graphs.copyRecords( staged.encoder, recordCopy );
+			if ( !ports.graphs.copyRecords( staged.encoder, recordCopy ) ) continue;
+			copied.ids[r] = id;
+			copied.revisions[r] = revision;
 		}
 	}
 

@@ -284,6 +284,7 @@ export function createParticlePresentation( device: GPUDevice, retire: Retire = 
 			changed: new Uint8Array( count ),
 			gpuRows: undefined,
 			graphRows: undefined,
+			graphCopied: undefined,
 			empty: false
 		};
 		streams.set( draw, stream );
