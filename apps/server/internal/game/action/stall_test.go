@@ -68,8 +68,10 @@ TestStallOpenValueAndEmptyStall
 #4490 U18-08, the open-for-business arm: a value of 2 or more is
 refused with the native 0x31 (not the generic invalid-operation
 byte, which would print a wrong line on the client), and opening
-with nothing on the table answers the nothing-to-sell byte the
-v1.150 client's own stall table carries.
+with nothing on the table opens the stall: the native arm checks
+nothing but the value, the server carries no nothing-to-sell
+refusal, and the browser client sends this open for an empty
+stall too, so the old 0x0C answer was a live divergence (#5747).
 ================
 */
 func TestStallOpenValueAndEmptyStall(t *testing.T) {
@@ -81,11 +83,11 @@ func TestStallOpenValueAndEmptyStall(t *testing.T) {
 	if out := rt.HandleStallEdit(testDivision, owner, stallEdit(wire.StallEditOpen, 2, 0)); !bytes.Equal(out.Frames[0].Payload, []byte{2, wire.StallErrBadOpenValue}) {
 		t.Fatalf("open value 2 answered %+v, want [02 31]", out.Frames)
 	}
-	if out := rt.HandleStallEdit(testDivision, owner, stallEdit(wire.StallEditOpen, 1, 0)); !bytes.Equal(out.Frames[0].Payload, []byte{2, wire.StallErrNothingToSell}) {
-		t.Fatalf("empty open answered %+v, want [02 0c]", out.Frames)
+	if out := rt.HandleStallEdit(testDivision, owner, stallEdit(wire.StallEditOpen, 1, 0)); !bytes.Equal(out.Frames[0].Payload, []byte{1, wire.StallEditOpen, 1, 0}) {
+		t.Fatalf("empty open answered %+v, want the open success", out.Frames)
 	}
-	if s, ok := rt.Stalls.Get(testDivision, owner.Name); !ok || s.Open {
-		t.Fatalf("the stall opened anyway: %+v", s)
+	if s, ok := rt.Stalls.Get(testDivision, owner.Name); !ok || !s.Open {
+		t.Fatalf("the empty stall did not open: %+v", s)
 	}
 }
 
@@ -840,6 +842,36 @@ func TestStallGreetingRefusalKeepsTheNativeByte(t *testing.T) {
 	long := strings.Repeat("a", stall.TextLimit+1)
 	out := rt.HandleStallEdit(testDivision, owner, stallEdit(wire.StallEditGreeting, wire.NewWriter(8).WStr(long).Payload()...))
 	stallSilentRefusal(t, out, wire.OpStallEditResult, wire.StallErrGreeting)
+}
+
+/*
+================
+TestStallTextCapCountsWideUnits
+
+#5747 (audit U18-08): the title and greeting cap counts the units
+the stall reads carry, not characters. Natively the reader's own
+string length is compared to 0x40 (title 1..64, else 0x3C09;
+greeting up to 64, else 0x3C0A); on this port's wire a read unit
+is a wide (UTF-16) unit - the count the wstr carries and the
+client's own input clips by - so a character above the BMP counts
+two. 33 such characters (66 units, 33 runes) are refused on the
+create, the greeting edit and the title edit; 32 (exactly 64
+units) pass.
+================
+*/
+func TestStallTextCapCountsWideUnits(t *testing.T) {
+	over := strings.Repeat("\U0001F600", 33)
+	atCap := strings.Repeat("\U0001F600", 32)
+	rt, owner, _, _ := stallFixture(t)
+	out := rt.HandleStallCreate(testDivision, owner, wire.NewWriter(16).WStr(over).Payload())
+	stallSilentRefusal(t, out, wire.OpStallCreateResult, wire.StallErrNameLength)
+	if out := rt.HandleStallCreate(testDivision, owner, wire.NewWriter(16).WStr(atCap).Payload()); !bytes.Equal(out.Frames[0].Payload, []byte{1}) {
+		t.Fatalf("a 64-unit title was refused: %+v", out.Frames)
+	}
+	out = rt.HandleStallEdit(testDivision, owner, stallEdit(wire.StallEditGreeting, wire.NewWriter(8).WStr(over).Payload()...))
+	stallSilentRefusal(t, out, wire.OpStallEditResult, wire.StallErrGreeting)
+	out = rt.HandleStallEdit(testDivision, owner, stallEdit(wire.StallEditTitle, wire.NewWriter(8).WStr(over).Payload()...))
+	stallSilentRefusal(t, out, wire.OpStallEditResult, wire.StallErrNameLength)
 }
 
 /*
