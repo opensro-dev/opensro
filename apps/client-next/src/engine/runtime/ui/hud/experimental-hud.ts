@@ -484,13 +484,12 @@ export const EXPERIMENTAL_TABS: readonly ExperimentalTab[] = [
 					},
 					{
 						// Port-only, not native (#4962): these entries have
-						// no native counterpart; the row only adds the
-						// System-menu entries, over the shard's SRO_MAIN_MENU
-						// switch.
+						// no native counterpart; the row only adds the Main
+						// Menu entries, over the shard's SRO_MAIN_MENU switch.
 						key: "mainMenu",
 						id: "experimental-main-menu",
 						label: "Main menu",
-						description: "System menu: event schedule, achievements and changelog."
+						description: "Main menu: event schedule, achievements and changelog."
 					},
 					{
 						// Port-only, not native (#3925): the title screens

@@ -4,8 +4,9 @@
 main-menu-view.ts - the Main Menu window as draw operations
 
 Port-only, not native (#3256). The Main Menu is the shell the epic's
-features open their windows from; this slice (#4961) builds the shell
-and its first entry, and each later child adds its own entry here.
+features open their windows from; #4961 built the shell and its first
+entry (Unique History), and each later child adds its own entry here -
+#4962's three (Event Schedule, Achievements, Changelog) among them.
 An entry shows only while its own Experimental row is on - off, the
 entry is absent - so the menu lists exactly what the player turned
 on, plus Settings, which opens the native Option window. The window
@@ -78,6 +79,9 @@ exists. A later child adds its field and its entry together.
 */
 export interface MainMenuFlags {
 	readonly uniqueHistory: boolean;
+	// #4962: the shard runs the Main Menu entries (SRO_MAIN_MENU) and
+	// the player turned their Experimental row on (ui.ts combines both).
+	readonly mainMenu: boolean;
 }
 
 /*
@@ -93,6 +97,17 @@ export function mainMenuEntries( flags: MainMenuFlags ): readonly MainMenuEntry[
 	const entries: MainMenuEntry[] = [];
 	if ( flags.uniqueHistory ) {
 		entries.push( { key: "uniqueHistory", label: "Unique History", action: "open-window:Unique History" } );
+	}
+	// Port-only, not native (#4962): Event Schedule hands off to the
+	// existing Event Calendar window (#3922); Achievements and Changelog
+	// are their own windows. They began as System-menu rows and moved
+	// here when this shell landed, as #4962's PR promised.
+	if ( flags.mainMenu ) {
+		entries.push(
+			{ key: "eventSchedule", label: "Event Schedule", action: "open-window:Event Calendar" },
+			{ key: "achievements", label: "Achievements", action: "open-window:Achievements" },
+			{ key: "changelog", label: "Changelog", action: "open-window:Changelog" }
+		);
 	}
 	entries.push( { key: "settings", label: "Settings", action: "open-window:Option" } );
 	return entries;

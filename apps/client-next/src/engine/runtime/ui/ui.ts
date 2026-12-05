@@ -1223,10 +1223,7 @@ import {
 	JOB_HONOR_MENU_ID,
 	ATTENDANCE_CALENDAR_MENU_ID,
 	COLLECTION_BOOK_MENU_ID,
-	MAIN_MENU_MENU_ID,
-	EVENT_SCHEDULE_MENU_ID,
-	ACHIEVEMENTS_MENU_ID,
-	CHANGELOG_MENU_ID
+	MAIN_MENU_MENU_ID
 } from "@/engine/foundation/ui/system-menu";
 import {
 	bagTabRow,
@@ -1785,14 +1782,7 @@ export function createUi( ports: UiPorts ) {
 		// Every port row here carries a literal English label - the native
 		// rows resolve hudCopy(node.text) - so the entry keeps the caption's
 		// words ("Collection book", UIIT_PAG_COLLECTION_WINDOW) as its label.
-		[COLLECTION_BOOK_MENU_ID]: { label: "Collection book", action: "open-window:Collection Book" },
-		// Port-only, not native (#4962): the Main Menu entries. Event
-		// Schedule hands off to the existing Event Calendar window (#3922);
-		// Achievements and Changelog are their own windows. All three appear
-		// only while the shard runs them (see systemMenuExtras).
-		[EVENT_SCHEDULE_MENU_ID]: { label: "Event Schedule", action: "open-window:Event Calendar" },
-		[ACHIEVEMENTS_MENU_ID]: { label: "Achievements", action: "open-window:Achievements" },
-		[CHANGELOG_MENU_ID]: { label: "Changelog", action: "open-window:Changelog" }
+		[COLLECTION_BOOK_MENU_ID]: { label: "Collection book", action: "open-window:Collection Book" }
 	};
 
 	/*
@@ -1808,18 +1798,16 @@ export function createUi( ports: UiPorts ) {
 		if ( experimental.state().saved.jobHonor ) extras.push( JOB_HONOR_MENU_ID );
 		if ( experimental.state().saved.attendanceCalendar ) extras.push( ATTENDANCE_CALENDAR_MENU_ID );
 		// The Main Menu stands while any of its children's rows is on
-		// (today Unique History's, #4961; later children extend this).
-		if ( experimental.state().saved.uniqueHistory ) extras.push( MAIN_MENU_MENU_ID );
+		// (Unique History's, #4961; the Main Menu entries', #4962 - those
+		// list only while the shard also runs them; the draw combines
+		// both gates).
+		if ( experimental.state().saved.uniqueHistory || experimental.state().saved.mainMenu ) {
+			extras.push( MAIN_MENU_MENU_ID );
+		}
 		// The shard's own switch, not an Experimental row: the book's
 		// snapshot arrived, its catalogue is published and both windows'
 		// layouts decoded (#4898), so the row never opens an empty frame.
 		if ( collectionBook.on() && resLayoutResources.collection() ) extras.push( COLLECTION_BOOK_MENU_ID );
-		// Port-only, not native (#4962): the Main Menu entries need both the
-		// Experimental row and the shard's SRO_MAIN_MENU switch (published at
-		// world entry); off on either, the menu offers none of them.
-		if ( experimental.state().saved.mainMenu && view?.gameplay?.mainMenu === true ) {
-			extras.push( EVENT_SCHEDULE_MENU_ID, ACHIEVEMENTS_MENU_ID, CHANGELOG_MENU_ID );
-		}
 		return extras;
 	}
 	const companionPotions = createCompanionPotions( pageStorage() );
@@ -18885,7 +18873,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					// features open from, drawn from the operations
 					// main-menu-view.ts shapes; its buttons carry the
 					// open-window ids this page already dispatches.
-					const entries = mainMenuEntries( experimental.state().saved );
+					// #4962's entries list only while the shard runs them
+					// (SRO_MAIN_MENU, published at world entry) as well as
+					// their Experimental row; the shell's other children
+					// read their own rows (main-menu-view.ts).
+					const entries = mainMenuEntries( {
+						uniqueHistory: experimental.state().saved.uniqueHistory,
+						mainMenu: experimental.state().saved.mainMenu && next.gameplay?.mainMenu === true
+					} );
 					const height = mainMenuHeight( entries.length );
 					const admission = beginWindow();
 					const menuOps = mainMenuView( {

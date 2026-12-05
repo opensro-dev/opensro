@@ -3,10 +3,11 @@
 
 main-menu.test.mjs - the Main Menu entries in the production UI
 
-Port-only, not native (#4962): the System menu gains Event Schedule,
-Achievements and Changelog only while both the Experimental Main Menu
-row and the shard's SRO_MAIN_MENU switch (published at world entry as
-gameplay.mainMenu) are on. Event Schedule hands off to the existing
+Port-only, not native (#4962): the Main Menu window lists Event
+Schedule, Achievements and Changelog only while both the Experimental
+Main Menu row and the shard's SRO_MAIN_MENU switch (published at world
+entry as gameplay.mainMenu) are on; the System menu's Main Menu row
+stands while their row is on. Event Schedule hands off to the existing
 Event Calendar window; Achievements shows the snapshot's level; the
 Changelog reads the catalogue's published notes. These tests drive the
 production UI with the row and the switch in every combination.
@@ -79,22 +80,40 @@ function begin( t, rowOn, switchOn ) {
 	return { f, settle };
 }
 
-test("with row and switch on, the menu offers all three entries", t => {
-	const { f } = begin( t, true, true );
+/*
+================
+openMenu
+
+From begin's System menu into the Main Menu window.
+================
+*/
+function openMenu( f, settle ) {
+	f.ui.event( { kind: "activate", id: "open-window:Main Menu" } );
+	settle( 2 );
+}
+
+test("with row and switch on, the Main Menu offers all three entries", t => {
+	const { f, settle } = begin( t, true, true );
+	assert.ok( f.hasText( "Main Menu" ), "the System menu stands the Main Menu row" );
+	openMenu( f, settle );
 	assert.ok( f.hasText( "Event Schedule" ) );
 	assert.ok( f.hasText( "Achievements" ) );
 	assert.ok( f.hasText( "Changelog" ) );
+	assert.ok( f.hasText( "Settings" ) );
 });
 
-test("with the row on and the switch off, the menu offers none of them", t => {
-	const { f } = begin( t, true, false );
+test("with the row on and the switch off, the Main Menu offers none of them", t => {
+	const { f, settle } = begin( t, true, false );
+	openMenu( f, settle );
+	assert.ok( f.hasText( "Settings" ), "the shell itself still opens" );
 	assert.ok( !f.hasText( "Event Schedule" ) );
 	assert.ok( !f.hasText( "Achievements" ) );
 	assert.ok( !f.hasText( "Changelog" ) );
 });
 
-test("with the switch on and the row off, the menu offers none of them", t => {
+test("with the switch on and the row off, no Main Menu row stands", t => {
 	const { f } = begin( t, false, true );
+	assert.ok( !f.hasText( "Main Menu" ) );
 	assert.ok( !f.hasText( "Event Schedule" ) );
 	assert.ok( !f.hasText( "Achievements" ) );
 	assert.ok( !f.hasText( "Changelog" ) );
@@ -102,6 +121,7 @@ test("with the switch on and the row off, the menu offers none of them", t => {
 
 test("Event Schedule hands off to the existing Event Calendar window", t => {
 	const { f, settle } = begin( t, true, true );
+	openMenu( f, settle );
 	f.ui.event( { kind: "activate", id: "open-window:Event Calendar" } );
 	settle( 2 );
 	assert.ok( settle( 1 ).controls.some( control => control.id === "close-window:Event Calendar" ) );
@@ -109,6 +129,7 @@ test("Event Schedule hands off to the existing Event Calendar window", t => {
 
 test("Achievements opens and shows the snapshot's level", t => {
 	const { f, settle } = begin( t, true, true );
+	openMenu( f, settle );
 	f.ui.event( { kind: "activate", id: "open-window:Achievements" } );
 	settle( 2 );
 	assert.ok( settle( 1 ).controls.some( control => control.id === "close-window:Achievements" ) );
@@ -141,6 +162,7 @@ test("the server's SRO_MAIN_MENU switch reaches the HUD snapshot and clears on a
 
 test("Changelog opens onto its catalogue window", t => {
 	const { f, settle } = begin( t, true, true );
+	openMenu( f, settle );
 	f.ui.event( { kind: "activate", id: "open-window:Changelog" } );
 	settle( 2 );
 	assert.ok( settle( 1 ).controls.some( control => control.id === "close-window:Changelog" ) );
