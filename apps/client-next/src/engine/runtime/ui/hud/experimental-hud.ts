@@ -497,7 +497,7 @@ export const EXPERIMENTAL_TABS: readonly ExperimentalTab[] = [
 						key: "mainMenu",
 						id: "experimental-main-menu",
 						label: "Main menu",
-						description: "Main menu: event schedule, achievements and changelog."
+						description: "Main menu: events, achievements and changelog."
 					},
 					{
 						// Port-only, not native (#3925): the title screens
