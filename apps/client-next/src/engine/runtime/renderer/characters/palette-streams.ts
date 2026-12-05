@@ -39,6 +39,9 @@ type Stream = {
 	previous: Pose[];
 	versions: number[];
 	length: number;
+	// data's first length words, the view the draw uploads: rebuilt only when
+	// length changes, so a frame that uploads nothing allocates no view.
+	words: Float32Array;
 	revision: number;
 	mappingChanged: boolean;
 	cpuValid: boolean;
@@ -60,13 +63,15 @@ export function createPaletteStreams( model: CharacterModel, capacity: number ) 
 		const key = bindings.get( primitive ) ?? primitive;
 		let stream = canonical.get( key );
 		if ( !stream ) {
+			const data = new Float32Array( capacity * key.joints.length * PALETTE_FLOATS );
 			stream = {
 				primitive: key,
-				data: new Float32Array( capacity * key.joints.length * PALETTE_FLOATS ),
+				data,
 				offsets: new Uint32Array( capacity ),
 				previous: [],
 				versions: [],
 				length: 0,
+				words: data.subarray( 0, 0 ),
 				revision: 0,
 				mappingChanged: true,
 				cpuValid: true
@@ -172,6 +177,7 @@ export function createPaletteStreams( model: CharacterModel, capacity: number ) 
 			stream.mappingChanged = true;
 		}
 		stream.length = ordered.length * stream.primitive.joints.length * PALETTE_FLOATS;
+		if ( stream.words.length !== stream.length ) stream.words = stream.data.subarray( 0, stream.length );
 	}
 	return {
 		streams,
