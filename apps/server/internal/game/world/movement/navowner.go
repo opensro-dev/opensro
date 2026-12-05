@@ -259,6 +259,10 @@ type navWalk struct {
 	// marks with result bit 0x80 (#5345). Almost every chord has none,
 	// so the slice stays nil.
 	sightEntries []float64
+	// sightRegion[i] says the mesh sightEntries[i] entered carries
+	// its header-flags bit 3: that entry also sets the move test's
+	// result bit 0x100, which clears the line outright (#5345).
+	sightRegion []bool
 }
 
 // enteredFlaggedBefore reports whether the walk entered an object across
@@ -276,6 +280,29 @@ func (w *navWalk) enteredFlaggedBefore(t float64) bool {
 	}
 	for _, at := range w.sightEntries {
 		if at <= t {
+			return true
+		}
+	}
+	return false
+}
+
+// enteredFlaggedRegionBefore reports whether a flagged entry at or
+// before chord fraction t crossed into a mesh whose header-flags
+// bit 3 is set: the entry the native move test answers with result
+// bit 0x100 alongside 0x80 (#5345). Same window as
+// enteredFlaggedBefore: an entry past the stop point never marked
+// the leg.
+/*
+================
+navWalk.enteredFlaggedRegionBefore
+================
+*/
+func (w *navWalk) enteredFlaggedRegionBefore(t float64) bool {
+	if w == nil {
+		return false
+	}
+	for i, at := range w.sightEntries {
+		if at <= t && w.sightRegion[i] {
 			return true
 		}
 	}
@@ -577,6 +604,7 @@ func (v *WaterValidator) outdoorOwnerWalk(from simulation.Spawn, fromOwner simul
 		walk.bridges = append(walk.bridges, [2]float64{visit, at})
 		if entryFlags&sightEntryEdgeFlag != 0 {
 			walk.sightEntries = append(walk.sightEntries, at)
+			walk.sightRegion = append(walk.sightRegion, entered.mesh.regionFlag)
 		}
 		stand, t = entered, at
 	}
