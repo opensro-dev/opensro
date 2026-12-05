@@ -51,6 +51,7 @@ conversation hooks; then the programme composition below.
 */
 func (game *gameplayPlane) wireQuestDoors(quests *quest.Runtime) {
 	quests.PlanInventory = game.items.PlanQuestInventory
+	quests.RewardRoom = game.items.QuestRewardRoom
 	quests.SpawnQuestMonster = func(character *enterworld.Character, request simulation.QuestMonsterSpawn) bool {
 		return game.items.SpawnQuestMonster(game.divisionID, character, request)
 	}
