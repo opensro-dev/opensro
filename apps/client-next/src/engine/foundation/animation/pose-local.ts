@@ -48,12 +48,12 @@ export function createLocalPose( model: CharacterModel ) {
 		rotationData = restRotations.slice(),
 		scaleData = restScales.slice();
 	const translations = model.nodes.map( ( _, i ) =>
-		translationData.subarray( i * VECTOR_WIDTH, ( i + 1 ) * VECTOR_WIDTH )
+		translationData.subarray( i * VECTOR_WIDTH, (i + 1) * VECTOR_WIDTH )
 	);
 	const rotations = model.nodes.map( ( _, i ) =>
-		rotationData.subarray( i * QUATERNION_WIDTH, ( i + 1 ) * QUATERNION_WIDTH )
+		rotationData.subarray( i * QUATERNION_WIDTH, (i + 1) * QUATERNION_WIDTH )
 	);
-	const scales = model.nodes.map( ( _, i ) => scaleData.subarray( i * VECTOR_WIDTH, ( i + 1 ) * VECTOR_WIDTH ) );
+	const scales = model.nodes.map( ( _, i ) => scaleData.subarray( i * VECTOR_WIDTH, (i + 1) * VECTOR_WIDTH ) );
 	const pass = model.nodes.map( () => [
 		new Float32Array( VECTOR_WIDTH ),
 		new Float32Array( QUATERNION_WIDTH ),

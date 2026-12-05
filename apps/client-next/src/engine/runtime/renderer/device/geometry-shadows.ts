@@ -83,7 +83,13 @@ export function createGeometryShadows( ports: ShadowPorts ) {
 		const meta = registry.metadata.get( draw ), buffers = registry.buffers.get( draw );
 		if ( !meta || !buffers ) return undefined;
 		const image = meta.image ? images.texture( meta.image ) : undefined;
-		return { instances: meta.drawn.instances, material: meta.material, skin: meta.skin, bones: meta.drawn.bones, image };
+		return {
+			instances: meta.drawn.instances,
+			material: meta.material,
+			skin: meta.skin,
+			bones: meta.drawn.bones,
+			image
+		};
 	}
 
 	/*

@@ -62,7 +62,7 @@ export function createPosePalette( model: CharacterModel, globals: readonly Floa
 		if ( found ) return found;
 		found = Array.from(
 			primitive.joints,
-			( _, i ) => primitive.inverseBind.subarray( i * MATRIX_FLOATS, ( i + 1 ) * MATRIX_FLOATS )
+			( _, i ) => primitive.inverseBind.subarray( i * MATRIX_FLOATS, (i + 1) * MATRIX_FLOATS )
 		);
 		inverseViews.set( primitive, found );
 		return found;

@@ -160,7 +160,13 @@ export function createActorTable( ports: ActorTablePorts ) {
 	*/
 	function writeRun( from: number, to: number ) {
 		const words = (to - from) * ACTOR_RECORD;
-		device.queue.writeBuffer( buffer!, from * RECORD_BYTES, table as Float32Array<ArrayBuffer>, from * ACTOR_RECORD, words );
+		device.queue.writeBuffer(
+			buffer!,
+			from * RECORD_BYTES,
+			table as Float32Array<ArrayBuffer>,
+			from * ACTOR_RECORD,
+			words
+		);
 		dirty.fill( 0, from, to );
 	}
 

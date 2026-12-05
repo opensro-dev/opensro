@@ -125,7 +125,7 @@ export function createActorScene() {
 	let changedSlots = new Int32Array( INITIAL_SLOTS ), changedMasks = new Uint16Array( INITIAL_SLOTS );
 	let changedCount = 0;
 	const changedOwners: (object | null)[] = [];
-	const published: { -readonly [K in keyof ActorSceneUpdate]: ActorSceneUpdate[K] } = {
+	const published: { -readonly [K in keyof ActorSceneUpdate]: ActorSceneUpdate[K]; } = {
 		table,
 		capacity,
 		count: 0,

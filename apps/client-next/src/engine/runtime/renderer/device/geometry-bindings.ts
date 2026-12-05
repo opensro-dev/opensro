@@ -128,7 +128,9 @@ drop region.
 ================
 */
 function variantBinding( meta: Pick<DrawMeta, "rowStates" | "weather" | "compacted"> ): GPUBindGroupEntry[] {
-	if ( meta.rowStates ) return [ { binding: BIND_ROW_STATES, resource: meta.compacted?.rowStates ?? meta.rowStates } ];
+	if ( meta.rowStates ) {
+		return [ { binding: BIND_ROW_STATES, resource: meta.compacted?.rowStates ?? meta.rowStates } ];
+	}
 	return meta.weather ? [ { binding: BIND_WEATHER, resource: meta.weather } ] : [];
 }
 
