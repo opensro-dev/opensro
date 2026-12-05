@@ -877,5 +877,6 @@ func cloneMissionRuntime(source *MissionRuntime) *MissionRuntime {
 	}
 	clone := *source
 	clone.EventGuideStateMask = clonePointer(source.EventGuideStateMask)
+	clone.BubbleGuideStateMask = clonePointer(source.BubbleGuideStateMask)
 	return &clone
 }

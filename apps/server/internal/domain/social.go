@@ -45,6 +45,14 @@ func SwapFriends(character *Character, next []FriendRecord) {
 type MissionRuntime struct {
 	EventGuideStateMask          *int64 `json:"eventGuideStateMask,omitempty"`
 	EventGuideStateMaskUpdatedAt string `json:"eventGuideStateMaskUpdatedAt,omitempty"`
+	// BubbleGuideStateMask is the beginner bubble's seen-article
+	// record (#5735 slice 2): bit i is "the bubble for guide event
+	// article i+1 was shown". It is the SECOND guide plane and never
+	// reuses the event-popup mask above. The shipped guide has 21
+	// articles, so live masks stay far below the JSON number
+	// precision limit (2^53).
+	BubbleGuideStateMask          *int64 `json:"bubbleGuideStateMask,omitempty"`
+	BubbleGuideStateMaskUpdatedAt string `json:"bubbleGuideStateMaskUpdatedAt,omitempty"`
 }
 
 // ResolveEventGuideStateMask returns the persisted mask or zero.
@@ -160,12 +168,28 @@ func (character *Character) snapshotWith(clone func(*Character) *Character) *Cha
 		mission.EventGuideStateMaskUpdatedAt =
 			character.Mission.EventGuideStateMaskUpdatedAt
 	}
+	stampBubbleGuideLocked(character, &mission)
 	characterPublicationMu.Unlock()
 
 	statPoints := coerceInt(snapshot.StatPoints, 0, 0xffff, 0)
 	snapshot.StatPoints = &statPoints
 	snapshot.Mission = &mission
 	return snapshot
+}
+
+// stampBubbleGuideLocked carries the bubble plane's mask + stamp
+// into snapshotWith's narrow mission rebuild. characterPublicationMu
+// is held.
+func stampBubbleGuideLocked(character *Character, mission *MissionRuntime) {
+	if character.Mission == nil {
+		return
+	}
+	if character.Mission.BubbleGuideStateMask != nil {
+		bubble := *character.Mission.BubbleGuideStateMask
+		mission.BubbleGuideStateMask = &bubble
+	}
+	mission.BubbleGuideStateMaskUpdatedAt =
+		character.Mission.BubbleGuideStateMaskUpdatedAt
 }
 
 // MutateMission publishes a replacement mission record. Callers that persist
@@ -181,4 +205,20 @@ func MutateMission(
 	next := mutate(character.Mission)
 	character.Mission = &next
 	characterPublicationMu.Unlock()
+}
+
+// ResolveBubbleGuideStateMask returns the persisted bubble mask or
+// zero: Mission.BubbleGuideStateMask read under the publication lock.
+// The mask is accepted verbatim on the ack lane (the 0x707B posture,
+// last write wins) and read back bit-for-bit here.
+func ResolveBubbleGuideStateMask(character *Character) uint64 {
+	if character == nil {
+		return 0
+	}
+	characterPublicationMu.Lock()
+	defer characterPublicationMu.Unlock()
+	if character.Mission == nil || character.Mission.BubbleGuideStateMask == nil {
+		return 0
+	}
+	return uint64(*character.Mission.BubbleGuideStateMask)
 }
