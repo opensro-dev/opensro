@@ -101,8 +101,9 @@ func (s *MonsterState) createSummonLocked(state *divisionMonsterState, parent mo
 		return nil, false
 	}
 	pose := mover.LivePoseAt(nowMs, nil)
+	parentCodename := parent.Ref.BaseCodename()
 	var created []monster.Instance
-	for _, entry := range skill.Entries {
+	for entryIndex, entry := range skill.Entries {
 		if entry.RefObjID == 0 {
 			continue
 		}
@@ -117,11 +118,9 @@ func (s *MonsterState) createSummonLocked(state *divisionMonsterState, parent mo
 			if s.counter >= domain.MaxMonsterGIDCounter {
 				break
 			}
-			// The banded spawn-radius draw: 70/101 outer third, 20/101
-			// middle, 11/101 inner;
-			// then a uniform radius within that third and a uniform angle.
-			spawn := summonRingPoint(ref.RefObjID, pose, radius, s.randomWord)
-			spawn, valid := s.resolveSpawnGround(spawn, pose.Y)
+			// The banded spawn-radius draw (summonRingPoint), unless
+			// the summoner is a Pharaoh god naming this child's place.
+			spawn, valid := s.resolveSpawnGround(summonSpawnPoint(parentCodename, skill, entryIndex, ref, pose, radius, s.randomWord), pose.Y)
 			if !valid {
 				continue
 			}
@@ -132,6 +131,7 @@ func (s *MonsterState) createSummonLocked(state *divisionMonsterState, parent mo
 				GMSpawned: parent.GMSpawned,
 				Nest:      monster.NestRow{SpawnPoint: spawn, HasRarityOverride: true, RarityOverride: entry.Grade & 15}}
 			child.CurrentHP = child.EffectiveMaxHP()
+			bindLinkedBody(state, parentCodename, parent, &child)
 			if tactics, found := monster.ResolveSummonTactics(ref, entry.Grade, s.random); found {
 				child.SummonSightRange = tactics.SightRange
 				child.Nest.NativeTacticsFlags = tactics.NativeFlags
@@ -164,6 +164,79 @@ func (s *MonsterState) createSummonLocked(state *divisionMonsterState, parent mo
 	parent = finishSummonAction(parent, nowMs)
 	state.instances.set(parent.Gid, parent)
 	return created, true
+}
+
+/*
+================
+summonSpawnPoint
+
+One summoned child's landing point: a Pharaoh god's children stand on
+the god's named places (monster.TempleSummonPlace) and consume no ring
+draw; every other summoner's child takes the banded ring draw. The
+caller still owns the ground resolve, so a refused point skips the
+child as before.
+================
+*/
+func summonSpawnPoint(parentCodename string, skill monster.SummonSkill, entryIndex int, ref monster.MonsterRef, pose monster.Pose, radius float64, draw func() uint32) monster.SpawnPoint {
+	if place, named := monster.TempleSummonPlace(parentCodename, skill.SkillCodename, entryIndex, ref.BaseCodename()); named {
+		return normalizeGeneratedMonsterSpawn(monster.SpawnPoint{RefObjID: ref.RefObjID, RegionID: pose.RegionID, X: pose.X + place.X, Y: pose.Y + place.Y, Z: pose.Z + place.Z})
+	}
+	return summonRingPoint(ref.RefObjID, pose, radius, draw)
+}
+
+/*
+================
+linkedSummon
+
+One side of a linked god/body bond: the partner's gid and whether
+this side is the body (mode 1). The bond is population state on
+purpose: the tick's leg snapshots copy every hot instance, so a fact
+only a linked pair carries must not ride the 2 KB instance — the same
+reason the pillar death latch lives off it (monster_storage.go).
+================
+*/
+type linkedSummon struct {
+	partner uint32
+	body    bool
+}
+
+// linkSummonedPair records both sides of a god/body bond.
+func (state *divisionMonsterState) linkSummonedPair(godGID, bodyGID uint32) {
+	if state.linkedSummons == nil {
+		state.linkedSummons = make(map[uint32]linkedSummon)
+	}
+	state.linkedSummons[godGID] = linkedSummon{partner: bodyGID}
+	state.linkedSummons[bodyGID] = linkedSummon{partner: godGID, body: true}
+}
+
+// unlinkSummonedPair forgets both sides of the bond gid stands in.
+func (state *divisionMonsterState) unlinkSummonedPair(gid uint32) {
+	pair, linked := state.linkedSummons[gid]
+	if !linked {
+		return
+	}
+	delete(state.linkedSummons, gid)
+	if other, ok := state.linkedSummons[pair.partner]; ok && other.partner == gid {
+		delete(state.linkedSummons, pair.partner)
+	}
+}
+
+/*
+================
+bindLinkedBody
+
+Stands a linked body in its untouchable mode and records the pair
+bond when a summon created one; every other child is untouched. The
+god's later death strikes the body and the body's own death only
+clears the bond; monsterstate applies both transitions.
+================
+*/
+func bindLinkedBody(state *divisionMonsterState, parentCodename string, parent monster.Instance, child *monster.Instance) {
+	if !monster.LinkedSummonBody(parentCodename, child.Ref.BaseCodename()) {
+		return
+	}
+	child.BodyStatus = monster.LinkedBodyStatus()
+	state.linkSummonedPair(parent.Gid, child.Gid)
 }
 
 // Recovery releases the action reservation. Selector completion already
