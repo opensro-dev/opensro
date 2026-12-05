@@ -839,16 +839,6 @@
 			"consumer": "src/engine/runtime/renderer/renderer.ts"
 		},
 		{
-			"consumer": "src/engine/runtime/renderer/characters/characters.ts",
-			"provider": "src/engine/runtime/renderer/characters/actor-snapshots.ts",
-			"functions": [
-				"createActorSnapshots",
-				"update",
-				"stats",
-				"reset"
-			]
-		},
-		{
 			"functions": [
 				"upload",
 				"release"
@@ -959,28 +949,49 @@
 			]
 		},
 		{
-			"consumer": "src/engine/runtime/renderer/characters/characters.ts",
+			"consumer": "src/engine/runtime/renderer/characters/character-batches.ts",
+			"provider": "src/engine/runtime/renderer/device/geometry.ts",
+			"functions": [
+				"release"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/characters/character-draws.ts",
 			"provider": "src/engine/runtime/renderer/device/geometry.ts",
 			"functions": [
 				"upload",
 				"updateInstances",
 				"updateBones",
-				"release",
 				"updateTransform",
-				"updatePositions",
-				"updateIndices",
-				"updateMaterialColors",
-				"updateTextureTransform",
 				"updateEquipmentGlow",
-				"updateRowStates",
 				"presentParticles",
-				"updateTextureFactor",
 				"writeVertices",
 				"writeClothStream"
 			]
 		},
 		{
-			"consumer": "src/engine/runtime/renderer/characters/characters.ts",
+			"consumer": "src/engine/runtime/renderer/characters/character-ribbons.ts",
+			"provider": "src/engine/runtime/renderer/device/geometry.ts",
+			"functions": [
+				"upload",
+				"updateTransform",
+				"updatePositions",
+				"updateIndices"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/characters/character-modifiers.ts",
+			"provider": "src/engine/runtime/renderer/device/geometry.ts",
+			"functions": [
+				"updateMaterialColors",
+				"updateTextureTransform",
+				"updateEquipmentGlow",
+				"updateRowStates",
+				"updateTextureFactor"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/characters/character-models.ts",
 			"provider": "src/engine/runtime/renderer/device/images.ts",
 			"functions": [
 				"upload",
@@ -2321,7 +2332,7 @@
 			]
 		},
 		{
-			"consumer": "src/engine/runtime/renderer/characters/characters.ts",
+			"consumer": "src/engine/runtime/renderer/characters/character-poses.ts",
 			"provider": "src/engine/runtime/frame-work.ts",
 			"functions": [
 				"level",
@@ -2377,14 +2388,14 @@
 		},
 		{
 			"consumer": "src/engine/foundation/animation/cloth.ts",
-			"provider": "src/engine/runtime/renderer/characters/characters.ts",
+			"provider": "src/engine/runtime/renderer/characters/character-cloth.ts",
 			"functions": [
 				"clothRandom"
 			]
 		},
 		{
 			"consumer": "src/engine/foundation/animation/cloth-stream.ts",
-			"provider": "src/engine/runtime/renderer/characters/characters.ts",
+			"provider": "src/engine/runtime/renderer/characters/character-cloth.ts",
 			"functions": [
 				"current",
 				"keep",
@@ -2392,7 +2403,7 @@
 			]
 		},
 		{
-			"consumer": "src/engine/runtime/renderer/characters/characters.ts",
+			"consumer": "src/engine/runtime/renderer/characters/character-cloth.ts",
 			"provider": "src/engine/runtime/random/random.ts",
 			"functions": [
 				"range"
@@ -4258,23 +4269,44 @@
 			"reason": "Resource owner injected by characters.ts; the catalogue reports each rejected manifest."
 		},
 		{
-			"file": "src/engine/runtime/renderer/characters/characters.ts",
+			"file": "src/engine/runtime/renderer/characters/character-poses.ts",
+			"expression": "probe?.characterCount",
+			"function": "ownedPose",
+			"kind": "callback",
+			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
+		},
+		{
+			"file": "src/engine/runtime/renderer/characters/character-poses.ts",
 			"expression": "probe?.characterCount",
 			"function": "resolvePose",
 			"kind": "callback",
 			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
 		},
 		{
-			"file": "src/engine/runtime/renderer/characters/characters.ts",
+			"file": "src/engine/runtime/renderer/characters/character-poses.ts",
+			"expression": "probe?.characterMark",
+			"function": "evaluateNeeded",
+			"kind": "callback",
+			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
+		},
+		{
+			"file": "src/engine/runtime/renderer/characters/character-poses.ts",
+			"expression": "probe?.characterCount",
+			"function": "retireUnneeded",
+			"kind": "callback",
+			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
+		},
+		{
+			"file": "src/engine/runtime/renderer/characters/character-draws.ts",
 			"expression": "probe?.characterBatch",
-			"function": "prepareGroup",
+			"function": "countBatch",
 			"kind": "callback",
 			"reason": "Optional synchronous frame-owner census of admitted batch variants and submitted geometry. Absent in ordinary timing and production; never changes grouping or draw order."
 		},
 		{
 			"file": "src/engine/runtime/renderer/characters/characters.ts",
 			"expression": "probe?.characterBegin",
-			"function": "prepare",
+			"function": "beginFrame",
 			"kind": "callback",
 			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
 		},
@@ -4293,56 +4325,49 @@
 			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
 		},
 		{
-			"file": "src/engine/runtime/renderer/characters/characters.ts",
+			"file": "src/engine/runtime/renderer/characters/batch-plan.ts",
 			"expression": "probe?.characterCount",
 			"function": "retireUnplanned",
 			"kind": "callback",
 			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
 		},
 		{
-			"file": "src/engine/runtime/renderer/characters/characters.ts",
+			"file": "src/engine/runtime/renderer/characters/character-rows.ts",
 			"expression": "probe?.characterCount",
 			"function": "instanceRows",
 			"kind": "callback",
 			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
 		},
 		{
-			"file": "src/engine/runtime/renderer/characters/characters.ts",
+			"file": "src/engine/runtime/renderer/characters/character-batches.ts",
 			"expression": "probe?.characterCount",
 			"function": "admitBatch",
 			"kind": "callback",
 			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
 		},
 		{
-			"file": "src/engine/runtime/renderer/characters/characters.ts",
+			"file": "src/engine/runtime/renderer/characters/batch-plan.ts",
 			"expression": "probe?.characterMark",
 			"function": "countPlan",
 			"kind": "callback",
 			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
 		},
 		{
-			"file": "src/engine/runtime/renderer/characters/characters.ts",
+			"file": "src/engine/runtime/renderer/characters/batch-plan.ts",
 			"expression": "probe?.characterCount",
 			"function": "countPlan",
 			"kind": "callback",
 			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
 		},
 		{
-			"file": "src/engine/runtime/renderer/characters/characters.ts",
-			"expression": "probe?.characterMark",
-			"function": "evaluateNeededPoses",
-			"kind": "callback",
-			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
-		},
-		{
-			"file": "src/engine/runtime/renderer/characters/characters.ts",
+			"file": "src/engine/runtime/renderer/characters/character-ribbons.ts",
 			"expression": "probe?.characterCount",
 			"function": "drawRibbon",
 			"kind": "callback",
 			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
 		},
 		{
-			"file": "src/engine/runtime/renderer/characters/characters.ts",
+			"file": "src/engine/runtime/renderer/characters/character-draws.ts",
 			"expression": "probe?.characterCount",
 			"function": "drawParticles",
 			"kind": "callback",

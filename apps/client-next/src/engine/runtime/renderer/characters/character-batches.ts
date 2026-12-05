@@ -1,0 +1,306 @@
+/*
+===========================================================================
+
+character-batches.ts - the character renderer's draw batches and their
+storage lifetime
+
+Owns every batch (CharacterBatch) by key and the draws of retired models
+still waiting for a geometry release. Visibility changes a batch's active
+rows, not its storage: a batch keeps its capacity band (the plan decides
+which it keeps, batch-plan.ts), the budget charges the padded storage,
+and GPU submission uses only live rows.
+
+A model's batches are its plain key and each variant key batchKey
+suffixes "\0" + state; a variant holds palette streams of its own, and
+one missed at retirement would outlive its model with a GPU animation row
+still bound to the retired model's identity.
+
+===========================================================================
+*/
+import type { CharacterActor } from "@/engine/contracts/character";
+import type { GeometryCommands, GeometryDraw } from "../internal/gpu-contract";
+import { createPaletteStreams } from "./palette-streams";
+import { createParticleStream } from "./particle-streams";
+import type { CharacterBatch, ModelResource, PrepareFrame } from "./character-types";
+import type { RenderHooks } from "./render-hooks";
+
+// A variant batch key's separator after its model id (batchKey).
+const VARIANT_SEPARATOR = "\0";
+// Floats in an instance matrix, and in one row's appearance (color, window).
+const MATRIX_FLOATS = 16;
+const APPEARANCE_FLOATS = 8;
+
+/*
+================
+batchSignature
+
+The preview flag and the gids a batch draws, in row order.
+================
+*/
+function batchSignature( preview: boolean, rows: readonly CharacterActor[] ): string {
+	return String( preview ) + ":" + rows.map( row => row.gid ).join( "," );
+}
+
+/*
+================
+newBatch
+
+A batch's storage for capacity rows of resource, signed for rows.
+================
+*/
+function newBatch(
+	resource: ModelResource,
+	rows: readonly CharacterActor[],
+	signature: string,
+	capacity: number
+): CharacterBatch {
+	const { model, plan } = resource;
+	const streams = plan.sharedPalette ? createPaletteStreams( model, capacity ) : undefined;
+	const instances = new Float32Array( capacity * MATRIX_FLOATS );
+	return {
+		signature,
+		capacity,
+		gids: rows.map( row => row.gid ),
+		draws: [],
+		instances,
+		drawn: instances.subarray( 0, 0 ),
+		times: new Float64Array( capacity ).fill( NaN ),
+		streams,
+		palettes: streams ?
+			streams.streams.map( s => s.data ) :
+			model.primitives.map( p =>
+				new Float32Array(
+					capacity * (p.emission?.capacity ?? p.emission?.births.length ?? 1) * p.joints.length *
+						MATRIX_FLOATS
+				)
+			),
+		particles: model.primitives.map( ( p, index ) =>
+			p.emission && !p.ribbon ? createParticleStream( model, index, capacity ) : undefined
+		),
+		appearances: model.primitives.map( p =>
+			!p.emission && (p.materialFrames || rows[0]!.materialTint) ?
+				new Float32Array( capacity * APPEARANCE_FLOATS ) :
+				undefined
+		),
+		ribbons: [],
+		idleSince: NaN,
+		idlePrepares: 0,
+		model: rows[0]!.model,
+		bytes: plan.batchBytes( capacity )
+	};
+}
+
+/*
+================
+createCharacterBatches
+================
+*/
+export function createCharacterBatches( hooks: RenderHooks ) {
+	const batches = new Map<string, CharacterBatch>();
+	// Draws of models retired outside a prepare pass (retireModels under
+	// budget pressure, as in a hidden tab, which draws nothing). The next
+	// full pass releases them through the geometry commands.
+	let retiredDraws: GeometryDraw[] = [];
+
+	/*
+	================
+	keysOfModel
+
+	Every batch key model id owns: the plain key and each variant key.
+	================
+	*/
+	function keysOfModel( id: string ): string[] {
+		const keys: string[] = [];
+		for ( const key of batches.keys() ) {
+			if ( key === id || key.startsWith( id + VARIANT_SEPARATOR ) ) keys.push( key );
+		}
+		return keys;
+	}
+
+	/*
+	================
+	releaseDraws
+	================
+	*/
+	function releaseDraws( geometry: GeometryCommands, draws: readonly GeometryDraw[] ) {
+		for ( const draw of draws ) geometry.release( draw );
+	}
+
+	/*
+	================
+	reviveCloth
+
+	A kept batch starts its cloth afresh where a batch used to be made
+	anew: back from idle, or at a row count whose planned capacity
+	differs. Its solvers' state (clothStreams, cloth, clothInputs) is the
+	last wearer's, which a new wearer must not inherit.
+	================
+	*/
+	function reviveCloth( batch: CharacterBatch, plan: ModelResource["plan"], capacity: number ) {
+		const revived = Number.isFinite( batch.idleSince ) ||
+			plan.capacity( Math.max( batch.gids.length, 1 ) ) !== capacity;
+		if ( !revived ) return;
+		batch.clothStreams = undefined;
+		batch.cloth = undefined;
+		batch.clothInputs = undefined;
+	}
+
+	return {
+		get: ( id: string ) => batches.get( id ),
+		values: () => batches.values(),
+		entries: () => batches.entries(),
+		/*
+		================
+		drawCount
+		================
+		*/
+		drawCount(): number {
+			let count = 0;
+			for ( const batch of batches.values() ) count += batch.draws.length;
+			return count;
+		},
+		/*
+		================
+		release
+
+		Releases batch id's draws through geometry and forgets it.
+		================
+		*/
+		release( geometry: GeometryCommands, id: string ) {
+			releaseDraws( geometry, batches.get( id )?.draws ?? [] );
+			batches.delete( id );
+		},
+		/*
+		================
+		retireModel
+
+		CPU bookkeeping only: a retired model's batches leave now, their draws
+		wait in retiredDraws for the next full prepare pass, so this may run
+		between frames.
+		================
+		*/
+		retireModel( id: string ) {
+			for ( const key of keysOfModel( id ) ) {
+				const batch = batches.get( key );
+				if ( batch ) retiredDraws.push( ...batch.draws );
+				batches.delete( key );
+			}
+		},
+		/*
+		================
+		releaseModel
+
+		Releases a model's batches before the model is forgotten, so a failed
+		release leaves it resident for the retry.
+		================
+		*/
+		releaseModel( geometry: GeometryCommands, id: string ) {
+			for ( const key of keysOfModel( id ) ) {
+				releaseDraws( geometry, batches.get( key )?.draws ?? [] );
+				batches.delete( key );
+			}
+		},
+		/*
+		================
+		releaseRetired
+
+		A draw leaves the list only once released, so a failed release is
+		retried by the next pass.
+		================
+		*/
+		releaseRetired( geometry: GeometryCommands ) {
+			while ( retiredDraws.length ) {
+				geometry.release( retiredDraws[retiredDraws.length - 1]! );
+				retiredDraws.pop();
+			}
+		},
+		/*
+		================
+		admitBatch
+
+		The batch's storage for these rows: the batch id holds when kept (the
+		plan's keptBatch), else a new one at the planned capacity.
+		================
+		*/
+		admitBatch(
+			frame: PrepareFrame,
+			id: string,
+			rows: readonly CharacterActor[],
+			resource: ModelResource,
+			kept: boolean
+		) {
+			const probe = hooks.probe();
+			const signature = batchSignature( frame.preview, rows );
+			const capacity = resource.plan.capacity( rows.length );
+			let batch = batches.get( id );
+			const membershipChanged = batch?.signature !== signature;
+			if ( !batch || !kept ) {
+				if ( batch ) releaseDraws( frame.geometry, batch.draws );
+				batch = newBatch( resource, rows, signature, capacity );
+				batches.set( id, batch );
+				probe?.characterCount( "batch-creations" );
+			}
+			reviveCloth( batch, resource.plan, capacity );
+			batch.idleSince = NaN;
+			const countChanged = batch.gids.length !== rows.length;
+			if ( membershipChanged ) {
+				batch.signature = signature;
+				batch.gids = rows.map( row => row.gid );
+				batch.poseKey = undefined;
+			}
+			// A kept batch may hold a band more than the rows plan (keptBatch).
+			return { batch, capacity: batch.capacity, countChanged };
+		},
+		/*
+		================
+		dropBatch
+
+		Releases a batch the plan resized or dropped.
+		================
+		*/
+		dropBatch( geometry: GeometryCommands, id: string, batch: CharacterBatch ) {
+			releaseDraws( geometry, batch.draws );
+			batches.delete( id );
+		},
+		/*
+		================
+		drawnInstances
+
+		The batch's instance words for rows rows, kept while the count holds:
+		every primitive of every batch took a new view each frame.
+		================
+		*/
+		drawnInstances( batch: CharacterBatch, rows: number ): Float32Array {
+			if ( batch.drawn.length !== rows * MATRIX_FLOATS ) {
+				batch.drawn = batch.instances.subarray( 0, rows * MATRIX_FLOATS );
+			}
+			return batch.drawn;
+		},
+		/*
+		================
+		invalidate
+
+		Drops device-bound handles: the device that drew them is gone.
+		================
+		*/
+		invalidate() {
+			batches.clear();
+			retiredDraws = [];
+		},
+		/*
+		================
+		dispose
+		================
+		*/
+		dispose( geometry: GeometryCommands | null ) {
+			for ( const batch of batches.values() ) {
+				for ( const draw of batch.draws ) geometry?.release( draw );
+			}
+			for ( const draw of retiredDraws ) geometry?.release( draw );
+			retiredDraws = [];
+			batches.clear();
+		}
+	};
+}
+
+export type CharacterBatches = ReturnType<typeof createCharacterBatches>;

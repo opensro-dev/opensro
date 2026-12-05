@@ -1,0 +1,697 @@
+/*
+===========================================================================
+
+character-poses.ts - every actor's evaluated pose for the frame
+
+Owns the pose evaluators: the pose each actor of the frame resolved to
+(shared between actors whose inputs are identical, or its own), the owned
+evaluators with their level of detail and last sample, the frame budget's
+order and gates, and the reports of missing clips and refused GPU poses.
+Within a prepared frame an actor resolves once; a held or deferred pose
+keeps its last sample. The counters only grow (cpuEvaluations, poseWork),
+so a measurement window subtracts two readings.
+
+===========================================================================
+*/
+import type { CharacterActor, CharacterModel } from "@/engine/contracts/character";
+import type { Degradation } from "@/engine/contracts/network";
+import { createPoseLod } from "@/engine/foundation/animation/pose-lod";
+import { RENDERED_ACTORS, type createCharacterPlanCaches } from "@/engine/foundation/animation/character-budget";
+import { POSE_CPU_REASONS, type PoseCpuReason } from "@/engine/foundation/animation/animation-pose";
+import { createCharacterPose } from "./animation/animation";
+import type { CharacterModels } from "./character-models";
+import type { CharacterPose } from "./character-types";
+import type { RenderHooks } from "./render-hooks";
+
+// Missing-clip reports one renderer holds between takes: each pose evaluator
+// already reports a name once, so this only bounds an undrained owner.
+const MAX_POSE_DEGRADATIONS = 32;
+// Pose ages are reported in milliseconds of the presentation clock.
+const MS_PER_SECOND = 1000;
+// A crowded actor shares a pose only below this crowd fraction.
+const SHARE_CROWD_FRACTION = .75;
+// The frame work levels (FrameWork.level) and the cosmetic resample
+// interval, in seconds, each imposes.
+const WORK_LEVEL_HIGH = 2;
+const WORK_LEVEL_LOW = 1;
+const HIGH_INTERVAL = .1;
+const LOW_INTERVAL = .05;
+// A pose never sampled, in the budget order (oldest first).
+const NEVER_SAMPLED = -1;
+
+type OwnedPose = {
+	model: string;
+	pose: CharacterPose;
+	lod: ReturnType<typeof createPoseLod>;
+	clips: CharacterModel["clips"];
+	sampled?: number;
+	clip?: string;
+};
+type SharedSample = { actor: CharacterActor; pose: CharacterPose; };
+
+/*
+================
+cpuPoseReason
+
+The first primitive that keeps a model off the GPU palette path
+(characterSharedPalette), named for the diagnostics.
+================
+*/
+function cpuPoseReason( model: CharacterModel ): string {
+	for ( const primitive of model.primitives ) {
+		if ( primitive.emission ) return "emitter";
+		if ( primitive.ribbon ) return "ribbon";
+		if ( primitive.billboard ) return "billboard";
+		if ( !primitive.geometry.joints || !primitive.geometry.weights ) return "unskinned primitive";
+	}
+	return "unknown";
+}
+
+/*
+================
+sameLayers
+
+Whether two layer lists request the same clips, times, loops, weights and
+lanes.
+================
+*/
+function sameLayers( x: CharacterActor["layers"], y: CharacterActor["layers"] ): boolean {
+	if ( x === y ) return true;
+	if ( !x || !y || x.length !== y.length ) return false;
+	for ( let i = 0; i < x.length; i++ ) {
+		const l = x[i]!, r = y[i]!;
+		if ( l.clip !== r.clip || l.time !== r.time || l.loop !== r.loop ) return false;
+		if ( l.weight !== r.weight || l.lane !== r.lane ) return false;
+	}
+	return true;
+}
+
+/*
+================
+samePoseInputs
+
+Whether two actors request the same evaluated pose: the inputs
+CharacterPose.evaluate and bodyVolume read (clip, time, loop, and each
+layer's clip, time, loop, weight and lane). Layer rate and activation are
+presentation state the pose never reads. Replaces a JSON key built for
+every actor every frame.
+================
+*/
+function samePoseInputs( a: CharacterActor, b: CharacterActor ): boolean {
+	if ( a.clip !== b.clip || a.time !== b.time || a.loop !== b.loop ) return false;
+	// A rotated bone is the actor's own (spine-aim.ts).
+	if ( a.boneRotation || b.boneRotation ) return false;
+	if ( a.bodyVolume?.index !== b.bodyVolume?.index || a.bodyVolume?.female !== b.bodyVolume?.female ) return false;
+	return sameLayers( a.layers, b.layers );
+}
+
+/*
+================
+createPoseOrder
+
+The order in which the needed actors' poses are evaluated, in one
+renderer-owned scratch. Without a frame budget it is frame order. With one,
+protected (non-optional) actors come first, then the oldest sample (none
+counts as -1); Array.prototype.sort is stable, so ties keep frame order.
+Each key is read once, before any pose is evaluated, so the comparator does
+no lookups. Only needed actors are keyed: a stable sort of a subsequence
+keeps the relative order a sort of the whole frame gives it. The returned
+array is reused by the next call.
+================
+*/
+export function createPoseOrder() {
+	let optional = new Uint8Array( RENDERED_ACTORS );
+	let sampled = new Float64Array( RENDERED_ACTORS );
+	const needed: CharacterActor[] = [];
+	const indices: number[] = [];
+	const ordered: CharacterActor[] = [];
+	const compare = ( a: number, b: number ) => optional[a]! - optional[b]! || sampled[a]! - sampled[b]!;
+	return function order(
+		frameActors: readonly CharacterActor[],
+		wanted: ReadonlySet<number>,
+		sample?: ( gid: number ) => number | undefined
+	): readonly CharacterActor[] {
+		needed.length = 0;
+		for ( const actor of frameActors ) {
+			if ( wanted.has( actor.gid ) ) needed.push( actor );
+		}
+		if ( !sample ) return needed;
+		if ( optional.length < needed.length ) {
+			optional = new Uint8Array( needed.length );
+			sampled = new Float64Array( needed.length );
+		}
+		indices.length = 0;
+		for ( let i = 0; i < needed.length; i++ ) {
+			const actor = needed[i]!;
+			optional[i] = actor.animationLod?.optional ? 1 : 0;
+			sampled[i] = sample( actor.gid ) ?? NEVER_SAMPLED;
+			indices.push( i );
+		}
+		indices.sort( compare );
+		ordered.length = 0;
+		for ( const index of indices ) ordered.push( needed[index]! );
+		return ordered;
+	};
+}
+
+/*
+================
+createCharacterPoses
+================
+*/
+export function createCharacterPoses(
+	models: CharacterModels,
+	planCaches: ReturnType<typeof createCharacterPlanCaches>,
+	hooks: RenderHooks
+) {
+	const poses = new Map<number, { model: string; pose: CharacterPose; }>();
+	// Borrowing an identical frame result must not replace an actor's scratch.
+	// At most one owned evaluator per needed actor, already charged by the
+	// frame's characterPoseBytes reservation. Both maps retire together.
+	const ownedPoses = new Map<number, OwnedPose>();
+	const degradations: Degradation[] = [];
+	// Each model and reason a GPU refusal was reported for (reportGpuRefusal).
+	const reportedRefusals = new Set<string>();
+	const poseOrder = createPoseOrder();
+	const sampledPose = ( gid: number ) => ownedPoses.get( gid )?.sampled;
+	let poseSeconds = 0, deferPoses = false;
+	// A frame may contain many instances requesting exactly the same model
+	// pose. Share only identical inputs; particles retain independent mutable
+	// age samples. Indexed by model, then sample time; samePoseInputs
+	// settles the rest.
+	let framePoses: Map<string, Map<number, SharedSample[]>> | null = null;
+	// The pose each actor of the frame being prepared already resolved to.
+	// A body is asked once to draw and once more by every effect it holds.
+	let framePosed: Map<CharacterActor, CharacterPose> | null = null;
+	let poseRequests = 0, poseEvaluations = 0, poseSharingHits = 0, poseCreations = 0;
+	// CPU pose evaluations of owned evaluators that have since retired. The
+	// stats add the live ones, so cpuEvaluations only grows: a measurement
+	// window may subtract two readings even when peers leave or change model.
+	let retiredCpuEvaluations = 0;
+	// The same for each reason a CPU pass ran (POSE_CPU_REASONS).
+	const retiredCpuReasons = Object.fromEntries( POSE_CPU_REASONS.map( reason => [ reason, 0 ] ) ) as Record<
+		PoseCpuReason,
+		number
+	>;
+	// The pose work since the renderer began, never reset, so a measurement
+	// window subtracts two readings (stats().poseWork): poses the crowd
+	// gate held, optional poses the frame budget deferred, evaluations an
+	// input forced past both gates, and the milliseconds those took.
+	const poseWork = { held: 0, deferred: 0, mandatory: 0, mandatoryMs: 0 };
+
+	/*
+	================
+	retireOwned
+
+	Folds a retiring evaluator's CPU counters into the retired totals.
+	================
+	*/
+	function retireOwned( state: OwnedPose ) {
+		retiredCpuEvaluations += state.pose.cpuEvaluations();
+		state.pose.addCpuReasons( retiredCpuReasons );
+	}
+
+	/*
+	================
+	sharedPose
+
+	A pose another actor of the frame evaluated from the same inputs.
+	================
+	*/
+	function sharedPose( actor: CharacterActor ): CharacterPose | undefined {
+		const candidates = framePoses?.get( actor.model )?.get( actor.time );
+		for ( const candidate of candidates ?? [] ) {
+			if ( samePoseInputs( candidate.actor, actor ) ) return candidate.pose;
+		}
+		return undefined;
+	}
+
+	/*
+	================
+	ownedPose
+
+	The actor's own evaluator for model: a new one when it has none or its
+	model changed, its clip catalogue extended to model's. Returns whether
+	the catalogue changed.
+	================
+	*/
+	function ownedPose( actor: CharacterActor, model: CharacterModel ): { state: OwnedPose; catalogChanged: boolean; } {
+		let state = ownedPoses.get( actor.gid );
+		if ( !state || state.model !== actor.model ) {
+			if ( state ) retireOwned( state );
+			state = {
+				model: actor.model,
+				pose: createCharacterPose( model, planCaches.nodeChannels ),
+				lod: createPoseLod(),
+				clips: model.clips
+			};
+			poseCreations++;
+			const probe = hooks.probe();
+			probe?.characterCount( "pose-created" );
+			ownedPoses.set( actor.gid, state );
+		}
+		// The current render plan reserves expanded pose storage before this
+		// evaluator is needed. Catalog publication itself allocates no per-peer
+		// scratch, including for actors deferred by the frame residency budget.
+		const catalogChanged = state.clips !== model.clips;
+		for ( let index = state.clips.length; catalogChanged && index < model.clips.length; index++ ) {
+			state.pose.admitClip( model.clips[index]! );
+		}
+		state.clips = model.clips;
+		return { state, catalogChanged };
+	}
+
+	/*
+	================
+	resampleInterval
+
+	How long a cosmetic pose may stand at the frame work's level.
+	================
+	*/
+	function resampleInterval(): number {
+		const frameWork = hooks.frameWork();
+		const level = frameWork?.level();
+		if ( level === WORK_LEVEL_HIGH ) return HIGH_INTERVAL;
+		return level === WORK_LEVEL_LOW ? LOW_INTERVAL : 0;
+	}
+
+	/*
+	================
+	deferredByBudget
+
+	Whether a cosmetic pose keeps its last sample: the frame budget is spent,
+	or its sample is younger than the work level's interval.
+	================
+	*/
+	function deferredByBudget( state: OwnedPose ): boolean {
+		if ( state.sampled === undefined ) return false;
+		const frameWork = hooks.frameWork();
+		if ( frameWork?.remaining() === 0 ) return true;
+		return poseSeconds >= state.sampled && poseSeconds - state.sampled < resampleInterval();
+	}
+
+	/*
+	================
+	mustSample
+
+	Whether an input forces the pose past both gates: a new catalogue, a
+	cold or changed clip, a protected actor, an event layer, a rotated bone.
+	================
+	*/
+	function mustSample( actor: CharacterActor, state: OwnedPose, catalogChanged: boolean ): boolean {
+		return catalogChanged || state.sampled === undefined || state.clip !== actor.clip ||
+			actor.animationLod?.optional === false || actor.layers?.some( layer => layer.lane === "event" ) ||
+			!!actor.boneRotation;
+	}
+
+	/*
+	================
+	takeMissing
+
+	A clip the model lacks played the rest pose (animation-pose.ts): each is
+	reported once, naming the model, instead of failing the renderer.
+	================
+	*/
+	function takeMissing( actor: CharacterActor, pose: CharacterPose ) {
+		for ( const clip of pose.takeMissingClips() ) {
+			if ( degradations.length >= MAX_POSE_DEGRADATIONS ) return;
+			const message = `Missing animation ${clip} on ${actor.model}`;
+			degradations.push( { code: "animation-clip-missing", message } );
+		}
+	}
+
+	/*
+	================
+	evaluateOwned
+
+	Samples the actor's own evaluator for its inputs. An emitter's skeleton
+	waits for a consumer: graph-drawn particles and ribbons never read it
+	(PoseDeferral).
+	================
+	*/
+	function evaluateOwned(
+		actor: CharacterActor,
+		state: OwnedPose,
+		plan: { emission: boolean; sharedPalette: boolean; }
+	) {
+		const pose = state.pose;
+		pose.bodyVolume( actor.bodyVolume?.index, actor.bodyVolume?.female );
+		pose.setBoneRotation( actor.boneRotation?.bone ?? "", actor.boneRotation?.rotation ?? null );
+		const deferral = plan.emission ? "consumer" : deferPoses && plan.sharedPalette;
+		if ( pose.evaluate( actor.clip, actor.time, actor.loop, actor.layers, deferral ) ) poseEvaluations++;
+		takeMissing( actor, pose );
+		state.sampled = poseSeconds;
+		state.clip = actor.clip;
+	}
+
+	/*
+	================
+	offerShare
+
+	Lists the actor's evaluated pose for the frame's later identical inputs.
+	================
+	*/
+	function offerShare( actor: CharacterActor, pose: CharacterPose ) {
+		let samples = framePoses!.get( actor.model );
+		if ( !samples ) {
+			samples = new Map();
+			framePoses!.set( actor.model, samples );
+		}
+		const sameTime = samples.get( actor.time );
+		if ( sameTime ) sameTime.push( { actor, pose } );
+		else samples.set( actor.time, [ { actor, pose } ] );
+	}
+
+	/*
+	================
+	resolvePose
+
+	The actor's pose for its inputs: a pose another actor of the frame
+	evaluated from the same inputs, or its own, sampled when its level of
+	detail and the frame's work budget allow.
+	================
+	*/
+	function resolvePose( actor: CharacterActor ): CharacterPose | null {
+		const resource = models.get( actor.model ), model = resource?.model;
+		if ( !model ) return null;
+		const lod = actor.animationLod;
+		const share = !!framePoses && !resource!.plan.emission &&
+			(!lod || !lod.crowded || lod.fraction < SHARE_CROWD_FRACTION);
+		const shared = share ? sharedPose( actor ) : undefined;
+		if ( shared ) {
+			poseSharingHits++;
+			poses.set( actor.gid, { model: actor.model, pose: shared } );
+			return shared;
+		}
+		const { state, catalogChanged } = ownedPose( actor, model );
+		poses.set( actor.gid, state );
+		const optional = lod?.optional && !actor.attachment && !actor.mountedOn && !resource!.plan.emission;
+		const forced = mustSample( actor, state, catalogChanged );
+		const lodAllowed = !lod || state.lod.sample( lod.fraction, lod.crowded, poseSeconds );
+		if ( optional && !forced && deferredByBudget( state ) ) {
+			const probe = hooks.probe();
+			probe?.characterCount( "cosmetic-pose-deferred" );
+			poseWork.deferred++;
+			return state.pose;
+		}
+		// A cold evaluator contains only rest transforms. Resource replacement,
+		// action entry and protected actors must initialize before any LOD gate.
+		if ( !forced && !lodAllowed ) {
+			poseWork.held++;
+			return state.pose;
+		}
+		const frameWork = hooks.frameWork();
+		const started = forced || optional && frameWork ? performance.now() : 0;
+		evaluateOwned( actor, state, resource!.plan );
+		const spent = started ? performance.now() - started : 0;
+		if ( optional && frameWork ) frameWork.spend( spent );
+		if ( forced ) {
+			poseWork.mandatory++;
+			poseWork.mandatoryMs += spent;
+		}
+		if ( share ) offerShare( actor, state.pose );
+		return state.pose;
+	}
+
+	/*
+	================
+	poseAges
+
+	How old the owned poses' last samples are at the last prepared frame,
+	in milliseconds: the largest and the mean. A pose the gates held keeps
+	its age; an evaluated one is 0.
+	================
+	*/
+	function poseAges(): { max: number; mean: number; } {
+		let max = 0, sum = 0, count = 0;
+		for ( const state of ownedPoses.values() ) {
+			if ( state.sampled === undefined ) continue;
+			const age = Math.max( 0, poseSeconds - state.sampled ) * MS_PER_SECOND;
+			max = Math.max( max, age );
+			sum += age;
+			count++;
+		}
+		return { max, mean: count ? sum / count : 0 };
+	}
+
+	/*
+	================
+	poseFor
+
+	Reuse one actor pose evaluation across geometry, attachment and socket
+	consumers. Within a prepared frame an actor is resolved once
+	(resolvePose): a holder was resolved again for every effect on it, its
+	sharing lookup, level-of-detail gate and input comparison each time.
+	================
+	*/
+	function poseFor( actor: CharacterActor ): CharacterPose | null {
+		poseRequests++;
+		const posed = framePosed?.get( actor );
+		if ( posed ) return posed;
+		const pose = resolvePose( actor );
+		if ( pose ) framePosed?.set( actor, pose );
+		return pose;
+	}
+
+	/*
+	================
+	eligibilityRow
+
+	Adds one unique pose to the eligibility census.
+	================
+	*/
+	function eligibilityRow( census: ReturnType<typeof emptyCensus>, model: string, pose: CharacterPose ) {
+		const plan = models.get( model )?.plan;
+		if ( plan && !plan.sharedPalette ) {
+			const row = census.cpuModels.get( model );
+			if ( row ) row.actors++;
+			else census.cpuModels.set( model, { actors: 1, reason: cpuPoseReason( models.get( model )!.model ) } );
+		}
+		const sample = pose.gpuSample();
+		if ( !sample ) {
+			const reason = pose.gpuRefusal() ?? "unknown";
+			census.cpuSampleReasons[reason] = (census.cpuSampleReasons[reason] ?? 0) + 1;
+			return;
+		}
+		census.gpuSamples++;
+		const linear = sample.layers.every( layer =>
+			layer.clip.channels.every( channel => channel.interpolation === "LINEAR" )
+		);
+		if ( linear ) census.linearSamples++;
+		if ( plan?.sharedPalette ) census.sharedPaletteSamples++;
+		if ( plan?.cloth ) census.clothSamples++;
+		if ( plan?.sharedPalette ) census.gpuPaletteSamples++;
+	}
+
+	/*
+	================
+	emptyCensus
+	================
+	*/
+	function emptyCensus() {
+		return {
+			gpuSamples: 0,
+			linearSamples: 0,
+			sharedPaletteSamples: 0,
+			clothSamples: 0,
+			gpuPaletteSamples: 0,
+			// Why a pose stays on the CPU: its model's first primitive the GPU
+			// palette path cannot take (characterSharedPalette).
+			cpuModels: new Map<string, { actors: number; reason: string; }>(),
+			// Why the GPU sampler refused each pose it did not take (gpuRefusal).
+			cpuSampleReasons: {} as Record<string, number>
+		};
+	}
+
+	return {
+		poseFor,
+		evaluations: () => poseEvaluations,
+		/*
+		================
+		current
+
+		The pose an actor resolved to this frame, without resolving it.
+		================
+		*/
+		current: ( gid: number ) => poses.get( gid ),
+		/*
+		================
+		resident
+
+		The actor's retained pose when it belongs to model (a pose retained
+		from a replaced model cannot palette this model's primitives).
+		================
+		*/
+		resident( gid: number, model: string ): CharacterPose | undefined {
+			const state = poses.get( gid );
+			return state && state.model === model ? state.pose : undefined;
+		},
+		/*
+		================
+		beginFrame
+
+		Opens a prepared frame: the clock poses sample at, whether shared
+		palettes wait for the GPU skeleton pass, and fresh frame maps.
+		================
+		*/
+		beginFrame( seconds: number, gpuBones: boolean ) {
+			poseSeconds = seconds;
+			deferPoses = gpuBones;
+			poseRequests = poseEvaluations = poseSharingHits = poseCreations = 0;
+			framePoses = new Map();
+			framePosed = new Map();
+		},
+		/*
+		================
+		endFrame
+		================
+		*/
+		endFrame() {
+			framePoses = framePosed = null;
+		},
+		/*
+		================
+		forgetModel
+
+		A model's plan changed: its shared samples of this frame are stale.
+		================
+		*/
+		forgetModel( id: string ) {
+			framePoses?.delete( id );
+		},
+		/*
+		================
+		evaluateNeeded
+
+		Evaluate every needed actor's pose. Oldest cosmetic samples get the
+		next budget slice (createPoseOrder). Admission and draw order remain
+		unchanged; a busy crowd cannot starve its tail.
+		================
+		*/
+		evaluateNeeded( frameActors: readonly CharacterActor[], needed: ReadonlySet<number> ) {
+			const sample = hooks.frameWork() ? sampledPose : undefined;
+			for ( const actor of poseOrder( frameActors, needed, sample ) ) {
+				if ( models.get( actor.model )?.model ) poseFor( actor );
+			}
+			const probe = hooks.probe();
+			probe?.characterMark( "character-poses" );
+		},
+		/*
+		================
+		retireUnneeded
+
+		Retires the poses no planned row needs.
+		================
+		*/
+		retireUnneeded( needed: ReadonlySet<number> ) {
+			const probe = hooks.probe();
+			for ( const gid of poses.keys() ) {
+				if ( !needed.has( gid ) ) poses.delete( gid );
+			}
+			for ( const [gid, state] of ownedPoses ) {
+				if ( needed.has( gid ) ) continue;
+				retireOwned( state );
+				ownedPoses.delete( gid );
+				probe?.characterCount( "pose-retired" );
+			}
+		},
+		/*
+		================
+		reportGpuRefusal
+
+		A pose the GPU skeleton pass refused drew in the bind pose: no CPU
+		palette stands in for it. A development build throws, naming the
+		model and the reason, so the case is migrated to the GPU; a release
+		reports it once as degraded and keeps drawing.
+		================
+		*/
+		reportGpuRefusal( model: string, reason: string ) {
+			const key = model + ": " + reason;
+			if ( reportedRefusals.has( key ) ) return;
+			reportedRefusals.add( key );
+			const message = `GPU skeleton pass refused a pose of ${model}: ${reason}`;
+			if ( import.meta.env?.DEV ) throw Error( message );
+			if ( degradations.length >= MAX_POSE_DEGRADATIONS ) return;
+			degradations.push( { code: "gpu-pose-refused", message } );
+		},
+		/*
+		================
+		takeDegradations
+		================
+		*/
+		takeDegradations: (): Degradation[] => degradations.splice( 0 ),
+		/*
+		================
+		eligibility
+
+		Sampling eligibility alone does not prove an affine playback clock.
+		Counts retained evaluators without materializing CPU palettes or
+		sockets. Model restrictions overlap: cloth uses shared palettes, and
+		the GPU may palette it too (its solver builds a CPU palette only on
+		its steps and on the frames the simulation starts or stops,
+		clothPalette). Device admission is separate.
+		================
+		*/
+		eligibility() {
+			const unique = new Set<CharacterPose>(), census = emptyCensus();
+			for ( const state of poses.values() ) {
+				if ( unique.has( state.pose ) ) continue;
+				unique.add( state.pose );
+				eligibilityRow( census, state.model, state.pose );
+			}
+			return {
+				actors: poses.size,
+				unique: unique.size,
+				gpuSamples: census.gpuSamples,
+				linearSamples: census.linearSamples,
+				sharedPaletteSamples: census.sharedPaletteSamples,
+				clothSamples: census.clothSamples,
+				gpuPaletteSamples: census.gpuPaletteSamples,
+				cpuSampleReasons: census.cpuSampleReasons,
+				cpuModels: [ ...census.cpuModels ]
+					.map( ( [model, row] ) => ({ model, ...row }) )
+					.sort( ( a, b ) => b.actors - a.actors )
+			};
+		},
+		/*
+		================
+		stats
+
+		The frame's pose counts and the ever-growing work totals: CPU
+		evaluations (retired plus live) and why each CPU pass ran.
+		================
+		*/
+		stats() {
+			let liveOwnedCpuEvaluations = 0;
+			const cpuReasons = { ...retiredCpuReasons };
+			for ( const state of ownedPoses.values() ) {
+				liveOwnedCpuEvaluations += state.pose.cpuEvaluations();
+				state.pose.addCpuReasons( cpuReasons );
+			}
+			const ages = poseAges();
+			return {
+				poseRequests,
+				poseEvaluations,
+				poseSharingHits,
+				poseCreations,
+				liveOwnedCpuEvaluations,
+				cpuEvaluations: retiredCpuEvaluations + liveOwnedCpuEvaluations,
+				cpuReasons,
+				poseWork: { ...poseWork, ageMaxMs: ages.max, ageMeanMs: ages.mean }
+			};
+		},
+		/*
+		================
+		dispose
+		================
+		*/
+		dispose() {
+			framePoses = framePosed = null;
+			poses.clear();
+			for ( const state of ownedPoses.values() ) retireOwned( state );
+			ownedPoses.clear();
+		}
+	};
+}
+
+export type CharacterPoses = ReturnType<typeof createCharacterPoses>;

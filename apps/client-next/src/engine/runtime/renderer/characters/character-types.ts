@@ -1,0 +1,188 @@
+/*
+===========================================================================
+
+character-types.ts - the shapes the character renderer's owners share
+
+Types only: a resident model, a draw batch, one prepare() call's frame and
+one batch while its draws are built. Each value has one owner
+(characters.ts names them); these are the records they hand each other.
+
+===========================================================================
+*/
+import type { CharacterActor, CharacterModel } from "@/engine/contracts/character";
+import type { WorldTexture } from "@/engine/contracts/texture";
+import type { DungeonBlockLight } from "@/engine/contracts/scene";
+import type { createCharacterRenderPlan } from "@/engine/foundation/animation/character-render-plan";
+import type { createCharacterHierarchy } from "@/engine/foundation/animation/character-hierarchy";
+import type { createClothVertices } from "@/engine/foundation/animation/cloth-vertices";
+import type { createClothStream } from "@/engine/foundation/animation/cloth-stream";
+import type { CharacterPoseInputs } from "@/engine/foundation/animation/animation-pose";
+import type { createModelMaterialClocks } from "@/engine/foundation/animation/model-material-clock";
+import type { GeometryCommands, GeometryDraw, ImageCommands, ImageDraw } from "../internal/gpu-contract";
+import type { createCharacterPose } from "./animation/animation";
+import type { createPaletteStreams } from "./palette-streams";
+import type { ParticleStream } from "./particle-streams";
+
+export type CharacterPose = ReturnType<typeof createCharacterPose>;
+export type MaterialClocks = ReturnType<typeof createModelMaterialClocks>;
+export type CharacterChains = ReturnType<ReturnType<typeof createCharacterHierarchy>["update"]>["chains"];
+
+/*
+================
+ModelResource
+
+One resident model: its render plan, images and their uploaded draws,
+whether this renderer owns its bytes, and the radius culling grows by.
+================
+*/
+export type ModelResource = {
+	model: CharacterModel;
+	plan: ReturnType<typeof createCharacterRenderPlan>;
+	// The id names an effect program: its group draws in the translucent
+	// tier. Fixed by the id, so set once at admission.
+	effect: boolean;
+	images: WorldTexture[];
+	textures: ImageDraw[];
+	owned: boolean;
+	bytes: number;
+	radius: number;
+	dependencies?: readonly string[];
+};
+
+/*
+================
+RibbonBuffers
+
+One ribbon primitive's vertex streams, sized for its batch's capacity, and
+the layout of the indices its draw holds: the points of each strip, in
+order (strips[0..stripCount)). Strips are packed end to end, so the indices
+are a function of that list alone; stripCount -1 is a draw never indexed.
+================
+*/
+export interface RibbonBuffers {
+	readonly capacity: number;
+	used: number;
+	readonly positions: Float32Array;
+	readonly colors: Float32Array;
+	readonly uvs: Float32Array;
+	readonly indices: Uint32Array;
+	readonly strips: Int32Array;
+	stripCount: number;
+}
+
+/*
+================
+CharacterBatch
+
+One batch's storage and draws, kept across frames while its rows fit.
+================
+*/
+export type CharacterBatch = {
+	signature: string;
+	capacity: number;
+	gids: readonly number[];
+	draws: GeometryDraw[];
+	instances: Float32Array;
+	// instances' first rows * 16 words, the view the draws take: rebuilt
+	// only when the row count changes (drawnInstances).
+	drawn: Float32Array;
+	times: Float64Array;
+	palettes: Float32Array[];
+	streams?: ReturnType<typeof createPaletteStreams>;
+	// Emitted primitives' GPU presentation streams (particle-streams.ts).
+	particles: (ParticleStream | undefined)[];
+	appearances: (Float32Array | undefined)[];
+	// Ribbon vertex streams by primitive, kept across frames; used is the
+	// vertex count the last frame wrote.
+	ribbons: (RibbonBuffers | undefined)[];
+	cloth?: Map<number, ReturnType<typeof createClothVertices>>;
+	clothStreams?: Map<number, ReturnType<typeof createClothStream>>;
+	// By cloth primitive, the inputs of its row's pose on the last off
+	// frame it kept (ClothPalettes keep): what rebuilds that frame's
+	// palette when the cloth starts again (keptClothPalette).
+	clothInputs?: Map<number, CharacterPoseInputs>;
+	poseKey?: string;
+	// The frame clock when the plan last left the batch without rows (NaN:
+	// it has rows; idleBatch).
+	idleSince: number;
+	idlePrepares: number;
+	// Its model and the bytes its capacity costs (the plan charges an idle
+	// batch these).
+	model: string;
+	bytes: number;
+};
+
+/*
+================
+PrepareFrame
+
+One prepare() call's inputs and the frame-local state its phases share.
+================
+*/
+export interface PrepareFrame {
+	readonly geometry: GeometryCommands;
+	readonly images: ImageCommands;
+	readonly origin: number;
+	readonly view: Float32Array | undefined;
+	readonly preview: boolean;
+	readonly seconds: number;
+	// Whether light effects are queried, and whether the scene is at night
+	// (planDeferred).
+	readonly deferredEnabled: boolean;
+	readonly night: boolean;
+	readonly dynamicAnimation: boolean;
+	// The actors this pass draws, index for index with actors; joinDeferred
+	// completes the light effects behind a query in place.
+	readonly frameActors: CharacterActor[];
+	readonly dungeonLights: readonly (readonly DungeonBlockLight[])[] | undefined;
+	// The emission cycle of each clocked actor (cycledActor).
+	readonly cycles: Map<number, number>;
+	readonly byGid: ReadonlyMap<number, CharacterActor>;
+	readonly chains: CharacterChains;
+	// Frame-local actor matrices (transformFor's cache).
+	readonly transforms: Map<number, Float32Array>;
+	readonly opacity: ( actor: CharacterActor ) => number;
+	readonly output: GeometryDraw[];
+}
+
+/*
+================
+GroupFrame
+
+One planned batch while its draws are built: its rows, model and storage.
+================
+*/
+export interface GroupFrame {
+	readonly id: string;
+	readonly rows: CharacterActor[];
+	readonly resource: ModelResource;
+	readonly model: CharacterModel;
+	readonly plan: ModelResource["plan"];
+	readonly fading: boolean;
+	readonly modifierClocks: ReturnType<MaterialClocks["get"]> | undefined;
+	readonly batch: CharacterBatch;
+	readonly capacity: number;
+	instancesChanged: boolean;
+	// The rows whose instance matrices writeBatchRows changed, one coalesced
+	// range [dirtyFirst, dirtyEnd); empty when first >= end.
+	dirtyFirst: number;
+	dirtyEnd: number;
+	// Borrow the renderer's scratch for this synchronous group only.
+	// Undefined when the group never fades / carries no lights.
+	streamsPrepared: boolean;
+	opacities: Float32Array | undefined;
+	pointLights: Float32Array | undefined;
+}
+
+/*
+================
+PrimitiveRows
+
+Per-row instance streams one primitive's draw consumes.
+================
+*/
+export interface PrimitiveRows {
+	readonly instances: Float32Array;
+	readonly appearance: Float32Array | undefined;
+	readonly pointLights: Float32Array | undefined;
+}
