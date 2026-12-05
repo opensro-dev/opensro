@@ -89,6 +89,14 @@ type Runtime struct {
 	// detached tests - and a party quest then starts for nobody and
 	// counts for nobody.
 	InSharingParty func(c *enterworld.Character) bool
+	// InNpcConversation answers whether the character has an NPC
+	// conversation open: an NPC selected for talk, or a live dialog
+	// choice within one. The action lane owns selection and dialog
+	// state; the composition root wires it there. Its stores lock
+	// themselves, so the give-up door (running inside the character
+	// door) may ask it without the division lock. Nil in detached
+	// tests - and no conversation then blocks a give-up.
+	InNpcConversation func(c *enterworld.Character) bool
 	// SpawnExitGate raises a quest instance's exit gate beside the point
 	// its boss fell, and RemoveExitGates takes a world's gates down when
 	// its layer closes (action/questgate.go). Nil raises nothing.
@@ -377,6 +385,19 @@ party quest's offer and counting stay shut rather than open.
 */
 func (rt *Runtime) inSharingParty(character *enterworld.Character) bool {
 	return rt.InSharingParty != nil && rt.InSharingParty(character)
+}
+
+/*
+================
+inNpcConversation
+
+Whether the character has an NPC conversation open, through the
+wired probe; an unwired runtime answers no, so a detached give-up
+keeps its standing behaviour.
+================
+*/
+func (rt *Runtime) inNpcConversation(character *enterworld.Character) bool {
+	return rt.InNpcConversation != nil && rt.InNpcConversation(character)
 }
 
 /*

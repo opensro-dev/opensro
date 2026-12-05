@@ -1016,6 +1016,11 @@ type Runtime struct {
 	// QuestMonsterDropsFor is QuestMonsterDrops restricted to the named
 	// quests: a shared kill's gather drops roll for the credited member.
 	QuestMonsterDropsFor func(*enterworld.Character, string, uint8, func() (uint32, error), map[uint32]bool) []inventory.ItemAmount
+	// QuestGatheringPickupRefused reports whether the character
+	// already holds the count of every gathering goal asking for the
+	// picked item, so the grant refuses the achieve-condition error
+	// instead of scooping past the count. Nil never refuses.
+	QuestGatheringPickupRefused func(character *enterworld.Character, itemCodename string) bool
 	// UpdateQuestTeleport reports a successful 0x7495 teleport use to
 	// the quest lane (the used-a-teleport event: the use kind and the
 	// gate's gid), raised once the move has landed, before the success

@@ -21,6 +21,7 @@ import (
 	"opensro.online/server/internal/cluster/shard"
 	"opensro.online/server/internal/data/store"
 	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/achievement"
 	"opensro.online/server/internal/game/action"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/inventory"
@@ -174,6 +175,12 @@ func loadAuthorityTextdata(devPaths enterworld.DevPaths) (authorityTextdata, err
 	// through; no switch, and a missing generated file leaves ids
 	// unresolved (game/title).
 	if err := title.InitTitles(textdataDir); err != nil {
+		return authorityTextdata{}, err
+	}
+	// Later-native (#3502 slice C): the achievement tables the kill
+	// tracker advances; a missing generated file leaves every
+	// achievement unknown and nothing advances (game/achievement).
+	if err := achievement.InitAchievements(textdataDir); err != nil {
 		return authorityTextdata{}, err
 	}
 	textdata.Items.ApplyAttackPetExpansion()

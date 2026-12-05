@@ -496,6 +496,49 @@ func TestObjectSelectNpcGrantAnswersTheTalkGrant(t *testing.T) {
 	}
 }
 
+/*
+================
+TestCharacterInNpcConversationTracksTheTalkSelection
+
+The give-up door's conversation fact: nothing selected is no
+conversation, a granted NPC selection is one (it opens the talk
+pane and outlives a base-speech answer), a selected player is not,
+and a live dialog choice is one until it clears.
+================
+*/
+func TestCharacterInNpcConversationTracksTheTalkSelection(t *testing.T) {
+	character := testCharacter()
+	rt := selectTestRuntime(character)
+	setSelectCharacters(t, rt, enterworld.StaticCharacterSource{testDivision: {character}})
+	rt.NpcSpawn = enterworld.NpcSpawnConfig{Enabled: true, AtPlayer: true}
+
+	if rt.CharacterInNpcConversation(testDivision, character) {
+		t.Fatal("nothing selected, yet in an NPC conversation")
+	}
+	npcGid := rt.NpcRoster[0].ObjectID
+	if outcome := rt.HandleObjectSelect(testDivision, character, selectBody(npcGid)); outcome.Refusal != "" {
+		t.Fatalf("NPC grant refused: %s", outcome.Refusal)
+	}
+	if !rt.CharacterInNpcConversation(testDivision, character) {
+		t.Fatal("a selected NPC is an open conversation")
+	}
+	self := enterworld.ObjectIDForCharacter(character)
+	if outcome := rt.HandleObjectSelect(testDivision, character, selectBody(self)); outcome.Refusal != "" {
+		t.Fatalf("self grant refused: %s", outcome.Refusal)
+	}
+	if rt.CharacterInNpcConversation(testDivision, character) {
+		t.Fatal("a selected player is not an NPC conversation")
+	}
+	rt.NpcDialogs.Put(testDivision, character.Name, npcDialogSession{NpcGID: npcGid, Stage: npcDialogOptions})
+	if !rt.CharacterInNpcConversation(testDivision, character) {
+		t.Fatal("a live dialog choice is an open conversation")
+	}
+	rt.NpcDialogs.Clear(testDivision, character.Name)
+	if rt.CharacterInNpcConversation(testDivision, character) {
+		t.Fatal("the conversation survived its dialog clearing")
+	}
+}
+
 // TestObjectSelectPlayerAndGroundGrantsStayFrameless pins the evidence
 // boundary: no native response payload has been proven for either successful
 // select, so both record selection WITHOUT inventing a 0xB45A body. The

@@ -616,6 +616,7 @@ func clonePopulatedCharacter() *Character {
 		CollectionBook:          map[uint32]uint32{1: 0x80},
 		TransformEquipment:      &[9]uint32{1, 2, 3},
 		TitleState:              TitleState{TitleID: 1, OwnedTitles: &OwnedTitleRows{{ID: 1, GrantedAtMs: 1}}},
+		Achievements:            &AchievementState{Progress: []AchievementProgress{{ConditionID: 26, Count: 1}}, Completed: []uint32{13}},
 		TimedSkillJobs:          []TimedSkillJob{{SkillID: 1}},
 		Masteries:               []CharacterMastery{{ID: 1}},
 		Skills:                  []uint32{1},

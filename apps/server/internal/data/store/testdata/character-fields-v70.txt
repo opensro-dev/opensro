@@ -1,4 +1,9 @@
 accountId
+achievements
+achievements.completed
+achievements.progress
+achievements.progress[].conditionId
+achievements.progress[].count
 activeCos
 activeCos.codename
 activeCos.commandMode
@@ -73,7 +78,6 @@ activeQuests[].flags
 activeQuests[].progress
 activeQuests[].refId
 activeQuests[].remainingMinutes
-activeQuests[].remainingSeconds
 activeQuests[].sideTalksHeard
 activeQuests[].stage
 activeQuests[].targetIds
