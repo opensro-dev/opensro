@@ -22,7 +22,7 @@ import path from "node:path";
 import test from "node:test";
 import { openFileHashCache } from "../../build/shared/fileHashCache.mjs";
 import { runGraph } from "../../build/graph/graph.mjs";
-import { noteRead } from "../../build/graph/reads.mjs";
+import { noteRead, trackReads } from "../../build/graph/reads.mjs";
 import { openStore } from "../../build/graph/store.mjs";
 
 /*
@@ -213,4 +213,16 @@ test("a model action may read the character texture cache, shared or not", async
 	// sources are no longer a discover root (#5364 retired the PNG tree).
 	assert.deepEqual( namedCharacterTextureRead( shared ), [ "characterTextures", "ab.texture" ] );
 	assert.deepEqual( namedCharacterTextureRead( null ), [ "characterTextures", "ab.texture" ] );
+});
+
+test("a hit notes the reads its run discovered in the scope around it", async ( t ) => {
+	const f = await fixture( t ), runs = [];
+	await build( f, [ model( f, runs ) ] );
+	// The second build hits: a lane around it still depends on the mesh
+	// the BSR named and on the override probe, as it did when the step ran.
+	const { reads } = await trackReads( () => build( f, [ model( f, runs ) ] ) );
+	assert.deepEqual( runs, [ "model" ] );
+	for ( const file of [ "model.bsr", "mesh.bms", "model.override" ] ) {
+		assert.ok( reads.has( path.join( f.data, file ) ), `${file} is a read of the enclosing scope` );
+	}
 });
