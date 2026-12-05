@@ -386,6 +386,44 @@ func collectionConsumption(def *Definition) []inventory.ItemAmount {
 
 /*
 ================
+completionConsumption
+
+What one completion takes of the paid items: every held piece of
+each codename collectionConsumption names. The pay removes the
+mission item stack after stack until none is held, so a surplus
+over the goal's count leaves with the quest instead of counting
+toward a repeatable quest's next run. The resuscitation exchange
+keeps its multiplied count: it pays per complete group, so a
+partial group - and any group past its potion cap - stays held.
+Parallel missions gathering one item merge into its one held total.
+================
+*/
+func completionConsumption(c *enterworld.Character, def *Definition, count uint32) []inventory.ItemAmount {
+	consume := collectionConsumption(def)
+	for index := range consume {
+		consume[index].Count *= count
+	}
+	if def.Codename == resuscitationQuest {
+		return consume
+	}
+	merged := make([]inventory.ItemAmount, 0, len(consume))
+	slots := make(map[string]int, len(consume))
+	for _, item := range consume {
+		if held := captureItemCount(c, item.Codename); held > item.Count {
+			item.Count = held
+		}
+		if at, ok := slots[item.Codename]; ok {
+			merged[at].Count = max(merged[at].Count, item.Count)
+			continue
+		}
+		slots[item.Codename] = len(merged)
+		merged = append(merged, item)
+	}
+	return merged
+}
+
+/*
+================
 missionOptional
 ================
 */

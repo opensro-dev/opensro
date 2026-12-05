@@ -189,6 +189,37 @@ func TestHandleRewardSelectTurnsIn(t *testing.T) {
 	}
 }
 
+/*
+================
+TestHandleRewardSelectResuscitationKeepsThePartialGroup
+
+The resuscitation exchange pays per complete group of hearts: with
+25 held, two groups are exchanged and the partial group of five
+stays in the bag - the take-all pay of a counting gathering does
+not reach it.
+================
+*/
+func TestHandleRewardSelectResuscitationKeepsThePartialGroup(t *testing.T) {
+	clientdata.RequireGameData(t)
+	t.Parallel()
+	rt := testRuntime(t)
+	character := questCharacter()
+	character.MissionInventory = potionInventory(25)
+	if _, err := rt.StartQuest(character, "QSP_ALL_POTION_1"); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := rt.HandleRewardSelect(character, u32le(29)); err != nil {
+		t.Fatalf("HandleRewardSelect: %v", err)
+	}
+	if len(character.ActiveQuests) != 0 {
+		t.Fatal("turn-in must remove the active record")
+	}
+	if held := captureItemCount(character, "ITEM_QSP_ALL_POTION_1_02"); held != 5 {
+		t.Fatalf("hearts left = %d, want the partial group (5)", held)
+	}
+}
+
 func TestHandleRewardSelectPaysEvidencedRewards(t *testing.T) {
 	clientdata.RequireGameData(t)
 	t.Parallel()
