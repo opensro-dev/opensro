@@ -284,6 +284,8 @@
     "src/engine/runtime/renderer/world/world-atmosphere.ts": "src/engine/runtime/renderer/world/world.ts",
     "src/engine/runtime/renderer/characters/actor-publication.ts": "src/engine/runtime/renderer/characters/characters.ts",
     "src/engine/runtime/renderer/characters/actor-transforms.ts": "src/engine/runtime/renderer/characters/characters.ts",
+    "src/engine/runtime/renderer/characters/attachment-basis.ts": "src/engine/runtime/renderer/characters/characters.ts",
+    "src/engine/runtime/renderer/characters/attachment-jobs.ts": "src/engine/runtime/renderer/characters/characters.ts",
     "src/engine/runtime/renderer/characters/gpu-sockets.ts": "src/engine/runtime/renderer/characters/characters.ts",
     "src/engine/runtime/renderer/characters/actor-scene.ts": "src/engine/runtime/renderer/characters/characters.ts",
     "src/engine/runtime/renderer/characters/attachment-descriptors.ts": "src/engine/runtime/renderer/characters/characters.ts",

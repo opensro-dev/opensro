@@ -49,7 +49,13 @@ test("imported root basis is removed and captured emitter scale remains distinct
 	parent[5] = 3;
 	parent[10] = -3;
 	parent.set( [ 100, 200, 300 ], 12 );
-	const attached = bsrParticleAttachment( parent, identity(), true, [ 2, 3, -4 ], 3, 2 );
+	const attached = bsrParticleAttachment(
+		new Float32Array( 16 ),
+		parent,
+		identity(),
+		{ root: true, offset: [ 2, 3, -4 ], modelScale: 2 },
+		3
+	);
 	assert.deepEqual( [ ...attached.slice( 12, 15 ) ], [ 104, 212, 308 ] );
 	assert.equal( attached[0], 2 );
 	assert.equal( attached[5], 2 );
