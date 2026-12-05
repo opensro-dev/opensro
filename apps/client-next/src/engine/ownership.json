@@ -262,6 +262,15 @@
     "src/engine/runtime/viewer-runtime.ts": "src/viewer.ts"
   },
   "internals": {
+    "src/engine/runtime/assets/worker/packs/reader/state.ts": "src/engine/runtime/assets/worker/packs/packs.ts",
+    "src/engine/runtime/assets/worker/packs/reader/manifests.ts": "src/engine/runtime/assets/worker/packs/packs.ts",
+    "src/engine/runtime/assets/worker/packs/reader/hd-set.ts": "src/engine/runtime/assets/worker/packs/packs.ts",
+    "src/engine/runtime/assets/worker/packs/reader/hd-install.ts": "src/engine/runtime/assets/worker/packs/packs.ts",
+    "src/engine/runtime/assets/worker/packs/reader/whole-packs.ts": "src/engine/runtime/assets/worker/packs/packs.ts",
+    "src/engine/runtime/assets/worker/packs/reader/pack-headers.ts": "src/engine/runtime/assets/worker/packs/packs.ts",
+    "src/engine/runtime/assets/worker/packs/reader/members.ts": "src/engine/runtime/assets/worker/packs/packs.ts",
+    "src/engine/runtime/assets/worker/packs/reader/member-bytes.ts": "src/engine/runtime/assets/worker/packs/packs.ts",
+    "src/engine/runtime/assets/worker/packs/reader/reads.ts": "src/engine/runtime/assets/worker/packs/packs.ts",
     "src/engine/runtime/assets/worker/packs/store/admission.ts": "src/engine/runtime/assets/worker/packs/persistent.ts",
     "src/engine/runtime/assets/worker/packs/store/budget.ts": "src/engine/runtime/assets/worker/packs/persistent.ts",
     "src/engine/runtime/assets/worker/packs/store/failures.ts": "src/engine/runtime/assets/worker/packs/persistent.ts",

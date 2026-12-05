@@ -662,17 +662,6 @@
 			]
 		},
 		{
-			"consumer": "src/engine/runtime/assets/worker/packs/packs.ts",
-			"provider": "src/engine/runtime/assets/worker/loader.ts",
-			"functions": [
-				"download",
-				"activity",
-				"hdAvailability",
-				"packGone",
-				"liveManifestValidator"
-			]
-		},
-		{
 			"consumer": "src/engine/runtime/assets/worker/packs/blocks.ts",
 			"provider": "src/engine/runtime/assets/worker/loader.ts",
 			"functions": [
@@ -2969,18 +2958,151 @@
 			"consumer": "src/engine/runtime/assets/worker/packs/packs.ts",
 			"provider": "src/engine/runtime/assets/worker/packs/shared-blocks.ts",
 			"functions": [
-				"createSharedBlocks",
+				"createSharedBlocks"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/assets/worker/loader.ts",
+			"provider": "src/engine/runtime/assets/worker/packs/reader/manifests.ts",
+			"functions": [
+				"callback:download:4"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/assets/worker/packs/reader/hd-set.ts",
+			"provider": "src/engine/runtime/assets/worker/loader.ts",
+			"functions": [
+				"download"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/assets/worker/packs/reader/hd-set.ts",
+			"provider": "src/engine/runtime/assets/worker/packs/persistent.ts",
+			"functions": [
+				"addSizes"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/assets/worker/packs/reader/manifests.ts",
+			"provider": "src/engine/runtime/assets/worker/packs/index/index.ts",
+			"functions": [
+				"manifest"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/assets/worker/packs/reader/manifests.ts",
+			"provider": "src/engine/runtime/assets/worker/loader.ts",
+			"functions": [
+				"download",
+				"hdAvailability",
+				"liveManifestValidator"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/assets/worker/packs/reader/manifests.ts",
+			"provider": "src/engine/runtime/assets/worker/packs/persistent.ts",
+			"functions": [
+				"setStartup",
+				"addSizes"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/assets/worker/packs/reader/members.ts",
+			"provider": "src/engine/runtime/assets/worker/packs/shared-blocks.ts",
+			"functions": [
+				"sharedLocks",
+				"read"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/assets/worker/packs/reader/members.ts",
+			"provider": "src/engine/runtime/assets/worker/packs/blocks.ts",
+			"functions": [
+				"blockName",
 				"read",
-				"sharedLocks"
+				"neighbours"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/assets/worker/packs/reader/members.ts",
+			"provider": "src/engine/runtime/assets/worker/packs/persistent.ts",
+			"functions": [
+				"read",
+				"remove",
+				"has",
+				"enqueue"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/assets/worker/packs/reader/pack-headers.ts",
+			"provider": "src/engine/runtime/assets/worker/loader.ts",
+			"functions": [
+				"download"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/assets/worker/packs/reader/pack-headers.ts",
+			"provider": "src/engine/runtime/assets/worker/packs/index/index.ts",
+			"functions": [
+				"header"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/assets/worker/packs/reader/reads.ts",
+			"provider": "src/engine/runtime/assets/worker/loader.ts",
+			"functions": [
+				"activity",
+				"download"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/assets/worker/packs/reader/reads.ts",
+			"provider": "src/engine/runtime/assets/worker/packs/persistent.ts",
+			"functions": [
+				"enqueue",
+				"read",
+				"remove",
+				"has",
+				"flush"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/assets/worker/packs/reader/state.ts",
+			"provider": "src/engine/runtime/assets/worker/loader.ts",
+			"functions": [
+				"packGone"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/assets/worker/packs/reader/whole-packs.ts",
+			"provider": "src/engine/runtime/assets/worker/packs/index/index.ts",
+			"functions": [
+				"header"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/assets/worker/packs/reader/whole-packs.ts",
+			"provider": "src/engine/runtime/assets/worker/packs/persistent.ts",
+			"functions": [
+				"enqueue",
+				"read",
+				"remove"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/assets/worker/packs/reader/whole-packs.ts",
+			"provider": "src/engine/runtime/assets/worker/loader.ts",
+			"functions": [
+				"download"
 			]
 		},
 		{
 			"consumer": "src/engine/runtime/assets/worker/packs/shared-blocks.ts",
-			"provider": "src/engine/runtime/assets/worker/packs/packs.ts",
+			"provider": "src/engine/runtime/assets/worker/packs/reader/members.ts",
 			"functions": [
+				"stored",
 				"fetched",
-				"neighbours",
-				"stored"
+				"neighbours"
 			]
 		},
 		{
@@ -4205,20 +4327,6 @@
 			"function": "linkedRide",
 			"kind": "callback",
 			"reason": "Port-only 3D viewer query: the characters owner lends its synchronous catalogue lookup to tell whether the entity's model rides a linked ride the viewer must wait for."
-		},
-		{
-			"file": "src/engine/runtime/assets/worker/packs/persistent.ts",
-			"expression": "entry.fail",
-			"function": "drain",
-			"kind": "callback",
-			"reason": "Queued cache operation rejection: each waiting entry carries its own caller's fail closure (storage)."
-		},
-		{
-			"file": "src/engine/runtime/assets/worker/packs/persistent.ts",
-			"expression": "queue.shift()!.start",
-			"function": "drain",
-			"kind": "callback",
-			"reason": "Queued cache operation admission: drain starts the next waiting entry's own start closure (storage)."
 		},
 		{
 			"file": "src/engine/foundation/animation/particle-commands.ts",

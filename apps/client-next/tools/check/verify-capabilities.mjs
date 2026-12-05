@@ -27,6 +27,17 @@ const ASYNC_OWNERS = [
 	// The digest that names and checks content-addressed bytes (packs, references).
 	"src/engine/foundation/assets/sha256.ts",
 	runtime + "assets/worker/packs/packs.ts",
+	// The pack reader's owners: manifests, the HD set, whole packs, large
+	// pack headers and members, and the verified read.
+	runtime + "assets/worker/packs/reader/state.ts",
+	runtime + "assets/worker/packs/reader/manifests.ts",
+	runtime + "assets/worker/packs/reader/hd-set.ts",
+	runtime + "assets/worker/packs/reader/hd-install.ts",
+	runtime + "assets/worker/packs/reader/whole-packs.ts",
+	runtime + "assets/worker/packs/reader/pack-headers.ts",
+	runtime + "assets/worker/packs/reader/members.ts",
+	runtime + "assets/worker/packs/reader/member-bytes.ts",
+	runtime + "assets/worker/packs/reader/reads.ts",
 	runtime + "assets/worker/packs/blocks.ts",
 	runtime + "assets/worker/packs/persistent.ts",
 	// The persistent store's owners: its admission queue, open, legacy
@@ -271,7 +282,7 @@ export const rules = {
 		runtime + "assets/worker/packs/store/open.ts",
 		// Cancellation releases a read waiting on a shared pack or manifest
 		// download (untilCancelled); the listener is removed on every exit.
-		runtime + "assets/worker/packs/packs.ts",
+		runtime + "assets/worker/packs/reader/state.ts",
 		// AbortSignal cancels a stalled body read; the listener is removed on every exit.
 		"src/engine/foundation/assets/read-bytes.ts",
 		runtime + "platform/telemetry.ts",
