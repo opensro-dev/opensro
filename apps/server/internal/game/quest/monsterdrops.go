@@ -121,7 +121,12 @@ MonsterDropsFor
 
 MonsterDrops restricted to the named quests (only nil takes all): the
 party kill fan-out rolls a shared kill's gather drops for the member
-the share credited, no one else.
+the share credited, no one else. Within one quest, only one gathering
+mission drops per kill (U17-15): the missions are tried in slot
+order and the first that drops consumes the kill - one that matches
+but drops nothing (held at its cap, or its chance missed) does not
+stop the next mission's try, and another quest's missions are tried
+the same way on the same kill.
 ================
 */
 func (rt *Runtime) MonsterDropsFor(c *enterworld.Character, monster string, rarity uint8, roll func() (uint32, error), only map[uint32]bool) []inventory.ItemAmount {
@@ -149,7 +154,11 @@ func (rt *Runtime) MonsterDropsFor(c *enterworld.Character, monster string, rari
 		}
 		for i := 0; i < missionCount(def); i++ {
 			m := missionDefinition(def, i)
-			out = append(out, missionMonsterDrops(c, m, monster, rarity, fast, roll)...)
+			drops := missionMonsterDrops(c, m, monster, rarity, fast, roll)
+			out = append(out, drops...)
+			if len(drops) > 0 {
+				break
+			}
 		}
 	}
 	return out
