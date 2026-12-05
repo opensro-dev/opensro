@@ -48,6 +48,7 @@ import {
 import {
 	GRAPH_FRAME_FLOATS,
 	GRAPH_FRAME_FOLLOW,
+	GRAPH_FRAMES_START,
 	GRAPH_VIEW_FLOATS,
 	GRAPH_VIEW_Y,
 	RETAINED_GRAPH,
@@ -116,9 +117,11 @@ const VIEW_NONE = 0u;
 const VIEW_CAMERA = 1u;
 const VIEW_Y = 2u;
 // A retained graph row (particle-layout.ts RETAINED_GRAPH) names its graph
-// frame: the header's vec4s, a frame's, and where its follow starts.
+// frame: where the frames start past the view headers, a header's vec4s,
+// a frame's, and where its follow starts.
 const RETAINED_GRAPH = ${RETAINED_GRAPH}u;
-const GRAPH_VIEW = ${GRAPH_VIEW_FLOATS / VEC4_FLOATS}u;
+const GRAPH_VIEW = ${GRAPH_FRAMES_START / VEC4_FLOATS}u;
+const GRAPH_VIEW_HEADER = ${GRAPH_VIEW_FLOATS / VEC4_FLOATS}u;
 const GRAPH_VIEW_Y = ${GRAPH_VIEW_Y / VEC4_FLOATS}u;
 const GRAPH_FRAME = ${GRAPH_FRAME_FLOATS / VEC4_FLOATS}u;
 const GRAPH_FOLLOW = ${GRAPH_FRAME_FOLLOW / VEC4_FLOATS}u;
@@ -417,9 +420,11 @@ fn face( palette: mat4x4f, instance: mat4x4f, mode: u32, velocity: vec3f, params
 // A retained graph row (particle-streams.ts writeRetainedRow) holds its
 // graph slot, opacity and slot generation: its clock, follow and pivot are
 // its graph's frame, published once for all of the graph's streams, and
-// its view axes the frame's. False when the slot now holds another graph.
+// its view axes its pass's header (clock.w names it). False when the slot
+// now holds another graph.
 fn retainedActor( actor: ptr<function, Actor>, params: ptr<function, Params> ) -> bool {
 	let at = GRAPH_VIEW + u32( (*actor).clock.x ) * GRAPH_FRAME;
+	let header = u32( (*actor).clock.w ) * GRAPH_VIEW_HEADER;
 	let head = graphFrames[at];
 	if ( head.z != (*actor).clock.z ) {
 		return false;
@@ -433,7 +438,7 @@ fn retainedActor( actor: ptr<function, Actor>, params: ptr<function, Params> ) -
 	if ( view != VIEW_CAMERA && view != VIEW_Y ) {
 		return true;
 	}
-	let axes = select( 0u, GRAPH_VIEW_Y, view == VIEW_Y );
+	let axes = header + select( 0u, GRAPH_VIEW_Y, view == VIEW_Y );
 	(*params).axis0 = graphFrames[axes];
 	(*params).axis1 = graphFrames[axes + 1u];
 	(*params).axis2 = graphFrames[axes + 2u];

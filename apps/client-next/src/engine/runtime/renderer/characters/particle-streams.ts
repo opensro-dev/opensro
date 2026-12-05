@@ -39,6 +39,7 @@ import {
 	ACTOR_FOLLOW,
 	ACTOR_FRACTION,
 	ACTOR_GRAPH_GENERATION,
+	ACTOR_GRAPH_VIEW,
 	ACTOR_GRAPH_SLOT,
 	ACTOR_OPACITY,
 	ACTOR_PALETTE,
@@ -84,6 +85,8 @@ export interface GraphClock {
 	readonly id: number;
 	readonly graphs: ParticleGraphs;
 	readonly image: ParticleGraphImage;
+	// Its characters pass's view header (ParticleGraphs claimView).
+	readonly view: number;
 	startTick: number;
 	frame: number;
 }
@@ -498,6 +501,7 @@ export function writeRetainedRow( stream: ParticleStream, index: number, history
 	actors[at + ACTOR_GRAPH_SLOT] = graph.graphs.slot( graph.id );
 	actors[at + ACTOR_OPACITY] = opacity;
 	actors[at + ACTOR_GRAPH_GENERATION] = graph.graphs.generation( graph.id );
+	actors[at + ACTOR_GRAPH_VIEW] = graph.view;
 	actors.set( stream.graphPalette!, at + ACTOR_PALETTE );
 	stream.gpuRows!.follows[index] = NO_GPU_ROW;
 	stream.gpuRows!.palettes[index] = NO_GPU_ROW;

@@ -31,7 +31,9 @@ import {
 	GRAPH_FRAME_FRACTION,
 	GRAPH_FRAME_GENERATION,
 	GRAPH_FRAME_TIME,
+	GRAPH_FRAMES_START,
 	GRAPH_VIEW_FLOATS,
+	GRAPH_VIEWS,
 	GRAPH_VIEW_Y,
 	VEC4_FLOATS
 } from "./particle-layout";
@@ -67,7 +69,7 @@ Slot's frame in floats.
 ================
 */
 function frameOffset( slot: number ): number {
-	return GRAPH_VIEW_FLOATS + slot * GRAPH_FRAME_FLOATS;
+	return GRAPH_FRAMES_START + slot * GRAPH_FRAME_FLOATS;
 }
 
 /*
@@ -84,7 +86,8 @@ export function createGraphFrames( ports: GraphFramePorts ) {
 	} );
 	const slots = new Map<number, number>(), generations: number[] = [], free: number[] = [], released: number[] = [];
 	const basis = new Float64Array( BASIS_FLOATS );
-	let top = 0;
+	const freeViews: number[] = [];
+	let top = 0, topView = 0;
 
 	/*
 	================
@@ -171,15 +174,33 @@ export function createGraphFrames( ports: GraphFramePorts ) {
 		},
 		/*
 		================
-		view
+		claimView / releaseView
 
-		The frame's camera and y view axes.
+		A characters pass's view header, which its retained rows name
+		(particle-streams.ts writeRetainedRow), and its return.
 		================
 		*/
-		view( view: Float32Array ) {
-			writeAxes( view, "camera", 0 );
-			writeAxes( view, "y", GRAPH_VIEW_Y );
-			store.mark( 0, GRAPH_VIEW_FLOATS );
+		claimView(): number {
+			const index = freeViews.pop() ?? topView++;
+			if ( index >= GRAPH_VIEWS ) throw Error( "Particle graph view headers exhausted" );
+			store.ensure( GRAPH_FRAMES_START );
+			return index;
+		},
+		releaseView( index: number ) {
+			freeViews.push( index );
+		},
+		/*
+		================
+		view
+
+		Pass index's camera and y view axes, in its own header.
+		================
+		*/
+		view( view: Float32Array, index: number ) {
+			const at = index * GRAPH_VIEW_FLOATS;
+			writeAxes( view, "camera", at );
+			writeAxes( view, "y", at + GRAPH_VIEW_Y );
+			store.mark( at, GRAPH_VIEW_FLOATS );
 		},
 		/*
 		================

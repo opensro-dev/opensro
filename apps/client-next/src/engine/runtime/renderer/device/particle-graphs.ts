@@ -130,8 +130,12 @@ type StatePage = {
 	// This frame's ribbon descriptors, appended after the rows at encode.
 	descriptors: Uint32Array<ArrayBuffer>;
 	descriptorWords: number;
-	// This frame's steps on a socket job: step index, then job, in pairs.
+	// This frame's steps on a socket job: step index, then job, in pairs,
+	// and each pair's socket channel. Every characters pass (the world, the
+	// portraits, the dolls) composes its jobs in its own channel, so a job
+	// number means nothing without the channel that named it.
 	jobs: number[];
+	jobChannels: SocketChannel[];
 	// Ranges released this frame: free only once its dispatches are recorded.
 	readonly released: [number, number][];
 };
@@ -222,8 +226,6 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 		usage: STORAGE_COPY
 	} );
 	let staging: GPUBuffer | undefined, stagingVertices = 0, blankState: GPUBuffer | undefined;
-	// This frame's socket channel, which the steps' jobs name.
-	let channel: SocketChannel | null = null;
 	const table = particleRandomTable();
 	const tableBuffer = device.createBuffer( {
 		label: "particle-graph-random",
@@ -315,6 +317,7 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 			descriptors: new Uint32Array( RIBBON_HEADER ),
 			descriptorWords: 0,
 			jobs: [],
+			jobChannels: [],
 			released: []
 		};
 		pages.push( page );
@@ -403,25 +406,27 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 		view[at + STEP_SHIFT_Z] = view[at + STEP_SHIFT_Z]! + step.shiftZ;
 		writeStep( instance, instance.step, step );
 		if ( step.job === NO_JOB || !step.channel ) return;
-		channel = step.channel;
 		page.jobs.push( instance.step, step.job );
+		page.jobChannels.push( step.channel );
 	}
 
 	/*
 	================
 	copyHolders
 
-	page's steps on a socket job take its world as sockets (this frame's
-	channel) composed it, over the CPU's transform (the queue's write of the steps
+	page's steps on a socket job take its world as the job's own channel
+	composed it, over the CPU's transform (the queue's write of the steps
 	lands before the frame's commands); a job the pass did not compose keeps
-	the CPU's.
+	the CPU's. One shared channel was wrong: the portrait's pass queued its
+	steps after the world's, and the world's weapon glows took the portrait's
+	job worlds, drawing far from the sword.
 	================
 	*/
-	function copyHolders( encoder: GPUCommandEncoder, page: StatePage, sockets: SocketChannel ) {
+	function copyHolders( encoder: GPUCommandEncoder, page: StatePage ) {
 		const jobs = page.jobs;
 		for ( let n = 0; n < jobs.length; n += 2 ) {
 			const offset = (STEPS_HEADER + jobs[n]! * STEP_WORDS + STEP_TRANSFORM) * WORD_BYTES;
-			sockets.copyWorld?.( encoder, jobs[n + 1]!, page.stepBuffer!, offset );
+			page.jobChannels[n / 2]!.copyWorld?.( encoder, jobs[n + 1]!, page.stepBuffer!, offset );
 		}
 	}
 
@@ -482,10 +487,10 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 		for ( const page of busy ) {
 			page.steps[0] = page.stepCount;
 			page.stepBuffer = upload( page.stepBuffer, page.steps, STEPS_HEADER + page.stepCount * STEP_WORDS, label );
-			if ( channel ) copyHolders( encoder, page, channel );
+			copyHolders( encoder, page );
 			page.jobs.length = 0;
+			page.jobChannels.length = 0;
 		}
-		channel = null;
 		if ( !busy.length ) return;
 		const pass = encoder.beginComputePass( { label, timestampWrites: timing?.pass( label ) } );
 		const framesBuffer = frames.buffer();
@@ -698,6 +703,8 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 		*/
 		publish: frames.publish,
 		view: frames.view,
+		claimView: frames.claimView,
+		releaseView: frames.releaseView,
 		slot: frames.slot,
 		generation: frames.generation,
 		framesBuffer: frames.buffer,

@@ -544,8 +544,13 @@ export interface ParticleGraphs {
 	// fraction, which its retained streams' rows read beside the holder
 	// follow its step writes (device/particle-graph-frames.ts).
 	publish( id: number, time: number, fraction: number ): void;
-	// The display frame's view matrix, whose camera and y axes they face.
-	view( view: Float32Array ): void;
+	// A characters pass's view header (device/particle-graph-frames.ts) and
+	// its return: each pass's retained rows face its own camera.
+	claimView(): number;
+	releaseView( index: number ): void;
+	// Pass index's view matrix this frame, whose camera and y axes its
+	// retained rows face.
+	view( view: Float32Array, index: number ): void;
 	// The instance's frame slot (-1: none) and that slot's generation.
 	slot( id: number ): number;
 	generation( id: number ): number;

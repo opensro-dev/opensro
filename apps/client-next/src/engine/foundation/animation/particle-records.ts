@@ -100,6 +100,9 @@ export const PARTICLE_ACTOR = 40;
 // ACTOR_FRACTION's, beside its opacity and the palette.
 export const ACTOR_GRAPH_SLOT = 0;
 export const ACTOR_GRAPH_GENERATION = 2;
+// And the view header of its characters pass (ParticleGraphs claimView) in
+// the padding word: the portrait's camera never faces the world's rows.
+export const ACTOR_GRAPH_VIEW = 3;
 // Its record source, in the pivot's words (the graph frame carries the
 // pivot): the word its records start at in its graph state page, the page,
 // and how many records it reads (device/particle-graphs.ts recordSource),

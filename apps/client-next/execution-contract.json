@@ -3839,7 +3839,7 @@
 		{
 			"consumer": "src/engine/runtime/renderer/characters/character-emitters.ts",
 			"provider": "src/engine/runtime/renderer/device/particle-graph-frames.ts",
-			"functions": ["publish", "view"]
+			"functions": ["publish", "view", "claimView", "releaseView"]
 		},
 		{
 			"consumer": "src/engine/runtime/renderer/characters/particle-streams.ts",
@@ -7459,10 +7459,10 @@
 		},
 		{
 			"file": "src/engine/runtime/renderer/device/particle-graphs.ts",
-			"expression": "sockets.copyWorld",
+			"expression": "page.jobChannels[n / 2]!.copyWorld",
 			"function": "copyHolders",
 			"kind": "callback",
-			"reason": "Optional synchronous SocketChannel copy: encodes a buffer copy of this frame's composed socket world into a graph step's holder words; no state change, no reentry."
+			"reason": "Optional synchronous SocketChannel copy: encodes a buffer copy of the socket world the job's own channel composed this frame into a graph step's holder words; no state change, no reentry."
 		},
 		{
 			"file": "src/engine/runtime/renderer/device/instance-cull.ts",

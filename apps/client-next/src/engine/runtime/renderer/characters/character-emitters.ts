@@ -123,6 +123,9 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 	// This frame's choice: emitted particles tick on the GPU (simulate); a
 	// change restarts every history, whose state belongs to one mode.
 	let gpuTicks = false;
+	// This pass's view header in the device's graph frames, claimed with the
+	// first graph (viewOf) and returned at dispose.
+	let viewGraphs: ParticleGraphs | null = null, viewIndex = 0;
 	// Each primitive's births in time order (advanceGpuBirths), and the
 	// births one frame bears, in index order.
 	const birthOrders = new WeakMap<CharacterPrimitive, Int32Array>();
@@ -156,6 +159,21 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 
 	/*
 	================
+	viewOf
+
+	This pass's view header in graphs, claimed on first use.
+	================
+	*/
+	function viewOf( graphs: ParticleGraphs ): number {
+		if ( viewGraphs === graphs ) return viewIndex;
+		viewGraphs?.releaseView( viewIndex );
+		viewGraphs = graphs;
+		viewIndex = graphs.claimView();
+		return viewIndex;
+	}
+
+	/*
+	================
 	newGraph
 
 	A GPU instance of the model's graph, its clock not yet started; none
@@ -171,6 +189,7 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 			id,
 			graphs,
 			image,
+			view: viewOf( graphs ),
 			startTick: 0,
 			frame: NO_TICK
 		};
@@ -647,7 +666,8 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 			const ticks = !!frame.geometry.particleTicks?.();
 			if ( ticks !== gpuTicks ) clearHistories();
 			gpuTicks = ticks;
-			if ( frame.view ) frame.geometry.particleGraphs?.()?.view( frame.view );
+			const graphs = frame.geometry.particleGraphs?.();
+			if ( frame.view && graphs ) graphs.view( frame.view, viewOf( graphs ) );
 			for ( const actor of simulated ) advanceEmitter( frame, actor, models.get( actor.model )! );
 		},
 		/*
@@ -658,6 +678,8 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 		dispose() {
 			clearHistories();
 			viewClocks.clear();
+			viewGraphs?.releaseView( viewIndex );
+			viewGraphs = null;
 		}
 	};
 }

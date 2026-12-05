@@ -64,6 +64,12 @@ export const RETAINED_GRAPH = 2;
 // (HOLDER_FOLLOW floats: turn and move, then pivot).
 export const GRAPH_VIEW_FLOATS = 24;
 export const GRAPH_VIEW_Y = 12;
+// View headers, one a characters pass (the world, the HUD portrait, four
+// party portraits, two dolls, with room to spare): every pass faces its
+// own camera, so the portrait's view never turns the world's glows.
+export const GRAPH_VIEWS = 16;
+// Where the graph frames start, past the view headers.
+export const GRAPH_FRAMES_START = GRAPH_VIEWS * GRAPH_VIEW_FLOATS;
 export const GRAPH_FRAME_FLOATS = 24;
 export const GRAPH_FRAME_TIME = 0;
 export const GRAPH_FRAME_FRACTION = 1;

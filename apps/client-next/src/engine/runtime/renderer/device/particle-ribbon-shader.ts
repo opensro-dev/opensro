@@ -31,7 +31,7 @@ area (foundation/rendering/particle-ribbon.ts ribbonRowPoints).
 */
 import * as I from "@/engine/foundation/animation/particle-graph-image";
 import { LINK_MATRIX, LINK_TRANSLATE, LINK_TURN } from "@/engine/foundation/animation/particle-holder-link";
-import { GRAPH_FRAME_FLOATS, GRAPH_FRAME_FOLLOW, GRAPH_VIEW_FLOATS, VEC4_FLOATS } from "./particle-layout";
+import { GRAPH_FRAME_FLOATS, GRAPH_FRAME_FOLLOW, GRAPH_FRAMES_START, VEC4_FLOATS } from "./particle-layout";
 import { RIBBON_MOTION, RIBBON_STEP, RIBBON_TICK } from "@/engine/foundation/animation/particle-records";
 import { MAX_RIBBON_POINTS } from "@/engine/foundation/rendering/particle-ribbon";
 
@@ -95,7 +95,7 @@ const MAX_POINTS = ${MAX_RIBBON_POINTS}u;
 const MAX_STRIPS = ${MAX_RIBBON_STRIPS}u;
 const NO_STRIP = 0xffffffffu;
 // The graph frames' view header and a frame, in vec4s, and a frame's follow.
-const FRAMES_VIEW = ${GRAPH_VIEW_FLOATS / VEC4_FLOATS}u;
+const FRAMES_VIEW = ${GRAPH_FRAMES_START / VEC4_FLOATS}u;
 const FRAME_VEC4S = ${GRAPH_FRAME_FLOATS / VEC4_FLOATS}u;
 const FRAME_FOLLOW = ${GRAPH_FRAME_FOLLOW / VEC4_FLOATS}u;
 
