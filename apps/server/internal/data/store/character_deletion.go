@@ -168,6 +168,9 @@ func (s *Store) ReapMaturedDeletions() []string {
 		s.noteRosterWriteLocked()
 	}
 	s.recordWriteSuccessLocked()
+	for _, victim := range victims {
+		s.noteCharacterEventLocked(CharacterEventDeleted, victim.divisionID, victim.c)
+	}
 	log.Infof("store: REAPED %d matured deletion reservation(s): %s", len(names), strings.Join(names, ", "))
 	return names
 }

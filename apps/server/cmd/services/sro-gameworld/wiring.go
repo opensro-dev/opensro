@@ -503,6 +503,21 @@ func newGameWorldApplication(
 	// the marks directory, and one audit event per committed change.
 	gameplay.items.Crests = authority.crests
 	gameplay.items.RecordCrestChange = func(change action.CrestChange) { journal.Record(crestChangeEvent(change)) }
+	// The character game log (#5750): committed character lifecycle
+	// facts as operator history events - creations and deletions from
+	// the authority store's sink, level changes through the enterworld
+	// hook the mentor lane also reads, and settled player deaths.
+	authority.store.SetCharacterEventSink(func(fact store.CharacterEvent) { journal.Record(characterLifecycleEvent(fact)) })
+	gameplay.items.RecordCharacterDeath = func(division string, victim *enterworld.Character, deathKind uint8, killerName string) {
+		journal.Record(characterDeathEvent(division, victim, deathKind, killerName))
+	}
+	levelChanged := gameplay.deps.OnCharacterLevelChanged
+	gameplay.deps.OnCharacterLevelChanged = func(character *enterworld.Character) {
+		if levelChanged != nil {
+			levelChanged(character)
+		}
+		journal.Record(characterLevelEvent(ownedShard.ID, character))
+	}
 	// The consignment market's in-game window (#3529; port-only, not
 	// native, SRO_CONSIGNMENT): the desk the website's routes use.
 	wireGameMarket(gameplay, ts.Hub, authority.store, ownedShard.ID)
