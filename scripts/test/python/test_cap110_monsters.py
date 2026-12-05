@@ -16,6 +16,7 @@ from pathlib import Path
 
 from cap110 import cap110_monsters as monsters
 from cap110 import cap110_monster_loot as loot
+from core import game_tree
 from core import published_ids
 
 
@@ -283,6 +284,22 @@ class Cap110MonstersTest(unittest.TestCase):
 		row = ["0"] * 104
 		row[2], row[15], row[57] = code, str(grade), str(level)
 		return row
+
+	# ================
+	# test_a_species_the_native_tables_hold_keeps_its_row
+	#
+	# The v1.150 client already carries some Qin-Shi tomb species; staging
+	# them again collided with their own pinned ids and stopped the build.
+	# ================
+	def test_a_species_the_native_tables_hold_keeps_its_row(self):
+		with tempfile.TemporaryDirectory() as folder:
+			root = Path(folder) / game_tree.TEXTDATA_FOLDER
+			root.mkdir(parents=True)
+			(root / "characterdata_10000.txt").write_text("1\t5872\tMOB_QT_01_ROCKY_CLON2\n", encoding="utf-8")
+			(root / monsters.CHARACTER_SHARD).write_text("1\t90001\tMOB_TQ_OLD\n", encoding="utf-8")
+			refs = {"MOB_QT_01_ROCKY_CLON2": ["1", "0"], "MOB_TQ_OLD": ["1", "0"], "MOB_TQ_NEW": ["1", "0"]}
+			staged = monsters.staged_references(game_tree.files_tree(folder), refs)
+			self.assertEqual(sorted(staged), ["MOB_TQ_NEW", "MOB_TQ_OLD"])
 
 	# ================
 	# test_qinshi_family_admits_its_window_and_prefixes

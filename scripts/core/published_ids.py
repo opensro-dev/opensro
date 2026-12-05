@@ -87,6 +87,8 @@ MAPS = OBJECTS + SKILLS
 
 # The wire width of a reference id (cap110_skills.MAX_ID, the same bound).
 MAX_ID = 0xFFFFFFFF
+# How many colliding codes a collide refusal names before counting the rest.
+COLLISIONS_NAMED = 12
 # An object table row: its service flag, its id, its code name.
 ID_COLUMN = 1
 CODE_COLUMN = 2
@@ -543,6 +545,17 @@ def occupied_objects(tree, own=()):
 
 
 # ================
+# object_codes
+#
+# Every object codename the game tree's textdata already holds, less the
+# shards own names: an importer that claims a later species asks it so a
+# codename the native tables carry keeps its native row and id.
+# ================
+def object_codes(tree, own=()):
+	return {row[CODE_COLUMN] for _, row in object_rows(tree_tables(tree), own) if len(row) > CODE_COLUMN}
+
+
+# ================
 # taken_objects
 #
 # The object ids a new object must not take: occupied_objects, and every
@@ -692,6 +705,23 @@ def overlay(pinned, codes, occupied, previous):
 
 
 # ================
+# collisions
+#
+# The previous codes a collide refusal names: each code whose id another
+# previous code repeats or occupied already takes, at most COLLISIONS_NAMED.
+# ================
+def collisions(previous, occupied):
+	seen = {}
+	named = []
+	for code, identity in sorted(previous.items(), key=lambda item: item[1]):
+		if identity in seen or identity in occupied:
+			named.append(f"{code}={identity}" + (f" (also {seen[identity]})" if identity in seen else " (already taken)"))
+		seen.setdefault(identity, code)
+	more = f" and {len(named) - COLLISIONS_NAMED} more" if len(named) > COLLISIONS_NAMED else ""
+	return ", ".join(named[:COLLISIONS_NAMED]) + more
+
+
+# ================
 # allocate_identities
 #
 # codename -> id for codes: each code in previous keeps its id, every
@@ -706,7 +736,7 @@ def allocate_identities(occupied, codes, previous):
 		raise ValueError("invalid published identity")
 	retained = set(values)
 	if len(retained) != len(values) or retained & occupied:
-		raise ValueError("published identities collide")
+		raise ValueError(f"published identities collide: {collisions(previous, occupied)}")
 	if len(codes) != len(set(codes)):
 		raise ValueError("duplicate codename")
 	occupied |= retained
