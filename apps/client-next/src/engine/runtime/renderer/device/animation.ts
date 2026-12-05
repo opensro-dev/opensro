@@ -488,7 +488,9 @@ export function createGpuAnimationResources( device: GPUDevice, retire: Retire =
 			unsupported.add( model );
 			return null;
 		}
-		const refused = samples.some( s => s !== null && s.layers.some( layer => !clipPlan.eligible.has( layer.clip ) ) );
+		const refused = samples.some( s =>
+			s !== null && s.layers.some( layer => !clipPlan.eligible.has( layer.clip ) )
+		);
 		return refused ? null : clipPlan;
 	}
 
