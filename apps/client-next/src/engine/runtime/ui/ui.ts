@@ -7470,7 +7470,10 @@ export function createUi( ports: UiPorts ) {
 				stallOpen = g?.stall?.phase === "owner" || g?.stall?.phase === "visitor",
 				shopOpen = panel === "Shop",
 				storageOpen = panel === "Storage" || g?.storage?.phase === "open";
-			if ( g?.exchange?.open || stallOpen || shopOpen || (!storageOpen && !!g?.npcConversation) ) return;
+			// The conversation is always published, "closed" when none is
+			// open: only an open one is an NPC interaction.
+			const talking = !!g?.npcConversation && g.npcConversation.phase !== "closed";
+			if ( g?.exchange?.open || stallOpen || shopOpen || (!storageOpen && talking) ) return;
 			goldDialog = storageOpen ? "deposit" : "drop";
 			goldAmount = "0";
 			focusAndSelect( "gold-amount", 0, 1 );

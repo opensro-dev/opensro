@@ -2787,6 +2787,24 @@ test("GPU inventory uses one native gold confirmation with numeric clamp and mod
 		f.ui.event( { kind: "key", code: "Enter" } );
 		f.ui.step( state, ++now );
 		assert.deepEqual( sent.pop(), { kind: "gameplay", command: { kind: "gold-drop", amount: 5000 } } );
+		// The worker always publishes the conversation, "closed" when no NPC
+		// talk is open (npc.ts): that is no NPC interaction (59A27D), so the
+		// Gold button still opens the drop dialog.
+		const talkClosed = { ...state, gameplay: { ...game, npcConversation: { phase: "closed" } } };
+		let talkScene = f.ui.step( talkClosed, ++now );
+		f.ui.event( { kind: "activate", id: "inventory-gold" } );
+		talkScene = f.ui.step( talkClosed, ++now ) ?? talkScene;
+		assert.equal(
+			defined( talkScene ).controls.some( c => c.id === "gold-amount" ),
+			true,
+			"the drop dialog opens"
+		);
+		f.ui.event( { kind: "edit", id: "gold-amount", value: "300", start: 3, end: 3, composing: false } );
+		f.ui.step( talkClosed, ++now );
+		f.ui.event( { kind: "activate", id: "drop-gold" } );
+		f.ui.step( talkClosed, ++now );
+		assert.deepEqual( sent.pop(), { kind: "gameplay", command: { kind: "gold-drop", amount: 300 } } );
+		f.ui.step( state, ++now );
 		// 6B2070 -> 59A850 / 59C510 / 59AA20: CIFExchange's Gold button (id 15)
 		// opens the shared gold modal (initial "1" selected, capped at carried
 		// gold); CIFInventory's Gold button is gated off while Exchange is open;
