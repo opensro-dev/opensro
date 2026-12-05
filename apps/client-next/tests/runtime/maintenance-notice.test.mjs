@@ -254,14 +254,16 @@ function titleFixture() {
 	];
 	let clock = 1000;
 	const render = ( /** @type {string} */ draft ) =>
-		owner.render( state, 1024, 768, "", "", servers, "open", false, true, {
-			hover: null,
-			pressed: null,
-			focus: null,
-			now: clock += 500,
-			draft,
-			offset: 0,
-			message: ""
+		owner.render( state, {
+			w: 1024,
+			h: 768,
+			account: "",
+			password: "",
+			servers,
+			selected: "open",
+			pending: false,
+			serverList: true,
+			input: { hover: null, pressed: null, focus: null, now: clock += 500, draft, offset: 0, message: "" }
 		} );
 	render( "" );
 	render( "" );

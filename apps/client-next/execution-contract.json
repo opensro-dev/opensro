@@ -1491,7 +1491,13 @@
 			"consumer": "src/engine/foundation/ui/title-status.ts",
 			"provider": "src/engine/runtime/ui/title/title.ts",
 			"functions": [
-				"catalog",
+				"catalog"
+			]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/title-status.ts",
+			"provider": "src/engine/runtime/ui/title/draw/servers.ts",
+			"functions": [
 				"callback:serverStateBand:1"
 			]
 		},
@@ -3749,11 +3755,6 @@
 			"consumer": "src/engine/runtime/ui/title/title.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": ["callback:createTitleUi:2"]
-		},
-		{
-			"consumer": "src/engine/runtime/ui/title/later-title.ts",
-			"provider": "src/engine/runtime/ui/title/title.ts",
-			"functions": ["image", "text"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",

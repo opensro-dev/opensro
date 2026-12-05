@@ -96,14 +96,16 @@ for ( const phase of [ "login", "dock", "create", "customize", "delete-character
 			================
 			*/
 			const render = ( width, height ) =>
-				owner.render( state, width, height, "", "", [], "", false, false, {
-					hover: null,
-					pressed: null,
-					focus: null,
-					now: 1000,
-					draft: "",
-					offset: 0,
-					message: ""
+				owner.render( state, {
+					w: width,
+					h: height,
+					account: "",
+					password: "",
+					servers: [],
+					selected: "",
+					pending: false,
+					serverList: false,
+					input: { hover: null, pressed: null, focus: null, now: 1000, draft: "", offset: 0, message: "" }
 				} );
 			render( 1024, 768 );
 			const desktop = render( 1024, 768 );

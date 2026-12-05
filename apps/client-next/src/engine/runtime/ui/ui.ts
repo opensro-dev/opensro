@@ -14463,17 +14463,16 @@ export function createUi( ports: UiPorts ) {
 			if ( loading ) {
 				blocks.push( full );
 				if ( loading.startup && next.frontend ) {
-					const output = title.render(
-						next.frontend,
+					const output = title.render( next.frontend, {
 						w,
 						h,
 						account,
 						password,
 						servers,
-						selectedServer,
-						titlePending,
+						selected: selectedServer,
+						pending: titlePending,
 						serverList,
-						{
+						input: {
 							hover,
 							pressed,
 							focus,
@@ -14487,7 +14486,7 @@ export function createUi( ports: UiPorts ) {
 						},
 						roster,
 						selectedCharacter
-					);
+					} );
 					paths.push( ...output.paths );
 				}
 				if ( !loading.startup ) {
@@ -14496,17 +14495,16 @@ export function createUi( ports: UiPorts ) {
 					paths.push( ...output.map( q => q.texture ).filter( Boolean ) );
 				}
 			} else if ( next.frontend && ![ "world", "loading-world", "failed" ].includes( next.frontend.phase ) ) {
-				const output = title.render(
-					next.frontend,
+				const output = title.render( next.frontend, {
 					w,
 					h,
 					account,
 					password,
 					servers,
-					selectedServer,
-					titlePending,
+					selected: selectedServer,
+					pending: titlePending,
 					serverList,
-					{
+					input: {
 						hover,
 						pressed,
 						focus,
@@ -14520,7 +14518,7 @@ export function createUi( ports: UiPorts ) {
 					},
 					roster,
 					selectedCharacter
-				);
+				} );
 				quads.push( ...output.quads );
 				controls.push( ...output.controls );
 				paths = drawFrame.paths = output.paths;
