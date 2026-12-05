@@ -100,6 +100,10 @@ func (rt *Runtime) installHealsOverTime(division string, caster *enterworld.Char
 			}
 			var ok bool
 			installed, ok = rt.commitCharacterEffect(division, who, skill, token, statuseffect.StateActive, false, presentation, now)
+			if ok {
+				// A result landing on the wearer ends a suit change.
+				rt.cancelJobDress(division, who)
+			}
 			return ok
 		}) {
 			continue

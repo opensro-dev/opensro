@@ -349,6 +349,10 @@ func (rt *Runtime) acceptSupportSkillPhase(
 			var applied bool
 			healingThreat.amount = hp + mp
 			frame, applied = rt.applySkillRecovery(division, recipient, hp, mp)
+			if applied {
+				// A result landing on the wearer ends a suit change.
+				rt.cancelJobDress(division, recipient)
+			}
 			return applied
 		}) {
 			return OpResult{DiagnosticRefusal: "recovery-commit-refused"}, skillCastRefused
@@ -523,6 +527,10 @@ func (rt *Runtime) applyPartyHeal(request partyHealRequest) []RecipientFrames {
 			var applied bool
 			healingThreat.amount = hp + mp
 			frame, applied = rt.applySkillRecovery(division, member, hp, mp)
+			if applied {
+				// A result landing on the wearer ends a suit change.
+				rt.cancelJobDress(division, member)
+			}
 			return applied
 		}) {
 			continue
