@@ -33,6 +33,7 @@ import {
 	clampedSampling,
 	geometryPipelineState,
 	packMaterial,
+	paletteStride,
 	textureFactorOffset
 } from "./geometry-material";
 import { packedVertices, packSkinTable, type SharedMeshes } from "./geometry-meshes";
@@ -398,6 +399,7 @@ export function createGeometryLifetime( ports: LifetimePorts ) {
 			palette: made.palette,
 			jointMaximum: skinning.jointMaximum,
 			textureFactorOffset: textureFactorOffset( materialData ),
+			paletteStride: paletteStride( materialData ),
 			dynamicMaterial: !!data.dynamicMaterial,
 			selection: draw
 		};

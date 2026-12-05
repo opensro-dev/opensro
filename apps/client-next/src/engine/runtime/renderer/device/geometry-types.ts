@@ -137,6 +137,9 @@ export type DrawMeta = {
 	clampedSampling: boolean;
 	// The material uniform's TEXTUREFACTOR offset in bytes (its last vec4).
 	textureFactorOffset: number;
+	// The material's skin.x (geometry-material.ts paletteStride), which the
+	// instance cull carries in a job instead of binding the material.
+	paletteStride: number;
 	// stores.material is a dynamicMaterialSlabs range (Geometry.dynamicMaterial).
 	dynamicMaterial: boolean;
 	// The draw handle itself, which this owner updates in place.

@@ -11,23 +11,35 @@ were rebuilt, their rows rewritten and their bundles re-recorded.
 
 Here an opaque character draw keeps every row of its batch, and the GPU
 chooses which ones draw. A culled draw holds:
-- its own instance table (the source): every row, written as before by
-  the CPU, the placement pass and the socket scatter;
+- its instance table (the source): every row, written as before by the
+  CPU, the placement pass and the socket scatter, in the geometry's
+  instance slabs (or a buffer of its own);
 - a compact table of the same capacity, and a compact row-state table for
-  a rowStates draw, both its own buffers: the main pass binds these
-  (DrawMeta compacted, geometry-bindings.ts);
+  a rowStates draw, ranges of this owner's compact slabs: the main pass
+  binds these (DrawMeta compacted, geometry-bindings.ts);
 - a slot of the indirect arguments: indexCount, firstIndex and baseVertex
   from the CPU, the instance count from this pass, firstInstance always 0
   (no indirect-first-instance feature is needed: the survivors are packed
-  from row 0 of the compact table).
+  from the compact table's first row);
+- a job descriptor: its row count, slot, radius, palette stride and the
+  vec4 offsets of its four tables inside their buffers.
 
-One workgroup a draw tests each row's sphere (the row matrix's origin,
+Draws whose tables share the same four buffers form an arena: one bind
+group over the whole buffers, and one dispatch of one workgroup a job.
+Each workgroup tests its job's rows' spheres (the row matrix's origin,
 the model's radius scaled by the row's largest axis) against the view and
 the water mirror (the union, as object-cull.ts), and copies each survivor
 into the next compact row. A skinned row whose palette offset came from
 its row index (material skin.x > 0) takes that offset explicitly, so it
 still reads its own palette from its new place. The count is the
 workgroup's, written once: no reset pass.
+
+The descriptors persist: they are written again only when a draw comes,
+goes, changes its count or its tables move, so a frame costs the view
+upload and one dispatch an arena. A dispatch's workgroups write disjoint
+rows and argument slots, so nothing orders them; one dispatch a frame per
+arena, not one a draw, is what keeps the pass from serializing on the
+shared arguments buffer (2.3 ms for about 400 draws in a busy crowd).
 
 Order: the atomic packs survivors in any order. Only opaque draws are
 culled (adopt refuses a blended one), so the order changes no pixel.
@@ -36,10 +48,11 @@ Shadows and picking keep reading the source table.
 ===========================================================================
 */
 import type { GpuTimingFrame } from "../internal/gpu-contract";
+import { bindingOffsetAlignment, createBufferSlabs, type BufferSlice } from "./buffer-slabs";
 import { DeviceDraw } from "./device-draw";
 import { writePlanes } from "./index-cull";
 import type { GeometryBindings } from "./geometry-bindings";
-import type { DrawRegistry } from "./geometry-types";
+import type { Binding, DrawRegistry } from "./geometry-types";
 import { destroyNow, type Retire } from "./retirement";
 import { INSTANCE_ROW_BYTES, ROW_STATE_FLOATS } from "@/engine/foundation/rendering/geometry-instances";
 
@@ -48,44 +61,54 @@ const ARG_WORDS = 5;
 const ARG_BYTES = ARG_WORDS * 4;
 const ARG_INSTANCES = 1;
 const MIN_SLOTS = 64;
-// A job: rows, the args slot, whether row states copy, the radius; one
-// uniform binding apart (minUniformBufferOffsetAlignment).
-const JOB_STRIDE = 256;
-const JOB_BYTES = 16;
-const JOB_WORDS = JOB_STRIDE / 4;
+// A job descriptor's words (the shader's Job) and where each field sits.
+const JOB_WORDS = 16;
+const JOB_BYTES = JOB_WORDS * 4;
+const JOB_ROWS = 0;
+const JOB_SLOT = 1;
+const JOB_STATES = 2;
+const JOB_RADIUS = 3;
+const JOB_SOURCE = 4;
+const JOB_COMPACT = 5;
+const JOB_SOURCE_STATES = 6;
+const JOB_COMPACT_STATES = 7;
+const JOB_SKIN = 8;
+const MIN_JOBS = 64;
+// Table offsets travel in vec4s.
+const VEC4_BYTES = 16;
 // Six view planes, six mirror planes and a flags vec4.
 const PLANES = 6;
 const VIEW_FLOATS = 13 * 4;
 const WORKGROUP = 64;
 const CULL_EPSILON = 1;
 // A row's vec4s, and a row state's.
-const ROW_VEC4S = INSTANCE_ROW_BYTES / 16;
+const ROW_VEC4S = INSTANCE_ROW_BYTES / VEC4_BYTES;
 const STATE_VEC4S = ROW_STATE_FLOATS / 4;
 const STATE_BYTES = ROW_STATE_FLOATS * 4;
 // The bindings.
 const BIND_VIEW = 0;
 const BIND_ARGS = 1;
-const BIND_JOB = 2;
+const BIND_JOBS = 2;
 const BIND_SOURCE = 3;
 const BIND_COMPACT = 4;
-const BIND_MATERIAL = 5;
-const BIND_SOURCE_STATES = 6;
-const BIND_COMPACT_STATES = 7;
-// The material's first vec4s the pass reads: skin is the third.
-const MATERIAL_BYTES = 48;
-// Placeholder row states for a draw without them: one read, one written.
+const BIND_SOURCE_STATES = 5;
+const BIND_COMPACT_STATES = 6;
+// Placeholder row states for an arena without them: one read, one written.
 // A pass may not bind one buffer as both (a writable usage beside another).
 const DUMMY_BYTES = 256;
 
 const shader = /* wgsl */ `
 struct View { planes: array<vec4f, 12>, flags: vec4u }
-struct Job { rows: u32, slot: u32, states: u32, radius: f32 }
+struct Job {
+	rows: u32, slot: u32, states: u32, radius: f32,
+	source: u32, compact: u32, sourceStates: u32, compactStates: u32,
+	skin: f32, reserved: array<u32, 7>,
+}
 @group(0) @binding(${BIND_VIEW}) var<uniform> view: View;
 @group(0) @binding(${BIND_ARGS}) var<storage, read_write> args: array<u32>;
-@group(0) @binding(${BIND_JOB}) var<uniform> job: Job;
+@group(0) @binding(${BIND_JOBS}) var<storage, read> jobs: array<Job>;
 @group(0) @binding(${BIND_SOURCE}) var<storage, read> source: array<vec4f>;
 @group(0) @binding(${BIND_COMPACT}) var<storage, read_write> compact: array<vec4f>;
-@group(0) @binding(${BIND_MATERIAL}) var<uniform> material: array<vec4f, 3>;
 @group(0) @binding(${BIND_SOURCE_STATES}) var<storage, read> sourceStates: array<vec4f>;
 @group(0) @binding(${BIND_COMPACT_STATES}) var<storage, read_write> compactStates: array<vec4f>;
 var<workgroup> survivors: atomic<u32>;
@@ -100,36 +123,37 @@ fn inside(first: u32, sphere: vec4f) -> bool {
 	return true;
 }
 
-fn rowSphere(at: u32) -> vec4f {
+fn rowSphere(job: Job, row: u32) -> vec4f {
+	let at = job.source + row * ${ROW_VEC4S}u;
 	let scale = max(length(source[at].xyz), max(length(source[at + 1u].xyz), length(source[at + 2u].xyz)));
 	return vec4f(source[at + 3u].xyz, job.radius * scale);
 }
 
-fn copyRow(row: u32, to: u32) {
-	let at = row * ${ROW_VEC4S}u;
-	let into = to * ${ROW_VEC4S}u;
+fn copyRow(job: Job, row: u32, to: u32) {
+	let at = job.source + row * ${ROW_VEC4S}u;
+	let into = job.compact + to * ${ROW_VEC4S}u;
 	for (var k = 0u; k < ${ROW_VEC4S}u; k++) { compact[into + k] = source[at + k]; }
 	// The vertex shader's palette base: row x skin.x unless explicit (z > 0).
-	let skin = material[2].x;
-	if (skin > 0.0 && source[at + 4u].z <= 0.0) {
-		compact[into + 4u].y = f32(row) * skin;
+	if (job.skin > 0.0 && source[at + 4u].z <= 0.0) {
+		compact[into + 4u].y = f32(row) * job.skin;
 		compact[into + 4u].z = 1.0;
 	}
 	if (job.states == 0u) { return; }
-	for (var k = 0u; k < ${STATE_VEC4S}u; k++) {
-		compactStates[to * ${STATE_VEC4S}u + k] = sourceStates[row * ${STATE_VEC4S}u + k];
-	}
+	let readAt = job.sourceStates + row * ${STATE_VEC4S}u;
+	let intoStates = job.compactStates + to * ${STATE_VEC4S}u;
+	for (var k = 0u; k < ${STATE_VEC4S}u; k++) { compactStates[intoStates + k] = sourceStates[readAt + k]; }
 }
 
 @compute @workgroup_size(${WORKGROUP})
-fn main(@builtin(local_invocation_index) lane: u32) {
+fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) lane: u32) {
+	let job = jobs[group.x];
 	if (lane == 0u) { atomicStore(&survivors, 0u); }
 	workgroupBarrier();
 	for (var row = lane; row < job.rows; row += ${WORKGROUP}u) {
-		let sphere = rowSphere(row * ${ROW_VEC4S}u);
+		let sphere = rowSphere(job, row);
 		var visible = inside(0u, sphere);
 		if (!visible && view.flags.x != 0u) { visible = inside(${PLANES}u, sphere); }
-		if (visible) { copyRow(row, atomicAdd(&survivors, 1u)); }
+		if (visible) { copyRow(job, row, atomicAdd(&survivors, 1u)); }
 	}
 	workgroupBarrier();
 	if (lane == 0u) { args[job.slot * ${ARG_WORDS}u + ${ARG_INSTANCES}u] = atomicLoad(&survivors); }
@@ -140,20 +164,34 @@ fn main(@builtin(local_invocation_index) lane: u32) {
 ================
 Culled
 
-One culled draw: its slot, compact tables (their row capacity), radius,
-and its cached bind group with the source buffers it was made over.
+One culled draw: its slot, radius and palette stride, its compact
+ranges (their row capacity), and the source tables its job last named.
 ================
 */
 type Culled = {
+	draw: DeviceDraw;
 	slot: number;
 	radius: number;
+	skin: number;
 	capacity: number;
-	compact: GPUBuffer;
-	states: GPUBuffer | null;
-	binding: GPUBindGroup | null;
-	boundSource: GPUBufferBinding | null;
-	boundStates: GPUBufferBinding | null;
-	boundArgs: GPUBuffer | null;
+	compact: BufferSlice | null;
+	states: BufferSlice | null;
+	source: Binding | null;
+	sourceStates: Binding | null;
+};
+
+/*
+================
+Arena
+
+Culled draws whose four tables share buffers: their jobs sit from base,
+and one bind group and one dispatch serve them all.
+================
+*/
+type Arena = {
+	members: Culled[];
+	base: number;
+	binding: GPUBindGroup;
 };
 
 /*
@@ -179,8 +217,13 @@ export function createInstanceCull( ports: InstanceCullPorts ) {
 	const bindings = ports.bindings;
 	let pipeline: GPUComputePipeline | undefined, failure: string | null = null, disposed = false;
 	const culled = new Map<DeviceDraw, Culled>(), freeSlots: number[] = [];
-	let capacity = 0, top = 0, args: GPUBuffer | null = null, jobs: GPUBuffer | null = null;
-	let argWords = new Uint32Array( 0 ), jobWords = new Uint32Array( 0 ), jobFloats = new Float32Array( 0 );
+	const compactSlabs = createBufferSlabs( device, "instance-cull-compact", GPUBufferUsage.STORAGE, retire );
+	const stateSlabs = createBufferSlabs( device, "instance-cull-states", GPUBufferUsage.STORAGE, retire );
+	const bufferIds = new WeakMap<GPUBuffer, number>();
+	let capacity = 0, top = 0, args: GPUBuffer | null = null, argWords = new Uint32Array( 0 );
+	let jobs: GPUBuffer | null = null, jobCapacity = 0, jobWords = new Uint32Array( 0 );
+	let jobFloats = new Float32Array( 0 ), arenas: Arena[] = [], jobTop = 0;
+	let arenasDirty = true, jobsDirty = true, nextBufferId = 1;
 	let viewBuffer: GPUBuffer | null = null, dummy: GPUBuffer | null = null, writtenDummy: GPUBuffer | null = null;
 	const view = new Float32Array( VIEW_FLOATS ), viewWords = new Uint32Array( view.buffer );
 	let viewSet = false, dispatches = 0;
@@ -205,34 +248,25 @@ export function createInstanceCull( ports: InstanceCullPorts ) {
 	================
 	grow
 
-	Arguments and jobs for need slots; every culled draw re-points at the
-	new arguments (its bundles re-record once).
+	Arguments for need slots; every culled draw re-points at the new
+	arguments (its bundles re-record once), and the arenas rebind.
 	================
 	*/
 	function grow( need: number ) {
 		let next = Math.max( MIN_SLOTS, capacity );
 		while ( next < need ) next *= 2;
-		const nextArgs = new Uint32Array( next * ARG_WORDS ), nextJobs = new Uint32Array( next * JOB_WORDS );
+		const nextArgs = new Uint32Array( next * ARG_WORDS );
 		nextArgs.set( argWords );
-		nextJobs.set( jobWords );
 		if ( args ) retire( args );
-		if ( jobs ) retire( jobs );
 		args = device.createBuffer( {
 			label: "instance-cull-arguments",
 			size: next * ARG_BYTES,
 			usage: GPUBufferUsage.INDIRECT | GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
 		} );
-		jobs = device.createBuffer( {
-			label: "instance-cull-jobs",
-			size: next * JOB_STRIDE,
-			usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
-		} );
 		device.queue.writeBuffer( args, 0, nextArgs );
-		device.queue.writeBuffer( jobs, 0, nextJobs );
 		argWords = nextArgs;
-		jobWords = nextJobs;
-		jobFloats = new Float32Array( jobWords.buffer );
 		capacity = next;
+		arenasDirty = true;
 		for ( const [draw, entry] of culled ) DeviceDraw.drawIndirect( draw, args, entry.slot * ARG_BYTES );
 	}
 
@@ -240,36 +274,22 @@ export function createInstanceCull( ports: InstanceCullPorts ) {
 	================
 	compactTables
 
-	entry's compact tables for its draw's capacity; the draw rebinds to
-	them (its bundles re-record once).
+	entry's compact ranges for its draw's capacity; the draw rebinds to
+	them (its bundles re-record once) and the arenas regroup.
 	================
 	*/
 	function compactTables( draw: DeviceDraw, entry: Culled ) {
 		const meta = registry.metadata.get( draw )!;
-		const rows = draw.instanceCapacity;
-		if ( entry.capacity >= rows && entry.capacity ) return;
-		retire( entry.compact );
+		const rows = Math.max( 1, draw.instanceCapacity );
+		if ( entry.compact && entry.capacity >= rows ) return;
+		if ( entry.compact ) retire( entry.compact );
 		if ( entry.states ) retire( entry.states );
 		entry.capacity = rows;
-		entry.compact = table( "instance-cull-compact", rows * INSTANCE_ROW_BYTES );
-		entry.states = meta.rowStates ? table( "instance-cull-states", rows * STATE_BYTES ) : null;
-		entry.binding = null;
-		meta.compacted = {
-			instances: Object.freeze( { buffer: entry.compact, offset: 0, size: rows * INSTANCE_ROW_BYTES } ),
-			rowStates: entry.states ?
-				Object.freeze( { buffer: entry.states, offset: 0, size: rows * STATE_BYTES } ) :
-				undefined
-		};
+		entry.compact = compactSlabs.allocate( rows * INSTANCE_ROW_BYTES );
+		entry.states = meta.rowStates ? stateSlabs.allocate( rows * STATE_BYTES ) : null;
+		meta.compacted = { instances: entry.compact.binding, rowStates: entry.states?.binding };
 		DeviceDraw.rebind( meta.selection, bindings.drawBinding( meta, draw.pipeline ) );
-	}
-
-	/*
-	================
-	table
-	================
-	*/
-	function table( label: string, bytes: number ): GPUBuffer {
-		return device.createBuffer( { label, size: Math.max( bytes, DUMMY_BYTES ), usage: GPUBufferUsage.STORAGE } );
+		arenasDirty = true;
 	}
 
 	/*
@@ -277,7 +297,7 @@ export function createInstanceCull( ports: InstanceCullPorts ) {
 	writeSlot
 
 	The draw's counts into its arguments (all but the pass's instance
-	count, which a draw with no rows sets to 0) and its job.
+	count, which a draw with no rows sets to 0); its job follows.
 	================
 	*/
 	function writeSlot( draw: DeviceDraw, entry: Culled ) {
@@ -292,47 +312,176 @@ export function createInstanceCull( ports: InstanceCullPorts ) {
 			argWords[at + ARG_INSTANCES] = 0;
 			device.queue.writeBuffer( args!, (at + ARG_INSTANCES) * 4, argWords, at + ARG_INSTANCES, 1 );
 		}
-		const job = entry.slot * JOB_WORDS;
-		jobWords[job] = draw.instanceCount;
-		jobWords[job + 1] = entry.slot;
-		jobWords[job + 2] = entry.states ? 1 : 0;
-		jobFloats[job + 3] = entry.radius;
-		device.queue.writeBuffer( jobs!, entry.slot * JOB_STRIDE, jobWords, job, JOB_BYTES / 4 );
+		jobsDirty = true;
 	}
 
 	/*
 	================
-	bindingOf
+	bufferId
 
-	entry's bind group, made again when its source tables or the arguments
-	moved.
+	A stable number for buffer, the arenas' grouping key.
 	================
 	*/
-	function bindingOf( draw: DeviceDraw, entry: Culled ): GPUBindGroup {
-		const meta = registry.metadata.get( draw )!;
-		const fresh = entry.binding && entry.boundSource === meta.instances &&
-			entry.boundStates === (meta.rowStates ?? null) && entry.boundArgs === args;
-		if ( fresh ) return entry.binding!;
-		dummy ??= table( "instance-cull-dummy", DUMMY_BYTES );
-		writtenDummy ??= table( "instance-cull-written-dummy", DUMMY_BYTES );
-		entry.boundSource = meta.instances;
-		entry.boundStates = meta.rowStates ?? null;
-		entry.boundArgs = args;
-		entry.binding = device.createBindGroup( {
+	function bufferId( buffer: GPUBuffer | undefined ): number {
+		if ( !buffer ) return 0;
+		let id = bufferIds.get( buffer );
+		if ( id === undefined ) bufferIds.set( buffer, id = nextBufferId++ );
+		return id;
+	}
+
+	/*
+	================
+	noteMoves
+
+	Whether a culled draw's source tables moved since its job named them
+	(a grown table, a new slab range): its arena changes.
+	================
+	*/
+	function noteMoves() {
+		for ( const entry of culled.values() ) {
+			const meta = registry.metadata.get( entry.draw )!;
+			if ( entry.source === meta.instances && entry.sourceStates === (meta.rowStates ?? null) ) continue;
+			arenasDirty = true;
+			return;
+		}
+	}
+
+	/*
+	================
+	arenaKey
+
+	entry's four buffers as one key; entry's job takes its current sources.
+	================
+	*/
+	function arenaKey( entry: Culled ): string {
+		const meta = registry.metadata.get( entry.draw )!;
+		entry.source = meta.instances;
+		entry.sourceStates = meta.rowStates ?? null;
+		const states = entry.states ? entry.sourceStates?.buffer : undefined;
+		return `${bufferId( entry.source.buffer )}:${bufferId( states )}:` +
+			`${bufferId( entry.compact!.binding.buffer )}:${bufferId( entry.states?.binding.buffer )}`;
+	}
+
+	/*
+	================
+	arenaBinding
+
+	One bind group over an arena's whole buffers and its jobs' range.
+	================
+	*/
+	function arenaBinding( first: Culled, base: number, count: number ): GPUBindGroup {
+		dummy ??= table( "instance-cull-dummy" );
+		writtenDummy ??= table( "instance-cull-written-dummy" );
+		const sourceStates = first.states ? first.sourceStates?.buffer : undefined;
+		return device.createBindGroup( {
 			label: "instance-cull",
 			layout: pipeline!.getBindGroupLayout( 0 ),
 			entries: [
 				{ binding: BIND_VIEW, resource: { buffer: viewBuffer! } },
 				{ binding: BIND_ARGS, resource: { buffer: args! } },
-				{ binding: BIND_JOB, resource: { buffer: jobs!, offset: entry.slot * JOB_STRIDE, size: JOB_BYTES } },
-				{ binding: BIND_SOURCE, resource: meta.instances },
-				{ binding: BIND_COMPACT, resource: { buffer: entry.compact } },
-				{ binding: BIND_MATERIAL, resource: { ...meta.material, size: MATERIAL_BYTES } },
-				{ binding: BIND_SOURCE_STATES, resource: meta.rowStates ?? { buffer: dummy } },
-				{ binding: BIND_COMPACT_STATES, resource: { buffer: entry.states ?? writtenDummy } }
+				{ binding: BIND_JOBS, resource: { buffer: jobs!, offset: base * JOB_BYTES, size: count * JOB_BYTES } },
+				{ binding: BIND_SOURCE, resource: { buffer: first.source!.buffer } },
+				{ binding: BIND_COMPACT, resource: { buffer: first.compact!.binding.buffer } },
+				{ binding: BIND_SOURCE_STATES, resource: { buffer: sourceStates ?? dummy } },
+				{ binding: BIND_COMPACT_STATES, resource: { buffer: first.states?.binding.buffer ?? writtenDummy } }
 			]
 		} );
-		return entry.binding;
+	}
+
+	/*
+	================
+	table
+	================
+	*/
+	function table( label: string ): GPUBuffer {
+		return device.createBuffer( { label, size: DUMMY_BYTES, usage: GPUBufferUsage.STORAGE } );
+	}
+
+	/*
+	================
+	growJobs
+
+	The descriptor buffer for need jobs; the arenas rebind after.
+	================
+	*/
+	function growJobs( need: number ) {
+		if ( jobs && jobCapacity >= need ) return;
+		let next = Math.max( MIN_JOBS, jobCapacity );
+		while ( next < need ) next *= 2;
+		if ( jobs ) retire( jobs );
+		jobs = device.createBuffer( {
+			label: "instance-cull-jobs",
+			size: next * JOB_BYTES,
+			usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
+		} );
+		jobWords = new Uint32Array( next * JOB_WORDS );
+		jobFloats = new Float32Array( jobWords.buffer );
+		jobCapacity = next;
+	}
+
+	/*
+	================
+	arrange
+
+	Groups the culled draws into arenas, lays their jobs out (each arena's
+	first job on a binding offset) and binds each arena once.
+	================
+	*/
+	function arrange() {
+		const groups = new Map<string, Culled[]>();
+		for ( const entry of culled.values() ) {
+			const key = arenaKey( entry ), members = groups.get( key );
+			if ( members ) members.push( entry );
+			else groups.set( key, [ entry ] );
+		}
+		const align = bindingOffsetAlignment( device ) / JOB_BYTES, bases: number[] = [];
+		jobTop = 0;
+		for ( const members of groups.values() ) {
+			bases.push( jobTop );
+			jobTop = Math.ceil( (jobTop + members.length) / align ) * align;
+		}
+		growJobs( jobTop );
+		arenas = [ ...groups.values() ].map( ( members, i ) => ({
+			members,
+			base: bases[i]!,
+			binding: arenaBinding( members[0]!, bases[i]!, members.length )
+		}) );
+		arenasDirty = false;
+		jobsDirty = true;
+	}
+
+	/*
+	================
+	writeJob
+
+	entry's descriptor at job: its rows, slot, radius, palette stride and
+	its tables' vec4 offsets.
+	================
+	*/
+	function writeJob( job: number, entry: Culled ) {
+		const at = job * JOB_WORDS;
+		jobWords[at + JOB_ROWS] = entry.draw.instanceCount;
+		jobWords[at + JOB_SLOT] = entry.slot;
+		jobWords[at + JOB_STATES] = entry.states && entry.sourceStates ? 1 : 0;
+		jobFloats[at + JOB_RADIUS] = entry.radius;
+		jobWords[at + JOB_SOURCE] = entry.source!.offset / VEC4_BYTES;
+		jobWords[at + JOB_COMPACT] = entry.compact!.binding.offset / VEC4_BYTES;
+		jobWords[at + JOB_SOURCE_STATES] = (entry.sourceStates?.offset ?? 0) / VEC4_BYTES;
+		jobWords[at + JOB_COMPACT_STATES] = (entry.states?.binding.offset ?? 0) / VEC4_BYTES;
+		jobFloats[at + JOB_SKIN] = entry.skin;
+	}
+
+	/*
+	================
+	writeJobs
+
+	Every arena's descriptors, one upload.
+	================
+	*/
+	function writeJobs() {
+		for ( const arena of arenas ) arena.members.forEach( ( entry, i ) => writeJob( arena.base + i, entry ) );
+		device.queue.writeBuffer( jobs!, 0, jobWords, 0, jobTop * JOB_WORDS );
+		jobsDirty = false;
 	}
 
 	return {
@@ -360,15 +509,15 @@ export function createInstanceCull( ports: InstanceCullPorts ) {
 			const slot = freeSlots.pop() ?? top++;
 			if ( slot >= capacity ) grow( slot + 1 );
 			const entry: Culled = {
+				draw,
 				slot,
 				radius,
+				skin: registry.metadata.get( draw )!.paletteStride,
 				capacity: 0,
-				compact: table( "instance-cull-compact", 0 ),
+				compact: null,
 				states: null,
-				binding: null,
-				boundSource: null,
-				boundStates: null,
-				boundArgs: null
+				source: null,
+				sourceStates: null
 			};
 			culled.set( draw, entry );
 			compactTables( draw, entry );
@@ -381,7 +530,7 @@ export function createInstanceCull( ports: InstanceCullPorts ) {
 		refresh
 
 		A culled draw's counts or capacity changed (updateInstances,
-		updateIndices, a grown table): its compact tables and slot follow.
+		updateIndices, a grown table): its compact ranges and slot follow.
 		================
 		*/
 		refresh( draw: DeviceDraw ) {
@@ -409,9 +558,9 @@ export function createInstanceCull( ports: InstanceCullPorts ) {
 		================
 		encode
 
-		One workgroup a culled draw with rows, every frame: the rows move
-		on the GPU (placement and socket passes) as well as with the view.
-		Runs after those passes.
+		One dispatch an arena, one workgroup a culled draw, every frame: the
+		rows move on the GPU (placement and socket passes) as well as with
+		the view. Runs after those passes.
 		================
 		*/
 		encode( encoder: GPUCommandEncoder, timing?: GpuTimingFrame ) {
@@ -422,15 +571,17 @@ export function createInstanceCull( ports: InstanceCullPorts ) {
 				usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
 			} );
 			device.queue.writeBuffer( viewBuffer, 0, view );
+			if ( !arenasDirty ) noteMoves();
+			if ( arenasDirty ) arrange();
+			if ( jobsDirty ) writeJobs();
 			const pass = encoder.beginComputePass( {
 				label: "instance-cull",
 				timestampWrites: timing?.pass( "instance-cull" )
 			} );
 			pass.setPipeline( pipeline );
-			for ( const [draw, entry] of culled ) {
-				if ( !draw.instanceCount ) continue;
-				pass.setBindGroup( 0, bindingOf( draw, entry ) );
-				pass.dispatchWorkgroups( 1 );
+			for ( const arena of arenas ) {
+				pass.setBindGroup( 0, arena.binding );
+				pass.dispatchWorkgroups( arena.members.length );
 				dispatches++;
 			}
 			pass.end();
@@ -439,20 +590,21 @@ export function createInstanceCull( ports: InstanceCullPorts ) {
 		================
 		forget
 
-		A released draw gives back its slot and compact tables.
+		A released draw gives back its slot and compact ranges.
 		================
 		*/
 		forget( draw: DeviceDraw ) {
 			const entry = culled.get( draw );
 			if ( !entry ) return;
 			culled.delete( draw );
-			retire( entry.compact );
+			if ( entry.compact ) retire( entry.compact );
 			if ( entry.states ) retire( entry.states );
 			const meta = registry.metadata.get( draw );
 			if ( meta ) meta.compacted = undefined;
 			freeSlots.push( entry.slot );
+			arenasDirty = true;
 		},
-		stats: () => ({ draws: culled.size, slots: capacity, dispatches, failure }),
+		stats: () => ({ draws: culled.size, slots: capacity, dispatches, arenas: arenas.length, failure }),
 		/*
 		================
 		dispose
@@ -460,11 +612,10 @@ export function createInstanceCull( ports: InstanceCullPorts ) {
 		*/
 		dispose() {
 			disposed = true;
-			for ( const entry of culled.values() ) {
-				entry.compact.destroy();
-				entry.states?.destroy();
-			}
 			culled.clear();
+			arenas = [];
+			compactSlabs.dispose();
+			stateSlabs.dispose();
 			for ( const buffer of [ args, jobs, viewBuffer, dummy, writtenDummy ] ) buffer?.destroy();
 			args =
 				jobs =

@@ -60,6 +60,8 @@ const TEXTURE_TRANSFORM_BYTES = 144;
 const GLOW_BYTES = 192;
 // The texture factor is the row before the multi-texture row, the last.
 const TEXTURE_FACTOR_FROM_END = 32;
+// skin.x, the bone palette's stride a row (boneWords): word 8 of surfaceWords.
+const PALETTE_STRIDE_WORD = 8;
 // updateMaterialColors flags: the ambient colour, the diffuse colour.
 const AMBIENT_FLAG = 1;
 const DIFFUSE_FLAG = 2;
@@ -302,6 +304,19 @@ The TEXTUREFACTOR row's byte offset in a packed material uniform.
 */
 export function textureFactorOffset( material: Float32Array ): number {
 	return material.byteLength - TEXTURE_FACTOR_FROM_END;
+}
+
+/*
+================
+paletteStride
+
+A packed material uniform's skin.x: matrices a row when each row reads
+its palette from its row index, negative for a shared pose, 0 unskinned.
+No runtime writer changes it after packMaterial.
+================
+*/
+export function paletteStride( material: Float32Array ): number {
+	return material[PALETTE_STRIDE_WORD]!;
 }
 
 /*
