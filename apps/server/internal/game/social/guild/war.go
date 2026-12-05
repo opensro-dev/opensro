@@ -67,10 +67,14 @@ type WarRuntime struct {
 	PeerPending func(division, name string) bool
 	Near        func(division string, first, second *enterworld.Character) bool
 	// InFlagWarWorld reports whether a master stands in a timed event world
-	// (the flag war; the native timed-event world lookup). The port has
-	// no flag war yet (#826), so production leaves it nil.
+	// (the native timed-event world lookup). Production binds it to the
+	// port's timed event surfaces (TimedEventWorld, war_worlds.go).
 	InFlagWarWorld func(division string, character *enterworld.Character) bool
-	Now            func() time.Time
+	// InBattleArenaWorld reports whether a master stands in a Battle Arena
+	// world (the native world-manager battle-arena slot test). Production
+	// binds it to BattleArenaWorld (war_worlds.go).
+	InBattleArenaWorld func(division string, character *enterworld.Character) bool
+	Now                func() time.Time
 }
 
 /*
@@ -206,6 +210,11 @@ func (r *WarRuntime) warAdmission(division string, actor, target *enterworld.Cha
 	// fortress: two masters in a fortress world may declare war.
 	if r.InFlagWarWorld != nil && r.InFlagWarWorld(division, actor) && r.InFlagWarWorld(division, target) {
 		return proposal, 0x79
+	}
+	// The native declaration then tests the Battle Arena: either master
+	// standing in an arena world refuses with 0x4C7A.
+	if r.InBattleArenaWorld != nil && (r.InBattleArenaWorld(division, actor) || r.InBattleArenaWorld(division, target)) {
+		return proposal, 0x7a
 	}
 	proposal = pendingWar{inviter: actor.Name, masters: [2]int64{actor.ID, target.ID}, guilds: [2]int64{first.ID, second.ID}, terms: terms}
 	return proposal, 0
