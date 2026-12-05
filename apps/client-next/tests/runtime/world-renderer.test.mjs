@@ -165,9 +165,14 @@ function scene( id, texture ) {
 	};
 }
 
-test("world admission shares elapsed CPU budget and keeps the resident scene until replacement completes", () => {
+test("world admission shares elapsed CPU budget and keeps the resident scene until replacement completes", t => {
 	const world = createWorldRenderer();
-	let remaining = 2, uploads = 0;
+	let remaining = 2, uploads = 0, now = 0;
+	const clock = performance.now;
+	performance.now = () => now;
+	t.after( () => {
+		performance.now = clock;
+	} );
 	const work = {
 		remaining: () => remaining,
 		spend: ms => {
@@ -179,8 +184,9 @@ test("world admission shares elapsed CPU budget and keeps the resident scene unt
 		...OBJECT_CULL_COMMANDS,
 		upload() {
 			uploads++;
-			// Deterministically model an expensive admission unit without sleeping.
-			work.spend( 3 );
+			// An expensive admission unit, without sleeping: the clock the
+			// admission measures it by moves 3 ms.
+			now += 3;
 			return {};
 		}
 	} );
@@ -193,12 +199,14 @@ test("world admission shares elapsed CPU budget and keeps the resident scene unt
 	replacement.groups.push( scene( "second" ).groups[0], scene( "third" ).groups[0] );
 	world.scene( replacement );
 	world.prepare( geometry, textures, 1, 1 );
-	assert.equal( uploads, 1, "no admission after other work exhausts the shared budget" );
-	for ( let frame = 0; frame < 3; frame++ ) {
+	// Other work exhausted the frame's allowance, yet a crossing still
+	// advances one expensive unit on its floor (world-loading-slice.ts).
+	assert.equal( uploads, 2, "a full frame still admits one unit" );
+	for ( let frame = 0; frame < 2; frame++ ) {
 		remaining = 2;
 		world.prepare( geometry, textures, 1, frame + 2 );
-		assert.equal( uploads, frame + 2, "one expensive unit per displayed frame" );
-		assert.equal( world.stats().sceneId, frame === 2 ? "replacement" : "resident" );
+		assert.equal( uploads, frame + 3, "one expensive unit per displayed frame" );
+		assert.equal( world.stats().sceneId, frame === 1 ? "replacement" : "resident" );
 	}
 	assert.equal( world.stats().pendingGroups, 0 );
 	world.dispose( geometry, textures );

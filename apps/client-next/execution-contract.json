@@ -3909,9 +3909,10 @@
 			]
 		},
 		{
-			"consumer": "src/engine/runtime/renderer/world/world-admission.ts",
+			"consumer": "src/engine/runtime/renderer/world/world-loading-slice.ts",
 			"provider": "src/engine/runtime/frame-work.ts",
 			"functions": [
+				"level",
 				"remaining",
 				"spend"
 			]
@@ -3939,14 +3940,6 @@
 			"provider": "src/engine/runtime/random/random.ts",
 			"functions": [
 				"flicker"
-			]
-		},
-		{
-			"consumer": "src/engine/runtime/renderer/world/world-camera.ts",
-			"provider": "src/engine/runtime/frame-work.ts",
-			"functions": [
-				"remaining",
-				"spend"
 			]
 		},
 		{

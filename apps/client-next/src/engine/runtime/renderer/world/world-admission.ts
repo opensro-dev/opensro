@@ -31,7 +31,7 @@ import { instanceSelection, type WorldSelections } from "./world-selections";
 import { createAdmissionIndex } from "./world-admission-index";
 import { warmPicking } from "./world-pick-warm";
 import { selectionDemand } from "./world-selection-demand";
-import { createLoadingSlice } from "./world-loading-slice";
+import { createCrossingFloor, createLoadingSlice } from "./world-loading-slice";
 
 // GPU geometry bytes admitted per frame while a scene loads behind a drawn
 // one. A region's terrain arrives as a few megabytes; spreading it keeps
@@ -81,7 +81,7 @@ createWorldAdmission
 export function createWorldAdmission( ports: AdmissionPorts ) {
 	const images = ports.images, draws = ports.draws;
 	const waits = createAdmissionIndex();
-	const loading = createLoadingSlice();
+	const loading = createLoadingSlice(), crossing = createCrossingFloor();
 	let decals: readonly string[] = [];
 
 	/*
@@ -211,12 +211,12 @@ export function createWorldAdmission( ports: AdmissionPorts ) {
 	allowance
 
 	The work this frame gives the pending scene: the frame's optional
-	allowance behind a drawn scene, the loading slice behind a loading
-	screen (world-loading-slice.ts).
+	allowance behind a drawn scene, never less than the crossing floor,
+	and the loading slice behind a loading screen (world-loading-slice.ts).
 	================
 	*/
 	function allowance( drawn: boolean ): FrameWork | undefined {
-		return drawn ? ports.frameWork() : loading.begin();
+		return drawn ? crossing.begin( ports.frameWork() ) : loading.begin();
 	}
 
 	/*
