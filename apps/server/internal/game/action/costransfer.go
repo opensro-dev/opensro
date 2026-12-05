@@ -38,27 +38,16 @@ func (rt *Runtime) applyCosTransfer(c *enterworld.Character, q wire.ItemMoveRequ
 		if !present {
 			return false
 		}
-		// The dragged row is judged by the door it crosses.
+		// The dragged row is judged by the door it crosses, and so
+		// is the row a swap would displace across the opposite one.
 		if code, barred := rt.cosEntryRefusal(q.MovementType, item); barred {
 			refusalCode = code
 			return false
 		}
-		// A swap displaces the destination row into the source
-		// container: it crosses the opposite door, so it is judged by
-		// that door's rules before anything moves (#5677). Without
-		// this, dragging any bag row onto a cargo slot swapped the
-		// cargo into the personal bag - trade goods included, free
-		// to be sold after a teleport - and a barred bag row rode
-		// into the companion's bag the other way. A destination row
-		// the transfer only merges into never changes container, so
-		// it is not judged.
-		displaced, occupied := dest.At(q.DestSlot)
 		stackCap := rt.maxStackFor(item.TypeFlags, item.Codename)
-		if occupied && !cosRowsMerge(item, displaced, stackCap) {
-			if code, barred := rt.cosEntryRefusal(displacedMoveType(q.MovementType), displaced); barred {
-				refusalCode = code
-				return false
-			}
+		if code, barred := rt.displacedRefusal(q.MovementType, item, dest, q.DestSlot, stackCap); barred {
+			refusalCode = code
+			return false
 		}
 		if fault := source.TransferWholeTo(dest, q.SourceSlot, q.DestSlot, stackCap); fault != nil {
 			return false
@@ -106,6 +95,34 @@ func displacedMoveType(movementType uint8) uint8 {
 		return wire.MoveTypeCosToPlayer
 	}
 	return wire.MoveTypePlayerToCos
+}
+
+/*
+================
+displacedRefusal
+
+The refusal for the row a swap displaces into the source container,
+judged by the door it crosses before anything moves (#5677). Without
+this, dragging any bag row onto a cargo slot swapped the cargo into
+the personal bag - trade goods included, free to be sold after a
+teleport - and a barred bag row rode into the companion's bag the
+other way. No refusal when the destination slot is empty, or when
+the transfer only merges the two rows: a merged row never changes
+container, so no door judges it.
+================
+*/
+func (rt *Runtime) displacedRefusal(
+	movementType uint8,
+	item inventory.Item,
+	dest *inventory.Inventory,
+	destSlot uint8,
+	stackCap uint16,
+) (uint8, bool) {
+	displaced, occupied := dest.At(destSlot)
+	if !occupied || cosRowsMerge(item, displaced, stackCap) {
+		return 0, false
+	}
+	return rt.cosEntryRefusal(displacedMoveType(movementType), displaced)
 }
 
 /*
