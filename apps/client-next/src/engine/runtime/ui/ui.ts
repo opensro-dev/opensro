@@ -367,7 +367,8 @@ import {
 	UNDERBAR_WIDTH
 } from "./hud/compact-hud";
 import { fitUiGroup } from "@/engine/foundation/ui/layout";
-import { createExperimentalHud, experimentalRows, experimentalTabs, installStatusText } from "./hud/experimental-hud";
+import { createExperimentalHud, experimentalTabs, installStatusText } from "./hud/experimental-hud";
+import { experimentalRows } from "@/engine/foundation/ui/experimental-tabs";
 import { createEventCalendarHud } from "./hud/event-calendar-hud";
 // Port-only, not native (#4962): the Changelog window's catalogue state.
 import { createChangelogHud } from "./hud/changelog-hud";

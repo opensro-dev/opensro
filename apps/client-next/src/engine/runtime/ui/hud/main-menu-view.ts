@@ -78,8 +78,9 @@ exists. A later child adds its field and its entry together.
 ================
 */
 export interface MainMenuFlags {
-	// #4960: the player's Dynamic Ranking row (SRO_DYNAMIC_RANKING gates
-	// the server's answers; ui.ts combines both).
+	// #4960: the player's Dynamic Ranking row alone lists the entry
+	// (as Unique History's does); the shard's SRO_DYNAMIC_RANKING flag
+	// gates whether an ask is ever answered, not the listing.
 	readonly dynamicRanking: boolean;
 	readonly uniqueHistory: boolean;
 	// #4962: the shard runs the Main Menu entries (SRO_MAIN_MENU) and

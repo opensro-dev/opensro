@@ -15,9 +15,13 @@ public boards stay off this one too. With the flag off no service is
 built, the request is ignored and nothing is sent
 (action/dynamicranking.go).
 
-Every request composes fresh from the two owners - the window asks
-when it opens, on picking a board, and again while it stays open, so
-an answer is never older than the window's own cadence.
+The window asks when it opens, on picking a board, and again while
+it stays open. One compose serves every ask until an input moves:
+the kill ledger is append-only, so a probe past its last sequence
+proves it unchanged, and the roster is fingerprinted as read - the
+same watermark shape the public rankings cache by (agent/publicstats
+rankedRows). An answer is never older than the first ask after a
+kill lands or a ranked character changes.
 
 ===========================================================================
 */
@@ -27,6 +31,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/item/wire"
@@ -64,6 +69,21 @@ type Sources struct {
 // Service composes one shard's ranking answers.
 type Service struct {
 	src Sources
+	mu  sync.Mutex
+	// The last read of the ledger and its watermark: its length and
+	// the sequence of its newest row (the ledger only appends).
+	kills     []domain.UniqueKill
+	killsMark [2]int64
+	// One composed board per board byte, under its inputs' mark.
+	boards [2]boardEntry
+}
+
+// boardEntry is one composed board and the mark of the inputs it was
+// composed from: the ledger's watermark plus a fingerprint of the
+// roster as read (its size, level and login sums and a name hash).
+type boardEntry struct {
+	mark [4]int64
+	rows []wire.DynamicRankingRow
 }
 
 /*
@@ -95,9 +115,26 @@ func (s *Service) Rows(board uint8) ([]wire.DynamicRankingRow, error) {
 	if board != wire.DynamicRankingBoardLevel && board != wire.DynamicRankingBoardUniques {
 		return nil, fmt.Errorf("dynamic ranking: unknown board %d", board)
 	}
-	kills, err := s.allKills()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	kills, err := s.ledger()
 	if err != nil {
 		return nil, err
+	}
+	roster := s.src.Characters()
+	mark := [4]int64{s.killsMark[0], s.killsMark[1], 0, 0}
+	for _, c := range roster {
+		if c == nil {
+			continue
+		}
+		mark[2] += characterLevel(c) + c.LastLoginAtMs
+		for i := 0; i < len(c.Name); i++ {
+			mark[3] = mark[3]*31 + int64(c.Name[i])
+		}
+	}
+	mark[2] += int64(len(roster))
+	if entry := s.boards[board]; entry.rows != nil && entry.mark == mark {
+		return entry.rows, nil
 	}
 	killsBy := map[int64]uint32{}
 	for _, kill := range kills {
@@ -108,7 +145,7 @@ func (s *Service) Rows(board uint8) ([]wire.DynamicRankingRow, error) {
 		lastLogin int64
 	}
 	rankedRows := make([]ranked, 0)
-	for _, c := range s.src.Characters() {
+	for _, c := range roster {
 		if c == nil || c.PublicHidden {
 			continue
 		}
@@ -142,7 +179,41 @@ func (s *Service) Rows(board uint8) ([]wire.DynamicRankingRow, error) {
 	for _, r := range rankedRows {
 		rows = append(rows, r.row)
 	}
+	s.boards[board] = boardEntry{mark: mark, rows: rows}
 	return rows, nil
+}
+
+/*
+================
+ledger
+
+The kill ledger as last read, re-read whole only when a probe past
+its newest sequence finds a newer row: the ledger only appends (the
+Unique History feed's read of the same table), so an empty probe
+proves the cached list current. A failed probe keeps the old list
+out of the answer - the error returns, nothing is cached anew.
+================
+*/
+func (s *Service) ledger() ([]domain.UniqueKill, error) {
+	if s.kills != nil {
+		probe, err := s.src.KillsAfter(s.killsMark[1])
+		if err != nil {
+			return nil, err
+		}
+		if len(probe) == 0 {
+			return s.kills, nil
+		}
+	}
+	kills, err := s.allKills()
+	if err != nil {
+		return nil, err
+	}
+	s.kills = kills
+	s.killsMark = [2]int64{int64(len(kills)), 0}
+	if len(kills) > 0 {
+		s.killsMark[1] = kills[len(kills)-1].Seq
+	}
+	return kills, nil
 }
 
 /*

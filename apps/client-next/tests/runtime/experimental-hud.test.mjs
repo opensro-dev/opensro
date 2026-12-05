@@ -20,8 +20,10 @@ const experimentalModule = await import(
 	"../../src/engine/foundation/ui/experimental-options.ts"
 );
 const { experimentalOptions, experimentalVideo } = experimentalModule;
-const { createExperimentalHud, experimentalRows, experimentalTabs, EXPERIMENTAL_TABS, installStatusText } =
-	await import( "../../src/engine/runtime/ui/hud/experimental-hud.ts" );
+const { createExperimentalHud, experimentalTabs, installStatusText } = await import(
+	"../../src/engine/runtime/ui/hud/experimental-hud.ts"
+);
+const { experimentalRows, EXPERIMENTAL_TABS } = await import( "../../src/engine/foundation/ui/experimental-tabs.ts" );
 
 test("safe loading defaults off and persists only after Confirm", () => {
 	for ( const value of [ undefined, null, {}, { safeLoadingScreen: "true" }, { safeLoadingScreen: 1 } ] ) {

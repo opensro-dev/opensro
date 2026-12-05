@@ -96,3 +96,52 @@ func TestUnknownBoardIsRefused(t *testing.T) {
 		t.Fatal("unknown board composed rows")
 	}
 }
+
+// TestRowsReuseTheComposeUntilAnInputMoves: a second ask with the
+// ledger and roster unchanged serves the composed board without
+// re-paging the ledger to its end, and a kill that lands recomposes.
+func TestRowsReuseTheComposeUntilAnInputMoves(t *testing.T) {
+	characters := []*domain.Character{
+		{ID: 1, Name: "Bo", Level: levelPtr(100)},
+		{ID: 2, Name: "Ann", Level: levelPtr(90)},
+	}
+	kills := []domain.UniqueKill{{Seq: 1, KillerCharID: 1}}
+	reads := 0
+	service := New(Sources{
+		Characters: func() []*domain.Character { return characters },
+		KillsAfter: func(afterSeq int64) ([]domain.UniqueKill, error) {
+			reads++
+			var out []domain.UniqueKill
+			for _, kill := range kills {
+				if kill.Seq > afterSeq {
+					out = append(out, kill)
+				}
+			}
+			return out, nil
+		},
+		KillPage: 100,
+	})
+	if _, err := service.Rows(wire.DynamicRankingBoardUniques); err != nil {
+		t.Fatal(err)
+	}
+	reads = 0
+	rows, err := service.Rows(wire.DynamicRankingBoardUniques)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reads != 1 {
+		t.Fatalf("unchanged inputs re-read the ledger %d times, want the one probe", reads)
+	}
+	if len(rows) != 2 || rows[0].UniqueKills != 1 {
+		t.Fatalf("cached board = %+v", rows)
+	}
+	kills = append(kills, domain.UniqueKill{Seq: 2, KillerCharID: 2})
+	kills = append(kills, domain.UniqueKill{Seq: 3, KillerCharID: 2})
+	rows, err = service.Rows(wire.DynamicRankingBoardUniques)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 || rows[0].Name != "Ann" || rows[0].UniqueKills != 2 {
+		t.Fatalf("recomposed board = %+v", rows)
+	}
+}
