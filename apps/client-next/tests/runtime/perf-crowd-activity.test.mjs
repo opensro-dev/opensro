@@ -147,6 +147,23 @@ function castResult( skill, caster ) {
 	return bytes;
 }
 
+test("a busy peer presses its first imbue within a second, then on its recast cadence", t => {
+	t.mock.timers.enable( { apis: [ "setTimeout" ] } );
+	const { crowd, sent } = busyCrowd();
+	const run = startActivity( { crowd, count: 1, activity: parseActivity( "busy=1" ), seed: 9, spotFor: () => SPOT } );
+	const casts = () => sent.filter( frame => frame.opcode === 0x72cd && frame.payload[1] === 4 ).length;
+	try {
+		t.mock.timers.tick( 1000 );
+		assert.equal( casts(), 1, "the first press comes inside the first second" );
+		t.mock.timers.tick( 5000 );
+		assert.equal( casts(), 1, "the next waits the recast interval" );
+		t.mock.timers.tick( 3000 );
+		assert.equal( casts(), 2 );
+	} finally {
+		run.stop();
+	}
+});
+
 test("a busy peer roams, takes its chest garment off and back, and recasts the imbue", t => {
 	t.mock.timers.enable( { apis: [ "setTimeout" ] } );
 	const { crowd, sent, answer } = busyCrowd();
