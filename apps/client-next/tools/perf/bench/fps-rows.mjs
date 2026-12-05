@@ -47,7 +47,9 @@ function cpuRow( result ) {
 	if ( !Number.isFinite( result.cpuP95 ) ) return "";
 	return `  cpu p95 ${result.cpuP95.toFixed( 2 )} p99 ${result.cpuP99.toFixed( 2 )} max ${
 		result.cpuMax.toFixed( 1 )
-	} ms  missed ${(result.missedShare * 100).toFixed( 1 )}%`;
+	} ms  missed ${(result.missedShare * 100).toFixed( 1 )}%${
+		Number.isFinite( result.slowFrames ) ? `  slow ${result.slowFrames}/${result.frames}` : ""
+	}`;
 }
 /*
 ================
