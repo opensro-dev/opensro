@@ -12,7 +12,9 @@ Main Menu child's Experimental row is on) add their rows below that while their 
 art; with none on, the menu is exactly the native-plus-Experimental one.
 The Collection Book's row (#4898, a v1.188 port, not a port-only feature)
 stands in the same place whenever the shard runs the book: its own icon
-rides the row, and with the shard's switch off no row exists.
+rides the row, and with the shard's switch off no row exists. The Title
+row (#3502, the later client's title window) stands in the same place
+always: the title system ships on, and its window asks on open.
 
 ===========================================================================
 */
@@ -28,6 +30,7 @@ export const JOB_HONOR_MENU_ID = 19;
 export const ATTENDANCE_CALENDAR_MENU_ID = 20;
 export const COLLECTION_BOOK_MENU_ID = 21;
 export const MAIN_MENU_MENU_ID = 22;
+export const TITLE_MENU_ID = 23;
 const ROW_HEIGHT = 34;
 
 /*

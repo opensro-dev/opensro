@@ -133,7 +133,7 @@ prints. The local player is the entity whose gid is the local gid.
 export function visibleTitleFormat(
 	entity: Pick<EntityState, "gid" | "characterTitleFormat">,
 	localGid: number | undefined,
-	options: GameOptions
+	options: Pick<GameOptions, "ownTitle" | "otherTitles">
 ): string | undefined {
 	if ( !entity.characterTitleFormat ) return undefined;
 	const shown = entity.gid === localGid ? options.ownTitle : options.otherTitles;

@@ -17,6 +17,7 @@ import type { GlyphStyle } from "@/engine/foundation/rendering/ui-glyphs";
 import { authoredRect } from "@/engine/foundation/ui/authored-layout";
 import { nativeImageState } from "@/engine/foundation/assets/native-image-path";
 import { chatLayout } from "@/engine/foundation/ui/chat-layout";
+import { visibleTitleFormat } from "@/engine/foundation/ui/overhead-layout";
 import type { createRetainedLayout } from "@/engine/foundation/ui/retained-layout";
 import type { MessageTip } from "@/engine/foundation/ui/message-tips";
 import type { SystemNotice } from "@/engine/foundation/gameplay/system-notices";
@@ -187,6 +188,29 @@ export interface ChatHudDeps {
 
 /*
 ================
+chatTitleFormats
+
+The shown title format by character name for the chat lines
+(#3502): every player in view wearing a title, after the
+own/other title options (overhead-layout.ts visibleTitleFormat).
+A sender out of view is absent and prints the plain name, as
+natively - the native chat viewer resolves the speaker it knows.
+================
+*/
+function chatTitleFormats( view: HudView ): ReadonlyMap<string, string> {
+	const formats = new Map<string, string>();
+	const localGid = view.game?.localGid;
+	for ( const entity of view.next?.entities ?? [] ) {
+		if ( entity.kind !== "player" ) continue;
+		const format = visibleTitleFormat( entity, localGid, view.options );
+		const name = entity.name || (entity.gid === localGid ? view.character?.name ?? "" : "");
+		if ( format && name ) formats.set( name, format );
+	}
+	return formats;
+}
+
+/*
+================
 createChatHud
 ================
 */
@@ -306,6 +330,9 @@ export function createChatHud( deps: ChatHudDeps ) {
 		key.push( experimental.state().saved.eventChatTab );
 		// Port-only (#3358): the contributor roster retags lines.
 		key.push( ...(game?.contributorTitles ?? []) );
+		// The titled senders in view retitle lines (#3502).
+		const titleFormats = chatTitleFormats( view );
+		for ( const [name, format] of titleFormats ) key.push( name, format );
 		// Port-only (staff-roster.ts): a grant or role edit retags lines.
 		for ( const entry of game?.staffRoster ?? [] ) key.push( entry.name, entry.tag, entry.chatColor );
 		// Port-only item links: the row and the input's labels change the layout.
@@ -330,6 +357,7 @@ export function createChatHud( deps: ChatHudDeps ) {
 					chatTimestamps: experimental.state().saved.chatTimestamps,
 					contributorTitles: game?.contributorTitles,
 					staffRoster: game?.staffRoster,
+					titleFormats,
 					noticeLinks: experimental.state().saved.noticeLinks,
 					chatItemLinks: chatLinksOn(),
 					inputLabels: chatLinkHud.labels( "chat-text" ),
