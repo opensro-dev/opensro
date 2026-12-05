@@ -112,3 +112,7 @@ def main():
 	]
 	args.output.write_text("\n".join(header + lines) + "\n", encoding="utf-8", newline="\n")
 	print("Wrote %d AI skill bindings (%d resolved, %d unresolved)" % (len(lines), resolved, len(lines) - resolved))
+
+
+if __name__ == "__main__":
+	main()
