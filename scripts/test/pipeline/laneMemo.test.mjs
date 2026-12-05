@@ -11,6 +11,9 @@ outputs must run it again instead, and so must a setting it was heard
 reading. A lane that starts a child process is keyed on its whole
 upstream and every setting's answer, as it cannot hear the child.
 
+The suite opens its publications in a temp generated root set before
+the ledger module loads, so a run leaves no marker in a real tree.
+
 ===========================================================================
 */
 import assert from "node:assert/strict";
@@ -21,15 +24,22 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { hearSettings, noteRead, trackReads } from "../../build/graph/reads.mjs";
-import { createLaneMemo, decodeResult, encodeResult } from "../../build/shared/laneMemo.mjs";
-import { switchOn } from "../../lib/buildSettings.mjs";
-import {
+// The ledger resolves the generated root when its module loads, so the
+// test points it at a temp folder before importing the build modules:
+// a run writes its dirty marker there, never into a real tree (#5451).
+const generatedRoot = await mkdtemp( path.join( os.tmpdir(), "sro-lane-memo-generated-" ) );
+process.env.SRO_GENERATED_ROOT = generatedRoot;
+const { hearSettings, noteRead, trackReads } = await import( "../../build/graph/reads.mjs" );
+const { createLaneMemo, decodeResult, encodeResult } = await import( "../../build/shared/laneMemo.mjs" );
+const { switchOn } = await import( "../../lib/buildSettings.mjs" );
+const {
 	abandonPublication,
 	beginPublication,
 	claimPublicPaths,
 	recordClaims
-} from "../../build/shared/publicationLedger.mjs";
+} = await import( "../../build/shared/publicationLedger.mjs" );
+
+test.after( () => rm( generatedRoot, { recursive: true, force: true } ) );
 
 const OUTPUT = "/assets/lane-memo-test/out.json";
 // A module of this repository a record from before the reach keys could
