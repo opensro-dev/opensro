@@ -60,6 +60,9 @@ func (game *gameplayPlane) wireQuestDoors(quests *quest.Runtime) {
 	quests.InSharingParty = func(character *enterworld.Character) bool {
 		return game.items.CharacterInSharingParty(game.divisionID, character)
 	}
+	quests.InNpcConversation = func(character *enterworld.Character) bool {
+		return game.items.CharacterInNpcConversation(game.divisionID, character)
+	}
 	game.wireQuestProgrammes(quests)
 	game.items.CanPlaceQuestTrap = quests.CanPlaceTrap
 	game.items.CaptureQuestTrap = quests.CaptureQuestTrap
