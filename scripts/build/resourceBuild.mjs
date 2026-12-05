@@ -17,6 +17,9 @@ summary it prints (resourceBuildSummary.mjs).
 ===========================================================================
 */
 
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
 import { produceAllFamilies } from "./families/looseFamilies.mjs";
 import { buildTextureVariants } from "./textures/buildTextureVariants.mjs";
 import { bc7TexturesEnabled, buildBc7TextureVariants } from "./textures/buildBc7TextureVariants.mjs";
@@ -109,7 +112,8 @@ import {
 	titleCharactersLane,
 	worldLane
 } from "./resourceLanes.mjs";
-import { dataRootsHash } from "./shared/resourceBuildFingerprint.mjs";
+import { dataRootsHash, hashRoots } from "./shared/resourceBuildFingerprint.mjs";
+import { generatedRoot } from "./world/paths.mjs";
 import { serverRosterKey } from "./char/npcModelRoster.mjs";
 import { pruneSharedActionStore } from "./graph/store.mjs";
 import { timedStep } from "./shared/timedStep.mjs";
@@ -118,6 +122,50 @@ import { pruneRetailTextdata } from "./shared/textDataIo.mjs";
 
 // Bytes in a MiB, for the cache prune's log line.
 const MIB = 1024 * 1024;
+
+// The modules the later-client tail steps live in, named for their lane
+// seeds (laterStepSeeds): a step's code keys its lane record (#5204).
+const LATER_CLIENT_MODULE = "./laterClientImports.mjs";
+const LATER_V1696_MODULE = "./laterV1696Imports.mjs";
+// The teleport import's output folder under the generated root
+// (import_vsro_optional_teleport.py OUTPUT_FOLDER via
+// default_output_root): the step claims no public path, so its lane keys
+// on this tree's digest instead (teleportOutputKey).
+const TELEPORT_OUTPUT_FOLDER = "VsroOptionalTeleport_extracted";
+const TELEPORT_OUTPUT_ROOT = path.join( generatedRoot, "variant-imports", TELEPORT_OUTPUT_FOLDER );
+// The fingerprint label the teleport output tree hashes under.
+const TELEPORT_OUTPUT_LABEL = "later-teleport-output";
+
+/*
+================
+laterStepSeeds
+
+A later step's code as its lane keys it: the step function in its own
+module, by name, and everything it reaches (laneSeeds' shape,
+resourceLanes.mjs) - so an edit to a step, its plan or its importer's
+declared reads reruns exactly that step.
+================
+*/
+function laterStepSeeds( modulePath, step ) {
+	return [ { file: fileURLToPath( new URL( modulePath, import.meta.url ) ), names: [ step.name ] } ];
+}
+
+/*
+================
+teleportOutputKey
+
+The teleport import's lane key: a digest of the output tree as it stands
+(path, size, mtime per file, resourceBuildFingerprint.mjs hashRoots).
+The step publishes beside the extraction, outside the ledger, so the
+replay's output check the claim lanes get has no paths to sign; a
+deleted or edited output moves this digest and the step reruns. The
+importer writes compare-first, so an unchanged run leaves the digest
+standing.
+================
+*/
+function teleportOutputKey() {
+	return hashRoots( [ { label: TELEPORT_OUTPUT_LABEL, absolutePath: TELEPORT_OUTPUT_ROOT } ] );
+}
 
 /*
 ================
@@ -483,40 +531,140 @@ export async function buildSroResources( steps = RESOURCE_BUILD_STEPS, options =
 	// a first HD build stamps, and a build that skipped the set does not,
 	// however stale an hd/ tree the disk holds.
 	const hdTexturePacks = await timed( "hdTexturePacks", () => steps.buildHdTexturePacks() );
+	// The later client's imports: each step is a lane keyed on its own
+	// code, its importer's declared archive reads and the reads its plan
+	// makes, so a warm build replays a step whose archive and inputs did
+	// not move instead of re-verifying a pinned archive end to end
+	// (#5204 item 9). The steps still run in this order, after the
+	// preload sweep and the texture variants.
 	// The later client's dungeon floor pages (#2661, #2956): imported loose
-	// into the public tree after the preload sweep and the texture variants,
-	// so they join this build's packs without entering either. The import
-	// verifies the pinned archive itself (import_vsro_dungeon_maps.py).
-	const laterDungeonMaps = await timed( "laterDungeonMaps", () => steps.importLaterDungeonMaps() );
+	// into the public tree, so they join this build's packs without
+	// entering either. The import verifies the pinned archive itself
+	// (import_vsro_dungeon_maps.py).
+	const laterDungeonMaps = await timed(
+		"laterDungeonMaps",
+		lane(
+			"laterDungeonMaps",
+			{ seeds: laterStepSeeds( LATER_CLIENT_MODULE, importLaterDungeonMapsStep ) },
+			() => steps.importLaterDungeonMaps()
+		)
+	);
 	// The Battle Arena's pages (#3910) ride the same archive and rule.
-	const laterArenaMaps = await timed( "laterArenaMaps", () => steps.importLaterArenaMaps() );
+	const laterArenaMaps = await timed(
+		"laterArenaMaps",
+		lane(
+			"laterArenaMaps",
+			{ seeds: laterStepSeeds( LATER_CLIENT_MODULE, importLaterArenaMapsStep ) },
+			() => steps.importLaterArenaMaps()
+		)
+	);
 	// The dungeon pages' own buttons ride the same archive and rule
 	// (issue #3210): the step claims them before the pack tail.
-	const laterWorldMapButtons = await timed( "laterWorldMapButtons", () => steps.importLaterWorldMapButtons() );
+	const laterWorldMapButtons = await timed(
+		"laterWorldMapButtons",
+		lane(
+			"laterWorldMapButtons",
+			{ seeds: laterStepSeeds( LATER_CLIENT_MODULE, importLaterWorldMapButtonsStep ) },
+			() => steps.importLaterWorldMapButtons()
+		)
+	);
 	// The quest windows' layouts and art (#4245), same archive and rule.
-	const laterResLayouts = await timed( "laterResLayouts", () => steps.importLaterResLayouts() );
+	const laterResLayouts = await timed(
+		"laterResLayouts",
+		lane(
+			"laterResLayouts",
+			{ seeds: laterStepSeeds( LATER_CLIENT_MODULE, importLaterResLayoutsStep ) },
+			() => steps.importLaterResLayouts()
+		)
+	);
 	// The M map guide's tables and art (#3387) come from the v1.696
 	// archive under the same rule, claimed before the pack tail.
-	const laterWorldMapGuide = await timed( "laterWorldMapGuide", () => steps.importLaterWorldMapGuide() );
-	const laterMacroGuide = await timed( "laterMacroGuide", () => steps.importLaterMacroGuide() );
+	const laterWorldMapGuide = await timed(
+		"laterWorldMapGuide",
+		lane(
+			"laterWorldMapGuide",
+			{ seeds: laterStepSeeds( LATER_V1696_MODULE, importLaterWorldMapGuideStep ) },
+			() => steps.importLaterWorldMapGuide()
+		)
+	);
+	const laterMacroGuide = await timed(
+		"laterMacroGuide",
+		lane(
+			"laterMacroGuide",
+			{ seeds: laterStepSeeds( LATER_V1696_MODULE, importLaterMacroGuideStep ) },
+			() => steps.importLaterMacroGuide()
+		)
+	);
 	// The Collection Book's data and art (#4898) ride the v1.696 archive
 	// under the same rule and the temple switch, claimed before the pack tail.
-	const laterCollectionBook = await timed( "laterCollectionBook", () => steps.importLaterCollectionBook() );
+	const laterCollectionBook = await timed(
+		"laterCollectionBook",
+		lane(
+			"laterCollectionBook",
+			{ seeds: laterStepSeeds( LATER_V1696_MODULE, importLaterCollectionBookStep ) },
+			() => steps.importLaterCollectionBook()
+		)
+	);
 	// The centre banner's plate art (#3260) rides the v1.696 archive
 	// under the same rule, claimed before the pack tail.
-	const laterCentreBanner = await timed( "laterCentreBanner", () => steps.importLaterCentreBanner() );
+	const laterCentreBanner = await timed(
+		"laterCentreBanner",
+		lane(
+			"laterCentreBanner",
+			{ seeds: laterStepSeeds( LATER_V1696_MODULE, importLaterCentreBannerStep ) },
+			() => steps.importLaterCentreBanner()
+		)
+	);
 	// The optional v1.696 interface data (#5118) is unused with the option off.
-	const laterV1696ResLayouts = await timed( "laterV1696ResLayouts", () => steps.importLaterV1696ResLayouts() );
+	const laterV1696ResLayouts = await timed(
+		"laterV1696ResLayouts",
+		lane(
+			"laterV1696ResLayouts",
+			{ seeds: laterStepSeeds( LATER_V1696_MODULE, importLaterV1696ResLayoutsStep ) },
+			() => steps.importLaterV1696ResLayouts()
+		)
+	);
+	// The resinfo step is the one tail step with no lane: its Node half
+	// reads a per-run temp staging folder (laterV1696Imports.mjs
+	// mkdtemp), so the reads it would record name files no later build
+	// can digest equal, and keying it would rerun it forever. It keeps
+	// running every build until its staging is keyed some other way.
 	const laterV1696Resinfo = await timed( "laterV1696Resinfo", () => steps.importLaterV1696Resinfo() );
 	// The reverse return map's destination table rides the v1.188 archive
-	// too, but lands in the game root for the server game-data build.
-	const laterOptionalTeleport = await timed( "laterOptionalTeleport", () => steps.importLaterOptionalTeleport() );
+	// too, but lands in the game root for the server game-data build. It
+	// claims no public path, so its lane keys on its output tree's
+	// digest (teleportOutputKey) where the claim lanes sign outputs.
+	const laterOptionalTeleport = await timed(
+		"laterOptionalTeleport",
+		lane(
+			"laterOptionalTeleport",
+			{
+				seeds: laterStepSeeds( LATER_CLIENT_MODULE, importLaterOptionalTeleportStep ),
+				key: teleportOutputKey
+			},
+			() => steps.importLaterOptionalTeleport()
+		)
+	);
 	// The Ch'in Tomb's floor minimap rides the v1.188 archive under the same
 	// rule, claimed before the pack tail.
-	const laterTombMinimap = await timed( "laterTombMinimap", () => steps.importLaterTombMinimap() );
+	const laterTombMinimap = await timed(
+		"laterTombMinimap",
+		lane(
+			"laterTombMinimap",
+			{ seeds: laterStepSeeds( LATER_CLIENT_MODULE, importLaterTombMinimapStep ) },
+			() => steps.importLaterTombMinimap()
+		)
+	);
 	// The renewal Item Mall's layouts and art (the desktop Item Mall) ride
 	// the v1.188 archive under the same rule, claimed before the pack tail.
-	const laterRenewalMall = await timed( "laterRenewalMall", () => steps.importLaterRenewalMall() );
+	const laterRenewalMall = await timed(
+		"laterRenewalMall",
+		lane(
+			"laterRenewalMall",
+			{ seeds: laterStepSeeds( LATER_CLIENT_MODULE, importLaterRenewalMallStep ) },
+			() => steps.importLaterRenewalMall()
+		)
+	);
 	// The ordered pack tail lives in packPublicTree.mjs, shared with the
 	// standalone repack. Only the outdoor gate is per-caller: when the world lane
 	// produced no outdoor region group there is nothing to list. A full build
