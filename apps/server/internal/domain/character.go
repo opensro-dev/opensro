@@ -617,6 +617,15 @@ type Character struct {
 	PetPotionCooldowns [3]int64 `json:"petPotionCooldowns,omitempty"`
 	// Port-only recipient cooldown survives relogging and changing crows.
 	RavenRefugeReadyAtMs int64 `json:"ravenRefugeReadyAtMs,omitempty"`
+	// BubbleGuideStateMask is the beginner bubble's seen-article record
+	// (port-only, #5735 slice 2; schema 74): bit i is "the bubble for
+	// guide event article i+1 was shown". It is the second guide plane
+	// and never reuses Mission.EventGuideStateMask (0x707B). It lives at
+	// the top level so the step is additive and rides the read window: a
+	// field nested in the mission record cannot (#3090). The ack keeps
+	// only the guide's article bits, so the value stays far below the
+	// JSON number precision limit (2^53).
+	BubbleGuideStateMask int64 `json:"bubbleGuideStateMask,omitempty"`
 
 	// Job is the job guild membership (the v1.188 job record at player
 	// object +0x1FB4).

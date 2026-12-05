@@ -34,7 +34,7 @@ type FortressRecord struct {
 	// The Cave of Discipline's daily creation counter (_SiegeFortress
 	// CreatedDungeonCount) and the last creation's instant
 	// (CreatedDungeonTime), in unix milliseconds; absent before the
-	// first creation or before schema 74. The count is the raw
+	// first creation or before schema 75. The count is the raw
 	// persisted byte: the manager's query is what resets it on a new
 	// local day, never a read.
 	CreatedDungeonCount   int   `json:"createdDungeonCount,omitempty"`

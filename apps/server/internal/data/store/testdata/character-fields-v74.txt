@@ -162,6 +162,7 @@ berserkPoints
 blockedWhisperers
 bodyShapeByte
 breakNotice
+bubbleGuideStateMask
 buybackNext
 campDisbandedAtMs
 collectionBook
