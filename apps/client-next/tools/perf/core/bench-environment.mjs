@@ -31,7 +31,7 @@ In the page: the browser's view of the display, and the WebGPU adapter's
 identity and features.
 ================
 */
-async function pageEnvironment( frames, timeoutMs ) {
+async function pageEnvironment( { frames, timeoutMs } ) {
 	const intervals = [];
 	await new Promise( resolve => {
 		let last = 0;
@@ -78,7 +78,7 @@ The host, the browser and the page's display and GPU for page.
 ================
 */
 export async function benchEnvironment( page ) {
-	const inPage = await page.evaluate( pageEnvironment, REFRESH_FRAMES, REFRESH_TIMEOUT_MS );
+	const inPage = await page.evaluate( pageEnvironment, { frames: REFRESH_FRAMES, timeoutMs: REFRESH_TIMEOUT_MS } );
 	const interval = inPage.refreshIntervalMs;
 	return {
 		host: {
