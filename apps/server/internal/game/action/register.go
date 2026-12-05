@@ -60,6 +60,8 @@ func (rt *Runtime) Register(hub *transport.Hub) {
 	hub.Handle(wire.OpAttendanceCheckIn, rt.hubHandler(hub, rt.HandleAttendanceCheckIn))
 	// 0x7FDA Unique History (uniquehistory.go; port-only, silent while off).
 	hub.Handle(wire.OpUniqueHistoryRequest, rt.hubHandler(hub, rt.HandleUniqueHistoryRequest))
+	// 0x7FDC Dynamic Ranking (dynamicranking.go; port-only, silent while off).
+	hub.Handle(wire.OpDynamicRankingRequest, rt.hubHandler(hub, rt.HandleDynamicRankingRequest))
 	// 0x7554 SRO Macro settings (macro.go; port-only, silent while off).
 	hub.Handle(macro.OpRequest, rt.hubHandler(hub, rt.HandleMacroRequest))
 	rt.registerDeparture(hub)

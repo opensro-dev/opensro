@@ -456,6 +456,16 @@ export const EXPERIMENTAL_TABS: readonly ExperimentalTab[] = [
 						description: "Main Menu: who killed each unique, and when."
 					},
 					{
+						// Port-only, not native (#4960): the Dynamic
+						// Ranking window over the shard's roster and kill
+						// ledger; the row only adds its Main Menu entry
+						// and window.
+						key: "dynamicRanking",
+						id: "experimental-dynamic-ranking",
+						label: "Dynamic ranking window",
+						description: "Main Menu: the shard's top players by level and unique kills."
+					},
+					{
 						// Port-only, not native (#3529): the market has no
 						// native counterpart; the row only adds its System
 						// menu entry, over the shard's SRO_CONSIGNMENT switch.

@@ -187,6 +187,14 @@ export interface ExperimentalOptions {
 	// adds its Main Menu entry; with the shard's flag off no answer comes and
 	// the window only waits. Off unless turned on, so each player opts in.
 	readonly uniqueHistory: boolean;
+	// Port-only, not native: the Dynamic Ranking window (dynamic-ranking-hud.ts)
+	// lists the shard's top players by level and unique kills from its
+	// answer (0x3FDC, server SRO_DYNAMIC_RANKING), asked for when the
+	// window opens, a board is picked, and while it stays open (0x7FDC).
+	// The row adds its Main Menu entry; with the shard's flag off no
+	// answer comes and the window only waits. Off unless turned on, so
+	// each player opts in.
+	readonly dynamicRanking: boolean;
 	// Port-only, not native: the Consignment Market (market-hud.ts) sells
 	// while the seller is offline (server SRO_CONSIGNMENT). The row adds
 	// its System menu entry; the window itself also opens from its button
@@ -601,6 +609,7 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		uniqueDamageRank: enabled( "uniqueDamageRank" ),
 		uniqueStatus: enabled( "uniqueStatus" ),
 		uniqueHistory: enabled( "uniqueHistory" ),
+		dynamicRanking: enabled( "dynamicRanking" ),
 		consignmentMarket: enabled( "consignmentMarket" ),
 		vHidesCompanions: enabled( "vHidesCompanions" ),
 		exchangeClickShortcuts: record.exchangeClickShortcuts !== false,

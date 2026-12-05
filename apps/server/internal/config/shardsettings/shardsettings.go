@@ -415,6 +415,12 @@ var Settings = []Setting{
 	// Menu window. Off, the world-entry bootstrap never names the
 	// menu and the entries stay absent whatever the client saved.
 	{Env: "SRO_MAIN_MENU", NomadVar: "main_menu", Default: "off"},
+	// Port-only, not native (#4960): the in-game Dynamic Ranking
+	// window's answer - the shard's top fifty by level and by unique
+	// kills from the same roster and ledger the public API's rankings
+	// read (game/dynamicranking). Off, the request is ignored and no
+	// frame is sent.
+	{Env: "SRO_DYNAMIC_RANKING", NomadVar: "dynamic_ranking", Default: "off"},
 	// Owner, 2026-10-15: a login inside a closed object (a tree trunk) is
 	// rescued to the nearest open ground.
 	{Env: "SRO_CLOSED_OBJECT_RESCUE", NomadVar: "closed_object_rescue", Default: "on"},

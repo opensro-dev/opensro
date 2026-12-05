@@ -37,6 +37,7 @@ export function uiPanels() {
 		"Character",
 		"Chat",
 		"Collection Book",
+		"Dynamic Ranking",
 		"Event Calendar",
 		"Experimental",
 		"Fortress war application",

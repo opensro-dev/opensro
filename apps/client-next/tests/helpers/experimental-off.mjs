@@ -78,6 +78,8 @@ export const OFF = Object.freeze( {
 	uniqueStatus: false,
 	// Off by default: each player opts in to the Unique History window (#4961).
 	uniqueHistory: false,
+	// Off by default: each player opts in to the Dynamic Ranking window (#4960).
+	dynamicRanking: false,
 	// Off by default: each player opts in to the market's menu entry (#3529).
 	consignmentMarket: false,
 	// Off by default: V hides only monsters and players, as the original does.
