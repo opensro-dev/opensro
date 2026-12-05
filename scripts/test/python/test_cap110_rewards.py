@@ -144,15 +144,26 @@ class RewardsTest(unittest.TestCase):
 		self.assertEqual(len(got["Groups"]), 1)
 
 	# ================
-	# test_native_items_win_and_other_kinds_refuse
+	# test_native_items_win_and_equipment_waits
+	#
+	# A native row wins with no import. Equipment waits instead of
+	# refusing (#5362): this step imports none of it, native or later,
+	# so its rules are left out for a step that installs the items.
+	# An item in neither client, or switched off, still refuses.
 	# ================
-	def test_native_items_win_and_other_kinds_refuse(self):
+	def test_native_items_win_and_equipment_waits(self):
 		later = {"ITEM_NEW": item("ITEM_NEW"), "ITEM_NATIVE": item("ITEM_NATIVE"), "ITEM_SWORD": item("ITEM_SWORD", ("3", "1", "6", "2")),
 			"ITEM_OFF": item("ITEM_OFF", service="0")}
 		native = {"ITEM_NATIVE": item("ITEM_NATIVE"), "ITEM_NATIVE_SWORD": item("ITEM_NATIVE_SWORD", ("3", "1", "6", "2"))}
-		picked = rewards.select_imports(["ITEM_NATIVE", "ITEM_NEW"], later, native)
+		picked, waiting = rewards.select_imports(["ITEM_NATIVE", "ITEM_NEW"], later, native)
 		self.assertEqual([row[items.CODENAME] for row in picked], ["ITEM_NEW"])
-		for code in ("ITEM_SWORD", "ITEM_OFF", "ITEM_MISSING", "ITEM_NATIVE_SWORD"):
+		self.assertEqual(waiting, set())
+		for code in ("ITEM_SWORD", "ITEM_NATIVE_SWORD"):
+			with self.subTest(code=code):
+				picked, waiting = rewards.select_imports([code], later, native)
+				self.assertEqual(picked, [])
+				self.assertEqual(waiting, {code})
+		for code in ("ITEM_OFF", "ITEM_MISSING"):
 			with self.subTest(code=code), self.assertRaises(ValueError):
 				rewards.select_imports([code], later, native)
 		linked = item("ITEM_LINKED")
@@ -161,8 +172,36 @@ class RewardsTest(unittest.TestCase):
 		with self.assertRaises(ValueError):
 			rewards.select_imports(["ITEM_LINKED"], {"ITEM_LINKED": linked}, {})
 		# An element link to a native item, and text labels, are the authored shape.
-		picked = rewards.select_imports(["ITEM_LINKED"], {"ITEM_LINKED": linked}, {"ITEM_ELEMENT": item("ITEM_ELEMENT")})
+		picked, waiting = rewards.select_imports(["ITEM_LINKED"], {"ITEM_LINKED": linked}, {"ITEM_ELEMENT": item("ITEM_ELEMENT")})
 		self.assertEqual([row[items.CODENAME] for row in picked], ["ITEM_LINKED"])
+
+	# ================
+	# test_equipment_rules_wait_and_the_rest_ship
+	#
+	# The export assigns equipment this step does not carry (#5362):
+	# its fixed rules and group memberships leave the projection
+	# listed, a group the drop empties takes its random rule, and a
+	# distinct group it leaves too small waits whole.
+	# ================
+	def test_equipment_rules_wait_and_the_rest_ship(self):
+		rules = rewards.project_rewards(
+			[fixed("MOB_SD_A", "ITEM_ETC_SD_TOKEN_01"), fixed("MOB_SD_A", "ITEM_CH_BLADE_11_A")],
+			[random("MOB_SD_A", 2), random("MOB_SD_A", 3), random("MOB_SD_A", 4, distinct_items=1, amount_max=2)],
+			[member(2, "ITEM_ETC_SD_TOKEN_01"), member(2, "ITEM_CH_BLADE_11_A"),
+			 member(3, "ITEM_CH_BLADE_11_A"),
+			 member(4, "ITEM_ETC_SD_TOKEN_01"), member(4, "ITEM_CH_BLADE_11_A")],
+			{"MOB_SD_A"})
+		kept, left = rewards.drop_waiting(rules, {"ITEM_CH_BLADE_11_A"})
+		self.assertEqual([rule["Item"] for rule in kept["Fixed"]], ["ITEM_ETC_SD_TOKEN_01"])
+		self.assertEqual([rule["Group"] for rule in kept["Random"]], [rewards.GROUP_BASE + 2])
+		self.assertEqual(kept["Groups"], {str(rewards.GROUP_BASE + 2): [
+			{"Codename": "ITEM_ETC_SD_TOKEN_01", "Probability": 1.0}]})
+		self.assertEqual(rewards.reward_items(kept), ["ITEM_ETC_SD_TOKEN_01"])
+		self.assertEqual(left, ["MOB_SD_A/ITEM_CH_BLADE_11_A", "MOB_SD_A/group 3", "MOB_SD_A/group 4"])
+		# Nothing waiting: the projection ships untouched.
+		kept, left = rewards.drop_waiting(rules, set())
+		self.assertEqual(kept, rules)
+		self.assertEqual(left, [])
 
 	# ================
 	# test_new_identities_are_fresh_and_published_ones_survive
