@@ -4,7 +4,8 @@
 attendancefeed.go - the attendance calendar feed (port-only, not native)
 
 #3255: with SRO_ATTENDANCE on, every entered session is kept told of its
-character's attendance month for the client's calendar window. A poll
+account's attendance month for the client's calendar window (the month
+is per account; the wiring resolves a character to its account). A poll
 reads the month from the ledger (platform/attendance) and sends one
 snapshot (wire.OpAttendanceSnapshot) to a session whose bytes changed -
 on first sight, after a check-in or claim, and when the 04:00 UTC day
@@ -35,8 +36,9 @@ const pollIntervalMs = 10_000
 ================
 Sources
 
-Everything the feed reads: Month is the ledger's current month for a
-character, Now the clock the snapshot's day and countdown come from.
+Everything the feed reads: Month is the ledger's current month of the
+character's account, Now the clock the snapshot's day and countdown
+come from.
 ================
 */
 type Sources struct {
@@ -108,10 +110,21 @@ func Snapshot(month attendance.Month, now time.Time) []byte {
 	})
 }
 
-func attendanceTiers(days []int) []wire.AttendanceTier {
-	out := make([]wire.AttendanceTier, len(days))
-	for i, d := range days {
-		out[i] = wire.AttendanceTier{Days: d, Reward: attendance.RewardFor(i)}
+/*
+================
+attendanceTiers
+
+One track's tier table as the snapshot carries it.
+================
+*/
+func attendanceTiers(tiers []attendance.Tier) []wire.AttendanceTier {
+	out := make([]wire.AttendanceTier, len(tiers))
+	for i, tier := range tiers {
+		rewards := make([]wire.AttendanceReward, len(tier.Rewards))
+		for j, reward := range tier.Rewards {
+			rewards[j] = wire.AttendanceReward{Codename: reward.Codename, Count: reward.Count}
+		}
+		out[i] = wire.AttendanceTier{Days: tier.Days, Rewards: rewards}
 	}
 	return out
 }

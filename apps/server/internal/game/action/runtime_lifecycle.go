@@ -784,7 +784,8 @@ StaticRefItemCodenames
 
 StaticRefItemCodenames names the item references every viewer needs whatever
 the division holds: the small starter drop seed, the alchemy outputs, the
-Magic Pop rewards and all three v1.150 Magic Pop ticket states. They are
+Magic Pop rewards, all three v1.150 Magic Pop ticket states and, with
+SRO_ATTENDANCE on, the attendance tiers' rewards. They are
 published once in the content-addressed browser references
 (Deps.StaticRefItemCodenames), not repeated in every login. Higher-level
 loot is introduced by immutable reference deltas before live spawn, not by
@@ -798,6 +799,7 @@ func (rt *Runtime) StaticRefItemCodenames() []string {
 	}
 	candidates = append(candidates, rt.alchemyOutputCodenames()...)
 	candidates = append(candidates, rt.GachaCatalog.RewardCodenames()...)
+	candidates = append(candidates, attendanceRewardCodenames()...)
 	if catalog := rt.GachaCatalog; catalog != nil {
 		candidates = append(candidates, catalog.Card.Codename, catalog.WinCard.Codename, catalog.LoseCard.Codename)
 	}

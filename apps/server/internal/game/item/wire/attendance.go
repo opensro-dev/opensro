@@ -22,8 +22,10 @@ Snapshot body, little-endian:
 	u32 checked (bit d-1 set for each checked day d)
 	u8 continuityClaimed, u8 accumulationClaimed (bit i set for each
 		received tier i)
-	u8 continuityTiers, then that many (u8 days, u16 rewardLen, reward)
-	u8 accumulationTiers, then that many (u8 days, u16 rewardLen, reward)
+	u8 continuityTiers, then that many tiers
+	u8 accumulationTiers, then that many tiers
+		tier: u8 days, u8 items, then that many
+			(u16 count, u16 codenameLen, codename)
 	u64 nextResetMs (the next 04:00 UTC day turn)
 	u64 serverNowMs (the build instant; the client anchors its
 		countdown on it. It rides last so the sender's changed-bytes
@@ -58,23 +60,44 @@ const (
 // AttendanceClockBytes is the trailing serverNowMs a changed-bytes check skips.
 const AttendanceClockBytes = 8
 
+// The body's field limits: a u8 list length and day count, a u16 item
+// count and codename length.
+const (
+	attendanceMaxList     = 0xff
+	attendanceMaxDays     = 0xff
+	attendanceMaxCount    = 0xffff
+	attendanceMaxCodename = 0xffff
+)
+
+/*
+================
+AttendanceReward
+
+One item a tier pays: its codename and count.
+================
+*/
+type AttendanceReward struct {
+	Codename string
+	Count    int
+}
+
 /*
 ================
 AttendanceTier
 
-One reward row: the day threshold and the item codename it pays.
+One reward row: the day threshold and the items it pays.
 ================
 */
 type AttendanceTier struct {
-	Days   int
-	Reward string
+	Days    int
+	Rewards []AttendanceReward
 }
 
 /*
 ================
 AttendanceSnapshot
 
-One character's attendance month, encoded by EncodeAttendanceSnapshot.
+One account's attendance month, encoded by EncodeAttendanceSnapshot.
 ================
 */
 type AttendanceSnapshot struct {
@@ -95,8 +118,8 @@ type AttendanceSnapshot struct {
 EncodeAttendanceSnapshot
 
 The snapshot's bytes. Tier thresholds clamp to the u8 the body carries,
-a tier list is cut at 255 entries and reward names are cut at 0xffff
-bytes.
+item counts to the u16; tier and item lists are cut at 255 entries and
+codenames at 0xffff bytes.
 ================
 */
 func EncodeAttendanceSnapshot(s AttendanceSnapshot) []byte {
@@ -112,17 +135,39 @@ func EncodeAttendanceSnapshot(s AttendanceSnapshot) []byte {
 	return out
 }
 
+/*
+================
+appendAttendanceTiers
+
+One tier list: its length, then each tier's days and items.
+================
+*/
 func appendAttendanceTiers(out []byte, tiers []AttendanceTier) []byte {
-	tiers = tiers[:min(len(tiers), 0xff)]
+	tiers = tiers[:min(len(tiers), attendanceMaxList)]
 	out = append(out, byte(len(tiers)))
 	for _, tier := range tiers {
-		out = append(out, byte(min(max(0, tier.Days), 0xff)))
-		reward := []byte(tier.Reward)
-		if len(reward) > 0xffff {
-			reward = reward[:0xffff]
-		}
-		out = binary.LittleEndian.AppendUint16(out, uint16(len(reward)))
-		out = append(out, reward...)
+		out = append(out, byte(min(max(0, tier.Days), attendanceMaxDays)))
+		out = appendAttendanceRewards(out, tier.Rewards)
+	}
+	return out
+}
+
+/*
+================
+appendAttendanceRewards
+
+One tier's items: their number, then each count and codename.
+================
+*/
+func appendAttendanceRewards(out []byte, rewards []AttendanceReward) []byte {
+	rewards = rewards[:min(len(rewards), attendanceMaxList)]
+	out = append(out, byte(len(rewards)))
+	for _, reward := range rewards {
+		out = binary.LittleEndian.AppendUint16(out, uint16(min(max(0, reward.Count), attendanceMaxCount)))
+		codename := []byte(reward.Codename)
+		codename = codename[:min(len(codename), attendanceMaxCodename)]
+		out = binary.LittleEndian.AppendUint16(out, uint16(len(codename)))
+		out = append(out, codename...)
 	}
 	return out
 }

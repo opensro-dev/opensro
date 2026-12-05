@@ -111,6 +111,7 @@ const everySemanticsField = {
 	titleCredit: true,
 	marketButton: true,
 	marketOpen: true,
+	attendanceButton: "due",
 	hudCorner: [ 1, 2, 3, 4 ],
 	hudToolsTop: 80,
 	/** @type {Required<NonNullable<import("../../src/engine/contracts/ui").UiSemantics["focusRequest"]>>} */

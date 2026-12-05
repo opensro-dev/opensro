@@ -3079,6 +3079,26 @@
 			"functions": ["has"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/v1696-attendance-window.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": ["has"]
+		},
+		{
+			"consumer": "src/engine/foundation/gameplay/attendance.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["attendanceItemName"]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/v1696-attendance-window.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["attendanceItemName"]
+		},
+		{
+			"consumer": "src/engine/runtime/simulation/worker/session/world/gameplay/attendance/attendance.ts",
+			"provider": "src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts",
+			"functions": ["byCodename", "version"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/v1696-macro-pages.ts",
 			"provider": "src/engine/runtime/ui/resources/resources.ts",
 			"functions": ["has"]

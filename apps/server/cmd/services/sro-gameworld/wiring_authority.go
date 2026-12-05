@@ -736,14 +736,21 @@ The oldest release protocol this shard's browser routes serve. With
 SRO_BATTLE_ARENA on (port-only, #3910) the arena manager stands in town
 and its select grant carries the state word only a protocol-26 tab
 reads, so the shard serves only from 26 and an older tab reloads at its
-next token; off, it serves what every shard serves.
+next token. With SRO_ATTENDANCE on (port-only, #3255) every entered
+session gets the attendance snapshot whose tier rows only a protocol-29
+tab reads, so the shard serves only from 29. Off, it serves what every
+shard serves. The latest of the switches' protocols wins.
 ================
 */
 func shardOldestProtocol() int {
+	oldest := releaseprotocol.Oldest
 	if battlearena.Enabled() {
-		return releaseprotocol.ArenaProtocol
+		oldest = max(oldest, releaseprotocol.ArenaProtocol)
 	}
-	return releaseprotocol.Oldest
+	if action.AttendanceFromEnv() {
+		oldest = max(oldest, releaseprotocol.AttendanceProtocol)
+	}
+	return oldest
 }
 
 /*

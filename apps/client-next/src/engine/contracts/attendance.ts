@@ -4,21 +4,34 @@
 attendance.ts - the attendance calendar feed's shapes (port-only, not native)
 
 #3255: with SRO_ATTENDANCE on, the server keeps every entered session
-told of its character's attendance month (wire 0x3FD2). The month is a
-bit set of the days checked, the claim masks of the two reward columns
-(Continuity and Accumulation) and each column's tiers with the day count
-that earns them and the item codename they pay. The client's check-in
+told of its account's attendance month (wire 0x3FD2; one month for all
+the account's characters). The month is a bit set of the days checked,
+the claim masks of the two reward columns (Continuity and Accumulation)
+and each column's tiers with the day count that earns them and the
+items, each with its count, they pay. The client's check-in
 and claims ride 0x7FD2; the server decides every one, so the window
 never counts a reward the server did not say.
 
 ===========================================================================
 */
 
+export interface AttendanceReward {
+	// The item codename.
+	readonly codename: string;
+	// How many of it the tier pays.
+	readonly count: number;
+	// Filled in by the worker once the item's reference is known: its
+	// English display name (the reference row's name, as the bag shows
+	// it) and its icon (relative to Media/icon).
+	readonly name?: string;
+	readonly icon?: string;
+}
+
 export interface AttendanceTier {
 	// The streak or checked-day count that earns the tier.
 	readonly days: number;
-	// The item codename the tier pays.
-	readonly reward: string;
+	// The items the tier pays, in the server's order.
+	readonly rewards: readonly AttendanceReward[];
 }
 
 export interface AttendanceFeed {

@@ -496,11 +496,12 @@ test("BC7 textures are off unless explicitly true, so an old profile never asks 
 	assert.equal( experimentalOptions( { bc7Textures: true } ).bc7Textures, true );
 });
 
-test("profiles saved before the flips load with WebTransport and the SRO Macro on; a choice under the current key is kept", () => {
+test("profiles saved before the flips load with WebTransport, the SRO Macro and the Attendance Calendar on; a choice under the current key is kept", () => {
 	const {
 		storedExperimentalOptions,
 		EXPERIMENTAL_STORAGE_KEY,
 		PREVIOUS_EXPERIMENTAL_STORAGE_KEY,
+		SECOND_EXPERIMENTAL_STORAGE_KEY,
 		FIRST_EXPERIMENTAL_STORAGE_KEY
 	} = experimentalModule;
 	const storageOf = entries => {
@@ -514,7 +515,7 @@ test("profiles saved before the flips load with WebTransport and the SRO Macro o
 	// under the already-flipped rule) is kept as written.
 	const before = storedExperimentalOptions( storageOf( [
 		[
-			PREVIOUS_EXPERIMENTAL_STORAGE_KEY,
+			SECOND_EXPERIMENTAL_STORAGE_KEY,
 			JSON.stringify( { sroMacro: false, webTransport: false, chatTimestamps: true } )
 		]
 	] ) );
@@ -539,7 +540,7 @@ test("profiles saved before the flips load with WebTransport and the SRO Macro o
 	);
 	// Stored under the current key after the flips: explicit offs stay off.
 	const after = storedExperimentalOptions( storageOf( [
-		[ PREVIOUS_EXPERIMENTAL_STORAGE_KEY, JSON.stringify( { chatTimestamps: true } ) ],
+		[ SECOND_EXPERIMENTAL_STORAGE_KEY, JSON.stringify( { chatTimestamps: true } ) ],
 		[ EXPERIMENTAL_STORAGE_KEY, JSON.stringify( { webTransport: false, sroMacro: false } ) ]
 	] ) );
 	assert.equal( after.options.webTransport, false );
@@ -550,7 +551,7 @@ test("profiles saved before the flips load with WebTransport and the SRO Macro o
 			FIRST_EXPERIMENTAL_STORAGE_KEY,
 			JSON.stringify( { webTransport: false, sroMacro: false, chatTimestamps: false } )
 		],
-		[ PREVIOUS_EXPERIMENTAL_STORAGE_KEY, JSON.stringify( { sroMacro: false, chatTimestamps: false } ) ],
+		[ SECOND_EXPERIMENTAL_STORAGE_KEY, JSON.stringify( { sroMacro: false, chatTimestamps: false } ) ],
 		[
 			EXPERIMENTAL_STORAGE_KEY,
 			JSON.stringify( { webTransport: false, sroMacro: false, chatTimestamps: true } )
@@ -562,9 +563,35 @@ test("profiles saved before the flips load with WebTransport and the SRO Macro o
 	// The previous key wins over the oldest one.
 	const chained = storedExperimentalOptions( storageOf( [
 		[ FIRST_EXPERIMENTAL_STORAGE_KEY, JSON.stringify( { chatTimestamps: false } ) ],
-		[ PREVIOUS_EXPERIMENTAL_STORAGE_KEY, JSON.stringify( { chatTimestamps: true } ) ]
+		[ SECOND_EXPERIMENTAL_STORAGE_KEY, JSON.stringify( { chatTimestamps: true } ) ]
 	] ) );
 	assert.equal( chained.options.chatTimestamps, true );
+	// The Attendance Calendar flip (owner, 2026-12-05): every older key
+	// drops its stored attendanceCalendar, so a profile saved off under
+	// the old default turns on; under the current key an off stays off.
+	for (
+		const key of [
+			PREVIOUS_EXPERIMENTAL_STORAGE_KEY,
+			SECOND_EXPERIMENTAL_STORAGE_KEY,
+			FIRST_EXPERIMENTAL_STORAGE_KEY
+		]
+	) {
+		const old = storedExperimentalOptions( storageOf( [
+			[ key, JSON.stringify( { attendanceCalendar: false, chatTimestamps: true } ) ]
+		] ) );
+		assert.equal( old.options.attendanceCalendar, true, key );
+		assert.equal( old.options.chatTimestamps, true, key );
+	}
+	const kept = storedExperimentalOptions( storageOf( [
+		[ EXPERIMENTAL_STORAGE_KEY, JSON.stringify( { attendanceCalendar: false } ) ]
+	] ) );
+	assert.equal( kept.options.attendanceCalendar, false );
+	// The previous key wins over the two older ones.
+	const latest = storedExperimentalOptions( storageOf( [
+		[ SECOND_EXPERIMENTAL_STORAGE_KEY, JSON.stringify( { chatTimestamps: false } ) ],
+		[ PREVIOUS_EXPERIMENTAL_STORAGE_KEY, JSON.stringify( { chatTimestamps: true } ) ]
+	] ) );
+	assert.equal( latest.options.chatTimestamps, true );
 });
 
 test("job kill notices are on unless explicitly false and reach the worker's gameplay slice", () => {
