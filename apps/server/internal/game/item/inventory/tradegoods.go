@@ -87,7 +87,7 @@ func stackIdentityMatches(a, b Item) bool {
 
 /*
 ================
-wholeStackIdentityMatches
+WholeStackIdentityMatches
 
 The client's CPSMission_MergeOrSwapItems exchanges counts even at cap
 one (its arms at client 756A99..756AD5 and 756BF4..756C14); the client's
@@ -95,10 +95,13 @@ CItem_MatchesItem does not compare Plus. Retained stacks after rollback
 still need the port-only value guard, or a count exchange changes
 assimilation stock. The bound guard covers the singleton shortcut too:
 native had no bound row to compare, and a mixed pair must fall through
-to the plain row swap so each row keeps its own mark.
+to the plain row swap so each row keeps its own mark. Exported because
+the COS door (action/costransfer.go) must know whether a destination
+row merges or swaps before it judges the row a swap displaces (#5677);
+the transfer and the door share this one test so they cannot drift.
 ================
 */
-func wholeStackIdentityMatches(a, b Item, stackCap uint16) bool {
+func WholeStackIdentityMatches(a, b Item, stackCap uint16) bool {
 	if stackCap == 1 && a.Quantity == 1 && b.Quantity == 1 {
 		return a.ForgeBound == b.ForgeBound && a.EarnedBought == b.EarnedBought &&
 			a.RentExpiresUnix == b.RentExpiresUnix && nativeStackIdentityMatches(a, b)
