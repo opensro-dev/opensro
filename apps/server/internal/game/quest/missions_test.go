@@ -191,17 +191,21 @@ func TestRepeatOfferUsesPersistedCompletionAndStopsAtLimit(t *testing.T) {
 ================
 TestCompletionConsumptionTakesEveryHeldPiece
 
-The pay takes every held piece of the paid codenames, not the
-goal's count: a gathering's surplus across two stacks and a
-delivery's extra parcels all leave. The resuscitation exchange is
-the exception - it pays per complete group, so its multiplied
-count stands and the partial group stays held.
+The pay takes every held piece of what a gathering gathered and of
+a delivery's handed-back items, not the goal's count: a gathering's
+surplus across two stacks and a delivery's extra parcels all leave.
+A collect mission with no drop rule hands in a received item at its
+authored count only, so the surplus funds the next run. The
+resuscitation exchange is the other exception - it pays per
+complete group, so its multiplied count stands and the partial
+group stays held.
 ================
 */
 func TestCompletionConsumptionTakesEveryHeldPiece(t *testing.T) {
 	c := questCharacter()
 	collect := &Definition{QuestSpec: QuestSpec{Codename: "Q_COLLECT", Objective: ObjectiveCollect,
-		CollectItemCodename: "ITEM_GATHER", CollectCount: 10}}
+		CollectItemCodename: "ITEM_GATHER", CollectCount: 10,
+		MonsterDrop: &MonsterDropRule{ItemCodename: "ITEM_GATHER", MonsterCodenames: []string{"MOB_GATHER"}, ChancePercent: 100}}}
 	c.MissionInventory = []enterworld.InventoryRow{
 		{Slot: 20, Codename: "ITEM_GATHER", StackCount: 20},
 		{Slot: 21, Codename: "ITEM_GATHER", StackCount: 5},
@@ -209,6 +213,13 @@ func TestCompletionConsumptionTakesEveryHeldPiece(t *testing.T) {
 	}
 	if got := completionConsumption(c, collect, 1); len(got) != 1 || got[0].Codename != "ITEM_GATHER" || got[0].Count != 25 {
 		t.Fatalf("collect pay = %+v, want every held ITEM_GATHER (25)", got)
+	}
+
+	handIn := &Definition{QuestSpec: QuestSpec{Codename: "Q_HAND_IN", Objective: ObjectiveCollect,
+		CollectItemCodename: "ITEM_TOKEN", CollectCount: 7}}
+	c.MissionInventory = []enterworld.InventoryRow{{Slot: 20, Codename: "ITEM_TOKEN", StackCount: 16}}
+	if got := completionConsumption(c, handIn, 1); len(got) != 1 || got[0].Codename != "ITEM_TOKEN" || got[0].Count != 7 {
+		t.Fatalf("hand-in pay = %+v, want the authored ITEM_TOKEN count (7 of 16)", got)
 	}
 
 	delivery := &Definition{QuestSpec: QuestSpec{Codename: "Q_DELIVER", Objective: ObjectiveDelivery,

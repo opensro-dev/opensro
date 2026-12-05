@@ -388,11 +388,14 @@ func collectionConsumption(def *Definition) []inventory.ItemAmount {
 ================
 completionConsumption
 
-What one completion takes of the paid items: every held piece of
-each codename collectionConsumption names. The pay removes the
-mission item stack after stack until none is held, so a surplus
-over the goal's count leaves with the quest instead of counting
-toward a repeatable quest's next run. The resuscitation exchange
+What one completion takes of the paid items. The pay removes a
+counting gathering's item stack after stack until none is held, and
+a delivery's handed-back items likewise, so a surplus over the
+goal's count leaves with the quest instead of counting toward a
+repeatable quest's next run. A collect mission with no drop rule
+hands in a received item at its authored count only - the Roc
+prize quests take 7, 10 and 15 tokens apiece of the many held, and
+the surplus funds the next run. The resuscitation exchange also
 keeps its multiplied count: it pays per complete group, so a
 partial group - and any group past its potion cap - stays held.
 Parallel missions gathering one item merge into its one held total.
@@ -406,14 +409,30 @@ func completionConsumption(c *enterworld.Character, def *Definition, count uint3
 	if def.Codename == resuscitationQuest {
 		return consume
 	}
+	takesAll := make(map[string]bool, len(consume))
+	if def.Objective == ObjectiveDelivery {
+		for _, item := range consume {
+			takesAll[item.Codename] = true
+		}
+	}
+	for i := 0; i < missionCount(def); i++ {
+		m := missionDefinition(def, i)
+		if m.Objective == ObjectiveCollect && !missionOptional(def, i) && m.MonsterDrop != nil {
+			takesAll[m.CollectItemCodename] = true
+		}
+	}
 	merged := make([]inventory.ItemAmount, 0, len(consume))
 	slots := make(map[string]int, len(consume))
 	for _, item := range consume {
-		if held := captureItemCount(c, item.Codename); held > item.Count {
-			item.Count = held
+		if takesAll[item.Codename] {
+			item.Count = max(item.Count, captureItemCount(c, item.Codename))
 		}
 		if at, ok := slots[item.Codename]; ok {
-			merged[at].Count = max(merged[at].Count, item.Count)
+			if takesAll[item.Codename] {
+				merged[at].Count = max(merged[at].Count, item.Count)
+				continue
+			}
+			merged[at].Count += item.Count
 			continue
 		}
 		slots[item.Codename] = len(merged)
