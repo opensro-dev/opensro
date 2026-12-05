@@ -637,6 +637,8 @@ import { createUniqueHistoryHud } from "./hud/unique-history-hud";
 import { UNIQUE_HISTORY_HEIGHT, UNIQUE_HISTORY_WIDTH, uniqueHistoryView } from "./hud/unique-history-view";
 import { createDynamicRankingHud } from "./hud/dynamic-ranking-hud";
 import { DYNAMIC_RANKING_HEIGHT, DYNAMIC_RANKING_WIDTH, dynamicRankingView } from "./hud/dynamic-ranking-view";
+import { createTitleWindowHud } from "./hud/title-window-hud";
+import { TITLE_WINDOW_HEIGHT, TITLE_WINDOW_WIDTH, titleWindowView } from "./hud/title-window-view";
 import { MAIN_MENU_WIDTH, mainMenuEntries, mainMenuHeight, mainMenuView } from "./hud/main-menu-view";
 import {
 	createServerEventHud,
@@ -1221,7 +1223,8 @@ import {
 	JOB_HONOR_MENU_ID,
 	ATTENDANCE_CALENDAR_MENU_ID,
 	COLLECTION_BOOK_MENU_ID,
-	MAIN_MENU_MENU_ID
+	MAIN_MENU_MENU_ID,
+	TITLE_MENU_ID
 } from "@/engine/foundation/ui/system-menu";
 import {
 	bagTabRow,
@@ -1804,7 +1807,11 @@ export function createUi( ports: UiPorts ) {
 		// Every port row here carries a literal English label - the native
 		// rows resolve hudCopy(node.text) - so the entry keeps the caption's
 		// words ("Collection book", UIIT_PAG_COLLECTION_WINDOW) as its label.
-		[COLLECTION_BOOK_MENU_ID]: { label: "Collection book", action: "open-window:Collection Book" }
+		[COLLECTION_BOOK_MENU_ID]: { label: "Collection book", action: "open-window:Collection Book" },
+		// The later client's Title window (#3502): no Experimental row
+		// and no shard switch - the title system ships on, so the row
+		// always stands (see systemMenuExtras).
+		[TITLE_MENU_ID]: { label: "Title", action: "open-window:Title" }
 	};
 
 	/*
@@ -1833,6 +1840,10 @@ export function createUi( ports: UiPorts ) {
 		// snapshot arrived, its catalogue is published and both windows'
 		// layouts decoded (#4898), so the row never opens an empty frame.
 		if ( collectionBook.on() && resLayoutResources.collection() ) extras.push( COLLECTION_BOOK_MENU_ID );
+		// The Title window's row (#3502): the later client's title
+		// system ships on - no Experimental row, no shard switch - so
+		// the row always stands, like a native row.
+		extras.push( TITLE_MENU_ID );
 		return extras;
 	}
 	const companionPotions = createCompanionPotions( pageStorage() );
@@ -2180,6 +2191,8 @@ export function createUi( ports: UiPorts ) {
 	const uniqueStatusHud = createUniqueStatusHud( () => extensions.uniqueNotifyBook?.() ?? {} );
 	const uniqueHistoryHud = createUniqueHistoryHud();
 	const dynamicRankingHud = createDynamicRankingHud();
+	// The later client's Title window (#3502): its pick and scroll.
+	const titleWindowHud = createTitleWindowHud();
 	// Port-only (#3531): the Unique Status window's last drawn list (its
 	// wheel and thumb drag find it here) and the server clock's base: the
 	// last feed's server time and the local time it landed, so the Died
@@ -3534,6 +3547,12 @@ export function createUi( ports: UiPorts ) {
 			// while the window stays open.
 			sendGameplay( { kind: "dynamic-ranking", board: dynamicRankingHud.state().board } );
 			dynamicRankingHud.noteAsked( performance.now() );
+		}
+		if ( next === "Title" ) {
+			// The Title window (#3502): opening it asks the shard for
+			// the owned set (0x7FDB); the wearer's own echo keeps the
+			// worn id current while it stays open.
+			sendGameplay( { kind: "title-window" } );
 		}
 		// 69C150 sounds the resulting visible window, including a hotkey retarget.
 		// Sidebar selection calls 589960 directly and keeps its button-click cue.
@@ -6993,6 +7012,14 @@ export function createUi( ports: UiPorts ) {
 				}
 				dirty = true;
 			}
+		} else if ( id.startsWith( "title-window-" ) ) {
+			// The Title window (#3502): its row picks and list steps; a
+			// Wear or Untitle click sends the choice it armed (0x7FDD).
+			if ( titleWindowHud.click( id ) ) {
+				const choice = titleWindowHud.takeChoice();
+				if ( choice !== null ) sendGameplay( { kind: "title-choose", id: choice } );
+				dirty = true;
+			}
 		} else if ( id === "server-event-close" ) {
 			serverEventHud.close();
 		} else if ( id.startsWith( MACRO_ID ) || id === "sro-macro-close" ) {
@@ -9727,6 +9754,17 @@ export function createUi( ports: UiPorts ) {
 			) {
 				// Port-only (#4960): the list's wheel and thumb live in the hud.
 				if ( dynamicRankingHud.pointer( event ) ) {
+					dirty = true;
+					return;
+				}
+			}
+			if (
+				(event.kind === "scroll" || event.kind === "drag" || event.kind === "drag-end") &&
+				panel === "Title"
+			) {
+				// The Title window (#3502): the list's wheel and thumb
+				// live in the hud.
+				if ( titleWindowHud.pointer( event ) ) {
 					dirty = true;
 					return;
 				}
@@ -13085,6 +13123,7 @@ export function createUi( ports: UiPorts ) {
 					uniqueStatusHud.reset();
 					uniqueHistoryHud.reset();
 					dynamicRankingHud.reset();
+					titleWindowHud.reset();
 					eventCalendar.reset();
 					changelogHud.reset();
 					jobHonor.reset();
@@ -19157,6 +19196,74 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						}
 					}
 					endWindow( admission, "dynamic-ranking" );
+				}
+				const titleWindowState = titleWindowHud.state();
+				if ( panel === "Title" && game ) {
+					// The Title window (#3502) is drawn from the operations
+					// title-window-view.ts shapes; this loop only paints
+					// them with the ordinary window primitives. The ask
+					// went out when the panel opened (setPanel); the
+					// wearer's own echo keeps the feed's worn id current.
+					const admission = beginWindow();
+					const titleView = titleWindowView( {
+						origin: windowOrigin( "TitleWindow", [
+							(w - TITLE_WINDOW_WIDTH) / 2,
+							Math.max( 0, (h - TITLE_WINDOW_HEIGHT) / 3 ),
+							TITLE_WINDOW_WIDTH,
+							TITLE_WINDOW_HEIGHT
+						] ),
+						feed: next.gameplay?.titleWindow ?? null,
+						selectedId: titleWindowState.selectedId,
+						firstRow: titleWindowState.firstRow
+					} );
+					titleWindowHud.noteDrawn( titleView.list, titleView.ids );
+					for ( const op of titleView.ops ) {
+						if ( op.kind === "box" ) {
+							windowBox( op.title, op.rect[0], op.rect[1], op.rect[2], op.rect[3] );
+							closeButton(
+								op.rect[0] + op.rect[2] - 26,
+								op.rect[1] + 10,
+								panelCloseId( "Title" )
+							);
+						} else if ( op.kind === "button" ) {
+							button( op.id, op.label, op.rect[0], op.rect[1], op.rect[2], false, op.selected );
+						} else if ( op.kind === "row" ) {
+							controls.push( {
+								id: op.id,
+								label: "",
+								kind: "button",
+								rect: op.rect,
+								selected: op.selected
+							} );
+						} else if ( op.kind === "text" ) {
+							quads.push(
+								...text.quads( op.value, op.rect, op.rect, op.color, {
+									hAlign: op.hAlign,
+									vAlign: op.vAlign,
+									overflow: "ellipsis"
+								} )
+							);
+						} else if ( op.kind === "rect" ) {
+							rect( op.rect, op.color );
+						} else if ( op.kind === "scrollbar" ) {
+							const bar = chatScrollbar(
+								op.id,
+								op.rect,
+								op.total,
+								op.page,
+								op.value,
+								resources.size,
+								full,
+								hover,
+								pressed
+							);
+							paths.push( ...bar.paths );
+							quads.push( ...bar.quads );
+							controls.push( ...bar.controls );
+							titleWindowHud.noteDrawn( titleView.list, titleView.ids, bar.travel );
+						}
+					}
+					endWindow( admission, "title-window" );
 				}
 				// The bag scroll's box (561D50 opens type 0x21 at 562251) and
 				// 6AD990's type 0x24 box are one box: 52F460 runs 53259C for both,

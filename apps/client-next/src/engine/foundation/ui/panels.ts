@@ -66,6 +66,7 @@ export function uiPanels() {
 		"Storage",
 		"Styria Clash",
 		"System",
+		"Title",
 		"Unique History",
 		"Unique Status"
 	] as const;

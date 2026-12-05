@@ -496,6 +496,7 @@ import {
 	dynamicRankingBoardByte,
 	OP_DYNAMIC_RANKING_REQUEST
 } from "./dynamic-ranking/dynamic-ranking";
+import { createTitleWindow, OP_TITLE_CHOOSE, OP_TITLE_WINDOW_REQUEST } from "./title-window/title-window";
 import { createHwanLevel } from "./hwan-level/hwan-level";
 import { createReverseUserPoint } from "./reverse-user-point/reverse-user-point";
 import {
@@ -942,6 +943,7 @@ export function createGameplay(
 		uniqueStatus = createUniqueStatus(),
 		uniqueHistory = createUniqueHistory(),
 		dynamicRanking = createDynamicRanking(),
+		titleWindow = createTitleWindow( () => localGid || undefined ),
 		mostWanted = createMostWanted(),
 		hwanLevel = createHwanLevel(),
 		reverseUserPoint = createReverseUserPoint(),
@@ -2540,6 +2542,7 @@ clears it when another character enters.
 		uniqueStatus.clear();
 		uniqueHistory.clear();
 		dynamicRanking.clear();
+		titleWindow.clear();
 		mostWanted.clear();
 		hwanLevel.clear();
 		reverseUserPoint.clear();
@@ -3449,6 +3452,22 @@ state here before a command can claim a native wire conversation.
 					opcode: OP_DYNAMIC_RANKING_REQUEST,
 					payload: new Uint8Array( [ dynamicRankingBoardByte( command.board ) ] )
 				} );
+			}
+			if ( command.kind === "title-window" ) {
+				// The Title window's ask (#3502): 0x7FDB, empty body.
+				// Not entered yet sends nothing.
+				if ( !localGid ) return null;
+				return sendFrame( { opcode: OP_TITLE_WINDOW_REQUEST, payload: new Uint8Array( 0 ) } );
+			}
+			if ( command.kind === "title-choose" ) {
+				// The Title window's choice (#3502): 0x7FDD, one u32 id
+				// (0 untitles). The wearer's own 0x3FC3 echo answers;
+				// the watch in title-window.ts confirms it from there.
+				if ( !localGid ) return null;
+				const payload = new Uint8Array( 4 );
+				new DataView( payload.buffer ).setUint32( 0, command.id, true );
+				titleWindow.noteChoose( command.id );
+				return sendFrame( { opcode: OP_TITLE_CHOOSE, payload } );
 			}
 			if ( command.kind === "caravan-hire-close" ) {
 				caravanHire.clear();
@@ -5660,6 +5679,19 @@ Packet handling must not depend on which HUD panel is currently open.
 				if ( dynamicRanking.receive( frame ) ) {
 					dirty = true;
 					return true;
+				}
+				// The Title window's answer (title-window.ts, #3502).
+				// The same call watches the local player's peer-title
+				// echo without consuming it; a confirmed choice posts
+				// its label to this client's own chat.
+				if ( titleWindow.receive( frame ) ) {
+					dirty = true;
+					return true;
+				}
+				const titleNotice = titleWindow.takeNotice();
+				if ( titleNotice ) {
+					chat.localLine( titleNotice );
+					dirty = true;
 				}
 				if ( jobHonor.receive( frame ) ) {
 					dirty = true;
@@ -8048,6 +8080,9 @@ The published plane when something changed since the last take, else null.
 				// Port-only (#4960): the Dynamic Ranking answer
 				// (dynamic-ranking.ts), under SRO_DYNAMIC_RANKING.
 				dynamicRanking: dynamicRanking.current(),
+				// The owned titles and the one worn (title-window.ts,
+				// #3502), answered on the Title window's ask.
+				titleWindow: titleWindow.current(),
 				mostWanted: mostWanted.current(),
 				hwanLevel: localGid === undefined ? undefined : hwanLevel.levelOf( localGid ) || undefined,
 				hwanLevels: hwanLevel.all(),

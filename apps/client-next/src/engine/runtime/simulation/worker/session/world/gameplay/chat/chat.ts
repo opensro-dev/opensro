@@ -640,6 +640,19 @@ consignment market's events (#3529).
 		},
 		/*
 ================
+localLine
+
+A line this client raises itself on the notice channel under the
+native tab discipline (the All tab alone, unlike notice()'s
+every-tab market lines): the confirmed title choice's label
+(#3502), which the later client posts to its own chat on a choose.
+================
+		*/
+		localLine( text: string ) {
+			append( { channel: 7, name: "", text, outgoing: false } );
+		},
+		/*
+================
 step
 ================
 		*/
