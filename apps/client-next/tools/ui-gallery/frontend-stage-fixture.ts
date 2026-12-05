@@ -6,7 +6,7 @@ Synthetic session publications feed production stage, camera, character assembly
 and readiness owners. No character-operation success or server is emulated.
 ===========================================================================
 */
-import { createFrontend } from "../../src/engine/runtime/frontend/frontend";
+import { createFrontend, type FrontendReadiness } from "../../src/engine/runtime/frontend/frontend";
 import { createCharacterPresentation } from "../../src/engine/runtime/characters/characters";
 import { createPresentationRandom } from "../../src/engine/runtime/random/random";
 import type { CharacterRecord } from "../../src/engine/contracts/session";
@@ -30,6 +30,13 @@ export function createStageFixture(
 	let owner: ReturnType<typeof createFrontend> | null = null;
 	let characters: ReturnType<typeof createCharacterPresentation> | null = null;
 	let worldActor = false;
+	// The gallery stages no login art, so only the dock and the creation
+	// preview gate the flow (the production runtime adds the art gate).
+	const readiness: FrontendReadiness = {
+		dock: () => characters?.dockReady() ?? false,
+		creation: () => characters?.previewReady() ?? false,
+		art: () => true
+	};
 	const roster: CharacterRecord[] = [ {
 		id: 1,
 		name: "Reviewer",
@@ -213,7 +220,7 @@ export function createStageFixture(
 				return;
 			}
 			if ( !owner || !characters ) return;
-			state.frontend = owner.step( state.session, now, characters.dockReady(), characters.previewReady() );
+			state.frontend = owner.step( state.session, now, readiness );
 			const front = owner.snapshot();
 			const preview = [ "loading-create", "customize", "create-exit" ].includes( front.phase );
 			const dock = [
