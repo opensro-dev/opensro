@@ -27,14 +27,27 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { discoveredName, namedRead, VARIANT_ROOT } from "../../build/graph/action.mjs";
-import { readDigest } from "../../build/graph/readDigests.mjs";
-import { VARIANT_READ, trackReads } from "../../build/graph/reads.mjs";
-import { stampedVsroRoot } from "../../build/shared/laterClientRoot.mjs";
-import { createLaneMemo } from "../../build/shared/laneMemo.mjs";
-import { abandonPublication, beginPublication, claimPublicPaths } from "../../build/shared/publicationLedger.mjs";
-import { ABSENT_GENERATION, variantContentGeneration } from "../../build/shared/treeIdentity.mjs";
-import { resolveGameArchiveRoot } from "../../build/world/paths.mjs";
+// The suite opens a publication ("stamp-reads-test"), and the ledger
+// resolves the generated root when its module loads: imported
+// statically, the run wrote its dirty marker into whatever tree the
+// ambient SRO_GENERATED_ROOT named - the real .generated tree on a dev
+// box (#5805). Own the root before any build module loads, as
+// publicationLedger.test.mjs does; everything else the suite reads
+// flows through the fixture's own variant paths.
+const GENERATED_ROOT = await mkdtemp( path.join( os.tmpdir(), "sro-stamp-reads-generated-" ) );
+process.env.SRO_GENERATED_ROOT = GENERATED_ROOT;
+test.after( () => rm( GENERATED_ROOT, { recursive: true, force: true } ) );
+
+const { discoveredName, namedRead, VARIANT_ROOT } = await import( "../../build/graph/action.mjs" );
+const { readDigest } = await import( "../../build/graph/readDigests.mjs" );
+const { VARIANT_READ, trackReads } = await import( "../../build/graph/reads.mjs" );
+const { stampedVsroRoot } = await import( "../../build/shared/laterClientRoot.mjs" );
+const { createLaneMemo } = await import( "../../build/shared/laneMemo.mjs" );
+const { abandonPublication, beginPublication, claimPublicPaths } = await import(
+	"../../build/shared/publicationLedger.mjs"
+);
+const { ABSENT_GENERATION, variantContentGeneration } = await import( "../../build/shared/treeIdentity.mjs" );
+const { resolveGameArchiveRoot } = await import( "../../build/world/paths.mjs" );
 
 // The stamp's format word (variant_stamp.py).
 const STAMP_FORMAT = "sro-variant-stamp";
