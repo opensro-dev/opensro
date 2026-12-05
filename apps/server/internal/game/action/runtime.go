@@ -81,7 +81,7 @@ type Runtime struct {
 	hwanRosterSent          map[uint32]uint8 // hwan.go: the levels the last roster push named
 	// instanceWorlds tracks the instanced layers opened on demand
 	// (instance_world.go): the owning lease and deadline per layer.
-	instanceWorlds sync.Map // instanceWorldKey -> trackedInstanceWorld
+	instanceWorlds sync.Map // instanceWorldKey -> *trackedInstanceWorld
 	// questGates holds the quest instances' standing exit gates
 	// (questgate.go).
 	questGates questGateBook

@@ -19,6 +19,12 @@ const (
 	EmptyRemainMs int64 = 10 * 60 * 1000
 )
 
+// CloseWarningsMs is every Forgotten World group's native disappearance
+// rows (GAMEWORLD_DISAPPEARANCE_TIME 3,600,000 / 600,000 / 300,000): the
+// remaining times at which a layer warns its residents that it is about
+// to end (#5284).
+var CloseWarningsMs = []int64{60 * 60 * 1000, 10 * 60 * 1000, 5 * 60 * 1000}
+
 /*
 ================
 StartPosition

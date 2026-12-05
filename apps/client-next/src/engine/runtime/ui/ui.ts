@@ -3169,6 +3169,11 @@ export function createUi( ports: UiPorts ) {
 		// The Styria Clash windows and manager rows (port-only, #3648).
 		const styriaCopy = STYRIA_COPY[key];
 		if ( styriaCopy ) return styriaCopy;
+		// The layer-close alert (port-only copy, #5284): the native
+		// key's line has no row in the v1.150 catalogue.
+		if ( key === "UIIT_PORT_INSTANCE_CLOSE_ALERT" ) {
+			return "After %d minutes, you will be moved to your saved return place.";
+		}
 		// The About Guild and GP history rows (v1.696, #3917).
 		const guildHistoryCopy = GUILD_HISTORY_COPY[key];
 		if ( guildHistoryCopy ) return guildHistoryCopy;

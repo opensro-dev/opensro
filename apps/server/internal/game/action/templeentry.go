@@ -89,6 +89,7 @@ func (rt *Runtime) useTempleHole(division string, c *enterworld.Character, ref *
 	}
 	lease, status := rt.OpenInstanceWorld(InstanceOpenRequest{
 		Division: division, Definition: definition.ID, DeadlineMs: nowMs + temple.DurationMs, EmptyRemainMs: temple.EmptyRemainMs,
+		CloseWarningsMs: temple.CloseWarningsMs,
 	})
 	if status != instance.Success {
 		code := templeUseWorld
