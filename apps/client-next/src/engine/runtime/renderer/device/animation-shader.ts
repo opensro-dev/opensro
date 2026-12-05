@@ -22,7 +22,11 @@ set's animated nodes keeps its rest pose.
 
 Each skeleton reads a header (bone arena base, layer count) and up to
 MAX_GPU_LAYERS layer records (CharacterGpuSample: phase, clip, weight,
-event lane), event layers first. Per node path it runs the CPU mixer
+event lane, then the layer's clock: time rate, weight rate, end and loop
+period), event layers first. A clocked layer's time and weight are its
+line read at the render clock (seconds since the epoch, skeletal-samples
+.ts clock), clamped and wrapped as the producer would; an unclocked one's
+rates are 0, so its words are its time and weight as written. Per node path it runs the CPU mixer
 (animation-pose.ts sampleLayers): each lane mixes the layers that animate
 the path by w / (total + w) (lerp, slerp for rotation), then commits into
 the headroom the earlier lane left, min(total, 1 - committed), mixed by
@@ -45,17 +49,19 @@ the palette pass writes it from the bones, one workgroup a palette slot.
 import { MAX_GPU_LAYERS } from "@/engine/foundation/animation/gpu-pose-layers";
 import { GPU_ANIMATION_NODES } from "@/engine/foundation/animation/gpu-animation-plan";
 
-// One sample's vec4 records: its three header records and MAX_GPU_LAYERS layers
-// (device/animation.ts SAMPLE_WORDS).
+// One sample's vec4 records: its three header records and MAX_GPU_LAYERS
+// layers of two (skeletal-samples.ts SAMPLE_WORDS).
 const HEADER_VEC4S = 3;
-const SAMPLE_VEC4S = HEADER_VEC4S + MAX_GPU_LAYERS;
+const LAYER_VEC4S = 2;
+const SAMPLE_VEC4S = HEADER_VEC4S + MAX_GPU_LAYERS * LAYER_VEC4S;
 // The skeleton pass's bind group 0 (device/animation.ts binds by these).
 export const ANIMATION_BINDING = {
 	skeleton: 0,
 	clips: 1,
 	actors: 2,
 	configuration: 3,
-	bones: 4
+	bones: 4,
+	clock: 5
 } as const;
 // The palette pass's bind group 0: one row a palette slot (bone base,
 // palette slot, body volume, female).
@@ -85,6 +91,7 @@ ${CONFIGURATION_STRUCT}
 @group(0) @binding(${ANIMATION_BINDING.actors}) var<storage,read> actors:array<vec4f>;
 @group(0) @binding(${ANIMATION_BINDING.configuration}) var<uniform> config:Configuration;
 @group(0) @binding(${ANIMATION_BINDING.bones}) var<storage,read_write> bones:array<mat4x4f>;
+@group(0) @binding(${ANIMATION_BINDING.clock}) var<uniform> clock:vec4f;
 var<workgroup> worlds:array<mat4x4f,${GPU_ANIMATION_NODES}>;
 ${SKELETON_READS}
 fn animates(table:u32,node:u32,path:u32)->bool{return node<config.clipNodes&&clips[table+(node*3+path)*4]>0.;}
@@ -104,15 +111,21 @@ fn sample(table:u32,node:u32,path:u32,time:f32,rest:vec4f)->vec4f{
  if(clips[at+3]==1.||next==low){return a;}if(path!=1){return a*(1.-f)+b*f;}return slerp(a,b,f);
 }
 fn mixValue(a:vec4f,b:vec4f,f:f32,path:u32)->vec4f{if(path==1){return slerp(a,b,f);}return a+(b-a)*f;}
+fn layerTime(layer:vec4f,line:vec4f)->f32{
+ let raw=max(0.,layer.x+line.x*clock.x);if(line.w<=0.){return min(raw,line.z);}
+ let wrapped=raw-floor(raw/line.w)*line.w;return select(wrapped,0.,wrapped>=line.w);
+}
+fn layerWeight(layer:vec4f,line:vec4f)->f32{return clamp(layer.z+line.y*clock.x,0.,1.);}
 struct Lane{value:vec4f,total:f32}
 fn lanePass(base:u32,count:u32,lane:f32,node:u32,path:u32,rest:vec4f)->Lane{
  var mixed=rest;var total=0.;
  for(var k=0u;k<count;k++){
-  let layer=actors[base+${HEADER_VEC4S}u+k];let table=u32(clips[u32(layer.y)*2+1]);
-  if(layer.w!=lane||!animates(table,node,path)){continue;}
-  let value=sample(table,node,path,layer.x,rest);
-  if(total==0.){mixed=value;}else{mixed=mixValue(mixed,value,layer.z/(total+layer.z),path);}
-  total+=layer.z;
+  let at=base+${HEADER_VEC4S}u+k*${LAYER_VEC4S}u;let layer=actors[at];let line=actors[at+1];
+  let table=u32(clips[u32(layer.y)*2+1]);let weight=layerWeight(layer,line);
+  if(layer.w!=lane||weight<=0.||!animates(table,node,path)){continue;}
+  let value=sample(table,node,path,layerTime(layer,line),rest);
+  if(total==0.){mixed=value;}else{mixed=mixValue(mixed,value,weight/(total+weight),path);}
+  total+=weight;
  }
  return Lane(mixed,total);
 }

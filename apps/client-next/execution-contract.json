@@ -7388,6 +7388,13 @@
 			"reason": "The geometry's optional GPU socket channel (device/socket-pass.ts), present only on a device with the skeletal pass."
 		},
 		{
+			"file": "src/engine/runtime/renderer/characters/characters.ts",
+			"expression": "geometry.clockGpuBones",
+			"function": "beginFrame",
+			"kind": "callback",
+			"reason": "The geometry's optional render clock for clocked animation layers (device/skeletal-samples.ts clock), present only on a device with the skeletal pass."
+		},
+		{
 			"file": "src/engine/runtime/renderer/characters/gpu-sockets.ts",
 			"expression": "geometry.socketChannel",
 			"function": "begin",

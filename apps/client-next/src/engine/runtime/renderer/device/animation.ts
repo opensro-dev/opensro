@@ -168,15 +168,31 @@ function releaseHeld( samples: SkeletalSamples, held: (Skeleton | null)[] ) {
 validSample
 
 Whether the pass can take sample: one to MAX_GPU_LAYERS layers, each at a
-finite, non-negative time with a finite, positive weight.
+finite, non-negative time with a finite weight, positive unless a clock
+ramps it (validLayer).
 ================
 */
 function validSample( sample: Sample ): boolean {
 	if ( !sample.layers.length || sample.layers.length > MAX_GPU_LAYERS ) return false;
 	if ( !Number.isFinite( sample.volume ) || !Array.from( sample.rotation ).every( Number.isFinite ) ) return false;
-	return sample.layers.every( layer =>
-		Number.isFinite( layer.time ) && layer.time >= 0 && Number.isFinite( layer.weight ) && layer.weight > 0
-	);
+	return sample.layers.every( validLayer );
+}
+
+/*
+================
+validLayer
+
+A layer's time and weight, and a clock's every number, finite; its time
+non-negative and its weight positive, or zero on a clock.
+================
+*/
+function validLayer( layer: Sample["layers"][number] ): boolean {
+	if ( !Number.isFinite( layer.time ) || layer.time < 0 || !Number.isFinite( layer.weight ) ) return false;
+	const clock = layer.clock;
+	if ( !clock ) return layer.weight > 0;
+	return layer.weight >= 0 && Number.isFinite( clock.at ) && Number.isFinite( clock.time ) &&
+		Number.isFinite( clock.rate ) && Number.isFinite( clock.weight ) && Number.isFinite( clock.weightRate ) &&
+		!Number.isNaN( clock.end );
 }
 
 /*
@@ -202,6 +218,10 @@ export function createGpuAnimationResources( device: GPUDevice, retire: Retire =
 		clipSets = new Map<readonly CharacterClip[], ClipSet>(),
 		streams = new Map<Float32Array, Stream>(),
 		pending = new Set<Stream>(),
+		// Streams holding a held (clocked) sample: their palettes follow
+		// bones the skeleton pass writes every frame, so they run every
+		// frame from rows uploaded once.
+		clockedStreams = new Set<Stream>(),
 		unsupported = new WeakSet<CharacterModel>(),
 		inputs = createStagedSlabs(
 			device,
@@ -232,7 +252,7 @@ export function createGpuAnimationResources( device: GPUDevice, retire: Retire =
 				computePipeline( "skeletal-palettes", paletteShader )
 			] )
 		)
-		.then( ( [ skeletal, palette ] ) => {
+		.then( ( [skeletal, palette] ) => {
 			if ( disposed ) return;
 			pipeline = skeletal;
 			palettePipeline = palette;
@@ -417,6 +437,7 @@ export function createGpuAnimationResources( device: GPUDevice, retire: Retire =
 		const row = streams.get( source );
 		if ( !row ) return;
 		pending.delete( row );
+		clockedStreams.delete( row );
 		// A pass encoded earlier this frame may still bind the row.
 		inputs.free( row.input );
 		retire( row.configuration );
@@ -596,6 +617,30 @@ export function createGpuAnimationResources( device: GPUDevice, retire: Retire =
 
 	/*
 	================
+	holdsClock
+
+	Whether row holds a sample the skeleton pass evaluates every frame.
+	================
+	*/
+	function holdsClock( row: Stream ): boolean {
+		for ( const skeleton of row.held ) if ( skeleton && samples.held( skeleton ) ) return true;
+		return false;
+	}
+
+	/*
+	================
+	dispatchStream
+	================
+	*/
+	function dispatchStream( pass: GPUComputePassEncoder, row: Stream ) {
+		pass.setBindGroup( 0, bindStream( row ) );
+		pass.dispatchWorkgroups( row.count );
+		dispatches++;
+		poses += row.count;
+	}
+
+	/*
+	================
 	streamCapacity
 
 	The palette slots source holds for primitive. A row keeps its output
@@ -660,6 +705,8 @@ export function createGpuAnimationResources( device: GPUDevice, retire: Retire =
 			writeRows( row, request, clipPlan.index );
 			inputs.write( row.input, row.data, row.count * ROW_WORDS * WORD_BYTES );
 			pending.add( row );
+			if ( holdsClock( row ) ) clockedStreams.add( row );
+			else clockedStreams.delete( row );
 			return true;
 		},
 		/*
@@ -680,8 +727,19 @@ export function createGpuAnimationResources( device: GPUDevice, retire: Retire =
 		*/
 		cancel( source: Float32Array ) {
 			const row = streams.get( source );
-			if ( row ) pending.delete( row );
+			if ( !row ) return;
+			pending.delete( row );
+			clockedStreams.delete( row );
 		},
+		/*
+		================
+		clock
+
+		The frame's render clock (skeletal-samples.ts clock), before any
+		prepare: the clocked layers read it.
+		================
+		*/
+		clock: ( seconds: number ) => samples.clock( seconds ),
 		/*
 		================
 		encode
@@ -697,7 +755,7 @@ export function createGpuAnimationResources( device: GPUDevice, retire: Retire =
 		encode( encoder: GPUCommandEncoder, timing?: GpuTimingFrame ) {
 			if ( disposed ) throw Error( "Disposed GPU animation owner" );
 			samples.stage( encoder );
-			if ( !pending.size && !samples.queued() ) return;
+			if ( !pending.size && !clockedStreams.size && !samples.queued() ) return;
 			inputUploads += inputs.flush();
 			const pass = encoder.beginComputePass( {
 				label: "skeletal-animation",
@@ -707,12 +765,10 @@ export function createGpuAnimationResources( device: GPUDevice, retire: Retire =
 				pass.setPipeline( pipeline! );
 				dispatches += samples.dispatch( pass );
 			}
-			if ( pending.size ) pass.setPipeline( palettePipeline! );
+			if ( pending.size || clockedStreams.size ) pass.setPipeline( palettePipeline! );
+			for ( const row of clockedStreams ) dispatchStream( pass, row );
 			for ( const row of pending ) {
-				pass.setBindGroup( 0, bindStream( row ) );
-				pass.dispatchWorkgroups( row.count );
-				dispatches++;
-				poses += row.count;
+				if ( !clockedStreams.has( row ) ) dispatchStream( pass, row );
 			}
 			pass.end();
 			pending.clear();
@@ -752,6 +808,7 @@ export function createGpuAnimationResources( device: GPUDevice, retire: Retire =
 			models.clear();
 			clipSets.clear();
 			pending.clear();
+			clockedStreams.clear();
 			staticBytes = streamBytes = 0;
 			pipeline = palettePipeline = undefined;
 		}

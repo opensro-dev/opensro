@@ -31,7 +31,8 @@ import type {
 	CharacterGpuSample,
 	CharacterLayer,
 	CharacterModel,
-	CharacterPrimitive
+	CharacterPrimitive,
+	LayerClock
 } from "@/engine/contracts/character";
 import type { ClipNodeChannelCache } from "./animation-timelines";
 import {
@@ -51,6 +52,11 @@ import { createPoseSockets } from "./pose-sockets";
 
 // Floats in a rotation quaternion (the rotator's x y z w).
 const QUATERNION_FLOATS = 4;
+// How far, in seconds of clip time or units of weight, a later frame's
+// clocked layer may lie off the line its pose holds and still be on it:
+// a producer recomputes its line every frame, so the two differ by f64
+// rounding (1e-12), never by a frame (1e-3).
+const CLOCK_EPSILON = 1e-6;
 // Why a CPU skeleton evaluation began, by the consumer that asked first:
 // evaluate without deferral (or with a GPU refusal), a whole palette, a
 // palette's entries (cloth), or a socket (held items, effects, mounts).
@@ -62,8 +68,8 @@ const REASON_SOCKET = 3;
 export type PoseCpuReason = typeof POSE_CPU_REASONS[number];
 // The missing clip limit and the GPU pass's layer limit, re-exported for
 // their readers.
-export { MAX_MISSING_CLIPS } from "./pose-clips";
 export { MAX_GPU_LAYERS } from "./gpu-pose-layers";
+export { MAX_MISSING_CLIPS } from "./pose-clips";
 
 /*
 ================
@@ -91,7 +97,7 @@ same skeleton, bit for bit, as the one they were read from (inputs).
 ================
 */
 export type CharacterPoseInputs = {
-	readonly layers: { clip: CharacterClip | undefined; time: number; weight: number; lane: "event" | "timed"; }[];
+	readonly layers: PoseLayer[];
 	volume: number;
 	female: boolean;
 	// The rotator's node, or -1, and its rotation (x y z w).
@@ -122,7 +128,14 @@ One requested layer before resolution: a layer of the request, or the
 single clip evaluate names (full weight, timed lane).
 ================
 */
-type LayerRequest = { clip: string; time: number; weight: number; lane: PoseLayer["lane"]; loop: boolean; };
+type LayerRequest = {
+	clip: string;
+	time: number;
+	weight: number;
+	lane: PoseLayer["lane"];
+	loop: boolean;
+	clock: LayerClock | undefined;
+};
 
 /*
 ================
@@ -130,7 +143,7 @@ createLayerRequest
 ================
 */
 function createLayerRequest(): LayerRequest {
-	return { clip: "", time: 0, weight: 1, lane: "timed", loop: true };
+	return { clip: "", time: 0, weight: 1, lane: "timed", loop: true, clock: undefined };
 }
 
 /*
@@ -155,6 +168,7 @@ function readLayerRequest(
 	into.weight = from.weight;
 	into.lane = from.lane;
 	into.loop = from.loop;
+	into.clock = from.clock;
 	if (
 		!Number.isFinite( into.time ) || into.time < 0 || !Number.isFinite( into.weight ) ||
 		into.weight < 0 || into.weight > 1 || (into.lane !== "event" && into.lane !== "timed")
@@ -180,7 +194,45 @@ sameLayer
 ================
 */
 function sameLayer( a: PoseLayer | undefined, b: PoseLayer ): boolean {
-	return !!a && a.clip === b.clip && a.time === b.time && a.weight === b.weight && a.lane === b.lane;
+	return !!a && a.clip === b.clip && a.time === b.time && a.weight === b.weight && a.lane === b.lane &&
+		a.loop === b.loop && sameLine( a, b );
+}
+
+/*
+================
+sameLine
+
+Whether b runs on the line a holds (LayerClock): the same clip, lane,
+loop, rates and end, and b's clock read back to a's frame gives a's
+time and weight. Two unclocked layers are on one line only when equal
+(sameLayer compares them); a clock and none never are.
+================
+*/
+function sameLine( a: PoseLayer, b: PoseLayer ): boolean {
+	const from = a.clock, to = b.clock;
+	if ( !from || !to ) return from === to;
+	if ( from === to ) return true;
+	if (
+		a.clip !== b.clip || a.lane !== b.lane || a.loop !== b.loop || from.rate !== to.rate ||
+		from.weightRate !== to.weightRate || from.end !== to.end
+	) return false;
+	const span = to.at - from.at;
+	return Math.abs( from.time + from.rate * span - to.time ) <= CLOCK_EPSILON &&
+		Math.abs( from.weight + from.weightRate * span - to.weight ) <= CLOCK_EPSILON;
+}
+
+/*
+================
+drifted
+
+Whether layer i of the request left the line the resolved layer holds:
+for unclocked layers, any change does.
+================
+*/
+function drifted( resolved: PoseLayer | undefined, candidate: PoseLayer ): boolean {
+	if ( !resolved ) return true;
+	if ( !resolved.clock ) return !sameLayer( resolved, candidate );
+	return resolved.clip !== candidate.clip || !sameLine( resolved, candidate );
 }
 
 /*
@@ -200,6 +252,8 @@ function copyLayer( into: PoseLayer[], i: number, layer: PoseLayer ) {
 	slot.time = layer.time;
 	slot.weight = layer.weight;
 	slot.lane = layer.lane;
+	slot.loop = layer.loop;
+	slot.clock = layer.clock;
 }
 
 /*
@@ -232,7 +286,10 @@ export function createCharacterPose( model: CharacterModel, nodeChannels: ClipNo
 	// Reused per evaluate: the single clip's request, one layer's request
 	// and its resolution before it is copied into pendingLayers.
 	const single = createLayerRequest(), request = createLayerRequest();
-	const candidate: PoseLayer = { clip: undefined, time: 0, weight: 0, lane: "timed" };
+	const candidate: PoseLayer = { clip: undefined, time: 0, weight: 0, lane: "timed", loop: false, clock: undefined };
+	// Whether the last resolveLayers left a line its pose holds (drifted),
+	// and whether this pose's clocks are evaluated on the GPU (setClock).
+	let lineChanged = false, clockLive = false;
 
 	/*
 	================
@@ -393,6 +450,7 @@ export function createCharacterPose( model: CharacterModel, nodeChannels: ClipNo
 	*/
 	function resolveLayers( count: number, layers: readonly CharacterLayer[] | undefined ) {
 		let changed = !hasPose || count !== resolved.length || rotator.changed;
+		lineChanged = changed;
 		for ( let i = 0; i < count; i++ ) {
 			readLayerRequest( request, layers, i, single );
 			const clip = clips.get( request.clip );
@@ -401,10 +459,35 @@ export function createCharacterPose( model: CharacterModel, nodeChannels: ClipNo
 			candidate.time = clipTime( clip, request.time, request.loop );
 			candidate.weight = request.weight;
 			candidate.lane = request.lane;
+			candidate.loop = request.loop;
+			candidate.clock = clockLive ? request.clock : undefined;
 			if ( !sameLayer( resolved[i], candidate ) ) changed = true;
+			if ( drifted( resolved[i], candidate ) ) lineChanged = true;
 			copyLayer( pendingLayers, i, candidate );
 		}
 		return changed;
+	}
+
+	/*
+	================
+	advanceClocked
+
+	Takes pendingLayers' times and weights as the resolved layers' while
+	every layer stays on the line it holds: no new revision, so nothing is
+	sampled or uploaded again (the GPU reads the line from the render
+	clock), but a CPU consumer builds at this frame's values. Each layer
+	keeps the clock it was sampled with, so the next frame is compared
+	with the line the GPU holds, never one that crept.
+	================
+	*/
+	function advanceClocked() {
+		for ( let i = 0; i < resolved.length; i++ ) {
+			const into = resolved[i]!, from = pendingLayers[i]!;
+			into.time = from.time;
+			into.weight = from.weight;
+		}
+		cpuPending = true;
+		skeleton.abandon();
 	}
 
 	/*
@@ -519,14 +602,34 @@ export function createCharacterPose( model: CharacterModel, nodeChannels: ClipNo
 			single.clip = name;
 			single.time = seconds;
 			single.loop = loop;
-			if ( !resolveLayers( count, layers ) ) {
+			const changed = resolveLayers( count, layers );
+			single.clock = undefined;
+			if ( !changed ) {
 				if ( defer === false ) materialize( REASON_EVALUATE );
 				return false;
 			}
 			pendingLayers.length = count;
+			if ( !lineChanged && defer !== false && clips.size() > 0 && !gpuRefusal() ) {
+				advanceClocked();
+				return false;
+			}
 			takeLayers();
 			if ( defer === false || defer === true && !gpuSample() ) materialize( REASON_EVALUATE );
 			return true;
+		},
+		/*
+		================
+		setClock
+
+		For the next evaluate: whether the GPU skeleton pass evaluates this
+		pose's clocked layers from the render clock (live; without it every
+		clock is ignored and each frame's time is a new revision, as the CPU
+		palettes need), and the line its single clip follows.
+		================
+		*/
+		setClock( live: boolean, clock?: LayerClock ) {
+			clockLive = live;
+			single.clock = clock;
 		},
 		gpuSample,
 		gpuRefusal,

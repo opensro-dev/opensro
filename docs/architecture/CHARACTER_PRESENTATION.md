@@ -206,3 +206,49 @@ the persistent actor records, not from a per-batch placement table:
 Busy crowd, drag row, current branch, per frame: queue writes 338 -> 65,
 compute dispatches 349 -> 106, compute bind groups 348 -> 105, placement
 rows 243 -> 0 (240 placed from the actor table).
+
+### GPU animation clock
+
+A layer's time and weight are lines in the render clock, not per-frame
+values. A producer that knows how its layer continues publishes a
+`LayerClock` beside it (`contracts/character.ts`): at presentation
+seconds `at`, the time, its rate, the weight, its rate of change and the
+clip end. Producers today: locomotion crossfades
+(`locomotion-blend.ts`), action-schedule phases and installations
+(`action-schedule.ts`) and the stall booth stand
+(`presentation-auxiliary.ts`). Posture, one-shot layers, hit reactions,
+pickups, presentation events and the dock preview publish no clock and
+keep the per-frame path.
+
+- **The pose compares lines, not times.** `animation-pose.ts` keeps a
+  layer while its new clock lies on the old line (`sameLine`, 1e-6). A
+  GPU-owned pose (GPU bones, GPU-sampled, not refused) that stays on its
+  lines advances its resolved times for the CPU readers without a new
+  revision (`advanceClocked`) and abandons its CPU skeleton, so no palette
+  stream prepares and no sample is requested.
+- **The GPU holds the sample.** `device/skeletal-samples.ts` writes a
+  clocked sample once into a held row: per layer its time and weight at
+  the epoch, their rates, the clip end and the loop period. The held rows
+  dispatch every frame. `animation-shader.ts` reads one 16-byte uniform,
+  the seconds since the epoch, and computes
+  `time = clamp(time0 + rate * clock, 0, end)` (wrapped by the period for
+  a loop) and `weight = clamp(w0 + weightRate * clock, 0, 1)`.
+- **Precision.** The clock is seconds since an epoch that moves every
+  512 s; moving it rebases every held row on the CPU, so a float32 time
+  never carries hours of session.
+- **The CPU keeps the logical clocks.** Events, sounds and gameplay read
+  the runtime's own times; the clock only tells the GPU how to continue
+  them. Without GPU bones (`deferPoses` false: headless, CPU palettes) no
+  clock is live and evaluation is unchanged.
+
+Busy crowd, drag row, at an equal load (104 candidates, 35 effect
+actors): pose evaluations 97.7 -> 69.0 a frame, 168 fps (170 before).
+Clocked lines hold: fewer than one clocked pose a frame leaves its line.
+The evaluations left are effect-program actors (`.efp` emitters: the
+rare-monster aura and a looping buff, 63 a frame), whose time the
+effect lifecycle publishes unclocked. `evaluateNeeded` is still 0.30 ms:
+`evaluate` itself is 0.12 ms; the rest is the per-actor visit
+(`poseFor`, `resolvePose`, `takeMissing`, `setBoneRotation`) for every
+actor every frame. Reaching 0.05 ms needs the renderer to visit only
+actors whose descriptor changed (a scene that is told of changes),
+which is the persistent membership step, not more clock producers.

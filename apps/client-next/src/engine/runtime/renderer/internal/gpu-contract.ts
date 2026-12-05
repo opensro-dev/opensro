@@ -687,6 +687,9 @@ export interface GeometryCommands {
 	clothStep?( draw: GeometryDraw, plan: ClothGpuPlan, command: ClothCommand ): boolean;
 	// Queues request's palette (GpuBonesRequest); false leaves it to the CPU.
 	prepareGpuBones?( request: GpuBonesRequest ): boolean;
+	// The frame's render clock, in presentation seconds, before any
+	// prepareGpuBones: clocked layers (LayerClock) are evaluated from it.
+	clockGpuBones?( seconds: number ): void;
 	// The persistent actor records' changes this frame (actor-scene-layout.ts)
 	// and the GPU table every subsystem reads them from.
 	publishActors?( update: ActorSceneUpdate ): void;

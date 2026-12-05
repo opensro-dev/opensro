@@ -11,7 +11,7 @@ pass's CharacterGpuSample; animation-pose.ts owns the layers themselves.
 
 ===========================================================================
 */
-import type { CharacterClip, CharacterGpuLayer, CharacterGpuSample } from "@/engine/contracts/character";
+import type { CharacterClip, CharacterGpuLayer, CharacterGpuSample, LayerClock } from "@/engine/contracts/character";
 
 // The layers the GPU skeleton pass mixes (CharacterGpuSample). The mixer
 // has no cap of its own: actor-motion.ts stacks a base crossfade (two
@@ -24,15 +24,39 @@ import type { CharacterClip, CharacterGpuLayer, CharacterGpuSample } from "@/eng
 export const MAX_GPU_LAYERS = 8;
 // The body volume index that scales no bone (body-shape.ts).
 export const DEFAULT_BODY_VOLUME = 2;
+// A LayerClock's end when its time has none: finite, as every published
+// value is (a crowd capture refuses Infinity).
+export const NO_CLOCK_END = 1.7976931348623157e308; // Number.MAX_VALUE
 
 /*
 ================
 PoseLayer
 
-One resolved layer of a pose: its clip, local time, weight and lane.
+One resolved layer of a pose: its clip, local time, weight and lane,
+whether it loops, and the line its time and weight follow when the
+producer gave one (LayerClock).
 ================
 */
-export type PoseLayer = { clip: CharacterClip | undefined; time: number; weight: number; lane: "event" | "timed"; };
+export type PoseLayer = {
+	clip: CharacterClip | undefined;
+	time: number;
+	weight: number;
+	lane: "event" | "timed";
+	loop: boolean;
+	clock: LayerClock | undefined;
+};
+
+/*
+================
+sampled
+
+Whether the GPU pass takes layer: it has a clip, and a weight or a clock
+that can give it one.
+================
+*/
+function sampled( layer: PoseLayer ): layer is PoseLayer & { clip: CharacterClip; } {
+	return !!layer.clip && (layer.weight !== 0 || layer.clock !== undefined);
+}
 
 /*
 ================
@@ -57,10 +81,11 @@ export function gpuPoseRefusal(
 ): string | null {
 	if ( admitted === 0 ) return null;
 	// The mixer skips a layer without a clip or weight (sampleLayers):
-	// only the layers that contribute count.
+	// only the layers that contribute count, and a clocked layer, whose
+	// weight the GPU ramps without a new sample.
 	let live = 0;
 	for ( const layer of layers ) {
-		if ( !layer.clip || layer.weight === 0 ) continue;
+		if ( !sampled( layer ) ) continue;
 		if ( ++live > MAX_GPU_LAYERS ) return "layers";
 		const clipRefusal = clipRefusals.get( layer.clip );
 		if ( clipRefusal ) return "clip not on gpu: " + clipRefusal;
@@ -82,7 +107,14 @@ export type GpuSampleRequest = {
 	female: boolean;
 	rotatedNode: number;
 	readonly rotation: Float32Array;
-	readonly slots: { clip: CharacterClip; time: number; weight: number; event: boolean; }[];
+	readonly slots: {
+		clip: CharacterClip;
+		time: number;
+		weight: number;
+		event: boolean;
+		loop: boolean;
+		clock: LayerClock | undefined;
+	}[];
 };
 
 /*
@@ -91,7 +123,10 @@ createGpuSampleRequest
 ================
 */
 export function createGpuSampleRequest( clip: CharacterClip ): GpuSampleRequest {
-	const slots = Array.from( { length: MAX_GPU_LAYERS }, () => ({ clip, time: 0, weight: 0, event: false }) );
+	const slots = Array.from(
+		{ length: MAX_GPU_LAYERS },
+		() => ({ clip, time: 0, weight: 0, event: false, loop: false, clock: undefined })
+	);
 	return {
 		layers: [],
 		slots,
@@ -128,12 +163,14 @@ Appends lane's live layers to request's list, in their order.
 */
 function writeLane( layers: readonly PoseLayer[], lane: PoseLayer["lane"], request: GpuSampleRequest ) {
 	for ( const layer of layers ) {
-		if ( layer.lane !== lane || !layer.clip || layer.weight === 0 ) continue;
+		if ( layer.lane !== lane || !sampled( layer ) ) continue;
 		const slot = request.slots[request.layers.length]!;
 		slot.clip = layer.clip;
 		slot.time = layer.time;
 		slot.weight = layer.weight;
 		slot.event = lane === "event";
+		slot.loop = layer.loop;
+		slot.clock = layer.clock;
 		request.layers.push( slot );
 	}
 }

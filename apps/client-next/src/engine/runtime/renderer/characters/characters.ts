@@ -194,6 +194,7 @@ export function createCharacters( random?: PresentationRandom ) {
 		probe?.characterBegin();
 		deferred.begin( seconds, frameActors.hasDeferred() ? publication.actors() : [], deferredEnabled, night );
 		poses.beginFrame( seconds, !!geometry.prepareGpuBones );
+		if ( geometry.clockGpuBones ) geometry.clockGpuBones( seconds );
 		gpuAnimation = geometry.gpuAnimationStats;
 		draws.beginFrame();
 		frameGroups = 0;

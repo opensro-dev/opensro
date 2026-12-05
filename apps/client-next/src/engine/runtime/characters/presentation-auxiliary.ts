@@ -24,6 +24,7 @@ import {
 import { movementGait } from "@/engine/foundation/gameplay/native-movement";
 import { auxiliaryLocomotion, castAnimating } from "@/engine/foundation/animation/auxiliary-motion";
 import { animationActivation, type AnimationActivation } from "@/engine/foundation/animation/animation-activation";
+import { NO_CLOCK_END } from "@/engine/foundation/animation/gpu-pose-layers";
 import { createModifierDelta } from "@/engine/foundation/rendering/modifier-delta";
 import { createAnimationDispatch } from "@/engine/foundation/animation/animation-dispatch";
 import {
@@ -413,7 +414,16 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 						loop: true,
 						weight: 1,
 						lane: "timed",
-						activation: state.activation
+						activation: state.activation,
+						// The stand loop runs on the render clock (LayerClock).
+						clock: {
+							at: seconds,
+							time: seconds - state.started,
+							rate: 1,
+							weight: 1,
+							weightRate: 0,
+							end: NO_CLOCK_END
+						}
 					} ] :
 					[];
 				const dispatch = state.dispatch.step(
@@ -697,6 +707,7 @@ export function createAuxiliaryPresentation( allocateActor: () => number ) {
 					clip: motion( owner.clip ),
 					layers: clock.layers?.map( layer => ({ ...layer, clip: motion( layer.clip ) }) ),
 					time: clock.time,
+					clock: clock.clock,
 					loop: owner.loop,
 					scale: 1,
 					opacity: owner.opacity,

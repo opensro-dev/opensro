@@ -175,6 +175,7 @@ export function createActorSnapshots() {
 	function copyTime( target: Actor, source: CharacterActor, clock: ActorClock ) {
 		if ( validClock( clock.time ) ) target.time = clock.time;
 		else noteHeldTime( source, "time", "time", clock.time, target.time );
+		target.clock = clock.clock;
 	}
 	/*
 	================
@@ -200,6 +201,7 @@ export function createActorSnapshots() {
 					owned.lane = layer.lane;
 					owned.activation = layer.activation;
 					owned.rate = layer.rate;
+					owned.clock = layer.clock;
 				} else {
 					// A slot first admitted with an invalid clock holds at
 					// rest (full weight), the values a layer starts from.

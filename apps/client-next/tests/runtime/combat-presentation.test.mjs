@@ -25,10 +25,54 @@ const { copyUi } = await import( "../../src/engine/foundation/ui/ui.ts" );
 const { projectCharacterLabels } = await import( "../../src/engine/foundation/ui/character-labels.ts" );
 const { worldCursor } = await import( "../../src/engine/foundation/ui/world-cursor.ts" );
 const { disappearActor } = await import( "../../src/engine/foundation/animation/disappear.ts" );
+/*
+================
+withoutClock
+
+Layers without their clock lines: the values a pose samples this frame.
+================
+*/
+function withoutClock( layers ) {
+	return layers.map( ( { clock: _clock, ...layer } ) => layer );
+}
+
+/*
+================
+lineAt
+
+A layer's clock line read at seconds, clamped as the GPU reads it.
+================
+*/
+function lineAt( clock, seconds ) {
+	const span = seconds - clock.at;
+	return {
+		time: Math.min( Math.max( 0, clock.time + clock.rate * span ), clock.end ),
+		weight: Math.min( 1, Math.max( 0, clock.weight + clock.weightRate * span ) )
+	};
+}
+
+/*
+================
+assertOnLines
+
+Every layer of each frame lies on the line the first frame published: the
+GPU, which holds that line, samples what the CPU would.
+================
+*/
+function assertOnLines( state, from, to ) {
+	const first = locomotionLayers( state, from ), later = locomotionLayers( state, to );
+	assert.equal( later.length, first.length );
+	for ( let i = 0; i < first.length; i++ ) {
+		const read = lineAt( first[i].clock, to );
+		assert.ok( Math.abs( read.time - later[i].time ) < 1e-9, `layer ${i} time` );
+		assert.ok( Math.abs( read.weight - later[i].weight ) < 1e-9, `layer ${i} weight` );
+	}
+}
+
 test("idle/run transitions retain the outgoing phase, blend over native intervals and remain continuous on reversal", () => {
 	let state = changeLocomotion( undefined, "stand", true, 0, "stand" );
 	state = changeLocomotion( state, "run", true, 1, "run" );
-	assert.deepEqual( locomotionLayers( state, 1 ), [ {
+	assert.deepEqual( withoutClock( locomotionLayers( state, 1 ) ), [ {
 		clip: "stand",
 		time: 1,
 		loop: true,
@@ -39,9 +83,11 @@ test("idle/run transitions retain the outgoing phase, blend over native interval
 	let layers = locomotionLayers( state, 1.05 );
 	assert.ok( Math.abs( layers[0].weight - .75 ) < 1e-8 );
 	assert.ok( Math.abs( layers[1].weight - .5 ) < 1e-8 );
-	const before = layers;
+	assertOnLines( state, 1.01, 1.09 );
+	const before = withoutClock( layers );
 	state = changeLocomotion( state, "stand", true, 1.05, "stand" );
-	assert.deepEqual( locomotionLayers( state, 1.05 ), before );
+	assert.deepEqual( withoutClock( locomotionLayers( state, 1.05 ) ), before );
+	assertOnLines( state, 1.06, 1.14 );
 	assert.deepEqual( locomotionLayers( state, 1.3 ).map( l => [ l.clip, l.weight ] ), [ [ "stand", 1 ] ] );
 	assert.equal( state.outgoing.length, 0 );
 });

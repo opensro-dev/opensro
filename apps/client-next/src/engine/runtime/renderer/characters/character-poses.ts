@@ -362,6 +362,10 @@ export function createCharacterPoses(
 		pose.bodyVolume( actor.bodyVolume?.index, actor.bodyVolume?.female );
 		pose.setBoneRotation( actor.boneRotation?.bone ?? "", actor.boneRotation?.rotation ?? null );
 		const deferral = plan.emission ? "consumer" : deferPoses && plan.sharedPalette;
+		// With the GPU skeleton pass the clocked layers run on the render
+		// clock (animation-pose.ts setClock); without it every frame is a
+		// new revision, as CPU palettes need.
+		pose.setClock( deferPoses, actor.clock );
 		if ( pose.evaluate( actor.clip, actor.time, actor.loop, actor.layers, deferral ) ) poseEvaluations++;
 		takeMissing( actor, pose );
 		state.sampled = poseSeconds;
