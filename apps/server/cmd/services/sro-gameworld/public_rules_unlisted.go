@@ -3,10 +3,11 @@
 
 public_rules_unlisted.go - the shard settings the rules page leaves out
 
-The "Original vs OpenSRO" list (public_rules.go) names every player-facing
-switch. The settings it leaves out, operator-only switches and the dates or
-tunings of a rule listed elsewhere, are named here with the reason; a test
-keeps every shard setting either a rule or in this table.
+Split from public_rules.go, whose listed rules outgrew the file: this
+half owns only the settings the "Original vs OpenSRO" page does not
+turn into rules, each with the reason it is left out. Every shard
+setting is either a rule there or named here, and a test keeps it so
+(public_rules_test.go).
 
 ===========================================================================
 */

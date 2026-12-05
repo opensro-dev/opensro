@@ -218,11 +218,11 @@ test("six tabs group every preference once, in the spec's sections", () => {
 	// 73: the whole-game download (#3926) joined Downloads; 74: Unlimited
 	// zoom out joined Movement and camera; 75: the Unique History window
 	// (#4961) joined Combat; 76: the Guild GP history row (#3917) joined
-	// Windows.
+	// Windows; 77: the Main Menu entries (#4962) joined Events.
 	// The Server Mission gauge (#3803) has no row: it is the v1.696 client's
 	// own window, native here. Retail typos are fixed in the reviewed
 	// English table (englishCorrections.json), not by a row.
-	assert.equal( keys.length, 76 );
+	assert.equal( keys.length, 77 );
 	assert.deepEqual( [ ...keys ].sort(), Object.keys( OFF ).sort() );
 	const kinds = EXPERIMENTAL_TABS.flatMap( experimentalRows ).filter( row => row.parent );
 	assert.deepEqual(
