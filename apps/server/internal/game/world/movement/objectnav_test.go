@@ -94,12 +94,19 @@ func deckPayload(openExit bool) []byte {
 // meshJSON wraps a payload in the mesh resource JSON shape the loader
 // reads (headerOffsets[7] = payload offset, headerOffsets[11] = navFlags).
 func meshJSON(payload []byte) string {
+	return meshJSONWithFlags(payload, 0)
+}
+
+// meshJSONWithFlags is meshJSON with a chosen header flags word
+// (headerOffsets[11]): the word the decoder masks for optional bytes
+// and whose bit 3 it retains for the sight rule (#5345).
+func meshJSONWithFlags(payload []byte, navFlags int) string {
 	const navOffset = 100
 	return fmt.Sprintf(`{
 		"format": "sro-world-object-mesh",
 		"mesh": {
 			"byteLength": %d,
-			"headerOffsets": [0, 0, 0, 0, 0, 0, 0, %d, 0, 0, 0, 0],
+			"headerOffsets": [0, 0, 0, 0, 0, 0, 0, %d, 0, 0, 0, %d],
 			"nativePayloads": [{
 				"kind": "bms-offset7-post-payload-tail",
 				"byteOffset": %d,
@@ -107,7 +114,7 @@ func meshJSON(payload []byte) string {
 				"rawBase64": %q
 			}]
 		}
-	}`, navOffset+len(payload), navOffset, navOffset, len(payload), base64.StdEncoding.EncodeToString(payload))
+	}`, navOffset+len(payload), navOffset, navFlags, navOffset, len(payload), base64.StdEncoding.EncodeToString(payload))
 }
 
 // syntheticObjectNavRoot builds a region 0x6B4F world (flat terrain at
@@ -291,7 +298,9 @@ func TestDecodeObjectNavPayloadRejectsHostileCountsAndCoordinates(t *testing.T) 
 
 // TestDecodeObjectNavPayloadIgnoresUnknownFlags pins the native reading of
 // the flags word: the client's CRTNavMeshObj_Load (4265B0) tests 1, 2, 4 only,
-// so the later client's flag 8 (its Arabia meshes) changes nothing.
+// so the later client's flag 8 (its Arabia meshes) changes no payload
+// byte. Bit 3 is retained on the mesh for the sight rule (#5345); the
+// geometry decode is identical either way.
 func TestDecodeObjectNavPayloadIgnoresUnknownFlags(t *testing.T) {
 	plain, err := decodeObjectNavPayload(deckPayload(false), 0)
 	if err != nil {
@@ -302,6 +311,10 @@ func TestDecodeObjectNavPayloadIgnoresUnknownFlags(t *testing.T) {
 		if err != nil {
 			t.Fatalf("flags 0x%x: %v", flags, err)
 		}
+		if mesh.regionFlag != (flags&objectNavFlagRegion != 0) {
+			t.Fatalf("flags 0x%x: regionFlag = %v, want %v", flags, mesh.regionFlag, flags&objectNavFlagRegion != 0)
+		}
+		mesh.regionFlag = plain.regionFlag
 		if !reflect.DeepEqual(mesh, plain) {
 			t.Fatalf("flags 0x%x decoded differently from no flags", flags)
 		}
