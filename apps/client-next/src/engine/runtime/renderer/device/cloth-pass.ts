@@ -370,30 +370,43 @@ export function createClothPass( device: GPUDevice, registry: DrawRegistry, reti
 		visibility: compute,
 		buffer: { type }
 	});
-	const layout = device.createBindGroupLayout( {
-		label: "cloth-solver",
-		entries: [
-			storage( BIND_PLAN, "read-only-storage" ),
-			storage( BIND_STATE, "storage" ),
-			storage( BIND_PARAMS, "read-only-storage" ),
-			storage( BIND_SKIN, "storage" ),
-			storage( BIND_BONES, "read-only-storage" ),
-			storage( BIND_INSTANCES, "read-only-storage" )
-		]
-	} );
-	let pipeline: GPUComputePipeline | undefined, failure: string | null = null;
-	device.createComputePipelineAsync( {
-		label: "cloth-solver",
-		layout: device.createPipelineLayout( { label: "cloth-solver", bindGroupLayouts: [ layout ] } ),
-		compute: { module: device.createShaderModule( { label: "cloth-solver", code: clothShader } ) }
-	} ).then( value => {
-		pipeline = value;
-	} ).catch( error => {
-		failure = String( error );
-	} );
+	let layout: GPUBindGroupLayout | undefined, pipeline: GPUComputePipeline | undefined;
+	let failure: string | null = null;
 	const states = new Map<GeometryDraw, ClothState>();
 	const queued: GeometryDraw[] = [];
 	let dispatches = 0;
+
+	/*
+	================
+	build
+
+	The pass's layout and pipeline, started on its first use, as the
+	other compute passes do: a scene that never asks compiles nothing.
+	================
+	*/
+	function build() {
+		if ( layout ) return;
+		layout = device.createBindGroupLayout( {
+			label: "cloth-solver",
+			entries: [
+				storage( BIND_PLAN, "read-only-storage" ),
+				storage( BIND_STATE, "storage" ),
+				storage( BIND_PARAMS, "read-only-storage" ),
+				storage( BIND_SKIN, "storage" ),
+				storage( BIND_BONES, "read-only-storage" ),
+				storage( BIND_INSTANCES, "read-only-storage" )
+			]
+		} );
+		device.createComputePipelineAsync( {
+			label: "cloth-solver",
+			layout: device.createPipelineLayout( { label: "cloth-solver", bindGroupLayouts: [ layout ] } ),
+			compute: { module: device.createShaderModule( { label: "cloth-solver", code: clothShader } ) }
+		} ).then( value => {
+			pipeline = value;
+		} ).catch( error => {
+			failure = String( error );
+		} );
+	}
 
 	/*
 	================
@@ -433,6 +446,7 @@ export function createClothPass( device: GPUDevice, registry: DrawRegistry, reti
 	================
 	*/
 	function bindingOf( cloth: ClothState, draw: GeometryDraw ): GPUBindGroup | undefined {
+		if ( !layout ) return undefined;
 		const meta = registry.metadata.get( draw );
 		if ( !meta || !meta.clothBase ) return undefined;
 		const bones = meta.drawn.bones, instances = meta.drawn.instances;
@@ -484,7 +498,10 @@ export function createClothPass( device: GPUDevice, registry: DrawRegistry, reti
 		Whether the solver runs on the GPU: its pipeline is built.
 		================
 		*/
-		available: (): boolean => !!pipeline,
+		available(): boolean {
+			build();
+			return !!pipeline;
+		},
 		/*
 		================
 		queue

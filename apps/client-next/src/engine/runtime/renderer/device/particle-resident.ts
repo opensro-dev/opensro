@@ -24,9 +24,13 @@ frame's last writes, which describe the same frame.
 */
 import { WORD_BYTES } from "./particle-layout";
 import type { Retire } from "./retirement";
+// WebGPU buffer usage bits, the specification's values: these constants are
+// read at import, where a page without WebGPU has no GPUBufferUsage.
+const USAGE_COPY_DST = 0x8;
+const USAGE_STORAGE = 0x80;
 
 // A store's buffer: bound as storage, written by the queue.
-const RESIDENT_USAGE = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST;
+const RESIDENT_USAGE = USAGE_STORAGE | USAGE_COPY_DST;
 // A store starts this many floats long (one page of vec4s) and doubles
 // when it fills.
 const START_FLOATS = 4096;

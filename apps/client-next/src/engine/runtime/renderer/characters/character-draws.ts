@@ -21,6 +21,7 @@ import {
 	endParticleFrame,
 	gpuParticlePrimitive,
 	hideRetiredRows,
+	hideRow,
 	retainedRowChanged,
 	setTickMode,
 	writeParticleRow,
@@ -274,6 +275,12 @@ export function createCharacterDraws( ports: DrawPorts ) {
 		for ( let i = 0; i < rows.length; i++ ) {
 			const actor = rows[i]!, history = emitters.history( actor.gid )!;
 			const opacity = group.fading ? frame.opacity( actor ) : 1;
+			// No graph instance (the device runs no particle graphs): the
+			// row has nothing to draw, and no CPU graph stands in.
+			if ( !history.graph ) {
+				hideRow( particles, i );
+				continue;
+			}
 			if ( retainedRowChanged( particles, i, history, opacity ) ) {
 				writeRetainedRow( particles, i, history, opacity );
 			}

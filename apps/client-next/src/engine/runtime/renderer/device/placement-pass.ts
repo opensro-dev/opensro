@@ -103,27 +103,40 @@ createPlacementPass
 */
 export function createPlacementPass( device: GPUDevice, registry: DrawRegistry, retire: Retire = destroyNow ) {
 	const compute = SHADER_STAGE_COMPUTE;
-	const layout = device.createBindGroupLayout( {
-		label: "character-placement",
-		entries: [
-			{ binding: BIND_TABLE, visibility: compute, buffer: { type: "read-only-storage" } },
-			{ binding: BIND_INSTANCES, visibility: compute, buffer: { type: "storage" } },
-			{ binding: BIND_JOB, visibility: compute, buffer: { type: "read-only-storage" } }
-		]
-	} );
-	let pipeline: GPUComputePipeline | undefined, failure: string | null = null;
-	device.createComputePipelineAsync( {
-		label: "character-placement",
-		layout: device.createPipelineLayout( { label: "character-placement", bindGroupLayouts: [ layout ] } ),
-		compute: { module: device.createShaderModule( { label: "character-placement", code: placementShader } ) }
-	} ).then( value => {
-		pipeline = value;
-	} ).catch( error => {
-		failure = String( error );
-	} );
+	let layout: GPUBindGroupLayout | undefined, pipeline: GPUComputePipeline | undefined;
+	let failure: string | null = null;
 	const tables = new Map<Float32Array, Table>(), jobs = new Map<GeometryDraw, Job>();
 	const queued: GeometryDraw[] = [];
 	let frame = 0, dispatches = 0, uploadBytes = 0;
+
+	/*
+	================
+	build
+
+	The pass's layout and pipeline, started on its first use, as the
+	other compute passes do: a scene that never asks compiles nothing.
+	================
+	*/
+	function build() {
+		if ( layout ) return;
+		layout = device.createBindGroupLayout( {
+			label: "character-placement",
+			entries: [
+				{ binding: BIND_TABLE, visibility: compute, buffer: { type: "read-only-storage" } },
+				{ binding: BIND_INSTANCES, visibility: compute, buffer: { type: "storage" } },
+				{ binding: BIND_JOB, visibility: compute, buffer: { type: "read-only-storage" } }
+			]
+		} );
+		device.createComputePipelineAsync( {
+			label: "character-placement",
+			layout: device.createPipelineLayout( { label: "character-placement", bindGroupLayouts: [ layout ] } ),
+			compute: { module: device.createShaderModule( { label: "character-placement", code: placementShader } ) }
+		} ).then( value => {
+			pipeline = value;
+		} ).catch( error => {
+			failure = String( error );
+		} );
+	}
 
 	/*
 	================
@@ -178,6 +191,7 @@ export function createPlacementPass( device: GPUDevice, registry: DrawRegistry, 
 	================
 	*/
 	function bindingOf( job: Job, draw: GeometryDraw, table: Table ): GPUBindGroup | undefined {
+		if ( !layout ) return undefined;
 		const meta = registry.metadata.get( draw );
 		if ( !meta ) return undefined;
 		const instances = meta.drawn.instances;
@@ -231,7 +245,10 @@ export function createPlacementPass( device: GPUDevice, registry: DrawRegistry, 
 		Whether the pass runs: its pipeline is built.
 		================
 		*/
-		available: (): boolean => !!pipeline,
+		available(): boolean {
+			build();
+			return !!pipeline;
+		},
 		/*
 		================
 		place
@@ -242,6 +259,7 @@ export function createPlacementPass( device: GPUDevice, registry: DrawRegistry, 
 		================
 		*/
 		place( draw: GeometryDraw, matrices: Float32Array, first: number, end: number ): boolean {
+			build();
 			if ( !pipeline || !registry.metadata.has( draw ) || end * MATRIX_FLOATS > matrices.length ) return false;
 			const job = jobOf( draw, matrices ), table = tableOf( matrices, first, end );
 			table.users.add( draw );

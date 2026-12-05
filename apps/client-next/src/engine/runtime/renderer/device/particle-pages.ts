@@ -18,9 +18,14 @@ import { PARTICLE_RECORD } from "@/engine/foundation/animation/particle-records"
 import { particleCapacity } from "./particle-materials";
 import { type Output, type Page, RANDOM_TABLE_FLOATS, RECORD_BYTES, WORD_BYTES } from "./particle-layout";
 import type { Retire } from "./retirement";
+// WebGPU buffer usage bits, the specification's values: these constants are
+// read at import, where a page without WebGPU has no GPUBufferUsage.
+const USAGE_COPY_SRC = 0x4;
+const USAGE_COPY_DST = 0x8;
+const USAGE_STORAGE = 0x80;
 
 // A page's staging buffers: written, bound as storage, copied from.
-const PAGE_USAGE = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC;
+const PAGE_USAGE = USAGE_STORAGE | USAGE_COPY_DST | USAGE_COPY_SRC;
 // Binding order (particle-shader.ts): resident records, frame, material
 // tables, instances, palettes, random table, graph frames.
 const BINDING_FRAME = 1;
@@ -56,7 +61,7 @@ export function createParticlePages( ports: PagePorts ) {
 	const randomTable = device.createBuffer( {
 		label: "particle-random-table",
 		size: RANDOM_TABLE_FLOATS * WORD_BYTES,
-		usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
+		usage: USAGE_STORAGE | USAGE_COPY_DST
 	} );
 
 	/*

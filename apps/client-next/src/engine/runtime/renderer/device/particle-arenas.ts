@@ -26,9 +26,14 @@ import {
 	streamSize
 } from "./particle-layout";
 import type { Retire } from "./retirement";
+// WebGPU buffer usage bits, the specification's values: these constants are
+// read at import, where a page without WebGPU has no GPUBufferUsage.
+const USAGE_COPY_SRC = 0x4;
+const USAGE_COPY_DST = 0x8;
+const USAGE_STORAGE = 0x80;
 
 // The output buffers' usage: bound as storage, copied on growth.
-const OUTPUT_USAGE = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST;
+const OUTPUT_USAGE = USAGE_STORAGE | USAGE_COPY_SRC | USAGE_COPY_DST;
 
 /*
 ================

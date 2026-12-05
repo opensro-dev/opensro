@@ -548,17 +548,27 @@ export function hideRetiredRows( stream: ParticleStream, activeRows: number ): v
 	}
 	// Retained capacity must never keep a retired actor visible. Empty records
 	// produce zero matrices in the existing GPU pass, including opaque effects.
-	for ( let row = activeRows; row < stream.rows; row++ ) {
-		if ( !stream.owners[row] ) continue;
-		const first = row * stream.slots, end = first + stream.slots;
-		for ( let slot = first; slot < end; slot++ ) hideRecord( stream.records, slot );
-		stream.owners[row] = undefined;
-		markDirty( stream, first, end );
-		if ( !stream.graphRows ) continue;
-		// A retained row reads its graph's state in place: it names none now.
-		stream.graphRows.instances[row] = NO_GPU_ROW;
-		stream.rowsChanged = true;
-	}
+	for ( let row = activeRows; row < stream.rows; row++ ) hideRow( stream, row );
+}
+
+/*
+================
+hideRow
+
+Row loses its records and its owner; a retained row names no graph
+instance. Nothing to do for a row that holds none.
+================
+*/
+export function hideRow( stream: ParticleStream, row: number ): void {
+	if ( !stream.owners[row] ) return;
+	const first = row * stream.slots, end = first + stream.slots;
+	for ( let slot = first; slot < end; slot++ ) hideRecord( stream.records, slot );
+	stream.owners[row] = undefined;
+	markDirty( stream, first, end );
+	if ( !stream.graphRows ) return;
+	// A retained row reads its graph's state in place: it names none now.
+	stream.graphRows.instances[row] = NO_GPU_ROW;
+	stream.rowsChanged = true;
 }
 
 /*

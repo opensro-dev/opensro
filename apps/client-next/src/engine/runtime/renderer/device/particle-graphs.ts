@@ -105,7 +105,12 @@ const STATE_PAGE_WORDS = 16 << 20;
 const PLAN_START_WORDS = 1 << 16;
 // Buffers grow to twice what they must hold.
 const GROWTH = 2;
-const STORAGE_COPY = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST;
+// WebGPU buffer usage bits, the specification's values: these constants are
+// read at import, where a page without WebGPU has no GPUBufferUsage.
+const USAGE_COPY_SRC = 0x4;
+const USAGE_COPY_DST = 0x8;
+const USAGE_STORAGE = 0x80;
+const STORAGE_COPY = USAGE_STORAGE | USAGE_COPY_DST;
 
 /*
 ================
@@ -219,7 +224,9 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 	const copies: RibbonCopy[] = [];
 	const frames = createGraphFrames( ports );
 	let graphPipeline: GPUComputePipeline | undefined, ribbonPipeline: GPUComputePipeline | undefined;
-	let nextId = 1, planWords = new Uint32Array( PLAN_START_WORDS ), planUsed = 0, disposed = false;
+	// The plan store starts within the device's storage limit, as a page does.
+	let nextId = 1, planWords = new Uint32Array( Math.min( PLAN_START_WORDS, pageWords ) ), planUsed = 0;
+	let disposed = false, failure: string | null = null;
 	let planBuffer = device.createBuffer( {
 		label: "particle-graph-plans",
 		size: planWords.byteLength,
@@ -262,6 +269,11 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 		if ( disposed ) return;
 		graphPipeline = graph;
 		ribbonPipeline = ribbon;
+	} ).catch( error => {
+		// A pipeline that will not build leaves the graphs unavailable
+		// (available), as the presentation's own pipeline does: no graph
+		// draws, and the renderer still starts.
+		if ( !disposed ) failure = String( error );
 	} );
 
 	/*
@@ -300,7 +312,7 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 	================
 	*/
 	function newPage(): StatePage {
-		const usage = STORAGE_COPY | GPUBufferUsage.COPY_SRC;
+		const usage = STORAGE_COPY | USAGE_COPY_SRC;
 		const buffer = device.createBuffer( { label: "particle-graph-states", size: pageWords * WORD_BYTES, usage } );
 		const page: StatePage = {
 			buffer,
@@ -518,7 +530,7 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 		staging = device.createBuffer( {
 			label: "particle-graph-ribbons",
 			size: stagingVertices * RIBBON_VERTEX_FLOATS * WORD_BYTES,
-			usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC
+			usage: USAGE_STORAGE | USAGE_COPY_SRC
 		} );
 		return staging;
 	}
@@ -755,7 +767,7 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 			blankState ??= device.createBuffer( {
 				label: "particle-graph-states-none",
 				size: BLANK_STATE_BYTES,
-				usage: GPUBufferUsage.STORAGE
+				usage: USAGE_STORAGE
 			} );
 			return blankState;
 		},
@@ -785,7 +797,7 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 				encodeRibbons( encoder, timing );
 			}
 		},
-		stats: () => ({ instances: instances.size, pages: pages.length, planWords: planUsed }),
+		stats: () => ({ instances: instances.size, pages: pages.length, planWords: planUsed, failure }),
 		/*
 		================
 		dispose
