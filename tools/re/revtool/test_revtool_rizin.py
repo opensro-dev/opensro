@@ -286,6 +286,63 @@ class TestCommands(unittest.TestCase):
 			con.execute("SELECT value FROM meta WHERE key='backend'").fetchone()[0],
 			"rizin")
 
+	def test_index_refuses_an_empty_session(self):
+		# A session whose project failed to load sees no functions;
+		# replacing a healthy index with that emptiness is refused and
+		# leaves the table (and the project) untouched (#5753).
+		con, binary, tmp = self.open_seeded()
+		args = make_args(db=os.path.join(tmp, "revtool.db"), binary=binary)
+		fake = FakeRizin()
+		fake.functions = lambda: []
+		rc, _out = capture(rz.cmd_index, args, con, fake)
+		self.assertEqual(rc, 1)
+		rows = con.execute("SELECT COUNT(*) FROM functions").fetchone()[0]
+		self.assertEqual(rows, 2)
+		self.assertFalse(fake.saved)
+
+	def test_index_refuses_a_shrunken_session_unless_allowed(self):
+		# Same guard below a tenth of the table: the session reads as a
+		# failed load, and only --allow-shrink replaces the index then.
+		con, binary, tmp = self.open_seeded()
+		for i in range(30):
+			addr = 0x500000 + i * 0x10
+			con.execute(
+				"INSERT OR REPLACE INTO functions "
+				"(addr,name,signature,start_byte,end_byte,start_line,end_line) "
+				"VALUES (?,?,?,?,?,?,?)",
+				(f"{addr:08x}", f"sub_{addr:x}", "void f()", i, i + 1, 0, 0))
+		con.commit()
+		args = make_args(db=os.path.join(tmp, "revtool.db"), binary=binary)
+		rc, _out = capture(rz.cmd_index, args, con, FakeRizin())
+		self.assertEqual(rc, 1)
+		self.assertEqual(
+			con.execute("SELECT COUNT(*) FROM functions").fetchone()[0], 32)
+		args = make_args(db=os.path.join(tmp, "revtool.db"), binary=binary,
+		                 allow_shrink=True)
+		rc, _out = capture(rz.cmd_index, args, con, FakeRizin())
+		self.assertEqual(rc, 0)
+		self.assertEqual(
+			con.execute("SELECT COUNT(*) FROM functions").fetchone()[0], 2)
+
+	def test_index_survives_a_failed_project_save(self):
+		# The project save can die under index (rizin exits inside Ps);
+		# the rebuilt index must already be committed by then (#5753).
+		con, binary, tmp = self.open_seeded()
+		con.execute("DELETE FROM functions")
+		con.commit()
+		args = make_args(db=os.path.join(tmp, "revtool.db"), binary=binary)
+		fake = FakeRizin()
+
+		def dead_save():
+			raise RuntimeError("rizin exited during Ps")
+
+		fake.save = dead_save
+		rc, _out = capture(rz.cmd_index, args, con, fake)
+		self.assertEqual(rc, 0)
+		rows = con.execute(
+			"SELECT name FROM functions ORDER BY addr").fetchall()
+		self.assertEqual([r[0] for r in rows], ["sub_401100", "sub_402a70"])
+
 	def test_view_applies_overlay(self):
 		con, binary, _tmp = self.open_seeded()
 		args = make_args(target="sub_402a70", binary=binary)
