@@ -287,7 +287,7 @@ export const EXPERIMENTAL_TABS: readonly ExperimentalTab[] = [
 						key: "guildGpHistory",
 						id: "experimental-guild-gp-history",
 						label: "Guild GP history",
-						description: "Guild manager menu: read the guild's GP usage history."
+						description: "Guild manager menu: the guild's GP usage history."
 					}
 				]
 			},
