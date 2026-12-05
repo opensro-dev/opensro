@@ -25,6 +25,9 @@ const PAGE_USAGE = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferU
 // tables, instances, palettes, random table, graph frames.
 const BINDING_FRAME = 1;
 
+// The state page a staged pass binds: none (its streams have no graph).
+const NO_STATE_PAGE = -1;
+
 /*
 ================
 PagePorts
@@ -37,6 +40,9 @@ export type PagePorts = {
 	pipeline: () => GPUComputePipeline;
 	// The graph frames' current buffer (particle-graph-frames.ts).
 	graphFrames: () => GPUBuffer;
+	// A graph state page's buffer (particle-graphs.ts stateBuffer); a page
+	// that does not exist gives a blank one, as a staged pass binds.
+	graphStates: ( page: number ) => GPUBuffer;
 };
 
 /*
@@ -67,9 +73,18 @@ export function createParticlePages( ports: PagePorts ) {
 	bind
 	================
 	*/
-	function bind( frame: GPUBuffer, output: Output, tables: GPUBuffer ): GPUBindGroup {
-		const graphFrames = ports.graphFrames();
-		const order = [ output.records, frame, tables, output.instances, output.bones, randomTable, graphFrames ];
+	function bind( frame: GPUBuffer, output: Output, tables: GPUBuffer, statePage = NO_STATE_PAGE ): GPUBindGroup {
+		const graphFrames = ports.graphFrames(), states = ports.graphStates( statePage );
+		const order = [
+			output.records,
+			frame,
+			tables,
+			output.instances,
+			output.bones,
+			randomTable,
+			graphFrames,
+			states
+		];
 		return device.createBindGroup( {
 			layout: ports.pipeline().getBindGroupLayout( 0 ),
 			entries: order.map( ( buffer, binding ) => ({ binding, resource: { buffer } }) )
@@ -143,7 +158,8 @@ export function createParticlePages( ports: PagePorts ) {
 		================
 		bind
 
-		A pass's binding over another frame buffer (a retained batch's).
+		A pass's binding over another frame buffer and a graph state page (a
+		retained batch's).
 		================
 		*/
 		bind,

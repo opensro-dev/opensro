@@ -554,8 +554,11 @@ export function hideRetiredRows( stream: ParticleStream, activeRows: number ): v
 		const first = row * stream.slots, end = first + stream.slots;
 		for ( let slot = first; slot < end; slot++ ) hideRecord( stream.records, slot );
 		stream.owners[row] = undefined;
-		if ( stream.graphRows ) stream.graphRows.instances[row] = NO_GPU_ROW;
 		markDirty( stream, first, end );
+		if ( !stream.graphRows ) continue;
+		// A retained row reads its graph's state in place: it names none now.
+		stream.graphRows.instances[row] = NO_GPU_ROW;
+		stream.rowsChanged = true;
 	}
 }
 

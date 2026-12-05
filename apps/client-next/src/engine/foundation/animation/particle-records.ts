@@ -100,6 +100,13 @@ export const PARTICLE_ACTOR = 40;
 // ACTOR_FRACTION's, beside its opacity and the palette.
 export const ACTOR_GRAPH_SLOT = 0;
 export const ACTOR_GRAPH_GENERATION = 2;
+// Its record source, in the pivot's words (the graph frame carries the
+// pivot): the word its records start at in its graph state page, the page,
+// and how many records it reads (device/particle-graphs.ts recordSource),
+// as u32 words; written by the device when the row changes owner.
+export const ACTOR_GRAPH_RECORDS = 36;
+export const ACTOR_GRAPH_PAGE = 37;
+export const ACTOR_GRAPH_COUNT = 38;
 
 // The EFP view modes (effect-billboard.ts) as the pass numbers them.
 export const PARTICLE_VIEW_NONE = 0;

@@ -121,23 +121,6 @@ export type Arena = {
 
 /*
 ================
-GraphCopied
-
-What a graph stream's rows last copied (particle-batches.ts
-copyGraphRows): per row its instance and revision, and the output start
-and records buffer they went to. A row copies again only when one of
-them changes.
-================
-*/
-export type GraphCopied = {
-	readonly ids: Int32Array;
-	readonly revisions: Float64Array;
-	start: number;
-	target: GPUBuffer | undefined;
-};
-
-/*
-================
 Stream
 
 Tick records copy only admitted dirty ranges. Frame parameters snapshot at
@@ -178,6 +161,9 @@ export type Stream = {
 	// batch's resident store, in floats.
 	shownFrame: number;
 	retainedAt: number;
+	// The graph state pages its rows read (particles.ts writeSources): it
+	// is a member of its arena's retained batch of each.
+	statePages: number[];
 	initialized: boolean;
 	dirtyStart: number;
 	dirtyEnd: number;
@@ -187,11 +173,10 @@ export type Stream = {
 	readonly changed: Uint8Array;
 	// The rows whose follow and palette this frame's GPU transforms give.
 	gpuRows: ParticleGpuRows | undefined;
-	// The rows whose records a graph instance writes (particle-graphs.ts),
-	// and what each row last copied: its instance and that instance's
-	// revision, into which output start and records buffer.
+	// The rows whose records a graph instance writes (particle-graphs.ts):
+	// each row's instance, read where its records sit (particles.ts
+	// writeSources).
 	graphRows: ParticleGraphRows | undefined;
-	graphCopied: GraphCopied | undefined;
 	empty: boolean;
 };
 

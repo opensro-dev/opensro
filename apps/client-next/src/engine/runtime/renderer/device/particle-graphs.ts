@@ -18,9 +18,12 @@ The CPU publishes lifecycle only: an instance's creation (its model's plan
 image and random cursor), a step a frame (the clock, the holder transform
 and a region shift) and its release. A model's plan image is uploaded once
 into the plan store. Instances live in state pages (one storage binding
-each); a page's steps are one dispatch. Particle streams copy an
-instance's records into their resident records on the GPU
-(particle-batches.ts copyGraphRows).
+each); a page's steps are one dispatch. The particle presentation pass
+reads an instance's records where its steps write them, read-only: a
+retained batch binds the page (particle-batches.ts), and each row names
+its records there by word offset (recordSource), written when the row
+changes owner. A released instance's range is reused only after the
+frame that released it has submitted (beginFrame).
 
 ===========================================================================
 */
@@ -33,7 +36,6 @@ import {
 	ST_INDEX
 } from "@/engine/foundation/animation/particle-graph-image";
 import { HOLDER_FOLLOW } from "@/engine/foundation/animation/particle-holder-link";
-import { PARTICLE_RECORD } from "@/engine/foundation/animation/particle-records";
 import { particleRandomTable } from "@/engine/foundation/animation/particle-program";
 import type { GpuTimingFrame, GraphRibbonRequest, ParticleGraphStep } from "../internal/gpu-contract";
 import {
@@ -85,7 +87,8 @@ import type { GpuWork } from "@/engine/foundation/rendering/gpu-work";
 import type { Retire } from "./retirement";
 
 const WORD_BYTES = 4;
-const RECORD_BYTES = PARTICLE_RECORD * WORD_BYTES;
+// The state binding of a pass with no graph page (staged batches).
+const BLANK_STATE_BYTES = 16;
 const MATRIX_FLOATS = 16;
 // Two vertices a ribbon point.
 const POINT_VERTICES = 2;
@@ -136,8 +139,6 @@ type Instance = {
 	readonly plan: number;
 	// This frame's step, as its index in its page's steps (-1: none).
 	step: number;
-	// Bumped each time a step is encoded: its records changed then only.
-	revision: number;
 };
 
 /*
@@ -152,14 +153,15 @@ type RibbonCopy = { vertex: number; vertices: number; target: GPUBuffer; offset:
 
 /*
 ================
-RecordCopy
+RecordSource
 
-One graph row's records into a stream's resident records
-(particle-batches.ts): the instance, its emitter, the stream's slots a
-row, and where the row's records sit (bytes).
+Where a graph row's records sit: its instance's state page (an index of
+the executor's pages, which stay until dispose), the word its emitter's
+records start at in it, and how many records the row reads: the
+emitter's plan slots, at most the stream's slots a row.
 ================
 */
-export type RecordCopy = { id: number; emitter: number; slots: number; target: GPUBuffer; offset: number; };
+export type RecordSource = { page: number; word: number; records: number; };
 
 /*
 ================
@@ -207,7 +209,7 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 		size: planWords.byteLength,
 		usage: STORAGE_COPY
 	} );
-	let staging: GPUBuffer | undefined, stagingVertices = 0;
+	let staging: GPUBuffer | undefined, stagingVertices = 0, blankState: GPUBuffer | undefined;
 	const table = particleRandomTable();
 	const tableBuffer = device.createBuffer( {
 		label: "particle-graph-random",
@@ -449,11 +451,7 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 			page.stepCount = 0;
 		}
 		pass.end();
-		for ( const instance of instances.values() ) {
-			if ( instance.step < 0 ) continue;
-			instance.revision++;
-			instance.step = -1;
-		}
+		for ( const instance of instances.values() ) instance.step = -1;
 	}
 
 	/*
@@ -614,7 +612,7 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 			const state = image.state.slice();
 			state[ST_INDEX] = cursor;
 			device.queue.writeBuffer( page.buffer, offset * WORD_BYTES, state );
-			instances.set( id, { page, offset, words, image, plan: planOffset( image ), step: -1, revision: 0 } );
+			instances.set( id, { page, offset, words, image, plan: planOffset( image ), step: -1 } );
 			frames.claim( id );
 			return id;
 		},
@@ -632,9 +630,10 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 		release
 
 		An instance leaves. A step queued for it this frame still runs on its
-		range, so the range returns to the free list only after this frame's
-		dispatches are recorded (encode): no instance created before then
-		can be placed on it.
+		range and the presentation pass may still read its records, so the
+		range returns to the free list only once the frame has submitted
+		(beginFrame). Its graph frame's generation clears now: a row still
+		naming it draws nothing.
 		================
 		*/
 		release( id: number ) {
@@ -673,30 +672,51 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 		},
 		/*
 		================
-		revision
+		recordSource
 
-		How many steps of the instance were encoded; its records change only
-		then (-1: no such instance).
+		Where graph row records of instance id's emitter sit, at most slots
+		of them a row (RecordSource); undefined when the instance is gone.
+		Fixed for the instance's life: a row writes it when it changes owner.
 		================
 		*/
-		revision: ( id: number ): number => instances.get( id )?.revision ?? -1,
+		recordSource( id: number, emitter: number, slots: number ): RecordSource | undefined {
+			const instance = instances.get( id );
+			if ( !instance ) return undefined;
+			const image = instance.image, planSlots = image.plan[PLAN_HEADER + emitter * EMITTER_WORDS + E_SLOTS]!;
+			return {
+				page: pages.indexOf( instance.page ),
+				word: instance.offset + graphRecordStart( image, emitter ),
+				records: Math.min( slots, planSlots )
+			};
+		},
 		/*
 		================
-		copyRecords
+		stateBuffer
 
-		A graph row's records (RecordCopy), as many as the stream's slots
-		and its emitter's plan hold; false when the instance is gone.
+		State page index's buffer, which the presentation pass binds
+		read-only; a blank one for a page that does not exist.
 		================
 		*/
-		copyRecords( encoder: GPUCommandEncoder, copy: RecordCopy ): boolean {
-			const instance = instances.get( copy.id );
-			if ( !instance ) return false;
-			const image = instance.image, planSlots = image.plan[PLAN_HEADER + copy.emitter * EMITTER_WORDS + E_SLOTS]!;
-			const records = Math.min( copy.slots, planSlots );
-			const from = (instance.offset + graphRecordStart( image, copy.emitter )) * WORD_BYTES;
-			if ( !records ) return true;
-			encoder.copyBufferToBuffer( instance.page.buffer, from, copy.target, copy.offset, records * RECORD_BYTES );
-			return true;
+		stateBuffer( page: number ): GPUBuffer {
+			const held = pages[page]?.buffer;
+			if ( held ) return held;
+			blankState ??= device.createBuffer( {
+				label: "particle-graph-states-none",
+				size: BLANK_STATE_BYTES,
+				usage: GPUBufferUsage.STORAGE
+			} );
+			return blankState;
+		},
+		/*
+		================
+		beginFrame
+
+		The previous frame has submitted: the ranges released before it
+		become free.
+		================
+		*/
+		beginFrame() {
+			for ( const page of pages ) page.free.push( ...page.released.splice( 0 ) );
 		},
 		/*
 		================
@@ -712,7 +732,6 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 				encodeSteps( encoder, timing );
 				encodeRibbons( encoder, timing );
 			}
-			for ( const page of pages ) page.free.push( ...page.released.splice( 0 ) );
 		},
 		stats: () => ({ instances: instances.size, pages: pages.length, planWords: planUsed }),
 		/*
@@ -733,6 +752,7 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 			tableBuffer.destroy();
 			frames.dispose();
 			staging?.destroy();
+			blankState?.destroy();
 		}
 	};
 }

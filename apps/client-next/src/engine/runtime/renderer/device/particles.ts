@@ -25,7 +25,13 @@ lifecycle (beginFrame after the preceding frame has submitted).
 
 ===========================================================================
 */
-import { PARTICLE_ACTOR, PARTICLE_RECORD } from "@/engine/foundation/animation/particle-records";
+import {
+	ACTOR_GRAPH_COUNT,
+	ACTOR_GRAPH_PAGE,
+	ACTOR_GRAPH_RECORDS,
+	PARTICLE_ACTOR,
+	PARTICLE_RECORD
+} from "@/engine/foundation/animation/particle-records";
 import type { GpuWork } from "@/engine/foundation/rendering/gpu-work";
 import type { GeometryDraw, GpuTimingFrame, ParticlePresentation } from "../internal/gpu-contract";
 import { createParticleArenas } from "./particle-arenas";
@@ -67,6 +73,8 @@ import { destroyNow, type Retire } from "./retirement";
 // Device limits when the adapter reports none.
 const DEFAULT_STORAGE_BYTES = 128 * 1024 * 1024;
 const DEFAULT_WORKGROUP_LIMIT = 65535;
+// The state page a retained stream reads when no row names a live graph.
+const FIRST_STATE_PAGE = 0;
 
 export type { MatrixTarget, ParticleSources } from "./particle-batches";
 export type { ParticleBinding } from "./particle-layout";
@@ -210,7 +218,8 @@ export function createParticlePresentation( device: GPUDevice, retire: Retire = 
 		retire,
 		storageLimit,
 		pipeline: () => pipeline!,
-		graphFrames: graphs.framesBuffer
+		graphFrames: graphs.framesBuffer,
+		graphStates: graphs.stateBuffer
 	} );
 	const materials = createParticleMaterials( device, storageLimit, retire, work );
 	const batches = createParticleBatches( {
@@ -291,13 +300,13 @@ export function createParticlePresentation( device: GPUDevice, retire: Retire = 
 			frameDirty: true,
 			shownFrame: -1,
 			retainedAt: 0,
+			statePages: [],
 			initialized: false,
 			dirtyStart: 0,
 			dirtyEnd: count,
 			changed: new Uint8Array( count ),
 			gpuRows: undefined,
 			graphRows: undefined,
-			graphCopied: undefined,
 			empty: false
 		};
 		streams.set( draw, stream );
@@ -339,13 +348,43 @@ export function createParticlePresentation( device: GPUDevice, retire: Retire = 
 
 	/*
 	================
+	writeSources
+
+	A retained stream's rows' record sources (particle-graphs.ts
+	recordSource) into its frame's actor rows, when its rows changed: a
+	row without a live graph reads no records. The stream's state pages
+	are the pages its rows read; a row without a source names the first,
+	so the batch of that page hides it.
+	================
+	*/
+	function writeSources( stream: Stream ) {
+		const rows = stream.graphRows!, words = stream.words, pages: number[] = [];
+		for ( let r = 0; r < stream.rows; r++ ) {
+			const id = rows.instances[r]!, at = PARAMS_FLOATS + r * PARTICLE_ACTOR;
+			const source = id >= 0 ? graphs.recordSource( id, rows.emitter, stream.slots ) : undefined;
+			words[at + ACTOR_GRAPH_RECORDS] = source?.word ?? 0;
+			words[at + ACTOR_GRAPH_COUNT] = source?.records ?? 0;
+			words[at + ACTOR_GRAPH_PAGE] = source?.page ?? FIRST_STATE_PAGE;
+			if ( source && !pages.includes( source.page ) ) pages.push( source.page );
+		}
+		if ( !pages.length ) pages.push( FIRST_STATE_PAGE );
+		for ( let r = 0; r < stream.rows; r++ ) {
+			const at = PARAMS_FLOATS + r * PARTICLE_ACTOR;
+			if ( !words[at + ACTOR_GRAPH_COUNT] ) words[at + ACTOR_GRAPH_PAGE] = pages[0]!;
+		}
+		stream.statePages = pages;
+	}
+
+	/*
+	================
 	queue
 
 	The stream draws this frame: its frame parameters are written, unless
 	it stays empty. A retained stream's frame is written only when its rows
 	changed (or before its batch first took it): its clock and follow are
-	its graph frames'. It presents in its retained batch (hold), not in
-	the arena's pending streams, unless no batch can hold it.
+	its graph frames', and its records its graphs' state (writeSources).
+	It presents in its retained batches (hold), not in the arena's
+	pending streams.
 	================
 	*/
 	function queue( stream: Stream, particles: ParticlePresentation ) {
@@ -354,11 +393,18 @@ export function createParticlePresentation( device: GPUDevice, retire: Retire = 
 		if ( particles.rowsChanged ) stream.frameDirty = true;
 		if ( particles.live === 0 && stream.empty ) return;
 		stream.empty = particles.live === 0;
-		if ( !stream.retained || stream.frameDirty ) writeFrame( stream, particles );
 		if ( particles.random ) pages.random( particles.random );
-		if ( stream.retained && batches.hold( stream ) ) return;
-		stream.arena.pending.add( stream );
-		pending.add( stream.arena );
+		if ( !stream.retained ) {
+			writeFrame( stream, particles );
+			stream.arena.pending.add( stream );
+			pending.add( stream.arena );
+			return;
+		}
+		if ( stream.frameDirty ) {
+			writeFrame( stream, particles );
+			writeSources( stream );
+		}
+		batches.hold( stream );
 	}
 
 	return {
@@ -390,6 +436,7 @@ export function createParticlePresentation( device: GPUDevice, retire: Retire = 
 		*/
 		beginFrame() {
 			arenas.beginFrame();
+			graphs.beginFrame();
 			pages.beginFrame();
 			materials.beginFrame();
 			batches.beginFrame();
@@ -413,7 +460,9 @@ export function createParticlePresentation( device: GPUDevice, retire: Retire = 
 			const stream = held ?? admit( draw, particles, { instances, bones, bind } );
 			const start = held ? particles.dirtyStart : 0, end = held ? particles.dirtyEnd : count;
 			if ( start < end && (start < 0 || end > count) ) throw Error( "Invalid particle record range" );
-			if ( start < end ) markChanged( stream, particles.records, start, end );
+			// A retained stream's records are its graphs' state: the CPU's
+			// are never staged.
+			if ( start < end && !stream.retained ) markChanged( stream, particles.records, start, end );
 			queue( stream, particles );
 		},
 		/*

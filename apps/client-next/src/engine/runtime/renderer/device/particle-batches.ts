@@ -9,20 +9,22 @@ Each batch stages its streams' changed records and frame parameters on a
 fresh input page, copies them into the resident records, overwrites the
 actor rows the GPU transforms give this frame, and dispatches once over
 the arena output. CPU tick records retain their dirty-range contract:
-ordered staging copies update resident records before each dispatch. A
-graph stream's rows take their records from their graph instances'
-state (particle-graphs.ts), copied on the GPU after the staged ones.
+ordered staging copies update resident records before each dispatch.
 
 A retained stream (a graph stream whose rows name their graph frames,
-particle-graph-frames.ts) is dispatched from its retained batch instead:
-one a material store of the arena, whose dispatch descriptors, parameters
-and actor rows stay resident (particle-resident.ts). A frame with the
-batch's membership is persistent: a frame where the same members present
-uploads only the frames whose rows the CPU rewrote and keeps the layout;
-a stream joining, leaving (released, or a frame without it) or a table
-moving lays the batch out again. Its records take the same staged and graph copies. A retained
-stream past what one retained pass holds goes to the staged batches,
-which draw it alike.
+particle-graph-frames.ts) is dispatched from its retained batches
+instead: one for each material store and graph state page of the arena,
+whose dispatch descriptors, parameters and actor rows stay resident
+(particle-resident.ts). Its rows read their records where the graph
+steps wrote them: the batch binds its state page read-only, and each row
+names its records there (particles.ts writeSources); nothing is staged
+or copied. A stream whose rows read several pages is a member of the
+batch of each, and each batch draws only its page's rows. Membership is
+persistent: a frame where the same members present uploads only the
+frames whose rows the CPU rewrote and keeps the layout; a stream
+joining, leaving (released, or a frame without it) or a table moving
+lays the batch out again, and a joining stream's draw is copied in once
+(initialize). A batch past a device limit is followed by another.
 
 ===========================================================================
 */
@@ -35,12 +37,11 @@ import {
 import type { GpuWork } from "@/engine/foundation/rendering/gpu-work";
 import type { GpuTimingFrame, SocketChannel } from "../internal/gpu-contract";
 import type { ParticleArenas } from "./particle-arenas";
-import type { ParticleGraphDevice, RecordCopy } from "./particle-graphs";
+import type { ParticleGraphDevice } from "./particle-graphs";
 import {
 	type Arena,
 	GROUP_BYTES,
 	GROUP_WORDS,
-	type GraphCopied,
 	INSTANCE_BYTES,
 	type Output,
 	type Page,
@@ -61,7 +62,6 @@ import type { Retire } from "./retirement";
 
 // A page's staging buffers: dirty records, then the frame.
 // A graph row's copy memory that matches no instance.
-const NOT_COPIED = -1;
 const PAGE_RECORDS = 0;
 const PAGE_FRAME = 1;
 
@@ -136,6 +136,8 @@ the buffers it was made with.
 type RetainedBatch = {
 	readonly arena: Arena;
 	readonly materials: MaterialStore | undefined;
+	// The graph state page it binds (particle-graphs.ts stateBuffer).
+	readonly page: number;
 	readonly store: ResidentStore;
 	readonly streams: Stream[];
 	// The members' dispatch groups, frame floats and slots.
@@ -149,6 +151,8 @@ type RetainedBatch = {
 	// Members presented this frame, and those whose frame changed.
 	shown: number;
 	readonly dirty: Stream[];
+	// Members that joined since the last dispatch.
+	readonly joined: Stream[];
 	binding: GPUBindGroup | undefined;
 	bound: readonly GPUBuffer[];
 };
@@ -171,7 +175,6 @@ export function createParticleBatches( ports: BatchPorts ) {
 	const device = ports.device, batch: Stream[] = [];
 	let sources: ParticleSources | undefined, dispatches = 0, slots = 0;
 	const gpuTarget: MatrixTarget = { encoder: undefined!, buffer: undefined!, offset: 0 };
-	const recordCopy: RecordCopy = { id: 0, emitter: 0, slots: 0, target: undefined!, offset: 0 };
 	const staged: BatchFrame = {
 		encoder: undefined!,
 		page: undefined!,
@@ -260,61 +263,6 @@ export function createParticleBatches( ports: BatchPorts ) {
 
 	/*
 	================
-	graphCopied
-
-	The stream's copy memory, forgotten when its rows or its resident place
-	changed: every row then copies again.
-	================
-	*/
-	function graphCopied( stream: Stream ): GraphCopied {
-		let copied = stream.graphCopied;
-		if ( copied?.ids.length !== stream.rows ) {
-			copied = stream.graphCopied = {
-				ids: new Int32Array( stream.rows ),
-				revisions: new Float64Array( stream.rows ),
-				start: -1,
-				target: undefined
-			};
-		}
-		if ( copied.start === stream.outputStart && copied.target === staged.target.records ) return copied;
-		copied.ids.fill( NOT_COPIED );
-		copied.start = stream.outputStart;
-		copied.target = staged.target.records;
-		return copied;
-	}
-
-	/*
-	================
-	copyGraphRows
-
-	Each graph row's records from its instance's state into the stream's
-	resident records, after the staged CPU records. A row copies only when
-	its instance stepped since (its revision) or another took the row:
-	records change on a tick, a few times a second, not every frame.
-	================
-	*/
-	function copyGraphRows( stream: Stream ) {
-		const rows = stream.graphRows;
-		if ( !rows ) return;
-		const copied = graphCopied( stream );
-		recordCopy.emitter = rows.emitter;
-		recordCopy.slots = stream.slots;
-		recordCopy.target = staged.target.records;
-		for ( let r = 0; r < stream.rows; r++ ) {
-			const id = rows.instances[r]!, revision = ports.graphs.revision( id );
-			// A row without an instance had its records hidden: copy again.
-			if ( id < 0 ) copied.ids[r] = NOT_COPIED;
-			if ( id < 0 || (copied.ids[r] === id && copied.revisions[r] === revision) ) continue;
-			recordCopy.id = id;
-			recordCopy.offset = (stream.outputStart + r * stream.slots) * RECORD_BYTES;
-			if ( !ports.graphs.copyRecords( staged.encoder, recordCopy ) ) continue;
-			copied.ids[r] = id;
-			copied.revisions[r] = revision;
-		}
-	}
-
-	/*
-	================
 	initialize
 
 	One initial copy preserves the draw's untouched hidden fields; nothing
@@ -351,7 +299,6 @@ export function createParticleBatches( ports: BatchPorts ) {
 	function stage( stream: Stream ) {
 		const page = staged.page, size = streamSize( stream );
 		uploadChanged( stream );
-		copyGraphRows( stream );
 		page.frame.set( stream.frame, staged.at );
 		copyGpuRows( stream );
 		// Read here, not at presentation: a pack moves a table (beginFrame).
@@ -476,27 +423,38 @@ export function createParticleBatches( ports: BatchPorts ) {
 		store ??= stream.table?.store;
 	}
 
-	// The retained batches by arena, then material store.
-	const retained = new Map<Arena, Map<MaterialStore | undefined, RetainedBatch>>();
-	// Each member's batch, and the frame count shownFrame compares with.
-	const members = new Map<Stream, RetainedBatch>();
+	// The retained batches by arena, then material store and state page:
+	// a list, each past the one before it in device limits.
+	const retained = new Map<Arena, Map<string, RetainedBatch[]>>();
+	// Each member's batches, and the frame count shownFrame compares with.
+	const members = new Map<Stream, RetainedBatch[]>();
+	// Each material store's number in a batch key.
+	const storeIds = new Map<MaterialStore | undefined, number>();
 	let frame = 0;
 
 	/*
 	================
-	retainedBatch
+	batchKey
 
-	The arena's retained batch of store, made at its first stream.
+	A retained batch's key in its arena: its material store and page.
 	================
 	*/
-	function retainedBatch( arena: Arena, materials: MaterialStore | undefined ): RetainedBatch {
-		let byStore = retained.get( arena );
-		if ( !byStore ) retained.set( arena, byStore = new Map() );
-		let held = byStore.get( materials );
-		if ( held ) return held;
-		held = {
+	function batchKey( materials: MaterialStore | undefined, page: number ): string {
+		let id = storeIds.get( materials );
+		if ( id === undefined ) storeIds.set( materials, id = storeIds.size );
+		return id + ":" + page;
+	}
+
+	/*
+	================
+	newBatch
+	================
+	*/
+	function newBatch( arena: Arena, materials: MaterialStore | undefined, page: number ): RetainedBatch {
+		return {
 			arena,
 			materials,
+			page,
 			store: createResidentStore( {
 				device: ports.device,
 				retire: ports.retire,
@@ -511,10 +469,42 @@ export function createParticleBatches( ports: BatchPorts ) {
 			packs: ports.materials.packs(),
 			shown: 0,
 			dirty: [],
+			joined: [],
 			binding: undefined,
 			bound: []
 		};
-		byStore.set( materials, held );
+	}
+
+	/*
+	================
+	fits
+
+	Whether held takes stream within the device limits.
+	================
+	*/
+	function fits( held: RetainedBatch, stream: Stream ): boolean {
+		const groups = held.groups + groupsOf( stream ), floats = held.floats + stream.frame.length;
+		return groups <= ports.groupLimit && (groups * GROUP_WORDS + floats) * WORD_BYTES <= ports.storageLimit;
+	}
+
+	/*
+	================
+	batchFor
+
+	The arena's retained batch of the stream's store and page that takes
+	it: the first with room, or a new one.
+	================
+	*/
+	function batchFor( stream: Stream, page: number ): RetainedBatch {
+		const materials = stream.table?.store, key = batchKey( materials, page );
+		let byKey = retained.get( stream.arena );
+		if ( !byKey ) retained.set( stream.arena, byKey = new Map() );
+		let list = byKey.get( key );
+		if ( !list ) byKey.set( key, list = [] );
+		const room = list.find( held => fits( held, stream ) );
+		if ( room ) return room;
+		const held = newBatch( stream.arena, materials, page );
+		list.push( held );
 		return held;
 	}
 
@@ -522,40 +512,52 @@ export function createParticleBatches( ports: BatchPorts ) {
 	================
 	join
 
-	The stream's retained batch, which it joins; undefined when the batch
-	would pass a device limit.
+	The stream joins a batch of each state page its rows read.
 	================
 	*/
-	function join( stream: Stream ): RetainedBatch | undefined {
-		const held = retainedBatch( stream.arena, stream.table?.store );
-		const groups = held.groups + groupsOf( stream ), floats = held.floats + stream.frame.length;
-		if ( groups > ports.groupLimit || (groups * GROUP_WORDS + floats) * WORD_BYTES > ports.storageLimit ) {
-			return undefined;
+	function join( stream: Stream ): RetainedBatch[] {
+		const batches = stream.statePages.map( page => batchFor( stream, page ) );
+		for ( const held of batches ) {
+			held.streams.push( stream );
+			held.groups += groupsOf( stream );
+			held.floats += stream.frame.length;
+			held.layoutDirty = true;
+			held.joined.push( stream );
 		}
-		held.streams.push( stream );
-		held.groups = groups;
-		held.floats = floats;
-		held.layoutDirty = true;
-		members.set( stream, held );
-		return held;
+		members.set( stream, batches );
+		return batches;
 	}
 
 	/*
 	================
 	leave
 
-	The stream leaves its retained batch, which lays out again.
+	The stream leaves its retained batches, which lay out again.
 	================
 	*/
 	function leave( stream: Stream ) {
-		const held = members.get( stream );
-		if ( !held ) return;
+		const batches = members.get( stream );
+		if ( !batches ) return;
 		members.delete( stream );
-		held.streams.splice( held.streams.indexOf( stream ), 1 );
-		held.groups -= groupsOf( stream );
-		held.floats -= stream.frame.length;
-		held.layoutDirty = true;
-		if ( stream.shownFrame === frame ) held.shown--;
+		for ( const held of batches ) {
+			held.streams.splice( held.streams.indexOf( stream ), 1 );
+			held.groups -= groupsOf( stream );
+			held.floats -= stream.frame.length;
+			held.layoutDirty = true;
+			if ( stream.shownFrame === frame ) held.shown--;
+		}
+	}
+
+	/*
+	================
+	samePages
+
+	Whether the stream's batches are those of the pages its rows read.
+	================
+	*/
+	function samePages( stream: Stream, batches: RetainedBatch[] ): boolean {
+		const pages = stream.statePages;
+		return pages.length === batches.length && batches.every( ( held, i ) => held.page === pages[i] );
 	}
 
 	/*
@@ -587,7 +589,8 @@ export function createParticleBatches( ports: BatchPorts ) {
 	================
 	writeRetainedFrame
 
-	The stream's frame into its batch's mirror, its table word with it.
+	The stream's frame into the batch's mirror, its table word with it. A
+	stream in several batches sits in each; it is clean once all took it.
 	================
 	*/
 	function writeRetainedFrame( held: RetainedBatch, stream: Stream ) {
@@ -595,14 +598,15 @@ export function createParticleBatches( ports: BatchPorts ) {
 		held.store.floats().set( stream.frame, at );
 		held.store.words()[at + WORD_TABLE] = tableStart( stream );
 		held.store.mark( at, stream.frame.length );
-		stream.frameDirty = false;
 	}
 
 	/*
 	================
 	layOut
 
-	The batch's descriptors, then each member's frame, written whole.
+	The batch's descriptors, then each member's frame, written whole. A
+	descriptor's second word is the batch's page: a row reads only when it
+	names it (particle-shader.ts).
 	================
 	*/
 	function layOut( held: RetainedBatch ) {
@@ -620,7 +624,7 @@ export function createParticleBatches( ports: BatchPorts ) {
 			held.slots += size;
 			for ( let offset = 0; offset < size; offset += WORKGROUP ) {
 				words[group++] = stream.retainedAt / VEC4_FLOATS;
-				words[group++] = stream.outputStart;
+				words[group++] = held.page;
 				words[group++] = stream.outputStart;
 				words[group++] = offset;
 			}
@@ -643,39 +647,12 @@ export function createParticleBatches( ports: BatchPorts ) {
 			target.instances,
 			target.bones,
 			tables,
-			ports.graphs.framesBuffer()
+			ports.graphs.framesBuffer(),
+			ports.graphs.stateBuffer( held.page )
 		];
 		if ( held.binding && bound.every( ( buffer, i ) => buffer === held.bound[i] ) ) return held.binding;
 		held.bound = bound;
-		return held.binding = ports.pages.bind( held.store.buffer(), target, tables );
-	}
-
-	/*
-	================
-	stageRetained
-
-	The batch's records: the CPU's changed slots through a staging page,
-	then its graph rows' copies, then each new stream's initial copy.
-	================
-	*/
-	function stageRetained( held: RetainedBatch, encoder: GPUCommandEncoder, target: Output, tables: GPUBuffer ) {
-		const dirty = held.streams.reduce(
-			( sum, stream ) => sum + Math.max( 0, stream.dirtyEnd - stream.dirtyStart ),
-			0
-		);
-		staged.encoder = encoder;
-		staged.target = target;
-		staged.dirtySlot = 0;
-		if ( dirty ) staged.page = ports.pages.next( dirty, VEC4_FLOATS, target, tables );
-		for ( const stream of held.streams ) {
-			uploadChanged( stream );
-			copyGraphRows( stream );
-			initialize( stream );
-		}
-		if ( !staged.dirtySlot ) return;
-		const bytes = staged.dirtySlot * RECORD_BYTES;
-		device.queue.writeBuffer( staged.page.buffers[PAGE_RECORDS]!, 0, staged.page.records.buffer, 0, bytes );
-		ports.work?.noteUpload( bytes );
+		return held.binding = ports.pages.bind( held.store.buffer(), target, tables, held.page );
 	}
 
 	/*
@@ -687,7 +664,21 @@ export function createParticleBatches( ports: BatchPorts ) {
 	*/
 	function dropRetained( held: RetainedBatch ) {
 		held.store.dispose();
-		retained.get( held.arena )?.delete( held.materials );
+		const byKey = retained.get( held.arena ), key = batchKey( held.materials, held.page );
+		const list = byKey?.get( key );
+		list?.splice( list.indexOf( held ), 1 );
+		if ( list && !list.length ) byKey!.delete( key );
+	}
+
+	/*
+	================
+	allRetained
+
+	Every retained batch, in arena, key and list order.
+	================
+	*/
+	function allRetained(): RetainedBatch[] {
+		return [ ...retained.values() ].flatMap( byKey => [ ...byKey.values() ].flat() );
 	}
 
 	/*
@@ -695,8 +686,8 @@ export function createParticleBatches( ports: BatchPorts ) {
 	dispatchRetained
 
 	The batch's one dispatch: its layout or its rewritten frames go up,
-	then its records are staged. A frame where every member presented and
-	no table moved keeps the layout.
+	and the members that joined copy their draws in. A frame where every
+	member presented and no table moved keeps the layout.
 	================
 	*/
 	function dispatchRetained( held: RetainedBatch, encoder: GPUCommandEncoder, timing: GpuTimingFrame | undefined ) {
@@ -704,11 +695,13 @@ export function createParticleBatches( ports: BatchPorts ) {
 		if ( !held.streams.length ) return dropRetained( held );
 		if ( held.packs !== ports.materials.packs() ) held.layoutDirty = true;
 		if ( held.layoutDirty ) layOut( held );
-		for ( const stream of held.dirty ) if ( stream.frameDirty ) writeRetainedFrame( held, stream );
+		else for ( const stream of held.dirty ) writeRetainedFrame( held, stream );
 		held.dirty.length = 0;
 		ports.work?.noteUpload( held.store.upload() );
 		const target = ports.arenas.flush( encoder, held.arena ), tables = ports.materials.buffer( held.materials );
-		stageRetained( held, encoder, target, tables );
+		staged.encoder = encoder;
+		staged.target = target;
+		for ( const stream of held.joined.splice( 0 ) ) initialize( stream );
 		const label = "particle-presentation";
 		const compute = encoder.beginComputePass( { label, timestampWrites: timing?.pass( label ) } );
 		compute.setPipeline( ports.pipeline() );
@@ -750,17 +743,24 @@ export function createParticleBatches( ports: BatchPorts ) {
 		================
 		hold
 
-		The retained stream presents this frame in its batch, which it joins
-		when it is not a member; false when no batch can hold it.
+		The retained stream presents this frame in its batches, which it
+		joins when it is not a member or its rows moved to other pages.
 		================
 		*/
-		hold( stream: Stream ): boolean {
-			const held = members.get( stream ) ?? join( stream );
-			if ( !held ) return false;
-			if ( stream.shownFrame !== frame ) held.shown++;
+		hold( stream: Stream ) {
+			let batches = members.get( stream );
+			if ( batches && !samePages( stream, batches ) ) {
+				leave( stream );
+				batches = undefined;
+			}
+			batches ??= join( stream );
+			const first = stream.shownFrame !== frame;
 			stream.shownFrame = frame;
-			if ( stream.frameDirty ) held.dirty.push( stream );
-			return true;
+			for ( const held of batches ) {
+				if ( first ) held.shown++;
+				if ( stream.frameDirty ) held.dirty.push( stream );
+			}
+			stream.frameDirty = false;
 		},
 		leave,
 		/*
@@ -772,7 +772,7 @@ export function createParticleBatches( ports: BatchPorts ) {
 		*/
 		beginFrame() {
 			frame++;
-			for ( const byStore of retained.values() ) for ( const held of byStore.values() ) held.shown = 0;
+			for ( const held of allRetained() ) held.shown = 0;
 		},
 		/*
 		================
@@ -782,15 +782,13 @@ export function createParticleBatches( ports: BatchPorts ) {
 		================
 		*/
 		encodeRetained( encoder: GPUCommandEncoder, timing: GpuTimingFrame | undefined ) {
-			for ( const byStore of [ ...retained.values() ] ) {
-				for ( const held of [ ...byStore.values() ] ) dispatchRetained( held, encoder, timing );
-			}
+			for ( const held of allRetained() ) dispatchRetained( held, encoder, timing );
 		},
 		dispatches: () => dispatches,
 		slots: () => slots,
 		dispose() {
 			batch.length = 0;
-			for ( const byStore of retained.values() ) for ( const held of byStore.values() ) held.store.dispose();
+			for ( const held of allRetained() ) held.store.dispose();
 			retained.clear();
 			members.clear();
 		}

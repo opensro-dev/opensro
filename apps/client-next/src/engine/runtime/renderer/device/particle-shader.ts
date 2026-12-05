@@ -39,7 +39,12 @@ flag.
 
 ===========================================================================
 */
-import { REBASE_POINT_SHIFT, RECORD_REBASE } from "@/engine/foundation/animation/particle-records";
+import {
+	ACTOR_GRAPH_RECORDS,
+	PARTICLE_RECORD,
+	REBASE_POINT_SHIFT,
+	RECORD_REBASE
+} from "@/engine/foundation/animation/particle-records";
 import {
 	GRAPH_FRAME_FLOATS,
 	GRAPH_FRAME_FOLLOW,
@@ -83,6 +88,9 @@ struct Instance {
 @group(0) @binding(5) var<storage, read> randomTable: array<f32>;
 // particle-graph-frames.ts: the view header, then each graph slot's frame.
 @group(0) @binding(6) var<storage, read> graphFrames: array<vec4f>;
+// particle-graphs.ts: a retained batch's graph state page, read-only, by
+// word; its records are where the graph steps wrote them, at any word.
+@group(0) @binding(7) var<storage, read> graphStates: array<u32>;
 
 const RECORD_LIVE = 1u;
 const RECORD_PRESENTED = 2u;
@@ -97,6 +105,11 @@ const LINK_TURN = 8u;
 const LINK_MATRIX = 16u;
 // vec4s in one slot's record (particle-records.ts PARTICLE_RECORD / 4).
 const RECORD_ROW = 16u;
+// Words in one slot's record (particle-records.ts PARTICLE_RECORD).
+const RECORD_WORDS = ${PARTICLE_RECORD}u;
+// particle-records.ts ACTOR_GRAPH_RECORDS: a retained row's record source,
+// the vec4 holding its word, page and count.
+const GRAPH_SOURCE = ${ACTOR_GRAPH_RECORDS / VEC4_FLOATS}u;
 // vec4s in one actor row (particle-records.ts PARTICLE_ACTOR / 4).
 const ACTOR_ROW = 10u;
 const VIEW_NONE = 0u;
@@ -427,6 +440,16 @@ fn retainedActor( actor: ptr<function, Actor>, params: ptr<function, Params> ) -
 	return true;
 }
 
+// Record vec4 i of a slot: of the retained batch's graph state page at
+// word base, or of the arena's records at vec4 base.
+fn rec( graph: bool, base: u32, i: u32 ) -> vec4f {
+	if ( graph ) {
+		let w = base + i * 4u;
+		return bitcast<vec4f>( vec4u( graphStates[w], graphStates[w + 1u], graphStates[w + 2u], graphStates[w + 3u] ) );
+	}
+	return records[base + i];
+}
+
 @compute @workgroup_size(64)
 fn main( @builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) local: u32 ) {
 	let descriptor = frame[group.x];
@@ -438,25 +461,37 @@ fn main( @builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) l
 		return;
 	}
 	let output = descriptor.z + slot;
-	let base = ( descriptor.y + slot ) * RECORD_ROW;
+	let graph = params.sampling.z == RETAINED_GRAPH;
+	var base = ( descriptor.y + slot ) * RECORD_ROW;
 	let row = at + 6u + ( slot / params.shape.x ) * ACTOR_ROW;
 	var actor = Actor( bitcast<vec4f>( frame[row] ), mat4x4f(
 		bitcast<vec4f>( frame[row + 1u] ), bitcast<vec4f>( frame[row + 2u] ),
 		bitcast<vec4f>( frame[row + 3u] ), bitcast<vec4f>( frame[row + 4u] ) ), mat4x4f(
 		bitcast<vec4f>( frame[row + 5u] ), bitcast<vec4f>( frame[row + 6u] ),
 		bitcast<vec4f>( frame[row + 7u] ), bitcast<vec4f>( frame[row + 8u] ) ), bitcast<vec4f>( frame[row + 9u] ) );
-	if ( params.sampling.z == RETAINED_GRAPH && !retainedActor( &actor, &params ) ) {
-		instances[output].matrix = mat4x4f();
-		return;
+	if ( graph ) {
+		// A retained row reads its records in place (its record source); a
+		// row on another page is another batch's, and past its count, or
+		// with its graph gone, it draws nothing.
+		let source = frame[row + GRAPH_SOURCE];
+		if ( source.y != descriptor.y ) {
+			return;
+		}
+		let index = slot % params.shape.x;
+		if ( index >= source.z || !retainedActor( &actor, &params ) ) {
+			instances[output].matrix = mat4x4f();
+			return;
+		}
+		base = source.x + index * RECORD_WORDS;
 	}
 	let lifetime = params.timing.x;
 	let gpuTicks = params.sampling.z == GPU_TICKS;
-	let birth = records[base + 7u].w;
+	let birth = rec( graph, base, 7u ).w;
 	var age = actor.clock.x - birth;
 	if ( params.timing.y > 0.5 && age >= 0.0 && lifetime > 0.0 ) {
 		age = age - floor( age / lifetime ) * lifetime;
 	}
-	let flags = u32( records[base + 5u].w );
+	let flags = u32( rec( graph, base, 5u ).w );
 	let ended = gpuTicks && birth >= actor.pivot.y;
 	if ( ( flags & RECORD_LIVE ) == 0u || age < 0.0 || age >= lifetime || ended ) {
 		instances[output].matrix = mat4x4f();
@@ -468,23 +503,23 @@ fn main( @builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) l
 	if ( gpuTicks && params.sampling.w != 0u && ( flags & RECORD_PRESENTED ) != 0u ) {
 		advanceTicks( base, min( u32( floor( age * TICKS_PER_SECOND ) ), MAX_FRAME ), at + params.sampling.w );
 	}
-	let motionFlags = records[base + 5u];
-	let positionTick = records[base + 6u];
-	let positionMotionBirth = records[base + 7u];
+	let motionFlags = rec( graph, base, 5u );
+	let positionTick = rec( graph, base, 6u );
+	let positionMotionBirth = rec( graph, base, 7u );
 	// A graph ticks as a whole: its fraction is the actor's. A program
 	// particle is timed by its own age from the tick it was advanced to.
 	var fraction = clamp( actor.clock.z, 0.0, 1.0 );
 	if ( params.shape.z == 0u ) {
 		fraction = clamp( age * TICKS_PER_SECOND - positionTick.w, 0.0, 1.0 );
 	}
-	var recordMatrix = mat4x4f( records[base], records[base + 1u], records[base + 2u], records[base + 3u] );
+	var recordMatrix = mat4x4f( rec( graph, base, 0u ), rec( graph, base, 1u ), rec( graph, base, 2u ), rec( graph, base, 3u ) );
 	if ( gpuTicks && actor.pivot.z != 0.0 ) {
 		recordMatrix = actor.follow;
 	}
-	var instance = turn( recordMatrix, records[base + 4u], fraction );
+	var instance = turn( recordMatrix, rec( graph, base, 4u ), fraction );
 	instance[3] = vec4f( recordMatrix[3].xyz + motionFlags.xyz * fraction, recordMatrix[3].w );
 	if ( gpuTicks && actor.pivot.z == 0.0 ) {
-		instance[3] = vec4f( instance[3].xyz + regionShift( actor.pivot.x, records[base + 15u].w ), instance[3].w );
+		instance[3] = vec4f( instance[3].xyz + regionShift( actor.pivot.x, rec( graph, base, 15u ).w ), instance[3].w );
 	}
 	// followMatrix: turn about the holder's tick position, move, turn the frame.
 	let turn3 = mat3x3f( actor.follow[0].xyz, actor.follow[1].xyz, actor.follow[2].xyz );
@@ -502,7 +537,7 @@ fn main( @builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) l
 	let presented = ( flags & RECORD_PRESENTED ) != 0u;
 	var palette = actor.palette;
 	if ( presented ) {
-		let scale = records[base + 8u].xyz + records[base + 9u].xyz * fraction;
+		let scale = rec( graph, base, 8u ).xyz + rec( graph, base, 9u ).xyz * fraction;
 		palette[0] = vec4f( palette[0].xyz * scale.x, palette[0].w );
 		palette[1] = vec4f( palette[1].xyz * scale.y, palette[1].w );
 		palette[2] = vec4f( palette[2].xyz * scale.z, palette[2].w );
@@ -512,17 +547,17 @@ fn main( @builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) l
 		}
 	}
 	if ( params.shape.w != VIEW_NONE ) {
-		let velocity = select( vec3f( 0.0 ), records[base + 15u].xyz, presented );
+		let velocity = select( vec3f( 0.0 ), rec( graph, base, 15u ).xyz, presented );
 		palette = face( palette, instance, params.shape.w, velocity, params );
 	}
 	if ( presented ) {
 		let recordRotation = mat4x4f(
-			records[base + 10u],
-			records[base + 11u],
-			records[base + 12u],
-			records[base + 13u]
+			rec( graph, base, 10u ),
+			rec( graph, base, 11u ),
+			rec( graph, base, 12u ),
+			rec( graph, base, 13u )
 		);
-		palette = palette * turn( recordRotation, records[base + 14u], fraction );
+		palette = palette * turn( recordRotation, rec( graph, base, 14u ), fraction );
 	}
 	var color = vec4f( 1.0 );
 	var window = vec4f( 1.0, 1.0, 0.0, 0.0 );

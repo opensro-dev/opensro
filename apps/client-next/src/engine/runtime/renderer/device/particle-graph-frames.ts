@@ -122,6 +122,8 @@ export function createGraphFrames( ports: GraphFramePorts ) {
 		release
 
 		Graph id's slot leaves; it is reused after this frame's dispatches.
+		Its generation clears in the table now, so a row still naming the
+		slot draws nothing from the next upload (no generation is 0).
 		================
 		*/
 		release( id: number ) {
@@ -129,6 +131,9 @@ export function createGraphFrames( ports: GraphFramePorts ) {
 			if ( slot === undefined ) return;
 			slots.delete( id );
 			released.push( slot );
+			const at = frameOffset( slot );
+			store.floats()[at + GRAPH_FRAME_GENERATION] = 0;
+			store.mark( at + GRAPH_FRAME_GENERATION, 1 );
 		},
 		/*
 		================
