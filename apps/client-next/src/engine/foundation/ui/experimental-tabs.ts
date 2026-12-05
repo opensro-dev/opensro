@@ -553,6 +553,13 @@ export const EXPERIMENTAL_TABS = [
 						description: "Carols in the snow and in towns at Christmas."
 					},
 					{
+						// Port-only, not native (#5802): off is DIRT on every dungeon floor.
+						key: "dungeonFootsteps",
+						id: "experimental-dungeon-footsteps",
+						label: "Dungeon floor footsteps",
+						description: "Footsteps sound the stone, wood or water underfoot in caves."
+					},
+					{
 						key: "webTransport",
 						id: "experimental-web-transport",
 						label: "WebTransport connection",

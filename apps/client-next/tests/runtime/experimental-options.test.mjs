@@ -389,6 +389,14 @@ test("the predicted run-up defaults on and reaches only the worker's slice", () 
 	assert.equal( "predictedRunUp" in experimentalVideo( on ), false );
 });
 
+test("dungeon floor footsteps stay off unless explicitly turned on", () => {
+	// #5802: port-only, so only an explicit true samples the dungeon grid.
+	for ( const value of [ undefined, 1, "true", null, {} ] ) {
+		assert.equal( experimentalOptions( { dungeonFootsteps: value } ).dungeonFootsteps, false );
+	}
+	assert.equal( experimentalOptions( { dungeonFootsteps: true } ).dungeonFootsteps, true );
+});
+
 test("the WebTransport connection defaults on and one setting turns it off", () => {
 	// #1451 step 3: WebTransport is the default connect; the WebSocket
 	// stays the connect-time fallback, and the row remains the switch

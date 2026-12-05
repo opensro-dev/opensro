@@ -330,6 +330,12 @@ export interface ExperimentalOptions {
 	// SetMusicMode (8FC550, vtable slot 0x58), which no v1.150 code calls,
 	// so the native event plays the region music. Off unless turned on.
 	readonly christmasCarols: boolean;
+	// Port-only, not native (#5802): dungeon footsteps sound the floor's
+	// texture (stone, wood, water) from the build's dungeon tile grid
+	// (dungeonSoundTiles.mjs). The original's dungeon ground-query surface
+	// is not traced yet, so off by default; off is every dungeon floor
+	// unclassified (DIRT), as #5538 left it.
+	readonly dungeonFootsteps: boolean;
 	// Port-only, not native (owner 2026-11-28): a rostered staff member's
 	// name board (a name that only starts with [GM] does not count) wears
 	// a pulsing gold halo and rising sparks; the name itself is unchanged
@@ -643,6 +649,7 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		sunDropMarker: enabled( "sunDropMarker" ),
 		warpArrivalSound: enabled( "warpArrivalSound" ),
 		christmasCarols: record.christmasCarols !== false,
+		dungeonFootsteps: enabled( "dungeonFootsteps" ),
 		staffNameplateFx: record.staffNameplateFx !== false,
 		sealUnderHeading: enabled( "sealUnderHeading" ),
 		setBonusTooltip: enabled( "setBonusTooltip" ),
