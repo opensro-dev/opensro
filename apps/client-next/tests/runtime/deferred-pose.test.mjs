@@ -26,6 +26,9 @@ const { createCharacterPose, createPaletteStreams, createGpuClipPlan, createGpuS
 	...(await load( "src/engine/runtime/renderer/characters/palette-streams.ts" )),
 	...(await load( "src/engine/foundation/animation/gpu-animation-plan.ts" ))
 };
+// cursefire.glb's node count, and the GPU skeleton pass's workgroup size.
+const CURSE_MONSTER_NODES = 221;
+const WORKGROUP_NODES = 256;
 const I = () => Float32Array.of( 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 );
 /*
 ================
@@ -208,10 +211,11 @@ test("GPU admission bounds rigs and packs all bindings without changing model in
 	assert.equal( skeleton.configurations.get( m.primitives[0] )[0], 2 );
 	assert.equal( skeleton.configurations.get( m.primitives[0] )[9], clips.nodes, "the shader bounds clip tables" );
 	assert.deepEqual( m, snapshot );
-	assert.equal(
-		createGpuSkeletonPlan( { ...m, nodes: Array.from( { length: 129 }, () => m.nodes[0] ) }, clips.nodes ),
-		null
-	);
+	// The largest rigs built (the Arabia curse monsters) have 221 nodes; they
+	// are admitted, and only a rig past the workgroup's 256 is declined.
+	const rig = ( nodes ) => ({ ...m, nodes: Array.from( { length: nodes }, () => m.nodes[0] ) });
+	assert.ok( createGpuSkeletonPlan( rig( CURSE_MONSTER_NODES ), clips.nodes ), "a 221-node rig is admitted" );
+	assert.equal( createGpuSkeletonPlan( rig( WORKGROUP_NODES + 1 ), clips.nodes ), null );
 	assert.throws(
 		() => createGpuSkeletonPlan( { ...m, nodes: [ { ...m.nodes[0], parent: 0 } ] }, clips.nodes ),
 		/hierarchy/
@@ -228,6 +232,23 @@ test("models that share clips share one clip plan; a skeleton is per model", () 
 	assert.ok( a && b );
 	assert.deepEqual( a.data, b.data );
 	assert.ok( a.data.length < clips.data.length + a.data.length, "skeleton holds no keyframes" );
+});
+
+test("a model with no clips draws its bind pose and refuses nothing (#5658)", () => {
+	// A guild flag: one joint, no animation.
+	const m = { ...model(), clips: [] }, pose = createCharacterPose( m ), bank = createPaletteStreams( m, 1 );
+	pose.evaluate( "", 0, true, undefined, true );
+	assert.equal( pose.gpuRefusal(), null );
+	assert.equal( pose.gpuSample(), null );
+	// The GPU pass declines a batch with nothing to sample; it is never asked.
+	let asked = 0;
+	const refusals = bank.update( [ pose ], () => {
+		asked++;
+		return false;
+	} );
+	assert.equal( asked, 0 );
+	assert.deepEqual( refusals, [] );
+	assert.deepEqual( bank.streams[0].words, BIND_PALETTE, "the stream draws the bind palette" );
 });
 
 test("one pose past the GPU layers draws the bind pose, named, beside GPU siblings", () => {

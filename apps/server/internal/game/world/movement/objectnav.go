@@ -135,6 +135,13 @@ type objectNavMesh struct {
 	namedEventZones bool
 	cellEvents      []int8
 	cellEventBytes  []byte
+	// regionFlag retains the header flags word's bit 3
+	// (objectNavFlagRegion), which gates no payload byte: the native
+	// move test reads the entered mesh's flag byte at a 0x80-flagged
+	// entry and lets it clear the line of sight outright (#5345). No
+	// shipped mesh sets it (census: 0 of 1191 payloads), so the sight
+	// arm stays latent until such a mesh ships.
+	regionFlag bool
 
 	minX, minY, minZ float64
 	maxX, maxY, maxZ float64
@@ -226,6 +233,7 @@ const (
 	objectNavFlagEdgeExtraByte = 1 // flags&1 -> +1 byte per edge
 	objectNavFlagCellExtraByte = 2 // flags&2 -> +1 byte per cell
 	objectNavFlagEventNames    = 4 // flags&4 -> event-name section
+	objectNavFlagRegion        = 8 // flags&8 -> gates no bytes; the move test reads it on the entered mesh (sight rule)
 	objectNavKnownFlags        = objectNavFlagEdgeExtraByte | objectNavFlagCellExtraByte | objectNavFlagEventNames
 )
 
@@ -352,7 +360,8 @@ Only the three known bits gate bytes. The v1.150 client's CRTNavMeshObj_Load
 and no other bit, so a mesh with more set loads natively: the later
 client's Arabia meshes carry 8 (bagh_masin_center01.bms,
 arabianf_tree03_01.bms). Refusing them left those buildings and trees
-without collision here.
+without collision here. Bit 3 also gates no byte; it is retained on
+the mesh (regionFlag) for the line-of-sight rule (#5345).
 ================
 */
 func decodeObjectNavPayload(raw []byte, navFlags int) (*objectNavMesh, error) {
@@ -360,6 +369,7 @@ func decodeObjectNavPayload(raw []byte, navFlags int) (*objectNavMesh, error) {
 	if navFlags < 0 {
 		return nil, fmt.Errorf("object nav flags 0x%x are negative", navFlags)
 	}
+	regionFlag := navFlags&objectNavFlagRegion != 0
 	navFlags &= objectNavKnownFlags
 
 	// 1. Vertices: { f32 x,y,z; u8 boundaryDirection }.
@@ -407,6 +417,7 @@ func decodeObjectNavPayload(raw []byte, navFlags int) (*objectNavMesh, error) {
 		cellA:            make([]uint16, cellCountInt),
 		cellB:            make([]uint16, cellCountInt),
 		cellC:            make([]uint16, cellCountInt),
+		regionFlag:       regionFlag,
 	}
 	for i := 0; i < cellCountInt; i++ {
 		base := c.off + i*cellStride

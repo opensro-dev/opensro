@@ -136,6 +136,10 @@ export function createPaletteStreams( model: CharacterModel, capacity: number ) 
 		for ( let i = 0; i < ordered.length; i++ ) {
 			if ( samples[i] === null ) writeIdentity( stream.data, i * stride, stream.primitive.joints.length );
 		}
+		// A stream whose every pose has no sample (a model with no clip
+		// admitted) is its bind palette, just written: the pass has nothing
+		// to sample and would decline it (#5658).
+		if ( samples.every( sample => sample === null ) ) return;
 		if ( gpu( stream.data, source, stream.primitive, samples, stream.revision + 1 ) ) return;
 		refusals.push( "batch declined" );
 		writeIdentity( stream.data, 0, ordered.length * stream.primitive.joints.length );
@@ -199,8 +203,11 @@ export function createPaletteStreams( model: CharacterModel, capacity: number ) 
 			refusals.length = 0;
 			collect( poses );
 			const samples = gpu ? ordered.map( pose => pose.gpuSample() ) : [];
+			// A pose with no sample and no refusal is its model's bind pose
+			// (a model with no clips, animation-pose.ts gpuRefusal).
 			for ( let i = 0; i < samples.length; i++ ) {
-				if ( samples[i] === null ) refusals.push( ordered[i]!.gpuRefusal() ?? "unknown" );
+				const refusal = samples[i] === null ? ordered[i]!.gpuRefusal() : null;
+				if ( refusal ) refusals.push( refusal );
 			}
 			for ( const stream of canonical.values() ) {
 				const changed = changedSince( stream );

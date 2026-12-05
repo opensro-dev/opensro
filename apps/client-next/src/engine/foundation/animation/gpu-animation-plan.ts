@@ -22,11 +22,15 @@ Both are float arrays; offsets into them are stored as floats (exact below
 import type { CharacterClip, CharacterModel, CharacterPrimitive } from "@/engine/contracts/character";
 import { bodyBoneRange } from "./body-shape";
 
-// GPU workgroup storage is two matrices for each of at most 128 bones (16 KiB).
+// One workgroup evaluates one skeleton, an invocation per node, and keeps one
+// world matrix per node in workgroup storage: 256 nodes are 16 KiB and 256
+// invocations, the limits every WebGPU device guarantees
+// (maxComputeWorkgroupStorageSize, maxComputeInvocationsPerWorkgroup). The
+// largest rig built is 221 nodes (the Arabia curse monsters; 8 rigs pass 128).
 // A larger rig is declined: with a GPU pass its batch draws the bind pose and
 // is reported (palette-streams.ts gpuStream). Static admission has its own cap;
 // the device additionally limits the sum of resident GPU animation tables.
-export const GPU_ANIMATION_NODES = 128;
+export const GPU_ANIMATION_NODES = 256;
 // The largest clip set or skeleton admitted to one GPU buffer.
 export const GPU_ANIMATION_MODEL_BYTES = 8388608;
 // Floats per node of the skeleton buffer: depth, parent, rest TRS (12),
