@@ -203,7 +203,6 @@ type TrainingCampLeaveRefusal uint8
 const (
 	TrainingCampLeaveAccepted TrainingCampLeaveRefusal = iota
 	TrainingCampLeaveUnavailable
-	TrainingCampLeaveDead
 	TrainingCampLeaveNotInCamp
 	TrainingCampLeaveIsMaster
 	TrainingCampLeaveWait24h
@@ -225,7 +224,6 @@ type TrainingCampKickRefusal uint8
 const (
 	TrainingCampKickAccepted TrainingCampKickRefusal = iota
 	TrainingCampKickUnavailable
-	TrainingCampKickDead
 	TrainingCampKickNotInCamp
 	TrainingCampKickNotMaster
 	TrainingCampKickTargetNotFound

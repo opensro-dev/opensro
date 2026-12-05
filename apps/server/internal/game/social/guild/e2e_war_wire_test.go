@@ -196,3 +196,54 @@ func TestGuildWarRefusesOnlyInsideAFlagWarWorld(t *testing.T) {
 	guildSendFrame(t, ca, guild.OpGuildWarDeclare, declaration)
 	guildExpectFrame(t, cb, guild.OpInvitationProposal, "proposal outside a flag-war world")
 }
+
+/*
+================
+TestGuildWarRefusesInsideABattleArenaWorld
+
+The native declaration tests the Battle Arena after the timed event:
+either master standing in an arena world refuses 0x4C7A, and two
+masters in a timed event world still hear 0x4C79 first (#5711).
+================
+*/
+func TestGuildWarRefusesInsideABattleArenaWorld(t *testing.T) {
+	var seeds []*enterworld.Character
+	for _, name := range []string{"ArenaMasterA", "ArenaMasterB"} {
+		gold, race, gender := int64(1000), int64(enterworld.RaceChina), int64(enterworld.GenderMale)
+		seeds = append(seeds, &enterworld.Character{Name: name, ModelCodename: "CHAR_CH_MAN_ADVENTURER", RaceIndex: &race, Gender: &gender, Gold: &gold})
+	}
+	srv, authority, _, lane := startUnionServer(t, t.TempDir(), seeds)
+	lane.Now = func() time.Time { return time.UnixMilli(10000) }
+	first, second := guildE2ECharacter(t, authority, seeds[0].Name), guildE2ECharacter(t, authority, seeds[1].Name)
+	unionE2EGuild(t, authority, "ArenaRed", first)
+	unionE2EGuild(t, authority, "ArenaBlue", second)
+	ca, cb := guildDialWS(t, srv), guildDialWS(t, srv)
+	guildHelloWS(t, ca)
+	guildEnterWorldWithWar(t, ca, first.Name)
+	guildHelloWS(t, cb)
+	guildEnterWorldWithWar(t, cb, second.Name)
+	declaration := wire.NewWriter(32).Str("ArenaBlue").U8(0).U32(guildwar.UnlimitedPeriod).U8(1).U32(400).Payload()
+
+	lane.InBattleArenaWorld = func(_ string, c *enterworld.Character) bool { return c.Name == first.Name }
+	guildSendFrame(t, ca, guild.OpGuildWarDeclare, declaration)
+	if got := guildExpectFrame(t, ca, guild.OpGuildWarDeclareResult, "arena refusal, declarer inside"); !bytes.Equal(got, []byte{2, 0x7a}) {
+		t.Fatalf("declarer in a battle arena world: % X, want 02 7a", got)
+	}
+
+	lane.InBattleArenaWorld = func(_ string, c *enterworld.Character) bool { return c.Name == second.Name }
+	guildSendFrame(t, ca, guild.OpGuildWarDeclare, declaration)
+	if got := guildExpectFrame(t, ca, guild.OpGuildWarDeclareResult, "arena refusal, target inside"); !bytes.Equal(got, []byte{2, 0x7a}) {
+		t.Fatalf("target in a battle arena world: % X, want 02 7a", got)
+	}
+
+	lane.InFlagWarWorld = func(string, *enterworld.Character) bool { return true }
+	guildSendFrame(t, ca, guild.OpGuildWarDeclare, declaration)
+	if got := guildExpectFrame(t, ca, guild.OpGuildWarDeclareResult, "timed-event refusal precedes arena"); !bytes.Equal(got, []byte{2, 0x79}) {
+		t.Fatalf("both masters timed-event and arena: % X, want 02 79", got)
+	}
+
+	lane.InFlagWarWorld = nil
+	lane.InBattleArenaWorld = nil
+	guildSendFrame(t, ca, guild.OpGuildWarDeclare, declaration)
+	guildExpectFrame(t, cb, guild.OpInvitationProposal, "proposal outside any event world")
+}

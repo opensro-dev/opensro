@@ -562,6 +562,8 @@ func newGameplayPlane(
 	items.GuildWars = warAuthority
 	items.GuildWarKill = guildWars.RecordKill
 	guildWars.Near = items.GuildWarMastersNear
+	guildWars.InFlagWarWorld = guild.TimedEventWorld
+	guildWars.InBattleArenaWorld = guild.BattleArenaWorld
 	unions.GuildWars = warAuthority
 
 	communitySeeds := community.SeedFramesFunc(presence, deps.Letters)
@@ -687,6 +689,8 @@ func newGameplayPlane(
 	wireUniqueStatus(game, authorityStore)
 	// The Unique History answer (port-only, #4961; uninstalled while off).
 	wireUniqueHistory(game, authorityStore)
+	// The Dynamic Ranking answer (port-only, #4960; uninstalled while off).
+	wireDynamicRanking(game, authorityStore)
 	// The Activity Honor engine (port-only, SRO_ACTIVITY_HONOR; nil while off).
 	if game.honorEngine, err = openHonorEngine(game, authorityStore); err != nil {
 		return nil, err

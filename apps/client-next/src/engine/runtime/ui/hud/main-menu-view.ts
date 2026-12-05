@@ -78,6 +78,10 @@ exists. A later child adds its field and its entry together.
 ================
 */
 export interface MainMenuFlags {
+	// #4960: the player's Dynamic Ranking row alone lists the entry
+	// (as Unique History's does); the shard's SRO_DYNAMIC_RANKING flag
+	// gates whether an ask is ever answered, not the listing.
+	readonly dynamicRanking: boolean;
 	readonly uniqueHistory: boolean;
 	// #4962: the shard runs the Main Menu entries (SRO_MAIN_MENU) and
 	// the player turned their Experimental row on (ui.ts combines both).
@@ -95,6 +99,9 @@ it, and is always listed - it opens the native Option window.
 */
 export function mainMenuEntries( flags: MainMenuFlags ): readonly MainMenuEntry[] {
 	const entries: MainMenuEntry[] = [];
+	if ( flags.dynamicRanking ) {
+		entries.push( { key: "dynamicRanking", label: "Dynamic Ranking", action: "open-window:Dynamic Ranking" } );
+	}
 	if ( flags.uniqueHistory ) {
 		entries.push( { key: "uniqueHistory", label: "Unique History", action: "open-window:Unique History" } );
 	}

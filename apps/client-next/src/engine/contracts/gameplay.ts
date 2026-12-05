@@ -596,6 +596,10 @@ export type GameplayCommand =
 	// Port-only Unique History ask (#4961, unique-history.ts): the window
 	// opened; the worker sends 0x7FDA and the answer is the latest kills.
 	| { readonly kind: "unique-history"; }
+	// Port-only Dynamic Ranking ask (#4960, dynamic-ranking.ts): the
+	// window opened, picked a board, or is re-asking while open; the
+	// worker sends 0x7FDC and the answer is that board's top fifty.
+	| { readonly kind: "dynamic-ranking"; readonly board: import("./dynamic-ranking").DynamicRankingBoard; }
 	| { readonly kind: "arena-decision"; readonly operation: 0 | 1 | 2 | 5; readonly id: string; }
 	| {
 		readonly kind: "arena-decision";
@@ -985,6 +989,9 @@ export interface GameplayState extends MoverPublication {
 	// Port-only (#4961): the Unique History answer (unique-history.ts),
 	// under SRO_UNIQUE_HISTORY.
 	readonly uniqueHistory?: import("./unique-history").UniqueHistoryFeed | null;
+	// Port-only (#4960): the Dynamic Ranking answer (dynamic-ranking.ts),
+	// under SRO_DYNAMIC_RANKING.
+	readonly dynamicRanking?: import("./dynamic-ranking").DynamicRankingFeed | null;
 	// Port-only most-wanted state of the local player (most-wanted.ts).
 	readonly mostWanted?: import("./most-wanted").MostWantedState;
 	// Port-only Blue Berserk level of the local player (hwan-level.ts); absent at 0.

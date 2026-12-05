@@ -19,6 +19,7 @@ import path from "node:path";
 
 import { assertPublishedFiles } from "./laterClientImports.mjs";
 import { runPython } from "./shared/pythonRun.mjs";
+import { runDeclaredPython } from "./shared/declaredPython.mjs";
 import { claimPublicPaths } from "./shared/publicationLedger.mjs";
 import { publicRoot, rebuildRoot } from "./world/paths.mjs";
 import { parseCifDefines, applyCifPreprocessor } from "./shared/cifPreprocessor.mjs";
@@ -62,6 +63,10 @@ const V1696_RESINFO_IMPORTER = "scripts/vsro/import_v1696_resinfo.py";
 const V1696_LAYOUT_IMPORTER = "scripts/vsro/import_v1696_res_layouts.py";
 // Pinned archive required by both importers.
 const V1696_MEDIA_ARCHIVE = "Media.pk2";
+// The other archives the Collection Book's importer verifies alongside
+// it (cap110_item_import.py FOLDERS).
+const V1696_DATA_ARCHIVE = "Data.pk2";
+const V1696_PARTICLES_ARCHIVE = "Particles.pk2";
 // Staged authored layout suffix.
 const V1696_TEXT_SUFFIX = ".txt";
 // Published layout suffix.
@@ -83,6 +88,21 @@ async function v1696ArchiveThere( env ) {
 	const root = setting( V1696_ROOT_ENV, env );
 	if ( !root ) return false;
 	return stat( path.join( root, V1696_MEDIA_ARCHIVE ) ).then( entry => entry.isFile(), () => false );
+}
+
+/*
+================
+v1696Archive
+
+The archive file one step's importer reads under its client root: the
+declared read its lane record keys on (declaredPython.mjs; the
+importer's other inputs are its code closure). The Collection Book's
+importer verifies three archives (temple_talisman_import.py, the
+cap110 FOLDERS), so its step declares all three.
+================
+*/
+function v1696Archive( root, name = V1696_MEDIA_ARCHIVE ) {
+	return path.join( root, name );
 }
 
 /*
@@ -169,14 +189,14 @@ export async function importLaterWorldMapGuideStep() {
 		console.log( plan.line );
 		return { skipped: true };
 	}
-	const result = await runPython( plan.args, {
+	const result = await runDeclaredPython( plan.args, {
 		task: "[worldmap-guide] later-client world map guide import",
 		cwd: rebuildRoot,
 		context: [
 			"The M map guide's tables and art are native to the v1.696 client (#3387); the build imports " +
 			"them from the pinned archive (SRO_V1696_ROOT) and publishes them with the other loose assets."
 		]
-	} );
+	}, { reads: [ v1696Archive( plan.root ) ] } );
 	const output = result.stdout.trim();
 	if ( output ) console.log( output );
 	const catalog = JSON.parse(
@@ -230,14 +250,14 @@ export async function importLaterMacroGuideStep() {
 		console.log( plan.line );
 		return { skipped: true };
 	}
-	const result = await runPython( plan.args, {
+	const result = await runDeclaredPython( plan.args, {
 		task: "[macro-guide] later-client SRO Macro guide icon import",
 		cwd: rebuildRoot,
 		context: [
 			"CIFMacroSystemGuide's mecro_0 icon is native to the v1.696 client (#3907); the build imports " +
 			"it from the pinned archive (SRO_V1696_ROOT) beside the other Media_extracted icons."
 		]
-	} );
+	}, { reads: [ v1696Archive( plan.root ) ] } );
 	const output = result.stdout.trim();
 	if ( output ) console.log( output );
 	const paths = laterMacroGuidePublicPaths();
@@ -334,12 +354,18 @@ export async function importLaterCollectionBookStep() {
 		console.log( plan.line );
 		return { skipped: true };
 	}
-	const result = await runPython( plan.args, {
+	const result = await runDeclaredPython( plan.args, {
 		task: "[collection-book] later-client Collection Book import",
 		cwd: rebuildRoot,
 		context: [
 			"The Collection Book's themes, stories, icons and underbar entry are native to the v1.696 " +
 			"client (#4898); the build imports them from the pinned archive (SRO_V1696_ROOT)."
+		]
+	}, {
+		reads: [
+			v1696Archive( plan.root, V1696_DATA_ARCHIVE ),
+			v1696Archive( plan.root ),
+			v1696Archive( plan.root, V1696_PARTICLES_ARCHIVE )
 		]
 	} );
 	const output = result.stdout.trim();
@@ -398,14 +424,14 @@ export async function importLaterCentreBannerStep() {
 		console.log( plan.line );
 		return { skipped: true };
 	}
-	const result = await runPython( plan.args, {
+	const result = await runDeclaredPython( plan.args, {
 		task: "[centre-banner] later-client centre banner plate import",
 		cwd: rebuildRoot,
 		context: [
 			"The centre banner's plate art is native to the v1.696 client (#3260); the build imports " +
 			"it from the pinned archive (SRO_V1696_ROOT) beside the v1.150 notice plates."
 		]
-	} );
+	}, { reads: [ v1696Archive( plan.root ) ] } );
 	const output = result.stdout.trim();
 	if ( output ) console.log( output );
 	const paths = laterCentreBannerPublicPaths();
@@ -507,7 +533,11 @@ export async function importLaterV1696ResLayoutsStep() {
 		console.log( plan.line );
 		return { skipped: true };
 	}
-	const result = await runPython( plan.args, { task: "[v1696-interface] layouts", cwd: rebuildRoot } );
+	const result = await runDeclaredPython(
+		plan.args,
+		{ task: "[v1696-interface] layouts", cwd: rebuildRoot },
+		{ reads: [ v1696Archive( plan.root ) ] }
+	);
 	if ( result.stdout.trim() ) console.log( result.stdout.trim() );
 	const index = JSON.parse( await readFile( path.join( publicRoot, INTERFACE_INDEX ), "utf8" ) );
 	const paths = laterV1696ResLayoutPublicPaths( index );

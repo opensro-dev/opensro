@@ -225,8 +225,6 @@ func (r *InviteRuntime) handleLeave(s *transport.Session, opcode uint16, payload
 		r.broadcastCampStatus(divisionID, res.MembersBefore, leavePush)
 		r.clearBuffOnMembershipEnd(divisionID, res.Camp.ID, res.RemovedMember, BuffStateRemoval)
 		log.Debugf("mentor: %s left academy (camp %d)", actor.Name, res.Camp.ID)
-	case domain.TrainingCampLeaveDead:
-		_ = s.Send(OpTCLeaveAnswer, encodeResultError(ErrTCDead))
 	case domain.TrainingCampLeaveIsMaster:
 		_ = s.Send(OpTCLeaveAnswer, encodeResultError(ErrTCNotCancel))
 	case domain.TrainingCampLeaveWait24h:
@@ -292,8 +290,6 @@ func (r *InviteRuntime) handleKick(s *transport.Session, opcode uint16, payload 
 		r.broadcastCampStatus(divisionID, res.MembersBefore, kickPush)
 		r.clearBuffOnMembershipEnd(divisionID, res.Camp.ID, res.RemovedMember, BuffStateRemoval)
 		log.Debugf("mentor: %s kicked %s from academy (camp %d)", actor.Name, targetName, res.Camp.ID)
-	case domain.TrainingCampKickDead:
-		_ = s.Send(OpTCKickAnswer, encodeResultError(ErrTCDead))
 	case domain.TrainingCampKickWait24h:
 		_ = s.Send(OpTCKickAnswer, encodeResultError(ErrTCNotBan24h))
 	case domain.TrainingCampKickTargetNotFound:

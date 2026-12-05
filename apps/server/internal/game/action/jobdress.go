@@ -24,7 +24,8 @@ for job suits, notice category 1:
 Taking it off refuses in battle (0x48) or with a full bag (0x07). A
 player who dies or travels before the timer ends keeps the old outfit,
 and so does one who fights: an accepted move, entering battle either
-way, or a handled skill command cancels the dress (cancelJobDress).
+way, a handled skill command, or a friendly skill result landing on
+the wearer cancels the dress (cancelJobDress).
 
 INFERENCE: v1.188 tests the suit's job grade from its own record layout;
 v1.150 carries it as requirement type 2..4 (the job grades the tooltip
@@ -436,10 +437,16 @@ silent refusal, so the client's inventory lane closes and the suit
 stays where it was.
 
 The reference server clears the same state from its move handler, from
-both battle entries (striking and being struck), and after a skill
-command is handled; the port calls this from the matching events: an
-accepted move (RetireMoveEffects), entering battle (enterBattleState)
-and a handled skill command (HandleTargetInteract).
+both battle entries (striking and being struck), after a skill command
+is handled, and from its skill-result application, which clears it on
+every player a result lands on. The port calls this from the matching
+events: an accepted move (RetireMoveEffects), entering battle
+(enterBattleState), a handled skill command (HandleTargetInteract),
+and a non-hostile result landing on another player - an instant heal
+(skill-target-heal and skill-party-heal), a heal-over-time install
+(heal-over-time-install) or a timed buff (timed-target-install) - each
+inside the recipient's own update door, the hostile landings already
+covered by the battle entry.
 
 INFERENCE: the cancel's own frames are the port's reading; the v1.150
 client carries 0x3514 for exactly this bar (75D1E0, "Item unequip

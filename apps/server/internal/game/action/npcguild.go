@@ -142,11 +142,13 @@ func (rt *Runtime) HandleGuildLevelUp(division string, c *enterworld.Character, 
 HandleGuildMasterLeave
 
 0x77D4 from the master-leave window: the master hands the guild to a
-member (reference server, guild job 0x13). The member becomes grade 0 with
-the master's permissions. INFERENCE: the shard's job is unseen; the old
-master keeps the guild as an ordinary joiner (guild.JoinerGrade, no
-permissions). The reference server's fortress-war refusal reads the existing fortress
-authority; client category 0x10 code 0x5D names the corresponding notice.
+member (reference server, guild job 0x13). The delegation seats each in
+the other's place: the successor becomes grade 0 with the master's
+permissions and the commander role, and the old master takes the
+successor's grade and fortress role with no permissions (the stored
+delegation the leader-role repair cites). The reference server's
+fortress-war refusal reads the existing fortress authority; client
+category 0x10 code 0x5D names the corresponding notice.
 ================
 */
 func (rt *Runtime) HandleGuildMasterLeave(division string, c *enterworld.Character, payload []byte) OpResult {
@@ -200,11 +202,15 @@ func (rt *Runtime) HandleGuildMasterLeave(division string, c *enterworld.Charact
 				return record, members, false
 			}
 			next := append([]domain.GuildMemberRecord(nil), members...)
+			heirGrade, heirRole := next[to].Grade, next[to].FortressRole
 			next[to].Grade, next[to].PermMask = domain.GuildLeaderGrade, next[from].PermMask
-			// The reference server moves the commander role with the master.
+			// The delegation seats each in the other's place: the
+			// commander role moves with the grade, and the old master
+			// lands on the successor's grade and role, without
+			// permissions.
 			next[to].FortressRole = domain.GuildFortressRoleCommander
-			next[from].Grade, next[from].PermMask = guild.JoinerGrade, guild.JoinerPermMask
-			next[from].FortressRole = 0
+			next[from].Grade, next[from].PermMask = heirGrade, guild.JoinerPermMask
+			next[from].FortressRole = heirRole
 			master, heir = next[from], next[to]
 			return record, next, true
 		})
