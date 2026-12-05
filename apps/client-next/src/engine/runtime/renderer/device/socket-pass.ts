@@ -34,7 +34,6 @@ import {
 	type SocketJobs,
 	type SocketReadback
 } from "@/engine/foundation/rendering/socket-jobs";
-import { INSTANCE_ROW_BYTES } from "@/engine/foundation/rendering/geometry-instances";
 import type { GpuTimingFrame } from "../internal/gpu-contract";
 import type { createGpuAnimationResources } from "./animation";
 import { destroyNow, type Retire } from "./retirement";
@@ -54,15 +53,21 @@ const READBACK_SLOTS = 4;
 const SLOT_FREE = 0;
 const SLOT_WRITTEN = 1;
 const SLOT_MAPPING = 2;
-// The smallest job capacity a buffer is made with.
+// The smallest job capacity a buffer is made with; storage doubles past it.
 const MIN_JOBS = 64;
+const GROWTH = 2;
+// The pass's bind group 0 (socketShader binds by these).
+const BIND_JOBS = 0;
+const BIND_GATHERED = 1;
+const BIND_WORLDS = 2;
+const BIND_LEVEL = 3;
 
 const socketShader = `
 struct Level {level:f32,count:u32}
-@group(0) @binding(0) var<storage,read> jobs:array<vec4f>;
-@group(0) @binding(1) var<storage,read> gathered:array<mat4x4f>;
-@group(0) @binding(2) var<storage,read_write> worlds:array<mat4x4f>;
-@group(0) @binding(3) var<uniform> level:Level;
+@group(0) @binding(${BIND_JOBS}) var<storage,read> jobs:array<vec4f>;
+@group(0) @binding(${BIND_GATHERED}) var<storage,read> gathered:array<mat4x4f>;
+@group(0) @binding(${BIND_WORLDS}) var<storage,read_write> worlds:array<mat4x4f>;
+@group(0) @binding(${BIND_LEVEL}) var<uniform> level:Level;
 const IDENTITY=mat4x4f(vec4f(1.,0.,0.,0.),vec4f(0.,1.,0.,0.),vec4f(0.,0.,1.,0.),vec4f(0.,0.,0.,1.));
 fn record(b:u32)->mat4x4f{return mat4x4f(jobs[b],jobs[b+1u],jobs[b+2u],jobs[b+3u]);}
 fn unit(v:vec3f)->vec3f{let l=length(v);if(l==0.){return vec3f(0.);}return v/l;}
@@ -177,7 +182,7 @@ export function createSocketPass(
 	*/
 	function reserve( count: number ) {
 		if ( count <= capacity ) return;
-		capacity = Math.max( MIN_JOBS, 2 ** Math.ceil( Math.log2( count ) ) );
+		capacity = Math.max( MIN_JOBS, GROWTH ** Math.ceil( Math.log2( count ) ) );
 		for ( const buffer of [ jobBuffer, gathered, worlds ] ) if ( buffer ) retire( buffer );
 		const storage = ( label: string, size: number, usage: number ) => device.createBuffer( { label, size, usage } );
 		jobBuffer = storage(
@@ -194,10 +199,10 @@ export function createSocketPass(
 		binding = device.createBindGroup( {
 			layout: shared.pipeline!.getBindGroupLayout( 0 ),
 			entries: [
-				{ binding: 0, resource: { buffer: jobBuffer } },
-				{ binding: 1, resource: { buffer: gathered } },
-				{ binding: 2, resource: { buffer: worlds } },
-				{ binding: 3, resource: { buffer: levels, size: LEVEL_WORDS * WORD_BYTES } }
+				{ binding: BIND_JOBS, resource: { buffer: jobBuffer } },
+				{ binding: BIND_GATHERED, resource: { buffer: gathered } },
+				{ binding: BIND_WORLDS, resource: { buffer: worlds } },
+				{ binding: BIND_LEVEL, resource: { buffer: levels, size: LEVEL_WORDS * WORD_BYTES } }
 			]
 		} );
 	}
@@ -324,7 +329,7 @@ export function createSocketPass(
 			return;
 		}
 		const floats = slot.count * MATRIX_FLOATS;
-		if ( slot.cpu.length < floats ) slot.cpu = new Float32Array( floats * 2 );
+		if ( slot.cpu.length < floats ) slot.cpu = new Float32Array( floats * GROWTH );
 		slot.cpu.set( new Float32Array( slot.buffer!.getMappedRange( 0, slot.count * MATRIX_BYTES ) ) );
 		slot.buffer!.unmap();
 		slot.state = SLOT_FREE;
