@@ -397,6 +397,11 @@ var Settings = []Setting{
 	// (game/uniquehistory). Off, the request is ignored and no frame is
 	// sent. No respawn data is ever published.
 	{Env: "SRO_UNIQUE_HISTORY", NomadVar: "unique_history", Default: "off"},
+	// Port-only, not native (#4962): the Main Menu entries (Event
+	// Schedule, Achievements, Changelog) the client lists in its Main
+	// Menu window. Off, the world-entry bootstrap never names the
+	// menu and the entries stay absent whatever the client saved.
+	{Env: "SRO_MAIN_MENU", NomadVar: "main_menu", Default: "off"},
 	// Owner, 2026-10-15: a login inside a closed object (a tree trunk) is
 	// rescued to the nearest open ground.
 	{Env: "SRO_CLOSED_OBJECT_RESCUE", NomadVar: "closed_object_rescue", Default: "on"},

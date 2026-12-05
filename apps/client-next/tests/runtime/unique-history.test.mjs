@@ -105,9 +105,9 @@ test("the row reads off by default and only on when turned on", () => {
 });
 
 test("off, the Main Menu has no Unique History entry; on, it lists it before Settings", () => {
-	const off = mainMenuEntries( { uniqueHistory: false } );
+	const off = mainMenuEntries( { uniqueHistory: false, mainMenu: false } );
 	assert.deepEqual( off.map( entry => entry.key ), [ "settings" ] );
-	const on = mainMenuEntries( { uniqueHistory: true } );
+	const on = mainMenuEntries( { uniqueHistory: true, mainMenu: false } );
 	assert.deepEqual( on.map( entry => entry.key ), [ "uniqueHistory", "settings" ] );
 	assert.equal( on[0].action, "open-window:Unique History" );
 	const ops = mainMenuView( { origin: [ 0, 0, 300, 100 ], entries: off } );

@@ -369,6 +369,8 @@ import {
 import { fitUiGroup } from "@/engine/foundation/ui/layout";
 import { createExperimentalHud, experimentalRows, experimentalTabs, installStatusText } from "./hud/experimental-hud";
 import { createEventCalendarHud } from "./hud/event-calendar-hud";
+// Port-only, not native (#4962): the Changelog window's catalogue state.
+import { createChangelogHud } from "./hud/changelog-hud";
 import { createMaintenanceNoticeHud } from "./hud/maintenance-notice-hud";
 import { createAttendanceHud } from "./hud/attendance-hud";
 import { ATTENDANCE_HEIGHT, ATTENDANCE_WIDTH, attendancePictures, attendanceView } from "./hud/attendance-view";
@@ -430,6 +432,13 @@ import {
 	eventCalendarPictures,
 	eventCalendarView
 } from "./hud/event-calendar-view";
+import { CHANGELOG_HEIGHT, CHANGELOG_WIDTH, changelogPictures, changelogView } from "./hud/changelog-view";
+import {
+	ACHIEVEMENTS_HEIGHT,
+	ACHIEVEMENTS_WIDTH,
+	achievementsPictures,
+	achievementsView
+} from "./hud/achievements-view";
 import {
 	EXPERIMENTAL_DESCRIPTION_WIDTH,
 	EXPERIMENTAL_HEAD_HEIGHT,
@@ -1751,6 +1760,8 @@ export function createUi( ports: UiPorts ) {
 	const experimental = createExperimentalHud();
 	// Port-only, not native (#3532): the Event Calendar's feed state.
 	const eventCalendar = createEventCalendarHud();
+	// Port-only, not native (#4962): the Changelog's catalogue state.
+	const changelogHud = createChangelogHud();
 	// Port-only (#3925): the title screens' maintenance notice feed.
 	const maintenanceHud = createMaintenanceNoticeHud();
 	// Port-only, not native (#3530): the Job Honor Rank window's state.
@@ -1806,8 +1817,12 @@ export function createUi( ports: UiPorts ) {
 		if ( experimental.state().saved.jobHonor ) extras.push( JOB_HONOR_MENU_ID );
 		if ( experimental.state().saved.attendanceCalendar ) extras.push( ATTENDANCE_CALENDAR_MENU_ID );
 		// The Main Menu stands while any of its children's rows is on
-		// (today Unique History's, #4961; later children extend this).
-		if ( experimental.state().saved.uniqueHistory ) extras.push( MAIN_MENU_MENU_ID );
+		// (Unique History's, #4961; the Main Menu entries', #4962 - those
+		// list only while the shard also runs them; the draw combines
+		// both gates).
+		if ( experimental.state().saved.uniqueHistory || experimental.state().saved.mainMenu ) {
+			extras.push( MAIN_MENU_MENU_ID );
+		}
 		// The shard's own switch, not an Experimental row: the book's
 		// snapshot arrived, its catalogue is published and both windows'
 		// layouts decoded (#4898), so the row never opens an empty frame.
@@ -12880,6 +12895,8 @@ export function createUi( ports: UiPorts ) {
 			}
 			// Port-only (#3532): the calendar fetches only while its panel is open.
 			eventCalendar.frame( apiBase, Date.now(), panel === "Event Calendar" );
+			// Port-only (#4962): the changelog fetches only while its panel is open.
+			changelogHud.frame( Date.now(), panel === "Changelog" );
 			// Port-only (#3530): the honor window reads the worker's feed
 			// while the row is on; off, the feed is dropped.
 			jobHonor.reconcile(
@@ -13034,6 +13051,7 @@ export function createUi( ports: UiPorts ) {
 					uniqueStatusHud.reset();
 					uniqueHistoryHud.reset();
 					eventCalendar.reset();
+					changelogHud.reset();
 					jobHonor.reset();
 					attendance.reset();
 					styria.reset();
@@ -14883,6 +14901,68 @@ export function createUi( ports: UiPorts ) {
 								selected: op.selected,
 								disabled: false
 							} );
+						}
+					}
+					endWindow( admission );
+				}
+				if ( panel === "Achievements" && hudData ) {
+					const admission = beginWindow();
+					// Port-only, not native (#4962): the window's drawing is
+					// hud/achievements-view.ts's ops; admission, the chrome
+					// and the op-to-quad loop stay here.
+					const [px, py] = windowOrigin( "Achievements", [
+						(w - ACHIEVEMENTS_WIDTH) / 2,
+						(h - ACHIEVEMENTS_HEIGHT) / 2,
+						ACHIEVEMENTS_WIDTH,
+						ACHIEVEMENTS_HEIGHT
+					] );
+					windowBox( "Achievements", px, py, ACHIEVEMENTS_WIDTH, ACHIEVEMENTS_HEIGHT );
+					closeButton( px + ACHIEVEMENTS_WIDTH - 26, py + 10, panelCloseId( "Achievements" ) );
+					const ops = achievementsView( {
+						origin: [ px, py ],
+						tile: hudData.windows.ifoption!.GDR_OPTION_BGTILE!.texture,
+						level: game?.progression?.level ?? null
+					} );
+					paths.push( ...achievementsPictures( ops ) );
+					for ( const op of ops ) {
+						if ( op.kind === "tile" ) {
+							quads.push( ...normalTile( op.rect, op.path, resources.size( op.path ), full ) );
+						} else if ( op.kind === "text" ) {
+							quads.push( ...text.quads( op.value, op.rect, full, op.color, {
+								hAlign: op.hAlign,
+								vAlign: op.vAlign
+							} ) );
+						}
+					}
+					endWindow( admission );
+				}
+				if ( panel === "Changelog" && hudData ) {
+					const admission = beginWindow();
+					// Port-only, not native (#4962): the window's drawing is
+					// hud/changelog-view.ts's ops; admission, the chrome
+					// and the op-to-quad loop stay here.
+					const [px, py] = windowOrigin( "Changelog", [
+						(w - CHANGELOG_WIDTH) / 2,
+						(h - CHANGELOG_HEIGHT) / 2,
+						CHANGELOG_WIDTH,
+						CHANGELOG_HEIGHT
+					] );
+					windowBox( "Changelog", px, py, CHANGELOG_WIDTH, CHANGELOG_HEIGHT );
+					closeButton( px + CHANGELOG_WIDTH - 26, py + 10, panelCloseId( "Changelog" ) );
+					const ops = changelogView( {
+						origin: [ px, py ],
+						tile: hudData.windows.ifoption!.GDR_OPTION_BGTILE!.texture,
+						state: changelogHud.state()
+					} );
+					paths.push( ...changelogPictures( ops ) );
+					for ( const op of ops ) {
+						if ( op.kind === "tile" ) {
+							quads.push( ...normalTile( op.rect, op.path, resources.size( op.path ), full ) );
+						} else if ( op.kind === "text" ) {
+							quads.push( ...text.quads( op.value, op.rect, full, op.color, {
+								hAlign: op.hAlign,
+								vAlign: op.vAlign
+							} ) );
 						}
 					}
 					endWindow( admission );
@@ -18883,7 +18963,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					// features open from, drawn from the operations
 					// main-menu-view.ts shapes; its buttons carry the
 					// open-window ids this page already dispatches.
-					const entries = mainMenuEntries( experimental.state().saved );
+					// #4962's entries list only while the shard runs them
+					// (SRO_MAIN_MENU, published at world entry) as well as
+					// their Experimental row; the shell's other children
+					// read their own rows (main-menu-view.ts).
+					const entries = mainMenuEntries( {
+						uniqueHistory: experimental.state().saved.uniqueHistory,
+						mainMenu: experimental.state().saved.mainMenu && next.gameplay?.mainMenu === true
+					} );
 					const height = mainMenuHeight( entries.length );
 					const admission = beginWindow();
 					const menuOps = mainMenuView( {
