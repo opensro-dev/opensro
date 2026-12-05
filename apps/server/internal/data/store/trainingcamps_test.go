@@ -542,10 +542,11 @@ func TestTrainingCampLeaveAndKickNeedNoLife(t *testing.T) {
 
 	now0 := clock.Now().UnixMilli()
 	opened, refusal := s.TrainingCamps().OpenCamp(testDivision, domain.TrainingCampOpening{
-		MasterCharID: master.ID,
-		MinLevel:     60,
-		Fee:          0,
-		NowMs:        now0,
+		MasterCharID:  master.ID,
+		MinLevel:      60,
+		Fee:           0,
+		KeeperInReach: true,
+		NowMs:         now0,
 	})
 	if refusal != domain.TrainingCampOpenAccepted {
 		t.Fatalf("open camp refused: %d", refusal)
