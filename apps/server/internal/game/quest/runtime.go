@@ -79,6 +79,16 @@ type Runtime struct {
 	InstancePartyFacts func(c *enterworld.Character) InstancePartyFacts
 	InstanceReturn     func(c *enterworld.Character) bool
 	InstanceClose      func(lease instance.Lease)
+	// InSharingParty answers whether the character stands in a party
+	// sharing both experience and items - the auto-share pair a party
+	// quest (DivideType 1) requires to be offered, to start and to
+	// count. The action lane owns parties; the composition root wires
+	// it to the kill fan-out's own share test, which reads the party
+	// registry without the division lock, so the kill and drop credit
+	// doors (running inside character doors) may ask it too. Nil in
+	// detached tests - and a party quest then starts for nobody and
+	// counts for nobody.
+	InSharingParty func(c *enterworld.Character) bool
 	// SpawnExitGate raises a quest instance's exit gate beside the point
 	// its boss fell, and RemoveExitGates takes a world's gates down when
 	// its layer closes (action/questgate.go). Nil raises nothing.
@@ -358,6 +368,19 @@ func recordProgress(record enterworld.ActiveQuestRecord) uint32 {
 
 /*
 ================
+inSharingParty
+
+Whether the character stands in a party sharing experience and
+items, through the wired probe; an unwired runtime answers no, so a
+party quest's offer and counting stay shut rather than open.
+================
+*/
+func (rt *Runtime) inSharingParty(character *enterworld.Character) bool {
+	return rt.InSharingParty != nil && rt.InSharingParty(character)
+}
+
+/*
+================
 StartQuest
 
 Acceptance validates availability and plans delivery grants before adding
@@ -415,6 +438,13 @@ func (rt *Runtime) StartQuest(character *enterworld.Character, codename string) 
 		}
 		if !prerequisitesMet(character, def) {
 			refusal = fmt.Errorf("quest start: %s prerequisites are incomplete", codename)
+			return false
+		}
+		// A party quest (DivideType 1) starts only in a party sharing
+		// experience and items, the native divide type's party test at
+		// the offer; the giver holds the same gate in OptionsForNpc.
+		if def.StartParty() && !rt.inSharingParty(character) {
+			refusal = fmt.Errorf("quest start: %s requires a party sharing experience and items", codename)
 			return false
 		}
 		level := int64(1)
@@ -558,6 +588,9 @@ func (rt *Runtime) OptionsForNpc(character *enterworld.Character, npcCodename st
 	if character.Level != nil {
 		level = *character.Level
 	}
+	// A party quest (DivideType 1) is offered only in a party sharing
+	// experience and items; without one the giver offers nothing.
+	sharingParty := rt.inSharingParty(character)
 	var completes, offers []NpcOption
 	for _, def := range rt.Defs.All() {
 		if def.StartNpcCodename == "" || (def.CountryByte != 3 && int(def.CountryByte) != country) {
@@ -633,7 +666,7 @@ func (rt *Runtime) OptionsForNpc(character *enterworld.Character, npcCodename st
 		}
 		// The level gates taking a quest, never reporting one already taken:
 		// a character that lost a level keeps its turn-in (as MarkerStates).
-		if !active && admissionLevel(def) <= level && rt.canAcceptAgain(character, def) && prerequisitesMet(character, def) && rt.calendarAvailable(def, false) && questNpcMatches(def, def.StartNpcCodename, npcCodename) {
+		if !active && admissionLevel(def) <= level && rt.canAcceptAgain(character, def) && prerequisitesMet(character, def) && rt.calendarAvailable(def, false) && (!def.StartParty() || sharingParty) && questNpcMatches(def, def.StartNpcCodename, npcCodename) {
 			prompt, accept, row := def.OfferPromptSymbol, def.AcceptResponseSymbol, def.OfferAcceptRowSymbol
 			// The server's configured-event dispatch: DifferentString only selects the
 			// after-one-clear offer when the persisted completion count > 0.

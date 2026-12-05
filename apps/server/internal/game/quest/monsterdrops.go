@@ -137,6 +137,12 @@ func (rt *Runtime) MonsterDropsFor(c *enterworld.Character, monster string, rari
 		if !ok || def.TimeLimitMinutes > 0 && record.RemainingMinutes == 0 || waitingBranch(def, record) {
 			continue
 		}
+		// A party quest's (DivideType 1) gathering drops count only
+		// while its holder stands in a party sharing experience and
+		// items, exactly as its kill counting does (kill.go).
+		if def.StartParty() && !rt.inSharingParty(c) {
+			continue
+		}
 		for i := 0; i < missionCount(def); i++ {
 			m := missionDefinition(def, i)
 			out = append(out, missionMonsterDrops(c, m, monster, rarity, fast, roll)...)
