@@ -463,7 +463,23 @@ func (rt *Runtime) questKillSharePending(divisionID string, killer *enterworld.C
 	if rt.QuestKillTakers == nil || rt.UpdateQuestKillFor == nil {
 		return false
 	}
-	party := rt.rewardPartyOf(divisionID, enterworld.ObjectIDForCharacter(killer))
+	return rt.CharacterInSharingParty(divisionID, killer)
+}
+
+/*
+================
+CharacterInSharingParty
+
+Whether the character stands in a party sharing experience and items
+(the questKillShareOptions pair). The quest lane's party-quest
+(StartParty) gates ask it through the composition root; like the
+pending test above it reads the party registry only, so the credit
+doors running behind character doors may ask it without taking the
+division lock.
+================
+*/
+func (rt *Runtime) CharacterInSharingParty(divisionID string, c *enterworld.Character) bool {
+	party := rt.rewardPartyOf(divisionID, enterworld.ObjectIDForCharacter(c))
 	return party != nil && party.Options&questKillShareOptions == questKillShareOptions
 }
 

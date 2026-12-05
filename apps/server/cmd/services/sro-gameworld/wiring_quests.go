@@ -57,6 +57,9 @@ func (game *gameplayPlane) wireQuestDoors(quests *quest.Runtime) {
 	quests.SelectedMonster = func(character *enterworld.Character) (string, simulation.Spawn, bool) {
 		return game.items.SelectedMonster(game.divisionID, character)
 	}
+	quests.InSharingParty = func(character *enterworld.Character) bool {
+		return game.items.CharacterInSharingParty(game.divisionID, character)
+	}
 	game.wireQuestProgrammes(quests)
 	game.items.CanPlaceQuestTrap = quests.CanPlaceTrap
 	game.items.CaptureQuestTrap = quests.CaptureQuestTrap
