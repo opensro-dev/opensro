@@ -134,8 +134,8 @@ export function createPaletteStreams( model: CharacterModel, capacity: number ) 
 	gpuStream
 
 	Hands a changed stream's samples to the GPU pass. A refused pose's slot
-	holds the identity palette (the bind pose): no CPU palette is ever built
-	for drawing while a GPU pass exists. A batch the pass declines (a rig or
+	holds the identity palette, a pose with no clip its bind palette
+	(writeUnsampled). A batch the pass declines (a rig or
 	clip set past its limits, a budget, an invalid sample) is named, and
 	every slot of it holds the identity palette: the stream's revision still
 	advances, so its data is uploaded as it stands, and stale or zero words
@@ -151,7 +151,7 @@ export function createPaletteStreams( model: CharacterModel, capacity: number ) 
 		const stride = stream.primitive.joints.length * PALETTE_FLOATS;
 		stream.sampled.fill( 0 );
 		for ( let i = 0; i < ordered.length; i++ ) {
-			if ( samples[i] === null ) writeIdentity( stream.data, i * stride, stream.primitive.joints.length );
+			if ( samples[i] === null ) writeUnsampled( stream, ordered[i]!, i * stride );
 		}
 		// A stream whose every pose has no sample (a model with no clip
 		// admitted) is its bind palette, just written: the pass has nothing
@@ -163,6 +163,23 @@ export function createPaletteStreams( model: CharacterModel, capacity: number ) 
 		}
 		refusals.push( "batch declined" );
 		writeIdentity( stream.data, 0, ordered.length * stream.primitive.joints.length );
+	}
+	/*
+	================
+	writeUnsampled
+
+	The slot of a pose the GPU pass does not sample. A pose with no clip
+	admitted and no refusal is its model's bind pose (#5658): its own
+	palette, evaluated once, since an identity palette drops the import
+	adapter's root (the mirror and the native offset every joint carries),
+	which drew a clip-less drop mirrored, inside out, and off its ground
+	height. A refused pose keeps the identity palette: no CPU palette is
+	built for drawing while a GPU pass exists.
+	================
+	*/
+	function writeUnsampled( stream: Stream, pose: Pose, at: number ) {
+		if ( pose.gpuRefusal() === null ) pose.palette( stream.primitive, stream.data, at );
+		else writeIdentity( stream.data, at, stream.primitive.joints.length );
 	}
 	/*
 	================

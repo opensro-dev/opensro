@@ -253,7 +253,24 @@ test("a model with no clips draws its bind pose and refuses nothing (#5658)", ()
 	} );
 	assert.equal( asked, 0 );
 	assert.deepEqual( refusals, [] );
-	assert.deepEqual( bank.streams[0].words, BIND_PALETTE, "the stream draws the bind palette" );
+	const bind = new Float32Array( 32 ), reference = createCharacterPose( m );
+	reference.evaluate( "", 0 );
+	reference.palette( m.primitives[0], bind );
+	assert.deepEqual( bank.streams[0].words, bind, "the stream draws the pose's own bind palette" );
+	assert.equal( bank.streams[0].words[29], 3, "the socket joint keeps its 3 units above the root" );
+});
+
+test("a clip-less model with a mirrored root keeps the mirror in its bind palette", () => {
+	// The import adapter's left-handed root (x scaled by -1) over a drop's
+	// one joint: an identity palette drew it mirrored, inside out.
+	const base = model(), root = { ...base.nodes[0], scale: [ -1, 1, 1 ], translation: [ 0, -.75, 0 ] };
+	const m = { ...base, nodes: [ root, base.nodes[1] ], clips: [] };
+	const pose = createCharacterPose( m ), bank = createPaletteStreams( m, 1 );
+	pose.evaluate( "", 0, true, undefined, true );
+	bank.update( [ pose ], () => false );
+	const words = bank.streams[0].words;
+	assert.equal( words[0], -1, "the root's mirror" );
+	assert.equal( words[13], -.75, "the root's offset" );
 });
 
 test("one pose past the GPU layers draws the bind pose, named, beside GPU siblings", () => {
