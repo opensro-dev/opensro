@@ -65,6 +65,22 @@ export function effectProgramKey( path: string ): string {
 
 /*
 ================
+isNasrunEffect
+
+Whether an effect key names Devil's Spirit (SRO_NASRUN) content: the later
+client's transformation sets, imported from its system/avatar_nasrun tree
+(scripts/content/nasrun_import.py's TRANSFORM_EFFECT_PATH). Their EFP data
+is the v1.150 format byte for byte; only the later engine's treatment of
+born instances differs (particle-graph.ts worldSpace).
+================
+*/
+export function isNasrunEffect( key: string ): boolean {
+	const folded = effectProgramKey( key );
+	return folded.slice( folded.lastIndexOf( "/" ) + 1 ).startsWith( "avatar_nasrun" );
+}
+
+/*
+================
 effectProgramModel
 
 The model address an actor names to draw the effect at path.
