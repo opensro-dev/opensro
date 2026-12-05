@@ -91,7 +91,11 @@ const statePath = buildStatePath( "resource-build-fingerprint.json" );
 // v7: the code closure and the pack-layout baseline joined the roots.
 // v14: every setting's answer and every named source's files replace the env
 // knobs and postures.
-const FINGERPRINT_VERSION = 14;
+// v15: a heard build keys only the settings it read (settingsHeard, #5659).
+const FINGERPRINT_VERSION = 15;
+// A heard read whose setting no longer answers (its row is gone): it
+// equals no answer's digest, so the next build misses.
+const MISSING_ANSWER = "missing";
 const DIRECTORY_CONCURRENCY = 32;
 // How deep a directory root's recorded folder hashes go: two levels name
 // "public/assets/images" rather than "public", without one row per file.
@@ -363,7 +367,7 @@ them) names less, never wrongly: the root alone.
 */
 export function movedRoots( recorded, current ) {
 	const moved = [];
-	moved.push( ...movedSettings( recorded.settings ?? {}, current.settings ) );
+	moved.push( ...movedSettings( recorded, current ) );
 	const before = new Map( (recorded.roots ?? []).map( ( root ) => [ root.label, root ] ) );
 	for ( const root of current.roots ) {
 		const old = before.get( root.label );
@@ -535,6 +539,7 @@ export async function writeRecordedFingerprint( fingerprint ) {
 				hash: fingerprint.hash,
 				fileCount: fingerprint.fileCount,
 				settings: fingerprint.settings,
+				...(fingerprint.settingsHeard ? { settingsHeard: true } : {}),
 				roots: fingerprint.roots,
 				recordedAt: new Date().toISOString()
 			},
@@ -549,13 +554,36 @@ export async function writeRecordedFingerprint( fingerprint ) {
 ================
 movedSettings
 
-The reads whose digest differs between two settings parts, a read
-only one holds included, as "setting <read>".
+The reads whose digest differs between a recorded fingerprint's settings
+and the current answers, as "setting <read>". A record whose build heard
+its reads (settingsHeard, heardSettingsPart) compares those reads alone,
+a read that no longer answers included: a row nothing read moves nothing
+(#5659). Any other record compares every read either side holds.
 ================
 */
 function movedSettings( recorded, current ) {
-	const reads = [ ...new Set( [ ...Object.keys( recorded ), ...Object.keys( current ) ] ) ].sort();
-	return reads.filter( read => recorded[read] !== current[read] ).map( read => `setting ${read}` );
+	const was = recorded.settings ?? {};
+	const reads = recorded.settingsHeard === true ?
+		Object.keys( was ) :
+		[ ...new Set( [ ...Object.keys( was ), ...Object.keys( current.settings ) ] ) ];
+	return reads.sort().filter( read => was[read] !== current.settings[read] ).map( read => `setting ${read}` );
+}
+
+/*
+================
+heardSettingsPart
+
+The fingerprint a heard build records (build_sro_resources.mjs, through
+heardSettings.mjs hearBuild): its settings narrowed to the reads it heard,
+each by its answer, and marked settingsHeard. A build whose account is
+partial (unheard: a child with no sink, a lane keyed on every answer)
+keeps every answer, as before.
+================
+*/
+export function heardSettingsPart( fingerprint, { settings, unheard } ) {
+	if ( unheard ) return fingerprint;
+	const heard = Object.fromEntries( settings.map( read => [ read, fingerprint.settings[read] ?? MISSING_ANSWER ] ) );
+	return { ...fingerprint, settings: heard, settingsHeard: true };
 }
 
 /*
@@ -567,7 +595,7 @@ says, or is new or gone: a miss even when every root holds.
 ================
 */
 export function settingsMoved( recorded, current ) {
-	return movedSettings( recorded.settings ?? {}, current.settings ).length > 0;
+	return movedSettings( recorded, current ).length > 0;
 }
 
 /*
