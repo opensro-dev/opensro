@@ -29,6 +29,15 @@ const ASYNC_OWNERS = [
 	runtime + "assets/worker/packs/packs.ts",
 	runtime + "assets/worker/packs/blocks.ts",
 	runtime + "assets/worker/packs/persistent.ts",
+	// The persistent store's owners: its admission queue, open, legacy
+	// cache, budget, inventory rebuild, publication and reads.
+	runtime + "assets/worker/packs/store/admission.ts",
+	runtime + "assets/worker/packs/store/open.ts",
+	runtime + "assets/worker/packs/store/legacy.ts",
+	runtime + "assets/worker/packs/store/budget.ts",
+	runtime + "assets/worker/packs/store/rebuild.ts",
+	runtime + "assets/worker/packs/store/publication.ts",
+	runtime + "assets/worker/packs/store/read.ts",
 	// The cross-window block lock and its hold (#4324).
 	runtime + "assets/worker/packs/shared-blocks.ts",
 	runtime + "assets/worker/world/resources/resources.ts",
@@ -204,14 +213,14 @@ export const rules = {
 		runtime + "simulation/worker/clock/clock.ts",
 		runtime + "assets/worker/loader.ts",
 		runtime + "assets/worker/install.ts",
-		runtime + "assets/worker/packs/persistent.ts",
+		runtime + "assets/worker/packs/store/admission.ts",
 		runtime + "simulation/worker/network/network.ts",
 		uiBridge
 	],
 	clearTimeout: [
 		runtime + "simulation/worker/clock/clock.ts",
 		runtime + "assets/worker/loader.ts",
-		runtime + "assets/worker/packs/persistent.ts",
+		runtime + "assets/worker/packs/store/admission.ts",
 		runtime + "simulation/worker/network/network.ts",
 		uiBridge
 	],
@@ -257,7 +266,9 @@ export const rules = {
 	unconfigure: [ surface ],
 	addEventListener: [
 		runtime + "assets/worker/loader.ts", // AbortSignal releases a pending download backoff.
-		runtime + "assets/worker/packs/persistent.ts", // Cancellation releases a cache waiter, retaining native admission.
+		// Cancellation releases a cache waiter, retaining native admission.
+		runtime + "assets/worker/packs/store/admission.ts",
+		runtime + "assets/worker/packs/store/open.ts",
 		// Cancellation releases a read waiting on a shared pack or manifest
 		// download (untilCancelled); the listener is removed on every exit.
 		runtime + "assets/worker/packs/packs.ts",

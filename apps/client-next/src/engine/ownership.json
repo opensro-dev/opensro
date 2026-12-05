@@ -262,6 +262,17 @@
     "src/engine/runtime/viewer-runtime.ts": "src/viewer.ts"
   },
   "internals": {
+    "src/engine/runtime/assets/worker/packs/store/admission.ts": "src/engine/runtime/assets/worker/packs/persistent.ts",
+    "src/engine/runtime/assets/worker/packs/store/budget.ts": "src/engine/runtime/assets/worker/packs/persistent.ts",
+    "src/engine/runtime/assets/worker/packs/store/failures.ts": "src/engine/runtime/assets/worker/packs/persistent.ts",
+    "src/engine/runtime/assets/worker/packs/store/inventory.ts": "src/engine/runtime/assets/worker/packs/persistent.ts",
+    "src/engine/runtime/assets/worker/packs/store/keys.ts": "src/engine/runtime/assets/worker/packs/persistent.ts",
+    "src/engine/runtime/assets/worker/packs/store/legacy.ts": "src/engine/runtime/assets/worker/packs/persistent.ts",
+    "src/engine/runtime/assets/worker/packs/store/open.ts": "src/engine/runtime/assets/worker/packs/persistent.ts",
+    "src/engine/runtime/assets/worker/packs/store/publication.ts": "src/engine/runtime/assets/worker/packs/persistent.ts",
+    "src/engine/runtime/assets/worker/packs/store/read.ts": "src/engine/runtime/assets/worker/packs/persistent.ts",
+    "src/engine/runtime/assets/worker/packs/store/rebuild.ts": "src/engine/runtime/assets/worker/packs/persistent.ts",
+    "src/engine/runtime/assets/worker/packs/store/state.ts": "src/engine/runtime/assets/worker/packs/persistent.ts",
     "src/engine/runtime/runtime-incidents.ts": "src/engine/runtime/runtime.ts",
     "src/engine/runtime/runtime-session-commands.ts": "src/engine/runtime/runtime.ts",
     "src/engine/runtime/runtime-ui-events.ts": "src/engine/runtime/runtime.ts",
