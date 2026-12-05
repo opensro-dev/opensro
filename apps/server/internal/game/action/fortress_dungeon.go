@@ -26,10 +26,12 @@ server's handlers, read in full:
 	        price is the entry's (#5726 slice 3), and the union hears
 	        the opening with the timer's notices (slice 5).
 
-The query answers {action, 1, u32 fortress, u8 creations today,
-u8 open, [u8 players inside], u8 free admission}: the last byte is a
-standing layer's re-entry grant, which the entry slice records - no
-entry exists yet, so it is 0 for everyone (slice 3 fills it in).
+The answers are the later server's own shapes, with no fortress id
+(the window asked about one fortress): the query answers {action, 1,
+u8 creations today, u8 open, [u8 players inside], u8 free admission}
+and a creation {action, 1, u8 1}. The last query byte is a standing layer's
+re-entry grant, which the entry slice records - no entry exists yet,
+so it is 0 for everyone (slice 3 fills it in).
 
 ===========================================================================
 */
@@ -56,6 +58,10 @@ const (
 	dungeonErrOpenFailed  uint8 = 0x45 // 0x2845: the layer would not open
 	dungeonErrWarWindow   uint8 = 0x4b // 0x284B: the dungeon flag is down
 )
+
+// dungeonCreated is the creation answer's last byte: the later server
+// writes a constant 1 after the success byte.
+const dungeonCreated uint8 = 1
 
 /*
 ================
@@ -123,7 +129,7 @@ func (rt *Runtime) fortressDungeonQuery(division string, c *enterworld.Character
 	}
 	creations, _ := rt.Fortresses.RefreshDungeonCreations(division, request.Fortress, rt.Now())
 	snapshot, _ := rt.Fortresses.Dungeon(division, request.Fortress)
-	w := wire.NewWriter(16).U8(request.Action).U8(1).U32(request.Fortress).U8(uint8(creations))
+	w := wire.NewWriter(8).U8(request.Action).U8(1).U8(uint8(creations))
 	if !snapshot.Open {
 		w.U8(0)
 	} else {
@@ -188,7 +194,7 @@ func (rt *Runtime) fortressDungeonCreate(division string, c *enterworld.Characte
 		rt.releaseDungeonLayer(division, lease)
 		return fortressRefusal(request.Action, fortressErrUnknown)
 	}
-	payload := wire.NewWriter(7).U8(request.Action).U8(1).U32(request.Fortress).Payload()
+	payload := wire.NewWriter(3).U8(request.Action).U8(1).U8(dungeonCreated).Payload()
 	return OpResult{Frames: []wire.Frame{{Opcode: opFortressInteractionResult, Payload: payload}}}
 }
 

@@ -118,15 +118,15 @@ TestDungeonManagerAnswersTheWindow
 */
 func TestDungeonManagerAnswersTheWindow(t *testing.T) {
 	d := dungeonManagerFixture(t, 1)
-	closed := []byte{siege.ActionDungeonQuery, 1, 1, 0, 0, 0, 0, 0, 0}
+	closed := []byte{siege.ActionDungeonQuery, 1, 0, 0, 0}
 	if got := dungeonAnswer(t, d, siege.ActionDungeonQuery, fortressTaxTestID); !bytes.Equal(got, closed) {
 		t.Fatalf("closed cave query = %x, want %x", got, closed)
 	}
-	created := []byte{siege.ActionDungeonCreate, 1, 1, 0, 0, 0}
+	created := []byte{siege.ActionDungeonCreate, 1, 1}
 	if got := dungeonAnswer(t, d, siege.ActionDungeonCreate, fortressTaxTestID); !bytes.Equal(got, created) {
 		t.Fatalf("create answer = %x, want %x", got, created)
 	}
-	open := []byte{siege.ActionDungeonQuery, 1, 1, 0, 0, 0, 1, 1, 0, 0}
+	open := []byte{siege.ActionDungeonQuery, 1, 1, 1, 0, 0}
 	if got := dungeonAnswer(t, d, siege.ActionDungeonQuery, fortressTaxTestID); !bytes.Equal(got, open) {
 		t.Fatalf("open cave query = %x, want %x", got, open)
 	}
@@ -239,11 +239,11 @@ func TestDungeonDailyCountRestartsOnQuery(t *testing.T) {
 	if got := dungeonAnswer(t, d, siege.ActionDungeonCreate, fortressTaxTestID); !bytes.Equal(got, spent) {
 		t.Fatalf("create over yesterday's spent count = %x, want the raw-count refusal %x", got, spent)
 	}
-	fresh := []byte{siege.ActionDungeonQuery, 1, 1, 0, 0, 0, 0, 0, 0}
+	fresh := []byte{siege.ActionDungeonQuery, 1, 0, 0, 0}
 	if got := dungeonAnswer(t, d, siege.ActionDungeonQuery, fortressTaxTestID); !bytes.Equal(got, fresh) {
 		t.Fatalf("new-day query = %x, want the restarted count %x", got, fresh)
 	}
-	created := []byte{siege.ActionDungeonCreate, 1, 1, 0, 0, 0}
+	created := []byte{siege.ActionDungeonCreate, 1, 1}
 	if got := dungeonAnswer(t, d, siege.ActionDungeonCreate, fortressTaxTestID); !bytes.Equal(got, created) {
 		t.Fatalf("create after the refresh = %x, want %x", got, created)
 	}
@@ -253,7 +253,7 @@ func TestDungeonDailyCountRestartsOnQuery(t *testing.T) {
 	if got := dungeonAnswer(t, d, siege.ActionDungeonCreate, fortressTaxTestID); !bytes.Equal(got, spent) {
 		t.Fatalf("create at today's limit = %x, want the refusal %x", got, spent)
 	}
-	spentQuery := []byte{siege.ActionDungeonQuery, 1, 1, 0, 0, 0, 2, 0, 0}
+	spentQuery := []byte{siege.ActionDungeonQuery, 1, 2, 0, 0}
 	if got := dungeonAnswer(t, d, siege.ActionDungeonQuery, fortressTaxTestID); !bytes.Equal(got, spentQuery) {
 		t.Fatalf("query at today's limit = %x, want the standing count %x", got, spentQuery)
 	}
