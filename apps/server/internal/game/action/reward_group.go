@@ -645,5 +645,53 @@ func (rt *Runtime) settleMonsterInsideDoorCounted(division string, actor *enterw
 	// (winter_missions.go).
 	rt.reportWinterKill(division, killer, impact.Instance, now)
 	rt.Monsters.ArmNestFromReward(division, impact.Instance.Gid, count)
+	// A linked god's death struck its body dead in the same killer's
+	// name (the impact carries the strike): the body settles here as
+	// the killer's own kill, folded into the same publication.
+	if linked := impact.LinkedFatal; linked != nil && linked.Fatal {
+		rt.settleLinkedBody(division, actor, roster, linked, now, countSeals, &out)
+	}
 	return out
+}
+
+/*
+================
+settleLinkedBody
+
+Settles a struck linked body (impact.LinkedFatal) at its own resting
+place as the same killer's kill: its drops, experience and quest
+shares fold into the god's settlement, its death frame joins the
+kill's frames, and its defeat is queued like any kill's so the corpse
+retires on the same clock.
+================
+*/
+func (rt *Runtime) settleLinkedBody(division string, actor *enterworld.Character, roster rewardRoster, linked *simulation.MonsterDamageResult, now int64, countSeals bool, out *monsterSettlement) {
+	pose := monster.Pose{}
+	if mover, exists := rt.Monsters.Mover(division, linked.Instance.Gid); exists {
+		pose = mover.LivePoseAt(now, nil)
+	}
+	body := rt.settleMonsterInsideDoorCounted(division, actor, roster, *linked, pose, now, countSeals)
+	out.absorbLinked(body)
+	frame := monsterLifeDeadFrame(linked.Instance.Gid)
+	out.actorFrames = append(out.actorFrames, frame)
+	out.public = append(out.public, frame)
+	rt.queueMonsterDefeat(division, linked.Instance.Gid, now+monsterDeathPresentationRetention.Milliseconds())
+}
+
+/*
+================
+absorbLinked
+
+Folds a linked body's settlement into its god's: every lane of
+frames, the drops and the deferred quest shares join the same
+publication.
+================
+*/
+func (out *monsterSettlement) absorbLinked(body monsterSettlement) {
+	out.actorFrames = append(out.actorFrames, body.actorFrames...)
+	out.public = append(out.public, body.public...)
+	out.otherPublic = append(out.otherPublic, body.otherPublic...)
+	out.others = append(out.others, body.others...)
+	out.drops = append(out.drops, body.drops...)
+	out.questShares = append(out.questShares, body.questShares...)
 }

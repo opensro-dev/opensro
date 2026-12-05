@@ -61,6 +61,11 @@ type residentMonster struct {
 	siegeGuildID        uint32
 	// Owner decision (port choice): retain the one-shot pillar death latch.
 	templeDeathSummoned bool
+	// The linked-pair bond (monster.Instance.LinkedPartnerGID/LinkedBody):
+	// a linked actor carries state beyond the cold record, so the
+	// archive's equality check keeps the pair resident while linked.
+	linkedPartnerGID uint32
+	linkedBody       bool
 }
 
 // residentMonster.sparse bits: one per sparse transient map.
@@ -242,7 +247,7 @@ func (s *monsterStorage) set(gid uint32, row monster.Instance) {
 	resident := residentMonster{row.ConditionalUsed, sparse, ref, nest, row.Help, row.Motion, row.Spawn,
 		row.NestDetached, row.GMSpawned, row.Arena, row.SpawnHeading, row.TradeVariant, row.BodyStatus, row.StructureState, row.InertScenery, row.CurrentHP, row.DamageSinceSummon, row.LastSummonCommandMs,
 		row.Opponents, row.SummonActionUntilMs, row.SummonerGID,
-		row.SummonSightRange, row.SummonerFollowRange, row.SiegeGuildID, latch}
+		row.SummonSightRange, row.SummonerFollowRange, row.SiegeGuildID, latch, row.LinkedPartnerGID, row.LinkedBody}
 	held := monsterHotSlot{gid: gid, row: resident, maxHP: row.Ref.MaxHP,
 		nestRegion: row.Nest.RegionID, scripted: row.Ref.Scripted()}
 	if exists {
@@ -336,6 +341,8 @@ func (r *residentMonster) fill(dst *monster.Instance, gid uint32) {
 	dst.SummonSightRange = r.summonSightRange
 	dst.SummonerFollowRange = r.summonerFollowRange
 	dst.SiegeGuildID = r.siegeGuildID
+	dst.LinkedPartnerGID = r.linkedPartnerGID
+	dst.LinkedBody = r.linkedBody
 }
 
 /*

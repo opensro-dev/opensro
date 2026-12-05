@@ -84,7 +84,12 @@ func (rt *Runtime) monsterSummon(divisionID string, instance monster.Instance, s
 		}
 		ranges[id] = maximum
 	}
-	if _, ok := rt.Monsters.BeginSummon(divisionID, instance, skill.Summon, nowMs, nowMs+int64(skill.ActionCastingTimeMs), nowMs+int64(duration), ranges); !ok {
+	// The Pharaoh gods pick each child's landing place by the casting
+	// skill's codename; the wave carries it from here, its one
+	// production caller.
+	summon := skill.Summon
+	summon.SkillCodename = skill.Codename
+	if _, ok := rt.Monsters.BeginSummon(divisionID, instance, summon, nowMs, nowMs+int64(skill.ActionCastingTimeMs), nowMs+int64(duration), ranges); !ok {
 		return result
 	}
 	result.Accepted = true

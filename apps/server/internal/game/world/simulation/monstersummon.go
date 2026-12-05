@@ -101,8 +101,9 @@ func (s *MonsterState) createSummonLocked(state *divisionMonsterState, parent mo
 		return nil, false
 	}
 	pose := mover.LivePoseAt(nowMs, nil)
+	parentCodename := parent.Ref.BaseCodename()
 	var created []monster.Instance
-	for _, entry := range skill.Entries {
+	for entryIndex, entry := range skill.Entries {
 		if entry.RefObjID == 0 {
 			continue
 		}
@@ -117,11 +118,9 @@ func (s *MonsterState) createSummonLocked(state *divisionMonsterState, parent mo
 			if s.counter >= domain.MaxMonsterGIDCounter {
 				break
 			}
-			// The banded spawn-radius draw: 70/101 outer third, 20/101
-			// middle, 11/101 inner;
-			// then a uniform radius within that third and a uniform angle.
-			spawn := summonRingPoint(ref.RefObjID, pose, radius, s.randomWord)
-			spawn, valid := s.resolveSpawnGround(spawn, pose.Y)
+			// The banded spawn-radius draw (summonRingPoint), unless
+			// the summoner is a Pharaoh god naming this child's place.
+			spawn, valid := s.resolveSpawnGround(summonSpawnPoint(parentCodename, skill, entryIndex, ref, pose, radius, s.randomWord), pose.Y)
 			if !valid {
 				continue
 			}
@@ -132,6 +131,7 @@ func (s *MonsterState) createSummonLocked(state *divisionMonsterState, parent mo
 				GMSpawned: parent.GMSpawned,
 				Nest:      monster.NestRow{SpawnPoint: spawn, HasRarityOverride: true, RarityOverride: entry.Grade & 15}}
 			child.CurrentHP = child.EffectiveMaxHP()
+			linkSummonedBody(parentCodename, &parent, &child)
 			if tactics, found := monster.ResolveSummonTactics(ref, entry.Grade, s.random); found {
 				child.SummonSightRange = tactics.SightRange
 				child.Nest.NativeTacticsFlags = tactics.NativeFlags
@@ -164,6 +164,44 @@ func (s *MonsterState) createSummonLocked(state *divisionMonsterState, parent mo
 	parent = finishSummonAction(parent, nowMs)
 	state.instances.set(parent.Gid, parent)
 	return created, true
+}
+
+/*
+================
+summonSpawnPoint
+
+One summoned child's landing point: a Pharaoh god's children stand on
+the god's named places (monster.TempleSummonPlace) and consume no ring
+draw; every other summoner's child takes the banded ring draw. The
+caller still owns the ground resolve, so a refused point skips the
+child as before.
+================
+*/
+func summonSpawnPoint(parentCodename string, skill monster.SummonSkill, entryIndex int, ref monster.MonsterRef, pose monster.Pose, radius float64, draw func() uint32) monster.SpawnPoint {
+	if place, named := monster.TempleSummonPlace(parentCodename, skill.SkillCodename, entryIndex, ref.BaseCodename()); named {
+		return normalizeGeneratedMonsterSpawn(monster.SpawnPoint{RefObjID: ref.RefObjID, RegionID: pose.RegionID, X: pose.X + place.X, Y: pose.Y + place.Y, Z: pose.Z + place.Z})
+	}
+	return summonRingPoint(ref.RefObjID, pose, radius, draw)
+}
+
+/*
+================
+linkSummonedBody
+
+Binds a linked body to its god when a summon created one: the body
+stands in the untouchable mode and each side names the other's gid.
+The god's later death strikes the body and the body's own death only
+clears the link; monsterstate applies both transitions.
+================
+*/
+func linkSummonedBody(parentCodename string, parent, child *monster.Instance) {
+	if !monster.LinkedSummonBody(parentCodename, child.Ref.BaseCodename()) {
+		return
+	}
+	child.BodyStatus = monster.LinkedBodyStatus()
+	child.LinkedPartnerGID = parent.Gid
+	child.LinkedBody = true
+	parent.LinkedPartnerGID = child.Gid
 }
 
 // Recovery releases the action reservation. Selector completion already
