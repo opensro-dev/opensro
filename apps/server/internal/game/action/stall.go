@@ -19,8 +19,11 @@ the buyer's client places it (5A3870).
 INFERENCE: four rules follow the v1.150 texts where the GameServer's codes
 have none:
 
-  - a closed stall answers UIIT_MSG_FLEAMARKET_ERR_MARKET_CLOSED (0x0E)
-    and an empty one cannot open (NOTHING_TO_SELL, 0x0C);
+  - a closed stall answers UIIT_MSG_FLEAMARKET_ERR_MARKET_CLOSED (0x0E).
+    (An empty stall opening was once inferred from the NOTHING_TO_SELL
+    text too; #5747 settled it natively - the open arm checks nothing
+    but its value, and the browser client sends the open for an empty
+    stall - so an empty stall opens.);
   - an item whose RefObjCommon CanTrade is 0 or a summoned COS's item
     cannot go on the table (INVALID_OPERATION, 0x05);
   - stalls open only in a world that lives for good (an instance answers
@@ -36,7 +39,7 @@ import (
 	"bytes"
 	"errors"
 	"math"
-	"unicode/utf8"
+	"unicode/utf16"
 
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
@@ -125,6 +128,23 @@ func (rt *Runtime) PlayerMovementInteractionLocked(division, name string) bool {
 
 /*
 ================
+stallTextUnits
+
+The length the stall text caps count: the units of the wide read
+the title and greeting arrive by (wire.Reader.WStr's count), not
+characters. Natively the cap compares the reader's own string
+length to 0x40 (#5747: the create read and the modify arms 6/7);
+on this wire that length is the wide-unit count - the same count
+the client's input clips by - so a character above the BMP,
+carried as a surrogate pair, counts two.
+================
+*/
+func stallTextUnits(text string) int {
+	return len(utf16.Encode([]rune(text)))
+}
+
+/*
+================
 HandleStallCreate
 
 0x7049 [wstr title].
@@ -139,7 +159,7 @@ func (rt *Runtime) HandleStallCreate(division string, c *enterworld.Character, p
 	unlock := rt.lockDivision(division)
 	defer unlock()
 	refuse := func(code uint8) OpResult { return stallAnswer(wire.OpStallCreateResult, code) }
-	if n := utf8.RuneCountInString(title); n == 0 || n > stall.TextLimit {
+	if n := stallTextUnits(title); n == 0 || n > stall.TextLimit {
 		return refuse(wire.StallErrNameLength)
 	}
 	if rt.Stalls.Keeping(division, c.Name) {
@@ -656,7 +676,7 @@ func (rt *Runtime) applyStallEdit(division string, c *enterworld.Character, kind
 		return rt.openStall(division, c, open == 1, network == 1)
 	case wire.StallEditGreeting:
 		greeting, err := r.WStr()
-		if err != nil || r.Done() != nil || utf8.RuneCountInString(greeting) > stall.TextLimit {
+		if err != nil || r.Done() != nil || stallTextUnits(greeting) > stall.TextLimit {
 			return nil, wire.StallErrGreeting
 		}
 		_, _ = rt.Stalls.Edit(division, c.Name, func(s *stall.Stall) error {
@@ -666,7 +686,7 @@ func (rt *Runtime) applyStallEdit(division string, c *enterworld.Character, kind
 		return wire.NewWriter(4 + 2*len(greeting)).WStr(greeting).Payload(), 0
 	case wire.StallEditTitle:
 		title, err := r.WStr()
-		if n := utf8.RuneCountInString(title); err != nil || r.Done() != nil || n == 0 || n > stall.TextLimit {
+		if n := stallTextUnits(title); err != nil || r.Done() != nil || n == 0 || n > stall.TextLimit {
 			return nil, wire.StallErrNameLength
 		}
 		_, _ = rt.Stalls.Edit(division, c.Name, func(s *stall.Stall) error {
@@ -685,26 +705,14 @@ openStall
 Kind 5: opens or closes the stall for business; an opening that asks for
 the stall network registers it there when the owner stands in a town
 (code 1), and answers 0x4A outside one, leaving it unlisted. An opening
-with nothing on the table answers the nothing-to-sell byte: the later
-server lets an empty stall open, but the v1.150 client's stall table
-carries this refusal's string - the client's own rule, kept (#4490
-U18-08).
+with nothing on the table opens it: the native arm checks nothing but
+its value and the server carries no nothing-to-sell refusal, and the
+browser client sends this open for an empty stall too (#5747).
 ================
 */
 func (rt *Runtime) openStall(division string, c *enterworld.Character, open, network bool) ([]byte, uint8) {
 	networkCode := uint8(0)
 	_, err := rt.Stalls.Edit(division, c.Name, func(s *stall.Stall) error {
-		if open {
-			empty := true
-			for _, slot := range s.Slots {
-				if slot != nil {
-					empty = false
-				}
-			}
-			if empty {
-				return stall.ErrClosed
-			}
-		}
 		s.Open = open
 		s.Network = false
 		if open && network {
