@@ -58,6 +58,9 @@ const evidenceTools = new Map();
 const rosterExports = new Map();
 const EVIDENCE_TOOL_ROOT = buildStatePath( "sro-evidence" );
 const EVIDENCE_TOOL_STALE_MS = 60 * 60 * 1000;
+// The prefix of a key the exports could not give (exportedOrUnexportableKey): a
+// key of their inputs, never equal to an export's digest.
+const UNEXPORTABLE_KEY_PREFIX = "unexportable";
 // serverExportsKey under the identity of what the exports read
 // (serverExportsInputs), one record per distinct inputs, whichever checkout.
 // v2: the build settings' answers and the Go variables that change the
@@ -442,6 +445,33 @@ async function serverExportsInputs( serverRoot ) {
 
 /*
 ================
+exportedOrUnexportableKey
+
+serverExportsKey, or, when the exports refuse the textdata they are run
+on, a key of their inputs. A release keys its steps before any of them
+runs, so the exports read the textdata the previous build laid: a switch
+that adds rows to the build (SRO_BATTLE_ARENA's arena kinds, 2026-12-06)
+makes the export refuse that older tree for lacking them, and the release
+stopped before the build that would lay them. The inputs key moves with
+every switch, source and textdata change, so the steps it keys rerun;
+the build runs the same exports again after its imports, where a real
+export fault still stops it.
+================
+*/
+function exportedOrUnexportableKey( inputs ) {
+	try {
+		return serverExportsKey();
+	} catch ( error ) {
+		process.stderr.write(
+			`[npc] server exports unavailable on this textdata; keying on their inputs: ${error.message}
+`
+		);
+		return `${UNEXPORTABLE_KEY_PREFIX}|${inputs}`;
+	}
+}
+
+/*
+================
 cachedServerExportsKey
 
 serverExportsKey, kept beside the identity of its inputs: building the
@@ -466,7 +496,10 @@ export async function cachedServerExportsKey() {
 	} catch {
 		// No record, or a torn one: run the exports.
 	}
-	const key = serverExportsKey();
+	const key = exportedOrUnexportableKey( inputs );
+	// Only an export's own key is kept: the next build, run on the data
+	// this one lays, asks the exports again.
+	if ( key.startsWith( UNEXPORTABLE_KEY_PREFIX ) ) return key;
 	fs.mkdirSync( path.dirname( recordPath ), { recursive: true } );
 	const temporary = `${recordPath}.${process.pid}.tmp`;
 	fs.writeFileSync(
