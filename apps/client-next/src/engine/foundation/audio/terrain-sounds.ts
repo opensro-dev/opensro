@@ -15,7 +15,7 @@ cave pose is region-frame, not sector-local.
 
 import type { Pose } from "@/engine/contracts/gameplay";
 import { base64Bytes } from "@/engine/foundation/assets/base64";
-import { isDungeonRegion } from "@/engine/foundation/world/world-space";
+import { planeKindOf } from "@/engine/foundation/world/plane";
 
 export interface SoundTerrain {
 	readonly regionId: number;
@@ -152,5 +152,5 @@ export function sampleFootstepSurface(
 	pose: Pose,
 	dungeonFloors: boolean
 ): string {
-	return sampleSoundTerrain( dungeonFloors || !isDungeonRegion( pose.regionId ) ? rows : [], pose );
+	return sampleSoundTerrain( dungeonFloors || planeKindOf( pose.regionId ) !== "cave" ? rows : [], pose );
 }
