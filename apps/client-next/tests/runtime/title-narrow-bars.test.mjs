@@ -71,14 +71,16 @@ function titleFixture() {
 		}
 	};
 	const render = ( /** @type {number} */ w, /** @type {number} */ h ) =>
-		owner.render( state, w, h, "", "", [], "", false, false, {
-			hover: null,
-			pressed: null,
-			focus: null,
-			now: 1000,
-			draft: "",
-			offset: 0,
-			message: ""
+		owner.render( state, {
+			w,
+			h,
+			account: "",
+			password: "",
+			servers: [],
+			selected: "",
+			pending: false,
+			serverList: false,
+			input: { hover: null, pressed: null, focus: null, now: 1000, draft: "", offset: 0, message: "" }
 		} );
 	render( 1024, 768 );
 	render( 1024, 768 );

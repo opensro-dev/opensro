@@ -82,7 +82,7 @@ A world-anchored quad on screen, or null behind the eye or outside the
 depth range. Its rect is an offset from the projected anchor.
 ================
 */
-function projectWorldAnchor(
+export function projectWorldAnchor(
 	q: UiQuad,
 	scene: UiScene,
 	world: { origin: number; matrix: Float32Array; },

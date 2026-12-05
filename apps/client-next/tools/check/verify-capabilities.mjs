@@ -27,8 +27,28 @@ const ASYNC_OWNERS = [
 	// The digest that names and checks content-addressed bytes (packs, references).
 	"src/engine/foundation/assets/sha256.ts",
 	runtime + "assets/worker/packs/packs.ts",
+	// The pack reader's owners: manifests, the HD set, whole packs, large
+	// pack headers and members, and the verified read.
+	runtime + "assets/worker/packs/reader/state.ts",
+	runtime + "assets/worker/packs/reader/manifests.ts",
+	runtime + "assets/worker/packs/reader/hd-set.ts",
+	runtime + "assets/worker/packs/reader/hd-install.ts",
+	runtime + "assets/worker/packs/reader/whole-packs.ts",
+	runtime + "assets/worker/packs/reader/pack-headers.ts",
+	runtime + "assets/worker/packs/reader/members.ts",
+	runtime + "assets/worker/packs/reader/member-bytes.ts",
+	runtime + "assets/worker/packs/reader/reads.ts",
 	runtime + "assets/worker/packs/blocks.ts",
 	runtime + "assets/worker/packs/persistent.ts",
+	// The persistent store's owners: its admission queue, open, legacy
+	// cache, budget, inventory rebuild, publication and reads.
+	runtime + "assets/worker/packs/store/admission.ts",
+	runtime + "assets/worker/packs/store/open.ts",
+	runtime + "assets/worker/packs/store/legacy.ts",
+	runtime + "assets/worker/packs/store/budget.ts",
+	runtime + "assets/worker/packs/store/rebuild.ts",
+	runtime + "assets/worker/packs/store/publication.ts",
+	runtime + "assets/worker/packs/store/read.ts",
 	// The cross-window block lock and its hold (#4324).
 	runtime + "assets/worker/packs/shared-blocks.ts",
 	runtime + "assets/worker/world/resources/resources.ts",
@@ -59,7 +79,9 @@ const device = runtime + "renderer/device/device.ts",
 const pipelines = runtime + "renderer/device/pipelines.ts",
 	images = runtime + "renderer/device/images.ts",
 	geometry = runtime + "renderer/device/geometry.ts";
-const ui = runtime + "renderer/device/ui.ts", uiBridge = runtime + "platform/ui/ui.ts";
+const ui = runtime + "renderer/device/ui.ts",
+	uiAnchors = runtime + "renderer/device/ui-anchors.ts",
+	uiBridge = runtime + "platform/ui/ui.ts";
 const flares = runtime + "renderer/device/flares.ts";
 const bugReport = runtime + "bug-report/bug-report.ts",
 	buildInfo = runtime + "build-info/build-info.ts",
@@ -90,10 +112,41 @@ const portraitReadback = runtime + "renderer/device/portrait-readback.ts";
 // The device's bundle-encoder wrapper: finishes the raw encoder it wraps (#2560).
 const bundleEncoder = runtime + "renderer/device/bundle-encoder.ts";
 const particles = runtime + "renderer/device/particles.ts";
+// The particle pass's owners particles.ts composes: output arenas, input
+// pages, device-bounded batches, the CPU fallback, the GPU graph executor
+// and its graph frames, and the resident input stores they keep.
+const particleParts = [ "arenas", "pages", "batches", "cpu-fallback", "graphs", "graph-frames", "resident" ].map(
+	part => runtime + "renderer/device/particle-" + part + ".ts"
+);
 const indexCull = runtime + "renderer/device/index-cull.ts";
 // The resident GPU weather drops (#4692).
 const weatherParticles = runtime + "renderer/device/weather-particles.ts";
 const objectCull = runtime + "renderer/device/object-cull.ts";
+// Geometry's parts (the split of geometry.ts by responsibility): each owns
+// what geometry owned for its share, on geometry's device and encoder.
+const geometryParts = [
+	"bindings",
+	"instance-tables",
+	"lifetime",
+	"material",
+	"meshes",
+	"palettes",
+	"shadows",
+	"stores",
+	"streams"
+].map( part => runtime + `renderer/device/geometry-${part}.ts` );
+// The GPU-resident character passes geometry prepares on the frame encoder:
+// sockets (with their bone and world readback), cloth and placements.
+const socketPass = runtime + "renderer/device/socket-pass.ts";
+const clothPass = runtime + "renderer/device/cloth-pass.ts";
+const placementPass = runtime + "renderer/device/placement-pass.ts";
+// The skeletal samples: one evaluation a pose, into the shared bone arena,
+// on the animation owner's encoder (animation.ts).
+const skeletalSamples = runtime + "renderer/device/skeletal-samples.ts";
+const boneArena = runtime + "renderer/device/bone-arena.ts";
+const actorTable = runtime + "renderer/device/actor-table.ts";
+const instanceCull = runtime + "renderer/device/instance-cull.ts";
+const characterPasses = [ socketPass, clothPass, placementPass, skeletalSamples, boneArena, actorTable, instanceCull ];
 // The particle pass's resident material frame tables (#4692).
 const particleMaterials = runtime + "renderer/device/particle-materials.ts";
 const geometryUploads = runtime + "renderer/device/geometry-uploads.ts";
@@ -101,6 +154,8 @@ const geometryUploads = runtime + "renderer/device/geometry-uploads.ts";
 const bufferSlabs = runtime + "renderer/device/buffer-slabs.ts";
 const deviceInternals = [
 	allocationMeter,
+	...geometryParts,
+	...characterPasses,
 	// The GPU-resident culls and weather drops (#4692) take the device as
 	// particles.ts does: created and retired by geometry preparation.
 	indexCull,
@@ -116,6 +171,7 @@ const deviceInternals = [
 	geometryUploads,
 	bufferSlabs,
 	ui,
+	uiAnchors,
 	flares,
 	thunder,
 	timing,
@@ -123,6 +179,7 @@ const deviceInternals = [
 	particleQuery,
 	portraitReadback,
 	particles,
+	...particleParts,
 	particleMaterials,
 	shadows,
 	sunShadow,
@@ -169,14 +226,14 @@ export const rules = {
 		runtime + "simulation/worker/clock/clock.ts",
 		runtime + "assets/worker/loader.ts",
 		runtime + "assets/worker/install.ts",
-		runtime + "assets/worker/packs/persistent.ts",
+		runtime + "assets/worker/packs/store/admission.ts",
 		runtime + "simulation/worker/network/network.ts",
 		uiBridge
 	],
 	clearTimeout: [
 		runtime + "simulation/worker/clock/clock.ts",
 		runtime + "assets/worker/loader.ts",
-		runtime + "assets/worker/packs/persistent.ts",
+		runtime + "assets/worker/packs/store/admission.ts",
 		runtime + "simulation/worker/network/network.ts",
 		uiBridge
 	],
@@ -222,10 +279,12 @@ export const rules = {
 	unconfigure: [ surface ],
 	addEventListener: [
 		runtime + "assets/worker/loader.ts", // AbortSignal releases a pending download backoff.
-		runtime + "assets/worker/packs/persistent.ts", // Cancellation releases a cache waiter, retaining native admission.
+		// Cancellation releases a cache waiter, retaining native admission.
+		runtime + "assets/worker/packs/store/admission.ts",
+		runtime + "assets/worker/packs/store/open.ts",
 		// Cancellation releases a read waiting on a shared pack or manifest
 		// download (untilCancelled); the listener is removed on every exit.
-		runtime + "assets/worker/packs/packs.ts",
+		runtime + "assets/worker/packs/reader/state.ts",
 		// AbortSignal cancels a stalled body read; the listener is removed on every exit.
 		"src/engine/foundation/assets/read-bytes.ts",
 		runtime + "platform/telemetry.ts",
@@ -290,6 +349,33 @@ for (
 		"popErrorScope"
 	]
 ) rules[name].push( geometry );
+for (
+	const name of [
+		"createBuffer",
+		"createTexture",
+		"createBindGroup",
+		"writeBuffer",
+		"writeTexture",
+		"pushErrorScope",
+		"popErrorScope",
+		"createSampler"
+	]
+) rules[name] ??= [], rules[name].push( ...geometryParts );
+// The character passes: their shaders, layouts, pipelines, buffers and
+// bind groups, encoded by geometry preparation; sockets map their readback.
+for (
+	const name of [
+		"createShaderModule",
+		"createBindGroupLayout",
+		"createPipelineLayout",
+		"createComputePipelineAsync",
+		"createBuffer",
+		"createBindGroup",
+		"writeBuffer",
+		"beginComputePass"
+	]
+) rules[name] ??= [], rules[name].push( ...characterPasses );
+for ( const name of [ "mapAsync", "getMappedRange" ] ) rules[name].push( socketPass );
 // The sun cascade's comparison sampler (bindings 13/14) is geometry-owned:
 // every world draw binds it, so it lives with the draws' other samplers.
 rules.createSampler.push( geometry );
@@ -315,7 +401,7 @@ for (
 		"writeTexture",
 		"copyExternalImageToTexture"
 	]
-) rules[name].push( ui );
+) rules[name].push( ui, uiAnchors );
 for (
 	const name of [
 		"createShaderModule",
@@ -360,7 +446,7 @@ for (
 		"writeBuffer",
 		"beginComputePass"
 	]
-) rules[name].push( particles );
+) rules[name].push( particles, ...particleParts );
 // The terrain index cull (index-cull.ts), like skinning, is encoded by
 // geometry preparation on the frame encoder into the draws' own buffers.
 for (
@@ -601,10 +687,13 @@ export function verifyCapabilities( base = root ) {
 				!([
 					animation,
 					particles,
+					...particleParts,
 					indexCull,
 					weatherParticles,
 					objectCull,
 					geometry,
+					...geometryParts,
+					...characterPasses,
 					shadows,
 					sunShadow,
 					waterReflection,

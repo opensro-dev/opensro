@@ -10,10 +10,12 @@ remain authoritative; one-shot clip time excludes the native entry blend.
 */
 import { actionCursor, actionStageEvents } from "./action-time";
 import type { AnimationMetadata } from "./animation-metadata";
-import type { CharacterLayer } from "@/engine/contracts/character";
+import type { CharacterLayer, LayerClock } from "@/engine/contracts/character";
 import { animationActivation, type AnimationActivation } from "./animation-activation";
+import { NO_CLOCK_END } from "./gpu-pose-layers";
 const ACTION_BLEND_MS = 200;
 const ACTION_BLEND_SECONDS = 0.2;
+const MS_PER_SECOND = 1000;
 
 /*
 ================
@@ -143,9 +145,60 @@ function actionSampleTime( phase: ActionPhase, age: number, loop: boolean, rate 
 
 /*
 ================
+phaseClock
+
+The line the current phase's layer follows (LayerClock): actionSampleTime
+and its entry blend before their clamps.
+================
+*/
+function phaseClock( clock: ActionSchedule, phase: ActionPhase, now: number ): LayerClock {
+	const rate = clock.phaseRate ?? 1, age = now - clock.started;
+	return {
+		at: now,
+		time: (age * MS_PER_SECOND - ACTION_BLEND_MS) * rate / MS_PER_SECOND,
+		rate,
+		weight: age / ACTION_BLEND_SECONDS,
+		weightRate: 1 / ACTION_BLEND_SECONDS,
+		end: (phase.definition.durationMs - 1) / MS_PER_SECOND
+	};
+}
+
+/*
+================
+installationClock
+
+The line an installed WAIT or outgoing action follows: its time as
+actionSampleTime reads it, its weight the piece of its blend now runs,
+the entry ramp until it stops and its exit after.
+================
+*/
+function installationClock( row: ActionInstallation, now: number ): LayerClock {
+	const rate = row.rate, age = now - row.started, entry = row.loop ? row.rate : 1;
+	const time = (age * MS_PER_SECOND - (row.loop ? 0 : ACTION_BLEND_MS)) * rate / MS_PER_SECOND;
+	const end = row.loop ? NO_CLOCK_END : (row.phase.definition.durationMs - 1) / MS_PER_SECOND;
+	if ( now < row.stopped ) {
+		const weightRate = entry / ACTION_BLEND_SECONDS;
+		return { at: now, time, rate, weight: age * weightRate, weightRate, end };
+	}
+	const exit = row.exitRate ?? entry;
+	const entered = Math.min( 1, Math.max( 0, row.stopped - row.started ) * entry / ACTION_BLEND_SECONDS );
+	return {
+		at: now,
+		time,
+		rate,
+		weight: entered * (1 - (now - row.stopped) * exit / ACTION_BLEND_SECONDS),
+		weightRate: -entered * exit / ACTION_BLEND_SECONDS,
+		end
+	};
+}
+
+/*
+================
 actionLayers
 
-Pose sampling and key dispatch must use the same held clip cursor.
+Pose sampling and key dispatch must use the same held clip cursor. Each
+layer carries its line (phaseClock, installationClock), so the GPU runs a
+steady phase with no new sample.
 ================
 */
 export function actionLayers( clock: ActionSchedule, now: number ): CharacterLayer[] {
@@ -164,7 +217,8 @@ export function actionLayers( clock: ActionSchedule, now: number ): CharacterLay
 				rate: clock.phaseRate ?? 1,
 				weight,
 				lane: "event",
-				activation: clock.activation ??= animationActivation( clock.started )
+				activation: clock.activation ??= animationActivation( clock.started ),
+				clock: phaseClock( clock, phase, now )
 			} );
 		}
 	}
@@ -190,7 +244,8 @@ export function actionLayers( clock: ActionSchedule, now: number ): CharacterLay
 				rate: row.rate,
 				weight,
 				lane: row.loop ? "timed" : "event",
-				activation: row.activation
+				activation: row.activation,
+				clock: installationClock( row, now )
 			} );
 		}
 	}

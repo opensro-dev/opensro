@@ -513,9 +513,9 @@ types gate fails when CharacterActor gains a field this list lacks; the
 clock fields are the entry's and are left out.
 ================
 */
-/** @returns {[ Required<Omit<import("../../src/engine/contracts/character").CharacterActor, "layers" | "modelAnimation">>, any ] } */
+/** @returns {[ Required<Omit<import("../../src/engine/contracts/character").CharacterActor, "layers" | "modelAnimation" | "clock">>, any ] } */
 function everyField() {
-	/** @type {Required<Omit<import("../../src/engine/contracts/character").CharacterActor, "layers" | "modelAnimation">>} */
+	/** @type {Required<Omit<import("../../src/engine/contracts/character").CharacterActor, "layers" | "modelAnimation" | "clock">>} */
 	const a = {
 		shadowSize: 1,
 		shadowAttachment: false,

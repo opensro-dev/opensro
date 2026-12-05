@@ -11,7 +11,7 @@ Their chunks must never be interpreted as one sampling session.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readProfiles, forEachSample } from "../../tools/perf/core/trace.mjs";
-import { createCaptures } from "../../tools/perf/core/client.mjs";
+import { createCaptures } from "../../tools/perf/core/captures.mjs";
 
 test("a capture refuses duplicate CPU samplers before starting browser instrumentation", async () => {
 	const page = /** @type {import("playwright-core").Page} */ ({});

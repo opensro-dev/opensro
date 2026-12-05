@@ -11,7 +11,7 @@ the GPU sampling source, not the binding layout or retained buffer identity.
 import type { CharacterGpuSample, CharacterModel } from "@/engine/contracts/character";
 import type { createCharacterPose } from "@/engine/foundation/animation/animation-pose";
 import { paletteBindings } from "@/engine/foundation/animation/palette-bindings";
-import type { GeometryCommands } from "../internal/gpu-contract";
+import type { GeometryCommands, GpuBonesRequest } from "../internal/gpu-contract";
 // Floats in one palette matrix.
 const PALETTE_FLOATS = 16;
 // The diagonal words of a 4x4 matrix.
@@ -45,6 +45,9 @@ type Stream = {
 	revision: number;
 	mappingChanged: boolean;
 	cpuValid: boolean;
+	// Which slots the GPU pass sampled when the stream last changed: their
+	// bone transforms (device/animation.ts) hold the slot's pose.
+	sampled: Uint8Array;
 };
 
 /*
@@ -74,15 +77,28 @@ export function createPaletteStreams( model: CharacterModel, capacity: number ) 
 				words: data.subarray( 0, 0 ),
 				revision: 0,
 				mappingChanged: true,
-				cpuValid: true
+				cpuValid: true,
+				sampled: new Uint8Array( capacity )
 			};
 			canonical.set( key, stream );
 		}
 		return stream;
 	} );
+	// The stream whose GPU bone transforms place this batch's poses: the
+	// first with joints (the skeletal pass refuses a jointless one).
+	const boneStream = [ ...canonical.values() ].find( stream => stream.primitive.joints.length > 0 );
 	// Why each pose of the last update drew without a palette: the GPU pass
 	// refused it (gpuRefusal) or declined its batch. Reused every update.
 	const refusals: string[] = [];
+	// Each distinct pose's revision, and the request handed to the GPU pass:
+	// both reused every update. A pose is its skeletal sample's owner, so
+	// every stream of every batch drawing it shares one evaluation.
+	const versions: number[] = [];
+	// Each distinct pose's GPU sample (null for a refused or CPU pose),
+	// read only on an update where a stream changed: a steady crowd's
+	// clocked poses keep their revisions, so none is read.
+	const samples: (CharacterGpuSample | null)[] = [];
+	let request: GpuBonesRequest | undefined;
 	/*
 	================
 	collect
@@ -118,8 +134,8 @@ export function createPaletteStreams( model: CharacterModel, capacity: number ) 
 	gpuStream
 
 	Hands a changed stream's samples to the GPU pass. A refused pose's slot
-	holds the identity palette (the bind pose): no CPU palette is ever built
-	for drawing while a GPU pass exists. A batch the pass declines (a rig or
+	holds the identity palette, a pose with no clip its bind palette
+	(writeUnsampled). A batch the pass declines (a rig or
 	clip set past its limits, a budget, an invalid sample) is named, and
 	every slot of it holds the identity palette: the stream's revision still
 	advances, so its data is uploaded as it stands, and stale or zero words
@@ -133,16 +149,88 @@ export function createPaletteStreams( model: CharacterModel, capacity: number ) 
 		source: CharacterModel
 	) {
 		const stride = stream.primitive.joints.length * PALETTE_FLOATS;
+		stream.sampled.fill( 0 );
 		for ( let i = 0; i < ordered.length; i++ ) {
-			if ( samples[i] === null ) writeIdentity( stream.data, i * stride, stream.primitive.joints.length );
+			if ( samples[i] === null ) writeUnsampled( stream, ordered[i]!, i * stride );
 		}
 		// A stream whose every pose has no sample (a model with no clip
 		// admitted) is its bind palette, just written: the pass has nothing
 		// to sample and would decline it (#5658).
 		if ( samples.every( sample => sample === null ) ) return;
-		if ( gpu( stream.data, source, stream.primitive, samples, stream.revision + 1 ) ) return;
+		if ( gpu( bonesRequest( stream, samples, source ) ) ) {
+			for ( let i = 0; i < ordered.length; i++ ) stream.sampled[i] = samples[i] === null ? 0 : 1;
+			return;
+		}
 		refusals.push( "batch declined" );
 		writeIdentity( stream.data, 0, ordered.length * stream.primitive.joints.length );
+	}
+	/*
+	================
+	writeUnsampled
+
+	The slot of a pose the GPU pass does not sample. A pose with no clip
+	admitted and no refusal is its model's bind pose (#5658): its own
+	palette, evaluated once, since an identity palette drops the import
+	adapter's root (the mirror and the native offset every joint carries),
+	which drew a clip-less drop mirrored, inside out, and off its ground
+	height. A refused pose keeps the identity palette: no CPU palette is
+	built for drawing while a GPU pass exists.
+	================
+	*/
+	function writeUnsampled( stream: Stream, pose: Pose, at: number ) {
+		if ( pose.gpuRefusal() === null ) pose.palette( stream.primitive, stream.data, at );
+		else writeIdentity( stream.data, at, stream.primitive.joints.length );
+	}
+	/*
+	================
+	bonesRequest
+
+	The reused request for stream's GPU sampling at its next revision.
+	================
+	*/
+	function bonesRequest(
+		stream: Stream,
+		samples: readonly (CharacterGpuSample | null)[],
+		source: CharacterModel
+	): GpuBonesRequest {
+		request ??= {
+			source: stream.data,
+			model: source,
+			primitive: stream.primitive,
+			samples,
+			owners: ordered,
+			versions,
+			revision: 0
+		};
+		request.source = stream.data;
+		request.model = source;
+		request.primitive = stream.primitive;
+		request.samples = samples;
+		request.revision = stream.revision + 1;
+		return request;
+	}
+	/*
+	================
+	sampleAll
+
+	Every distinct pose's revision, and with a GPU pass its sample and any
+	refusal. A pose with no sample and no refusal is its model's bind pose
+	(a model with no clips, animation-pose.ts gpuRefusal). True, for the
+	caller's once-an-update flag.
+	================
+	*/
+	function sampleAll( gpu: GeometryCommands["prepareGpuBones"] | undefined ): boolean {
+		versions.length = ordered.length;
+		samples.length = gpu ? ordered.length : 0;
+		for ( let i = 0; i < ordered.length; i++ ) {
+			versions[i] = ordered[i]!.revision();
+			if ( gpu ) samples[i] = ordered[i]!.gpuSample();
+		}
+		for ( let i = 0; i < samples.length; i++ ) {
+			const refusal = samples[i] === null ? ordered[i]!.gpuRefusal() : null;
+			if ( refusal ) refusals.push( refusal );
+		}
+		return true;
 	}
 	/*
 	================
@@ -187,6 +275,35 @@ export function createPaletteStreams( model: CharacterModel, capacity: number ) 
 		streams,
 		/*
 		================
+		gpuSlot
+
+		The slot of pose in this batch's GPU palettes, or -1 when the GPU pass
+		did not sample it (a CPU pose, a refused or declined one, or a pose
+		this batch does not hold). A sampled pose's bones are its skeletal
+		sample's (device/animation.ts skeleton, keyed by the pose).
+		================
+		*/
+		gpuSlot( pose: Pose ): number {
+			const slot = unique.get( pose );
+			if ( slot === undefined || !boneStream || !boneStream.sampled[slot] ) return -1;
+			return boneStream.previous[slot] === pose ? slot : -1;
+		},
+		/*
+		================
+		gpuMatrix
+
+		The first matrix of pose's slot in primitive p's GPU palette (its
+		emitter bone, for a particle row), or -1 when this frame's GPU pass
+		did not sample the pose there.
+		================
+		*/
+		gpuMatrix( p: number, pose: Pose ): number {
+			const stream = streams[p], slot = unique.get( pose );
+			if ( !stream || slot === undefined || !stream.sampled[slot] || stream.previous[slot] !== pose ) return -1;
+			return slot * stream.primitive.joints.length;
+		},
+		/*
+		================
 		update
 
 		Use the current animation catalog for GPU admission while preserving the
@@ -202,17 +319,13 @@ export function createPaletteStreams( model: CharacterModel, capacity: number ) 
 			if ( poses.length > capacity ) throw Error( "Palette stream capacity exceeded" );
 			refusals.length = 0;
 			collect( poses );
-			const samples = gpu ? ordered.map( pose => pose.gpuSample() ) : [];
-			// A pose with no sample and no refusal is its model's bind pose
-			// (a model with no clips, animation-pose.ts gpuRefusal).
-			for ( let i = 0; i < samples.length; i++ ) {
-				const refusal = samples[i] === null ? ordered[i]!.gpuRefusal() : null;
-				if ( refusal ) refusals.push( refusal );
-			}
+			let sampled = false;
 			for ( const stream of canonical.values() ) {
 				const changed = changedSince( stream );
+				if ( changed && !sampled ) sampled = sampleAll( gpu );
 				if ( changed && gpu ) gpuStream( stream, samples, gpu, source );
 				else if ( changed ) cpuStream( stream );
+				if ( changed && !gpu ) stream.sampled.fill( 0 );
 				if ( changed ) stream.cpuValid = !gpu;
 				if ( changed ) stream.revision++;
 				remember( stream, poses );

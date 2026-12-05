@@ -14,9 +14,12 @@ import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-const { bsrParticleRotation, bsrParticleTransform, bsrParticleRange, bsrParticleAttachment } = await import(
+const { bsrParticleRotation, bsrParticleTransform, bsrParticleRange, createBsrAttachments } = await import(
 	sourceFileUrl( "src/engine/foundation/animation/bsr-particle-transform.ts" ).href
 );
+const { multiply } = await import( sourceFileUrl( "src/engine/foundation/math/pose-math.ts" ).href );
+// The float32 rounding the two compositions may differ by.
+const FACTOR_TOLERANCE = 1e-4;
 const identity = () => new Float32Array( [ 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 ] );
 test("native root scaling differs from bone binding and rotation preserves attachment position", () => {
 	const world = identity();
@@ -49,10 +52,64 @@ test("imported root basis is removed and captured emitter scale remains distinct
 	parent[5] = 3;
 	parent[10] = -3;
 	parent.set( [ 100, 200, 300 ], 12 );
-	const attached = bsrParticleAttachment( parent, identity(), true, [ 2, 3, -4 ], 3, 2 );
+	const attached = createBsrAttachments().place(
+		new Float32Array( 16 ),
+		parent,
+		identity(),
+		{ root: true, offset: [ 2, 3, -4 ], modelScale: 2 },
+		3
+	);
 	assert.deepEqual( [ ...attached.slice( 12, 15 ) ], [ 104, 212, 308 ] );
 	assert.equal( attached[0], 2 );
 	assert.equal( attached[5], 2 );
 	assert.equal( attached[10], 2 );
 	assert.deepEqual( [ ...parent.slice( 12, 15 ) ], [ 100, 200, 300 ] );
+});
+
+/*
+================
+turned
+
+A holder matrix with a rotated, scaled, mirrored basis and a translation.
+================
+*/
+function turned( scale ) {
+	const m = new Float32Array( 16 );
+	m.set( [ 0, scale, 0, 0, -scale, 0, 0, 0, 0, 0, -scale, 0, 10, 20, 30, 1 ] );
+	return m;
+}
+
+/*
+================
+assertClose
+================
+*/
+function assertClose( actual, expected ) {
+	for ( let n = 0; n < 16; n++ ) {
+		assert.ok(
+			Math.abs( actual[n] - expected[n] ) < FACTOR_TOLERANCE,
+			`word ${n}: ${actual[n]} != ${expected[n]}`
+		);
+	}
+}
+
+test("a bsr placement is its holder's matrix times one right factor, at a socket and at the root", () => {
+	const bsr = createBsrAttachments(), parent = turned( 3 ), socket = turned( 1 );
+	socket.set( [ 4, 5, 6 ], 12 );
+	const rotation = bsrParticleRotation( [ .2, .3, .4 ] );
+	const cases = [
+		{ offset: [ 2, 3, 4 ] },
+		{ offset: [ 2, 3, 4 ], modelScale: 2, rotation },
+		{ root: true, offset: [ 2, 3, -4 ] },
+		{ root: true, offset: [ 2, 3, -4 ], modelScale: 2, rotation }
+	];
+	for ( const attachment of cases ) {
+		const placed = bsr.place( new Float32Array( 16 ), parent, socket, attachment, 3 );
+		const factor = bsr.factor( new Float32Array( 16 ), attachment, 3 );
+		const holder = new Float32Array( 16 ), composed = new Float32Array( 16 );
+		if ( attachment.root ) holder.set( parent );
+		else multiply( parent, socket, holder );
+		multiply( holder, factor, composed );
+		assertClose( composed, placed );
+	}
 });

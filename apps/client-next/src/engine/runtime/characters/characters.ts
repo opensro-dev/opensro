@@ -260,6 +260,8 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 	};
 	const weather = createPresentationWeather();
 	const states = new Map<number, CharacterPresentationState>();
+	// The frame's drawn poses (presentation-poses.ts), refilled each frame.
+	const drawnPoseMap = new Map<number, Pose>();
 	const animationEmission = createAnimationEmission( allocateActor );
 	const auxiliary = createAuxiliaryPresentation( allocateActor );
 	const fortressFlags = createFortressFlagPresentation( allocateActor );
@@ -760,7 +762,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 			knockbacks,
 			statusOwner,
 			posePresentation
-		} );
+		}, drawnPoseMap );
 		probe?.detailEnd( "present-poses" );
 		// Effects run before actor-motion takes this frame's navigation
 		// hold, so they read the hold from the same per-actor state: the
@@ -1414,6 +1416,8 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		damageText: () =>
 			presentationEvents.state.damageTexts as readonly import("@/engine/contracts/damage-text").DamageText[],
 		error: () => output.failure ?? resources.error() ?? effects.error(),
+		// The skill effect catalogue the effects owner admitted, or null.
+		effectCatalog: () => effects.catalog(),
 		/*
 		================
 		takePresentationDegradations

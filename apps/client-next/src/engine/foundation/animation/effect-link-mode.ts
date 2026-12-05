@@ -8,7 +8,7 @@ and two keep flags (the element definition's +0x154..+0x168, read by
 CEFElement_ResolveLinkAncestors AF1DD0 and CEFEffect_UpdateElementMatrices
 AF13D0). The element header supplies them (B298F0), and a LinkMode
 controller then overrides them as CEFCLinkMode's apply (B1F6F0) does. The
-particle graph (particle-graph.ts) runs the links; this module only decides
+particle graph (particle-graph-shader.ts) runs the links; this module only decides
 them, so the effect decoder and its tests share one rule.
 
 ===========================================================================

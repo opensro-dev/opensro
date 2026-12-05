@@ -7654,7 +7654,10 @@ export function createUi( ports: UiPorts ) {
 				stallOpen = g?.stall?.phase === "owner" || g?.stall?.phase === "visitor",
 				shopOpen = panel === "Shop",
 				storageOpen = panel === "Storage" || g?.storage?.phase === "open";
-			if ( g?.exchange?.open || stallOpen || shopOpen || (!storageOpen && !!g?.npcConversation) ) return;
+			// The conversation is always published, "closed" when none is
+			// open: only an open one is an NPC interaction.
+			const talking = !!g?.npcConversation && g.npcConversation.phase !== "closed";
+			if ( g?.exchange?.open || stallOpen || shopOpen || (!storageOpen && talking) ) return;
 			goldDialog = storageOpen ? "deposit" : "drop";
 			goldAmount = "0";
 			focusAndSelect( "gold-amount", 0, 1 );
@@ -8141,6 +8144,18 @@ export function createUi( ports: UiPorts ) {
 		================
 		*/
 		resourceFailure: () => (worldShown ? null : resources.failure()) ?? null,
+		/*
+		================
+		frontendArtReady
+
+		The title has been rendered for this loading screen (its phase and
+		generation) and every image the UI demands is resident: the screen
+		behind the loading screen may show.
+		================
+		*/
+		frontendArtReady( phase: string, generation: number ) {
+			return title.rendered( phase, generation ) && resources.demandResident();
+		},
 		/*
 		================
 		entryReady
@@ -14684,18 +14699,20 @@ export function createUi( ports: UiPorts ) {
 			}
 			if ( loading ) {
 				blocks.push( full );
-				if ( loading.startup && next.frontend ) {
-					const output = title.render(
-						next.frontend,
+				// Every frontend loading screen renders the screen behind it for
+				// its art alone: the dock's bars and buttons are resident before
+				// the dock shows (frontendArtReady holds the screen until then).
+				if ( (loading.startup || frontendLoading) && next.frontend ) {
+					const output = title.render( next.frontend, {
 						w,
 						h,
 						account,
 						password,
 						servers,
-						selectedServer,
-						titlePending,
+						selected: selectedServer,
+						pending: titlePending,
 						serverList,
-						{
+						input: {
 							hover,
 							pressed,
 							focus,
@@ -14709,7 +14726,7 @@ export function createUi( ports: UiPorts ) {
 						},
 						roster,
 						selectedCharacter
-					);
+					} );
 					paths.push( ...output.paths );
 				}
 				if ( !loading.startup ) {
@@ -14718,17 +14735,16 @@ export function createUi( ports: UiPorts ) {
 					paths.push( ...output.map( q => q.texture ).filter( Boolean ) );
 				}
 			} else if ( next.frontend && ![ "world", "loading-world", "failed" ].includes( next.frontend.phase ) ) {
-				const output = title.render(
-					next.frontend,
+				const output = title.render( next.frontend, {
 					w,
 					h,
 					account,
 					password,
 					servers,
-					selectedServer,
-					titlePending,
+					selected: selectedServer,
+					pending: titlePending,
 					serverList,
-					{
+					input: {
 						hover,
 						pressed,
 						focus,
@@ -14742,7 +14758,7 @@ export function createUi( ports: UiPorts ) {
 					},
 					roster,
 					selectedCharacter
-				);
+				} );
 				quads.push( ...output.quads );
 				controls.push( ...output.controls );
 				paths = drawFrame.paths = output.paths;

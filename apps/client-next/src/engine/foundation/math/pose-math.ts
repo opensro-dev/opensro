@@ -35,7 +35,7 @@ export function multiply( a: ArrayLike<number>, b: ArrayLike<number>, out: Float
 multiplyAt
 
 multiply of the float32 matrices at a[aAt] and b[bAt]: the products of
-matrices held in flat slot storage (particle-graph-slots.ts) without
+matrices held in flat slot storage (particle graph slot storage) without
 copying them out. The same sums as multiply; a function of its own
 because V8 keeps one record of the array kinds a function reads, and
 multiply's callers pass plain arrays too.

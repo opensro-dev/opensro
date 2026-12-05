@@ -173,6 +173,9 @@ test("a particle draw reads its aligned slice of the arena output, rebound on gr
 		"one initial copy of each draw's buffers"
 	);
 	particles.beginFrame();
+	// One changed record a stream: an unchanged dirty slot is not uploaded again.
+	first.input.records[0] = 1;
+	second.input.records[0] = 1;
 	first.present();
 	second.present();
 	const later = encode();

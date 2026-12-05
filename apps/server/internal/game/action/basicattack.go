@@ -782,11 +782,14 @@ func (rt *Runtime) pursuitSteerDue(intent basicAttackIntent, worldKey string, sn
 approachIntentTarget
 
 Publishes one approach leg toward the intent's target, a monster or a
-player, and records the sample it was authored from.
+player, and records the sample it was authored from. The leg is aimed
+where the pursuer meets a moving target (simulation.LeadTarget,
+port-only), so it outlasts the re-steer tick instead of stopping short.
 ==================
 */
 func (rt *Runtime) approachIntentTarget(character, snapshot *enterworld.Character, intent basicAttackIntent, spacing simulation.CombatSpacing, from, target simulation.Spawn, nowMs int64, doors characterDoors) OpResult {
-	goal, disposition := spacing.ApproachGoal(from, target)
+	aim := rt.pursuitAim(snapshot, intent, spacing, from, target, nowMs)
+	goal, disposition := spacing.ApproachGoal(from, aim)
 	if disposition == simulation.CombatApproachInvalid {
 		rt.ClearCombatIntent(intent.DivisionID, intent.CharacterName)
 		return OpResult{}
@@ -800,6 +803,28 @@ func (rt *Runtime) approachIntentTarget(character, snapshot *enterworld.Characte
 	return rt.commitIntentMovement(character, snapshot, intentMovement{
 		intent: intent, from: from, target: target, goal: goal, nowMs: nowMs,
 	}, doors)
+}
+
+/*
+==================
+pursuitAim
+
+Where an approach leg aims: the target led along its velocity since the
+last leg, at the speed the pursuer will run the leg (a follow always
+runs, commitIntentMovement).
+==================
+*/
+func (rt *Runtime) pursuitAim(snapshot *enterworld.Character, intent basicAttackIntent, spacing simulation.CombatSpacing, from, target simulation.Spawn, nowMs int64) simulation.Spawn {
+	world := rt.liveWorld(simulation.WorldKey(intent.DivisionID, snapshot.Name), snapshot, nowMs)
+	walk, run := world.MovementSpeeds()
+	speed := run
+	if world.MovementMode == simulation.WalkMode && !intent.FollowTarget {
+		speed = walk
+	}
+	previous := simulation.LeadSample{
+		At: intent.ApproachTargetSample, AtMs: intent.ApproachIssuedAtMs, Exists: intent.HasApproach,
+	}
+	return simulation.LeadTarget(from, target, previous, nowMs, float64(speed), spacing.StandOffRadius())
 }
 
 /*

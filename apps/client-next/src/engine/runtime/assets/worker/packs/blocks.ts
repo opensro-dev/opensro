@@ -29,10 +29,18 @@ import { assetFailure } from "@/engine/foundation/assets/asset-recovery";
 // Only demanded, verified members enter persistent storage in the pack reader.
 
 // The ranges kept in memory after their read. A block only serves the
-// members beside the one that fetched it (a scene's textures arrive close
-// together), and every demanded member is verified into the persistent store, so
-// a phone pays for this cache in RAM it does not have: 16 blocks.
+// members beside the one that fetched it, and every demanded member is
+// verified into the persistent store, so a phone pays for this cache in RAM
+// it does not have: 16 blocks.
 const BLOCK_CACHE_BYTES = 16 << 20;
+// A device that reports this much memory keeps 64 blocks. A Jangan entry
+// reads its scene, art and data from about 120 MiB of blocks, and a
+// block's members are not wanted together: with 16 blocks resident, 80 of
+// its 253 block reads (75 of 192 MiB) fetched a block it had already read
+// and let go; with 64, 6 (5 MiB). A browser that reports no memory (Safari,
+// Firefox) keeps the phone's 16.
+const ROOMY_DEVICE_GIB = 4;
+const ROOMY_BLOCK_CACHE_BYTES = 64 << 20;
 // The most one ranged read spans. A member larger than this is its own block.
 const BLOCK_BYTES = 1 << 20;
 // Ranged reads in flight at once, per window.
@@ -91,6 +99,18 @@ function blockKey( base: string, pack: PackDescriptor, start: number, end: numbe
 
 /*
 ================
+blockCacheBytes
+
+The resident block budget for this device (ROOMY_DEVICE_GIB).
+================
+*/
+function blockCacheBytes() {
+	const memory = (globalThis.navigator as { deviceMemory?: number; } | undefined)?.deviceMemory;
+	return memory !== undefined && memory >= ROOMY_DEVICE_GIB ? ROOMY_BLOCK_CACHE_BYTES : BLOCK_CACHE_BYTES;
+}
+
+/*
+================
 createPackBlocks
 
 One pack reader's blocks: the plans of the packs it has read from, the
@@ -100,6 +120,7 @@ resident blocks and the reads in flight.
 export function createPackBlocks( download: PackDownload, signal: AbortSignal ) {
 	const cache = new Map<string, Bytes>(), pending = new Map<string, Promise<Bytes>>();
 	const plans = new Map<string, Map<string, Group>>();
+	const budget = blockCacheBytes();
 	let resident = 0, disposed = false, rangeBytes = 0, demandedBytes = 0;
 	const demanded = new Set<string>();
 	function alive() {
@@ -143,7 +164,7 @@ export function createPackBlocks( download: PackDownload, signal: AbortSignal ) 
 	================
 	*/
 	function keepBlock( key: string, bytes: Bytes ) {
-		while ( resident + bytes.length > BLOCK_CACHE_BYTES && cache.size ) {
+		while ( resident + bytes.length > budget && cache.size ) {
 			const oldest = cache.keys().next().value!;
 			resident -= cache.get( oldest )!.length;
 			cache.delete( oldest );

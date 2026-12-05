@@ -637,6 +637,41 @@ func TestBehaviorQueueRemoveAtVerified(t *testing.T) {
 
 /*
 ================
+TestBehaviorQueueShrinkKeepsDrainedActors
+
+A mass despawn shrinks the queue while actors the drain fired are not yet
+re-armed: their gid entries name stilled rows. The shrink must move those
+rows with the live ones, or their next set indexes past the shrunk slice
+(the recovered tick panic that left a player's cast open).
+================
+*/
+func TestBehaviorQueueShrinkKeepsDrainedActors(t *testing.T) {
+	const actors, despawned = 9000, 6000
+	var q behaviorQueue
+	for gid := uint32(1); gid <= actors; gid++ {
+		q.set(gid, 0)
+	}
+	for gid := uint32(1); gid <= despawned; gid++ {
+		q.remove(gid)
+	}
+	if due := q.takeDue(0, nil); len(due) != actors-despawned {
+		t.Fatalf("drain fired %d, want %d", len(due), actors-despawned)
+	}
+	q.shrinkExcess()
+	if len(q.slots) != actors-despawned {
+		t.Fatalf("shrink kept %d rows, want %d", len(q.slots), actors-despawned)
+	}
+	if q.Len() != actors-despawned {
+		t.Fatalf("%d actors known after the shrink, want %d", q.Len(), actors-despawned)
+	}
+	q.set(actors, 50)
+	if due := q.takeDue(50, nil); len(due) != 1 || due[0].gid != actors {
+		t.Fatalf("drain fired %v, want gid %d alone", due, actors)
+	}
+}
+
+/*
+================
 BenchmarkBehaviorQueueRescheduleUnchanged
 
 The commit-side reschedule pattern: rows already queued, each

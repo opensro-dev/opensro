@@ -23,7 +23,7 @@ import {
 import { uiTextureResidency } from "@/engine/foundation/rendering/ui-texture-residency";
 import { cameraBasis } from "@/engine/foundation/rendering/world-math";
 import { createPortrait } from "./characters/portrait";
-import { createLabelProjection } from "@/engine/foundation/ui/character-labels";
+import { clearLabelPoints, createLabelPoints, createWorldLabelProjection } from "@/engine/foundation/ui/world-labels";
 import { damageTextAssets, damageTextQuads } from "@/engine/foundation/ui/damage-text";
 import { pickDestination } from "@/engine/foundation/rendering/pick-destination";
 import type { PresentationRandom } from "@/engine/contracts/presentation-random";
@@ -53,6 +53,10 @@ import { regionRelativeXZ, worldAudioPosition } from "@/engine/foundation/world/
 const ENVIRONMENT_DIFFUSE = 8;
 const ENVIRONMENT_AMBIENT = 12;
 const ENVIRONMENT_SUN_DIRECTION = 84;
+// A portrait or doll's character owner: it prepares on the world's
+// geometry at time 0, so it leaves the GPU render clock to the world's
+// owner, as it leaves the actor table (createCharacters world).
+const PORTRAIT_OWNER = { world: false };
 const INVENTORY_DOLL_WIDTH = 176;
 const INVENTORY_DOLL_HEIGHT = 318;
 // A pick casts a 3x3 grid of rays; the centre ray (row 1, column 1 of
@@ -267,7 +271,7 @@ export function createRenderer(
 	// one display-class reader the UI runtime also uses: the display class
 	// does not change while the page lives.
 	const phone = phoneDisplay( browserDisplayClass() );
-	const portrait = createPortrait( createCharacters() );
+	const portrait = createPortrait( createCharacters( undefined, PORTRAIT_OWNER ) );
 	// A released draw never reaches a submit; the report names who kept it.
 	const staleDraws = createStaleDrawGuard(
 		draw => device.geometry()?.releasedDraw?.( draw ),
@@ -281,13 +285,13 @@ export function createRenderer(
 	let portraitDepth: import("./internal/gpu-contract").DepthTarget | null = null;
 	const partyPortraits = Array.from(
 		{ length: 7 },
-		() => createPortrait( createCharacters() )
+		() => createPortrait( createCharacters( undefined, PORTRAIT_OWNER ) )
 	);
-	const doll = createPortrait( createCharacters() );
+	const doll = createPortrait( createCharacters( undefined, PORTRAIT_OWNER ) );
 	let dollWidth = 0, dollHeight = 0;
 	let dollDepth: import("./internal/gpu-contract").DepthTarget | null = null;
 	// The second doll (the pet window's wolf beside the bag's player).
-	const doll2 = createPortrait( createCharacters() );
+	const doll2 = createPortrait( createCharacters( undefined, PORTRAIT_OWNER ) );
 	let doll2Width = 0, doll2Height = 0;
 	let doll2Depth: import("./internal/gpu-contract").DepthTarget | null = null;
 	/*
@@ -344,8 +348,9 @@ export function createRenderer(
 		};
 	}
 	const uiPreparation = createUiPreparation();
-	// Last frame's placed labels: a still label keeps its packed GPU records.
-	const labelProjection = createLabelProjection();
+	// World labels the UI vertex stage projects (world-labels.ts): a still
+	// label keeps its packed GPU records through a camera move.
+	const labelProjection = createWorldLabelProjection(), labelPoints = createLabelPoints();
 	let uiProduct: ReturnType<typeof prepareUi> | null = null;
 	const uiTextures = new Map<string, UiTexture>(), dirtyUi = new Set<string>();
 	let residentUi = new Set<string>(), residentUiProduct: ReturnType<typeof prepareUi> | null = null;
@@ -1066,14 +1071,8 @@ export function createRenderer(
 					labelProjection.project(
 						uiScene,
 						preview || !anchored?.size ?
-							new Map() :
-							characters.labelAnchors(
-								scene.originRegion,
-								scene.matrix,
-								uiScene.width,
-								uiScene.height,
-								anchored!
-							),
+							clearLabelPoints( labelPoints ) :
+							characters.labelPoints( scene.originRegion, anchored!, labelPoints ),
 						preview ? undefined : { origin: scene.originRegion, matrix: scene.matrix },
 						damage
 					) :
@@ -1247,7 +1246,7 @@ export function createRenderer(
 					staleDraws.single( "mesh", meshDraw ?? undefined ),
 					surface.depth(),
 					[ ...opaqueWorld, ...transparentWorld ],
-					device.ui( projectedUi, viewport.width ),
+					device.ui( projectedUi, viewport.width, labelProjection.anchors() ),
 					preview ? device.geometry()!.hdrPreview( liveCharacters ) : [],
 					scene.flares && video.records[video.active][10] === 1 ?
 						device.flares( scene.flares, surface.depth() ) :
@@ -1341,6 +1340,11 @@ export function createRenderer(
 						} :
 						undefined
 				);
+				// Phase 7: a camera move alone should write anchor rows and the
+				// view, not label records (world-labels.ts).
+				const uiUploads = device.uiUploads?.();
+				probe?.characterCount( "ui-record-bytes", uiUploads?.recordBytes ?? 0 );
+				probe?.characterCount( "ui-anchor-bytes", uiUploads?.anchorBytes ?? 0 );
 				probe?.renderMark( "submit" );
 				if ( pending ) {
 					// The deferred pass records its second command buffer after the

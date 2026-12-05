@@ -3,32 +3,74 @@
 
 particle-graph-plan.ts - what an EFP element tree's topology fixes for every tick
 
-The particle graph (particle-graph.ts) ticks every effect on screen at
-20 Hz, and much of what each tick looked up per element depends only on
+The particle graph (the GPU executor, runtime/renderer/device/
+particle-graph-shader.ts) ticks every effect on screen at 20 Hz, and
+much of what each tick looked up per element depends only on
 the authored emitters: which ancestors' links carry the holder, on which
 frames a command fires, the program a random-sample command samples,
 which child emitters emit from an element. The plan holds those, built
 once per model, so the tick reads tables instead of walking ancestors,
 searching frame lists and building objects.
 
-The plan also lays out a graph's flat slot storage
-(particle-graph-slots.ts): where each emitter's slots start in the
-graph's arrays, and which emitters keep the tick pose and records their
-primitives draw.
-
-The plan is immutable; a graph state is created with the plan of its
-model (createParticleGraph) and every tick reads it.
+The plan also lays out a graph's flat slot storage: where each emitter's
+slots start, and which emitters keep the tick pose and records their
+primitives draw. particle-graph-image.ts writes it as the words the
+executor reads, once per model.
 
 ===========================================================================
 */
 
-import type { ParticleEmitter } from "@/engine/foundation/animation/particle-graph";
+import type { ParticleEmitter as EmissionParameters } from "@/engine/foundation/animation/particle-emission";
 import { rootLinkFlags, type LinkNode } from "@/engine/foundation/animation/particle-holder-link";
 import {
 	SPHERE_POS_PARENT,
 	SPHERE_POS_SIBLING,
 	type ParticleProgram
 } from "@/engine/foundation/animation/particle-program";
+
+/*
+================
+ParticleEmitter
+
+Immutable authored commands and linkage for one native EFP element group.
+================
+*/
+export interface ParticleEmitter {
+	readonly emission?: EmissionParameters;
+	readonly capacity?: number;
+	readonly loop?: boolean;
+	readonly commands?: readonly {
+		readonly name: string;
+		readonly frames: readonly number[];
+		readonly program: ParticleProgram;
+		readonly rotations?: readonly (readonly number[])[];
+		readonly positions?: readonly (readonly number[])[];
+		readonly flags?: number;
+	}[];
+	readonly parent: number;
+	readonly parents: readonly number[];
+	readonly births: readonly number[];
+	readonly frames: number;
+	readonly program?: ParticleProgram;
+	readonly matrix?: readonly number[];
+	readonly localMotion?: boolean;
+	readonly shapeMotion?: boolean;
+	// Later-client content (SRO_NASRUN, #4754): instances live in world
+	// space. The links position a slot at its birth and never carry it
+	// after; only its own motion moves it, so an aura's emitted particles
+	// stay where they were born while the wearer runs on. Native (v1.150)
+	// content leaves this unset: AF13D0's links carry every instance.
+	readonly worldSpace?: boolean;
+	readonly keepMatrix: boolean;
+	readonly keepOrigin: boolean;
+	readonly positionDepth: number;
+	readonly matrixDepth: number;
+	readonly velocityDepth: number;
+	readonly followDepth: number;
+	readonly scales: readonly (readonly number[])[];
+	readonly positions: readonly (readonly number[])[];
+	readonly rotations: readonly (readonly number[])[];
+}
 
 /*
 ================
@@ -56,7 +98,7 @@ Per emitter n of graph:
 - sibling[n]: 1 when its commands read the element's predecessor.
 - horizon: the last tick the graph can change.
 
-The slot layout (particle-graph-slots.ts): slot 0 is the holder (the
+The slot layout: slot 0 is the holder (the
 graph root), and emitter n holds slots[n] slots from base[n]; total counts
 them all. draws[n] holds DRAW_* bits of the primitives that draw emitter
 n. Per-emitter blocks start at their first entry in the graph's array, or
@@ -147,17 +189,6 @@ function frameTable( frames: readonly number[] ): Uint8Array {
 
 /*
 ================
-onFrame
-
-True when table holds frame (frameTable).
-================
-*/
-export function onFrame( table: Uint8Array, frame: number ): boolean {
-	return frame >= 0 && frame < table.length && table[frame] === 1;
-}
-
-/*
-================
 programNeedsSibling
 
 Only sibling-relative commands consume the predecessor. Avoid building
@@ -195,7 +226,7 @@ function needsSibling( def: ParticleEmitter ): boolean {
 ================
 sampleProgram
 
-The program a command samples when it fires (particle-graph.ts commands),
+The program a command samples when it fires (the executor's commands),
 or undefined when its program runs another step. The tick passes the cone
 basis itself and adds the sphere base, so the sample takes them as the
 parent's.
@@ -221,7 +252,7 @@ ancestorEmitter
 
 The emitter depth parents up from emitter n, or -1 for the holder when
 the chain ends first; undefined when depth names none. The chain stops at
-the holder as particle-graph.ts ancestor() stops at the root.
+the holder as the executor's ancestor() stops at the root.
 ================
 */
 function ancestorEmitter( graph: readonly ParticleEmitter[], n: number, depth: number ): number | undefined {
@@ -275,7 +306,7 @@ function blockStarts( sizes: readonly number[], first = 0 ): Int32Array {
 ================
 createParticleGraphPlan
 
-Emitters name parents before themselves (particle-graph.ts ticks parents
+Emitters name parents before themselves (the executor ticks parents
 first), so each emitter's links are found from its ancestors' already.
 draws are the model's primitives; a graph ticked with none keeps no tick
 pose or records.
@@ -292,7 +323,7 @@ export function createParticleGraphPlan(
 		const def = graph[n]!;
 		if ( def.parent >= n ) throw Error( "Particle emitter after its child" );
 		// A world-space emitter's instances are never carried at draw either
-		// (particle-graph.ts worldSpace): their records carry no holder link.
+		// (ParticleEmitter worldSpace): their records carry no holder link.
 		rootLink[n] = def.worldSpace ?
 			0 :
 			rootLinkFlags(

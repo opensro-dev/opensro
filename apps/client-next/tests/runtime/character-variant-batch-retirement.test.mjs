@@ -17,7 +17,9 @@ import test from "node:test";
 const { createCharacters } = await import( "../../src/engine/runtime/renderer/characters/characters.ts" );
 const { createGeometryResources } = await import( "../../src/engine/runtime/renderer/device/geometry.ts" );
 const { createGpuAnimationResources } = await import( "../../src/engine/runtime/renderer/device/animation.ts" );
-const { createStrictGpu, GPU_BUFFER_USAGE, GPU_TEXTURE_USAGE } = await import( "../helpers/strict-gpu.mjs" );
+const { createStrictGpu, GPU_BUFFER_USAGE, GPU_SHADER_STAGE, GPU_TEXTURE_USAGE } = await import(
+	"../helpers/strict-gpu.mjs"
+);
 const { identity } = await import( "../../src/engine/foundation/rendering/world-math.ts" );
 const { radians } = await import( "../../src/engine/foundation/math/angles.ts" );
 const { CHARACTER_MODELS } = await import( "../../src/engine/foundation/animation/character-budget.ts" );
@@ -81,6 +83,7 @@ palette and stream identity contracts are the shipped ones.
 function deviceFixture() {
 	globalThis.GPUBufferUsage = GPU_BUFFER_USAGE;
 	globalThis.GPUTextureUsage = GPU_TEXTURE_USAGE;
+	globalThis.GPUShaderStage = GPU_SHADER_STAGE;
 	const fake = createStrictGpu(), device = /** @type {GPUDevice} */ (/** @type {unknown} */ (fake.device));
 	const pipeline = /** @type {GPURenderPipeline} */ (/** @type {unknown} */ ({
 		getBindGroupLayout() {

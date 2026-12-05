@@ -8,13 +8,12 @@ changes, and a looping effect then had to replay every 20 Hz tick from its
 creation to the actor's age in one frame: an hour-old bard dance cost 1.6 s,
 rare weapon glows 2 s. This module picks a later start for such a clock and
 converts actor times onto it. Port-only cost bound, not a native rule; the
-tick simulation itself stays in particle-graph.ts.
+tick simulation itself runs on the GPU (particle-graph-shader.ts).
 
 ===========================================================================
 */
 
-import type { ParticleEmitter } from "@/engine/foundation/animation/particle-graph";
-import type { ParticleGraphState } from "@/engine/foundation/animation/particle-graph-slots";
+import type { ParticleEmitter } from "@/engine/foundation/animation/particle-graph-plan";
 import { PARTICLE_TICKS_PER_SECOND } from "@/engine/foundation/animation/particle-presentation";
 
 // The replayed window of a late-started graph, in longest root-to-leaf
@@ -99,6 +98,6 @@ sets an actor time against the graph's frame or an element's clockBirth
 goes through it.
 ================
 */
-export function particleGraphTime( history: ParticleGraphState, time: number ): number {
-	return time - history.startTick / PARTICLE_TICKS_PER_SECOND;
+export function particleGraphTime( clock: { readonly startTick: number; }, time: number ): number {
+	return time - clock.startTick / PARTICLE_TICKS_PER_SECOND;
 }

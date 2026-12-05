@@ -328,6 +328,20 @@ export function createUiAssets(
 			residentLists.set( paths, evictions );
 			return true;
 		},
+		/*
+		================
+		demandResident
+
+		True when every image of the current demand is resident or known
+		absent: what a frontend loading screen waits on before it lifts, so
+		the screen behind it shows with all of its art (#5597's drawn-first
+		order still decides which loads go first).
+		================
+		*/
+		demandResident(): boolean {
+			for ( const path of wanted ) if ( !loaded.has( path ) && !missing.has( path ) ) return false;
+			return true;
+		},
 		size: ( path: string ) => loaded.get( path ),
 		error: () => {
 			const failure = failures.entries().next().value;

@@ -44,6 +44,9 @@ model; this is its frontend counterpart.
 ================
 */
 const LOADING_STALL_LIMIT_SECONDS = 60;
+// The frontend loading screens: the UI renders the screen behind each for
+// its art, and the screen lifts only once that art is resident.
+const ART_LOADING_PHASES: readonly string[] = [ "loading-title", "loading-create", "loading-race", "loading-dock" ];
 // A refused world entry shows its native error code's message
 // (characterStatus, SRO_Client 0x73EE40). 1 is the accepted answer and
 // 0 names no code, so either falls back to the generic (S2).
@@ -60,6 +63,37 @@ Whether the page is hidden right now; a runtime without a document
 function pageHidden(): boolean {
 	return globalThis.document?.hidden === true;
 }
+/*
+================
+FrontendReadiness
+
+The facts outside the frontend its loading screens wait on, read once
+per step: the dock's characters, the creation preview (exactly one
+preview actor and every wardrobe path resident), and the UI's art for
+the screen behind a loading screen. The caller builds it once.
+================
+*/
+export interface FrontendReadiness {
+	dock(): boolean;
+	creation(): boolean;
+	art( phase: string, generation: number ): boolean;
+}
+const ALWAYS_READY: FrontendReadiness = { dock: () => true, creation: () => true, art: () => true };
+
+/*
+================
+FrontendGate
+
+One step's gate facts, kept in one record the frontend reuses.
+================
+*/
+interface FrontendGate {
+	stage: boolean;
+	dock: boolean;
+	creation: boolean;
+	art: boolean;
+}
+
 /*
 ================
 createFrontend
@@ -99,6 +133,23 @@ export function createFrontend(
 	// phase generation it belongs to, the gate facts as one signature,
 	// and the phase elapsed at which that signature was first seen.
 	let loadingWatch: { generation: number; signature: string; at: number; } | null = null;
+	// This step's gate facts, read once per step (FrontendGate).
+	const gate: FrontendGate = { stage: false, dock: false, creation: false, art: false };
+	/*
+	================
+	readGate
+
+	The gate's facts for this step: the stage, the dock's characters, the
+	creation preview, and, on a frontend loading screen only, the art of
+	the screen behind it.
+	================
+	*/
+	function readGate( facts: FrontendGate, state: FrontendSnapshot, readiness: FrontendReadiness ) {
+		facts.stage = stage.ready();
+		facts.dock = readiness.dock();
+		facts.creation = readiness.creation();
+		facts.art = !ART_LOADING_PHASES.includes( state.phase ) || readiness.art( state.phase, state.generation );
+	}
 	// Native CPSTitle 0x748630 disables terrain LOD; 0x741B80 restores it on release.
 	stage.install( "/assets/title/constantinople/manifest.json", "full", "settle" );
 	/*
@@ -119,9 +170,7 @@ export function createFrontend(
 	function stepLoadingWatch(
 		state: FrontendSnapshot,
 		progress: number,
-		stageReady: boolean,
-		dockReady: boolean,
-		creationReady: boolean
+		facts: FrontendGate
 	): boolean {
 		if ( ![ "loading-create", "loading-race", "loading-dock" ].includes( state.phase ) ) {
 			loadingWatch = null;
@@ -129,9 +178,10 @@ export function createFrontend(
 		}
 		const signature = [
 			progress,
-			stageReady,
-			dockReady,
-			creationReady,
+			facts.stage,
+			facts.dock,
+			facts.creation,
+			facts.art,
 			stageName === "creation" ? renderer.characterStats().actors : -1,
 			stage.status() ?? ""
 		].join( "|" );
@@ -151,8 +201,9 @@ export function createFrontend(
 			kind: "client-report",
 			incidentKind: "runtime",
 			code: "frontend_loading_stalled",
-			message: `Loading stalled at ${state.phase}: stage ready ${stageReady}, dock ready ${dockReady}, ` +
-				`creation ready ${creationReady}, progress ${progress}, status ${stage.status() ?? "none"}`
+			message: `Loading stalled at ${state.phase}: stage ready ${facts.stage}, dock ready ${facts.dock}, ` +
+				`creation ready ${facts.creation}, art ready ${facts.art}, progress ${progress}, ` +
+				`status ${stage.status() ?? "none"}`
 		} );
 		flow.fail( "Loading stalled: " + (stage.status() ?? state.phase) );
 		return true;
@@ -316,7 +367,7 @@ export function createFrontend(
 		step
 		================
 		*/
-		step( session: SessionState | null, now: number, dockReady = true, creationReady = true ) {
+		step( session: SessionState | null, now: number, readiness: FrontendReadiness = ALWAYS_READY ) {
 			if ( disposed ) return flow.snapshot();
 			// Non-fatal asset faults (an unacknowledged cancellation) reach the
 			// Agent as degraded reports instead of passing unseen. The frontend
@@ -586,25 +637,29 @@ export function createFrontend(
 			if ( frame && state.phase !== "world" && state.phase !== "loading-world" ) {
 				renderer.setWorldCamera( frame.camera );
 			}
-			const stageReady = stage.ready();
+			readGate( gate, state, readiness );
 			if ( stage.error() ) flow.fail( stage.error()! );
-			// creationReady is the dock preview's own fact: exactly one preview
+			// The creation fact is the dock preview's own: exactly one preview
 			// actor and every wardrobe path resident. The renderer's actor count
 			// is not: the create worlds' EFP emitters and item glows share that
 			// list, so "renderer draws one actor" held the load shut whenever an
 			// emitter was ready in view (BR-261108-1908-A644, #3011).
+			// The art fact holds a frontend loading screen until the screen
+			// behind it has every image it draws: the dock's bars and buttons
+			// no longer arrive after the dock shows.
 			if (
-				stageReady && (stageName !== "dock" || dockReady) && (stageName !== "creation" || creationReady)
+				gate.stage && gate.art && (stageName !== "dock" || gate.dock) &&
+				(stageName !== "creation" || gate.creation)
 			) flow.ready( state.generation );
 			if ( state.phase === "intro" && frame?.complete ) flow.reveal();
 			flow.advance( delta, frame?.complete );
 			state = flow.snapshot();
 			const progress = state.phase === "loading-create" ?
-				(stage.progress() + Number( creationReady )) / 2 :
+				(stage.progress() + Number( gate.creation )) / 2 :
 				state.phase === "loading-dock" ?
-				(stage.progress() + Number( dockReady )) / 2 :
+				(stage.progress() + Number( gate.dock )) / 2 :
 				stage.progress();
-			if ( stepLoadingWatch( state, progress, stageReady, dockReady, creationReady ) ) {
+			if ( stepLoadingWatch( state, progress, gate ) ) {
 				state = flow.snapshot();
 			}
 			return {

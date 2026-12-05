@@ -34,7 +34,7 @@ runs diagnose GPU work and must not be compared to uninstrumented FPS.
 import { launchProbeBrowser } from "../../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../../scripts/lib/probeEndpoints.mjs";
 import { parseOptions } from "../core/report.mjs";
-import { createCaptures } from "../core/client.mjs";
+import { createCaptures } from "../core/captures.mjs";
 import { writeFile } from "node:fs/promises";
 
 const USAGE =
@@ -65,6 +65,9 @@ async function admitEffects( { count, match, holders, width, height, counts, gpu
 	document.body.append( canvas );
 	const renderer = createRenderer( canvas, undefined, undefined, { gpuTiming: gpu } ), assets = createAssets();
 	const resources = createCharacterResources( assets, renderer, location.origin );
+	// The served texture variant, as runtime.ts sends it: the worker holds
+	// every native texture read until it knows (texture-variants.ts).
+	void renderer.textureFeatures().then( features => assets.textureFeatures( features ) );
 	const { EFFECT_PROGRAM_INDEX, effectProgramModel } = await import(
 		"/src/engine/foundation/assets/effect-programs.ts"
 	);
@@ -72,7 +75,7 @@ async function admitEffects( { count, match, holders, width, height, counts, gpu
 	const pattern = new RegExp( match );
 	const paths = index.effects.filter( name => pattern.test( name ) ).slice( 0, count ).map( effectProgramModel );
 	// The renderer's frame probe (frame-probes.ts): counts, and "@stage" ms
-	// since the owner's previous mark, as client.mjs records them.
+	// since the owner's previous mark, as frame-probe.mjs records them.
 	const tally = {}, marks = { render: 0, character: 0 };
 	const add = ( key, value ) => {
 		tally[key] = (tally[key] ?? 0) + value;
@@ -227,7 +230,15 @@ async function admitEffects( { count, match, holders, width, height, counts, gpu
 				...held( i )
 			}) )
 		];
-		globalThis.__effectsBench = { renderer, resources, assets, actors, probe, tally, ready, width, height };
+		// Published as the game publishes a steady scene (presentation-finalize.ts):
+		// the same frozen actors every frame, their times in the frame's clocks.
+		const kept = actors( 0 ).map( actor => Object.freeze( actor ) );
+		const publish = time => {
+			const clocks = new Map();
+			for ( const actor of kept ) clocks.set( actor, { time: actor.time + time } );
+			renderer.setCharacterActors( kept, undefined, clocks );
+		};
+		globalThis.__effectsBench = { renderer, resources, assets, publish, probe, tally, ready, width, height };
 	} catch ( error ) {
 		resources.dispose();
 		assets.dispose();
@@ -245,14 +256,14 @@ statistics, then releases the scene.
 ================
 */
 async function measureEffects( { seconds, warmup } ) {
-	const { renderer, resources, assets, actors, probe, tally, ready, width, height } = globalThis.__effectsBench;
+	const { renderer, resources, assets, publish, probe, tally, ready, width, height } = globalThis.__effectsBench;
 	try {
 		const frames = [], main = [], cpu = [], readback = [];
 		const admitted = performance.now();
 		while ( performance.now() - admitted < warmup * 1000 ) {
 			await new Promise( requestAnimationFrame );
 			const time = (performance.now() - admitted) / 1000;
-			renderer.setCharacterActors( actors( time ) );
+			publish( time );
 			await renderer.frame( { width, height }, time );
 			if ( renderer.error() ) throw Error( renderer.error() );
 		}
@@ -265,7 +276,7 @@ async function measureEffects( { seconds, warmup } ) {
 			const now = performance.now(), time = (now - admitted) / 1000;
 			frames.push( now - last );
 			last = now;
-			renderer.setCharacterActors( actors( time ) );
+			publish( time );
 			await renderer.frame( { width, height }, time, undefined, probe );
 			const elapsed = performance.now() - now, waiting = renderer.readbackWaitMs?.() ?? 0;
 			main.push( elapsed );

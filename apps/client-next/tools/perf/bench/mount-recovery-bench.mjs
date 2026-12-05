@@ -12,7 +12,9 @@ network response is substituted. The temporary summoned ride is dismissed.
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { MISSION_MOVEMENT_FIXTURES } from "../../../../../scripts/lib/missionMovementFixture.mjs";
-import { openClient, closeClient, createCaptures, measure } from "../core/client.mjs";
+import { openClient, closeClient } from "../core/client.mjs";
+import { createCaptures } from "../core/captures.mjs";
+import { measure } from "../core/frame-measure.mjs";
 import { installFaults } from "../core/transport-faults.mjs";
 import { parseOptions } from "../core/report.mjs";
 import { captureVisual } from "../core/visual-capture.mjs";

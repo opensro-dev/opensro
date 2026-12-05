@@ -230,11 +230,18 @@ export function createNpcConversation( send: ( frame: WireFrame ) => void ) {
 		/*
 		================
 		interaction
+
+		An acknowledged service takes its lock mask; a refusal (kind 2)
+		retires the talk or withdrawal request the conversation waits on.
 		================
 		*/
 		interaction( payload: Uint8Array, capabilities: number ) {
 			const next = npcInteractionMask( payload, capabilities );
-			if ( next !== null ) interactionMask = next;
+			if ( next === null ) {
+				state = npcConversationTransition( state, { type: "refused" } );
+				return;
+			}
+			interactionMask = next;
 		},
 		/*
 		================

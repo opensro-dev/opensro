@@ -39,11 +39,13 @@ for ( const gpuAvailable of [ false, true ] ) {
 			actual.frames.some( frame => frame.draws > 0 && frame.clothPlacementWrites === 0 ),
 			"retained cloth with unchanged placement must keep simulating without placement uploads"
 		);
-		assert.ok( actual.frames.some( frame => frame.poseEligibility.gpuSamples > 0 ) );
+		assert.ok( actual.frames.some( frame => (frame.poseEligibility?.gpuSamples ?? 0) > 0 ) );
 		for ( const frame of actual.frames ) {
-			assert.equal( frame.poseEligibility.sharedPaletteSamples, frame.poseEligibility.gpuSamples );
-			assert.equal( frame.poseEligibility.clothSamples, frame.poseEligibility.gpuSamples );
-			assert.equal( frame.poseEligibility.gpuPaletteSamples, frame.poseEligibility.gpuSamples );
+			const eligibility = frame.poseEligibility;
+			assert.ok( eligibility, "every frame reports its pose eligibility" );
+			assert.equal( eligibility.sharedPaletteSamples, eligibility.gpuSamples );
+			assert.equal( eligibility.clothSamples, eligibility.gpuSamples );
+			assert.equal( eligibility.gpuPaletteSamples, eligibility.gpuSamples );
 		}
 		assert.ok(
 			actual.boneWriteBytes < baseline.boneWriteBytes,

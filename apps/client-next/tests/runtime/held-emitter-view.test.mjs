@@ -22,7 +22,7 @@ import assert from "node:assert/strict";
 const { createCharacters } = await import(
 	sourceFileUrl( "src/engine/runtime/renderer/characters/characters.ts" ).href
 );
-const { createParticleReference } = await import( "../helpers/particle-reference.mjs" );
+const { createGraphClocks } = await import( "../helpers/graph-clocks.mjs" );
 
 const identity = () => Float32Array.of( 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 );
 // A wide orthographic view around the origin, and the same view slid far to
@@ -80,27 +80,25 @@ const BODY = {
 renderer
 
 A character renderer with the effect and a body to hold it, on a fake
-device whose particle pass is the JavaScript reference.
+device whose particle graphs record each instance's published clock.
 ================
 */
 function renderer() {
-	const owner = createCharacters(), reference = createParticleReference();
+	const owner = createCharacters(), clocks = createGraphClocks();
 	owner.model( "effect", EFFECT, [] );
 	owner.model( "body", BODY, [] );
 	const gpu = geometryFake( {
 		upload( g ) {
 			return { particles: false, instances: [ ...g.instances ] };
 		},
-		release( d ) {
-			reference.release( d );
-		},
 		updateInstances( d, v ) {
 			d.instances = [ ...v ];
 			return d;
 		},
+		particleGraphs: () => clocks.graphs,
 		presentParticles( d, particles ) {
 			d.particles = true;
-			d.instances = [ ...reference.present( d, particles ).matrices ];
+			d.ticks = clocks.ticks( particles );
 		}
 	} );
 	return {
@@ -109,7 +107,8 @@ function renderer() {
 		================
 		frame
 
-		Draws one frame; returns the x of every drawn particle. view "none"
+		Draws one frame; returns every drawn row's graph clock in ticks (its
+		particle's x, one unit a tick). view "none"
 		draws without a view.
 		================
 		*/
@@ -117,7 +116,7 @@ function renderer() {
 		frame( actors, time, view = VIEW ) {
 			owner.actors( actors );
 			const draws = owner.prepare( gpu, {}, 257, view === "none" ? undefined : view, false, time );
-			return draws.filter( d => d.particles ).map( d => d.instances[12] );
+			return draws.filter( d => d.particles ).flatMap( d => d.ticks );
 		},
 		dispose() {
 			owner.dispose( gpu, null );

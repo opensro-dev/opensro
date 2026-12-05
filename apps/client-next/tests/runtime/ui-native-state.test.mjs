@@ -191,20 +191,19 @@ test("title and dock projections preserve every glyph across request and camera 
 	const base = { phase: "login", generation: 1, elapsed: 10, alpha: 1, logoAlpha: 0, error: null },
 		input = { hover: null, pressed: null, focus: null, now: 1000, draft: "s", offset: 0, message: "" };
 	const render = ( phase, pending ) =>
-		owner.render(
-			{ ...base, phase, cameraMoving: pending },
-			1024,
-			768,
-			"",
-			"",
-			[],
-			"",
-			pending,
-			false,
-			input,
-			[],
-			""
-		);
+		owner.render( { ...base, phase, cameraMoving: pending }, {
+			w: 1024,
+			h: 768,
+			account: "",
+			password: "",
+			servers: [],
+			selected: "",
+			pending: pending,
+			serverList: false,
+			input: input,
+			roster: [],
+			selectedCharacter: ""
+		} );
 	render( "login", false );
 	for ( const phase of [ "login", "dock" ] ) {
 		const normal = render( phase, false );
@@ -216,20 +215,19 @@ test("title and dock projections preserve every glyph across request and camera 
 	}
 	for ( const alpha of [ 0, .5, 1 ] ) {
 		const state = { ...base, phase: "dock-arrival", alpha };
-		const output = owner.render(
-			state,
-			1024,
-			768,
-			"",
-			"",
-			[],
-			"",
-			false,
-			false,
-			{ ...input, message: "UIO_MSG_ERROR_CITATION" },
-			[],
-			""
-		);
+		const output = owner.render( state, {
+			w: 1024,
+			h: 768,
+			account: "",
+			password: "",
+			servers: [],
+			selected: "",
+			pending: false,
+			serverList: false,
+			input: { ...input, message: "UIO_MSG_ERROR_CITATION" },
+			roster: [],
+			selectedCharacter: ""
+		} );
 		const overlay = output.quads.findLastIndex( q => q.texture === "" && q.rect.join( "," ) === "0,0,1024,768" );
 		if ( alpha < 1 ) {
 			assert.ok( overlay >= 0 );
@@ -242,20 +240,19 @@ test("title and dock projections preserve every glyph across request and camera 
 	}
 	for ( const [width, height] of [ [ 1024, 768 ], [ 1835, 945 ], [ 2560, 1080 ], [ 800, 1200 ] ] ) {
 		for ( const phase of [ "login", "dock", "customize" ] ) {
-			const output = owner.render(
-				{ ...base, phase, race: 0 },
-				width,
-				height,
-				"",
-				"",
-				[],
-				"",
-				false,
-				false,
-				input,
-				[],
-				""
-			);
+			const output = owner.render( { ...base, phase, race: 0 }, {
+				w: width,
+				h: height,
+				account: "",
+				password: "",
+				servers: [],
+				selected: "",
+				pending: false,
+				serverList: false,
+				input: input,
+				roster: [],
+				selectedCharacter: ""
+			} );
 			const bars = output.quads.filter( q => /bar_(up|down)/.test( q.texture ) );
 			assert.equal( bars.length, 2 );
 			assert.ok( bars.every( q => q.rect[0] === 0 && q.rect[2] === width ), "bars cover the entire viewport" );

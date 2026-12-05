@@ -11,7 +11,7 @@ without launching a browser, changing a character or waiting on real time.
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readReviveAdmission, revive } from "../../tools/perf/core/client.mjs";
+import { readReviveAdmission, revive } from "../../tools/perf/core/revive.mjs";
 
 /*
 ================
@@ -78,7 +78,7 @@ function pageFixture( t, game ) {
 	} );
 	return {
 		commands,
-		page: { evaluate: async fn => fn(), waitForTimeout: async () => {} }
+		page: { evaluate: async ( fn, arg ) => fn( arg ), waitForTimeout: async () => {} }
 	};
 }
 

@@ -1,0 +1,329 @@
+/*
+===========================================================================
+
+character-rows.ts - a draw group's rows: their slots, instance matrices
+and palettes
+
+Owns what a planned batch's rows publish: each staying actor keeps its row
+(stableSlots), each row's instance matrix with a coalesced dirty range,
+the rows' palettes (shared GPU streams, or each row's CPU palette and
+billboard), the batch's pose key (an unchanged key reuses last frame's
+draws), and the last matrix of every light effect, which the light-effect
+queries read between frames (particleSnapshot).
+
+===========================================================================
+*/
+import type { CharacterActor, CharacterPrimitive } from "@/engine/contracts/character";
+import { faceEffectMesh } from "@/engine/foundation/rendering/effect-billboard";
+import { INSTANCE_ROW_BYTES } from "@/engine/foundation/rendering/geometry-instances";
+import type { InstanceRows } from "../internal/gpu-contract";
+import type { ActorPublication } from "./actor-publication";
+import type { ActorTransforms } from "./actor-transforms";
+import type { CharacterPoses } from "./character-poses";
+import type { CharacterPose, GroupFrame, PrepareFrame } from "./character-types";
+import type { RenderHooks } from "./render-hooks";
+
+// An instance matrix's floats.
+const MATRIX_FLOATS = 16;
+// The scratch basis faceEffectMesh fills per billboard row.
+const BASIS_FLOATS = 9;
+
+/*
+================
+markDirty
+
+Row i's instance matrix changed: widen the group's dirty range.
+================
+*/
+function markDirty( group: GroupFrame, i: number ) {
+	group.instancesChanged = true;
+	if ( i < group.dirtyFirst ) group.dirtyFirst = i;
+	if ( i + 1 > group.dirtyEnd ) group.dirtyEnd = i + 1;
+}
+
+/*
+================
+sameRow
+
+Whether row i of instances already holds transform, word for word.
+================
+*/
+function sameRow( instances: Float32Array, i: number, transform: Float32Array ): boolean {
+	for ( let n = 0; n < MATRIX_FLOATS; n++ ) {
+		if ( !Object.is( instances[i * MATRIX_FLOATS + n], transform[n] ) ) return false;
+	}
+	return true;
+}
+
+/*
+================
+fillVacancies
+
+Arrivals take the empty slots in order; returns how many were placed.
+================
+*/
+function fillVacancies( slots: (CharacterActor | null)[], arrivals: readonly CharacterActor[] ): number {
+	let next = 0;
+	for ( let i = 0; i < slots.length && next < arrivals.length; i++ ) {
+		if ( !slots[i] ) slots[i] = arrivals[next++]!;
+	}
+	return next;
+}
+
+/*
+================
+closeGaps
+
+A departure's row left over takes the last row, so one row moves, not
+every row after it.
+================
+*/
+function closeGaps( slots: (CharacterActor | null)[] ) {
+	for ( let i = 0; i < slots.length; i++ ) {
+		if ( slots[i] ) continue;
+		while ( slots.length > i && !slots[slots.length - 1] ) slots.pop();
+		if ( slots.length > i ) slots[i] = slots.pop()!;
+	}
+}
+
+/*
+================
+stableSlots
+
+Order rows by the rows the batch drew last frame: each staying actor
+keeps its row, arrivals take the rows of departures in gid order, a
+departure's row left over takes the last row, and other arrivals append.
+Only the changed rows' instances upload (dirty ranges).
+================
+*/
+export function stableSlots( previous: readonly number[], rows: CharacterActor[] ) {
+	const byGid = new Map<number, CharacterActor>();
+	for ( const actor of rows ) byGid.set( actor.gid, actor );
+	const slots: (CharacterActor | null)[] = previous.map( gid => {
+		const actor = byGid.get( gid ) ?? null;
+		if ( actor ) byGid.delete( gid );
+		return actor;
+	} );
+	const arrivals = [ ...byGid.values() ].sort( ( a, b ) => a.gid - b.gid );
+	let next = fillVacancies( slots, arrivals );
+	closeGaps( slots );
+	rows.length = 0;
+	for ( const actor of slots ) rows.push( actor! );
+	for ( ; next < arrivals.length; next++ ) rows.push( arrivals[next]! );
+}
+
+/*
+================
+batchPoseKey
+
+The key of everything the batch's draws read from its rows; undefined
+when they must be rebuilt anyway: a row's sampled time changed, or the
+batch carries cloth, which advances on frame time even when its skeletal
+pose is unchanged. A billboard or a preview reads the view too.
+================
+*/
+export function batchPoseKey( frame: PrepareFrame, group: GroupFrame ): string | undefined {
+	const { rows, plan, batch } = group, { origin, preview, view } = frame, opacity = frame.opacity;
+	const billboard = plan.billboard, clocked = plan.clocked;
+	if ( billboard && !view ) throw new Error( "Missing effect camera basis" );
+	const timed = ( actor: CharacterActor ) => clocked || plan.clips.get( actor.clip )?.channels.length;
+	const timeChanged = batch.draws.length > 0 &&
+		rows.some( ( actor, i ) => actor.time !== batch.times[i] && timed( actor ) );
+	if ( timeChanged || plan.cloth ) return undefined;
+	return JSON.stringify( [
+		origin,
+		preview,
+		(billboard || preview) ? Array.from( view! ) : null,
+		...rows.map( actor => [
+			frame.cycles.get( actor.gid ),
+			actor.pose,
+			actor.drawGeometry,
+			actor.effectBasis,
+			actor.effectRotation,
+			actor.scale,
+			actor.bodyVolume,
+			actor.absoluteEffectScale,
+			actor.materialTint,
+			actor.pointLight,
+			opacity( actor ),
+			actor.emissionEnd,
+			actor.clip,
+			timed( actor ) ? actor.time : 0,
+			actor.loop,
+			actor.layers,
+			actor.boneRotation,
+			actor.attachment,
+			frame.chains.get( actor.gid )!.slice( 1 )
+		] )
+	] );
+}
+
+/*
+================
+createCharacterRows
+================
+*/
+export function createCharacterRows(
+	publication: ActorPublication,
+	poses: CharacterPoses,
+	transforms: ActorTransforms,
+	hooks: RenderHooks
+) {
+	// The last matrix and region of each light effect (particleSnapshot).
+	const particleSnapshots = new Map<number, { matrix: Float32Array; regionId: number; }>();
+	// Scratch basis for faceEffectMesh, which runs per billboard actor.
+	const billboardAxes = new Float64Array( BASIS_FLOATS );
+
+	/*
+	================
+	actorTransform
+
+	Resolve the frame-local actor matrix after hierarchy evaluation. Null
+	only when the owner actor is gone. A missing bone is the root matrix,
+	so it must not zero this instance.
+	================
+	*/
+	function actorTransform( frame: PrepareFrame, actor: CharacterActor ): Float32Array | null {
+		const matrix = transforms.transformFor( actor, frame.byGid, frame.origin, frame.transforms );
+		if ( !matrix || !publication.snapshots.index.get( actor.gid )?.deferredParticle ) return matrix;
+		const row = particleSnapshots.get( actor.gid );
+		if ( !row ) particleSnapshots.set( actor.gid, { matrix: matrix.slice(), regionId: frame.origin } );
+		else row.matrix.set( matrix );
+		if ( row ) row.regionId = frame.origin;
+		return matrix;
+	}
+
+	/*
+	================
+	preparedPose
+
+	The pose the needed-pose phase evaluated for actor. Upload consumes
+	that result; it must not sample or validate the same animation request
+	a second time per actor.
+	================
+	*/
+	function preparedPose( actor: CharacterActor ): CharacterPose {
+		const pose = poses.resident( actor.gid, actor.model );
+		if ( !pose ) throw Error( "Missing prepared character pose" );
+		return pose;
+	}
+
+	/*
+	================
+	writeRowMatrix
+
+	Row i's instance matrix; a row whose owner is gone draws zeroed.
+	Returns the transform, or null.
+	================
+	*/
+	function writeRowMatrix( frame: PrepareFrame, group: GroupFrame, i: number ): Float32Array | null {
+		const instances = group.batch.instances;
+		const transform = actorTransform( frame, group.rows[i]! );
+		if ( !transform ) {
+			instances.fill( 0, i * MATRIX_FLOATS, i * MATRIX_FLOATS + MATRIX_FLOATS );
+			markDirty( group, i );
+			return null;
+		}
+		if ( sameRow( instances, i, transform ) ) return transform;
+		instances.set( transform, i * MATRIX_FLOATS );
+		markDirty( group, i );
+		return transform;
+	}
+
+	/*
+	================
+	writeRowPalette
+
+	Row i's palette of primitive p: its CPU palette when the batch has no
+	shared streams, then a billboard faced to the view.
+	================
+	*/
+	function writeRowPalette(
+		frame: PrepareFrame,
+		group: GroupFrame,
+		pose: CharacterPose,
+		primitive: CharacterPrimitive,
+		p: number,
+		i: number,
+		transform: Float32Array
+	) {
+		const batch = group.batch, offset = i * primitive.joints.length * MATRIX_FLOATS;
+		if ( !batch.streams ) pose.palette( primitive, batch.palettes[p]!, offset );
+		if ( !primitive.billboard ) return;
+		const palette = batch.palettes[p]!;
+		faceEffectMesh( palette, offset, transform, frame.view!, primitive.billboard, undefined, billboardAxes );
+	}
+
+	return {
+		/*
+		================
+		writeBatchRows
+
+		Publish the rows' poses: shared palette streams, then each row's
+		instance matrix and its own palettes. Sets group.instancesChanged
+		when a row moved. Cloth builds its CPU palette only for the solver
+		(drawCloth), so a cloth batch's palettes are sampled on the GPU as
+		the body's are.
+		================
+		*/
+		writeBatchRows( frame: PrepareFrame, group: GroupFrame ) {
+			const { rows, model, batch } = group;
+			const refusals = batch.streams?.update( rows.map( preparedPose ), frame.geometry.prepareGpuBones, model );
+			for ( const reason of refusals ?? [] ) poses.reportGpuRefusal( rows[0]!.model, reason );
+			for ( let i = 0; i < rows.length; i++ ) {
+				const pose = preparedPose( rows[i]! ), transform = writeRowMatrix( frame, group, i );
+				for ( let p = 0; transform && p < model.primitives.length; p++ ) {
+					const primitive = model.primitives[p]!;
+					if ( !primitive.emission ) writeRowPalette( frame, group, pose, primitive, p, i, transform );
+				}
+			}
+		},
+		/*
+		================
+		instanceRows
+
+		The rows primitive draws must upload when only matrices changed: the
+		coalesced dirty range, or every row otherwise. Counts the upload.
+		================
+		*/
+		instanceRows( group: GroupFrame, full: boolean ): InstanceRows | undefined {
+			const first = Math.min( group.dirtyFirst, group.rows.length );
+			const rows = full ? undefined : { first, end: group.dirtyEnd };
+			const uploaded = rows ? Math.max( 0, rows.end - rows.first ) : group.rows.length;
+			const probe = hooks.probe();
+			probe?.characterCount( "instance-uploads" );
+			probe?.characterCount( "instance-upload-bytes", uploaded * INSTANCE_ROW_BYTES );
+			return rows;
+		},
+		/*
+		================
+		particleSnapshot
+
+		A light effect's last drawn matrix and the region it was drawn in.
+		================
+		*/
+		particleSnapshot: ( gid: number ) => particleSnapshots.get( gid ),
+		/*
+		================
+		published
+
+		A new publication: the snapshots of departed actors leave.
+		================
+		*/
+		published() {
+			for ( const gid of particleSnapshots.keys() ) {
+				if ( !publication.snapshots.index.has( gid ) ) particleSnapshots.delete( gid );
+			}
+		},
+		/*
+		================
+		dispose
+		================
+		*/
+		dispose() {
+			particleSnapshots.clear();
+		}
+	};
+}
+
+export type CharacterRows = ReturnType<typeof createCharacterRows>;

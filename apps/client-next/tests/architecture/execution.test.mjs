@@ -179,7 +179,7 @@ test("resolves issued GPU methods and input callback implementations", () => {
 	const graph = realGraph();
 	const defs = new Map( graph.functions.map( f => [ f.id, f ] ) );
 	const move = graph.calls.find( c =>
-		c.file.endsWith( "/renderer/world/world.ts" ) && c.expression === "lease.takeWorld"
+		c.file.endsWith( "/renderer/world/world-scenes.ts" ) && c.expression === "lease.takeWorld"
 	);
 	assert.ok(
 		move.targets.some( t =>
@@ -201,7 +201,8 @@ test("Map-held scene handoffs still require their explicit consumer grant", () =
 	fixture( dir => {
 		const p = path.join( dir, "execution-contract.json" ), contract = JSON.parse( fs.readFileSync( p, "utf8" ) );
 		contract.capabilities = contract.capabilities.filter( g =>
-			!(g.consumer.endsWith( "/renderer/world/world.ts" ) && g.provider.endsWith( "/assets/world-lease.ts" ))
+			!(g.consumer.endsWith( "/renderer/world/world-scenes.ts" ) &&
+				g.provider.endsWith( "/assets/world-lease.ts" ))
 		);
 		fs.writeFileSync( p, JSON.stringify( contract ) );
 	}, dir => {
@@ -244,7 +245,7 @@ test("scenery admission, warnings, material updates and frontend logout require 
 				grant.provider === "src/engine/runtime/renderer/world/world.ts"
 			) grant.functions = grant.functions.filter( n => n !== "scenery" );
 			if (
-				grant.consumer === "src/engine/runtime/renderer/world/world.ts" &&
+				grant.consumer === "src/engine/runtime/renderer/world/world-animation.ts" &&
 				grant.provider === "src/engine/runtime/renderer/device/geometry.ts"
 			) grant.functions = grant.functions.filter( n => n !== "updateMaterialColors" );
 			if ( grant.consumer === "src/engine/runtime/frontend/frontend.ts" && grant.provider === runtime ) {

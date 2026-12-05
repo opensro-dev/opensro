@@ -72,6 +72,7 @@ import { patchAssetPackGroupFromLooseFiles } from "./sparseAssetPackGroupRefresh
 import { buildUiImagePreloadManifest } from "./uiImagePreload.mjs";
 import { buildWebAssetManifest } from "./webManifest.mjs";
 import { copyMissionMinimapTileImages } from "./world/assets/copyMissionMinimapTileImages.mjs";
+import { outdoorMemberOrder } from "./world/outdoorPackOrder.mjs";
 
 const MIB = 1048576;
 const GIB = 2 ** 30;
@@ -498,7 +499,7 @@ unchanged pack keeps its bytes); a compacted tree that dropped some loose
 members patches only what is present.
 ================
 */
-function rebuildOutdoorGroup( previous, outdoorFiles ) {
+async function rebuildOutdoorGroup( previous, outdoorFiles ) {
 	const group = requireGroup( previous, OUTDOOR_GROUP );
 	const present = new Set( outdoorFiles );
 	// Every path the group serves, its aliases' too (assetPackAliases.mjs),
@@ -522,6 +523,8 @@ function rebuildOutdoorGroup( previous, outdoorFiles ) {
 			name: OUTDOOR_GROUP,
 			load: group.load ?? "manual",
 			targetBytes: group.targetBytes ?? DEFAULT_OUTDOOR_TARGET_BYTES,
+			// One scene's files in a few adjacent blocks (outdoorPackOrder.mjs).
+			order: await outdoorMemberOrder( CLIENT_PUBLIC_ROOT ),
 			files: outdoorFiles
 		} ]
 	} );

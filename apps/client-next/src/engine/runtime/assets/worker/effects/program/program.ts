@@ -15,7 +15,7 @@ import { nativeImageName } from "@/engine/foundation/assets/native-image-path";
 import { unboundTextureStage, validTextureStage } from "@/engine/foundation/rendering/texture-stage";
 import { validBlend } from "@/engine/foundation/rendering/blend-state";
 import { particleCommandFrames } from "@/engine/foundation/animation/particle-command-frames";
-import type { ParticleEmitter } from "@/engine/foundation/animation/particle-graph";
+import type { ParticleEmitter } from "@/engine/foundation/animation/particle-graph-plan";
 import { particleProgram } from "@/engine/foundation/animation/particle-program";
 import { particleRotation } from "@/engine/foundation/animation/particle-rotation";
 import { particleBirthFrames } from "@/engine/foundation/animation/particle-emission";
@@ -286,7 +286,7 @@ export function compileEffectProgram(
 	const effectScale = effect.scale;
 	if ( !Number.isFinite( effectScale ) || effectScale <= 0 ) throw new Error( "Invalid effect scale" );
 	// Later-client (SRO_NASRUN) content: born instances live in world space
-	// (particle-graph.ts), as the later engine leaves them where they were
+	// (particle-graph-shader.ts), as the later engine leaves them where they were
 	// born; the EFP data itself is the v1.150 format byte for byte (#4754).
 	const worldSpace = isNasrunEffect( path );
 	const nodes: CharacterNode[] = [],

@@ -878,7 +878,8 @@ export function createDevice(
 		Prepare UI draws only when the device's UI owner exists.
 		================
 		*/
-		ui: ( scene, targetWidth ) => ui?.prepare( scene, targetWidth ) ?? [],
+		ui: ( scene, targetWidth, anchors ) => ui?.prepare( scene, targetWidth, anchors ) ?? [],
+		uiUploads: () => ui?.uploads() ?? { recordWrites: 0, recordBytes: 0, anchorWrites: 0, anchorBytes: 0 },
 		/*
 		================
 		sky

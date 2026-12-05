@@ -105,12 +105,13 @@ test("deferred poses preserve seeks, long clocks, CPU sockets, layers and failed
 	// Exactly MAX_GPU_LAYERS is one GPU sample, every layer in it.
 	b.evaluate( "", 0, false, [ ...layers, ...AT_GPU_LAYERS ], true );
 	assert.equal( b.gpuSample().layers.length, MAX_GPU_LAYERS );
-	// Past MAX_GPU_LAYERS the pose is refused and named.
+	// Past MAX_GPU_LAYERS the pose is still sampled, from its heaviest
+	// layers; it is never refused (a refused pose drew its bind pose).
 	const crowded = [ ...layers, ...PAST_GPU_LAYERS ];
 	a.evaluate( "", 0, false, crowded );
 	b.evaluate( "", 0, false, crowded, true );
-	assert.equal( b.gpuSample(), null );
-	assert.equal( b.gpuRefusal(), "layers" );
+	assert.equal( b.gpuSample().layers.length, MAX_GPU_LAYERS );
+	assert.equal( b.gpuRefusal(), null );
 	assert.deepEqual( b.socket( "socket" ), a.socket( "socket" ) );
 	const revision = b.revision();
 	// A rejected request (an invalid layer weight) must not poison the
@@ -137,9 +138,9 @@ test("retained palettes use the appended GPU catalog; a declined batch is named 
 	prepareGpuBones
 	================
 	*/
-	function prepareGpuBones( storage, source ) {
-		assert.equal( storage, data );
-		catalogs.push( source );
+	function prepareGpuBones( { source, model } ) {
+		assert.equal( source, data );
+		catalogs.push( model );
 		return gpuAccepts;
 	}
 	pose.evaluate( "move", .1, true, undefined, true );
@@ -252,10 +253,27 @@ test("a model with no clips draws its bind pose and refuses nothing (#5658)", ()
 	} );
 	assert.equal( asked, 0 );
 	assert.deepEqual( refusals, [] );
-	assert.deepEqual( bank.streams[0].words, BIND_PALETTE, "the stream draws the bind palette" );
+	const bind = new Float32Array( 32 ), reference = createCharacterPose( m );
+	reference.evaluate( "", 0 );
+	reference.palette( m.primitives[0], bind );
+	assert.deepEqual( bank.streams[0].words, bind, "the stream draws the pose's own bind palette" );
+	assert.equal( bank.streams[0].words[29], 3, "the socket joint keeps its 3 units above the root" );
 });
 
-test("one pose past the GPU layers draws the bind pose, named, beside GPU siblings", () => {
+test("a clip-less model with a mirrored root keeps the mirror in its bind palette", () => {
+	// The import adapter's left-handed root (x scaled by -1) over a drop's
+	// one joint: an identity palette drew it mirrored, inside out.
+	const base = model(), root = { ...base.nodes[0], scale: [ -1, 1, 1 ], translation: [ 0, -.75, 0 ] };
+	const m = { ...base, nodes: [ root, base.nodes[1] ], clips: [] };
+	const pose = createCharacterPose( m ), bank = createPaletteStreams( m, 1 );
+	pose.evaluate( "", 0, true, undefined, true );
+	bank.update( [ pose ], () => false );
+	const words = bank.streams[0].words;
+	assert.equal( words[0], -1, "the root's mirror" );
+	assert.equal( words[13], -.75, "the root's offset" );
+});
+
+test("one pose past the GPU layers samples its heaviest layers beside GPU siblings", () => {
 	const m = model(), a = createCharacterPose( m ), b = createCharacterPose( m ), bank = createPaletteStreams( m, 2 );
 	a.evaluate( "move", .2, true, undefined, true );
 	b.evaluate( "", 0, true, [ { clip: "move", time: .5, weight: .5, lane: "event", loop: true }, {
@@ -265,15 +283,17 @@ test("one pose past the GPU layers draws the bind pose, named, beside GPU siblin
 		lane: "timed",
 		loop: true
 	}, ...PAST_GPU_LAYERS ], true );
-	const refusals = bank.update( [ b, a ], ( source, model, primitive, samples ) => {
-		assert.equal( samples[0], null );
+	const refusals = bank.update( [ b, a ], ( { samples } ) => {
+		// The crossfade's two halves outweigh the faintest third layer the
+		// sample leaves out (gpu-pose-layers.ts gpuPoseSample).
+		assert.equal( samples[0].layers.length, MAX_GPU_LAYERS );
+		assert.deepEqual( samples[0].layers.slice( 0, 2 ).map( layer => layer.weight ), [ .5, .5 ] );
 		assert.equal( samples[1].layers[0].clip, m.clips[0] );
-		assert.deepEqual( source.subarray( 0, 32 ), BIND_PALETTE );
 		return true;
 	} );
-	assert.deepEqual( refusals, [ "layers" ] );
+	assert.deepEqual( refusals, [] );
 	assert.equal( a.cpuEvaluations(), 0 );
-	assert.equal( b.cpuEvaluations(), 1, "past the GPU layers the pose evaluates for its CPU readers" );
+	assert.equal( b.cpuEvaluations(), 0, "the GPU samples the pose: nothing builds on the CPU" );
 });
 
 test("a pose deferred to its consumers builds no skeleton until one asks, then the eager one's bytes", () => {
@@ -285,10 +305,11 @@ test("a pose deferred to its consumers builds no skeleton until one asks, then t
 		lane: "timed",
 		loop: true
 	} ];
-	// More layers than the GPU mixes: deferral true builds at once.
+	// More layers than the GPU mixes still defer: the GPU samples the
+	// heaviest, so nothing builds on the CPU until a consumer asks.
 	const hybrid = createCharacterPose( m );
 	hybrid.evaluate( "", 0, true, [ ...layers, ...PAST_GPU_LAYERS ], true );
-	assert.equal( hybrid.cpuEvaluations(), 1 );
+	assert.equal( hybrid.cpuEvaluations(), 0 );
 	const out = new Float32Array( 32 ), expected = new Float32Array( 32 );
 	for ( const time of [ .1, .4, .9 ] ) {
 		const request = layers.map( layer => ({ ...layer, time: layer.time + time }) );

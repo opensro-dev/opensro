@@ -8,7 +8,9 @@ resourceRevision so no retained bind group can refer to a retired texture.
 
 ===========================================================================
 */
-import type { UiScene, UiQuad } from "@/engine/contracts/ui";
+import type { UiAnchors, UiScene, UiQuad, UiUploads } from "@/engine/contracts/ui";
+import { ANCHOR_CHARACTER, ANCHOR_HIDDEN } from "@/engine/foundation/ui/world-labels";
+import { createUiAnchors } from "./ui-anchors";
 import type { UiDraw } from "@/engine/runtime/renderer/internal/gpu-contract";
 import { uiRecordCount, UI_RECORD_LIMIT } from "@/engine/foundation/rendering/text-run";
 import { destroyNow, type Retire } from "./retirement";
@@ -43,6 +45,12 @@ const UI_TEXTURE_BUDGET_BYTES = 64 << 20;
 const UI_RECORD_BYTES = 112;
 // The instance buffer a session starts with; a crowd grows it (prepare).
 const UI_INITIAL_RECORDS = 8192;
+// A record's floats, and its depth word (effects.w). An anchored quad
+// (UiQuad.anchorSlot) stores its anchor row plus one, negated, there: a
+// depth is never negative, and the vertex stage reads the row's instead.
+const UI_RECORD_FLOATS = 28;
+const RECORD_DEPTH = 23;
+const FLOAT_BYTES = 4;
 // Device-owned UI resources. Stable instance storage and draw bundles survive data edits.
 /*
 ================
@@ -86,6 +94,12 @@ struct Quad {
 @group(0) @binding(2) var tex: texture_2d<f32>;
 @group(0) @binding(3) var samp: sampler;
 @group(0) @binding(4) var maskTex: texture_2d<f32>;
+// The world anchors placed labels name and the view they are projected
+// through (ui-anchors.ts, world-labels.ts).
+@group(0) @binding(5) var<storage, read> anchors: array<vec4f>;
+@group(0) @binding(6) var<uniform> view: mat4x4f;
+const ANCHOR_HIDDEN = ${ANCHOR_HIDDEN}u;
+const ANCHOR_CHARACTER = ${ANCHOR_CHARACTER}u;
 
 /*
 ================
@@ -211,6 +225,36 @@ fn perceivedCoverage( coverage: f32, color: vec3f ) -> f32 {
 
 /*
 ================
+anchorOrigin
+
+world-labels.ts: an anchored quad's screen origin and depth from its row
+(x, y, z, mode), with w 1; w 0 when the row hides it: a released row, an
+anchor behind the eye, a character's outside the view volume or a world
+anchor's outside the depth range, as the CPU placement culled them. A
+character's origin snaps to its whole pixel (projectCharacterAnchor), so
+text stays translation-invariant.
+================
+*/
+fn anchorOrigin( slot: u32 ) -> vec4f {
+	let row = anchors[slot];
+	let clip = view * vec4f( row.xyz, 1 );
+	let mode = u32( row.w );
+	if ( mode == ANCHOR_HIDDEN || clip.w <= 0 ) {
+		return vec4f( 0 );
+	}
+	let ndc = clip.xyz / clip.w;
+	let character = mode == ANCHOR_CHARACTER;
+	let outsideDepth = ndc.z < 0 || ndc.z > 1;
+	let outsideView = any( abs( ndc.xy ) > vec2f( 1 ) );
+	if ( outsideDepth || ( character && outsideView ) ) {
+		return vec4f( 0 );
+	}
+	let screen = vec2f( ( 1 + ndc.x ) * viewport.x / 2, ( 1 - ndc.y ) * viewport.y / 2 );
+	return vec4f( select( screen, trunc( screen ), character ), ndc.z, 1 );
+}
+
+/*
+================
 vs
 ================
 */
@@ -221,6 +265,19 @@ vs
 	);
 	let q = quads[i];
 	let angle = q.effects.z;
+	// effects.w: the quad's depth, or its anchor row plus one, negated.
+	var base = q.rect;
+	var depth = q.effects.w;
+	if ( depth < 0 ) {
+		let anchor = anchorOrigin( u32( -depth ) - 1 );
+		if ( anchor.w == 0 ) {
+			var hidden: Out;
+			hidden.position = vec4f( 0, 0, 2, 1 );
+			return hidden;
+		}
+		base = vec4f( q.rect.xy + anchor.xy, q.rect.zw );
+		depth = anchor.z;
+	}
 	// effects.x packs the uv turn (0-3), NEAREST_FLAG (4), TILED_FLAG (8)
 	// and the staff nameplate layer times STAFF_FX_UNIT (16): 1 aura,
 	// 2 spark. viewport.w is the device clock in seconds.
@@ -229,16 +286,16 @@ vs
 	let clock = viewport.w;
 	// A spark moves its whole quad (rect), so the edge pad and its discard
 	// below follow it instead of clipping it.
-	var rect = q.rect;
+	var rect = base;
 	var sparkLife = 1.0;
 	if ( fx == 2 ) {
 		// A spark rises 16 units over its life and swells then shrinks,
 		// swaying as it goes; its phase comes from where it stands.
-		let phase = fract( q.rect.x * 0.137 + q.rect.y * 0.071 );
+		let phase = fract( base.x * 0.137 + base.y * 0.071 );
 		let rise = fract( clock * 0.7 + phase );
 		sparkLife = sin( rise * 3.14159265 );
-		let size = q.rect.zw * ( 0.5 + sparkLife );
-		let centre = q.rect.xy + q.rect.zw * 0.5 + vec2f( sin( clock * 3 + phase * 6.2831853 ) * 3, -rise * 16 );
+		let size = base.zw * ( 0.5 + sparkLife );
+		let centre = base.xy + base.zw * 0.5 + vec2f( sin( clock * 3 + phase * 6.2831853 ) * 3, -rise * 16 );
 		rect = vec4f( centre - size * 0.5, size );
 	}
 	// An unrotated quad grows by EDGE_PAD UI units on each side, its uv with
@@ -265,7 +322,7 @@ vs
 		local.x * sin( angle ) + local.y * cos( angle )
 	);
 	var o: Out;
-	o.position = vec4f( p.x / viewport.x * 2 - 1, 1 - p.y / viewport.y * 2, q.effects.w, 1 );
+	o.position = vec4f( p.x / viewport.x * 2 - 1, 1 - p.y / viewport.y * 2, depth, 1 );
 	var uv = c;
 	let turn = flags % 4;
 	if ( turn == 1 ) {
@@ -279,7 +336,7 @@ vs
 	o.cutoff = q.effects.y;
 	o.color = mix( q.color, q.rightColor, clamp( c.x, 0.0, 1.0 ) );
 	if ( fx == 2 ) {
-		o.color = vec4f( mix( staffHue( fract( q.rect.x * 0.05 + clock * 0.5 ) ), vec3f( 1 ), 0.4 ), o.color.a * sparkLife );
+		o.color = vec4f( mix( staffHue( fract( base.x * 0.05 + clock * 0.5 ) ), vec3f( 1 ), 0.4 ), o.color.a * sparkLife );
 	}
 	o.fx = vec2f( f32( fx ), clock );
 	o.point = p;
@@ -364,7 +421,9 @@ fs
 			// The vertex stage reads the texture's size to decide the edge pad.
 			{ binding: 2, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, texture: {} },
 			{ binding: 3, visibility: GPUShaderStage.FRAGMENT, sampler: {} },
-			{ binding: 4, visibility: GPUShaderStage.FRAGMENT, texture: {} }
+			{ binding: 4, visibility: GPUShaderStage.FRAGMENT, texture: {} },
+			{ binding: 5, visibility: GPUShaderStage.VERTEX, buffer: { type: "read-only-storage" } },
+			{ binding: 6, visibility: GPUShaderStage.VERTEX, buffer: { type: "uniform" } }
 		]
 	} );
 	let pipeline: GPURenderPipeline | null = null,
@@ -423,8 +482,10 @@ fs
 		} );
 	}
 	// Records the instance buffer holds; it grows to the scene (prepare).
-	let storageRecords = UI_INITIAL_RECORDS;
+	let storageRecords = UI_INITIAL_RECORDS, recordWrites = 0, recordBytes = 0;
 	let storage = createStorage( storageRecords );
+	// The anchor rows and view placed labels name (world-labels.ts).
+	const anchorRows = createUiAnchors( device, retire );
 	const viewport = device.createBuffer( {
 		label: "ui-viewport",
 		size: 16,
@@ -648,8 +709,13 @@ fs
 		prepare
 		================
 		*/
-		prepare( scene: UiScene | null, targetWidth = 0 ): readonly UiDraw[] {
+		prepare( scene: UiScene | null, targetWidth = 0, anchors?: UiAnchors ): readonly UiDraw[] {
+			recordWrites = recordBytes = 0;
 			if ( !pipeline || !scene ) return [];
+			// A camera move alone lands here: the anchor rows and view change,
+			// the scene (and every record) stays. A replaced table needs new
+			// bind groups, like a replaced texture.
+			if ( anchorRows.write( anchors ) ) resourceRevision++;
 			// The cache return writes the viewport too: a density change, and the
 			// staff layers' clock, keep the same scene. Output pixels per UI unit; 0 when the caller does not say (the
 			// shader then pads every quad, which is correct, only slower).
@@ -675,9 +741,9 @@ fs
 				uploaded.fill( NaN );
 				bindings.clear();
 			} else if ( recordedResources !== resourceRevision ) bindings.clear();
-			const needed = records * 28;
+			const needed = records * UI_RECORD_FLOATS;
 			if ( values.length < needed ) {
-				const capacity = 2 ** Math.ceil( Math.log2( Math.max( 1, records ) ) ) * 28,
+				const capacity = 2 ** Math.ceil( Math.log2( Math.max( 1, records ) ) ) * UI_RECORD_FLOATS,
 					next = new Float32Array( capacity );
 				next.set( uploaded );
 				uploaded = next;
@@ -725,7 +791,9 @@ fs
 							{ binding: 1, resource: { buffer: viewport } },
 							{ binding: 2, resource: slot.texture.createView() },
 							{ binding: 3, resource: quad.sampling === "nearest" ? nearestSampler : sampler },
-							{ binding: 4, resource: mask.texture.createView() }
+							{ binding: 4, resource: mask.texture.createView() },
+							{ binding: 5, resource: { buffer: anchorRows.table() } },
+							{ binding: 6, resource: { buffer: anchorRows.view() } }
 						]
 					} );
 					maskBindings[sampling] = binding;
@@ -737,7 +805,7 @@ fs
 				for ( let i = 0; i < count; i++ ) {
 					const index = record + i;
 					if ( packed[index] === quad && packedGlyph[index] === i ) continue;
-					const at = index * 28;
+					const at = index * UI_RECORD_FLOATS;
 					if ( run ) {
 						const glyph = run.glyphs[i]!;
 						values[at] = quad.rect[0] + glyph.x;
@@ -758,9 +826,11 @@ fs
 						(quad.tiled ? TILED_FLAG : 0) + (quad.fx ? STAFF_FX_CODE[quad.fx] * STAFF_FX_UNIT : 0);
 					values[at + 21] = quad.alphaCutoff ?? 0;
 					values[at + 22] = quad.rotation ?? 0;
-					values[at + 23] = quad.depth ?? 0;
+					values[at + RECORD_DEPTH] = quad.anchorSlot !== undefined ?
+						-(quad.anchorSlot + 1) :
+						quad.depth ?? 0;
 					values.set( quad.rightColor ?? quad.color, at + 24 );
-					for ( let k = at; k < at + 28; k++ ) {
+					for ( let k = at; k < at + UI_RECORD_FLOATS; k++ ) {
 						if ( values[k] !== uploaded[k] ) {
 							first = Math.min( first, k );
 							lastChanged = k;
@@ -769,10 +839,11 @@ fs
 					packed[index] = quad;
 					packedGlyph[index] = i;
 				}
-				const layer = quad.depth !== undefined ? "world" : quad.layer,
-					selectedPipeline = quad.depth !== undefined && quad.occlusion !== "none" ?
+				const inWorld = quad.depth !== undefined || quad.anchorSlot !== undefined;
+				const layer = inWorld ? "world" : quad.layer,
+					selectedPipeline = inWorld && quad.occlusion !== "none" ?
 						worldPipeline! :
-						quad.additive && quad.depth === undefined ?
+						quad.additive && !inWorld ?
 						additivePipeline! :
 						pipeline!;
 				if (
@@ -787,7 +858,9 @@ fs
 			packedGlyph.length = records;
 			if ( lastChanged >= first ) {
 				const changed = values.subarray( first, lastChanged + 1 );
-				device.queue.writeBuffer( storage, first * 4, changed );
+				device.queue.writeBuffer( storage, first * FLOAT_BYTES, changed );
+				recordWrites++;
+				recordBytes += changed.byteLength;
 				uploaded.set( changed, first );
 			}
 			// Equal command topology keeps the existing bundle even when positions/text change.
@@ -807,6 +880,17 @@ fs
 		},
 		/*
 		================
+		uploads
+
+		What the last prepare wrote: quad records and anchor rows.
+		================
+		*/
+		uploads(): UiUploads {
+			const anchorUploads = anchorRows.uploads();
+			return { recordWrites, recordBytes, anchorWrites: anchorUploads.writes, anchorBytes: anchorUploads.bytes };
+		},
+		/*
+		================
 		dispose
 		================
 		*/
@@ -817,6 +901,7 @@ fs
 			bindings.clear();
 			storage.destroy();
 			viewport.destroy();
+			anchorRows.dispose();
 			draws = [];
 			packed.length = 0;
 			packedGlyph.length = 0;

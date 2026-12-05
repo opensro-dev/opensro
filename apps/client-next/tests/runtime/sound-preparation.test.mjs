@@ -20,6 +20,11 @@ const SWING = "/assets/audio/sfx/swing.wav";
 const HIT = "/assets/audio/sfx/hit.wav";
 const VOICE = "/assets/audio/sfx/voice.wav";
 const SPELL = "/assets/audio/sfx/spell.wav";
+// The character effects owner's admitted catalogue: skill 3's stage sound.
+const EFFECTS = { 3: { stages: [ { sound: SPELL } ] } };
+// effectsound, roster, npc, anim and skillAudioData: the effect records
+// are the effects owner's, never requested here.
+const CATALOGUE_REQUESTS = 5;
 
 /*
 ================
@@ -42,8 +47,7 @@ function fixture() {
 		"/assets/data/skillAudioData.json": {
 			format: "sro-skill-audio",
 			skillAudioRows: [ "2\t0\tBASIC_01\tBASIC", "3\t2\tCHILD\tCHILD" ]
-		},
-		"/assets/skill/effectRecords.json": { 3: { stages: [ { sound: SPELL } ] } }
+		}
 	};
 	const calls = [], pending = new Map();
 	let next = 0;
@@ -78,7 +82,6 @@ function fixture() {
 			const path = pending.get( id );
 			if ( !path ) return null;
 			pending.delete( id );
-			if ( path === "/assets/skill/effectRecords.json" ) return { kind: "effects", id, catalog: documents[path] };
 			return {
 				kind: "bytes",
 				id,
@@ -103,24 +106,36 @@ const entities = [ { gid: 10, refObjId: 1, kind: "local-player" } ];
 
 test("preparation resolves inherited skill groups and only resident sound profiles", () => {
 	const { assets, calls } = fixture(), owner = createSoundPreparation( assets, ROOT );
-	for ( let i = 0; i < 8; i++ ) owner.step( gameplay, entities );
+	for ( let i = 0; i < 8; i++ ) owner.step( gameplay, entities, EFFECTS );
 	assert.equal( owner.error(), null );
 	assert.equal( owner.ready(), true );
 	assert.deepEqual( owner.paths(), [ HIT, SPELL, SWING, VOICE ].sort() );
-	assert.equal( calls.length, 6 );
-	owner.step( { ...gameplay, skills: [] }, entities );
+	assert.equal( calls.length, CATALOGUE_REQUESTS );
+	assert.ok( !calls.includes( "/assets/skill/effectRecords.json" ), "the effect records are not loaded again" );
+	owner.step( { ...gameplay, skills: [] }, entities, EFFECTS );
 	assert.deepEqual( owner.paths(), [ SWING, VOICE ].sort() );
+	owner.dispose();
+});
+
+test("selection waits for the effects owner's catalogue", () => {
+	const { assets } = fixture(), owner = createSoundPreparation( assets, ROOT );
+	for ( let i = 0; i < 8; i++ ) owner.step( gameplay, entities, null );
+	assert.equal( owner.ready(), false, "the skill stage sounds are not known yet" );
+	assert.deepEqual( owner.paths(), [] );
+	owner.step( gameplay, entities, EFFECTS );
+	assert.equal( owner.ready(), true );
+	assert.deepEqual( owner.paths(), [ HIT, SPELL, SWING, VOICE ].sort() );
 	owner.dispose();
 });
 
 test("leaving the scene still collects an admitted catalogue and disposal releases its slot", () => {
 	const { assets, pending } = fixture(), owner = createSoundPreparation( assets, ROOT );
-	owner.step( gameplay, entities );
+	owner.step( gameplay, entities, EFFECTS );
 	assert.equal( pending.size, 1 );
-	owner.step( null, [] );
+	owner.step( null, [], EFFECTS );
 	assert.equal( pending.size, 0 );
 	assert.deepEqual( owner.paths(), [] );
-	owner.step( gameplay, entities );
+	owner.step( gameplay, entities, EFFECTS );
 	assert.equal( pending.size, 1 );
 	owner.dispose();
 	assert.equal( pending.size, 0 );
@@ -130,8 +145,8 @@ test("a missing required catalogue exposes an error instead of declaring readine
 	const { assets } = fixture();
 	assets.take = id => ({ kind: "error", id, error: "Asset HTTP 404" });
 	const owner = createSoundPreparation( assets, ROOT );
-	owner.step( gameplay, entities );
-	owner.step( gameplay, entities );
+	owner.step( gameplay, entities, EFFECTS );
+	owner.step( gameplay, entities, EFFECTS );
 	assert.equal( owner.ready(), false );
 	assert.match( owner.error() ?? "", /404/ );
 	owner.dispose();
@@ -144,7 +159,7 @@ test("first attack waits for decode readiness then plays without a new asset req
 	t.after( () => audio.dispose() );
 	audio.unlock();
 	for ( let i = 0; i < 10; i++ ) {
-		audio.prepareCombat( gameplay, entities );
+		audio.prepareCombat( gameplay, entities, EFFECTS );
 		audio.step( i / 60, [ 0, 0, 0 ] );
 	}
 	assert.equal( audio.ready(), false, "downloaded bytes are not yet decoded" );
@@ -153,7 +168,7 @@ test("first attack waits for decode readiness then plays without a new asset req
 			resolve( { length: 7 << 18, numberOfChannels: 1, sampleRate: 48000 } );
 		}
 		await new Promise( setImmediate );
-		audio.prepareCombat( gameplay, entities );
+		audio.prepareCombat( gameplay, entities, EFFECTS );
 		audio.step( 1 + i / 60, [ 0, 0, 0 ] );
 	}
 	assert.equal( audio.ready(), true );
@@ -174,7 +189,7 @@ test("first attack waits for decode readiness then plays without a new asset req
 	assert.equal( started.length, 2 );
 	const afterPeer = calls.length;
 	for ( let frame = 0; frame < 20; frame++ ) {
-		audio.prepareCombat( gameplay, entities );
+		audio.prepareCombat( gameplay, entities, EFFECTS );
 		audio.step( 3 + frame / 60, [ 0, 0, 0 ] );
 	}
 	assert.equal( calls.length, afterPeer, "Evicted speculative warmup does not refill in a loop" );
@@ -283,7 +298,7 @@ async function settleAudioFrame( state, seconds, bytes ) {
 		resolve( { length: bytes / 4, numberOfChannels: 1, sampleRate: 96000 } );
 	}
 	await new Promise( setImmediate );
-	state.audio.prepareCombat( gameplay, entities );
+	state.audio.prepareCombat( gameplay, entities, EFFECTS );
 	state.audio.step( seconds, [ 0, 0, 0 ] );
 }
 
@@ -298,7 +313,7 @@ function residencyFixture( t ) {
 	const audio = createAudio( assets, ROOT, createPresentationRandom( 1 ) );
 	t.after( () => audio.dispose() );
 	audio.unlock();
-	audio.prepareCombat( gameplay, entities );
+	audio.prepareCombat( gameplay, entities, EFFECTS );
 	return { audio, calls, decodes, started };
 }
 
@@ -396,7 +411,7 @@ for ( const enabled of [ false, true ] ) {
 				} :
 				undefined
 		};
-		for ( let i = 0; i < 8; i++ ) owner.step( scene, [ ...entities, { refObjId: 2 } ] );
+		for ( let i = 0; i < 8; i++ ) owner.step( scene, [ ...entities, { refObjId: 2 } ], EFFECTS );
 		assert.equal( owner.error(), null );
 		assert.equal( owner.paths().includes( "/assets/audio/sfx/prim/snd/cos/cos_bear2_shout1.wav" ), enabled );
 		for ( const name of [ "usk_cleric_heal_target_a.wav", "usk_cleric_rebirth_target_a.wav" ] ) {

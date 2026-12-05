@@ -9,7 +9,7 @@ owned by character and UI presentation, and expired cues never replay late.
 
 ===========================================================================
 */
-import { createSoundPreparation, type SoundScene, type SoundEntity } from "./preparation";
+import { createSoundPreparation, type SoundEffects, type SoundScene, type SoundEntity } from "./preparation";
 import {
 	initialAudioOptions,
 	audioOptions,
@@ -473,7 +473,7 @@ buffEnded
 prepareCombat
 ================
 		*/
-		prepareCombat( gameplay: SoundScene | null, entities: readonly SoundEntity[] ) {
+		prepareCombat( gameplay: SoundScene | null, entities: readonly SoundEntity[], effects: SoundEffects | null ) {
 			const gid = gameplay?.localGid ?? 0;
 			if ( gid !== admittedGid ) {
 				admittedGid = gid;
@@ -481,7 +481,7 @@ prepareCombat
 				preparedPaths.clear();
 				for ( const path of buffers.keys() ) preparedPaths.add( path );
 			}
-			preparation.step( gameplay, entities );
+			preparation.step( gameplay, entities, effects );
 		},
 		/*
 ================

@@ -137,8 +137,8 @@ test("production renderer freezes the actual EFP graph while hidden and resumes 
 			}
 		} ]
 	};
-	const { createParticleReference } = await import( "../helpers/particle-reference.mjs" );
-	const owner = createCharacters(), reference = createParticleReference();
+	const { createGraphClocks } = await import( "../helpers/graph-clocks.mjs" );
+	const owner = createCharacters(), clocks = createGraphClocks();
 	owner.model( "effect", model, [] );
 	owner.model( "ordinary", {
 		...model,
@@ -149,15 +149,14 @@ test("production renderer freezes the actual EFP graph while hidden and resumes 
 		upload( g ) {
 			return { deferred: !!g.material.deferredParticle, instances: [ ...g.instances ] };
 		},
-		release( d ) {
-			reference.release( d );
-		},
 		updateInstances( d, v ) {
 			d.instances = [ ...v ];
 			return d;
 		},
+		// The graph ticks on the GPU: a drawn row shows its instance's clock.
+		particleGraphs: () => clocks.graphs,
 		presentParticles( d, particles ) {
-			d.instances = [ ...reference.present( d, particles ).matrices ];
+			d.ticks = clocks.ticks( particles );
 		}
 	} );
 	// The answer of a query lands between frames (renderer.ts: the frame
@@ -189,10 +188,10 @@ test("production renderer freezes the actual EFP graph while hidden and resumes 
 		assert.ok( plan, "the light effect is queued" );
 		if ( plan.query ) answer = visible;
 		assert.ok( draws.some( d => !d.deferred ), "the ordinary actor draws in the same pass" );
-		return { query: plan.query, drawn: draws.filter( d => d.deferred ).map( d => d.instances[12] ) };
+		return { query: plan.query, drawn: draws.filter( d => d.deferred ).flatMap( d => d.ticks ) };
 	}
-	// Each drawn particle sits at its tick position plus less than one tick of
-	// motion: presentation carries the pending fraction (particle-presentation.ts).
+	// The particle moves one unit a tick, so it sits at its graph clock in
+	// ticks: its tick plus less than one tick of pending fraction.
 	const atTick = ( { drawn }, ticks ) => {
 		assert.equal( drawn.length, ticks.length );
 		drawn.forEach( ( value, i ) =>

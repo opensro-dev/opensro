@@ -27,6 +27,10 @@ const LOAD_TIMEOUT_MS = 60000;
 const ADMISSION_TIMEOUT_MS = 15000;
 const CATALOG_LIMIT_BYTES = 16 << 20;
 const NAVIGATION_LIMIT_BYTES = 128 << 20;
+// World entry waits on the admitted region's navigation (the catalogue,
+// then the region): its reads take the entry lane (asset-slots.ts), not a
+// stream slot the world stream fills first each frame.
+const ENTRY_LANE = "entry";
 
 /*
 ================
@@ -234,7 +238,7 @@ export function createNavigationStream(
 						state = { phase: "admitting", region: state.region };
 					}
 				}
-				if ( state.phase !== "idle" || !assets.available() ) return;
+				if ( state.phase !== "idle" || !assets.available( ENTRY_LANE ) ) return;
 				loadPath = undefined;
 				const dungeon = !featuresAt( pose.regionId ).regionCatalog, isCatalog = !dungeon && !catalog;
 				const path = dungeon ?
@@ -257,7 +261,8 @@ export function createNavigationStream(
 					id: assets.request(
 						url.href,
 						isCatalog ? CATALOG_LIMIT_BYTES : NAVIGATION_LIMIT_BYTES,
-						isCatalog ? undefined : "navigation"
+						isCatalog ? undefined : "navigation",
+						{ lane: ENTRY_LANE }
 					)
 				};
 			} catch ( error ) {

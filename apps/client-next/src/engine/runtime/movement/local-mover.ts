@@ -50,7 +50,9 @@ input sequence (#1441a) ties each click to the worker's answer.
 
 ===========================================================================
 */
-import type { MovementAim, Pose } from "@/engine/contracts/gameplay";
+import type { GameplayState, MovementAim, Pose } from "@/engine/contracts/gameplay";
+import type { EntityState } from "@/engine/contracts/world";
+import { approachGoal } from "@/engine/foundation/gameplay/approach-goal";
 import type { GroundPickQuery, SurfaceCursor } from "@/engine/contracts/navigation";
 import { SIMULATION_STEP_MS } from "@/engine/contracts/simulation";
 import type { NavOwner } from "@/engine/foundation/navigation/dungeon-ownership";
@@ -70,6 +72,8 @@ const REPLAY_STEP_MS = SIMULATION_STEP_MS;
 const MAX_SAVED_INPUTS = 32;
 // A residual offset below this is settled.
 const SETTLED_OFFSET = 1e-3;
+// Speeds are units a second; the frame clock counts milliseconds.
+const MS_PER_SECOND = 1000;
 
 /*
 ================
@@ -643,7 +647,7 @@ export function createLocalMover() {
 			// rebuild moved is given back within the margin, never in a jump.
 			const drawn = snapped ?
 				walk.walker.pose :
-				boundDrawnStep( walk.drawn, walk.walker.pose, walk.speed / 1000, now - walk.drawnAtMs );
+				boundDrawnStep( walk.drawn, walk.walker.pose, walk.speed / MS_PER_SECOND, now - walk.drawnAtMs );
 			walk.offset = poseDelta( walk.walker.pose, drawn ) ?? [ 0, 0, 0 ];
 			walk.drawn = drawn;
 			walk.drawnAtMs = now;
@@ -673,4 +677,187 @@ export function createLocalMover() {
 			heldClick = null;
 		}
 	};
+}
+
+export type LocalMover = ReturnType<typeof createLocalMover>;
+
+// ============================================================================
+// The mover's world and the inputs the runtime predicts through it
+
+/*
+================
+moverWorldOf
+
+What the mover reads: the worker's latest publication and the main
+thread's navigation view (#1439). The worker's own cast displacement
+reaches the mover as a fixed aim on the frame clock (#1569): the
+publication's start is on the simulation clock, so it is placed by the
+same origin as poseAtMs.
+================
+*/
+export function moverWorldOf(
+	game: GameplayState | null | undefined,
+	originMs: number | undefined,
+	view: LocalMoverWorld["view"]
+): LocalMoverWorld {
+	const displacement = game?.movementDisplacement;
+	const aim: MoverAim | undefined = displacement && originMs !== undefined ?
+		{
+			kind: "fixed",
+			segment: {
+				from: displacement.from,
+				to: displacement.to,
+				start: displacement.startedAtMs + originMs,
+				duration: displacement.durationMs,
+				fixedTiming: true
+			}
+		} :
+		game?.movementAim;
+	return {
+		pose: game?.pose ?? null,
+		poseAtMs: game?.poseAtMs,
+		revision: game?.movementRevision ?? 0,
+		relocation: game?.movementTransition?.relocation ?? 0,
+		moving: game?.moving ?? false,
+		aim,
+		speedFactor: game?.movementSpeedFactor ?? 1,
+		turnRate: game?.movementTurnRate ?? 0,
+		walkPredictable: game?.walkPredictable === true,
+		walkHeld: game?.walkHeld === true,
+		holding: game?.moveHeld === true,
+		speed: game?.movementSpeed,
+		inputSeq: game?.movementInputSeq ?? 0,
+		navigationRequestId: game?.navigationRequestId,
+		navigationOwner: game?.navigationOwner,
+		navigationTerrainRetained: game?.navigationTerrainRetained,
+		originMs,
+		view
+	};
+}
+
+/*
+================
+moverPredicts
+
+Whether this frame adopts the worker's cast displacement, so moverFrame
+needs the body drawn this frame.
+================
+*/
+export function moverPredicts( mover: LocalMover, now: number, world: LocalMoverWorld ): boolean {
+	const aim = world.aim;
+	return !mover.active() && aim?.kind === "fixed" && now < aim.segment.start + aim.segment.duration;
+}
+
+/*
+================
+moverFrame
+
+The mover's frame, starting the prediction on the worker's own cast
+displacement when one is published: the cast's segment is known only once
+the worker walks it, so the mover adopts it from the publication and steps
+it on its own clock. The saved copy carries the publication's own
+sequence, so it drops at once; rebuilds take the segment from the
+publication again. A live segment only: one the lag already finished stays
+with the presenter (#1569). drawn is the body drawn this frame, read by the
+caller only when moverPredicts.
+================
+*/
+export function moverFrame(
+	mover: LocalMover,
+	now: number,
+	world: LocalMoverWorld,
+	drawn: Pose | undefined
+): LocalMoverFrame {
+	const aim = world.aim;
+	if ( !moverPredicts( mover, now, world ) || aim?.kind !== "fixed" ) return mover.frame( now, world );
+	const pose = drawn, segment = aim.segment;
+	if ( pose ) {
+		const speed = poseDistance( segment.from, segment.to ) / segment.duration * MS_PER_SECOND;
+		mover.predict( { seq: world.inputSeq, aim, speed, drawn: pose, now }, world );
+	}
+	return mover.frame( now, world );
+}
+
+/*
+================
+GoalWalk
+
+A move with a known destination, and the body drawn this frame.
+================
+*/
+export type GoalWalk = {
+	readonly seq: number;
+	readonly destination: Pose;
+	readonly drawn: Pose | undefined;
+	readonly now: number;
+};
+
+/*
+================
+predictGoalWalk
+
+A move with a known destination (the GM /Pos walk; map auto-move sends the
+same kind) goes through the mover like a ground click (#1571): from the
+drawn pose, under the worker's own ground-walk gate. A foreign-region goal
+keeps the presenter: the mover's navigation view covers one region, and
+the worker walks those exactly as before.
+================
+*/
+export function predictGoalWalk( mover: LocalMover, walk: GoalWalk, world: LocalMoverWorld ) {
+	const drawn = walk.drawn;
+	if ( !drawn || !world.walkPredictable || world.speed === undefined ) return;
+	if ( walk.destination.regionId !== drawn.regionId ) return;
+	mover.predict(
+		{
+			seq: walk.seq,
+			aim: { kind: "goal", destination: walk.destination },
+			speed: world.speed,
+			drawn,
+			now: walk.now
+		},
+		world
+	);
+}
+
+/*
+================
+ApproachWalk
+
+An entity click the worker answers with a walk first, and whether the
+worker's own gate for that walk stands open.
+================
+*/
+export type ApproachWalk = {
+	readonly seq: number;
+	readonly entity: EntityState;
+	readonly drawn: Pose;
+	readonly now: number;
+	readonly gateOpen: boolean;
+};
+
+/*
+================
+predictApproachWalk
+
+An entity click the worker answers with a walk first (#1567): a far select
+approaches its NPC, gate or stall keeper, a far pickup walks onto the item.
+The leg is predicted from this frame, the way a ground click predicts
+(click): approachGoal names the worker's own destination from its latest
+pose. Each caller asks the worker's own gate for its walk - a select the
+ground click's (walkPredictable), a pickup the run-up's
+(pickupPredictable: a live cast incl. a held wall or chain root, or any
+mount, closes it where the ground gate may not) - so a state the worker
+would not walk in at once predicts nothing and keeps the presenter.
+Arrival hands back through the mover's own settle: the worker's
+interaction owns what happens there.
+================
+*/
+export function predictApproachWalk( mover: LocalMover, walk: ApproachWalk, world: LocalMoverWorld ) {
+	if ( !walk.gateOpen || !world.pose || !world.speed ) return;
+	const destination = approachGoal( world.pose, walk.entity );
+	if ( !destination ) return;
+	mover.predict(
+		{ seq: walk.seq, aim: { kind: "goal", destination }, speed: world.speed, drawn: walk.drawn, now: walk.now },
+		world
+	);
 }

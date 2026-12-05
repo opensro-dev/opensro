@@ -153,6 +153,25 @@ test("the withdrawal row asks the bound NPC for the service with mask 0x200", ()
 	assert.equal( owner.state().phase, "closed" );
 });
 
+test("a refused withdrawal returns the conversation to its menu instead of waiting on", () => {
+	const owner = createNpcConversation( () => {} );
+	owner.select( 123 );
+	owner.withdraw( 0 );
+	assert.equal( owner.state().phase, "waiting" );
+	// 0xB338 kind 2, code 2: the server's refusal of a player under the
+	// service's level gate.
+	owner.interaction( Uint8Array.of( 2, 2 ), 0x200 );
+	assert.equal( owner.state().phase, "menu", "the menu stands again" );
+	assert.equal( owner.restorationRevision(), 0, "no window opens" );
+	owner.withdraw( 1 );
+	assert.equal( owner.state().phase, "waiting", "the row can be asked again" );
+	owner.receive( { opcode: 0x3230, payload: new Uint8Array() } );
+	assert.equal( owner.restorationRevision(), 1 );
+	// A refusal with nothing waiting changes nothing.
+	owner.interaction( Uint8Array.of( 2, 2 ), 0x200 );
+	assert.equal( owner.state().phase, "closed" );
+});
+
 test("restoration receipts repair every hotbar and reject upward ranks", () => {
 	const state = game();
 	const lower = withdrawalSkillBindings( state, state.skillCatalog, 11 );

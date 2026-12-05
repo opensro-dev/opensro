@@ -46,6 +46,8 @@ CharacterGpuLayer
 
 One live layer of a GPU-sampled pose: its clip, local time, weight and
 whether it is an event layer (event layers commit before timed ones).
+A clocked layer (clock) is evaluated from the shared render clock on the
+GPU instead: its loop says whether its time wraps.
 ================
 */
 export interface CharacterGpuLayer {
@@ -53,6 +55,8 @@ export interface CharacterGpuLayer {
 	readonly time: number;
 	readonly weight: number;
 	readonly event: boolean;
+	readonly loop: boolean;
+	readonly clock: LayerClock | undefined;
 }
 
 /*
@@ -147,7 +151,7 @@ export interface CharacterModel {
 		string,
 		readonly import("@/engine/foundation/rendering/equipment-glow").EquipmentGlow[]
 	>;
-	readonly particleGraph?: readonly import("@/engine/foundation/animation/particle-graph").ParticleEmitter[];
+	readonly particleGraph?: readonly import("@/engine/foundation/animation/particle-graph-plan").ParticleEmitter[];
 	readonly nodes: readonly CharacterNode[];
 	readonly primitives: readonly CharacterPrimitive[];
 	readonly clips: readonly CharacterClip[];
@@ -183,12 +187,40 @@ export interface CharacterSource extends Omit<CharacterModel, "images"> {
 }
 /*
 ================
+LayerClock
+
+How a layer's time and weight run on after a frame, so the GPU evaluates
+them from the one shared render clock (device/skeletal-samples.ts). At
+presentation seconds at, the time is time and the weight weight, both
+before any clamp; each advances rate and weightRate a second. The time is
+then clamped to [0, end] (NO_CLOCK_END for none) and wrapped by its
+clip when the layer loops,
+the weight clamped to [0, 1]: the producer's own clamps, so the time and
+weight fields of the layer are this line read at the frame's seconds.
+
+A later frame's layer on the same line is the same layer: its pose takes
+no new revision and nothing is uploaded (animation-pose.ts sameLine).
+================
+*/
+export interface LayerClock {
+	readonly at: number;
+	readonly time: number;
+	readonly rate: number;
+	readonly weight: number;
+	readonly weightRate: number;
+	readonly end: number;
+}
+/*
+================
 CharacterLayer
 
-An event or timed animation layer with explicit activation and blend weight.
+An event or timed animation layer with explicit activation and blend
+weight; clock, when the producer knows it, is the line its time and
+weight follow (LayerClock).
 ================
 */
 export interface CharacterLayer {
+	readonly clock?: LayerClock;
 	readonly rate?: number;
 	readonly clip: string;
 	readonly time: number;
@@ -316,6 +348,8 @@ export interface CharacterActor {
 	};
 	readonly clip: string;
 	readonly time: number;
+	// The line time follows when the actor plays one clip (no layers).
+	readonly clock?: LayerClock;
 	readonly loop: boolean;
 	readonly scale: number;
 }
@@ -335,7 +369,7 @@ the clocks and the pose. A copy that changes any other field never keeps
 the base (actor-clock.ts ownClock).
 ================
 */
-export type ActorClock = Pick<CharacterActor, "time" | "layers" | "modelAnimation"> & {
+export type ActorClock = Pick<CharacterActor, "time" | "clock" | "layers" | "modelAnimation"> & {
 	readonly base?: CharacterActor;
 };
 export type ActorClocks = ReadonlyMap<CharacterActor, ActorClock>;

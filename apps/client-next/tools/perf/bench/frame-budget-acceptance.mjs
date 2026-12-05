@@ -11,7 +11,8 @@ Hidden maintenance must keep the world session alive without GPU submissions.
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { MISSION_MOVEMENT_FIXTURES } from "../../../../../scripts/lib/missionMovementFixture.mjs";
-import { openClient, closeClient, measure, selectFrameLimit } from "../core/client.mjs";
+import { openClient, closeClient, selectFrameLimit } from "../core/client.mjs";
+import { measure } from "../core/frame-measure.mjs";
 import { keepGoing } from "./scenarios.mjs";
 
 const OUT = "temp/artifacts/cpu-budget";

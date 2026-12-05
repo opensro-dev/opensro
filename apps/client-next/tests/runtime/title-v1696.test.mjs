@@ -60,15 +60,17 @@ renderLogin
 function renderLogin( title ) {
 	return title.render(
 		/** @type {any} */ ({ phase: "login", generation: 1, elapsed: 10, alpha: 1, logoAlpha: 0, error: null }),
-		1600,
-		1200,
-		"",
-		"",
-		[],
-		"",
-		false,
-		false,
-		{ hover: null, pressed: null, focus: null, now: 1000, draft: "", offset: 0, message: "" }
+		{
+			w: 1600,
+			h: 1200,
+			account: "",
+			password: "",
+			servers: [],
+			selected: "",
+			pending: false,
+			serverList: false,
+			input: { hover: null, pressed: null, focus: null, now: 1000, draft: "", offset: 0, message: "" }
+		}
 	);
 }
 
@@ -144,17 +146,19 @@ function renderDock( title ) {
 			error: null,
 			dialog: null
 		}),
-		1600,
-		1200,
-		"",
-		"",
-		[],
-		"",
-		false,
-		false,
-		{ hover: null, pressed: null, focus: null, now: 1000, draft: "", offset: 0, message: "" },
-		[ character ],
-		character.name
+		{
+			w: 1600,
+			h: 1200,
+			account: "",
+			password: "",
+			servers: [],
+			selected: "",
+			pending: false,
+			serverList: false,
+			input: { hover: null, pressed: null, focus: null, now: 1000, draft: "", offset: 0, message: "" },
+			roster: [ character ],
+			selectedCharacter: character.name
+		}
 	);
 }
 

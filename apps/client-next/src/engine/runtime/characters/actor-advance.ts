@@ -125,7 +125,9 @@ export function createActorAdvance( owner: ActorOwner ) {
 				) :
 				undefined,
 			layers: collapsed ? undefined : layers,
-			time: single?.clip === clip ? single.time : Math.max( 0, seconds - state.started )
+			time: single?.clip === clip ? single.time : Math.max( 0, seconds - state.started ),
+			// A collapsed actor plays its one layer: that layer's line.
+			clock: collapsed ? single.clock : undefined
 		};
 	}
 	/*
@@ -367,6 +369,7 @@ export function createActorAdvance( owner: ActorOwner ) {
 						clip,
 						layers: clock.layers,
 						time: clock.time,
+						clock: clock.clock,
 						loop: looping,
 						scale: Math.fround(
 							baseScale * appearance.scale *

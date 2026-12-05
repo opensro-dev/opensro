@@ -8,11 +8,34 @@ Draw handles and the command interfaces the device owners implement
 
 ===========================================================================
 */
-import type { UiScene } from "@/engine/contracts/ui";
+import type { ActorSceneUpdate } from "@/engine/foundation/rendering/actor-scene-layout";
+import type { UiAnchors, UiScene, UiUploads } from "@/engine/contracts/ui";
 import type { Geometry } from "@/engine/contracts/geometry";
 import type { Disposable, RuntimePhase, Viewport } from "@/engine/contracts/runtime";
 import type { UiTexture } from "@/engine/contracts/texture";
+import type { SocketJobs, SocketReadback } from "@/engine/foundation/rendering/socket-jobs";
+import type { ClothGpuPlan } from "@/engine/foundation/animation/cloth-gpu-plan";
+import type { ClothCommand } from "@/engine/foundation/animation/cloth-schedule";
 // Narrow capabilities: device and queue never leave their owner.
+/*
+================
+SocketChannel
+
+One character renderer's GPU sockets. available: whether queue runs
+jobs (the pipeline is built). queue: this frame's jobs, run at the
+frame's encode; the ticket a later readback names, 0 when refused.
+readback: the newest bones that landed, a frame or more old.
+================
+*/
+export type SocketChannel = {
+	available(): boolean;
+	queue( jobs: SocketJobs<GeometryDraw> ): number;
+	// Copies job's composed world of this frame's encode to buffer at
+	// offset, on encoder; false for an invalid or unknown job.
+	copyWorld?( encoder: GPUCommandEncoder, job: number, buffer: GPUBuffer, offset: number ): boolean;
+	readback(): SocketReadback | null;
+	dispose(): void;
+};
 /*
 ================
 FrameCommands
@@ -227,7 +250,10 @@ export interface DeviceOwner extends Disposable {
 	readPortrait( id: string ): Promise<{ width: number; height: number; rgba: Uint8ClampedArray; }>;
 	uiTexture( id: string, image: UiTexture | null ): void;
 	// targetWidth: the frame's physical width, so the UI pass knows its pixels per UI unit.
-	ui( scene: UiScene | null, targetWidth?: number ): readonly UiDraw[];
+	// anchors: the rows and view placed labels name (world-labels.ts).
+	ui( scene: UiScene | null, targetWidth?: number, anchors?: UiAnchors ): readonly UiDraw[];
+	/** What the last UI prepare wrote: quad records and anchor rows (ui.ts). */
+	uiUploads?(): UiUploads;
 	// directional: light along the environment's sun direction this frame
 	// (the 3D viewer's studio light), whatever the Experimental stage says.
 	worldView(
@@ -443,6 +469,146 @@ export interface ParticlePresentation {
 	readonly axes: Float32Array;
 	dirtyStart: number;
 	dirtyEnd: number;
+	// The pass runs the stream's ticks after each birth (particle-shader.ts
+	// advanceTicks), from program's block (particle-gpu-program.ts), drawing
+	// from random (the shared table, particleRandomTable).
+	gpuTicks?: boolean;
+	readonly program?: Float32Array;
+	random?: Float32Array;
+	// The rows whose follow and emitter palette the pass takes from this
+	// frame's GPU transforms (ParticleGpuRows).
+	readonly gpuRows?: ParticleGpuRows;
+	// A graph stream's rows: each row's graph instance (ParticleGraphs), or
+	// -1, whose records of emitter the pass copies on the GPU each frame.
+	readonly graphRows?: ParticleGraphRows;
+	// A graph stream whose rows name their graph frames instead of their
+	// clock and follow (particle-streams.ts writeRetainedRow): the device
+	// keeps its parameters and rows resident and takes them again only
+	// when rowsChanged says the owner rewrote a row since its last
+	// presentation.
+	readonly retained?: boolean;
+	rowsChanged?: boolean;
+}
+/*
+================
+ParticleGraphRows
+================
+*/
+export interface ParticleGraphRows {
+	readonly emitter: number;
+	readonly instances: Int32Array;
+}
+/*
+================
+ParticleGraphStep
+
+One frame's step of a graph instance (device/particle-graph-shader.ts):
+the ticks after last up to target on the graph clock that starts at actor
+tick start, the emission stop in actor seconds, the region shift since the
+last step, the program header scale and the holder transform before it,
+which the ticks run at and the holder follow is measured by. job names
+the holder's GPU socket job on channel (-1: none): the step then takes the
+world this frame's socket pass composes over transform, which stays the
+CPU's placement of a job the pass did not compose.
+================
+*/
+export interface ParticleGraphStep {
+	last: number;
+	target: number;
+	start: number;
+	stop: number;
+	keepRoots: boolean;
+	shiftX: number;
+	shiftZ: number;
+	scale: ArrayLike<number>;
+	transform: Float32Array;
+	job: number;
+	channel: SocketChannel | null;
+}
+/*
+================
+ParticleGraphs
+
+The GPU particle graph executor (device/particle-graphs.ts): instances of
+a model's graph image, stepped each frame by the CPU's lifecycle only.
+================
+*/
+export interface ParticleGraphs {
+	create(
+		image: import("@/engine/foundation/animation/particle-graph-image").ParticleGraphImage,
+		cursor: number
+	): number;
+	step( id: number, step: ParticleGraphStep ): void;
+	release( id: number ): void;
+	// The instance's frame this display frame: its graph time and tick
+	// fraction, which its retained streams' rows read beside the holder
+	// follow its step writes (device/particle-graph-frames.ts).
+	publish( id: number, time: number, fraction: number ): void;
+	// A characters pass's view header (device/particle-graph-frames.ts) and
+	// its return: each pass's retained rows face its own camera.
+	claimView(): number;
+	releaseView( index: number ): void;
+	// Pass index's view matrix this frame, whose camera and y axes its
+	// retained rows face.
+	view( view: Float32Array, index: number ): void;
+	// The instance's frame slot (-1: none) and that slot's generation.
+	slot( id: number ): number;
+	generation( id: number ): number;
+}
+/*
+================
+GraphRibbonLook
+
+A ribbon primitive's look by element age: its emission's lifetime and
+loop, its width frames and rate, its material colour frames (rgba) and
+rate.
+================
+*/
+export interface GraphRibbonLook {
+	readonly lifetime: number;
+	readonly loop: boolean;
+	readonly widths: ArrayLike<number>;
+	readonly fps: number;
+	readonly colors: ArrayLike<number>;
+	readonly colorFps: number;
+}
+/*
+================
+GraphRibbonRequest
+
+A graph ribbon draw's rows this frame (device/particle-ribbon-shader.ts):
+per row its instance, tick fraction, graph time and opacity (its holder
+follow is its instance's graph frame); the primitive's look; the view its
+strips face.
+================
+*/
+export interface GraphRibbonRequest {
+	readonly emitter: number;
+	readonly spline: boolean;
+	readonly points: number;
+	readonly ribbon: GraphRibbonLook;
+	rows: number;
+	readonly instances: Int32Array;
+	readonly fractions: Float32Array;
+	readonly times: Float32Array;
+	readonly opacities: Float32Array;
+	readonly view: Float32Array;
+}
+/*
+================
+ParticleGpuRows
+
+Per row: follows[r], the socket job (channel's) whose composed world is
+the row's follow this frame, and palettes[r], the matrix of palette's GPU
+skin palette that is its emitter palette; -1 keeps the CPU's words. Read
+at the frame's encode, after the skeletal and socket passes wrote them.
+================
+*/
+export interface ParticleGpuRows {
+	readonly follows: Int32Array;
+	readonly palettes: Int32Array;
+	channel: SocketChannel | null;
+	palette: Float32Array | null;
 }
 /*
 ================
@@ -457,6 +623,27 @@ export interface DrawRelease {
 	readonly atMs: number;
 	readonly stack: string;
 }
+/*
+================
+GpuBonesRequest
+
+One palette stream's GPU sampling. source is the stream's palette words,
+a slot a pose; a null sample is a CPU-owned slot already written there.
+owners[i] names slot i's skeletal sample (its pose) and versions[i] that
+pose's revision: a sample is evaluated once a revision, however many
+streams, primitives or consumers read it (device/animation.ts).
+================
+*/
+export type GpuBonesRequest = {
+	source: Float32Array;
+	model: import("@/engine/contracts/character").CharacterModel;
+	primitive: import("@/engine/contracts/character").CharacterPrimitive;
+	samples: readonly (import("@/engine/contracts/character").CharacterGpuSample | null)[];
+	owners: readonly object[];
+	versions: ArrayLike<number>;
+	revision: number;
+};
+
 /*
 ================
 GeometryCommands
@@ -482,14 +669,45 @@ export interface GeometryCommands {
 	// while the draw is live.
 	releasedDraw?( draw: GeometryDraw ): DrawRelease | undefined;
 	characterShadows?( requests: readonly CharacterShadowRequest[], blob?: ImageDraw ): readonly GeometryDraw[];
-	// Null samples are CPU-owned slots already materialized in source; GPU samples preserve their canonical indices.
-	prepareGpuBones?(
-		source: Float32Array,
-		model: import("@/engine/contracts/character").CharacterModel,
-		primitive: import("@/engine/contracts/character").CharacterPrimitive,
-		samples: readonly (import("@/engine/contracts/character").CharacterGpuSample | null)[],
-		revision: number
-	): boolean;
+	// A character renderer's own GPU socket channel (device/socket-pass.ts):
+	// attached actors composed from GPU bones, and bones read back a frame
+	// later. Absent without GPU animation.
+	socketChannel?(): SocketChannel;
+	// The GPU cloth solver (device/cloth-pass.ts): whether it runs, and a
+	// cloth draw's command for this frame on plan's state (false: draw is
+	// not a live cloth draw, nothing queued).
+	clothAvailable?(): boolean;
+	// Rows [first, end) of a character draw take their instance matrices
+	// from matrices, the batch's table, on the GPU (device/placement-pass.ts);
+	// the other row fields and the count stay. False: update the instances.
+	placeInstances?( draw: GeometryDraw, matrices: Float32Array, first: number, end: number ): boolean;
+	// Whether the particle pass runs emitted particles' ticks on the GPU
+	// (device/particle-shader.ts advanceTicks): its pipeline is built.
+	particleTicks?(): boolean;
+	// The GPU particle graph executor, once its pipelines are built; a new
+	// device has a new one, whose instances are its own.
+	particleGraphs?(): ParticleGraphs | undefined;
+	// A graph ribbon draw's strips written on the GPU this frame.
+	graphRibbon?( draw: GeometryDraw, request: GraphRibbonRequest ): void;
+	clothStep?( draw: GeometryDraw, plan: ClothGpuPlan, command: ClothCommand ): boolean;
+	// Queues request's palette (GpuBonesRequest); false leaves it to the CPU.
+	prepareGpuBones?( request: GpuBonesRequest ): boolean;
+	// The frame's render clock, in presentation seconds, before any
+	// prepareGpuBones: clocked layers (LayerClock) are evaluated from it.
+	clockGpuBones?( seconds: number ): void;
+	// The persistent actor records' changes this frame (actor-scene-layout.ts)
+	// and the GPU table every subsystem reads them from.
+	publishActors?( update: ActorSceneUpdate ): void;
+	// GPU visibility and compaction of an opaque character draw's rows
+	// (instance-cull.ts): every row stays drawn-eligible, the GPU counts.
+	cullInstances?( draw: GeometryDraw, radius: number ): boolean;
+	// A culled draw's rows' actor slots (NO_ACTOR_SLOT: placed from its own
+	// instances) at the batch's revision of them; true when the cull pass
+	// places every row from the actor table (instance-cull.ts actors), so
+	// the draw needs no placeInstances.
+	mapActors?( draw: GeometryDraw, slots: Int32Array, revision: number ): boolean;
+	instanceCullAvailable?(): boolean;
+	actorTable?(): GPUBuffer | null;
 	gpuAnimationStats?(): {
 		enabled: boolean;
 		ready: boolean;
@@ -499,6 +717,11 @@ export interface GeometryCommands {
 		streamBytes: number;
 		dispatches: number;
 		poses: number;
+		// GPU-culled character draws and their cull dispatches so far
+		// (instance-cull.ts), and the actor table's slot capacity.
+		culledDraws?: number;
+		cullDispatches?: number;
+		actorSlots?: number;
 	};
 	updateMaterialColors( draw: GeometryDraw, rgb: Float32Array, flags: number ): void;
 	updateTextureFactor( draw: GeometryDraw, rgba: Float32Array ): void;

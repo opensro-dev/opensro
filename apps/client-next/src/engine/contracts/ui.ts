@@ -118,6 +118,10 @@ export interface UiQuad {
 	// own clock, so the retained interface never rebuilds for it.
 	readonly fx?: UiQuadFx;
 	readonly characterAnchor?: number;
+	// A placed world label's row in the anchor table (UiAnchors,
+	// world-labels.ts): the UI vertex stage projects the anchor and adds
+	// rect, so a camera move alone rewrites no record.
+	readonly anchorSlot?: number;
 	readonly mask?: { readonly texture: string; readonly rect: UiRect; };
 	readonly layer?: "background";
 	readonly rect: UiRect;
@@ -126,6 +130,34 @@ export interface UiQuad {
 	readonly rightColor?: readonly [number, number, number, number];
 	readonly texture: string;
 	readonly clip: UiRect;
+}
+/*
+================
+UiAnchors
+
+The world anchors placed labels name (UiQuad.anchorSlot): count rows of
+region-relative x, y, z and a mode (world-labels.ts), and the view the
+UI vertex stage projects them through.
+================
+*/
+export interface UiAnchors {
+	readonly table: Float32Array;
+	readonly count: number;
+	readonly matrix: Float32Array;
+}
+/*
+================
+UiUploads
+
+What the UI device's last prepare wrote: its quad records and its anchor
+rows and view, in writes and bytes (a frame's UI uploads).
+================
+*/
+export interface UiUploads {
+	readonly recordWrites: number;
+	readonly recordBytes: number;
+	readonly anchorWrites: number;
+	readonly anchorBytes: number;
 }
 /*
 ================

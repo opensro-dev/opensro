@@ -136,13 +136,6 @@
 			]
 		},
 		{
-			"consumer": "src/engine/foundation/rendering/picking.ts",
-			"provider": "src/engine/runtime/renderer/world/world.ts",
-			"functions": [
-				"callback:createOcclusionMemo:0"
-			]
-		},
-		{
 			"consumer": "src/engine/runtime/simulation/worker/session/world/gameplay/arrow-keys/arrow-keys.ts",
 			"provider": "src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts",
 			"functions": [
@@ -412,9 +405,6 @@
 			"consumer": "src/engine/runtime/renderer/world/world.ts",
 			"provider": "src/engine/runtime/renderer/device/geometry.ts",
 			"functions": [
-				"characterShadows",
-				"writeVertices",
-				"cullObject",
 				"cullView"
 			]
 		},
@@ -680,17 +670,6 @@
 			]
 		},
 		{
-			"consumer": "src/engine/runtime/assets/worker/packs/packs.ts",
-			"provider": "src/engine/runtime/assets/worker/loader.ts",
-			"functions": [
-				"download",
-				"activity",
-				"hdAvailability",
-				"packGone",
-				"liveManifestValidator"
-			]
-		},
-		{
 			"consumer": "src/engine/runtime/assets/worker/packs/blocks.ts",
 			"provider": "src/engine/runtime/assets/worker/loader.ts",
 			"functions": [
@@ -823,12 +802,37 @@
 			"functions": [
 				"setWorld",
 				"cancelWorldUpdate",
-				"setWorldCamera",
-				"setWorldCameraCollision",
 				"setWorldTexture",
 				"worldStats",
 				"neededWorldTextures",
 				"adoptWorld"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/world/future-scene.ts",
+			"provider": "src/engine/runtime/assets/assets.ts",
+			"functions": [
+				"request",
+				"take",
+				"cancel",
+				"available"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/world/future-scene.ts",
+			"provider": "src/engine/runtime/world/terrain-parts.ts",
+			"functions": [
+				"anchorFor",
+				"request",
+				"neighbourhood"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/world/world-camera.ts",
+			"provider": "src/engine/runtime/renderer/renderer.ts",
+			"functions": [
+				"setWorldCamera",
+				"setWorldCameraCollision"
 			]
 		},
 		{
@@ -847,16 +851,6 @@
 			"consumer": "src/engine/runtime/renderer/renderer.ts"
 		},
 		{
-			"consumer": "src/engine/runtime/renderer/characters/characters.ts",
-			"provider": "src/engine/runtime/renderer/characters/actor-snapshots.ts",
-			"functions": [
-				"createActorSnapshots",
-				"update",
-				"stats",
-				"reset"
-			]
-		},
-		{
 			"functions": [
 				"upload",
 				"release"
@@ -866,26 +860,9 @@
 		},
 		{
 			"functions": [
-				"upload",
-				"release",
-				"updateIndices",
-				"updatePositions",
-				"updateInstances",
-				"updateBones",
-				"updateTextureTransform",
-				"updateMaterialColors",
-				"updateTextureFactor",
-				"writeVertices"
-			],
-			"provider": "src/engine/runtime/renderer/device/geometry.ts",
-			"consumer": "src/engine/runtime/renderer/world/world.ts"
-		},
-		{
-			"functions": [
-				"upload",
 				"release"
 			],
-			"provider": "src/engine/runtime/renderer/device/images.ts",
+			"provider": "src/engine/runtime/renderer/device/geometry.ts",
 			"consumer": "src/engine/runtime/renderer/world/world.ts"
 		},
 		{
@@ -967,28 +944,56 @@
 			]
 		},
 		{
-			"consumer": "src/engine/runtime/renderer/characters/characters.ts",
+			"consumer": "src/engine/runtime/renderer/characters/character-batches.ts",
+			"provider": "src/engine/runtime/renderer/device/geometry.ts",
+			"functions": [
+				"release"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/characters/character-draws.ts",
 			"provider": "src/engine/runtime/renderer/device/geometry.ts",
 			"functions": [
 				"upload",
 				"updateInstances",
 				"updateBones",
+				"updateTransform",
+				"updateEquipmentGlow",
+				"presentParticles",
+				"writeVertices",
+				"writeClothStream",
+				"particleTicks",
+				"placeInstances",
+				"clothStep",
 				"release",
+				"cullInstances",
+				"mapActors"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/characters/character-ribbons.ts",
+			"provider": "src/engine/runtime/renderer/device/geometry.ts",
+			"functions": [
+				"upload",
 				"updateTransform",
 				"updatePositions",
 				"updateIndices",
+				"graphRibbon"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/characters/character-modifiers.ts",
+			"provider": "src/engine/runtime/renderer/device/geometry.ts",
+			"functions": [
 				"updateMaterialColors",
 				"updateTextureTransform",
 				"updateEquipmentGlow",
 				"updateRowStates",
-				"presentParticles",
-				"updateTextureFactor",
-				"writeVertices",
-				"writeClothStream"
+				"updateTextureFactor"
 			]
 		},
 		{
-			"consumer": "src/engine/runtime/renderer/characters/characters.ts",
+			"consumer": "src/engine/runtime/renderer/characters/character-models.ts",
 			"provider": "src/engine/runtime/renderer/device/images.ts",
 			"functions": [
 				"upload",
@@ -1307,13 +1312,6 @@
 			]
 		},
 		{
-			"consumer": "src/engine/runtime/renderer/world/world.ts",
-			"provider": "src/engine/runtime/renderer/readback/readback.ts",
-			"functions": [
-				"readPickAlpha"
-			]
-		},
-		{
 			"consumer": "src/engine/runtime/simulation/worker/session/world/gameplay/training/training.ts",
 			"provider": "src/engine/runtime/simulation/worker/network/network.ts",
 			"functions": [
@@ -1379,13 +1377,6 @@
 		},
 		{
 			"consumer": "src/engine/runtime/frontend/frontend.ts",
-			"provider": "src/engine/runtime/renderer/world/world.ts",
-			"functions": [
-				"interfaceCenters"
-			]
-		},
-		{
-			"consumer": "src/engine/runtime/frontend/frontend.ts",
 			"provider": "src/engine/runtime/renderer/characters/characters.ts",
 			"functions": [
 				"stats"
@@ -1396,7 +1387,10 @@
 			"provider": "src/engine/runtime/runtime.ts",
 			"functions": [
 				"callback:createFrontend:4",
-				"callback:createFrontend:3"
+				"callback:createFrontend:3",
+				"dock",
+				"creation",
+				"art"
 			]
 		},
 		{
@@ -1500,14 +1494,6 @@
 			]
 		},
 		{
-			"consumer": "src/engine/runtime/renderer/world/world.ts",
-			"provider": "src/engine/runtime/random/random.ts",
-			"functions": [
-				"sky",
-				"flicker"
-			]
-		},
-		{
 			"consumer": "src/engine/runtime/assets/assets.ts",
 			"provider": "src/engine/runtime/assets/world-lease.ts",
 			"functions": [
@@ -1515,17 +1501,16 @@
 			]
 		},
 		{
-			"consumer": "src/engine/runtime/renderer/world/world.ts",
-			"provider": "src/engine/runtime/assets/world-lease.ts",
+			"consumer": "src/engine/foundation/ui/title-status.ts",
+			"provider": "src/engine/runtime/ui/title/title.ts",
 			"functions": [
-				"takeWorld"
+				"catalog"
 			]
 		},
 		{
 			"consumer": "src/engine/foundation/ui/title-status.ts",
-			"provider": "src/engine/runtime/ui/title/title.ts",
+			"provider": "src/engine/runtime/ui/title/draw/servers.ts",
 			"functions": [
-				"catalog",
 				"callback:serverStateBand:1"
 			]
 		},
@@ -2329,18 +2314,10 @@
 			]
 		},
 		{
-			"consumer": "src/engine/runtime/renderer/characters/characters.ts",
+			"consumer": "src/engine/runtime/renderer/characters/character-poses.ts",
 			"provider": "src/engine/runtime/frame-work.ts",
 			"functions": [
 				"level",
-				"remaining",
-				"spend"
-			]
-		},
-		{
-			"consumer": "src/engine/runtime/renderer/world/world.ts",
-			"provider": "src/engine/runtime/frame-work.ts",
-			"functions": [
 				"remaining",
 				"spend"
 			]
@@ -2364,35 +2341,21 @@
 		},
 		{
 			"consumer": "src/engine/runtime/renderer/frame/frame.ts",
-			"provider": "src/engine/runtime/renderer/device/geometry.ts",
+			"provider": "src/engine/runtime/renderer/device/geometry-bindings.ts",
 			"functions": [
 				"encode"
 			]
 		},
 		{
 			"consumer": "src/engine/foundation/animation/cloth.ts",
-			"provider": "src/engine/runtime/renderer/world/world.ts",
-			"functions": [
-				"clothRandom"
-			]
-		},
-		{
-			"consumer": "src/engine/runtime/renderer/world/world.ts",
-			"provider": "src/engine/runtime/random/random.ts",
-			"functions": [
-				"range"
-			]
-		},
-		{
-			"consumer": "src/engine/foundation/animation/cloth.ts",
-			"provider": "src/engine/runtime/renderer/characters/characters.ts",
+			"provider": "src/engine/runtime/renderer/characters/character-cloth.ts",
 			"functions": [
 				"clothRandom"
 			]
 		},
 		{
 			"consumer": "src/engine/foundation/animation/cloth-stream.ts",
-			"provider": "src/engine/runtime/renderer/characters/characters.ts",
+			"provider": "src/engine/runtime/renderer/characters/character-cloth.ts",
 			"functions": [
 				"current",
 				"keep",
@@ -2400,7 +2363,7 @@
 			]
 		},
 		{
-			"consumer": "src/engine/runtime/renderer/characters/characters.ts",
+			"consumer": "src/engine/runtime/renderer/characters/character-cloth.ts",
 			"provider": "src/engine/runtime/random/random.ts",
 			"functions": [
 				"range"
@@ -3014,18 +2977,151 @@
 			"consumer": "src/engine/runtime/assets/worker/packs/packs.ts",
 			"provider": "src/engine/runtime/assets/worker/packs/shared-blocks.ts",
 			"functions": [
-				"createSharedBlocks",
+				"createSharedBlocks"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/assets/worker/loader.ts",
+			"provider": "src/engine/runtime/assets/worker/packs/reader/manifests.ts",
+			"functions": [
+				"callback:download:4"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/assets/worker/packs/reader/hd-set.ts",
+			"provider": "src/engine/runtime/assets/worker/loader.ts",
+			"functions": [
+				"download"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/assets/worker/packs/reader/hd-set.ts",
+			"provider": "src/engine/runtime/assets/worker/packs/persistent.ts",
+			"functions": [
+				"addSizes"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/assets/worker/packs/reader/manifests.ts",
+			"provider": "src/engine/runtime/assets/worker/packs/index/index.ts",
+			"functions": [
+				"manifest"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/assets/worker/packs/reader/manifests.ts",
+			"provider": "src/engine/runtime/assets/worker/loader.ts",
+			"functions": [
+				"download",
+				"hdAvailability",
+				"liveManifestValidator"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/assets/worker/packs/reader/manifests.ts",
+			"provider": "src/engine/runtime/assets/worker/packs/persistent.ts",
+			"functions": [
+				"setStartup",
+				"addSizes"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/assets/worker/packs/reader/members.ts",
+			"provider": "src/engine/runtime/assets/worker/packs/shared-blocks.ts",
+			"functions": [
+				"sharedLocks",
+				"read"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/assets/worker/packs/reader/members.ts",
+			"provider": "src/engine/runtime/assets/worker/packs/blocks.ts",
+			"functions": [
+				"blockName",
 				"read",
-				"sharedLocks"
+				"neighbours"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/assets/worker/packs/reader/members.ts",
+			"provider": "src/engine/runtime/assets/worker/packs/persistent.ts",
+			"functions": [
+				"read",
+				"remove",
+				"has",
+				"enqueue"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/assets/worker/packs/reader/pack-headers.ts",
+			"provider": "src/engine/runtime/assets/worker/loader.ts",
+			"functions": [
+				"download"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/assets/worker/packs/reader/pack-headers.ts",
+			"provider": "src/engine/runtime/assets/worker/packs/index/index.ts",
+			"functions": [
+				"header"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/assets/worker/packs/reader/reads.ts",
+			"provider": "src/engine/runtime/assets/worker/loader.ts",
+			"functions": [
+				"activity",
+				"download"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/assets/worker/packs/reader/reads.ts",
+			"provider": "src/engine/runtime/assets/worker/packs/persistent.ts",
+			"functions": [
+				"enqueue",
+				"read",
+				"remove",
+				"has",
+				"flush"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/assets/worker/packs/reader/state.ts",
+			"provider": "src/engine/runtime/assets/worker/loader.ts",
+			"functions": [
+				"packGone"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/assets/worker/packs/reader/whole-packs.ts",
+			"provider": "src/engine/runtime/assets/worker/packs/index/index.ts",
+			"functions": [
+				"header"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/assets/worker/packs/reader/whole-packs.ts",
+			"provider": "src/engine/runtime/assets/worker/packs/persistent.ts",
+			"functions": [
+				"enqueue",
+				"read",
+				"remove"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/assets/worker/packs/reader/whole-packs.ts",
+			"provider": "src/engine/runtime/assets/worker/loader.ts",
+			"functions": [
+				"download"
 			]
 		},
 		{
 			"consumer": "src/engine/runtime/assets/worker/packs/shared-blocks.ts",
-			"provider": "src/engine/runtime/assets/worker/packs/packs.ts",
+			"provider": "src/engine/runtime/assets/worker/packs/reader/members.ts",
 			"functions": [
+				"stored",
 				"fetched",
-				"neighbours",
-				"stored"
+				"neighbours"
 			]
 		},
 		{
@@ -3483,22 +3579,146 @@
 				"callback:systemMessageLayout:10"
 			]
 		},
-		{ "consumer": "src/engine/runtime/ui/hud/under-bar-hud.ts", "provider": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts", "functions": ["createUnderMenuBarV1696", "draw", "activate", "event", "dismiss"] },
-		{ "consumer": "src/engine/runtime/ui/hud/hotbar-hud.ts", "provider": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts", "functions": ["child", "controlRect"] },
-		{ "consumer": "src/engine/runtime/ui/hud/extended-quickslot-hud.ts", "provider": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "functions": ["createExtendedQuickslotV1696", "ready", "draw", "activate", "event", "dismiss", "enabled", "setEnabled", "extPage", "skinSlotCount", "localRows", "localBinding", "setLocal", "altSlot", "syncClaim"] },
-		{ "consumer": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts", "provider": "src/engine/runtime/ui/hud/hud-draw.ts", "functions": ["image", "retainedHud"] },
-		{ "consumer": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "provider": "src/engine/runtime/ui/hud/hud-draw.ts", "functions": ["authoredImage", "authoredButton", "authoredText"] },
-		{ "consumer": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "provider": "src/engine/runtime/ui/hud/hotbar-hud.ts", "functions": ["quickSlotCell"] },
-		{ "consumer": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts", "provider": "src/engine/runtime/ui/hud/interface-skin.ts", "functions": ["v1696", "text", "revision"] },
-		{ "consumer": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "provider": "src/engine/runtime/ui/hud/interface-skin.ts", "functions": ["v1696", "text"] },
-		{ "consumer": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts", "provider": "src/engine/runtime/ui/hud/v1696-resources.ts", "functions": ["hud"] },
-		{ "consumer": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "provider": "src/engine/runtime/ui/hud/v1696-resources.ts", "functions": ["hud"] },
-		{ "consumer": "src/engine/runtime/runtime.ts", "provider": "src/engine/runtime/platform/platform.ts", "functions": ["v1696Quickslots", "saveV1696Quickslots", "claimAltDigits"] },
-		{ "consumer": "src/engine/runtime/ui/hud/under-bar-hud.ts", "provider": "src/engine/runtime/ui/hud/interface-skin.ts", "functions": ["v1696"] },
-		{ "consumer": "src/engine/runtime/ui/hud/under-bar-hud.ts", "provider": "src/engine/runtime/ui/hud/v1696-resources.ts", "functions": ["hud"] },
-		{ "consumer": "src/engine/runtime/ui/hud/extended-quickslot-hud.ts", "provider": "src/engine/runtime/ui/hud/interface-skin.ts", "functions": ["v1696", "text"] },
-		{ "consumer": "src/engine/runtime/ui/hud/extended-quickslot-hud.ts", "provider": "src/engine/runtime/ui/hud/v1696-resources.ts", "functions": ["hud"] },
-		{ "consumer": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "provider": "src/engine/runtime/ui/ui.ts", "functions": ["extendedOrigin"] },
+		{
+			"consumer": "src/engine/runtime/ui/hud/under-bar-hud.ts",
+			"provider": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts",
+			"functions": [
+				"createUnderMenuBarV1696",
+				"draw",
+				"activate",
+				"event",
+				"dismiss"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/hotbar-hud.ts",
+			"provider": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts",
+			"functions": [
+				"child",
+				"controlRect"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/extended-quickslot-hud.ts",
+			"provider": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"functions": [
+				"createExtendedQuickslotV1696",
+				"ready",
+				"draw",
+				"activate",
+				"event",
+				"dismiss",
+				"enabled",
+				"setEnabled",
+				"extPage",
+				"skinSlotCount",
+				"localRows",
+				"localBinding",
+				"setLocal",
+				"altSlot",
+				"syncClaim"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts",
+			"provider": "src/engine/runtime/ui/hud/hud-draw.ts",
+			"functions": [
+				"image",
+				"retainedHud"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"provider": "src/engine/runtime/ui/hud/hud-draw.ts",
+			"functions": [
+				"authoredImage",
+				"authoredButton",
+				"authoredText"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"provider": "src/engine/runtime/ui/hud/hotbar-hud.ts",
+			"functions": [
+				"quickSlotCell"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts",
+			"provider": "src/engine/runtime/ui/hud/interface-skin.ts",
+			"functions": [
+				"v1696",
+				"text",
+				"revision"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"provider": "src/engine/runtime/ui/hud/interface-skin.ts",
+			"functions": [
+				"v1696",
+				"text"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts",
+			"provider": "src/engine/runtime/ui/hud/v1696-resources.ts",
+			"functions": [
+				"hud"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"provider": "src/engine/runtime/ui/hud/v1696-resources.ts",
+			"functions": [
+				"hud"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/runtime.ts",
+			"provider": "src/engine/runtime/platform/platform.ts",
+			"functions": [
+				"v1696Quickslots",
+				"saveV1696Quickslots",
+				"claimAltDigits"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/under-bar-hud.ts",
+			"provider": "src/engine/runtime/ui/hud/interface-skin.ts",
+			"functions": [
+				"v1696"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/under-bar-hud.ts",
+			"provider": "src/engine/runtime/ui/hud/v1696-resources.ts",
+			"functions": [
+				"hud"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/extended-quickslot-hud.ts",
+			"provider": "src/engine/runtime/ui/hud/interface-skin.ts",
+			"functions": [
+				"v1696",
+				"text"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/extended-quickslot-hud.ts",
+			"provider": "src/engine/runtime/ui/hud/v1696-resources.ts",
+			"functions": [
+				"hud"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": [
+				"extendedOrigin"
+			]
+		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
 			"provider": "src/engine/runtime/runtime.ts",
@@ -3570,11 +3790,6 @@
 			"functions": ["callback:createTitleUi:2"]
 		},
 		{
-			"consumer": "src/engine/runtime/ui/title/later-title.ts",
-			"provider": "src/engine/runtime/ui/title/title.ts",
-			"functions": ["image", "text"]
-		},
-		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
 			"provider": "src/engine/runtime/ui/hud/reverse-party-v1696.ts",
 			"functions": ["createReversePartyV1696Views", "view", "draw"]
@@ -3638,6 +3853,212 @@
 			"consumer": "src/engine/runtime/viewer-runtime.ts",
 			"provider": "src/engine/runtime/renderer/renderer.ts",
 			"functions": ["createRenderer", "textureFeatures", "dispose"]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/characters/character-emitters.ts",
+			"provider": "src/engine/runtime/renderer/device/geometry.ts",
+			"functions": ["particleTicks", "particleGraphs"]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/characters/character-emitters.ts",
+			"provider": "src/engine/runtime/renderer/device/particle-graphs.ts",
+			"functions": ["create", "step", "release"]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/characters/character-emitters.ts",
+			"provider": "src/engine/runtime/renderer/device/particle-graph-frames.ts",
+			"functions": ["publish", "view", "claimView", "releaseView"]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/characters/particle-streams.ts",
+			"provider": "src/engine/runtime/renderer/device/particle-graph-frames.ts",
+			"functions": ["slot", "generation"]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/characters/character-cloth.ts",
+			"provider": "src/engine/runtime/renderer/device/geometry.ts",
+			"functions": ["clothAvailable"]
+		},
+		{
+			"consumer": "src/engine/foundation/animation/cloth-schedule.ts",
+			"provider": "src/engine/runtime/renderer/characters/character-cloth.ts",
+			"functions": ["clothRandom"]
+		},
+		{
+			"consumer": "src/engine/foundation/animation/cloth.ts",
+			"provider": "src/engine/runtime/renderer/world/world-animation.ts",
+			"functions": [
+				"clothRandom"
+			]
+		},
+		{
+			"consumer": "src/engine/foundation/rendering/picking.ts",
+			"provider": "src/engine/runtime/renderer/world/world-picking.ts",
+			"functions": [
+				"callback:createOcclusionMemo:0"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/frontend/frontend.ts",
+			"provider": "src/engine/runtime/renderer/world/world-picking.ts",
+			"functions": [
+				"interfaceCenters"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/characters/character-culling.ts",
+			"provider": "src/engine/runtime/renderer/device/geometry.ts",
+			"functions": [
+				"instanceCullAvailable"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/renderer.ts",
+			"provider": "src/engine/runtime/renderer/world/world-picking.ts",
+			"functions": [
+				"pick",
+				"pickInterface",
+				"occlusionScope"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/world/world-admission.ts",
+			"provider": "src/engine/runtime/renderer/device/geometry.ts",
+			"functions": [
+				"upload"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/world/world-loading-slice.ts",
+			"provider": "src/engine/runtime/frame-work.ts",
+			"functions": [
+				"level",
+				"remaining",
+				"spend"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/world/world-animation.ts",
+			"provider": "src/engine/runtime/random/random.ts",
+			"functions": [
+				"range"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/world/world-animation.ts",
+			"provider": "src/engine/runtime/renderer/device/geometry.ts",
+			"functions": [
+				"updateMaterialColors",
+				"updateTextureFactor",
+				"updateTextureTransform",
+				"writeVertices",
+				"updateBones"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/world/world-atmosphere.ts",
+			"provider": "src/engine/runtime/random/random.ts",
+			"functions": [
+				"flicker"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/world/world-decals.ts",
+			"provider": "src/engine/runtime/renderer/device/geometry.ts",
+			"functions": [
+				"release",
+				"upload",
+				"updateMaterialColors",
+				"updateInstances",
+				"updatePositions"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/world/world-images.ts",
+			"provider": "src/engine/runtime/renderer/device/images.ts",
+			"functions": [
+				"upload",
+				"release"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/world/world-images.ts",
+			"provider": "src/engine/runtime/renderer/readback/readback.ts",
+			"functions": [
+				"readPickAlpha"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/world/world-order.ts",
+			"provider": "src/engine/runtime/renderer/device/geometry.ts",
+			"functions": [
+				"cullObject"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/world/world-scenes.ts",
+			"provider": "src/engine/runtime/random/random.ts",
+			"functions": [
+				"sky"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/world/world-scenes.ts",
+			"provider": "src/engine/runtime/renderer/device/geometry.ts",
+			"functions": [
+				"release"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/world/world-scenes.ts",
+			"provider": "src/engine/runtime/assets/world-lease.ts",
+			"functions": [
+				"takeWorld"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/world/world-shadow-receivers.ts",
+			"provider": "src/engine/runtime/renderer/device/geometry.ts",
+			"functions": [
+				"characterShadows"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/world/world-terrain.ts",
+			"provider": "src/engine/runtime/renderer/device/geometry.ts",
+			"functions": [
+				"updateIndices",
+				"updatePositions"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/world/world-walk.ts",
+			"provider": "src/engine/runtime/renderer/device/geometry.ts",
+			"functions": [
+				"updateInstances"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-poses.ts",
+			"provider": "src/engine/runtime/characters/pose-presentation.ts",
+			"functions": [
+				"carry",
+				"pose"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-poses.ts",
+			"provider": "src/engine/runtime/presentation/effective-hp.ts",
+			"functions": [
+				"dead"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-poses.ts",
+			"provider": "src/engine/runtime/characters/knockback-presentation.ts",
+			"functions": [
+				"pose"
+			]
 		}
 	],
 	"boundaries": [
@@ -4013,6 +4434,27 @@
 			"reason": "Optional device-owned GpuTimingFrame callback for the skeletal compute pass."
 		},
 		{
+			"file": "src/engine/runtime/renderer/device/socket-pass.ts",
+			"expression": "timing?.pass",
+			"function": "compose",
+			"kind": "callback",
+			"reason": "Optional device-owned GpuTimingFrame callback for the socket composition compute pass."
+		},
+		{
+			"file": "src/engine/runtime/renderer/device/cloth-pass.ts",
+			"expression": "timing?.pass",
+			"function": "encode",
+			"kind": "callback",
+			"reason": "Optional device-owned GpuTimingFrame callback for the GPU cloth solver compute pass."
+		},
+		{
+			"file": "src/engine/runtime/renderer/device/placement-pass.ts",
+			"expression": "timing?.pass",
+			"function": "encode",
+			"kind": "callback",
+			"reason": "Optional device-owned GpuTimingFrame callback for the character placement compute pass."
+		},
+		{
 			"file": "src/engine/runtime/renderer/device/index-cull.ts",
 			"expression": "timing?.pass",
 			"function": "encode",
@@ -4032,13 +4474,6 @@
 			"function": "encode",
 			"kind": "callback",
 			"reason": "Optional device-owned GpuTimingFrame callback for the world object cull compute pass."
-		},
-		{
-			"file": "src/engine/runtime/renderer/device/particles.ts",
-			"expression": "timing?.pass",
-			"function": "encodeBatch",
-			"kind": "callback",
-			"reason": "Optional device-owned GpuTimingFrame callback for the particle presentation compute pass."
 		},
 		{
 			"file": "src/engine/runtime/renderer/device/character-shadows.ts",
@@ -4293,23 +4728,44 @@
 			"reason": "Resource owner injected by characters.ts; the catalogue reports each rejected manifest."
 		},
 		{
-			"file": "src/engine/runtime/renderer/characters/characters.ts",
+			"file": "src/engine/runtime/renderer/characters/character-poses.ts",
+			"expression": "probe?.characterCount",
+			"function": "ownedPose",
+			"kind": "callback",
+			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
+		},
+		{
+			"file": "src/engine/runtime/renderer/characters/character-poses.ts",
 			"expression": "probe?.characterCount",
 			"function": "resolvePose",
 			"kind": "callback",
 			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
 		},
 		{
-			"file": "src/engine/runtime/renderer/characters/characters.ts",
+			"file": "src/engine/runtime/renderer/characters/character-poses.ts",
+			"expression": "probe?.characterMark",
+			"function": "evaluateNeeded",
+			"kind": "callback",
+			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
+		},
+		{
+			"file": "src/engine/runtime/renderer/characters/character-poses.ts",
+			"expression": "probe?.characterCount",
+			"function": "retireUnneeded",
+			"kind": "callback",
+			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
+		},
+		{
+			"file": "src/engine/runtime/renderer/characters/character-draws.ts",
 			"expression": "probe?.characterBatch",
-			"function": "prepareGroup",
+			"function": "countBatch",
 			"kind": "callback",
 			"reason": "Optional synchronous frame-owner census of admitted batch variants and submitted geometry. Absent in ordinary timing and production; never changes grouping or draw order."
 		},
 		{
 			"file": "src/engine/runtime/renderer/characters/characters.ts",
 			"expression": "probe?.characterBegin",
-			"function": "prepare",
+			"function": "beginFrame",
 			"kind": "callback",
 			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
 		},
@@ -4328,58 +4784,72 @@
 			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
 		},
 		{
-			"file": "src/engine/runtime/renderer/characters/characters.ts",
+			"file": "src/engine/runtime/renderer/characters/batch-plan.ts",
 			"expression": "probe?.characterCount",
 			"function": "retireUnplanned",
 			"kind": "callback",
 			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
 		},
 		{
-			"file": "src/engine/runtime/renderer/characters/characters.ts",
+			"file": "src/engine/runtime/renderer/characters/character-rows.ts",
 			"expression": "probe?.characterCount",
 			"function": "instanceRows",
 			"kind": "callback",
 			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
 		},
 		{
-			"file": "src/engine/runtime/renderer/characters/characters.ts",
+			"file": "src/engine/runtime/renderer/characters/character-batches.ts",
 			"expression": "probe?.characterCount",
 			"function": "admitBatch",
 			"kind": "callback",
 			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
 		},
 		{
-			"file": "src/engine/runtime/renderer/characters/characters.ts",
+			"file": "src/engine/runtime/renderer/characters/batch-plan.ts",
 			"expression": "probe?.characterMark",
 			"function": "countPlan",
 			"kind": "callback",
 			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
 		},
 		{
-			"file": "src/engine/runtime/renderer/characters/characters.ts",
+			"file": "src/engine/runtime/renderer/characters/batch-plan.ts",
 			"expression": "probe?.characterCount",
 			"function": "countPlan",
 			"kind": "callback",
 			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
 		},
 		{
-			"file": "src/engine/runtime/renderer/characters/characters.ts",
-			"expression": "probe?.characterMark",
-			"function": "evaluateNeededPoses",
-			"kind": "callback",
-			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
-		},
-		{
-			"file": "src/engine/runtime/renderer/characters/characters.ts",
+			"file": "src/engine/runtime/renderer/characters/character-ribbons.ts",
 			"expression": "probe?.characterCount",
 			"function": "drawRibbon",
 			"kind": "callback",
 			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
 		},
 		{
-			"file": "src/engine/runtime/renderer/characters/characters.ts",
+			"file": "src/engine/runtime/renderer/characters/character-ribbons.ts",
 			"expression": "probe?.characterCount",
-			"function": "drawParticles",
+			"function": "drawGraphRibbon",
+			"kind": "callback",
+			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
+		},
+		{
+			"file": "src/engine/runtime/renderer/device/particle-graphs.ts",
+			"expression": "timing?.pass",
+			"function": "encodeSteps",
+			"kind": "callback",
+			"reason": "Optional device-owned GpuTimingFrame callback for the particle graph tick pass."
+		},
+		{
+			"file": "src/engine/runtime/renderer/device/particle-graphs.ts",
+			"expression": "timing?.pass",
+			"function": "encodeRibbons",
+			"kind": "callback",
+			"reason": "Optional device-owned GpuTimingFrame callback for the particle graph ribbon pass."
+		},
+		{
+			"file": "src/engine/runtime/renderer/characters/character-draws.ts",
+			"expression": "probe?.characterCount",
+			"function": "presentParticleStream",
 			"kind": "callback",
 			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
 		},
@@ -4394,48 +4864,6 @@
 			"file": "src/engine/runtime/renderer/renderer.ts",
 			"expression": "probe?.renderMark",
 			"function": "frame",
-			"kind": "callback",
-			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
-		},
-		{
-			"file": "src/engine/runtime/renderer/world/world.ts",
-			"expression": "probe?.worldBegin",
-			"function": "prepare",
-			"kind": "callback",
-			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
-		},
-		{
-			"file": "src/engine/runtime/renderer/world/world.ts",
-			"expression": "probe?.worldCount",
-			"function": "prepare",
-			"kind": "callback",
-			"reason": "Optional synchronous frame-owner observer counts exact camera-query reuse without changing collision."
-		},
-		{
-			"file": "src/engine/runtime/renderer/world/world.ts",
-			"expression": "probe?.worldMark",
-			"function": "prepare",
-			"kind": "callback",
-			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
-		},
-		{
-			"file": "src/engine/runtime/renderer/world/world.ts",
-			"expression": "probe?.sampleDetails",
-			"function": "prepare",
-			"kind": "callback",
-			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
-		},
-		{
-			"file": "src/engine/runtime/renderer/world/world.ts",
-			"expression": "probe?.detailBegin",
-			"function": "prepare",
-			"kind": "callback",
-			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
-		},
-		{
-			"file": "src/engine/runtime/renderer/world/world.ts",
-			"expression": "probe?.detailEnd",
-			"function": "prepare",
 			"kind": "callback",
 			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
 		},
@@ -4470,7 +4898,7 @@
 		{
 			"file": "src/engine/runtime/runtime.ts",
 			"expression": "frameProbe()?.movement",
-			"function": "frame",
+			"function": "probe",
 			"kind": "callback",
 			"reason": "Optional read-only frame profiler correlation; no state mutation or scheduling."
 		},
@@ -5308,48 +5736,6 @@
 			"reason": "Characters pose owner lends its synchronous presented-pose reads to the per-actor phase."
 		},
 		{
-			"file": "src/engine/runtime/characters/presentation-poses.ts",
-			"expression": "logicalPose",
-			"function": "resolveDrawnPoses",
-			"kind": "callback",
-			"reason": "Current frame pose lookup from presentation-samples, passed by the parent without retaining it."
-		},
-		{
-			"file": "src/engine/runtime/characters/presentation-poses.ts",
-			"expression": "localMover",
-			"function": "resolveDrawnPoses",
-			"kind": "callback",
-			"reason": "Current frame mover predicate from presentation-samples, passed by the parent without retaining it."
-		},
-		{
-			"file": "src/engine/runtime/characters/presentation-poses.ts",
-			"expression": "health?.dead",
-			"function": "resolveDrawnPoses",
-			"kind": "callback",
-			"reason": "Effective health owner supplied by the parent; the same synchronous death check as before the move."
-		},
-		{
-			"file": "src/engine/runtime/characters/presentation-poses.ts",
-			"expression": "statusOwner.view",
-			"function": "resolveDrawnPoses",
-			"kind": "callback",
-			"reason": "Characters status owner lends its synchronous status view to the pose stage."
-		},
-		{
-			"file": "src/engine/runtime/characters/presentation-poses.ts",
-			"expression": "posePresentation.pose",
-			"function": "resolveDrawnPoses",
-			"kind": "callback",
-			"reason": "Characters pose owner lends its synchronous presented-pose reads to the pose stage; the stage is the only caller."
-		},
-		{
-			"file": "src/engine/runtime/characters/presentation-poses.ts",
-			"expression": "posePresentation.carry",
-			"function": "resolveDrawnPoses",
-			"kind": "callback",
-			"reason": "Characters pose owner takes back the drawn pose a released WAIT hold showed, so its track recovers from it instead of jumping."
-		},
-		{
 			"file": "src/engine/runtime/characters/actor-motion.ts",
 			"expression": "footContact",
 			"function": "decide",
@@ -5628,13 +6014,6 @@
 			"function": "step",
 			"kind": "callback",
 			"reason": "Character effect owner lends this synchronous operation through characters.ts; a presented type-5 hit starts SYSTEM_KNOCKBACK (8D5440), effect and hit order remain unchanged."
-		},
-		{
-			"file": "src/engine/runtime/characters/presentation-poses.ts",
-			"expression": "knockbacks.pose",
-			"function": "resolveDrawnPoses",
-			"kind": "callback",
-			"reason": "Knockback presentation owner passed by characters.ts for this frame without retaining it; holds a struck body until its hit lands."
 		},
 		{
 			"file": "src/engine/runtime/characters/presentation-events.ts",
@@ -6679,60 +7058,579 @@
 			"kind": "callback",
 			"reason": "The UI lends this owner operation to the HUD drawing code for the current frame."
 		},
-		{ "file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts", "expression": "deps.skin.v1696", "function": "layout", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts", "expression": "deps.v1696.hud", "function": "layout", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts", "expression": "deps.v1696.hud", "function": "paintImage", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts", "expression": "deps.draw.image", "function": "paintImage", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts", "expression": "frame.text.quads", "function": "paintText", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts", "expression": "deps.collectionBook", "function": "paintMenuRow", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts", "expression": "deps.skin.text", "function": "paintMenuRow", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts", "expression": "deps.draw.image", "function": "paintGauge", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts", "expression": "deps.levels.get", "function": "paintBar", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts", "expression": "deps.spGauge.current", "function": "paintBar", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts", "expression": "deps.skin.text", "function": "paintBar", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts", "expression": "deps.draw.retainedHud", "function": "draw", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts", "expression": "deps.spGauge.current", "function": "draw", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts", "expression": "deps.skin.revision", "function": "draw", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts", "expression": "deps.collectionBook", "function": "draw", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts", "expression": "deps.collectionBook", "function": "activate", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts", "expression": "deps.route", "function": "activate", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts", "expression": "deps.runAction", "function": "activate", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "expression": "deps.skin.v1696", "function": "ready", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "expression": "deps.v1696.hud", "function": "ready", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "expression": "deps.loadV1696Quickslots", "function": "load", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "expression": "deps.saveV1696Quickslots", "function": "save", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "expression": "deps.hotbar.quickSlotCell", "function": "drawNode", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "expression": "deps.draw.authoredButton", "function": "drawNode", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "expression": "deps.draw.authoredText", "function": "drawNode", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "expression": "deps.draw.authoredImage", "function": "drawNode", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "expression": "deps.skin.text", "function": "drawNode", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "expression": "deps.v1696.hud", "function": "draw", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "expression": "deps.extendedOrigin", "function": "draw", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/under-bar-hud.ts", "expression": "deps.skin.v1696", "function": "layout", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/under-bar-hud.ts", "expression": "deps.v1696.hud", "function": "layout", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-hud.ts", "expression": "deps.skin.v1696", "function": "draw", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-hud.ts", "expression": "deps.skin.v1696", "function": "activate", "kind": "callback", "reason": "The skin gates the later options draft even before the next frame." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-hud.ts", "expression": "deps.v1696.hud", "function": "draw", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-hud.ts", "expression": "deps.skin.text", "function": "drawOptions", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-hud.ts", "expression": "deps.v1696.hud", "function": "drawOptions", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "expression": "deps.skin.v1696", "function": "localRows", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "expression": "deps.skin.v1696", "function": "localBinding", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "expression": "deps.skin.v1696", "function": "skinSlotCount", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "expression": "deps.skin.v1696", "function": "setLocal", "kind": "callback", "reason": "The skin gates local writes before the next frame." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "expression": "deps.skin.v1696", "function": "activate", "kind": "callback", "reason": "The skin gates later bar actions before the next frame." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "expression": "deps.skin.v1696", "function": "event", "kind": "callback", "reason": "The skin gates later bar drags before the next frame." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "expression": "deps.skin.v1696", "function": "syncClaim", "kind": "callback", "reason": "The skin gates ownership of the optional Alt shortcuts." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "expression": "deps.v1696.hud", "function": "syncClaim", "kind": "callback", "reason": "The layout must be available before the optional shortcuts are claimed." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "expression": "deps.claimAltDigits", "function": "syncClaim", "kind": "callback", "reason": "The platform reserves Alt digits only while the later second bar owns them." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "expression": "deps.skin.v1696", "function": "altSlot", "kind": "callback", "reason": "The skin gates the optional Alt shortcut dispatch." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "expression": "deps.v1696.hud", "function": "drawSecondLabel", "kind": "callback", "reason": "The first bar supplies the second bar's fallback label positions." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "expression": "deps.draw.authoredText", "function": "drawSecondLabel", "kind": "callback", "reason": "The frame owner draws the second bar's shortcut captions." },
+		{
+			"file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts",
+			"expression": "deps.skin.v1696",
+			"function": "layout",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts",
+			"expression": "deps.v1696.hud",
+			"function": "layout",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts",
+			"expression": "deps.v1696.hud",
+			"function": "paintImage",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts",
+			"expression": "deps.draw.image",
+			"function": "paintImage",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts",
+			"expression": "frame.text.quads",
+			"function": "paintText",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts",
+			"expression": "deps.collectionBook",
+			"function": "paintMenuRow",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts",
+			"expression": "deps.skin.text",
+			"function": "paintMenuRow",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts",
+			"expression": "deps.draw.image",
+			"function": "paintGauge",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts",
+			"expression": "deps.levels.get",
+			"function": "paintBar",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts",
+			"expression": "deps.spGauge.current",
+			"function": "paintBar",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts",
+			"expression": "deps.skin.text",
+			"function": "paintBar",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts",
+			"expression": "deps.draw.retainedHud",
+			"function": "draw",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts",
+			"expression": "deps.spGauge.current",
+			"function": "draw",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts",
+			"expression": "deps.skin.revision",
+			"function": "draw",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts",
+			"expression": "deps.collectionBook",
+			"function": "draw",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts",
+			"expression": "deps.collectionBook",
+			"function": "activate",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts",
+			"expression": "deps.route",
+			"function": "activate",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts",
+			"expression": "deps.runAction",
+			"function": "activate",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"expression": "deps.skin.v1696",
+			"function": "ready",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"expression": "deps.v1696.hud",
+			"function": "ready",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"expression": "deps.loadV1696Quickslots",
+			"function": "load",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"expression": "deps.saveV1696Quickslots",
+			"function": "save",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"expression": "deps.hotbar.quickSlotCell",
+			"function": "drawNode",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"expression": "deps.draw.authoredButton",
+			"function": "drawNode",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"expression": "deps.draw.authoredText",
+			"function": "drawNode",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"expression": "deps.draw.authoredImage",
+			"function": "drawNode",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"expression": "deps.skin.text",
+			"function": "drawNode",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"expression": "deps.v1696.hud",
+			"function": "draw",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"expression": "deps.extendedOrigin",
+			"function": "draw",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/under-bar-hud.ts",
+			"expression": "deps.skin.v1696",
+			"function": "layout",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/under-bar-hud.ts",
+			"expression": "deps.v1696.hud",
+			"function": "layout",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-hud.ts",
+			"expression": "deps.skin.v1696",
+			"function": "draw",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-hud.ts",
+			"expression": "deps.skin.v1696",
+			"function": "activate",
+			"kind": "callback",
+			"reason": "The skin gates the later options draft even before the next frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-hud.ts",
+			"expression": "deps.v1696.hud",
+			"function": "draw",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-hud.ts",
+			"expression": "deps.skin.text",
+			"function": "drawOptions",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-hud.ts",
+			"expression": "deps.v1696.hud",
+			"function": "drawOptions",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"expression": "deps.skin.v1696",
+			"function": "localRows",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"expression": "deps.skin.v1696",
+			"function": "localBinding",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"expression": "deps.skin.v1696",
+			"function": "skinSlotCount",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"expression": "deps.skin.v1696",
+			"function": "setLocal",
+			"kind": "callback",
+			"reason": "The skin gates local writes before the next frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"expression": "deps.skin.v1696",
+			"function": "activate",
+			"kind": "callback",
+			"reason": "The skin gates later bar actions before the next frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"expression": "deps.skin.v1696",
+			"function": "event",
+			"kind": "callback",
+			"reason": "The skin gates later bar drags before the next frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"expression": "deps.skin.v1696",
+			"function": "syncClaim",
+			"kind": "callback",
+			"reason": "The skin gates ownership of the optional Alt shortcuts."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"expression": "deps.v1696.hud",
+			"function": "syncClaim",
+			"kind": "callback",
+			"reason": "The layout must be available before the optional shortcuts are claimed."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"expression": "deps.claimAltDigits",
+			"function": "syncClaim",
+			"kind": "callback",
+			"reason": "The platform reserves Alt digits only while the later second bar owns them."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"expression": "deps.skin.v1696",
+			"function": "altSlot",
+			"kind": "callback",
+			"reason": "The skin gates the optional Alt shortcut dispatch."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"expression": "deps.v1696.hud",
+			"function": "drawSecondLabel",
+			"kind": "callback",
+			"reason": "The first bar supplies the second bar's fallback label positions."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"expression": "deps.draw.authoredText",
+			"function": "drawSecondLabel",
+			"kind": "callback",
+			"reason": "The frame owner draws the second bar's shortcut captions."
+		},
 		{
 			"file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts",
 			"expression": "frame.resources.size",
 			"function": "callback:map:0",
 			"kind": "callback",
 			"reason": "The UI lends the frame resource size lookup to the later underbar menu frame."
+		},
+		{
+			"file": "src/engine/runtime/renderer/characters/character-draws.ts",
+			"expression": "probe?.characterCount",
+			"function": "placeRows",
+			"kind": "callback",
+			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
+		},
+		{
+			"file": "src/engine/runtime/renderer/characters/character-poses.ts",
+			"expression": "state.lod.sample",
+			"function": "resolvePose",
+			"kind": "callback",
+			"reason": "The pose's animation level-of-detail sampler, set by the pose owner for the actor's significance."
+		},
+		{
+			"file": "src/engine/runtime/renderer/characters/gpu-sockets.ts",
+			"expression": "channel?.readback",
+			"function": "land",
+			"kind": "callback",
+			"reason": "The geometry's optional GPU socket channel (device/socket-pass.ts), present only on a device with the skeletal pass."
+		},
+		{
+			"file": "src/engine/runtime/renderer/characters/gpu-sockets.ts",
+			"expression": "channel?.dispose",
+			"function": "begin",
+			"kind": "callback",
+			"reason": "The geometry's optional GPU socket channel (device/socket-pass.ts), present only on a device with the skeletal pass."
+		},
+		{
+			"file": "src/engine/runtime/renderer/characters/characters.ts",
+			"expression": "geometry.clockGpuBones",
+			"function": "beginFrame",
+			"kind": "callback",
+			"reason": "The geometry's optional render clock for clocked animation layers (device/skeletal-samples.ts clock), present only on a device with the skeletal pass."
+		},
+		{
+			"file": "src/engine/runtime/renderer/characters/gpu-sockets.ts",
+			"expression": "geometry.socketChannel",
+			"function": "begin",
+			"kind": "callback",
+			"reason": "The geometry's optional GPU socket channel (device/socket-pass.ts), present only on a device with the skeletal pass."
+		},
+		{
+			"file": "src/engine/runtime/renderer/characters/gpu-sockets.ts",
+			"expression": "channel?.available",
+			"function": "begin",
+			"kind": "callback",
+			"reason": "The geometry's optional GPU socket channel (device/socket-pass.ts), present only on a device with the skeletal pass."
+		},
+		{
+			"file": "src/engine/runtime/renderer/characters/gpu-sockets.ts",
+			"expression": "channel?.available",
+			"function": "queue",
+			"kind": "callback",
+			"reason": "The geometry's optional GPU socket channel (device/socket-pass.ts), present only on a device with the skeletal pass."
+		},
+		{
+			"file": "src/engine/runtime/renderer/characters/gpu-sockets.ts",
+			"expression": "channel.queue",
+			"function": "queue",
+			"kind": "callback",
+			"reason": "The geometry's optional GPU socket channel (device/socket-pass.ts), present only on a device with the skeletal pass."
+		},
+		{
+			"file": "src/engine/runtime/renderer/characters/gpu-sockets.ts",
+			"expression": "channel?.dispose",
+			"function": "dispose",
+			"kind": "callback",
+			"reason": "The geometry's optional GPU socket channel (device/socket-pass.ts), present only on a device with the skeletal pass."
+		},
+		{
+			"file": "src/engine/runtime/renderer/characters/characters.ts",
+			"expression": "geometry.publishActors",
+			"function": "prepare",
+			"kind": "callback",
+			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
+		},
+		{
+			"file": "src/engine/runtime/renderer/characters/particle-streams.ts",
+			"expression": "row.pose!.palette",
+			"function": "writeGpuRow",
+			"kind": "callback",
+			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
+		},
+		{
+			"file": "src/engine/runtime/renderer/characters/particle-streams.ts",
+			"expression": "row.pose.palette",
+			"function": "writeParticleRow",
+			"kind": "callback",
+			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
+		},
+		{
+			"file": "src/engine/runtime/renderer/device/geometry.ts",
+			"expression": "channel.copyWorld",
+			"function": "world",
+			"kind": "callback",
+			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
+		},
+		{
+			"file": "src/engine/runtime/renderer/device/particle-graphs.ts",
+			"expression": "page.jobChannels[n / 2]!.copyWorld",
+			"function": "copyHolders",
+			"kind": "callback",
+			"reason": "Optional synchronous SocketChannel copy: encodes a buffer copy of the socket world the job's own channel composed this frame into a graph step's holder words; no state change, no reentry."
+		},
+		{
+			"file": "src/engine/runtime/renderer/device/instance-cull.ts",
+			"expression": "timing?.pass",
+			"function": "encode",
+			"kind": "callback",
+			"reason": "Optional device-owned GpuTimingFrame callback for the skeletal compute pass."
+		},
+		{
+			"file": "src/engine/runtime/renderer/world/world-camera.ts",
+			"expression": "probe?.worldCount",
+			"function": "resolveCollision",
+			"kind": "callback",
+			"reason": "Optional synchronous frame-owner observer counts exact camera-query reuse without changing collision."
+		},
+		{
+			"file": "src/engine/runtime/renderer/world/world-terrain.ts",
+			"expression": "frame!.probe?.detailBegin",
+			"function": "detail",
+			"kind": "callback",
+			"reason": "Optional frame-owned timing observer. Records UI assembly, comparison and publication without changing the product; covered by ui-resource-lifetime.test.mjs. Runtime supplies it only in development."
+		},
+		{
+			"file": "src/engine/runtime/renderer/world/world-terrain.ts",
+			"expression": "frame!.probe?.detailEnd",
+			"function": "detail",
+			"kind": "callback",
+			"reason": "Optional frame-owned timing observer. Records UI assembly, comparison and publication without changing the product; covered by ui-resource-lifetime.test.mjs. Runtime supplies it only in development."
+		},
+		{
+			"file": "src/engine/runtime/renderer/world/world-walk.ts",
+			"expression": "frame.probe?.detailBegin",
+			"function": "detail",
+			"kind": "callback",
+			"reason": "Optional frame-owned timing observer. Records UI assembly, comparison and publication without changing the product; covered by ui-resource-lifetime.test.mjs. Runtime supplies it only in development."
+		},
+		{
+			"file": "src/engine/runtime/renderer/world/world-walk.ts",
+			"expression": "frame.probe?.detailEnd",
+			"function": "detail",
+			"kind": "callback",
+			"reason": "Optional frame-owned timing observer. Records UI assembly, comparison and publication without changing the product; covered by ui-resource-lifetime.test.mjs. Runtime supplies it only in development."
+		},
+		{
+			"file": "src/engine/runtime/renderer/world/world.ts",
+			"expression": "probe?.sampleDetails",
+			"function": "select",
+			"kind": "callback",
+			"reason": "Optional runtime-owned frame observer replaces profiling source rewriting; production supplies no observer."
+		},
+		{
+			"file": "src/engine/runtime/renderer/world/world.ts",
+			"expression": "probe?.worldMark",
+			"function": "select",
+			"kind": "callback",
+			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
+		},
+		{
+			"file": "src/engine/runtime/renderer/world/world.ts",
+			"expression": "probe?.worldBegin",
+			"function": "prepareFrame",
+			"kind": "callback",
+			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
+		},
+		{
+			"file": "src/engine/runtime/renderer/world/world.ts",
+			"expression": "probe?.worldMark",
+			"function": "prepareFrame",
+			"kind": "callback",
+			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
+		},
+		{
+			"file": "src/engine/runtime/renderer/device/particle-batches.ts",
+			"expression": "timing?.pass",
+			"function": "encodeBatch",
+			"kind": "callback",
+			"reason": "Optional device-owned GpuTimingFrame callback for the skeletal compute pass."
+		},
+		{
+			"file": "src/engine/runtime/renderer/device/particle-batches.ts",
+			"expression": "timing?.pass",
+			"function": "dispatchRetained",
+			"kind": "callback",
+			"reason": "Optional device-owned GpuTimingFrame callback for a retained batch's particle presentation pass."
+		},
+		{
+			"file": "src/engine/runtime/renderer/renderer.ts",
+			"expression": "probe?.characterCount",
+			"function": "frame",
+			"kind": "callback",
+			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
+		},
+		{
+			"file": "src/engine/runtime/characters/presentation-poses.ts",
+			"expression": "frame.localMover",
+			"function": "requestedMoving",
+			"kind": "callback",
+			"reason": "The current movement sample identifies the local mover without retaining a frame snapshot."
+		},
+		{
+			"file": "src/engine/runtime/characters/presentation-poses.ts",
+			"expression": "frame.localMover",
+			"function": "settleHold",
+			"kind": "callback",
+			"reason": "The current movement sample identifies the local mover without retaining a frame snapshot."
+		},
+		{
+			"file": "src/engine/runtime/characters/presentation-poses.ts",
+			"expression": "frame.logicalPose",
+			"function": "settleHold",
+			"kind": "callback",
+			"reason": "Current frame pose lookup from presentation-samples, passed by the parent without retaining it."
+		},
+		{
+			"file": "src/engine/runtime/characters/presentation-poses.ts",
+			"expression": "frame.logicalPose",
+			"function": "drawnPose",
+			"kind": "callback",
+			"reason": "Current frame pose lookup from presentation-samples, passed by the parent without retaining it."
+		},
+		{
+			"file": "src/engine/runtime/characters/presentation-poses.ts",
+			"expression": "frame.localMover",
+			"function": "drawnPose",
+			"kind": "callback",
+			"reason": "The current movement sample identifies the local mover without retaining a frame snapshot."
 		}
 	],
 	"sequences": [
@@ -6777,8 +7675,8 @@
 		{
 			"file": "src/engine/runtime/runtime.ts",
 			"function": "frame",
-			"sourceSha256": "fa29a9aefbf138e03d24992e8de47c96ae12b50dcad322ac0168154e0395979d",
-			"reason": "AEBD90 synchronously waits for visibility before AEC180 advances EFP ticks. The browser issues the GPU readback from the frame, but the answer is delivered between frames and folded into the next frame's advance: AEC0D0 ramps alpha at 1.5 per ms, so consuming it a frame late changes nothing visible, and no frame waits for the queue to drain (#2573). Ordinary frames issue no readback at all. A hidden frame renders only while a load awaits scene admission - a world entry awaiting game-ready, or a post-login frontend loading phase (loading-dock, loading-create, loading-race: their completion gate waits on the stage the renderer admits, and the frontend's stall watch runs on the step clock these frames advance) - under the same delivery: native keeps updating while inactive (A0F430 OnUpdate; A11650 skips drawing) and finishes loading in CPSMission_OnUpdate (728E10). A visible window that gets no RAF for STARVED_FRAME_MS runs the same delivery-paced maintenance frames. Device disposal cancels pending mapping. Startup also hands the asset owner the device texture features once (port-only texture variants), outside the frame. The frame suspends its CPU-time measurement across the awaited readback and resumes it after (port-only frame budget, #5619): only the measurement changes, never when the readback is issued or delivered.",
+			"sourceSha256": "f97bb4b1e2a6b4e38048ed59d6502fea094bf8845915e88e514a2450b0a5ec58",
+			"reason": "AEBD90 synchronously waits for visibility before AEC180 advances EFP ticks. The browser issues the GPU readback from the frame, but the answer is delivered between frames and folded into the next frame's advance: AEC0D0 ramps alpha at 1.5 per ms, so consuming it a frame late changes nothing visible, and no frame waits for the queue to drain (#2573). Ordinary frames issue no readback at all. A hidden frame renders only while a load awaits scene admission - a world entry awaiting game-ready, or a post-login frontend loading phase (loading-dock, loading-create, loading-race: their completion gate waits on the stage the renderer admits, and the frontend's stall watch runs on the step clock these frames advance) - under the same delivery: native keeps updating while inactive (A0F430 OnUpdate; A11650 skips drawing) and finishes loading in CPSMission_OnUpdate (728E10). A visible window that gets no RAF for STARVED_FRAME_MS runs the same delivery-paced maintenance frames. Device disposal cancels pending mapping. Startup also hands the asset owner the device texture features once (port-only texture variants), outside the frame. The frame suspends its CPU-time measurement across the awaited readback and resumes it after (port-only frame budget, #5619): only the measurement changes, never when the readback is issued or delivered. The frontend step reads its loading gate's outside facts through one readiness record built once (the dock's characters, the creation preview, the UI's art for the screen behind a loading screen): an argument of the same call, in the same place.",
 			"evidence": "tests/fixtures/native/bsr-query-native.json",
 			"nativeFunction": 11451792,
 			"tests": [

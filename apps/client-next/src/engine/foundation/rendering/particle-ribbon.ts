@@ -20,6 +20,12 @@ import { hypot3 } from "@/engine/foundation/math/hypot";
 // than this; AF8E80 and AF73A0 keep it when an axis moved this much.
 const COINCIDENT = 1e-6;
 const MIN_LENGTH = 1e-12;
+// A GPU graph ribbon row (runtime/renderer/device/particle-ribbon-shader.ts):
+// the most distinct chain points it strips, the spline's points an element,
+// and the two collapsed points around each strip.
+export const MAX_RIBBON_POINTS = 64;
+const SPLINE_POINTS = 3;
+const GAP_POINTS = 2;
 
 /*
 ================
@@ -48,6 +54,18 @@ export interface RibbonStreams {
 	readonly colors: Float32Array;
 	readonly uvs: Float32Array;
 	readonly indices: Uint32Array;
+}
+
+/*
+================
+ribbonRowPoints
+
+The points one GPU row of a graph ribbon over slots elements may write.
+================
+*/
+export function ribbonRowPoints( slots: number ): number {
+	const elements = Math.min( slots, MAX_RIBBON_POINTS );
+	return (SPLINE_POINTS + GAP_POINTS) * Math.max( 1, elements );
 }
 
 /*
