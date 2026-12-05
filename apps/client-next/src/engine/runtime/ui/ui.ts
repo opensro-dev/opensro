@@ -898,12 +898,11 @@ import {
 import { chatScrollbar } from "@/engine/foundation/ui/chat-scrollbar";
 import {
 	companionOwnerNameplate,
-	CONTRIBUTOR_TITLE_COLOR,
+	nameLineTitleFormat,
 	overheadLayout,
 	titledDisplayName,
 	titledNameRow,
 	TITLE_NAME_GAP,
-	visibleTitleFormat,
 	withoutBoardPass
 } from "@/engine/foundation/ui/overhead-layout";
 import { staffBoardName } from "@/engine/foundation/gameplay/staff-roster";
@@ -25691,7 +25690,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						) continue;
 						if (
 							overlay.fortressMark || overlay.caravanMark || overlay.guildText ||
-							overlay.contributorText || overlay.tierText ||
+							overlay.tierText ||
 							overlay.status || overlay.stallText
 						) {
 							overlaid.add( entity.gid );
@@ -25937,13 +25936,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							} );
 						}
 					}
-					// Port-only (#3358): a Contributor's title rides the name
-					// board, left of the name (overhead-layout.ts titledNameRow).
-					const title = overheads.get( entity.gid )?.contributorText ?? "",
-						titleWidth = title ? text.run( title, selected ? 2 : 0 ).width : 0;
 					// Port-only (#3530): the tier's coloured title rides the
-					// same board, between the Contributor title and the name;
-					// one combined lead keeps the whole line centred.
+					// same board, ahead of the name; one combined lead keeps
+					// the whole line centred. A title on the name line itself
+					// (worn, or a rostered player's Contributor title) prints
+					// through the name's format below, never as a segment here.
 					const tierTitle = overheads.get( entity.gid )?.tierText ?? "",
 						tierTitleWidth = tierTitle ? text.run( tierTitle, 2 ).width : 0;
 					// The Hwan title (native in the later client, #3919) rides
@@ -25953,7 +25950,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					// ever share a slot.
 					const hwanTitle = overheads.get( entity.gid )?.hwanText ?? "",
 						hwanTitleWidth = hwanTitle ? text.run( hwanTitle, 2 ).width : 0,
-						titleWidths = [ titleWidth, tierTitleWidth, hwanTitleWidth ].filter( w => w > 0 ),
+						titleWidths = [ tierTitleWidth, hwanTitleWidth ].filter( w => w > 0 ),
 						leadWidth = titleWidths.reduce( ( sum, w ) => sum + w, 0 ) +
 							TITLE_NAME_GAP * Math.max( 0, titleWidths.length - 1 );
 					if ( named && beginnerMarkShown( entity, options ) ) {
@@ -25965,7 +25962,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 										entity.boardName ?? entity.name ??
 											(entity.gid === game?.localGid ? next.session?.character : "") ?? ""
 									),
-									visibleTitleFormat( entity, game?.localGid, options )
+									nameLineTitleFormat( entity, game?.contributorTitles, game?.localGid, options )
 								),
 								game?.staffRoster
 							),
@@ -25998,7 +25995,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 									entity.boardName ?? entity.name ??
 										(entity.gid === game?.localGid ? next.session?.character : "") ?? ""
 								),
-								visibleTitleFormat( entity, game?.localGid, options )
+								nameLineTitleFormat( entity, game?.contributorTitles, game?.localGid, options )
 							),
 							game?.staffRoster
 						),
@@ -26049,10 +26046,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							} );
 						}
 					}
-					// The board's titles stand left of the name in board
-					// order: Contributor, tier, then the Hwan title closest
-					// to the name (its lead is in the row, like the rest).
-					const tierLeft = row.left + (title ? titleWidth + TITLE_NAME_GAP : 0),
+					// The board's segment titles stand left of the name in
+					// board order: tier, then the Hwan title closest to the
+					// name (its lead is in the row, like the rest).
+					const tierLeft = row.left,
 						hwanLeft = tierLeft + (tierTitle ? tierTitleWidth + TITLE_NAME_GAP : 0);
 					// Port-only (#3530): the tier title, bold in its tier's colour.
 					if ( tierTitle && name && height ) {
@@ -26089,20 +26086,6 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					// CICUser 858810 gives the actual [GM] name prefix priority over player
 					// relation colors. This is presentation, never a privilege check.
 					const nameColor: UiQuad["color"] = nameColorRgba( entity.nameColor ?? 0xffffffff );
-					if ( name && title ) {
-						quads.push(
-							...text.quads(
-								title,
-								[ row.left, top, titleWidth, height ],
-								full,
-								CONTRIBUTOR_TITLE_COLOR,
-								{
-									vAlign: 0,
-									fontStyle: selected ? 2 : 0
-								}
-							).map( q => ({ ...q, characterAnchor: entity.gid }) )
-						);
-					}
 					quads.push(
 						...text.quads( name, [ left, top, width, height ], full, nameColor, {
 							vAlign: 0,
