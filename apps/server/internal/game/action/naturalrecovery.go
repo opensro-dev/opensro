@@ -27,12 +27,15 @@ import (
 // Later GameServer: a four-second callback is registered, the motion
 // state selects 0.8/8 percent for standing/sitting, and the tick applies it.
 const (
-	naturalRecoveryIntervalMs int64   = 4000
-	questMinuteIntervalMs     int64   = 60000
-	questItemIntervalMs       int64   = 1000
-	standingRecoveryRate      float32 = 0.8
-	sittingRecoveryRate       float32 = 8
-	recoveryPostureSource     uint32  = 2
+	naturalRecoveryIntervalMs int64 = 4000
+	questMinuteIntervalMs     int64 = 60000
+	// questSecondIntervalMs is the timed-quest countdown cadence: the
+	// holder's tick takes one second off per in-world second (#5740).
+	questSecondIntervalMs int64   = 1000
+	questItemIntervalMs   int64   = 1000
+	standingRecoveryRate  float32 = 0.8
+	sittingRecoveryRate   float32 = 8
+	recoveryPostureSource uint32  = 2
 )
 
 /*
@@ -66,10 +69,13 @@ type recoverySession struct {
 	// natural recovery skips that gauge meanwhile. Zero reads up,
 	// the spawn state; a fresh session starts unlatched, as the
 	// native actor initializer writes both latches to one.
-	vitalLatchHPDownUntilMs    int64
-	vitalLatchMPDownUntilMs    int64
-	nextMs                     int64
-	questNextMs                int64
+	vitalLatchHPDownUntilMs int64
+	vitalLatchMPDownUntilMs int64
+	nextMs                  int64
+	questNextMs             int64
+	// questSecondNextMs is the timed-quest countdown's next due
+	// instant (#5740), one second after the last.
+	questSecondNextMs          int64
 	questItemNextMs            int64
 	potions                    recovery.Queue
 	potionNextMs, potionLastMs int64
@@ -101,6 +107,7 @@ func (rt *Runtime) BindRecoverySession(division string, c *enterworld.Character,
 	rt.recoverySessions[key] = &recoverySession{session: session, character: c,
 		abnormalKey: playerAbnormalKey(division, c.Name), effectsKey: statuseffect.OwnerKey(division, c.Name),
 		nextMs: now + naturalRecoveryIntervalMs, questNextMs: now + questMinuteIntervalMs}
+	rt.recoverySessions[key].questSecondNextMs = now + questSecondIntervalMs
 	rt.recoverySessions[key].questItemNextMs = now + questItemIntervalMs
 	rt.recoverySessions[key].potionNextMs = now + potionRecoveryIntervalMs
 }
@@ -157,6 +164,7 @@ func (rt *Runtime) advanceNaturalRecovery(nowMs int64) []simulation.DivisionFram
 	keys := rt.recoveryKeys[:0]
 	for key, state := range rt.recoverySessions {
 		if nowMs >= state.potionNextMs || nowMs >= state.nextMs || rt.AdvanceQuestMinute != nil && nowMs >= state.questNextMs ||
+			rt.AdvanceQuestSecond != nil && nowMs >= state.questSecondNextMs ||
 			rt.AdvanceQuestItem != nil && nowMs >= state.questItemNextMs {
 			keys = append(keys, key)
 		}
@@ -187,6 +195,7 @@ func (rt *Runtime) advanceNaturalRecoveryInDivision(key recoveryKey, nowMs int64
 	out = append(out, rt.recoverPotionResident(key, nowMs)...)
 	out = append(out, rt.advanceResidentQuestItem(key, nowMs)...)
 	out = append(out, rt.advanceResidentQuestMinute(key, nowMs)...)
+	out = append(out, rt.advanceResidentQuestSecond(key, nowMs)...)
 	return rt.recoverResident(key, nowMs, out)
 }
 
@@ -241,6 +250,38 @@ func (rt *Runtime) advanceResidentQuestMinute(key recoveryKey, nowMs int64) []si
 	c := state.character
 	rt.recoveryMu.Unlock()
 	frames := rt.AdvanceQuestMinute(c)
+	if len(frames) == 0 {
+		return nil
+	}
+	out := simulation.DivisionFrames{DivisionID: key.division, OnlyCharacterID: c.ID}
+	for _, frame := range frames {
+		out.Frames = append(out.Frames, simulation.Frame{Opcode: frame.Opcode, Payload: frame.Payload, Current: frame.Current, OnceKey: frame.OnceKey, Scope: frame.Scope})
+	}
+	return []simulation.DivisionFrames{out}
+}
+
+/*
+================
+advanceResidentQuestSecond
+
+The timed-quest countdown shares the admitted actor's residency at a
+one-second cadence (#5740), separate from the quest-minute pulse.
+================
+*/
+func (rt *Runtime) advanceResidentQuestSecond(key recoveryKey, nowMs int64) []simulation.DivisionFrames {
+	if rt.AdvanceQuestSecond == nil {
+		return nil
+	}
+	rt.recoveryMu.Lock()
+	state := rt.recoverySessions[key]
+	if state == nil || nowMs < state.questSecondNextMs {
+		rt.recoveryMu.Unlock()
+		return nil
+	}
+	state.questSecondNextMs += questSecondIntervalMs
+	c := state.character
+	rt.recoveryMu.Unlock()
+	frames := rt.AdvanceQuestSecond(c)
 	if len(frames) == 0 {
 		return nil
 	}

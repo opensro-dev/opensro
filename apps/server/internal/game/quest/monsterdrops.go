@@ -138,7 +138,7 @@ func (rt *Runtime) MonsterDropsFor(c *enterworld.Character, monster string, rari
 		if ok {
 			def, ok = definitionAtStage(def, record.Stage)
 		}
-		if !ok || def.TimeLimitMinutes > 0 && record.RemainingMinutes == 0 || waitingBranch(def, record) {
+		if !ok || def.TimeLimitSeconds > 0 && timedSecondsLeft(record) == 0 || waitingBranch(def, record) {
 			continue
 		}
 		// A party quest's (DivideType 1) gathering drops count only
@@ -271,7 +271,7 @@ func (rt *Runtime) GatheringPickupRefused(c *enterworld.Character, itemCodename 
 		if ok {
 			def, ok = definitionAtStage(def, record.Stage)
 		}
-		if !ok || def.TimeLimitMinutes > 0 && record.RemainingMinutes == 0 || waitingBranch(def, record) {
+		if !ok || def.TimeLimitSeconds > 0 && timedSecondsLeft(record) == 0 || waitingBranch(def, record) {
 			continue
 		}
 		asks, holds := gatheringGoalHolds(c, def, itemCodename)

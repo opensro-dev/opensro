@@ -957,9 +957,12 @@ type Runtime struct {
 	// quest progress cannot tear across a crash.
 	UpdateQuestInventory func(character *enterworld.Character) ([]wire.Frame, bool)
 	AdvanceQuestMinute   func(character *enterworld.Character) []wire.Frame
-	AdvanceQuestItem     func(*enterworld.Character, int64) []wire.Frame
-	ForgetQuestItem      func(*enterworld.Character)
-	UseQuestItem         func(*enterworld.Character, string, simulation.Spawn, int64) ([]wire.Frame, bool)
+	// AdvanceQuestSecond is the quest lane's per-second timed-quest
+	// pulse (#5740); nil until the quest owner is wired.
+	AdvanceQuestSecond func(character *enterworld.Character) []wire.Frame
+	AdvanceQuestItem   func(*enterworld.Character, int64) []wire.Frame
+	ForgetQuestItem    func(*enterworld.Character)
+	UseQuestItem       func(*enterworld.Character, string, simulation.Spawn, int64) ([]wire.Frame, bool)
 	// HwanLevel answers a character's Blue Berserk level (the quest owner's
 	// derived value, quest/hwan_level.go); nil is level 0 (hwan.go).
 	HwanLevel func(*enterworld.Character) uint8
