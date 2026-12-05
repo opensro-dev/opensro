@@ -8,6 +8,7 @@ rosters, invitations and guild updates remain owned by social.ts.
 
 ===========================================================================
 */
+import { GUILD_INTRODUCE_MAX_CHARS, introduceCharCount } from "./guild-introduce";
 import { guildWarRequest, type GuildWarCommand } from "./guild-war";
 import type { WireFrame } from "@/engine/contracts/network";
 import { UNION_PROPOSAL, type SocialState } from "./social";
@@ -72,6 +73,14 @@ export type SocialCommand =
 		kind: "guild-notice";
 		subject: string;
 		contents: string;
+	}
+	| {
+		kind: "guild-introduce";
+		text: string;
+	}
+	| {
+		kind: "guild-gp-history";
+		gid: number;
 	}
 	| {
 		kind: "guild-donate";
@@ -282,6 +291,26 @@ export function socialRequest( state: SocialState, c: SocialCommand ): WireFrame
 			str( c.subject, 128 );
 			str( c.contents, 1024 );
 			opcode = 0x777a;
+			break;
+		case "guild-introduce": {
+			// Port-only (#3917): {u16-len about text} on the port's own
+			// number. An empty text clears the About, so unlike str()
+			// it may be empty; the editor's 120 characters are the cap
+			// (the server counts the same runes and refuses past it).
+			if ( c.text.includes( "\0" ) || introduceCharCount( c.text ) > GUILD_INTRODUCE_MAX_CHARS ) {
+				throw Error( "Invalid social text" );
+			}
+			const encoded = new TextEncoder().encode( c.text );
+			bytes.push( encoded.length & 255, encoded.length >>> 8 );
+			bytes.push( ...encoded );
+			opcode = 0x7fd8;
+			break;
+		}
+		case "guild-gp-history":
+			// The later client's own read (#3917): {u32 guild-manager
+			// gid}; the server stands the read at that manager.
+			u32( c.gid );
+			opcode = 0x7501;
 			break;
 		case "guild-donate":
 			if ( !c.amount ) {

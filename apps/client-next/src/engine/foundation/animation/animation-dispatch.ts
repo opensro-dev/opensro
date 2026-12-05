@@ -16,6 +16,9 @@ departs from a native quirk, the departure is marked at the rule.
 import type { CharacterLayer } from "@/engine/contracts/character";
 import type { AnimationActivation } from "./animation-activation";
 
+// Native dispatches the event list before the timed list.
+const LANES = [ "event", "timed" ] as const;
+
 /*
 ================
 AnimationDispatch
@@ -42,6 +45,9 @@ cursor per live installation.
 */
 export function createAnimationDispatch() {
 	let groupCursor = 0;
+	// Per-step scratch, never returned: each layer's duration, and the
+	// installations the step saw. Every actor steps every frame.
+	const durations: number[] = [], keep = new Set<AnimationActivation>();
 	const cursors = new Map<
 		AnimationActivation,
 		{ previous: number; source: number; elapsed: number; cursor: number; carry: number; }
@@ -62,7 +68,8 @@ dispatches: event lane first, then the timed lane, as natively.
 		): readonly AnimationDispatch[] {
 			if ( !Number.isInteger( deltaMs ) || deltaMs < 0 ) throw Error( "Invalid animation dispatch delta" );
 			let weights = 0, length = 0, advance = 0;
-			const durations = layers.map( layer => duration( layer.clip ) );
+			durations.length = layers.length;
+			for ( let i = 0; i < layers.length; i++ ) durations[i] = duration( layers[i]!.clip );
 			for ( let i = 0; i < layers.length; i++ ) {
 				const layer = layers[i]!, ms = durations[i]!;
 				if (
@@ -79,9 +86,9 @@ dispatches: event lane first, then the timed lane, as natively.
 			}
 			const groupDuration = weights > 0 ? Math.trunc( length / weights ) : 0;
 			groupCursor = groupDuration ? ((groupCursor + Math.trunc( advance / weights )) >>> 0) % groupDuration : 0;
-			const keep = new Set<AnimationActivation>(), out: AnimationDispatch[] = [];
-			// Native dispatches the event list before the timed list.
-			for ( const lane of [ "event", "timed" ] as const ) {
+			const out: AnimationDispatch[] = [];
+			keep.clear();
+			for ( const lane of LANES ) {
 				for ( let i = 0; i < layers.length; i++ ) {
 					const layer = layers[i]!;
 					if ( layer.lane !== lane ) continue;

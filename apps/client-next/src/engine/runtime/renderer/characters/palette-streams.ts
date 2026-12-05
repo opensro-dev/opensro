@@ -39,6 +39,9 @@ type Stream = {
 	previous: Pose[];
 	versions: number[];
 	length: number;
+	// data's first length words, the view the draw uploads: rebuilt only when
+	// length changes, so a frame that uploads nothing allocates no view.
+	words: Float32Array;
 	revision: number;
 	mappingChanged: boolean;
 	cpuValid: boolean;
@@ -60,13 +63,15 @@ export function createPaletteStreams( model: CharacterModel, capacity: number ) 
 		const key = bindings.get( primitive ) ?? primitive;
 		let stream = canonical.get( key );
 		if ( !stream ) {
+			const data = new Float32Array( capacity * key.joints.length * PALETTE_FLOATS );
 			stream = {
 				primitive: key,
-				data: new Float32Array( capacity * key.joints.length * PALETTE_FLOATS ),
+				data,
 				offsets: new Uint32Array( capacity ),
 				previous: [],
 				versions: [],
 				length: 0,
+				words: data.subarray( 0, 0 ),
 				revision: 0,
 				mappingChanged: true,
 				cpuValid: true
@@ -131,6 +136,10 @@ export function createPaletteStreams( model: CharacterModel, capacity: number ) 
 		for ( let i = 0; i < ordered.length; i++ ) {
 			if ( samples[i] === null ) writeIdentity( stream.data, i * stride, stream.primitive.joints.length );
 		}
+		// A stream whose every pose has no sample (a model with no clip
+		// admitted) is its bind palette, just written: the pass has nothing
+		// to sample and would decline it (#5658).
+		if ( samples.every( sample => sample === null ) ) return;
 		if ( gpu( stream.data, source, stream.primitive, samples, stream.revision + 1 ) ) return;
 		refusals.push( "batch declined" );
 		writeIdentity( stream.data, 0, ordered.length * stream.primitive.joints.length );
@@ -172,6 +181,7 @@ export function createPaletteStreams( model: CharacterModel, capacity: number ) 
 			stream.mappingChanged = true;
 		}
 		stream.length = ordered.length * stream.primitive.joints.length * PALETTE_FLOATS;
+		if ( stream.words.length !== stream.length ) stream.words = stream.data.subarray( 0, stream.length );
 	}
 	return {
 		streams,
@@ -193,8 +203,11 @@ export function createPaletteStreams( model: CharacterModel, capacity: number ) 
 			refusals.length = 0;
 			collect( poses );
 			const samples = gpu ? ordered.map( pose => pose.gpuSample() ) : [];
+			// A pose with no sample and no refusal is its model's bind pose
+			// (a model with no clips, animation-pose.ts gpuRefusal).
 			for ( let i = 0; i < samples.length; i++ ) {
-				if ( samples[i] === null ) refusals.push( ordered[i]!.gpuRefusal() ?? "unknown" );
+				const refusal = samples[i] === null ? ordered[i]!.gpuRefusal() : null;
+				if ( refusal ) refusals.push( refusal );
 			}
 			for ( const stream of canonical.values() ) {
 				const changed = changedSince( stream );

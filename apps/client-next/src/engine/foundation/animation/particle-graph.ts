@@ -82,6 +82,12 @@ export interface ParticleEmitter {
 	readonly matrix?: readonly number[];
 	readonly localMotion?: boolean;
 	readonly shapeMotion?: boolean;
+	// Later-client content (SRO_NASRUN, #4754): instances live in world
+	// space. The links position a slot at its birth and never carry it
+	// after; only its own motion moves it, so an aura's emitted particles
+	// stay where they were born while the wearer runs on. Native (v1.150)
+	// content leaves this unset: AF13D0's links carry every instance.
+	readonly worldSpace?: boolean;
 	readonly keepMatrix: boolean;
 	readonly keepOrigin: boolean;
 	readonly positionDepth: number;
@@ -193,6 +199,17 @@ element's own local turn, which only a live element's program runs.
 function linkElement( graph: ParticleGraphState, s: number, def: ParticleEmitter, motion: boolean ) {
 	const position = graph.position, origin = graph.origin, matrix = graph.matrix, at = s * 3;
 	const scratch = graph.scratch.matrix;
+	// A world-space slot (def.worldSpace) keeps the position its birth gave
+	// it: no ancestor turn, carry or velocity turn applies after birth, and
+	// its origin is never reset. Only its own local turn (below, the same
+	// multiply) still runs.
+	if ( def.worldSpace ) {
+		if ( motion && def.localMotion ) {
+			multiplyAt( matrix, s * 16, graph.local, s * 16, scratch, 0 );
+			matrix.set( scratch, s * 16 );
+		}
+		return;
+	}
 	if ( def.keepOrigin ) copy3( position, at, origin, at );
 	const positionParent = ancestor( graph, s, def.positionDepth ),
 		matrixParent = ancestor( graph, s, Math.max( 0, def.matrixDepth ) ),

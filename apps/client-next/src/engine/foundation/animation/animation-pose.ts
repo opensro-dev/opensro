@@ -225,10 +225,10 @@ The GPU skeleton pass's view of this pose (gpu-pose-layers.ts).
 ================
 	*/
 	function gpuRefusal(): string | null {
-		return gpuPoseRefusal( resolved, clipRefusals );
+		return gpuPoseRefusal( resolved, clipRefusals, clips.size );
 	}
 	function gpuSample(): CharacterGpuSample | null {
-		if ( gpuRefusal() ) return null;
+		if ( clips.size === 0 || gpuRefusal() ) return null;
 		sampleRequest.volume = volume;
 		sampleRequest.female = female;
 		sampleRequest.rotatedNode = rotatedNode;

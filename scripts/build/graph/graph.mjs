@@ -24,9 +24,9 @@ import { mkdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { buildJobs } from "../shared/buildParallelism.mjs";
 import { createLimiter } from "../shared/asyncUtils.mjs";
-import { defineAction, inputPath, outputPath } from "./action.mjs";
+import { defineAction, discoveredRead, inputPath, outputPath } from "./action.mjs";
 import { dropRecord, keyOf, materialize, readRecord, storeOutputs } from "./store.mjs";
-import { runDeclared, trackReads } from "./reads.mjs";
+import { replayReads, runDeclared, trackReads } from "./reads.mjs";
 
 /*
 ================
@@ -97,6 +97,22 @@ async function declaredReads( store, action ) {
 
 /*
 ================
+hitReads
+
+The reads a hit's record holds, as the run that stored it noted them.
+Until 2026-12-05 a hit noted none: a lane that ran while its actions hit
+recorded no read they discovered (a model's meshes, a setting), and
+replayed later over a change to one of them.
+================
+*/
+function hitReads( action, record ) {
+	return (record.discovered ?? []).map( ( [root, name] ) => discoveredRead( action, root, name ) ).filter(
+		read => read !== undefined
+	);
+}
+
+/*
+================
 runGraph
 
 Runs every action. options:
@@ -131,6 +147,9 @@ export async function runGraph( specs, options ) {
 		const done = runDeclared( async () => {
 			const record = await readRecord( store, key, action );
 			if ( record ) {
+				// A hit read what its run read: the scopes around it (a lane)
+				// depend on those reads as they would on a run's.
+				replayReads( hitReads( action, record ) );
 				return { hit: true, placed: await materialize( store, action, record ), result: record.result };
 			}
 			await dropRecord( store, key );

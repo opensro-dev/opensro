@@ -93,11 +93,12 @@ edge (SightFlaggedEntry, the move test's result bit 0x80), the native
 judgment replaces the failure-bit test with the cell types of the
 final leg's two endpoints (its start is the point the previous leg
 reached): the line is blocked only when both stand on terrain cells -
-an object or dungeon side sees through the entry (#5345). The
-native word's companion bit (0x100, the entered mesh's region flags)
-has no shipped source in the server projection, so the port never
-sets it; a flagged entry with a terrain cell at both ends still
-blocks, exactly as it did before this step was ported.
+an object or dungeon side sees through the entry (#5345). The word's
+companion bit (0x100) is ported too: the decoder retains the entered
+mesh's header-flags bit 3, the walk carries it to the report
+(SightRegionFlag), and it clears the line before the endpoint test.
+No shipped mesh sets that bit (census on #5345: 0 of 1191 payloads),
+so on current data the endpoint test alone decides.
 ==================
 */
 func (rt *Runtime) LineOfSight(from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn) bool {
@@ -177,12 +178,17 @@ the final leg's endpoint cells are terrain (its start is the point the
 previous leg reached, not the line's origin). Either side standing on
 an object or dungeon cell clears it - the failure bits the leg
 collected inside the object do not refuse sight to the object's own
-floor.
+floor. When the entered mesh's header-flags bit 3 rode along
+(SightRegionFlag, the result word's 0x100), the line clears outright,
+before the endpoint test.
 ================
 */
 func lineOfSightStep3Clear(validator ClipPathValidator, report ClipReport, from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn) bool {
 	if !report.SightFlaggedEntry {
 		return false
+	}
+	if report.SightRegionFlag {
+		return true
 	}
 	if !lineOfSightTerrainCell(validator, from, fromOwner) {
 		return true

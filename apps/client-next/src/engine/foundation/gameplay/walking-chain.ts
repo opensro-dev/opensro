@@ -43,7 +43,9 @@ const CHAIN_BLOCK_EDGES = 16;
 // The margin added to a block's bounds before a pose is ruled out: the
 // bounds and the pose are planar positions across sectors, which round
 // differently from the per-edge vectors. Any margin far above that rounding
-// (well under 1e-6 at world coordinates) is exact.
+// (well under 1e-6 at world coordinates) is exact. The bounds walk the path
+// by its measured edge vectors from its first pose's position, which adds
+// one rounding per edge: at most a few hundred edges, still far under 1e-6.
 const CHAIN_BOUNDS_MARGIN = 1;
 // How far into the path before it a slid path's first pose is looked for.
 const MAX_CHAIN_SHIFT = 64;
@@ -119,13 +121,57 @@ spending distance throws on reaching it.
 export interface WalkingChain {
 	readonly path: readonly Pose[];
 	readonly brokenAt: number;
-	readonly spans: Float64Array;
-	readonly lengths: Float64Array;
-	readonly before: Float64Array;
-	readonly bounds: Float64Array;
+	// Plain arrays, not typed ones: a chain is measured on every publication
+	// of a walker's path, and a typed array this size gets its own backing
+	// store outside the heap, which cost as much as the measuring.
+	readonly spans: number[];
+	readonly lengths: number[];
+	readonly before: number[];
+	readonly bounds: number[];
 	// Search scratch: the pose's vector from an edge's first pose.
 	readonly point: [number, number, number];
 	readonly plane: [number, number];
+}
+
+/*
+================
+zeroed
+================
+*/
+function zeroed( length: number ): number[] {
+	return new Array<number>( length ).fill( 0 );
+}
+
+/*
+================
+writeBlockBounds
+
+Each block's planar bounds, widened by the search distance and the margin.
+The vertices are walked from the first pose's planar position by the
+measured edge vectors, so no vertex is placed in its sector again.
+================
+*/
+function writeBlockBounds( first: Pose, spans: readonly number[], bounds: number[] ) {
+	const edges = spans.length / 3, plane: [number, number] = [ 0, 0 ];
+	writePlanarPosition( first, plane );
+	let x = plane[0], z = plane[1];
+	for ( let b = 0; b * CHAIN_BLOCK_EDGES < edges; b++ ) {
+		let minX = x, maxX = x, minZ = z, maxZ = z;
+		const last = Math.min( edges, (b + 1) * CHAIN_BLOCK_EDGES );
+		for ( let e = b * CHAIN_BLOCK_EDGES; e < last; e++ ) {
+			x += spans[e * 3]!;
+			z += spans[e * 3 + 2]!;
+			minX = Math.min( minX, x );
+			maxX = Math.max( maxX, x );
+			minZ = Math.min( minZ, z );
+			maxZ = Math.max( maxZ, z );
+		}
+		const pad = MIN_CORRECTION_DISTANCE + CHAIN_BOUNDS_MARGIN;
+		bounds[b * 4] = minX - pad;
+		bounds[b * 4 + 1] = maxX + pad;
+		bounds[b * 4 + 2] = minZ - pad;
+		bounds[b * 4 + 3] = maxZ + pad;
+	}
 }
 
 /*
@@ -139,10 +185,8 @@ would compute again. The distances before each edge are summed anew.
 */
 export function measureWalkingChain( path: readonly Pose[], previous?: WalkingChain ): WalkingChain {
 	const edges = Math.max( 0, path.length - 1 ), blocks = Math.ceil( edges / CHAIN_BLOCK_EDGES );
-	const spans = new Float64Array( edges * 3 ),
-		lengths = new Float64Array( edges ),
-		before = new Float64Array( edges );
-	const bounds = new Float64Array( blocks * 4 );
+	const spans = zeroed( edges * 3 ), lengths = zeroed( edges ), before = zeroed( edges );
+	const bounds = zeroed( blocks * 4 );
 	const span: [number, number, number] = [ 0, 0, 0 ], plane: [number, number] = [ 0, 0 ];
 	let brokenAt = edges, distance = 0, shift = -1;
 	if ( previous && edges ) {
@@ -171,23 +215,7 @@ export function measureWalkingChain( path: readonly Pose[], previous?: WalkingCh
 		before[e] = distance;
 		distance += length;
 	}
-	if ( brokenAt === edges ) {
-		for ( let b = 0; b < blocks; b++ ) {
-			let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
-			const last = Math.min( edges, (b + 1) * CHAIN_BLOCK_EDGES );
-			for ( let v = b * CHAIN_BLOCK_EDGES; v <= last; v++ ) {
-				writePlanarPosition( path[v]!, plane );
-				minX = Math.min( minX, plane[0] );
-				maxX = Math.max( maxX, plane[0] );
-				minZ = Math.min( minZ, plane[1] );
-				maxZ = Math.max( maxZ, plane[1] );
-			}
-			bounds[b * 4] = minX - MIN_CORRECTION_DISTANCE - CHAIN_BOUNDS_MARGIN;
-			bounds[b * 4 + 1] = maxX + MIN_CORRECTION_DISTANCE + CHAIN_BOUNDS_MARGIN;
-			bounds[b * 4 + 2] = minZ - MIN_CORRECTION_DISTANCE - CHAIN_BOUNDS_MARGIN;
-			bounds[b * 4 + 3] = maxZ + MIN_CORRECTION_DISTANCE + CHAIN_BOUNDS_MARGIN;
-		}
-	}
+	if ( brokenAt === edges && edges ) writeBlockBounds( path[0]!, spans, bounds );
 	return { path, brokenAt, spans, lengths, before, bounds, point: [ 0, 0, 0 ], plane: [ 0, 0 ] };
 }
 

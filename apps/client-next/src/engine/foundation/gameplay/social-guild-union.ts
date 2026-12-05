@@ -90,6 +90,12 @@ export function socialGuildUnionPacket( lane: SocialGuildLane ): SocialState | n
 			0xb140,
 			0xb3f7,
 			0xb77a,
+			// The About text and GP history lane (#3917): the
+			// port-only edit answer and update, and the history read's
+			// answer (its 0x7501 request stands at the guild manager).
+			0x3fd8,
+			0x3fd9,
+			0xb501,
 			0xb56e,
 			0xb66e,
 			0xb40f,
@@ -609,6 +615,12 @@ export function socialGuildUnionPacket( lane: SocialGuildLane ): SocialState | n
 				next = { ...next, guild };
 			}
 		}
+	} else if ( op === 0x3fd9 ) {
+		// Port-only (#3917): the standing About text, seeded at entry
+		// and fanned on every edit, editor included. No guild block
+		// yet reads as no text; the seed follows the block.
+		const introduce = str();
+		if ( next.guild ) next = { ...next, guild: { ...next.guild, introduce } };
 	} else if ( op === 0xb332 && lead === 1 ) {
 		// 75CBD0 -> 82CEE0: the candidates the vote row asked for (0x7332),
 		// each with its ballots, as v1.188 writes them (5E79C0).
@@ -751,6 +763,30 @@ export function socialGuildUnionPacket( lane: SocialGuildLane ): SocialState | n
 					bannerOnly: true
 				}
 			};
+		} else if ( op === 0x3fd8 ) {
+			// Port-only (#3917): the About edit answer. Success raises
+			// the centre banner like the notice-edit ack (0xB77A); its
+			// refusals already routed through the shared result-2 sink
+			// above.
+			next = {
+				...next,
+				notice: {
+					key: "UIIT_MSG_GUILD_INTRODUCE_CHANGE",
+					value: 0,
+					notificationBanner: true,
+					bannerOnly: true
+				}
+			};
+		} else if ( op === 0xb501 ) {
+			// The GP usage history answer (#3917): the recorded spends,
+			// newest first. Its refusals already routed through the
+			// shared result-2 sink above.
+			const count = u8();
+			const rows = Array.from(
+				{ length: count },
+				() => ({ at: u32(), name: str(), amount: u32(), category: u8() })
+			);
+			next = { ...next, gpHistory: rows, gpHistorySeq: (next.gpHistorySeq ?? 0) + 1 };
 		} else if ( op === 0xb56e || op === 0xb66e ) {
 			next = {
 				...next,
@@ -905,7 +941,10 @@ function guildBlock( lane: SocialGuildLane ): Guild {
 	assertUniqueRosterRows( members, 250 );
 	const votes = Array.from( { length: u8() }, () => ({ id: u32(), kind: u8(), remainingMs: u32() }) );
 	assertUniqueRosterRows( votes, 255 );
-	return { id, name, level, gp, subject, contents, members, crest, ...(votes.length ? { votes } : {}) };
+	// A restated block for the same guild keeps the About text the
+	// 0x3FD9 lane already brought; a new guild starts without one.
+	const introduce = lane.state.guild?.id === id ? lane.state.guild.introduce : "";
+	return { id, name, level, gp, subject, contents, introduce, members, crest, ...(votes.length ? { votes } : {}) };
 }
 
 /*

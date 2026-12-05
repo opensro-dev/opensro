@@ -3,8 +3,11 @@
 
 animation-shader.ts - the skeletal animation compute pass
 
-A workgroup owns one skeleton. All invocations reach every hierarchy
-barrier. Inputs carry the CPU-resolved clip phase, never an hours-long f32
+A workgroup owns one skeleton, an invocation per node. Each invocation
+keeps its node's local matrix to itself; only the world matrices, which a
+child reads from its parent, live in workgroup storage, so a rig of
+GPU_ANIMATION_NODES fits the storage every device guarantees. All
+invocations reach every hierarchy barrier. Inputs carry the CPU-resolved clip phase, never an hours-long f32
 clock. The skeleton (hierarchy, rest pose, bind data) and the clip set
 (keyframe tables, shared by models with the same clips) are separate
 buffers (foundation/animation/gpu-animation-plan.ts); a node past the clip
@@ -26,6 +29,7 @@ not (5e-4 against the CPU palette, gpu-animation.test.mjs).
 ===========================================================================
 */
 import { MAX_GPU_LAYERS } from "@/engine/foundation/animation/gpu-pose-layers";
+import { GPU_ANIMATION_NODES } from "@/engine/foundation/animation/gpu-animation-plan";
 
 // One sample's vec4 records: its three header records and MAX_GPU_LAYERS layers
 // (device/animation.ts SAMPLE_WORDS).
@@ -39,8 +43,7 @@ struct Configuration {nodes:u32,depths:u32,joints:u32,jointAt:u32,parents:u32,re
 @group(0) @binding(2) var<storage,read> actors:array<vec4f>;
 @group(0) @binding(3) var<storage,read_write> palettes:array<mat4x4f>;
 @group(0) @binding(4) var<uniform> config:Configuration;
-var<workgroup> locals:array<mat4x4f,128>;
-var<workgroup> worlds:array<mat4x4f,128>;
+var<workgroup> worlds:array<mat4x4f,${GPU_ANIMATION_NODES}>;
 fn v4(at:u32)->vec4f{return vec4f(skeleton[at],skeleton[at+1],skeleton[at+2],skeleton[at+3]);}
 fn matrix(at:u32)->mat4x4f{return mat4x4f(v4(at),v4(at+4),v4(at+8),v4(at+12));}
 fn animates(table:u32,node:u32,path:u32)->bool{return node<config.clipNodes&&clips[table+(node*3+path)*4]>0.;}
@@ -99,15 +102,15 @@ fn compose(t:vec4f,qr:vec4f,s:vec4f)->mat4x4f{
  let q=normalize(qr);let x=q.x;let y=q.y;let z=q.z;let w=q.w;
  return mat4x4f(vec4f((1.-2.*(y*y+z*z))*s.x,2.*(x*y+z*w)*s.x,2.*(x*z-y*w)*s.x,0.),vec4f(2.*(x*y-z*w)*s.y,(1.-2.*(x*x+z*z))*s.y,2.*(y*z+x*w)*s.y,0.),vec4f(2.*(x*z+y*w)*s.z,2.*(y*z-x*w)*s.z,(1.-2.*(x*x+y*y))*s.z,0.),vec4f(t.xyz,1.));
 }
-@compute @workgroup_size(128) fn main(@builtin(workgroup_id) group:vec3u,@builtin(local_invocation_index) node:u32){
+@compute @workgroup_size(${GPU_ANIMATION_NODES}) fn main(@builtin(workgroup_id) group:vec3u,@builtin(local_invocation_index) node:u32){
  let base=group.x*${SAMPLE_VEC4S}u;let header=actors[base];let count=u32(header.y);
- if(node<config.nodes){let rest=config.rest+node*12;var local:mat4x4f;
-  if(skeleton[config.fixed+node]>0.){local=matrix(config.matrices+node*16);}else{local=compose(layered(base,count,node,0,v4(rest)),rotated(base,node,layered(base,count,node,1,v4(rest+4))),layered(base,count,node,2,v4(rest+8)));}locals[node]=local;
+ var local:mat4x4f;
+ if(node<config.nodes){let rest=config.rest+node*12;
+  if(skeleton[config.fixed+node]>0.){local=matrix(config.matrices+node*16);}else{local=compose(layered(base,count,node,0,v4(rest)),rotated(base,node,layered(base,count,node,1,v4(rest+4))),layered(base,count,node,2,v4(rest+8)));}
  }
- workgroupBarrier();
  for(var depth=0u;depth<config.depths;depth++){
-  if(node<config.nodes&&u32(skeleton[config.depthAt+node])==depth){let parent=i32(skeleton[config.parents+node]);if(parent<0){worlds[node]=locals[node];}else{worlds[node]=worlds[u32(parent)]*locals[node];}}
+  if(node<config.nodes&&u32(skeleton[config.depthAt+node])==depth){let parent=i32(skeleton[config.parents+node]);if(parent<0){worlds[node]=local;}else{worlds[node]=worlds[u32(parent)]*local;}}
   workgroupBarrier();
  }
- for(var joint=node;joint<config.joints;joint+=128){let jointNode=u32(skeleton[config.jointAt+joint]);palettes[u32(header.x)*config.joints+joint]=thickened(worlds[jointNode],volumeFactor(jointNode,header.z,header.w))*matrix(config.inverse+joint*16);}
+ for(var joint=node;joint<config.joints;joint+=${GPU_ANIMATION_NODES}u){let jointNode=u32(skeleton[config.jointAt+joint]);palettes[u32(header.x)*config.joints+joint]=thickened(worlds[jointNode],volumeFactor(jointNode,header.z,header.w))*matrix(config.inverse+joint*16);}
 }`;

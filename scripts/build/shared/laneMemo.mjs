@@ -62,7 +62,7 @@ import { createHash } from "node:crypto";
 import { readFile, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { buildStatePath, CLIENT_PUBLIC_ROOT } from "../../lib/generatedRoot.mjs";
-import { trackReads } from "../graph/reads.mjs";
+import { markUnheard, noteSettingRead, SETTING_READ, trackReads } from "../graph/reads.mjs";
 import { movedRead, readDigests } from "../graph/readDigests.mjs";
 import { mapWithConcurrency } from "./asyncUtils.mjs";
 import { exportsCodeHash, SETTINGS_TABLE } from "./codeStamp.mjs";
@@ -459,9 +459,30 @@ async function replay( memo, name, { parts }, interrupted ) {
 	if ( moved ) return runs( memo, name, `output ${moved[0]} changed` );
 	if ( interrupted ) return runs( memo, name, "its last run did not finish" );
 	await learnKeys( memo, name, { record, recorded, parts } );
+	hearRecordedSettings( name, recorded );
 	claimKeptPublicPaths( claims );
 	memo.replayed.set( name, claims );
 	return decodeResult( record.result );
+}
+
+/*
+================
+hearRecordedSettings
+
+A replayed lane read what its record holds: its setting reads are heard
+again by the scopes around it (the build's record keys them, #5659). A
+record keyed on every setting's answer (an opaque lane) cannot name
+them, so the build's account is partial.
+================
+*/
+function hearRecordedSettings( name, recorded ) {
+	if ( !Array.isArray( recorded.reads ) ) {
+		markUnheard( `lane ${name} replayed a record keyed on every setting` );
+		return;
+	}
+	for ( const [read] of recorded.reads ) {
+		if ( read.startsWith( SETTING_READ ) ) noteSettingRead( read.slice( SETTING_READ.length ) );
+	}
 }
 
 /*

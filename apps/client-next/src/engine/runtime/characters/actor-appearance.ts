@@ -41,9 +41,12 @@ import type {
 // parts before it shows its bare body after all. The original loads a
 // character's parts with the character (synchronously), so it never shows
 // one undressed; this port loads them one at a time, and a crowd seen for
-// the first time stood naked for seconds. A part that keeps failing, or a
-// residency budget that never admits it, must not hide the wearer for good.
-const OUTFIT_WAIT_SECONDS = 5;
+// the first time stood naked for seconds. Several clients logging in at
+// once stretch every cold outfit's fetch the same way (#4472), so the
+// wait lasts while each part can still arrive; a part gone for the page
+// never arrives and ends it at once (outfitWait). A residency budget that
+// never admits a part must not hide the wearer for good.
+const OUTFIT_WAIT_SECONDS = 20;
 // Waits of characters that left before they were drawn are dropped once the
 // book holds this many, oldest first.
 const MAX_OUTFIT_WAITS = 512;
@@ -65,18 +68,21 @@ export function createActorAppearance( owner: ActorOwner ) {
 	outfitWait
 
 	True while a character that has never been drawn should stay unseen
-	until its worn parts are in: none of them has failed, and it has waited
-	less than OUTFIT_WAIT_SECONDS.
+	until its worn parts are in: every part can still arrive (hopeless is
+	false), and it has waited less than OUTFIT_WAIT_SECONDS. A failure
+	that retries (resources.ts CHARACTER_RETRY_SECONDS) never ends the
+	wait: at a multi-client login a part's first answer is routinely one
+	transient error, and showing the bare body for it was #4472.
 	================
 	*/
-	function outfitWait( gid: number, failing: boolean, seconds: number ) {
+	function outfitWait( gid: number, hopeless: boolean, seconds: number ) {
 		let since = outfitWaits.get( gid );
 		if ( since === undefined ) {
 			if ( outfitWaits.size >= MAX_OUTFIT_WAITS ) outfitWaits.delete( outfitWaits.keys().next().value! );
 			since = seconds;
 			outfitWaits.set( gid, since );
 		}
-		if ( seconds - since < OUTFIT_WAIT_SECONDS && !failing ) return true;
+		if ( seconds - since < OUTFIT_WAIT_SECONDS && !hopeless ) return true;
 		outfitWaits.delete( gid );
 		return false;
 	}
@@ -577,10 +583,14 @@ export function createActorAppearance( owner: ActorOwner ) {
 					);
 					// A character never drawn before waits unseen for its parts
 					// instead of showing its bare body (outfitWait); one already
-					// drawn keeps its previous look (fallback).
-					let failing = false;
-					for ( const part of worn ) if ( !failing && resources.failed( part.model ) ) failing = true;
-					if ( !ready && !output.displayed.has( entity.gid ) && outfitWait( entity.gid, failing, seconds ) ) {
+					// drawn keeps its previous look (fallback). The wait ends
+					// early only when a part can never arrive this page (gone);
+					// a retry wait holds it, as outfitWait's banner says.
+					let hopeless = false;
+					for ( const part of worn ) if ( !hopeless && resources.gone( part.model ) ) hopeless = true;
+					if (
+						!ready && !output.displayed.has( entity.gid ) && outfitWait( entity.gid, hopeless, seconds )
+					) {
 						return null;
 					}
 					if ( ready ) outfitWaits.delete( entity.gid );

@@ -20,9 +20,11 @@ import "./shared/buildParallelism.mjs";
 import { assertClientInputs, PYTHON_BUILD_MODULES, PYTHON_INSTALL_HINT } from "./shared/clientInputs.mjs";
 import { runPython } from "./shared/pythonRun.mjs";
 import { describeSettings } from "../lib/buildSettings.mjs";
+import { hearBuild } from "../lib/heardSettings.mjs";
 import {
 	computeResourceBuildFingerprint,
 	describeMovedRoots,
+	heardSettingsPart,
 	movedRoots,
 	readRecordedFingerprint,
 	settingsMoved,
@@ -161,6 +163,28 @@ async function build() {
 	// Everything this run writes or keeps is claimed for the resource build;
 	// a failed run throws before the commit and leaves the old record.
 	beginPublication( LEDGER_OWNER );
+	// Every setting the build reads is heard (heardSettings.mjs hearBuild),
+	// so the record keys those alone: a new shard flag no step reads no
+	// longer misses the skip and reruns the tail and the client gate (#5659).
+	const heard = await hearBuild( () => buildAndCommit( posture ) );
+	console.log(
+		heard.unheard ?
+			`[resource-build] settings: every answer keys the record (${heard.unheard})` :
+			`[resource-build] settings: ${heard.settings.length} heard reads key the record`
+	);
+	await writeRecordedFingerprint( heardSettingsPart( heard.result, heard ) );
+}
+
+/*
+================
+buildAndCommit
+
+The build proper, inside the hearing scope: the lanes and steps, the
+publication and lane memo commits, and the fingerprint over what it
+wrote (whose own setting reads are heard too).
+================
+*/
+async function buildAndCommit( posture ) {
 	// A lane whose inputs did not change replays its last result
 	// (laneMemo.mjs); SRO_LANE_MEMO=0 runs every lane. After an unfinished
 	// run only the lanes that ran in it rerun (their running markers): the
@@ -172,9 +196,7 @@ async function build() {
 	await timed( "publicationCommit", () => commitRefusingLanes( results.laneMemo ) );
 	await timed( "laneMemoCommit", async () => results.laneMemo?.commit() );
 	for ( const line of formatResourceBuildSummary( results ) ) console.log( line );
-
-	const fingerprint = await timed( "fingerprint", () => computeResourceBuildFingerprint() );
-	await writeRecordedFingerprint( fingerprint );
+	return timed( "fingerprint", () => computeResourceBuildFingerprint() );
 }
 
 refuseArguments( process.argv.slice( OWN_ARGUMENTS ) );

@@ -280,6 +280,14 @@ export const EXPERIMENTAL_TABS: readonly ExperimentalTab[] = [
 						id: "experimental-v1696-interface",
 						label: "v1.696 interface",
 						description: "Later client's HUD and windows."
+					},
+					// Port-only, not native (#3917): the guild manager's
+					// GP history row in the NPC talk menu.
+					{
+						key: "guildGpHistory",
+						id: "experimental-guild-gp-history",
+						label: "Guild GP history",
+						description: "Guild manager menu: read the guild's GP usage history."
 					}
 				]
 			},

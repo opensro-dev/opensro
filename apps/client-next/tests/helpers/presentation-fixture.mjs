@@ -388,6 +388,9 @@ export function fixture(
 					};
 				}
 			}
+			if ( metadataAdmission.absentPaths?.has( job.url ) ) {
+				return { kind: "error", error: "Absent " + job.url, absent: true };
+			}
 			if ( failures.has( job.url ) ) return { kind: "error", error: "Unavailable " + job.url };
 			if ( options.boothModels && job.url.endsWith( "/npc/manifest.json" ) ) {
 				return {

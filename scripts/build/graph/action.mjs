@@ -140,6 +140,22 @@ export function namedRead( root, name ) {
 
 /*
 ================
+discoveredRead
+
+The read a recorded [root, name] stands for, as its run noted it: a
+named read (game, setting, toolchain, variant) or the file under the
+action's root; undefined for a root the action no longer names.
+================
+*/
+export function discoveredRead( action, root, name ) {
+	const named = namedRead( root, name );
+	if ( named ) return named;
+	const folder = action.discoverRoots?.[root];
+	return folder ? path.join( folder, ...name.split( "/" ) ) : undefined;
+}
+
+/*
+================
 discoveredName
 
 A discovered read as [root, relative name], or null when it lies outside
