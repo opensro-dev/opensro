@@ -29,6 +29,7 @@ test(
 				localStorage.removeItem( "sro:v1150:experimental-options:1" );
 				localStorage.removeItem( "sro:v1150:experimental-options:2" );
 				localStorage.removeItem( "sro:v1150:experimental-options:3" );
+				localStorage.removeItem( "sro:v1150:experimental-options:4" );
 				const entry = Array.from( document.scripts ).find( s =>
 					s.src && new URL( s.src ).pathname === "/src/bootstrap.ts"
 				);
@@ -229,7 +230,7 @@ test(
 			await click( "experimental-chat-timestamps" );
 			await click( "experimental-cancel" );
 			assert.equal(
-				await page.evaluate( () => localStorage.getItem( "sro:v1150:experimental-options:3" ) ),
+				await page.evaluate( () => localStorage.getItem( "sro:v1150:experimental-options:4" ) ),
 				null
 			);
 			await page.keyboard.press( "Escape" );
@@ -271,7 +272,7 @@ test(
 			assert.equal( await page.locator( "#developer-toggle" ).getAttribute( "aria-expanded" ), "true" );
 
 			assert.deepEqual(
-				await page.evaluate( () => JSON.parse( localStorage.getItem( "sro:v1150:experimental-options:3" ) ) ),
+				await page.evaluate( () => JSON.parse( localStorage.getItem( "sro:v1150:experimental-options:4" ) ) ),
 				{
 					chatTimestamps: true,
 					developerDiagnostics: true,
@@ -314,7 +315,7 @@ test(
 			await click( "experimental-default" );
 			await click( "experimental-confirm" );
 			assert.deepEqual(
-				await page.evaluate( () => JSON.parse( localStorage.getItem( "sro:v1150:experimental-options:3" ) ) ),
+				await page.evaluate( () => JSON.parse( localStorage.getItem( "sro:v1150:experimental-options:4" ) ) ),
 				{
 					chatTimestamps: false,
 					monsterGuide: false,
@@ -350,7 +351,7 @@ test(
 			}
 			await click( "experimental-confirm" );
 			const savedEnvironment = await page.evaluate( () =>
-				JSON.parse( localStorage.getItem( "sro:v1150:experimental-options:3" ) )
+				JSON.parse( localStorage.getItem( "sro:v1150:experimental-options:4" ) )
 			);
 			for ( const control of environmentControls ) assert.equal( savedEnvironment[control.key], true );
 			await page.keyboard.press( "Escape" );
@@ -366,7 +367,7 @@ test(
 			await click( "experimental-default" );
 			await click( "experimental-confirm" );
 			const resetEnvironment = await page.evaluate( () =>
-				JSON.parse( localStorage.getItem( "sro:v1150:experimental-options:3" ) )
+				JSON.parse( localStorage.getItem( "sro:v1150:experimental-options:4" ) )
 			);
 			for ( const control of environmentControls ) assert.equal( resetEnvironment[control.key], false );
 			await page.evaluate( () => {
