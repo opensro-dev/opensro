@@ -124,7 +124,7 @@ const PNG_READERS = new Map( [
 	[ "apps/client-next/tools/published-assets.mjs", "serves PNG with its MIME" ],
 	// Pipeline.
 	[ "scripts/build/assetPackPublication.mjs", "checks the font atlas PNG's size" ],
-	[ "scripts/build/assetPacks.mjs", "the pack MIME table" ],
+	[ "scripts/build/assetPackMembers.mjs", "the pack MIME table" ],
 	[ "scripts/build/catalogue/encode_icons.py", "reads a container or a build-drawn PNG" ],
 	[ "scripts/build/catalogue/encode_tiles.py", "reads a container or a build-drawn PNG" ],
 	[ "scripts/build/char/buildMonsterPortraitAssets.mjs", "portraits are drawn by the build (PNG)" ],
