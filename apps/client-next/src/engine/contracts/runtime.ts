@@ -31,12 +31,14 @@ export interface CharacterStatistics {
 	/** CPU pose evaluations since the renderer began, retired evaluators included: never decreases. */
 	readonly cpuEvaluations?: number;
 	/**
-	 * Pose work since the renderer began (held by the crowd gate, deferred by
-	 * the frame budget, forced by an input, and the forced evaluations' ms),
+	 * Pose work since the renderer began (held by the crowd gate, held by
+	 * the native cadence, deferred by the frame budget, forced by an input,
+	 * and the forced evaluations' ms),
 	 * never decreasing; and the owned poses' sample age at the last frame.
 	 */
 	readonly poseWork?: {
 		readonly held: number;
+		readonly cadence: number;
 		readonly deferred: number;
 		readonly mandatory: number;
 		readonly mandatoryMs: number;

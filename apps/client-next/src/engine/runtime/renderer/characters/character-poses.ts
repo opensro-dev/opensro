@@ -16,6 +16,7 @@ so a measurement window subtracts two readings.
 import type { CharacterActor, CharacterModel } from "@/engine/contracts/character";
 import type { Degradation } from "@/engine/contracts/network";
 import { createPoseLod } from "@/engine/foundation/animation/pose-lod";
+import { NATIVE_FRAME_MS } from "@/engine/foundation/rendering/native-cadence";
 import { RENDERED_ACTORS, type createCharacterPlanCaches } from "@/engine/foundation/animation/character-budget";
 import { POSE_CPU_REASONS, type PoseCpuReason } from "@/engine/foundation/animation/animation-pose";
 import { createCharacterPose } from "./animation/animation";
@@ -36,6 +37,12 @@ const WORK_LEVEL_HIGH = 2;
 const WORK_LEVEL_LOW = 1;
 const HIGH_INTERVAL = .1;
 const LOW_INTERVAL = .05;
+// P0.3: an optional pose samples at most once a native frame of the
+// presentation clock (pose-lod.ts, native-cadence.ts): the native client
+// evaluated its skeletons once a frame, about 60 a second, and rendering
+// faster made that count refresh-rate dependent. A sample may come a
+// quarter frame early, so a 60 Hz display still samples every frame.
+const CADENCE_SECONDS = (NATIVE_FRAME_MS - NATIVE_FRAME_MS / 4) / MS_PER_SECOND;
 // A pose never sampled, in the budget order (oldest first).
 const NEVER_SAMPLED = -1;
 
@@ -195,9 +202,10 @@ export function createCharacterPoses(
 	>;
 	// The pose work since the renderer began, never reset, so a measurement
 	// window subtracts two readings (stats().poseWork): poses the crowd
-	// gate held, optional poses the frame budget deferred, evaluations an
-	// input forced past both gates, and the milliseconds those took.
-	const poseWork = { held: 0, deferred: 0, mandatory: 0, mandatoryMs: 0 };
+	// gate held, optional poses the native cadence held, optional poses the
+	// frame budget deferred, evaluations an input forced past the gates,
+	// and the milliseconds those took.
+	const poseWork = { held: 0, cadence: 0, deferred: 0, mandatory: 0, mandatoryMs: 0 };
 
 	/*
 	================
@@ -288,6 +296,22 @@ export function createCharacterPoses(
 		const frameWork = hooks.frameWork();
 		if ( frameWork?.remaining() === 0 ) return true;
 		return poseSeconds >= state.sampled && poseSeconds - state.sampled < resampleInterval();
+	}
+
+	/*
+	================
+	heldByCadence
+
+	Whether an optional pose was sampled within this native frame: its
+	time is absolute (actor.time), so a held sample never changes the
+	animation's speed, only how often it is evaluated. Each actor's
+	schedule runs from its own last sample, so a crowd does not evaluate
+	in lockstep.
+	================
+	*/
+	function heldByCadence( state: OwnedPose ): boolean {
+		if ( state.sampled === undefined || poseSeconds < state.sampled ) return false;
+		return poseSeconds - state.sampled < CADENCE_SECONDS;
 	}
 
 	/*
@@ -392,6 +416,10 @@ export function createCharacterPoses(
 			const probe = hooks.probe();
 			probe?.characterCount( "cosmetic-pose-deferred" );
 			poseWork.deferred++;
+			return state.pose;
+		}
+		if ( optional && !forced && heldByCadence( state ) ) {
+			poseWork.cadence++;
 			return state.pose;
 		}
 		// A cold evaluator contains only rest transforms. Resource replacement,
@@ -537,7 +565,11 @@ export function createCharacterPoses(
 		beginFrame( seconds: number, gpuBones: boolean ) {
 			poseSeconds = seconds;
 			deferPoses = gpuBones;
-			poseRequests = poseEvaluations = poseSharingHits = poseCreations = 0;
+			poseRequests =
+				poseEvaluations =
+				poseSharingHits =
+				poseCreations =
+					0;
 			framePoses = new Map();
 			framePosed = new Map();
 		},
