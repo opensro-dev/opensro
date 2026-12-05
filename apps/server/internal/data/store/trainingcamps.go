@@ -445,9 +445,8 @@ func (door storeCampDoor) DisbandCamp(divisionID string, masterCharID int64, now
 LeaveCamp
 
 The v1.188 server's leave request, submitted through its shared
-leave-or-ban command:
- 1. Member must belong to a camp (0x680B -> 0x0B) and be alive
-    (0x6807 -> 0x07).
+leave-or-ban command, which asks for no life:
+ 1. Member must belong to a camp (0x680B -> 0x0B).
  2. Founding master cannot leave via 0x7785 (0x6816 -> 0x16).
  3. At least 24 hours (86,400 s = 0x15180 in the server's join-cooldown
     test) must have elapsed since JoinedAtMs (0x6821 -> 0x21).
@@ -462,9 +461,6 @@ func (door storeCampDoor) LeaveCamp(divisionID string, memberCharID int64, nowMs
 	memberChar := s.characterByIDLocked(divisionID, memberCharID)
 	if memberChar == nil || memberChar.DeletePending {
 		return domain.TrainingCampLeaveResult{Refusal: domain.TrainingCampLeaveUnavailable}
-	}
-	if charactervitals.CurrentHP(memberChar) == 0 {
-		return domain.TrainingCampLeaveResult{Refusal: domain.TrainingCampLeaveDead}
 	}
 	campID, joined := door.campOfCharacterLocked(divisionID, memberCharID)
 	camp, exists := s.camps[divisionID][campID]
@@ -515,9 +511,8 @@ func (door storeCampDoor) LeaveCamp(divisionID string, memberCharID int64, nowMs
 KickMember
 
 The v1.188 server's kick request, submitted through its shared
-leave-or-ban command:
- 1. Master must belong to a camp (0x680B -> 0x0B) and be alive
-    (0x6807 -> 0x07).
+leave-or-ban command, which asks for no life:
+ 1. Master must belong to a camp (0x680B -> 0x0B).
  2. Requester must be the camp's master (0x6816 -> 0x16).
  3. Target must exist in the same camp by case-insensitive name
     (the server's member-by-name lookup: 0x6815 -> 0x15) and not be the
@@ -535,9 +530,6 @@ func (door storeCampDoor) KickMember(divisionID string, masterCharID int64, targ
 	master := s.characterByIDLocked(divisionID, masterCharID)
 	if master == nil || master.DeletePending {
 		return domain.TrainingCampKickResult{Refusal: domain.TrainingCampKickUnavailable}
-	}
-	if charactervitals.CurrentHP(master) == 0 {
-		return domain.TrainingCampKickResult{Refusal: domain.TrainingCampKickDead}
 	}
 	campID, joined := door.campOfCharacterLocked(divisionID, masterCharID)
 	camp, exists := s.camps[divisionID][campID]

@@ -493,6 +493,70 @@ func TestTrainingCampHonorLifecycleAndPersistence(t *testing.T) {
 
 /*
 ================
+TestTrainingCampLeaveAndKickNeedNoLife
+
+The shared leave-or-ban command asks for no life (#5713): a dead
+member may leave and a dead master may ban, where the port used to
+refuse both with the dead answer.
+================
+*/
+func TestTrainingCampLeaveAndKickNeedNoLife(t *testing.T) {
+	t.Parallel()
+	dir, clock := t.TempDir(), newTestClock()
+	s := openTest(t, dir, clock)
+
+	master := guildTestCharacter("lifemaster")
+	student := guildTestCharacter("lifestud")
+	for _, c := range []*domain.Character{master, student} {
+		if err := s.CreateCharacter(testDivision, "test-account", c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.MutateCharacter(master, "test-level", func() { lvl := int64(60); master.Level = &lvl })
+
+	now0 := clock.Now().UnixMilli()
+	opened, refusal := s.TrainingCamps().OpenCamp(testDivision, domain.TrainingCampOpening{
+		MasterCharID: master.ID,
+		MinLevel:     60,
+		Fee:          0,
+		NowMs:        now0,
+	})
+	if refusal != domain.TrainingCampOpenAccepted {
+		t.Fatalf("open camp refused: %d", refusal)
+	}
+	admit := func(atMs int64) {
+		if _, ok := s.TrainingCamps().AdmitStudent(testDivision, domain.TrainingCampAdmission{
+			MasterCharID:    master.ID,
+			StudentCharID:   student.ID,
+			ExpectedCampID:  opened.Camp.ID,
+			MasterMinLevel:  60,
+			StudentMaxLevel: 39,
+			StudentLimit:    5,
+			NowMs:           atMs,
+		}); !ok {
+			t.Fatal("admit student failed")
+		}
+	}
+	admit(now0)
+	now24h := now0 + campCompulsoryWaitMs
+
+	// A dead member leaves.
+	s.MutateCharacter(student, "test-death", func() { hp := int64(0); student.CurrentHP = &hp })
+	if res := s.TrainingCamps().LeaveCamp(testDivision, student.ID, now24h); res.Refusal != domain.TrainingCampLeaveAccepted {
+		t.Fatalf("dead member leave = %+v, want TrainingCampLeaveAccepted", res)
+	}
+
+	// A dead master bans.
+	admit(now24h)
+	s.MutateCharacter(student, "test-revive", func() { student.CurrentHP = nil })
+	s.MutateCharacter(master, "test-death", func() { hp := int64(0); master.CurrentHP = &hp })
+	if res := s.TrainingCamps().KickMember(testDivision, master.ID, student.Name, now24h+campCompulsoryWaitMs); res.Refusal != domain.TrainingCampKickAccepted {
+		t.Fatalf("dead master kick = %+v, want TrainingCampKickAccepted", res)
+	}
+}
+
+/*
+================
 TestTrainingCampGraduationHonorFormulasAndTierBoundaries
 
 Verifies the reference server's graduation handler, its camp graduation-points
