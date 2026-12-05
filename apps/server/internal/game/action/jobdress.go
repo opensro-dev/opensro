@@ -439,14 +439,14 @@ stays where it was.
 The reference server clears the same state from its move handler, from
 both battle entries (striking and being struck), after a skill command
 is handled, and from its skill-result application, which clears it on
-every player a result lands on (the player test at 0x593e7f, the clear
-at 0x593e90). The port calls this from the matching events: an accepted
-move (RetireMoveEffects), entering battle (enterBattleState), a handled
-skill command (HandleTargetInteract), and a non-hostile result landing
-on another player - an instant heal (skill-target-heal and
-skill-party-heal), a heal-over-time install (heal-over-time-install) or
-a timed buff (timed-target-install) - each inside the recipient's own
-update door, the hostile landings already covered by the battle entry.
+every player a result lands on. The port calls this from the matching
+events: an accepted move (RetireMoveEffects), entering battle
+(enterBattleState), a handled skill command (HandleTargetInteract),
+and a non-hostile result landing on another player - an instant heal
+(skill-target-heal and skill-party-heal), a heal-over-time install
+(heal-over-time-install) or a timed buff (timed-target-install) - each
+inside the recipient's own update door, the hostile landings already
+covered by the battle entry.
 
 INFERENCE: the cancel's own frames are the port's reading; the v1.150
 client carries 0x3514 for exactly this bar (75D1E0, "Item unequip
