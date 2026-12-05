@@ -1748,6 +1748,7 @@ test("static object runs keep their native draw order and leave the walk", () =>
 	let stats = f.world.stats();
 	assert.equal( stats.staticGroups, 3 );
 	assert.equal( stats.walkedGroups, 1, "only the instanced group is walked" );
+	assert.deepEqual( stats.walkReasons, { static: 3, instanced: 1 }, "the census names why each group is walked" );
 	f.world.camera( { eye: [ 2000, 0, 960 ], target: [ 960, 0, 960 ], near: 1, far: 5000, fov: Math.PI / 3 } );
 	const turned = f.prepare();
 	stats = f.world.stats();

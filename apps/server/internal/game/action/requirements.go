@@ -219,3 +219,22 @@ func (r *characterEquipRequirements) PostExclusivity(item inventory.Item) *inven
 
 	return nil
 }
+
+/*
+================
+EquipRefusal
+
+The native equip gate for one item on a character outside a live session
+(the benchmark fixture's loadout weapon): every requirement bit before and
+after the exclusivity pair, the same checks an equip move runs. The
+character holds no guild role (a fortress weapon refuses) and the item is
+no rental. nil when the character may wear the item.
+================
+*/
+func EquipRefusal(items enterworld.ItemRefSource, character *enterworld.Character, item inventory.Item) *inventory.Fault {
+	gate := &characterEquipRequirements{items: items, character: character}
+	if fault := gate.PreExclusivity(item); fault != nil {
+		return fault
+	}
+	return gate.PostExclusivity(item)
+}

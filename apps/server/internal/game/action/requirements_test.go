@@ -676,3 +676,21 @@ func TestEquipRefusesWithoutCombatItemdataRow(t *testing.T) {
 		t.Fatalf("refused unseeded equip moved inventory: %+v", character.MissionInventory)
 	}
 }
+
+// EquipRefusal is the same gate outside a live session (the benchmark
+// fixture's loadout weapon): the level and country bits refuse with the
+// rule's reason, and a qualified character passes.
+func TestEquipRefusalJudgesAnItemOutsideASession(t *testing.T) {
+	items := requirementTestItems()
+	sword := inventory.Item{Codename: "ITEM_CH_SWORD_03_A", TypeFlags: items["ITEM_CH_SWORD_03_A"].TypeFlags(), Durability: 1}
+	if fault := EquipRefusal(items, requirementTestCharacter(16, nil), sword); fault != nil {
+		t.Fatalf("level-16 CH character, level-16 CH sword: refused %#v", fault)
+	}
+	if fault := EquipRefusal(items, requirementTestCharacter(15, nil), sword); fault == nil || fault.Reason != "levelRequirement" {
+		t.Fatalf("level-15 character: %#v, want levelRequirement", fault)
+	}
+	garment := inventory.Item{Codename: "ITEM_EU_M_CLOTHES_01_BA_A", TypeFlags: items["ITEM_EU_M_CLOTHES_01_BA_A"].TypeFlags(), Durability: 1}
+	if fault := EquipRefusal(items, requirementTestCharacter(20, nil), garment); fault == nil || fault.Reason != "countryMismatch" {
+		t.Fatalf("CH character, EU garment: %#v, want countryMismatch", fault)
+	}
+}

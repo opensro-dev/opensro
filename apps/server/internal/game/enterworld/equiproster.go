@@ -215,6 +215,13 @@ A nil source behaves like the Node server with MISSION_EQUIP_ITEMS=0
 (no wire items).
 ==================
 */
+// A fresh item's durability bounds (FreshItemDurability): the native u32
+// durability word, and the value a row without a variance minimum gets.
+const (
+	maxItemDurability           = 0xffffffff
+	freshItemDurabilityFallback = 100
+)
+
 type ItemRefSource interface {
 	ItemRefByCodename(codename string) (*ItemRef, bool)
 	ItemRefByID(id uint32) (*ItemRef, bool)
@@ -336,6 +343,19 @@ The wire rows of the starter items a character's creation choice grants
 warning, never fabricated.
 ==================
 */
+/*
+================
+FreshItemDurability
+
+A freshly granted item's durability: the itemdata variance minimum
+(record.varianceIntMin1c0), or freshItemDurabilityFallback for a row
+without one.
+================
+*/
+func FreshItemDurability(row *ItemRef) int64 {
+	return coerceInt(row.VarianceIntMin1c0, 1, maxItemDurability, freshItemDurabilityFallback)
+}
+
 func ResolveEquipRoster(character *Character, modelCodename string, items ItemRefSource, equipItemsEnabled bool) []WireItem {
 	if !equipItemsEnabled || items == nil {
 		return []WireItem{}
@@ -359,7 +379,7 @@ func ResolveEquipRoster(character *Character, modelCodename string, items ItemRe
 			continue
 		}
 		name := row.Name
-		durability := coerceInt(row.VarianceIntMin1c0, 1, 0xffffffff, 100)
+		durability := FreshItemDurability(row)
 		roster = append(roster, WireItem{
 			Slot:         entry.slot,
 			RefObjID:     row.RefObjID,

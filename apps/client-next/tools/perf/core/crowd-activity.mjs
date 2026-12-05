@@ -19,7 +19,7 @@ back, and recast the cold imbue each time its cooldown has passed: the
 appearance changes and skill effects a living town draws.
 
 A busy crowd is created qualified for that script (busyCreation,
-BUSY_LOADOUT): clothes from character creation, and a loadout the
+CROWD_LOADOUT): clothes from character creation, and a loadout the
 benchmark fixture only teaches once the character meets the imbue's
 requirements (its cold mastery, raised by the fixture) with the level and
 intellect to pay its MP. A refusal still happens and is counted, never
@@ -93,12 +93,19 @@ const CHEST_SOCKET = 1, BAG_SLOTS = Object.freeze( [ 40, 39, 38, 37, 36, 35, 34,
 const OP_ITEM_MOVE_RESULT = 0xb06d, ITEM_MOVE_OK = 1, ITEM_MOVE_DESTINATION = 3;
 const OP_SKILL_CAST_RESULT = 0xb245, CAST_OK = 1, CAST_SUCCESS_BYTES = 10;
 
-// The level and intellect a busy peer is taught at: past the imbue's
-// mastery 5, with MP for a cast every cooldown.
-export const BUSY_LOADOUT = Object.freeze( {
+// Every fresh crowd peer wields the fifth-degree Chinese Seal of Sun sword
+// (owner, 2026-12-05): itemdata ITEM_CH_SWORD_05_C_RARE, Chinese only,
+// level 32 (ReqLevel1). The fixture equips it only through the game's own
+// equip gate (server benchmark_fixture_weapon.go), so a peer that could not
+// wear it fails the admission instead of holding it anyway.
+export const CROWD_WEAPON = "ITEM_CH_SWORD_05_C_RARE";
+// The level and intellect every peer is taught at: past the sword's level
+// 32 and the imbue's mastery 5, with MP for a cast every cooldown.
+export const CROWD_LOADOUT = Object.freeze( {
 	level: 40,
 	intellect: 200,
-	skills: Object.freeze( [ BUSY_IMBUE_SKILL ] )
+	skills: Object.freeze( [ BUSY_IMBUE_SKILL ] ),
+	weapon: CROWD_WEAPON
 } );
 // China protector choice 3 (enterworld/loadout.go chinaProtectorKinds):
 // the CLOTHES set, chest legs and feet.
