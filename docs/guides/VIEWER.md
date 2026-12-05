@@ -24,6 +24,10 @@ P6 `look` object: `bodyRefObjId`, `worn[]` of `{slot, refItemId, plus}`,
   promise, so the renderer and shared assets load once for a whole batch. Each
   monster gets a new entity gid, since the character owner keeps per-gid state.
   A batch page that fails to render or answers nothing is reloaded by its caller.
+  `window.__viewerDescribe(refObjId)` steps a monster until its presentation
+  is drawn and answers its StillDescription (viewer-queries.ts) without a
+  picture, so the portrait builder draws one still per description instead
+  of one per monster (#5204 item 3 PR B).
 - Without `still`, the view is interactive. The picture takes the iframe's own box
   at device pixels (longer side at most 1024) and fills 88% of its height,
   centred. A long weapon may leave the sides. Drag turns the model, and the wheel

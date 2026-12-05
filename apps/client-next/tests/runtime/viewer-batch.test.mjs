@@ -45,6 +45,7 @@ function fakeHost( search, known ) {
 			knows: entity => known.includes( entity.refObjId ),
 			itemType: () => undefined,
 			dressed: () => false,
+			describe: entity => known.includes( entity.refObjId ) ? { model: "described" } : undefined,
 			linkedRide: () => undefined,
 			error: () => null
 		}
@@ -103,6 +104,40 @@ test("a batch page keeps its owners after a failed monster and draws the next un
 		assert.equal( viewer.frame( 32 ), "draw" );
 		// A second request before this one settles is refused, not interleaved.
 		await assert.rejects( scope.window.__viewerNext( 1933 ), /bad-request/ );
+	} ));
+
+test("a batch page describes a monster without drawing it, then draws the next", () =>
+	withBrowserGlobals( async () => {
+		const { host, lifecycle } = fakeHost( "?monster=1933&still=1&batch=1", [ 1933 ] );
+		const viewer = createViewer( host );
+		const described = scope.window.__viewerDescribe( 1933 );
+		// The described monster replaced the page's own under a new gid.
+		assert.deepEqual( lifecycle.map( e => [ e.kind, e.gid ?? e.entity.gid ] ), [
+			[ "spawn", 1 ],
+			[ "despawn", 1 ],
+			[ "spawn", 2 ]
+		] );
+		// One frame steps the presentation and settles the description.
+		assert.equal( viewer.frame( 0 ), "idle" );
+		assert.deepEqual( await described, { model: "described" } );
+		// A second description while one is in flight is refused.
+		const second = scope.window.__viewerDescribe( 1933 );
+		await assert.rejects( scope.window.__viewerDescribe( 1933 ), /bad-request/ );
+		assert.equal( viewer.frame( 16 ), "idle" );
+		assert.deepEqual( await second, { model: "described" } );
+		// After a description the page can still draw: __viewerNext arms a still.
+		const still = scope.window.__viewerNext( 1933 );
+		assert.equal( scope.window.__viewerStill, still );
+	} ));
+
+test("a batch description of an unknown monster fails like its still", () =>
+	withBrowserGlobals( async () => {
+		const { host } = fakeHost( "?monster=99&still=1&batch=1", [] );
+		const viewer = createViewer( host );
+		const described = scope.window.__viewerDescribe( 99 );
+		// The frame names the monster unknown, which rejects the description.
+		assert.equal( viewer.frame( 0 ), "idle" );
+		await assert.rejects( described, /unknown-monster/ );
 	} ));
 
 test("a single still still disposes its owners when it ends", () =>
