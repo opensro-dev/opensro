@@ -512,6 +512,13 @@
 			]
 		},
 		{
+			"consumer": "src/engine/foundation/gameplay/guild-introduce.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": [
+				"v1696Copy"
+			]
+		},
+		{
 			"consumer": "src/engine/foundation/gameplay/party-recall.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": [

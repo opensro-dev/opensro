@@ -684,6 +684,7 @@ import {
 } from "@/engine/foundation/gameplay/avatar-magic-option";
 import {
 	guildBanRefused,
+	GUILD_CAPABILITY,
 	guildLevelUpPrice,
 	guildManagerRows,
 	guildTransferRefusal,
@@ -692,6 +693,7 @@ import {
 	guildSoldierPrompt,
 	MASTER_RELEASE_VOTE
 } from "@/engine/foundation/gameplay/guild-manager";
+import { GUILD_INTRODUCE_MAX_CHARS, introduceCharCount } from "@/engine/foundation/gameplay/guild-introduce";
 import { noticeText } from "@/engine/foundation/ui/notice-text";
 import {
 	ACADEMY_HONOR_PANEL,
@@ -1354,6 +1356,30 @@ const STYRIA_COPY: Readonly<Record<string, string>> = {
 	UIIT_PORT_STYRIA_LOSE: "Defeat",
 	UIIT_PORT_STYRIA_DRAW: "Draw",
 	UIIT_PORT_STYRIA_CONFIRM: "Confirm"
+};
+// The About Guild and GP history copy (v1.696, #3917): the later
+// client's own rows, which neither the v1.150 catalogue nor the
+// skin's later table carries, so hudCopy serves them as they stand in
+// the later Media text. The one port-written row (the history page's
+// hint) is keyed UIIT_PORT_* like the other port copy.
+const GUILD_HISTORY_COPY: Readonly<Record<string, string>> = {
+	UIIT_PAG_GUILD_INTRODUCE: "About Guild",
+	UIIT_STT_GUILD_INTRODUCE_TIP:
+		"The content in About Guild will be displayed in the fortress tool tip in the world map upon occupying the fortress.",
+	UIIT_STT_GUILD_INTRODUCE_LIMIT: "Max. number of characters (%d/%d)",
+	UIIT_MSG_GUILD_INTRODUCE_CHANGE: "About Guild has been updated.",
+	UIIT_MSG_GUILD_INTRODUCE_ERR: "Cannot edit About Guild",
+	UIIT_STT_GUILD_GP_HISTORY: "GP Usage History",
+	UIIT_MSG_GUILD_GP_HISTORY: "[%s] has spent [%d] GP for [%s]. (%d/%d/%d %d:%d)",
+	UIIT_STT_FORTRESS_GP_HISTORY_STRUCTURE: "Fortress Structures",
+	UIIT_STT_FORTRESS_GP_HISTORY_NPC_EMPLOYMENT: "Fortress NPC Employment",
+	UIIT_STT_FORTRESS_GP_HISTORY_GUARD_EMPLOYMENT: "Fortress Guard Employment",
+	UIIT_STT_FORTRESS_GP_HISTORY_FORTRESS_ITEM_CREATE: "Fortress Items Production",
+	UIIT_STT_FORTRESS_GP_HISTORY_GROWTH: "Guild Growth",
+	UIIT_STT_FORTRESS_GP_HISTORY_DUNGEON: "Cave of Discipline (Fortress Instance Dungeon)",
+	UIIT_STT_FORTRESS_GP_HISTORY_GUILD_ITEM_BUY: "Guild Item Purchases",
+	UIIT_STT_FORTRESS_GP_HISTORY_ETC: "Misc.",
+	UIIT_PORT_GUILD_GP_HISTORY_HINT: "No GP usage history has been read yet. Read it at a guild manager."
 };
 const CONTRIBUTOR_PROMPT_COPY: Readonly<Record<string, string>> = {
 	UIIT_PORT_CONTRIBUTOR_TITLE: "Contributor title",
@@ -2582,6 +2608,10 @@ export function createUi( ports: UiPorts ) {
 	// Whether the last frame drew the paged compact guild list instead of
 	// the native window, so the wheel moves the list that is on screen.
 	let guildMemberOffset = 0, compactGuildShown = false;
+	// The GP history page's first row and the About editor (v1.696, #3917):
+	// the editor's open stand and its draft; the standing text itself is
+	// the social state's (0x3FD9).
+	let gpHistoryOffset = 0, gpHistoryRange = 0, guildIntroduceOpen = false, guildIntroduceDraft = "";
 	// The nickname box 0x17 asks about (5E35E0): the member and the nickname.
 	let grantAsk: { readonly id: number; readonly member: string; readonly name: string; } | null = null;
 	// The crest delete's confirm box (52F460 types 0x16/0x19, #2282):
@@ -3112,6 +3142,9 @@ export function createUi( ports: UiPorts ) {
 		// The Styria Clash windows and manager rows (port-only, #3648).
 		const styriaCopy = STYRIA_COPY[key];
 		if ( styriaCopy ) return styriaCopy;
+		// The About Guild and GP history rows (v1.696, #3917).
+		const guildHistoryCopy = GUILD_HISTORY_COPY[key];
+		if ( guildHistoryCopy ) return guildHistoryCopy;
 		// The Battle Arena's windows and notices (port-only, #3910): the
 		// later client's own text, which the v1.150 catalogue lacks.
 		const arenaCopy = battleArenaCopy( key );
@@ -5200,6 +5233,18 @@ export function createUi( ports: UiPorts ) {
 				else if ( vote ) {
 					guildManagerHud.awaitVote( vote.id, npc );
 					sendGameplay( { kind: "guild-vote-join", vote: vote.id } );
+				}
+			} else if ( row === "gp-history" ) {
+				// Port-only (v1.696, #3917): the read stands at this
+				// manager, and the list opens on the guild window's GP
+				// page (the later interface's own tab).
+				sendGameplay( { kind: "guild-gp-history", gid: npc } );
+				if ( skin.v1696() ) {
+					if ( !canLeavePanel() ) return;
+					npcPanel.hide();
+					gpHistoryOffset = 0;
+					guildTab = 7;
+					setPanel( "Guild" );
 				}
 			} else if ( row === "warehouse" ) {
 				if ( !canLeavePanel() ) return;
@@ -7649,6 +7694,20 @@ export function createUi( ports: UiPorts ) {
 				socialMember = 0;
 				socialPage = 0;
 				guildMemberOffset = 0;
+				if ( tab === 7 ) {
+					gpHistoryOffset = 0;
+					// The GP history read stands at a guild manager
+					// (#3917): opening the page mid-conversation with
+					// one asks it (0x7501); anywhere else the page
+					// shows the standing list or its hint.
+					const conversation = view.gameplay?.npcConversation;
+					if (
+						conversation?.phase === "menu" &&
+						((view.gameplay?.targetCapabilities ?? 0) & GUILD_CAPABILITY)
+					) {
+						sendGameplay( { kind: "guild-gp-history", gid: conversation.gid } );
+					}
+				}
 			}
 		} // 5C50B0 / 81AFB0: only the local academy master opens mode 2.
 		else if ( id === "academy-notice" ) {
@@ -7682,7 +7741,21 @@ export function createUi( ports: UiPorts ) {
 				guildNoticeHud.open();
 			}
 		} else if ( id === "guild-notice-close" ) guildNoticeHud.close();
-		else if ( id === "guild-notice-scroll-up" || id === "guild-notice-scroll-down" ) {
+		else if ( id === "guild-introduce-edit" ) {
+			// The About page's edit button (v1.696, #3917): the draft
+			// starts from the standing text the 0x3FD9 lane brought.
+			guildIntroduceDraft = view.gameplay?.social?.guild?.introduce ?? "";
+			guildIntroduceOpen = true;
+			focusAtEnd( "guild-introduce-text", guildIntroduceDraft );
+		} else if ( id === "guild-introduce-confirm" ) {
+			if ( introduceCharCount( guildIntroduceDraft ) <= GUILD_INTRODUCE_MAX_CHARS ) {
+				sendGameplay( { kind: "guild-introduce", text: guildIntroduceDraft } );
+				guildIntroduceOpen = false;
+			}
+		} else if ( id === "guild-introduce-close" ) guildIntroduceOpen = false;
+		else if ( id === "guild-gp-history-scroll-up" || id === "guild-gp-history-scroll-down" ) {
+			gpHistoryOffset = Math.max( 0, gpHistoryOffset + (id.endsWith( "-up" ) ? -1 : 1) );
+		} else if ( id === "guild-notice-scroll-up" || id === "guild-notice-scroll-down" ) {
 			guildNoticeHud.scroll( id.endsWith( "-up" ) ? -1 : 1 );
 		} else if ( id === "guild-dialog:authority" ) {
 			guildNoticeHud.close();
@@ -9256,6 +9329,7 @@ export function createUi( ports: UiPorts ) {
 			if ( event.kind === "scroll" && panel === "Guild" ) {
 				if ( guildNoticeHud.isOpen() ) guildNoticeHud.scroll( Math.sign( event.delta ) );
 				else if ( grantPowerHud.isOpen() ) grantPowerHud.scroll( Math.sign( event.delta ) );
+				else if ( guildTab === 7 ) gpHistoryOffset = Math.max( 0, gpHistoryOffset + Math.sign( event.delta ) );
 				else if ( guildTab === 2 || guildTab === 1 && guildWarHud.state().relation === 1 ) {
 					const state = guildWarHud.state(), social = view?.gameplay?.social;
 					const memberControl = controls.find( c => c.id === "war-members-up" );
@@ -10660,6 +10734,22 @@ export function createUi( ports: UiPorts ) {
 				return;
 			}
 			if (
+				event.kind === "drag" && event.id === "guild-gp-history-scroll-thumb" && panel === "Guild" &&
+				guildTab === 7
+			) {
+				const track = controls.find( c => c.id === "guild-gp-history-scroll-down" );
+				const up = controls.find( c => c.id === "guild-gp-history-scroll-up" );
+				const travel = track && up ? track.rect[1] - up.rect[1] - 32 : 0;
+				if ( travel > 0 && gpHistoryRange > 0 ) {
+					gpHistoryOffset = Math.max(
+						0,
+						Math.min( gpHistoryRange, gpHistoryOffset + event.dy * gpHistoryRange / travel )
+					);
+				}
+				dirty = true;
+				return;
+			}
+			if (
 				event.kind === "drag" &&
 				[ "war-scroll-thumb", "war-members-thumb", "war-combo-thumb" ].includes( event.id ) &&
 				controls.some( c => c.id === event.id )
@@ -11576,6 +11666,7 @@ export function createUi( ports: UiPorts ) {
 				} else if ( event.id === "social-name" ) socialName = event.value;
 				else if ( event.id === "social-subject" ) socialSubject = event.value;
 				else if ( event.id === "social-contents" ) socialContents = event.value;
+				else if ( event.id === "guild-introduce-text" ) guildIntroduceDraft = event.value;
 				else if ( event.id === "social-amount" ) socialAmount = event.value;
 				else if ( event.id === STALL_CHAT_TEXT ) stallHud.typeChat( event.value );
 				else if ( event.id === STALL_PROMPT_TEXT ) stallHud.type( "text", event.value );
@@ -12866,6 +12957,12 @@ export function createUi( ports: UiPorts ) {
 				const skinPanel = panel === "Auto Potion" || panel === "Attendance Calendar" || panel === "Guild" ||
 					panel === "Blocking";
 				if ( skinPanel && setPanel( "" ) ) dirty = true;
+				// The About editor and its pages live in the later
+				// interface (#3917): a skin switch closes the editor
+				// and returns the guild window to its first tab, so
+				// the v1.150 window never inherits a later tab.
+				if ( !skin.v1696() && guildTab > 5 ) guildTab = 0;
+				guildIntroduceOpen = false;
 				if ( sroMacroHud.state().window !== "none" ) {
 					sroMacroHud.close();
 					dirty = true;
@@ -23549,6 +23646,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						grantCanPrevious: grantPowerHud.canScroll( -1 ),
 						grantCanNext: grantPowerHud.canScroll( 1 ),
 						noticeOpen: guildNoticeHud.isOpen(),
+						gpHistory: social?.gpHistory,
+						gpHistoryOffset,
 						unionRows: unionHud.order( social?.alliances ?? [] ),
 						warRows: guildWarHud.order( social?.wars ?? [] ),
 						warMembers: guildWarHud.members( social?.guild?.members ?? [] ),
@@ -23575,6 +23674,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						return false;
 					}
 					guildMemberOffset = result.guildMemberOffset;
+					gpHistoryOffset = result.gpHistoryOffset;
+					gpHistoryRange = result.gpHistoryRange;
 					friendOffset = result.friendOffset;
 					friendSelected = result.friendSelected;
 					blockOffset = result.blockOffset;
@@ -23587,7 +23688,140 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					endWindow( admission );
 					if ( name === "Guild" && friendDialog ) friendDialogBox();
 					if ( tab === V1696_NOTE_TAB && letterDeleting >= 0 ) letterDialogBox();
+					if ( name === "Guild" ) guildIntroduceWindow();
 					return true;
+				}
+				/*
+				================
+				guildIntroduceWindow
+
+				The About Guild editor (v1.696, #3917): the later client's
+				guild_intro window over the guild panel. Its edit (1215)
+				is a CNIFEdit the layout renderer only frames, so the
+				draft, its wrapped lines and the caret draw here, on the
+				same text-control contract as the notice board
+				(partyEdit). Confirm sends the port's edit (0x7FD8); the
+				standing text returns on 0x3FD9, the answer on 0x3FD8.
+				================
+				*/
+				function guildIntroduceWindow() {
+					if ( !guildIntroduceOpen ) return;
+					// The editor belongs to a guild: leaving or losing
+					// it closes the editor with the window.
+					if ( !game?.social?.guild ) {
+						guildIntroduceOpen = false;
+						return;
+					}
+					const win = v1696Windows.window( "guild_intro" );
+					if ( !win ) return;
+					const rect = v1696Windows.place( drawFrame, "guild-introduce", win.layout ),
+						root = win.layout.root,
+						at = ( key: string ): UiRect => {
+							const r = win.control( key )!.rect;
+							return [ rect[0] + r[0] - root.rect[0], rect[1] + r[1] - root.rect[1], r[2], r[3] ];
+						};
+					win.setText( root.key, hudCopy( "UIIT_PAG_GUILD_INTRODUCE" ) );
+					win.setId( "1228", "guild-introduce-confirm" );
+					win.setStates( "1228", {
+						focus: drawFrame.hover === "guild-introduce-confirm",
+						press: drawFrame.pressed === "guild-introduce-confirm" &&
+							drawFrame.hover === "guild-introduce-confirm"
+					} );
+					const count = introduceCharCount( guildIntroduceDraft );
+					win.setText(
+						"1216",
+						hudCopy( "UIIT_STT_GUILD_INTRODUCE_LIMIT" )
+							.replace( "%d", String( count ) )
+							.replace( "%d", String( GUILD_INTRODUCE_MAX_CHARS ) )
+					);
+					win.draw( drawFrame, rect[0], rect[1] );
+					const tip = at( "1214" ), edit = at( "1215" ), confirm = at( "1228" );
+					drawFrame.quads.push(
+						...drawFrame.text.quads(
+							hudCopy( "UIIT_STT_GUILD_INTRODUCE_TIP" ),
+							tip,
+							tip,
+							drawFrame.white,
+							{ vAlign: 0, overflow: "clip" }
+						),
+						...drawFrame.text.quads(
+							hudCopy( "UIIT_CTL_CONFIRM" ),
+							confirm,
+							confirm,
+							drawFrame.white,
+							{ hAlign: 1, vAlign: 1, overflow: "clip" }
+						)
+					);
+					drawGuildIntroduceEdit( edit );
+					closeButton( rect[0] + rect[2] - 19, rect[1] + 2, "guild-introduce-close" );
+				}
+				/*
+				================
+				drawGuildIntroduceEdit
+
+				The editor's draft over its CNIFEdit: the board's wrapped
+				lines, the selection and the caret, as the notice board
+				draws them (partyEdit's multiline arm).
+				================
+				*/
+				function drawGuildIntroduceEdit( r: UiRect ) {
+					const value = guildIntroduceDraft, id = "guild-introduce-text";
+					drawFrame.controls.push( {
+						id,
+						label: "About Guild",
+						kind: "text",
+						value,
+						rect: r,
+						maxLength: GUILD_INTRODUCE_MAX_CHARS,
+						multiline: true,
+						textAlign: "left"
+					} );
+					const LINE_HEIGHT = 16;
+					const measure = ( line: string ) => text.run( line ).width,
+						lines = textBoardLines( value, r[2], measure ),
+						start = Math.min( value.length, selection[0] ?? 0 ),
+						end = Math.min( value.length, selection[1] ?? start ),
+						caretLines = textBoardLines( value.slice( 0, end ), r[2], measure ),
+						capacity = Math.max( 1, Math.floor( r[3] / LINE_HEIGHT ) ),
+						first = focus === id ? Math.max( 0, caretLines.length - capacity ) : 0;
+					let offset = 0;
+					for ( const [index, line] of lines.entries() ) {
+						const y = r[1] + (index - first) * LINE_HEIGHT;
+						if ( index >= first && index < first + capacity ) {
+							if ( focus === id && end > offset && start < offset + line.length ) {
+								const left = measure( line.slice( 0, Math.max( 0, start - offset ) ) ),
+									right = measure( line.slice( 0, Math.min( line.length, end - offset ) ) );
+								rect( [ r[0] + left, y, right - left, LINE_HEIGHT ], [ .2, .4, .7, .6 ], "", [
+									0,
+									0,
+									1,
+									1
+								], r );
+							}
+							drawFrame.quads.push(
+								...drawFrame.text.quads( line, [ r[0], y, r[2], LINE_HEIGHT ], r, drawFrame.white, {
+									vAlign: 0,
+									overflow: "clip"
+								} )
+							);
+						}
+						offset += line.length;
+						if ( value[offset] === "\n" ) offset++;
+					}
+					if ( focus === id && caretVisible ) {
+						rect(
+							[
+								r[0] + measure( caretLines.at( -1 ) ?? "" ),
+								r[1] + (caretLines.length - 1 - first) * LINE_HEIGHT,
+								1,
+								LINE_HEIGHT
+							],
+							drawFrame.white,
+							"",
+							[ 0, 0, 1, 1 ],
+							r
+						);
+					}
 				}
 				/*
 				================

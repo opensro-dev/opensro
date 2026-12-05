@@ -276,6 +276,59 @@ test("on: the icon tabs and side buttons name themselves in a tooltip", t => {
 	}
 });
 
+test("on: the About page stands on the shell's explain tab and its editor sends the edit", t => {
+	const { f, step, shell, sent } = open( t, true );
+	step( shell );
+	let out = step( shell );
+	control( out, "guild-tab:6" );
+	control( out, "guild-tab:7" );
+	f.ui.event( { kind: "activate", id: "guild-tab:6" } );
+	out = step( o => o.controls.some( c => c.id === "guild-introduce-edit" ) && shell( o ) );
+	assert.ok( !out.controls.some( c => c.id === "guild-list" ), "the member list left the page" );
+	// The master holds every right (permissions 31), so the edit stands.
+	f.ui.event( { kind: "activate", id: "guild-introduce-edit" } );
+	out = step( o => o.controls.some( c => c.id === "guild-introduce-text" ) );
+	assert.equal( control( out, "guild-introduce-text" ).maxLength, 120, "the editor's cap" );
+	control( out, "guild-introduce-confirm" );
+	f.ui.event( {
+		kind: "edit",
+		id: "guild-introduce-text",
+		value: "Hold the west gate",
+		start: 18,
+		end: 18,
+		composing: false
+	} );
+	f.ui.event( { kind: "activate", id: "guild-introduce-confirm" } );
+	assert.ok(
+		sent.some(
+			c => c.kind === "gameplay" && c.command.kind === "guild-introduce" &&
+				c.command.text === "Hold the west gate"
+		),
+		"the edit was sent"
+	);
+	out = step( o => !o.controls.some( c => c.id === "guild-introduce-text" ) && shell( o ) );
+	assert.ok( out, "the editor closed" );
+});
+
+test("on: the GP page lists the read spends behind its scrollbar", t => {
+	const { f, step, shell } = open( t, true );
+	step( shell );
+	f.ui.event( { kind: "activate", id: "guild-tab:7" } );
+	let out = step( o => o.controls.some( c => c.id === "guild-gp-history-list" ) && shell( o ) );
+	assert.ok( !out.controls.some( c => c.id === "guild-gp-history-scroll-thumb" ), "nothing read, no scrollbar" );
+	const rows = Array.from(
+		{ length: 30 },
+		( _, i ) => ({ at: 1700000000 - i * 60, name: "Echo", amount: 100 + i, category: 5 })
+	);
+	f.state.gameplay.social = { ...f.state.gameplay.social, gpHistory: rows, gpHistorySeq: 1 };
+	out = step( o => o.controls.some( c => c.id === "guild-gp-history-scroll-thumb" ) );
+	control( out, "guild-gp-history-scroll-up" );
+	control( out, "guild-gp-history-scroll-down" );
+	f.ui.event( { kind: "activate", id: "guild-gp-history-scroll-down" } );
+	out = step( o => o.controls.some( c => c.id === "guild-gp-history-list" ) );
+	assert.ok( out, "the page still stands after a scroll" );
+});
+
 test("a skin switch closes the open window", t => {
 	const { f, step, shell } = open( t, true );
 	step( shell );
