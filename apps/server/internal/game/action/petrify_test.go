@@ -169,6 +169,49 @@ func TestMonsterStoneCurseClearAllEndsInstance(t *testing.T) {
 
 /*
 ================
+TestPetrifiedPlayerSpawnRowCarriesTheCurse
+
+#5282: the curse stands in the abnormal block, outside the effect
+registry the spawn projection reads, so a peer who comes into view
+after it landed saw neither stone nor icon. The spawn row a new
+observer receives must carry the curse's skill id, instance token and
+remaining time, and must drop it once the curse's time runs out.
+================
+*/
+func TestPetrifiedPlayerSpawnRowCarriesTheCurse(t *testing.T) {
+	rt, clock, c, mob := newCombatTestRuntime(t, 1000)
+	row := stoneCurseTestRow(rt)
+	skills := rt.deps.SkillData().(staticSkillSource)
+	spawnRow := skills[row.ID]
+	spawnRow.SpawnToken, spawnRow.SpawnStatus = true, true
+	skills[row.ID] = spawnRow
+	mob.Ref.DefaultSkillIDs[0] = row.ID
+	landed := clock.NowMs()
+	result := rt.MonsterBasicAttack(testDivision, mob, enterworld.ObjectIDForCharacter(c), row.ID, landed)
+	if !result.Accepted {
+		t.Fatalf("stone hit refused: %+v", result)
+	}
+	_, _, token, ok := findAttachedEffect(result.Frames)
+	if !ok || token == 0 {
+		t.Fatal("the curse published no instance")
+	}
+	rows := rt.spawnEntrySkillsAt(testDivision, c.Name, landed+1000)
+	if len(rows) != 1 || rows[0].ID != row.ID {
+		t.Fatalf("spawn row after the curse landed: %+v, want the curse skill %d", rows, row.ID)
+	}
+	if rows[0].Token == nil || *rows[0].Token != token {
+		t.Fatalf("spawn row token %+v, want the standing instance %d", rows[0].Token, token)
+	}
+	if rows[0].Remaining == nil || *rows[0].Remaining != 29000 {
+		t.Fatalf("spawn row remaining %+v, want 29000 of the 30000 ms curse", rows[0].Remaining)
+	}
+	if got := rt.spawnEntrySkillsAt(testDivision, c.Name, landed+30001); len(got) != 0 {
+		t.Fatalf("spawn row kept the expired curse: %+v", got)
+	}
+}
+
+/*
+================
 TestPetrifyRefusedSecondCursePublishesNothing
 
 A same-grade curse does not replace the standing one (Block.Apply), and an

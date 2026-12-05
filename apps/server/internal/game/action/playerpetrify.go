@@ -7,7 +7,8 @@ The reference server installs a snts curse as a mode-2 skill instance on
 the victim and shows it through the skill row's own attached effect; the
 same standing instance is what its mob target checks refuse. The port keeps
 the curse in abnormal slot 12, so this file owns the two wire frames the
-slot publishes and the predicate the monster leg asks.
+slot publishes, the spawn row a late observer reads, and the predicate
+the monster leg asks.
 
 ===========================================================================
 */
@@ -15,7 +16,10 @@ slot publishes and the predicate the monster leg asks.
 package action
 
 import (
+	"slices"
+
 	"opensro.online/server/internal/game/abnormal"
+	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 )
 
@@ -93,4 +97,70 @@ func (rt *Runtime) playerPetrifyFrames(o *playerAbnormalOwner, gid uint32) []wir
 		panic(err)
 	}
 	return []wire.Frame{{Opcode: wire.OpEndedEffectInstances, Payload: ended}}
+}
+
+/*
+================
+petrifySpawnSkill
+
+The curse's row in a peer spawn projection (#5282): the registry the
+projection reads never sees slot 12, so without this a player who comes
+into view after the curse landed sees neither stone nor icon. Natively
+the curse is a skill instance on the victim and rides the ordinary
+spawn effect list; this builds that row from the slot, with the same
+liveness rule the block's own expiry pass uses (an age past the
+duration is dead even before the tick clears it) and the same token
+gates the registry projection applies.
+================
+*/
+func (rt *Runtime) petrifySpawnSkill(divisionID, characterName string, nowMs int64) (enterworld.EntrySkill, bool) {
+	block := rt.playerAbnormal(divisionID, characterName)
+	if block == nil {
+		return enterworld.EntrySkill{}, false
+	}
+	slot := block.Slots[abnormal.Petrify]
+	if !slot.Active || slot.SkillID == 0 || slot.InstanceToken == 0 {
+		return enterworld.EntrySkill{}, false
+	}
+	age := nowMs - slot.StartedAt
+	if age < 0 {
+		age = 0
+	}
+	if uint32(age) > slot.DurationMs {
+		return enterworld.EntrySkill{}, false
+	}
+	skills := rt.deps.SkillData()
+	if skills == nil {
+		return enterworld.EntrySkill{}, false
+	}
+	ref, ok := skills.SkillByID(slot.SkillID)
+	if !ok {
+		return enterworld.EntrySkill{}, false
+	}
+	row := enterworld.EntrySkill{ID: slot.SkillID, Status: 2, HasStatus: ref.SpawnStatus}
+	if ref.SpawnToken {
+		token := slot.InstanceToken
+		remaining := slot.DurationMs - uint32(age)
+		row.Token = &token
+		row.Remaining = &remaining
+	}
+	return row, true
+}
+
+/*
+================
+withPetrifySpawnSkill
+
+A spawn projection plus the petrify row, when the curse stands. The
+cached projection belongs to the registry alone and is never mutated:
+the row is rebuilt per call (its remaining time moves with the clock)
+and appended to a copy.
+================
+*/
+func (rt *Runtime) withPetrifySpawnSkill(divisionID, characterName string, nowMs int64, out []enterworld.EntrySkill) []enterworld.EntrySkill {
+	row, ok := rt.petrifySpawnSkill(divisionID, characterName, nowMs)
+	if !ok {
+		return out
+	}
+	return append(slices.Clone(out), row)
 }
