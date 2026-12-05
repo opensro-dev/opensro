@@ -94,6 +94,7 @@ const preInstanceGroupCooldownVersion = 61
 const preCollectionBookVersion = 62
 const preJobWarVersion = 63
 const preOwnedTitlesVersion = 68
+const preAchievementsVersion = 69
 
 /*
 ================

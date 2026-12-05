@@ -349,6 +349,13 @@ const (
 	// drop is a different native byte (ErrCodeLockedByOther); the two were
 	// once conflated here, which cost the specific message.
 	ErrCodeCannotBePicked uint8 = 0x39
+	// ErrCodeQuestGoalHeld is
+	// UIIT_MSG_STRGERR_CANNOT_BE_PICKED_AT_QUEST_ACHIEVE_CONDITION
+	// (01:74): the v1.188 server's 0x1874 for picking up a quest item
+	// while every gathering goal asking for it already holds its
+	// count; a mission whose item is given past the count never
+	// refuses.
+	ErrCodeQuestGoalHeld uint8 = 0x74
 	// ErrCodeCannotBeDropped is UIIT_MSG_STRGERR_CANNOT_BE_DROPPED
 	// (01:38, "The selected item is indisposable"): the ground-drop
 	// refusal for an item that may never leave for the ground.

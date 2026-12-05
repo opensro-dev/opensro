@@ -930,10 +930,12 @@ func (rt *Runtime) completeRewardPicks(character *enterworld.Character, def *Def
 rewardInventoryChange
 
 The item movement a completion runs: what the hand-in takes (the
-missions' removals and the cleanup of the quest's own tools) and
-what it pays, at the exchange count the character's holdings set.
-The reward transaction and the finisher talk's room test read this
-one computation, so the talk never promises room the hand-in will
+pay's own amounts - completionConsumption, so a gathering's surplus
+leaves and a received item hands in at its authored count - plus
+the cleanup of the quest's own tools) and what it pays, at the
+exchange count the character's holdings set. The reward
+transaction and the finisher talk's room test read this one
+computation, so the talk never promises room the hand-in will
 not find.
 ================
 */
@@ -942,10 +944,7 @@ func rewardInventoryChange(character *enterworld.Character, def *Definition, rec
 	if err != nil {
 		return nil, nil, err
 	}
-	consume = collectionConsumption(def)
-	for index := range consume {
-		consume[index].Count *= count
-	}
+	consume = completionConsumption(character, def, count)
 	if waitingBranch(def, record) {
 		// The server Rahid 2 talk's waiting branch never needed the objective
 		// items:
