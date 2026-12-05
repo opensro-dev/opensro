@@ -116,6 +116,13 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	if game.deps.ShipwreckFrom90 {
 		log.Infof("temple: shipwreck 91-100 band admits level 90 ON (%s)", temple.EnvShipwreckFrom90)
 	}
+	// Port-only, not native (owner 2026-12-04, #5690): the Forgotten
+	// World re-entry cooldown the shard named, for the Hole's rows
+	// (written at build time) and the keeper alike.
+	if temple.EntryCooldownMs() != temple.CooldownMs {
+		log.Infof("temple: forgotten world re-entry cooldown %d minutes ON (%s)",
+			temple.EntryCooldownMs()/(60*1000), temple.EnvCooldownMinutes)
+	}
 	// Port-only, not native: ten-billion stall prices and wider warehouse
 	// deposits (a billion, or the shard's chosen value).
 	game.items.RaisedGoldCaps = action.RaisedGoldCapsFromEnv()

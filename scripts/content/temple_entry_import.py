@@ -32,6 +32,15 @@ from core.sro_paths import SCRIPTS_DATA
 from core import build_env
 
 FLAG = "SRO_FORGOTTEN_WORLD_ENTRY"
+COOLDOWN_FLAG = "SRO_FORGOTTEN_WORLD_COOLDOWN_MINUTES"
+# The Hole rows' COOLTIME column and its native length in milliseconds
+# (claim 4.2): the pinned rows carry 300 minutes.
+COOLTIME_COLUMN = 136
+NATIVE_COOLTIME_MS = 300 * 60 * 1000
+# The bounds of a named re-entry length (#5690): whole minutes from one
+# to the native 300.
+MIN_COOLDOWN_MINUTES = 1
+MAX_COOLDOWN_MINUTES = 300
 MARKER = ".opensro-temple-entry.json"
 # The 380000 band, after the Battle Arena's 360000 and the temple
 # triggers' 370000: one importer owns one shard file
@@ -93,10 +102,29 @@ def select_holes(rows):
 		row = by_code.get(code)
 		if row is None or not 35883 <= int(row[1]) <= 35904 or row[9:13] != HOLE_TYPE:
 			raise ValueError("missing v1.188 Hole row: " + code)
-		if row[133] != "INS_QUEST_TELEPORT" or int(row[136]) != 18000000 or row[137] != "COOLTIME:0x00000071":
+		if row[133] != "INS_QUEST_TELEPORT" or int(row[COOLTIME_COLUMN]) != NATIVE_COOLTIME_MS or row[137] != "COOLTIME:0x00000071":
 			raise ValueError("Hole parameters disagree with claim 4.2: " + code)
 		selected.append(row)
 	return selected
+
+
+# ================
+# cooldown_ms
+#
+# The COOLTIME the staged Hole rows carry (#5690): the setting's whole
+# minutes while it names one in range, the native length otherwise.
+# The keeper reads the same setting on the server
+# (temple.EntryCooldownMs), so the client's reuse clock, the server's
+# item gate and the keeper keep one length.
+# ================
+def cooldown_ms(env=None):
+	try:
+		minutes = int(build_env.setting(COOLDOWN_FLAG, env))
+	except ValueError:
+		return NATIVE_COOLTIME_MS
+	if not MIN_COOLDOWN_MINUTES <= minutes <= MAX_COOLDOWN_MINUTES:
+		return NATIVE_COOLTIME_MS
+	return minutes * 60 * 1000
 
 
 # ================
@@ -114,16 +142,18 @@ def remove_items(variant, prior):
 # ================
 # stage_holes
 # ================
-def stage_holes(read, archives, variant, prior):
+def stage_holes(read, archives, variant, prior, env):
 	rows = select_holes(shared.read_item_tables(read))
 	shared.refuse_standing_items(variant, ITEM_SHARD, HOLES, "Dimension Hole")
 	occupied = published_ids.occupied_objects(variant, (ITEM_SHARD,))
 	allocated = published_ids.allocate(published_ids.OBJECTS, occupied, HOLES, prior.get("items", {}))
+	cooltime = str(cooldown_ms(env))
 	staged = []
 	for source in rows:
 		row = list(source)
 		row[items.IDENTITY] = str(allocated[row[items.CODENAME]])
 		row[items.PLACEHOLDER_NAME] = items.UNUSED
+		row[COOLTIME_COLUMN] = cooltime
 		staged.append(row)
 	texts = [row for name in item_assets.LATER_TEXT_TABLES for row in avatars.later_text_rows(read, name)]
 	name_path = variant_tables.text_path(NAME_TABLE)
@@ -175,7 +205,7 @@ def stage_temple_entry(vsro_root, variant, env):
 		refs = select_kinds(later_tables.characters(read))
 		staged = later_world_import.stage_kinds("Forgotten World pillars", read, refs, variant, prior,
 			CHARACTER_SHARD, SKILL_SHARD, lambda code: code in KINDS)
-		holes = stage_holes(read, archives, variant, prior)
+		holes = stage_holes(read, archives, variant, prior, env)
 		# Models join the same resource closure as ordinary later monsters.
 		model_assets = shared.copy_resource_closure(
 			shared.character_model_seeds(refs.values(), characters.MODEL_COLUMN),
