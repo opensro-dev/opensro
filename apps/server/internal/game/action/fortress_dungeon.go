@@ -11,20 +11,20 @@ ActionDungeonCreate) with the v1.150 answer shape ([action][1]... or
 every fortress answer uses). Admission and ordering are the later
 server's handlers, read in full:
 
-  Query:  no fortress (0x03); no guild 0x280B; neither the holder nor
-          its union 0x283D; no dungeon 0x2842. Before answering, the
-          day's creation count resets when the last creation fell on
-          another local day, and the reset is persisted.
-  Create: no fortress (0x03); no guild 0x280B; not the holder 0x2806;
-          the caller's fortress role not commander, deputy or war
-          administrator 0x283E; no dungeon 0x2842; a cave already
-          standing 0x2844; the stored count at the daily limit 0x2843
-          (the raw count: only the query above restarts the day); the
-          manager's dungeon flag down for the war (thirty minutes
-          before it until its end) 0x284B; the layer would not open
-          0x2845. A creation costs nothing and charges nobody; the
-          price is the entry's (#5726 slice 3), and the union hears
-          the opening with the timer's notices (slice 5).
+	Query:  no fortress (0x03); no guild 0x280B; neither the holder nor
+	        its union 0x283D; no dungeon 0x2842. Before answering, the
+	        day's creation count resets when the last creation fell on
+	        another local day, and the reset is persisted.
+	Create: no fortress (0x03); no guild 0x280B; not the holder 0x2806;
+	        the caller's fortress role not commander, deputy or war
+	        administrator 0x283E; no dungeon 0x2842; a cave already
+	        standing 0x2844; the stored count at the daily limit 0x2843
+	        (the raw count: only the query above restarts the day); the
+	        manager's dungeon flag down for the war (thirty minutes
+	        before it until its end) 0x284B; the layer would not open
+	        0x2845. A creation costs nothing and charges nobody; the
+	        price is the entry's (#5726 slice 3), and the union hears
+	        the opening with the timer's notices (slice 5).
 
 The query answers {action, 1, u32 fortress, u8 creations today,
 u8 open, [u8 players inside], u8 free admission}: the last byte is a
