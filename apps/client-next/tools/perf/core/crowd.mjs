@@ -24,7 +24,7 @@ import {
 } from "../../../../../scripts/lib/probeSession.mjs";
 import { resetMissionMovementFixture } from "../../../../../scripts/lib/missionMovementFixture.mjs";
 import { assertCharacterAllowed } from "../../../../../scripts/lib/probeCharacter.mjs";
-import { BUSY_LOADOUT, busyCreation, parseActivity, startActivity, WALK_RADIUS } from "./crowd-activity.mjs";
+import { busyCreation, CROWD_LOADOUT, parseActivity, startActivity, WALK_RADIUS } from "./crowd-activity.mjs";
 
 // A crowd admitted here logs every peer in on every run, and the Agent
 // paces logins per client address (login_limiter.go: burst 10, then one per
@@ -467,9 +467,9 @@ export async function createCrowd(
 		if ( created?.nativeResult !== 1 ) {
 			throw Error( `crowd peer ${character} was not created: ${JSON.stringify( created )}` );
 		}
-		// A scenario names each peer's loadout; a busy crowd without one is
-		// taught the imbue its script casts.
-		const loadout = loadoutFor ? loadoutFor( index ) : activity.busy > 0 ? BUSY_LOADOUT : null;
+		// A scenario names each peer's loadout; any other peer gets the
+		// crowd's: the sun sword, and the imbue a busy script casts.
+		const loadout = loadoutFor ? loadoutFor( index ) : CROWD_LOADOUT;
 		await resetMissionMovementFixture( {
 			session,
 			characterName: character,

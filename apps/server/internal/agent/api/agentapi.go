@@ -216,6 +216,9 @@ type Config struct {
 	// Skill reads a skill row's group, rank and requirements for the fixture
 	// loadout; nil refuses any loadout that names skills.
 	Skill SkillResolver
+	// WeaponEquipper builds a fixture loadout's weapon row after the game's
+	// equip gate; nil refuses any loadout that names a weapon.
+	WeaponEquipper WeaponEquipper
 	// LevelCap is the game's level cap (progression.LevelCap), the bound of a
 	// fixture loadout's level; 0 refuses every loadout.
 	LevelCap int64
@@ -293,6 +296,7 @@ type API struct {
 	crests                  CrestResolver
 	benchmarkFixtureControl bool
 	skill                   SkillResolver
+	weaponEquipper          WeaponEquipper
 	levelCap                int64
 	oldestProtocol          int
 	characterInPlay         func(divisionID, characterName string) bool
@@ -375,6 +379,7 @@ func New(config Config) (*API, error) {
 		crests:                  config.Crests,
 		benchmarkFixtureControl: config.BenchmarkFixtureControl,
 		skill:                   config.Skill,
+		weaponEquipper:          config.WeaponEquipper,
 		levelCap:                config.LevelCap,
 		oldestProtocol:          config.OldestProtocol,
 		characterInPlay:         config.CharacterInPlay,
