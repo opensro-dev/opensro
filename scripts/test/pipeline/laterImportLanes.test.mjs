@@ -36,7 +36,7 @@ const root = await mkdtemp( path.join( os.tmpdir(), "sro-later-lanes-" ) );
 process.env.SRO_GENERATED_ROOT = path.join( root, "generated" );
 
 const { buildSroResources, RESOURCE_BUILD_STEPS } = await import( "../../build/resourceBuild.mjs" );
-const { CLIENT_PUBLIC_ROOT } = await import( "../../lib/generatedRoot.mjs" );
+const { generatedPath } = await import( "../../lib/generatedRoot.mjs" );
 const { abandonPublication, beginPublication, claimPublicPaths } = await import(
 	"../../build/shared/publicationLedger.mjs"
 );
@@ -94,7 +94,10 @@ function recordingSteps( counts ) {
 			counts[name] = (counts[name] ?? 0) + 1;
 			if ( name.startsWith( "importLater" ) && name !== UNKEYED_STEP ) {
 				const publicPath = `${STUB_OUTPUT_ROOT}${name}.json`;
-				const file = path.join( CLIENT_PUBLIC_ROOT, publicPath );
+				// The public tree under this test's scratch generated root
+				// (generatedRoot.mjs's client-public folder), named through
+				// its path helper: the file is written, never read by path.
+				const file = generatedPath( "client-public", ...publicPath.split( "/" ).filter( Boolean ) );
 				await mkdir( path.dirname( file ), { recursive: true } );
 				await writeFile( file, "{}" );
 				claimPublicPaths( [ publicPath ] );
