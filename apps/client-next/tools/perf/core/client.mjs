@@ -26,8 +26,12 @@ import { cpuFrameStats, poseWorkWindow } from "./frame-budget.mjs";
 export const CHARACTER = assertCharacterAllowed( process.env.SRO_PROBE_CHARACTER ?? "asd2", {
 	context: "frame benchmark"
 } );
+const MS_PER_SECOND = 1000;
 const VIEWPORT = { width: 1600, height: 900 };
-const SETTLE_MS = 8000;
+// The world settles once its streaming is idle (no pending groups or
+// textures) for SETTLE_QUIET_MS, polled every SETTLE_POLL_MS; SETTLE_MS,
+// the fixed wait this replaced, is the limit.
+const SETTLE_MS = 8000, SETTLE_QUIET_MS = 1000, SETTLE_POLL_MS = 100;
 // Allocation sampling: one sample per 16 KiB allocated on average, keeping
 // objects the collectors already freed, so the profile shows churn.
 const HEAP_SAMPLING_BYTES = 16384;
@@ -562,12 +566,15 @@ export async function openClient(
 	} = {}
 ) {
 	process.env.SRO_PROBE_UNLOCK_FPS = uncapped ? "1" : "0";
+	const phases = createPhaseClock();
 	await resetMissionMovementFixture( { characterName: CHARACTER, fixture, timeoutMs: 60000 } );
+	phases.mark( "fixture" );
 	const { browser, page } = await launchProbeBrowser( {
 		headed,
 		backgroundThrottling,
 		extraBrowserArgs: lineInfo ? [ DETAILED_LINE_INFO ] : []
 	} );
+	phases.mark( "browser" );
 	try {
 		await page.addInitScript(
 			options => {
@@ -591,10 +598,14 @@ export async function openClient(
 		}
 		await page.addInitScript( instrument, { counts, spans } );
 		await bootPlayableSession( page, CHARACTER, beforeLogin, { search: gpuTiming ? "?gpu-timing=1" : "" } );
+		phases.mark( "session" );
 		await page.evaluate( () => globalThis.__benchRuntime = globalThis.__playableRuntime );
 		await page.setViewportSize( VIEWPORT );
 		await revive( page );
-		await page.waitForTimeout( SETTLE_MS );
+		phases.mark( "revive" );
+		await settleWorld( page );
+		phases.mark( "settle" );
+		console.log( `  client ready: ${phases.report()}` );
 		if ( cpuRate !== 1 ) {
 			const cdp = await page.context().newCDPSession( page );
 			await cdp.send( "Emulation.setCPUThrottlingRate", { rate: cpuRate } );
@@ -611,6 +622,56 @@ export async function openClient(
 		throw error;
 	}
 	return { browser, page };
+}
+
+/*
+================
+settleWorld
+
+Waits until the world's streaming has been idle for SETTLE_QUIET_MS, at
+most SETTLE_MS: the load tail must not run into the first timed window,
+but a world that is already in place needs no fixed eight seconds (most
+of a short run's startup). The page polls on a timer, as a hidden tab
+must still be observed.
+================
+*/
+async function settleWorld( page ) {
+	await page.waitForFunction(
+		( { quietMs } ) => {
+			const stats = globalThis.__benchRuntime.worldStats?.();
+			const idle = !!stats && stats.pendingGroups === 0 && stats.pendingTextures === 0;
+			const now = performance.now();
+			if ( !idle ) globalThis.__benchIdleSince = undefined;
+			else globalThis.__benchIdleSince ??= now;
+			return idle && now - globalThis.__benchIdleSince >= quietMs;
+		},
+		{ quietMs: SETTLE_QUIET_MS },
+		{ timeout: SETTLE_MS, polling: SETTLE_POLL_MS }
+	).catch( error => {
+		if ( error?.name !== "TimeoutError" ) throw error;
+	} );
+}
+
+/*
+================
+createPhaseClock
+
+Times the client's startup phases (mark( name ) closes the phase since the
+last mark), so a slow start names its phase: "12.3 s (fixture 0.2,
+browser 0.9, ...)".
+================
+*/
+function createPhaseClock() {
+	const started = performance.now(), spans = [];
+	let last = started;
+	return {
+		mark: name => {
+			const now = performance.now();
+			spans.push( `${name} ${((now - last) / MS_PER_SECOND).toFixed( 1 )}` );
+			last = now;
+		},
+		report: () => `${((last - started) / MS_PER_SECOND).toFixed( 1 )} s (${spans.join( ", " )})`
+	};
 }
 
 /*

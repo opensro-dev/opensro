@@ -45,6 +45,9 @@ const PEER_NAME_ATTEMPTS = 8;
 // UIO_MSG_ERROR_CHARACTER_NAME_STRING and the overlap code.
 const NAME_REFUSALS = [ 0x0c, 0x11 ];
 export const DEFAULT_RETRY_AFTER_S = 6;
+// Login source addresses (peerSourceAddress): the 127.2/16 loopback block,
+// 254 hosts per /24 (.1 to .254).
+const SOURCE_NETWORK = "127.2", SOURCE_HOSTS_PER_BLOCK = 254, BYTE_MASK = 0xff;
 // The layout (crowdLayout): peers stand PITCH apart in rows across the
 // fixture's x, the first row LEAD units ahead of the observer along z, at
 // least MIN_COLUMNS wide.
@@ -195,21 +198,24 @@ export async function connectPeer( session, character ) {
 ================
 createLoginGate
 
-The Agent refuses password logins past its per-address budget (burst 10,
-one token per 6 s) with 429 and Retry-After. Logins run one at a time and
-wait exactly as long as the server asks, so crowd setup spends the real
-budget instead of a fixed sleep per peer, and never bypasses the limit.
-maxRetries bounds the 429s one login may wait through; a pass that must
-wait out the budget however long it takes passes Infinity.
+The Agent paces password logins per client address (burst 10, one token
+per 6 s). Each login of a gate dials from its own loopback source address
+(peerSourceAddress), as each player arrives from its own address in
+production and as sro-loadtest's bots do: from one address, a 32-peer
+crowd waited out the budget for 132 s. A 429 still waits exactly as long
+as the server asks. Logins run one at a time. maxRetries bounds the 429s
+one login may wait through; a pass that must wait out the budget however
+long it takes passes Infinity.
 ================
 */
 export function createLoginGate( maxRetries = MAX_LOGIN_RETRIES ) {
-	let tail = Promise.resolve();
+	let tail = Promise.resolve(), logins = 0;
 	return ( loginId, loginPassword ) => {
+		const sourceAddress = peerSourceAddress( logins++ );
 		const attempt = async () => {
 			for ( let tries = 0;; tries++ ) {
 				try {
-					return await openProbeAgentSession( { loginId, loginPassword } );
+					return await openProbeAgentSession( { loginId, loginPassword, sourceAddress } );
 				} catch ( error ) {
 					if ( error?.status !== 429 || tries >= maxRetries ) throw error;
 					await delay( 1000 * (error.retryAfter || DEFAULT_RETRY_AFTER_S) );
@@ -220,6 +226,20 @@ export function createLoginGate( maxRetries = MAX_LOGIN_RETRIES ) {
 		tail = result.catch( () => {} );
 		return result;
 	};
+}
+
+/*
+================
+peerSourceAddress
+
+The loopback address login n dials from: 127.2.x.y with y in 1..254, so
+no address is a /24's network or broadcast address. sro-loadtest's bots use
+127.1.x.y (target.go botSourceIP); the two never share a budget.
+================
+*/
+export function peerSourceAddress( n ) {
+	const block = Math.floor( n / SOURCE_HOSTS_PER_BLOCK ), host = n % SOURCE_HOSTS_PER_BLOCK + 1;
+	return `${SOURCE_NETWORK}.${block & BYTE_MASK}.${host}`;
 }
 
 const LOOPBACK_HOSTS = [ "127.0.0.1", "localhost", "[::1]" ];
