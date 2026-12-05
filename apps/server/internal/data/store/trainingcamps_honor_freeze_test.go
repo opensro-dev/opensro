@@ -39,7 +39,7 @@ func TestFrozenCampHonorKeepsTheAcademyButNoPoints(t *testing.T) {
 	setLevel(master, 60)
 	setLevel(apprentice, 15)
 	now0 := clock.Now().UnixMilli()
-	opened, refusal := s.TrainingCamps().OpenCamp(testDivision, domain.TrainingCampOpening{MasterCharID: master.ID, MinLevel: 60, NowMs: now0})
+	opened, refusal := s.TrainingCamps().OpenCamp(testDivision, domain.TrainingCampOpening{MasterCharID: master.ID, MinLevel: 60, KeeperInReach: true, NowMs: now0})
 	if refusal != domain.TrainingCampOpenAccepted {
 		t.Fatalf("open camp refused: %d", refusal)
 	}

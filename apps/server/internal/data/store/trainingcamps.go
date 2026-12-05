@@ -205,7 +205,8 @@ The NPC's camp opening (v1.150 0x72EC; the reference server's opening check
 runs first, then its camp creation burns the fee and answers). The check's
 order: alive (0x6807),
 level (0x6809), gold (0x680A), already in a camp (0x6812), and TimedJob (2, 7)'s
-7-day reopen wait after a disband (0x681C).
+7-day reopen wait after a disband (0x681C); then the lane's storage-keeper
+test, before any gold moves.
 ================
 */
 func (door storeCampDoor) OpenCamp(divisionID string, opening domain.TrainingCampOpening) (domain.TrainingCampOpenResult, domain.TrainingCampOpenRefusal) {
@@ -252,6 +253,11 @@ func (door storeCampDoor) OpenCamp(divisionID string, opening domain.TrainingCam
 				RemainingSeconds: uint32(campReopenCooldownSec - elapsedSec),
 			}, domain.TrainingCampOpenReopenWait
 		}
+	}
+	// The keeper test runs last, as the reference server runs its NPC
+	// check after the opening validation: nothing is debited here.
+	if !opening.KeeperInReach {
+		return refused, domain.TrainingCampOpenNoKeeper
 	}
 
 	s.beginDoorLocked(master)

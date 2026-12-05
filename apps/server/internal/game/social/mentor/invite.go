@@ -136,6 +136,12 @@ type InviteRuntime struct {
 	// action of theirs); a busy invite target is refused {2, 0x06}.
 	// Nil in detached tests: nobody is busy.
 	TargetBusy func(divisionID string, target *enterworld.Character) bool
+
+	// StorageKeeperInReach answers the camp opening's last test: the
+	// actor's selected NPC is the storage keeper and stands within
+	// range. Wiring points it at the action runtime. Nil in detached
+	// tests: the keeper is taken as present.
+	StorageKeeperInReach func(divisionID string, actor *enterworld.Character) bool
 }
 
 /*

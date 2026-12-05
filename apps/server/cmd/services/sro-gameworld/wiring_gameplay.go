@@ -613,6 +613,7 @@ func newGameplayPlane(
 	guildInvites.Unions = unions
 	guildInvites.Wars = items.Fortresses
 	mentorInvites := mentor.NewInviteRuntime(deps, presence)
+	mentorInvites.StorageKeeperInReach = items.StorageKeeperInReach
 	deps.OnCharacterLevelChanged = func(character *enterworld.Character) {
 		mentorInvites.NotifyMemberLevel(ownedShard.ID, character)
 	}
