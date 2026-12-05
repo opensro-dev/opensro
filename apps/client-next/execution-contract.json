@@ -1717,6 +1717,13 @@
 			]
 		},
 		{
+			"consumer": "src/engine/foundation/ui/text-lines.ts",
+			"provider": "src/engine/runtime/ui/hud/exchange-window.ts",
+			"functions": [
+				"callback:textLines:2"
+			]
+		},
+		{
 			"consumer": "src/engine/runtime/renderer/frame/frame.ts",
 			"provider": "src/engine/runtime/renderer/device/timing.ts",
 			"functions": [
@@ -2856,6 +2863,14 @@
 			"provider": "src/engine/runtime/ui/text/text.ts",
 			"functions": [
 				"quads"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/exchange-window.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": [
+				"quads",
+				"run"
 			]
 		},
 		{
