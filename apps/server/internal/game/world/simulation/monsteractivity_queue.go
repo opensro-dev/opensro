@@ -463,20 +463,27 @@ contraction, the heap entries shrink's successor in
 compactDormantIndexes. Same thresholds: no churn at ordinary region
 boundaries. Removal only stales copies, so this is also where a mass
 despawn's stale copies leave the buckets.
+
+Every row byGID names moves, not only the live ones: an actor the drain
+fired and nobody re-armed yet keeps its gid entry over a stilled row, and
+renumbering the live rows alone left that entry pointing past the shrunk
+slice, so its next set indexed out of range and killed the division's
+tick (a player's cast never closed, and the attack lock held their moves).
 ================
 */
 func (q *behaviorQueue) shrinkExcess() {
-	live := len(q.byGID)
+	known := len(q.byGID)
 	_, capacity := q.capacity()
-	if capacity < 8192 || live > 4096 || live*4 > capacity {
+	if capacity < 8192 || known > 4096 || known*4 > capacity {
 		return
 	}
-	slots := make([]behaviorSlot, 0, live)
-	for _, s := range q.slots {
-		if s.live {
-			q.byGID[s.gid] = uint32(len(slots))
-			slots = append(slots, s)
+	slots := make([]behaviorSlot, 0, known)
+	for old, s := range q.slots {
+		if slot, ok := q.byGID[s.gid]; !ok || slot != uint32(old) {
+			continue
 		}
+		q.byGID[s.gid] = uint32(len(slots))
+		slots = append(slots, s)
 	}
 	q.slots = slots
 	q.free = nil
@@ -487,7 +494,9 @@ func (q *behaviorQueue) shrinkExcess() {
 		q.buckets[i] = nil
 	}
 	for slot, s := range q.slots {
-		q.place(uint32(slot), s.at)
+		if s.live {
+			q.place(uint32(slot), s.at)
+		}
 	}
 }
 
