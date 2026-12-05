@@ -272,7 +272,7 @@ geometry the last frame drew. True when the event was the list's
 				scroll( Math.sign( event.delta ?? 0 ), drawnList.total, drawnList.page );
 				return true;
 			}
-			if ( event.id === "unique-status-thumb" && drawnList ) {
+			if ( event.id === "unique-status-scroll-thumb" && drawnList ) {
 				if ( event.kind === "drag" ) dragThumb( event.dy ?? 0, drawnList.total, drawnList.page );
 				return true;
 			}

@@ -396,11 +396,14 @@ test("the list scrolls by wheel, thumb and buttons against the drawn geometry", 
 	assert.equal( hud.state().firstRow, 1 );
 	hud.click( "unique-status-scroll-up" );
 	assert.equal( hud.state().firstRow, 0 );
-	// The thumb: a full-travel drag reaches the last page, and the
-	// drag's end is the list's too (consumed, position unchanged).
-	assert.equal( hud.pointer( { kind: "drag", id: "unique-status-thumb", dy: 100 } ), true );
+	// The thumb: the view draws the bar as "unique-status-scroll", and
+	// the scrollbar helper names its draggable thumb "<id>-thumb", so
+	// the drag is answered under the drawn control's own id. A full-
+	// travel drag reaches the last page, and the drag's end is the
+	// list's too (consumed, position unchanged).
+	assert.equal( hud.pointer( { kind: "drag", id: "unique-status-scroll-thumb", dy: 100 } ), true );
 	assert.equal( hud.state().firstRow, 18 );
-	assert.equal( hud.pointer( { kind: "drag-end", id: "unique-status-thumb" } ), true );
+	assert.equal( hud.pointer( { kind: "drag-end", id: "unique-status-scroll-thumb" } ), true );
 	assert.equal( hud.state().firstRow, 18 );
 	assert.equal( hud.pointer( { kind: "drag", id: "other-thumb", dy: 10 } ), false );
 });
