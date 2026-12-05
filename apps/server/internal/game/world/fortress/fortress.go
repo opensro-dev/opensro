@@ -47,6 +47,17 @@ type Record struct {
 	// tax gold.
 	TaxRate int16
 	TaxGold int64
+	// The Cave of Discipline's daily creation counter and the last
+	// creation's instant (_SiegeFortress CreatedDungeonCount and
+	// CreatedDungeonTime), persisted on the row. The counter is the
+	// raw stored value: only the manager's query resets it on a new
+	// local day (dungeon.go), so a create always reads it as stored.
+	CreatedDungeonCount   int
+	CreatedDungeonStampMs int64
+	// dungeon is the cave's live state (dungeon.go). It is never
+	// persisted: the native open layer dies with the server process,
+	// and a restart finds every cave shut with its counter intact.
+	dungeon dungeonState
 	// savedTax is the TaxGold last written (the native record's +0x80); the
 	// treasury is written again once it has grown past it by taxFlushThreshold.
 	savedTax int64

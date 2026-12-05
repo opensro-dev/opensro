@@ -420,6 +420,10 @@ type Runtime struct {
 	FortressWindows func(nowMs int64) time.Time
 	// FortressWarDates reads the previous and current/next war from that lane.
 	FortressWarDates func(nowMs int64) (previous, next time.Time)
+	// FortressDungeonAllowed reports the manager's dungeon flag from
+	// that lane: whether the Cave of Discipline may be created or
+	// entered outside the war's shadow (#5726 slice 2).
+	FortressDungeonAllowed func(nowMs int64) bool
 	// FortressList is the lane's subtype-0 fortress list for a guild,
 	// re-sent to the owning guild when its war begins.
 	FortressList func(guildID int64) []byte

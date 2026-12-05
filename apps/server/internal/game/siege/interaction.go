@@ -24,6 +24,17 @@ const (
 	OpInteractionResponse uint16 = 0xb1e1
 )
 
+// The Cave of Discipline doors (#5726 slices 2-4). The stock client's
+// sender composes no dungeon action, so these continue the wire in the
+// later dispatcher's own numbering - the numbering this package already
+// mirrors for every action above - leaving 0x19..0x1c to the doors they
+// are there (the guild introduction, the GP history, the blessing) and
+// reserving 0x1f (enter) and 0x20 (leave) to their own slices.
+const (
+	ActionDungeonQuery  uint8 = 0x1d
+	ActionDungeonCreate uint8 = 0x1e
+)
+
 const (
 	ActionTaxQuery uint8 = iota
 	ActionTaxRate
@@ -92,7 +103,8 @@ func DecodeInteraction(payload []byte) (Interaction, error) {
 	case ActionRegistrationQuery, ActionAide:
 		want = 5
 	case ActionTaxQuery, ActionStaffQuery, ActionSchedule, ActionSmithQuery,
-		ActionTrainerQuery, ActionDismiss, ActionDemolish, ActionStructureQuery:
+		ActionTrainerQuery, ActionDismiss, ActionDemolish, ActionStructureQuery,
+		ActionDungeonQuery, ActionDungeonCreate:
 	case ActionTaxRate, ActionGate:
 		want = 11
 	case ActionTaxCollect:
@@ -176,6 +188,8 @@ func InteractionService(action uint8) uint8 {
 		return 0x1b
 	case action == ActionGate:
 		return 0x1f
+	case action == ActionDungeonQuery || action == ActionDungeonCreate:
+		return 0x17
 	default:
 		return 0
 	}

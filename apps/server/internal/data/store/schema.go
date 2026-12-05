@@ -271,7 +271,12 @@ func isVersionMismatch(err error) bool {
 // binary refuses inside its read window, so versions 71 and 72 are
 // skipped: no older binary ever opens a version-73 store, and the
 // offline upgrade (a maintenance release) preserves every record.
-const CurrentVersion = 73
+// Version 74 adds the fortress row's optional Cave of Discipline
+// counter (createdDungeonCount and createdDungeonStampMs, #5726
+// slice 2): a fortress saved earlier created no cave that day. The
+// fields sit at the top of their own record, so the step is additive
+// and the offline upgrade preserves every existing record.
+const CurrentVersion = 74
 
 /*
 ================
@@ -371,6 +376,7 @@ var storeSteps = map[int]storeStep{
 	69: {true, "optional top-level ownedTitles (owned title list beside titleId, #3502)", 20, 20},
 	70: {true, "optional top-level achievements (achievement progress and completions, #3502)", 20, 20},
 	73: {false, "optional activeQuests remainingSeconds (timed quest countdown, #5740); nested in the quest record, so it skips the schema-70 read window", 5, 20},
+	74: {true, "optional fortress dungeon creation count and stamp (Cave of Discipline, #5726)", 20, 20},
 }
 
 /*
