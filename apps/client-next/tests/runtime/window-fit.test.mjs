@@ -20,7 +20,7 @@ import { defined } from "../helpers/defined.mjs";
 const { emptySocial } = await import( "../../src/engine/foundation/gameplay/social.ts" );
 const { captionWords } = await import( "../../src/engine/foundation/ui/text-lines.ts" );
 const { tooltipBubble } = await import( "../../src/engine/foundation/ui/helper-bubble.ts" );
-const { EXPERIMENTAL_TABS, experimentalRows } = await import( "../../src/engine/runtime/ui/hud/experimental-hud.ts" );
+const { EXPERIMENTAL_TABS, experimentalRows } = await import( "../../src/engine/foundation/ui/experimental-tabs.ts" );
 const { EXPERIMENTAL_DESCRIPTION_WIDTH, EXPERIMENTAL_INDENT } = await import(
 	"../../src/engine/foundation/ui/experimental-list.ts"
 );

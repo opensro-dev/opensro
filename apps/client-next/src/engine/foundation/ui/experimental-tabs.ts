@@ -453,7 +453,7 @@ export const EXPERIMENTAL_TABS = [
 						key: "dynamicRanking",
 						id: "experimental-dynamic-ranking",
 						label: "Dynamic ranking window",
-						description: "Main Menu: the shard's top players by level and unique kills."
+						description: "Main Menu: top players by level and unique kills."
 					},
 					{
 						// Port-only, not native (#3529): the market has no
@@ -497,7 +497,7 @@ export const EXPERIMENTAL_TABS = [
 						key: "mainMenu",
 						id: "experimental-main-menu",
 						label: "Main menu",
-						description: "Main menu: event schedule, achievements and changelog."
+						description: "Main menu: schedule, achievements and changelog."
 					},
 					{
 						// Port-only, not native (#3925): the title screens

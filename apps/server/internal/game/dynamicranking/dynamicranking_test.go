@@ -144,4 +144,14 @@ func TestRowsReuseTheComposeUntilAnInputMoves(t *testing.T) {
 	if len(rows) != 2 || rows[0].Name != "Ann" || rows[0].UniqueKills != 2 {
 		t.Fatalf("recomposed board = %+v", rows)
 	}
+	// Hiding is an input move too: the cached board drops the hidden
+	// character on the next ask, without any kill or login moving.
+	characters[0].PublicHidden = true
+	rows, err = service.Rows(wire.DynamicRankingBoardUniques)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].Name != "Ann" {
+		t.Fatalf("board after hiding = %+v", rows)
+	}
 }

@@ -7,12 +7,11 @@ import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { OFF } from "../helpers/experimental-off.mjs";
-const { experimentalOptions, previewInterfaceOption } = await import(
+const { experimentalOptions, previewInterfaceOption, V1696_INTERFACE_ROW_VISIBLE } = await import(
 	"../../src/engine/foundation/ui/experimental-options.ts"
 );
-const { experimentalTabs, experimentalRows, V1696_INTERFACE_ROW_VISIBLE } = await import(
-	"../../src/engine/runtime/ui/hud/experimental-hud.ts"
-);
+const { experimentalTabs } = await import( "../../src/engine/runtime/ui/hud/experimental-hud.ts" );
+const { experimentalRows } = await import( "../../src/engine/foundation/ui/experimental-tabs.ts" );
 const { createInterfaceSkin } = await import( "../../src/engine/runtime/ui/hud/interface-skin.ts" );
 
 test("the later skin is opt-in and its row is listed", () => {

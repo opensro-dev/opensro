@@ -127,7 +127,13 @@ func (s *Service) Rows(board uint8) ([]wire.DynamicRankingRow, error) {
 		if c == nil {
 			continue
 		}
-		mark[2] += characterLevel(c) + c.LastLoginAtMs
+		// The identity and the hidden bit belong in the mark: a
+		// character who hides leaves the boards at once, not when an
+		// unrelated kill or login happens to move the sums.
+		mark[2] += characterLevel(c) + c.LastLoginAtMs + c.ID
+		if c.PublicHidden {
+			mark[2]++
+		}
 		for i := 0; i < len(c.Name); i++ {
 			mark[3] = mark[3]*31 + int64(c.Name[i])
 		}
