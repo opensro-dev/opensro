@@ -3,8 +3,11 @@ package enterworld
 import (
 	"encoding/json"
 	"testing"
-	"time"
 )
+
+// goldenArticleMask is the golden payload's mask kept to the guide's
+// 21 article bits.
+const goldenArticleMask = 0x67788
 
 // bubbleGuideTestCharacter is a record with the bubble plane untouched:
 // no mask persisted yet, and no mission record either (the two guide
@@ -19,10 +22,10 @@ func bubbleGuideTestCharacter() *Character {
 
 // TestBubbleGuideAckGolden pins the 0x7FDE lane (#5735 slice 2): the
 // golden payload 88 77 66 55 44 33 22 11 is the u64le mask
-// 0x1122334455667788; the mission record takes the mask + a fresh
-// timestamp, the resolver reads the new mask back, the persist hook
-// runs once, and the event-popup plane (the mission's EventGuide
-// mask) stays untouched.
+// 0x1122334455667788, of which the character keeps the guide's 21
+// article bits (0x67788); the resolver reads it back, the persist hook
+// runs once, and the event-popup plane (the mission's EventGuide mask)
+// stays untouched.
 func TestBubbleGuideAckGolden(t *testing.T) {
 	character := bubbleGuideTestCharacter()
 	persisted := 0
@@ -37,27 +40,21 @@ func TestBubbleGuideAckGolden(t *testing.T) {
 		persisted++
 	}}
 
-	mask, err := HandleBubbleGuideAck(deps, character, []byte{0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11}, eventGuideTestClock)
+	mask, err := HandleBubbleGuideAck(deps, character, []byte{0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11})
 	if err != nil {
 		t.Fatalf("golden payload refused: %v", err)
 	}
-	if mask != 0x1122334455667788 {
-		t.Fatalf("mask = 0x%016X, want 0x1122334455667788", mask)
+	if mask != goldenArticleMask {
+		t.Fatalf("mask = 0x%016X, want 0x%X", mask, goldenArticleMask)
 	}
-	if character.Mission == nil || character.Mission.BubbleGuideStateMask == nil {
-		t.Fatal("bubble mask not written")
+	if got := character.BubbleGuideStateMask; got != goldenArticleMask {
+		t.Fatalf("bubble mask = 0x%016X, want 0x%X", got, goldenArticleMask)
 	}
-	if got := *character.Mission.BubbleGuideStateMask; got != 0x1122334455667788 {
-		t.Fatalf("bubble mask = 0x%016X, want 0x1122334455667788", got)
+	if got := ResolveBubbleGuideStateMask(character); got != goldenArticleMask {
+		t.Errorf("ResolveBubbleGuideStateMask = 0x%016X, want 0x%X", got, goldenArticleMask)
 	}
-	if got, want := character.Mission.BubbleGuideStateMaskUpdatedAt, "2026-07-26T04:05:06.789Z"; got != want {
-		t.Errorf("updatedAt = %q, want %q", got, want)
-	}
-	if got := ResolveBubbleGuideStateMask(character); got != 0x1122334455667788 {
-		t.Errorf("ResolveBubbleGuideStateMask = 0x%016X, want 0x1122334455667788", got)
-	}
-	if character.Mission.EventGuideStateMask != nil {
-		t.Error("bubble ack wrote the event-guide mask; the planes must stay separate")
+	if character.Mission != nil {
+		t.Error("bubble ack wrote the mission record; the planes must stay separate")
 	}
 	if got := ResolveEventGuideStateMask(character); got != 0 {
 		t.Errorf("bubble ack changed the event-guide mask to 0x%08X", got)
@@ -68,7 +65,7 @@ func TestBubbleGuideAckGolden(t *testing.T) {
 
 	// A second ack overwrites (the 0x707B posture: last write wins,
 	// no OR-merge with the previous mask).
-	if _, err := HandleBubbleGuideAck(deps, character, []byte{0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}, eventGuideTestClock.Add(time.Second)); err != nil {
+	if _, err := HandleBubbleGuideAck(deps, character, []byte{0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}); err != nil {
 		t.Fatalf("second ack refused: %v", err)
 	}
 	if got := ResolveBubbleGuideStateMask(character); got != 1 {
@@ -79,9 +76,9 @@ func TestBubbleGuideAckGolden(t *testing.T) {
 	}
 }
 
-// TestBubbleGuideAckPreservesMissionExtras pins the {...mission}
-// spread: an existing mission record's event-popup mask rides
-// through the bubble write untouched.
+// TestBubbleGuideAckPreservesMissionExtras pins plane separation: an
+// existing mission record (the event-popup mask) is not touched by the
+// bubble write.
 func TestBubbleGuideAckPreservesMissionExtras(t *testing.T) {
 	character := bubbleGuideTestCharacter()
 	popupMask := int64(7)
@@ -91,19 +88,31 @@ func TestBubbleGuideAckPreservesMissionExtras(t *testing.T) {
 	}
 	before := character.Mission
 
-	if _, err := HandleBubbleGuideAck(&Deps{}, character, []byte{0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}, eventGuideTestClock); err != nil {
+	if _, err := HandleBubbleGuideAck(&Deps{}, character, []byte{0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}); err != nil {
 		t.Fatalf("ack refused: %v", err)
 	}
-	// Copy-then-swap: the OLD record object is untouched (snapshot
-	// aliases keep their view), the new one carries the bubble mask.
-	if before.BubbleGuideStateMask != nil || *before.EventGuideStateMask != 7 || before.EventGuideStateMaskUpdatedAt != "2026-06-30T10:19:26.389Z" {
-		t.Error("old mission record mutated in place; want copy-then-swap")
+	if character.Mission != before || *before.EventGuideStateMask != 7 || before.EventGuideStateMaskUpdatedAt != "2026-06-30T10:19:26.389Z" {
+		t.Error("bubble ack changed the mission record")
 	}
-	if got := *character.Mission.BubbleGuideStateMask; got != 0xFF {
+	if got := character.BubbleGuideStateMask; got != 0xFF {
 		t.Errorf("new bubble mask = 0x%X, want 0xFF", got)
 	}
 	if got := ResolveEventGuideStateMask(character); got != 7 {
 		t.Errorf("event-guide mask = 0x%X, want 0x7 (bubble write must not touch it)", got)
+	}
+}
+
+// TestBubbleGuideAckKeepsArticleBits pins the article mask: bits at or
+// above the guide's 21 articles are dropped, so the stored value stays
+// exact through the bootstrap's JSON number.
+func TestBubbleGuideAckKeepsArticleBits(t *testing.T) {
+	character := bubbleGuideTestCharacter()
+	mask, err := HandleBubbleGuideAck(&Deps{}, character, []byte{0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF})
+	if err != nil {
+		t.Fatalf("ack refused: %v", err)
+	}
+	if mask != 0x1FFFFF || character.BubbleGuideStateMask != 0x1FFFFF {
+		t.Fatalf("all-ones ack kept 0x%X (stored 0x%X), want 0x1FFFFF", mask, character.BubbleGuideStateMask)
 	}
 }
 
@@ -116,10 +125,10 @@ func TestBubbleGuideAckMalformed(t *testing.T) {
 		persisted := 0
 		deps := &Deps{MutateCharacter: func(_ *Character, _ string, fn func()) { fn(); persisted++ }}
 
-		if _, err := HandleBubbleGuideAck(deps, character, payload, eventGuideTestClock); err == nil {
+		if _, err := HandleBubbleGuideAck(deps, character, payload); err == nil {
 			t.Fatalf("payload of %d bytes must refuse", len(payload))
 		}
-		if character.Mission != nil {
+		if character.BubbleGuideStateMask != 0 {
 			t.Errorf("payload of %d bytes changed the bubble record", len(payload))
 		}
 		if persisted != 0 {
@@ -127,7 +136,7 @@ func TestBubbleGuideAckMalformed(t *testing.T) {
 		}
 	}
 
-	if _, err := HandleBubbleGuideAck(&Deps{}, nil, []byte{1, 0, 0, 0, 0, 0, 0, 0}, eventGuideTestClock); err == nil {
+	if _, err := HandleBubbleGuideAck(&Deps{}, nil, []byte{1, 0, 0, 0, 0, 0, 0, 0}); err == nil {
 		t.Fatal("nil character must refuse")
 	}
 }
@@ -143,7 +152,7 @@ func TestBubbleGuideMaskSurvivesBootstrap(t *testing.T) {
 	if first.BubbleGuideStateMask != 0 {
 		t.Fatalf("first entry sent bubble mask 0x%016X, want 0", first.BubbleGuideStateMask)
 	}
-	if _, err := HandleBubbleGuideAck(deps, character, []byte{0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}, eventGuideTestClock); err != nil {
+	if _, err := HandleBubbleGuideAck(deps, character, []byte{0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}); err != nil {
 		t.Fatal(err)
 	}
 	next := Build(deps, BootstrapRequest{CharacterName: character.Name})

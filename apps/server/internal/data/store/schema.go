@@ -271,15 +271,12 @@ func isVersionMismatch(err error) bool {
 // binary refuses inside its read window, so versions 71 and 72 are
 // skipped: no older binary ever opens a version-73 store, and the
 // offline upgrade (a maintenance release) preserves every record.
-// Version 76 adds optional mission bubbleGuideStateMask (the
+// Version 74 adds optional top-level bubbleGuideStateMask (the
 // beginner bubble's seen-article record, #5735 slice 2): a character
-// saved earlier carries none and has seen no bubble yet. The field
-// nests inside the mission record, which a schema-73 binary strictly
-// decodes, so it cannot ride the read window (#3090, as versions 54,
-// 58 and 73 could not): versions 74 and 75 are skipped, no older
-// binary ever opens a version-76 store, and the offline upgrade (a
-// maintenance release) preserves every record.
-const CurrentVersion = 76
+// saved earlier carries none and has seen no bubble yet. The field sits
+// at the top of the character record, so the step is additive and
+// rides the schema-73 read window.
+const CurrentVersion = 74
 
 /*
 ================
@@ -379,7 +376,7 @@ var storeSteps = map[int]storeStep{
 	69: {true, "optional top-level ownedTitles (owned title list beside titleId, #3502)", 20, 20},
 	70: {true, "optional top-level achievements (achievement progress and completions, #3502)", 20, 20},
 	73: {false, "optional activeQuests remainingSeconds (timed quest countdown, #5740); nested in the quest record, so it skips the schema-70 read window", 20, 20},
-	76: {false, "optional mission bubbleGuideStateMask (#5735 slice 2); nested in the mission record, so it skips the schema-73 read window", 5, 20},
+	74: {true, "optional top-level bubbleGuideStateMask (beginner bubble seen articles, #5735 slice 2)", 5, 20},
 }
 
 /*

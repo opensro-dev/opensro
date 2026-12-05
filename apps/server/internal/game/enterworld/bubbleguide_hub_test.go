@@ -16,7 +16,7 @@ import (
 // session handshake: HELLO -> WELCOME, EnterWorld bind, then a
 // 4-byte 0x7FDE (the event-guide width — must be refused without
 // effect) followed by the golden 88 77 66 55 44 33 22 11, which must
-// land mask 0x1122334455667788 on the store record — visible to the
+// land mask 0x67788 (the article bits of 0x1122334455667788) on the store record — visible to the
 // next bootstrap — push NO reply frame, and leave the event-popup
 // mask inside the same mission record untouched (#5735 slice 2).
 // This test FAILS if enterworld.Register stops wiring the 0x7FDE
@@ -139,19 +139,16 @@ func TestBubbleGuideAckHubDispatch(t *testing.T) {
 
 	select {
 	case mask := <-persisted:
-		if mask != 0x1122334455667788 {
-			t.Fatalf("persisted mask = 0x%016X, want 0x1122334455667788 (malformed frame must not persist)", mask)
+		if mask != 0x67788 {
+			t.Fatalf("persisted mask = 0x%016X, want 0x67788 (malformed frame must not persist)", mask)
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("no persist after the golden 0x7FDE (handler not registered or not applying)")
 	}
 	// Happens-after the golden write via the channel receive; no later
 	// writer exists, so these record reads are race-free.
-	if got := enterworld.ResolveBubbleGuideStateMask(character); got != 0x1122334455667788 {
-		t.Fatalf("store mask = 0x%016X, want 0x1122334455667788", got)
-	}
-	if character.Mission == nil || character.Mission.BubbleGuideStateMaskUpdatedAt == "" {
-		t.Error("bubble-guide timestamp not stamped on the store record")
+	if got := enterworld.ResolveBubbleGuideStateMask(character); got != 0x67788 {
+		t.Fatalf("store mask = 0x%016X, want 0x67788", got)
 	}
 	if character.Mission != nil && character.Mission.EventGuideStateMask != nil {
 		t.Error("bubble ack wrote the event-guide mask; the two guide planes must stay separate")

@@ -162,6 +162,7 @@ berserkPoints
 blockedWhisperers
 bodyShapeByte
 breakNotice
+bubbleGuideStateMask
 buybackNext
 campDisbandedAtMs
 collectionBook
@@ -379,8 +380,6 @@ mercenaries[].training.slotted
 mercenaries[].training.treeVersion
 mercenarySummonUntilMs
 mission
-mission.bubbleGuideStateMask
-mission.bubbleGuideStateMaskUpdatedAt
 mission.eventGuideStateMask
 mission.eventGuideStateMaskUpdatedAt
 missionInventory
