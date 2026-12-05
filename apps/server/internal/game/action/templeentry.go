@@ -290,7 +290,7 @@ func (rt *Runtime) enterTempleLayer(division string, c *enterworld.Character, la
 			c.InstanceGroupCooldowns = map[string]domain.InstanceGroupCooldown{}
 		}
 		c.InstanceGroupCooldowns[temple.Group] = domain.InstanceGroupCooldown{
-			Layer: uint32(layer.ID), Allocation: rt.instanceAllocation(division, layer), ExpiryUnixMs: nowMs + temple.CooldownMs,
+			Layer: uint32(layer.ID), Allocation: rt.instanceAllocation(division, layer), ExpiryUnixMs: nowMs + temple.EntryCooldownMs(),
 		}
 		return true
 	})

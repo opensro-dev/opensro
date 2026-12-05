@@ -130,6 +130,7 @@ var catalogueExempt = map[string]string{
 	"SRO_INVENTORY_PAGES":                      "a character's inventory base at creation and world entry; the catalogue publishes no character state",
 	"SRO_QUICK_CHARACTER_DELETE":               "how long a character deletion waits, read by the store; the catalogue publishes no character state",
 	"SRO_FAST_DEN_RETURN":                      "a scroll countdown at runtime; the catalogue publishes no timers",
+	"SRO_FORGOTTEN_WORLD_COOLDOWN_MINUTES":     "the Forgotten World re-entry length: a build input written into the Dimension Hole rows the catalogue publishes as built, and a runtime re-entry timer; the catalogue publishes no timers",
 	"SRO_UNIQUE_DAMAGE_RANK":                   "a post-kill damage notice; the catalogue publishes no notices",
 	"SRO_UNIQUE_STATUS":                        "the in-game unique status feed at runtime; the catalogue publishes no live monster state (the public API reads the same owners either way)",
 	"SRO_UNIQUE_HISTORY":                       "the in-game unique history answer at runtime; the catalogue publishes no kill ledger (the public API reads the same owners either way)",

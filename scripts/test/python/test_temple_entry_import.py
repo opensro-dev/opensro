@@ -68,6 +68,20 @@ class TempleEntryImportTest(unittest.TestCase):
 
 
 	# ================
+	# test_cooldown_setting
+	#
+	# The shard's named length wins; unset and out-of-range words keep
+	# the native 300 minutes (#5690), as the keeper's parser does.
+	# ================
+	def test_cooldown_setting(self):
+		self.assertEqual(entry.cooldown_ms({}), entry.NATIVE_COOLTIME_MS)
+		self.assertEqual(entry.cooldown_ms({entry.COOLDOWN_FLAG: "30"}), 30 * 60 * 1000)
+		self.assertEqual(entry.cooldown_ms({entry.COOLDOWN_FLAG: " 45 "}), 45 * 60 * 1000)
+		self.assertEqual(entry.cooldown_ms({entry.COOLDOWN_FLAG: "300"}), entry.NATIVE_COOLTIME_MS)
+		for word in ("0", "301", "thirty", "1.5"):
+			self.assertEqual(entry.cooldown_ms({entry.COOLDOWN_FLAG: word}), entry.NATIVE_COOLTIME_MS)
+
+	# ================
 	# test_on_rebuild_and_off
 	#
 	# Exercise real table staging and remapping through the archive-reader
@@ -129,6 +143,15 @@ class TempleEntryImportTest(unittest.TestCase):
 				mock.patch.object(entry.shared, "copy_resource_closure", return_value=[]) as closure:
 				first = entry.add_temple_entry(base, native, output, on)
 				second = entry.add_temple_entry(base, native, output, on)
+				# A named cooldown rewrites the staged Holes' COOLTIME and
+				# an out-of-range word keeps the native length (#5690); the
+				# closing native pass restores the rows the asserts below
+				# read.
+				entry.add_temple_entry(base, native, output, {**on, entry.COOLDOWN_FLAG: "30"})
+				cooled = entry.tables.table_rows((text / entry.ITEM_SHARD).read_bytes())
+				entry.add_temple_entry(base, native, output, {**on, entry.COOLDOWN_FLAG: "301"})
+				refused = entry.tables.table_rows((text / entry.ITEM_SHARD).read_bytes())
+				entry.add_temple_entry(base, native, output, on)
 			# The pillars' models are seeded under Data's res/ folder, where the
 			# archive keeps them; a bare model column path misses.
 			self.assertIn({("Data", "res/quest/red_ins_quest_teleport.bsr")},
@@ -142,6 +165,10 @@ class TempleEntryImportTest(unittest.TestCase):
 			self.assertEqual(entry.tables.table_rows((text / "textuisystem.txt").read_bytes())[0][8], "Outside town")
 			staged_holes = entry.tables.table_rows((text / entry.ITEM_SHARD).read_bytes())
 			for row in staged_holes:
+				self.assertEqual(row[136:138], ["18000000", "COOLTIME:0x00000071"])
+			for row in cooled:
+				self.assertEqual(row[136:138], ["1800000", "COOLTIME:0x00000071"])
+			for row in refused:
 				self.assertEqual(row[136:138], ["18000000", "COOLTIME:0x00000071"])
 			staged = entry.tables.table_rows((text / entry.SKILL_SHARD).read_bytes())
 			self.assertEqual(len(staged), 7)

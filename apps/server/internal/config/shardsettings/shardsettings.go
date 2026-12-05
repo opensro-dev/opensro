@@ -214,6 +214,13 @@ var Settings = []Setting{
 	// its Holes admit level 90, so the level-90 cap can use the band's
 	// pillars (world/temple/shipwreck90.go). "off" keeps the native 91.
 	{Env: "SRO_SHIPWRECK_FROM_90", NomadVar: "shipwreck_from_90", Default: "off", Catalogue: true},
+	// Port-only, not native (owner 2026-12-04, #5690): the Forgotten
+	// World re-entry cooldown in whole minutes (1 to 300): the Dimension
+	// Hole's COOLTIME, written into the item rows when the server data
+	// is built (scripts/content/temple_entry_import.py), and the
+	// GROUP_INS_GOD keeper (temple.EntryCooldownMs) share the one
+	// length. Empty, or not a whole number in range, is the native 300.
+	{Env: "SRO_FORGOTTEN_WORLD_COOLDOWN_MINUTES", NomadVar: "forgotten_world_cooldown_minutes", Default: ""},
 	// Port-only, not native: the Sky Temple fields A-D population from the
 	// v1.696 client (monster/skytemple.go). The fields ride the Alexandria
 	// variant build; the switch admits their kinds here. "off" is native.

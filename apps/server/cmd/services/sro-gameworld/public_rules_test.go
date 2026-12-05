@@ -8,6 +8,7 @@ public_rules_test.go - every shard setting is on the rules page or named out
 package main
 
 import (
+	"strings"
 	"testing"
 
 	"opensro.online/server/internal/agent/publicstats"
@@ -16,6 +17,7 @@ import (
 	"opensro.online/server/internal/game/item/alchemy"
 	"opensro.online/server/internal/game/item/gacha"
 	"opensro.online/server/internal/game/progression"
+	"opensro.online/server/internal/game/world/temple"
 )
 
 /*
@@ -49,6 +51,44 @@ func TestEveryShardSettingIsARuleOrUnlisted(t *testing.T) {
 		if !settings[env] {
 			t.Fatalf("unlistedSettings names %s, which is no shard setting", env)
 		}
+	}
+}
+
+/*
+================
+fwCooldownRule
+
+The Forgotten World cooldown rule on the page built under the
+caller's environment.
+================
+*/
+func fwCooldownRule(t *testing.T) publicstats.Rule {
+	t.Helper()
+	for _, rule := range publicRules(nil).Rules {
+		if rule.Flag == temple.EnvCooldownMinutes {
+			return rule
+		}
+	}
+	t.Fatal("no forgotten world cooldown rule")
+	return publicstats.Rule{}
+}
+
+/*
+================
+TestPublicRulesForgottenWorldCooldown
+
+Unset, the page states the native five hours and the rule is off; a
+named length turns it on with that length (#5690).
+================
+*/
+func TestPublicRulesForgottenWorldCooldown(t *testing.T) {
+	t.Setenv(temple.EnvCooldownMinutes, "")
+	if off := fwCooldownRule(t); off.On || !strings.Contains(off.Now, "300 minutes") {
+		t.Errorf("unset: on=%v now=%q", off.On, off.Now)
+	}
+	t.Setenv(temple.EnvCooldownMinutes, "30")
+	if on := fwCooldownRule(t); !on.On || !strings.Contains(on.Now, "30 minutes") {
+		t.Errorf("30 minutes: on=%v now=%q", on.On, on.Now)
 	}
 }
 

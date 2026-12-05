@@ -106,6 +106,11 @@ func publicRules(items *action.Runtime) publicstats.RulesResponse {
 	gachaV1696, gachaPoolV2 := items.GachaRuleState()
 	pharaohGear, _ := monster.PharaohGearRateFromEnv()
 	mobLevelClampOn, _ := monster.MobLevelClampFromEnv()
+	fwCooldownMs := temple.EntryCooldownMs()
+	fwCooldownNow := "The Dimension Hole's reuse wait and the Forgotten World re-entry wait both last the native five hours (300 minutes)."
+	if fwCooldownMs != temple.CooldownMs {
+		fwCooldownNow = fmt.Sprintf("The Dimension Hole's reuse wait and the Forgotten World re-entry wait both last %d minutes.", fwCooldownMs/(60*1000))
+	}
 	alexandriaOn, _ := alexandria.EnabledFromEnv()
 	shopGoods, _ := commerce.ExtraGoodsFromEnv()
 	janganAlchemyOn, _ := commerce.JanganAlchemyShopActiveFromEnv()
@@ -168,12 +173,16 @@ func publicRules(items *action.Runtime) publicstats.RulesResponse {
 				Why:    "Instanced group hunting for the optional cap-110 expansion."},
 			{Flag: monster.EnvForgottenWorldEntry, On: monster.ForgottenWorldEntryEnabled(),
 				Native: "There is no way into Forgotten World.",
-				Now:    "Killing monsters can raise a Dimension Pillar; its summons drop Dimension Holes. A Hole used anywhere outside an instance world opens a gate to Togui Village, Flame Mountain or the Shipwreck that only its user can enter, within the world's level band and a five-hour re-entry limit. Inside, clearing each hive's monsters activates the next nests, opens the area's gates and posts the v1.188 trigger notices.",
+				Now:    "Killing monsters can raise a Dimension Pillar; its summons drop Dimension Holes. A Hole used anywhere outside an instance world opens a gate to Togui Village, Flame Mountain or the Shipwreck that only its user can enter, within the world's level band and the re-entry limit below. Inside, clearing each hive's monsters activates the next nests, opens the area's gates and posts the v1.188 trigger notices.",
 				Why:    "Ports the v1.188 entry chain for the optional Forgotten World."},
 			{Flag: temple.EnvShipwreckFrom90, On: temple.ShipwreckFrom90Enabled(),
 				Native: "The Shipwreck's lower worlds and their Dimension Holes admit characters of level 91 to 100.",
 				Now:    "The Shipwreck's lower worlds and their Dimension Holes admit characters of level 90 to 100. Every other Forgotten World band keeps its levels.",
 				Why:    "At the level-90 cap a character can raise the Shipwreck's pillar and win its Holes, but could never use them (owner 2026-12-04)."},
+			{Flag: temple.EnvCooldownMinutes, On: fwCooldownMs != temple.CooldownMs,
+				Native: "A Dimension Hole cannot be used again for five hours (300 minutes), and the same five hours keep a player out of a Forgotten World they just entered.",
+				Now:    fwCooldownNow,
+				Why:    "Owner request (2026-12-04): on a small shard one death or a short run ended a player's evening."},
 			{Flag: monster.EnvSkytemple, On: monster.SkytempleEnabled(),
 				Native: "There is no Sky Temple.",
 				Now:    "The Sky Temple's four fields open above Jangan's Jupiter Temple, hunting grounds of monsters at levels 131 to 178.",

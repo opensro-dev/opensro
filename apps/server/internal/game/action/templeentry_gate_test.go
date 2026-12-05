@@ -150,6 +150,26 @@ func TestTempleEntryDifferentAllocationAndRestart(t *testing.T) {
 
 /*
 ================
+TestTempleEntryKeeperFollowsTheCooldownSetting
+
+Port-only SRO_FORGOTTEN_WORLD_COOLDOWN_MINUTES (#5690): a named length
+replaces the native 300 minutes in the keeper a successful entry
+stamps; the Hole rows carry the same length from the build.
+================
+*/
+func TestTempleEntryKeeperFollowsTheCooldownSetting(t *testing.T) {
+	t.Setenv(temple.EnvCooldownMinutes, "30")
+	rt, c, ref, clock := templeEntryFixture(t, 63)
+	templeUse(rt, c, ref)
+	gate := templeRaisedGate(t, rt)
+	templeClick(rt, c, gate)
+	if got := c.InstanceGroupCooldowns[temple.Group].ExpiryUnixMs; got != clock.NowMs()+30*60*1000 {
+		t.Fatalf("keeper expiry %d, want %d", got, clock.NowMs()+30*60*1000)
+	}
+}
+
+/*
+================
 TestTempleEntryGateIsOwnerOnly
 ================
 */
