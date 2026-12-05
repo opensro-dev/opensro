@@ -39,6 +39,7 @@ export type NpcConversationEvent =
 	| { readonly type: "reply"; readonly dialogue: NpcDialogue; }
 	| { readonly type: "event-result"; }
 	| { readonly type: "tick"; readonly now: number; }
+	| { readonly type: "refused"; }
 	| { readonly type: "close"; };
 // Low-level engine forbids external dependencies (verify-ownership). This
 // closed union/exhaustive transition is the documented statechart exemption.
@@ -75,6 +76,16 @@ export function npcConversationTransition( state: NpcConversation, event: NpcCon
 			return state.phase === "closed" ?
 				state :
 				{ phase: "menu", gid: state.gid, dialogueRevision: state.dialogueRevision + 1 };
+		// B338 kind 2 (75AE50) refuses the function request the conversation
+		// waits on: the request is retired and the page it was asked from
+		// stands again, its reason shown as a notice. The server answers
+		// every refused service so (npcaction.go npcFunctionRefusal); a
+		// conversation left waiting would show nothing until its deadline.
+		case "refused":
+			if ( state.phase !== "waiting" && state.phase !== "uncertain" ) return state;
+			return state.dialogue ?
+				{ phase: "ready", gid: state.gid, dialogueRevision: state.dialogueRevision, dialogue: state.dialogue } :
+				{ phase: "menu", gid: state.gid, dialogueRevision: state.dialogueRevision };
 		case "tick":
 			return state.phase === "waiting" && event.now >= state.deadline ?
 				{
