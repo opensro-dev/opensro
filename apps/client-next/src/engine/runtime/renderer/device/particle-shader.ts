@@ -23,16 +23,19 @@ deviation). The steps follow the CPU order they replace:
 An empty slot, or one outside its lifetime, is a zero matrix: the draw
 keeps one instance per slot and the slot's vertices collapse.
 
-A stream with GPU births (params.sampling.z, particle-streams.ts
-gpuBirthPrimitive: a primitive's own emission with no program and no
-graph) is simulated here too, as character-emitters.ts advanceBirths did:
-an unborn slot whose birth time is due is born at the actor's transform
-(actor.follow), which the record keeps with the region it was born in; a
-following emission takes the transform every frame; a birth at or past
-the emission end is not drawn. The region crossing is applied when the
-slot is drawn (regionShift), not written, so a frame encoded twice draws
-the same. actor.pivot carries the current region, the emission end and
-the follow flag.
+A stream with GPU ticks (params.sampling.z, particle-streams.ts
+gpuParticlePrimitive: a primitive's own emission, no graph) is simulated
+here after each birth: the CPU writes a slot's record once, at its birth
+(character-emitters.ts advanceGpuBirths), and this pass runs the
+program's ticks from it (advanceTicks, advanceParticle's steps, from the
+program block params.sampling.w names, particle-gpu-program.ts),
+keeping the advanced state in the record. A stale upload of the birth
+record only replays the same ticks to the same state. A following
+emission draws at the actor's transform (actor.follow); any other is
+shifted by the region crossing since its birth (regionShift: the birth's
+region rides the velocity's w). actor.pivot carries the current region,
+the emission end (a birth at or past it is not drawn) and the follow
+flag.
 
 ===========================================================================
 */
@@ -66,6 +69,8 @@ struct Instance {
 @group(0) @binding(2) var<storage, read> frames: array<vec4f>;
 @group(0) @binding(3) var<storage, read_write> instances: array<Instance>;
 @group(0) @binding(4) var<storage, read_write> bones: array<mat4x4f>;
+// particle-program.ts particleRandomTable: the shared native random table.
+@group(0) @binding(5) var<storage, read> randomTable: array<f32>;
 
 const RECORD_LIVE = 1u;
 const RECORD_PRESENTED = 2u;
@@ -100,24 +105,125 @@ fn regionShift( current: f32, captured: f32 ) -> vec3f {
 	return vec3f( dx, 0.0, dz ) * REGION_SIZE;
 }
 
-// advanceBirths: slot base born (or, following, moved) at the actor's
-// transform when due; the record keeps the region it was born in.
-fn gpuBirth( base: u32, actor: Actor, lifetime: f32 ) {
-	let birth = records[base + 7u].w;
-	let followed = actor.pivot.z != 0.0;
-	let live = ( u32( records[base + 5u].w ) & RECORD_LIVE ) != 0u;
-	let since = actor.clock.x - birth;
-	let due = followed || ( !live && since >= 0.0 && since < lifetime );
-	if ( !due || birth >= actor.pivot.y ) {
+// The program block's flags, parts (vec4s) and frame bit sets
+// (particle-gpu-program.ts), and the random table's length
+// (particle-program.ts particleRandomTable).
+const PROGRAM_SPIN = 1u;
+const PROGRAM_ANGULAR = 2u;
+const PROGRAM_SCALE = 4u;
+const PROGRAM_ATTRACT = 8u;
+const PROGRAM_ATTRACT_ALWAYS = 16u;
+const PROGRAM_SPIN_AT = 1u;
+const PROGRAM_ANGULAR_AT = 5u;
+const PROGRAM_STEP_AT = 9u;
+const PROGRAM_KEYS_AT = 10u;
+const FRAME_VEC4S = 10u;
+const MAX_FRAME = 1200u;
+const RANDOM_TABLE = 5000u;
+const MIN_ATTRACTION = 1e-6;
+const GPU_TICKS = 1u;
+
+fn programAt( block: u32, i: u32 ) -> vec4f {
+	return bitcast<vec4f>( frame[block + i] );
+}
+
+fn programMatrix( block: u32, i: u32 ) -> mat4x4f {
+	return mat4x4f( programAt( block, i ), programAt( block, i + 1u ), programAt( block, i + 2u ),
+		programAt( block, i + 3u ) );
+}
+
+// Bit n of the frame bit set at vec4 at.
+fn frameBit( at: u32, n: u32 ) -> bool {
+	let word = frame[at + n / 128u][( n / 32u ) % 4u];
+	return ( ( word >> ( n % 32u ) ) & 1u ) != 0u;
+}
+
+// sampleScaleInto: the scale graph's keys at at.
+fn sampleScale( block: u32, keys: u32, at: f32 ) -> vec3f {
+	var right = keys - 1u;
+	for ( var i = 0u; i < keys; i++ ) {
+		if ( programAt( block, PROGRAM_KEYS_AT + i ).x >= at ) {
+			right = i;
+			break;
+		}
+	}
+	let a = programAt( block, PROGRAM_KEYS_AT + max( right, 1u ) - 1u );
+	let b = programAt( block, PROGRAM_KEYS_AT + right );
+	var t = 0.0;
+	if ( right > 0u && b.x != a.x ) {
+		t = clamp( ( at - a.x ) / ( b.x - a.x ), 0.0, 1.0 );
+	}
+	return a.yzw * ( 1.0 - t ) + b.yzw * t;
+}
+
+// advanceParticle's attraction toward the origin on frame n.
+fn attract( block: u32, flags: u32, n: u32, position: vec3f, velocity: vec3f ) -> vec3f {
+	let keys = u32( programAt( block, 0u ).z );
+	let bits = block + PROGRAM_KEYS_AT + keys + FRAME_VEC4S;
+	let always = ( flags & PROGRAM_ATTRACT_ALWAYS ) != 0u;
+	if ( ( flags & PROGRAM_ATTRACT ) == 0u || ( !always && !frameBit( bits, n ) ) ) {
+		return velocity;
+	}
+	let toward = -position;
+	let distance = length( toward );
+	if ( !( distance > MIN_ATTRACTION ) ) {
+		return velocity;
+	}
+	return velocity + toward * ( programAt( block, 0u ).y / distance );
+}
+
+// writeEmittedRow's advanceToTick: the record's program state advanced
+// from its tick to tick, the last tick's motion kept for presentation.
+fn advanceTicks( base: u32, tick: u32, block: u32 ) {
+	let state = records[base + 6u];
+	let from = u32( state.w );
+	if ( tick <= from ) {
 		return;
 	}
-	records[base] = actor.follow[0];
-	records[base + 1u] = actor.follow[1];
-	records[base + 2u] = actor.follow[2];
-	records[base + 3u] = actor.follow[3];
-	records[base + 4u] = vec4f( 0.0 );
-	records[base + 5u] = vec4f( 0.0, 0.0, 0.0, f32( RECORD_LIVE ) );
-	records[base + 6u] = vec4f( actor.pivot.x, 0.0, 0.0, 0.0 );
+	let header = programAt( block, 0u );
+	let flags = u32( header.x );
+	let keys = u32( header.z );
+	let scaleBits = block + PROGRAM_KEYS_AT + keys;
+	let spin = programMatrix( block, PROGRAM_SPIN_AT );
+	let angular = programMatrix( block, PROGRAM_ANGULAR_AT );
+	let velocityRow = records[base + 15u];
+	let scaleRow = records[base + 8u];
+	var position = state.xyz;
+	var velocity = velocityRow.xyz;
+	var scale = scaleRow.xyz;
+	var index = u32( scaleRow.w );
+	var rotation = mat4x4f( records[base + 10u], records[base + 11u], records[base + 12u], records[base + 13u] );
+	var previousPosition = position;
+	var previousScale = scale;
+	for ( var n = from; n < tick; n++ ) {
+		if ( n + 1u == tick ) {
+			previousPosition = position;
+			previousScale = scale;
+		}
+		velocity = attract( block, flags, n, position, velocity );
+		position = position + velocity;
+		if ( ( flags & PROGRAM_SPIN ) != 0u ) {
+			rotation = rotation * spin;
+		}
+		if ( ( flags & PROGRAM_ANGULAR ) != 0u ) {
+			rotation = rotation * angular;
+		}
+		if ( ( flags & PROGRAM_SCALE ) != 0u && frameBit( scaleBits, n + 1u ) ) {
+			index = ( index + 1u ) % RANDOM_TABLE;
+			scale = sampleScale( block, keys, randomTable[index] );
+		}
+	}
+	let birth = records[base + 7u].w;
+	records[base + 6u] = vec4f( position, f32( tick ) );
+	records[base + 7u] = vec4f( position - previousPosition, birth );
+	records[base + 8u] = vec4f( scale, f32( index ) );
+	records[base + 9u] = vec4f( scale - previousScale, records[base + 9u].w );
+	records[base + 10u] = rotation[0];
+	records[base + 11u] = rotation[1];
+	records[base + 12u] = rotation[2];
+	records[base + 13u] = rotation[3];
+	records[base + 14u] = programAt( block, PROGRAM_STEP_AT );
+	records[base + 15u] = vec4f( velocity, velocityRow.w );
 }
 
 // turnByStep: m with its 3x3 part times the step's rotation by fraction of
@@ -253,34 +359,38 @@ fn main( @builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) l
 		bitcast<vec4f>( frame[row + 5u] ), bitcast<vec4f>( frame[row + 6u] ),
 		bitcast<vec4f>( frame[row + 7u] ), bitcast<vec4f>( frame[row + 8u] ) ), bitcast<vec4f>( frame[row + 9u] ) );
 	let lifetime = params.timing.x;
-	let gpuBirths = params.sampling.z == 1u;
-	if ( gpuBirths ) {
-		gpuBirth( base, actor, lifetime );
-	}
-	let motionFlags = records[base + 5u];
-	let positionTick = records[base + 6u];
-	let positionMotionBirth = records[base + 7u];
-	var age = actor.clock.x - positionMotionBirth.w;
+	let gpuTicks = params.sampling.z == GPU_TICKS;
+	let birth = records[base + 7u].w;
+	var age = actor.clock.x - birth;
 	if ( params.timing.y > 0.5 && age >= 0.0 && lifetime > 0.0 ) {
 		age = age - floor( age / lifetime ) * lifetime;
 	}
-	let flags = u32( motionFlags.w );
-	let ended = gpuBirths && positionMotionBirth.w >= actor.pivot.y;
+	let flags = u32( records[base + 5u].w );
+	let ended = gpuTicks && birth >= actor.pivot.y;
 	if ( ( flags & RECORD_LIVE ) == 0u || age < 0.0 || age >= lifetime || ended ) {
 		instances[output].matrix = mat4x4f();
 		return;
 	}
+	if ( gpuTicks && params.sampling.w != 0u && ( flags & RECORD_PRESENTED ) != 0u ) {
+		advanceTicks( base, min( u32( floor( age * TICKS_PER_SECOND ) ), MAX_FRAME ), at + params.sampling.w );
+	}
+	let motionFlags = records[base + 5u];
+	let positionTick = records[base + 6u];
+	let positionMotionBirth = records[base + 7u];
 	// A graph ticks as a whole: its fraction is the actor's. A program
 	// particle is timed by its own age from the tick it was advanced to.
 	var fraction = clamp( actor.clock.z, 0.0, 1.0 );
 	if ( params.shape.z == 0u ) {
 		fraction = clamp( age * TICKS_PER_SECOND - positionTick.w, 0.0, 1.0 );
 	}
-	let recordMatrix = mat4x4f( records[base], records[base + 1u], records[base + 2u], records[base + 3u] );
+	var recordMatrix = mat4x4f( records[base], records[base + 1u], records[base + 2u], records[base + 3u] );
+	if ( gpuTicks && actor.pivot.z != 0.0 ) {
+		recordMatrix = actor.follow;
+	}
 	var instance = turn( recordMatrix, records[base + 4u], fraction );
 	instance[3] = vec4f( recordMatrix[3].xyz + motionFlags.xyz * fraction, recordMatrix[3].w );
-	if ( gpuBirths && actor.pivot.z == 0.0 ) {
-		instance[3] = vec4f( instance[3].xyz + regionShift( actor.pivot.x, positionTick.x ), instance[3].w );
+	if ( gpuTicks && actor.pivot.z == 0.0 ) {
+		instance[3] = vec4f( instance[3].xyz + regionShift( actor.pivot.x, records[base + 15u].w ), instance[3].w );
 	}
 	// followMatrix: turn about the holder's tick position, move, turn the frame.
 	let turn3 = mat3x3f( actor.follow[0].xyz, actor.follow[1].xyz, actor.follow[2].xyz );

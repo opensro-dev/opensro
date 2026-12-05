@@ -67,8 +67,13 @@ import { particleShader } from "./particle-shader";
 import { destroyNow, type Retire } from "./retirement";
 
 const PARAMS_FLOATS = 24;
-// Params.sampling.z: a stream whose births the pass runs (particle-shader.ts).
-const GPU_BIRTHS_WORD = 10;
+// Params.sampling.z: a stream whose ticks the pass runs; .w: its program
+// block's vec4 offset from the params (particle-shader.ts advanceTicks).
+const GPU_TICKS_WORD = 10;
+const PROGRAM_WORD = 11;
+const VEC4_FLOATS = 4;
+// particle-program.ts particleRandomTable: 5000 samples.
+const RANDOM_TABLE_FLOATS = 5000;
 const WORKGROUP = 64;
 const INSTANCE_BYTES = 160;
 const PALETTE_BYTES = 64;
@@ -118,6 +123,8 @@ type Stream = {
 	readonly rows: number;
 	readonly slots: number;
 	readonly frames: ParticlePresentation["frames"];
+	// The GPU ticks' program block, at the end of frame (particle-gpu-program.ts).
+	readonly program: Float32Array | undefined;
 	readonly records: Float32Array;
 	readonly frame: Float32Array;
 	readonly words: Uint32Array;
@@ -226,6 +233,14 @@ export function createParticlePresentation( device: GPUDevice, retire: Retire = 
 	const instanceStep = alignment / greatestDivisor( alignment, INSTANCE_BYTES );
 	const paletteStep = alignment / greatestDivisor( alignment, PALETTE_BYTES );
 	const slotAlignment = instanceStep / greatestDivisor( instanceStep, paletteStep ) * paletteStep;
+	// The shared random table the GPU ticks draw from (binding 5), and the
+	// table it holds.
+	const randomTable = device.createBuffer( {
+		label: "particle-random-table",
+		size: RANDOM_TABLE_FLOATS * 4,
+		usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
+	} );
+	let randomSource: Float32Array | undefined;
 	const ready = Promise.resolve()
 		.then( () =>
 			device.createComputePipelineAsync( {
@@ -403,11 +418,21 @@ export function createParticlePresentation( device: GPUDevice, retire: Retire = 
 	function bindPage( buffers: readonly GPUBuffer[], output: Output, tables: GPUBuffer ): GPUBindGroup {
 		return device.createBindGroup( {
 			layout: pipeline!.getBindGroupLayout( 0 ),
-			entries: [ output!.records, buffers[1]!, tables, output!.instances, output!.bones ].map( (
-				buffer,
-				binding
-			) => ({ binding, resource: { buffer } }) )
+			entries: [ output!.records, buffers[1]!, tables, output!.instances, output!.bones, randomTable ].map(
+				( buffer, binding ) => ({ binding, resource: { buffer } })
+			)
 		} );
+	}
+
+	/*
+	================
+	writeRandomTable
+	================
+	*/
+	function writeRandomTable( table: Float32Array ) {
+		if ( table.length !== RANDOM_TABLE_FLOATS ) throw Error( "Particle random table has the wrong length" );
+		device.queue.writeBuffer( randomTable, 0, table.buffer, table.byteOffset, table.byteLength );
+		randomSource = table;
 	}
 
 	/*
@@ -699,7 +724,7 @@ export function createParticlePresentation( device: GPUDevice, retire: Retire = 
 		================
 		available
 
-		Whether the GPU pass runs (and with it GPU births): its pipeline is
+		Whether the GPU pass runs (and with it GPU ticks): its pipeline is
 		built.
 		================
 		*/
@@ -752,7 +777,7 @@ export function createParticlePresentation( device: GPUDevice, retire: Retire = 
 			if (
 				stream &&
 				(stream.rows !== particles.rows || stream.slots !== particles.slots ||
-					stream.frames !== particles.frames)
+					stream.frames !== particles.frames || stream.program !== particles.program)
 			) {
 				throw Error( "Particle presentation changed shape" );
 			}
@@ -763,18 +788,23 @@ export function createParticlePresentation( device: GPUDevice, retire: Retire = 
 					0;
 				if (
 					count > slotLimit || groups > groupLimit || materialBytes > storageLimit ||
-					(PARAMS_FLOATS + particles.rows * PARTICLE_ACTOR) * 4 + groups * 16 > storageLimit
+					(PARAMS_FLOATS + particles.rows * PARTICLE_ACTOR + (particles.program?.length ?? 0)) * 4 +
+							groups * 16 > storageLimit
 				) {
 					throw Error( "Particle stream exceeds device storage limit" );
 				}
 				if ( count * INSTANCE_BYTES > instances.size || count * PALETTE_BYTES > bones.size ) {
 					throw Error( "Particle presentation outside its draw" );
 				}
-				const frame = new Float32Array( PARAMS_FLOATS + particles.rows * PARTICLE_ACTOR );
+				const actorsEnd = PARAMS_FLOATS + particles.rows * PARTICLE_ACTOR;
+				const programFloats = Math.ceil( (particles.program?.length ?? 0) / VEC4_FLOATS ) * VEC4_FLOATS;
+				const frame = new Float32Array( actorsEnd + programFloats );
+				if ( particles.program ) frame.set( particles.program, actorsEnd );
 				stream = {
 					rows: particles.rows,
 					slots: particles.slots,
 					frames: particles.frames,
+					program: particles.program,
 					records: new Float32Array( count * PARTICLE_RECORD ),
 					frame,
 					words: new Uint32Array( frame.buffer ),
@@ -819,8 +849,11 @@ export function createParticlePresentation( device: GPUDevice, retire: Retire = 
 			frame[6] = particles.frames?.fps ?? 0;
 			frame[7] = particles.frames ? particles.frames.colors.length / 4 : 0;
 			words[8] = particles.frames?.sampling === "step" ? 1 : 0;
-			// particle-shader.ts: the stream's births run on the GPU.
-			words[GPU_BIRTHS_WORD] = particles.gpuBirths ? 1 : 0;
+			// particle-shader.ts: the stream's ticks run on the GPU.
+			words[GPU_TICKS_WORD] = particles.gpuTicks ? 1 : 0;
+			const programAt = (PARAMS_FLOATS + particles.rows * PARTICLE_ACTOR) / VEC4_FLOATS;
+			words[PROGRAM_WORD] = particles.program ? programAt : 0;
+			if ( particles.random && particles.random !== randomSource ) writeRandomTable( particles.random );
 			frame.set( particles.axes, 12 );
 			frame.set( particles.actors, PARAMS_FLOATS );
 			stream.arena.pending.add( stream );
@@ -896,6 +929,7 @@ export function createParticlePresentation( device: GPUDevice, retire: Retire = 
 			pending.clear();
 			for ( const page of pages ) for ( const buffer of page.buffers ) buffer.destroy();
 			materials.dispose();
+			randomTable.destroy();
 			for ( const arena of arenas ) {
 				arena.output?.instances.destroy();
 				arena.output?.bones.destroy();

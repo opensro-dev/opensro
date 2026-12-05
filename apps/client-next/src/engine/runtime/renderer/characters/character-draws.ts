@@ -19,8 +19,8 @@ import {
 	beginParticleFrame,
 	createParticleRow,
 	endParticleFrame,
-	gpuBirthPrimitive,
-	setBirthMode,
+	gpuParticlePrimitive,
+	setTickMode,
 	writeParticleRow
 } from "./particle-streams";
 import type { GeometryDraw } from "../internal/gpu-contract";
@@ -203,8 +203,8 @@ export function createCharacterDraws( ports: DrawPorts ) {
 	*/
 	function drawParticles( frame: PrepareFrame, group: GroupFrame, p: number ): GeometryDraw {
 		const { rows, batch } = group, particles = batch.particles[p]!;
-		const births = gpuBirthPrimitive( group.model, group.model.primitives[p]! );
-		setBirthMode( particles, births && !!frame.geometry.particleBirths?.() );
+		const ticks = gpuParticlePrimitive( group.model, group.model.primitives[p]! );
+		setTickMode( particles, ticks && !!frame.geometry.particleTicks?.() );
 		beginParticleFrame( particles, frame.view, rows.length );
 		particleRow.origin = frame.origin;
 		for ( let i = 0; i < rows.length; i++ ) {
@@ -225,7 +225,7 @@ export function createCharacterDraws( ports: DrawPorts ) {
 		endParticleFrame( particles );
 		const probe = hooks.probe();
 		probe?.characterCount( "particles", particles.live );
-		if ( particles.gpuBirths ) probe?.characterCount( "particles-gpu-births", particles.live );
+		if ( particles.gpuTicks ) probe?.characterCount( "particles-gpu-ticks", particles.live );
 		if ( particles.overflow ) probe?.characterCount( "particle-overflow", particles.overflow * rows.length );
 		modifiers.updateModifiers( frame.geometry, group, draw, p, true );
 		return draw;

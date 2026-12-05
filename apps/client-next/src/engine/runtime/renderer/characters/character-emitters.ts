@@ -29,9 +29,17 @@ import {
 import { particleGraphTime } from "@/engine/foundation/animation/particle-graph-clock";
 import { HOLDER_FOLLOW, holderFollow } from "@/engine/foundation/animation/particle-holder-link";
 import { particleRandomTable, initializeParticle } from "@/engine/foundation/animation/particle-program";
+import { scaleDraws } from "@/engine/foundation/animation/particle-gpu-program";
 import { PARTICLE_TICKS_PER_SECOND, ROTATION_WORK } from "@/engine/foundation/animation/particle-presentation";
 import type { createDeferredParticles } from "@/engine/foundation/animation/deferred-particles";
-import { gpuBirthPrimitive, type ParticleHistory, type ParticleRandom } from "./particle-streams";
+import {
+	BORN_FLOATS,
+	BORN_RANDOM,
+	BORN_REGION,
+	gpuParticlePrimitive,
+	type ParticleHistory,
+	type ParticleRandom
+} from "./particle-streams";
 import type { ActorTransforms } from "./actor-transforms";
 import type { CharacterCulling } from "./character-culling";
 import type { CharacterModels } from "./character-models";
@@ -80,8 +88,13 @@ createCharacterEmitters
 export function createCharacterEmitters( ports: EmitterPorts ) {
 	const { models, transforms, culling, deferred } = ports;
 	const random: ParticleRandom = { table: particleRandomTable(), index: 0 };
-	// This frame's choice: program-less births run on the GPU (simulate).
-	let gpuBirths = false;
+	// This frame's choice: emitted particles tick on the GPU (simulate); a
+	// change restarts every history, whose state belongs to one mode.
+	let gpuTicks = false;
+	// Each primitive's births in time order (advanceGpuBirths), and the
+	// births one frame bears, in index order.
+	const birthOrders = new WeakMap<CharacterPrimitive, Int32Array>();
+	const dueBirths: number[] = [];
 	const births = new Map<number, EmitterHistory>();
 	// The clocks of emitters held by a model (an attachment, or a scenery
 	// placement): offset is the time spent hidden, last the source time
@@ -150,6 +163,13 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 			graph,
 			follow: graph ? new Float32Array( HOLDER_FOLLOW ) : undefined,
 			programs: model.primitives.map( () => [] ),
+			born: model.primitives.map( p =>
+				p.emission ?
+					new Float64Array( (p.emission.capacity ?? p.emission.births.length) * BORN_FLOATS ) :
+					undefined
+			),
+			fresh: model.primitives.map( () => [] ),
+			cursors: new Int32Array( model.primitives.length ),
 			matrices: model.primitives.map( p =>
 				p.emission ?
 					new Float32Array( (p.emission.capacity ?? p.emission.births.length) * MATRIX_FLOATS ).fill( NaN ) :
@@ -279,6 +299,115 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 
 	/*
 	================
+	birthOrder
+
+	primitive's birth indices by birth time (equal times by index).
+	================
+	*/
+	function birthOrder( primitive: CharacterPrimitive ): Int32Array {
+		let order = birthOrders.get( primitive );
+		if ( order ) return order;
+		const births = primitive.emission!.births;
+		order = Int32Array.from( births.keys() ).sort( ( a, b ) => births[a]! - births[b]! || a - b );
+		birthOrders.set( primitive, order );
+		return order;
+	}
+
+	/*
+	================
+	bornGpu
+
+	bornParticle for a GPU-tick primitive: the birth's region and random
+	cursor kept for its record, its scale draws reserved past the cursor
+	(particle-gpu-program.ts scaleDraws), and the birth queued for its
+	record (particle-streams.ts writeGpuRow).
+	================
+	*/
+	function bornGpu(
+		primitive: CharacterPrimitive,
+		history: EmitterHistory,
+		p: number,
+		b: number,
+		transform: Float32Array
+	) {
+		bornParticle( primitive, history, p, b, transform );
+		const born = history.born[p]!, program = primitive.particleProgram;
+		born[b * BORN_FLOATS + BORN_REGION] = history.origin;
+		born[b * BORN_FLOATS + BORN_RANDOM] = random.index;
+		history.fresh[p]!.push( b );
+		if ( !program ) return;
+		const draws = scaleDraws( program, primitive.emission!.lifetime );
+		random.index = (random.index + draws) % random.table.length;
+	}
+
+	/*
+	================
+	gpuBirthDue
+
+	advanceBirths' due test for birth b of a passed birth time: within the
+	slots, before the emission end and inside its lifetime.
+	================
+	*/
+	function gpuBirthDue( actor: CharacterActor, primitive: CharacterPrimitive, b: number, slots: number ): boolean {
+		const emission = primitive.emission!, birth = emission.births[b]!;
+		if ( b >= slots || actor.emissionEnd !== undefined && birth >= actor.emissionEnd ) return false;
+		return actor.time - birth < emission.lifetime;
+	}
+
+	/*
+	================
+	advanceGpuBirths
+
+	advanceBirths for a GPU-tick primitive, without visiting every birth
+	each frame: a cursor walks the births in time order, and the births a
+	frame bears are born in index order, as advanceBirths bore them. A
+	following emission is advanceBirths' first frame: the births due are
+	born, and every other one is live without a program from then on (its
+	moving matrix is the row's transform, particle-shader.ts). No birth is
+	shifted by a region crossing: the pass shifts it from its birth region.
+	================
+	*/
+	function advanceGpuBirths(
+		actor: CharacterActor,
+		primitive: CharacterPrimitive,
+		history: EmitterHistory,
+		p: number,
+		transform: Float32Array
+	) {
+		const emission = primitive.emission!, order = birthOrder( primitive );
+		const slots = history.matrices[p]!.length / MATRIX_FLOATS;
+		if ( emission.follow && history.cursors[p] === order.length ) return;
+		let c = history.cursors[p]!;
+		dueBirths.length = 0;
+		for ( ; c < order.length && emission.births[order[c]!]! <= actor.time; c++ ) {
+			if ( gpuBirthDue( actor, primitive, order[c]!, slots ) ) dueBirths.push( order[c]! );
+		}
+		history.cursors[p] = emission.follow ? order.length : c;
+		dueBirths.sort( ( x, y ) => x - y );
+		for ( const b of dueBirths ) bornGpu( primitive, history, p, b, transform );
+		if ( emission.follow ) followUnborn( history, p, slots, transform );
+	}
+
+	/*
+	================
+	followUnborn
+
+	A following emission's first frame: every birth not born live, without
+	a program, at transform (advanceBirths' follow write).
+	================
+	*/
+	function followUnborn( history: EmitterHistory, p: number, slots: number, transform: Float32Array ) {
+		const matrices = history.matrices[p]!, born = history.born[p]!;
+		for ( let b = 0; b < slots; b++ ) {
+			if ( Number.isFinite( matrices[b * MATRIX_FLOATS + MATRIX_LAST] ) ) continue;
+			matrices.set( transform, b * MATRIX_FLOATS );
+			born[b * BORN_FLOATS + BORN_REGION] = history.origin;
+			history.fresh[p]!.push( b );
+		}
+	}
+
+	/*
+	================
 	advanceBirthEmitter
 
 	Shift live birth transforms with the origin and record new births at the
@@ -295,8 +424,10 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 		for ( let p = 0; p < model.primitives.length; p++ ) {
 			const primitive = model.primitives[p]!;
 			if ( !primitive.emission || !history.matrices[p] ) continue;
-			// The particle pass bears these on the GPU (particle-streams.ts).
-			if ( gpuBirths && gpuBirthPrimitive( model, primitive ) ) continue;
+			if ( gpuTicks && gpuParticlePrimitive( model, primitive ) ) {
+				advanceGpuBirths( actor, primitive, history, p, transform );
+				continue;
+			}
 			advanceBirths( actor, primitive, history, p, transform, shift );
 		}
 	}
@@ -314,12 +445,13 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 		const transform = transforms.transformFor( actor, byGid, origin, frame.transforms );
 		if ( !transform ) return;
 		const shift = regionOffsetXZ( origin, history.origin );
+		// The current region: a GPU birth keeps the region it was born in.
+		history.origin = origin;
 		if ( history.graph && model.particleGraph ) {
 			advanceGraphEmitter( actor, model, history, graphHolderTransform( model, transform ), shift );
 		} else {
 			advanceBirthEmitter( actor, model, history, transform, shift );
 		}
-		history.origin = origin;
 		history.time = actor.time;
 	}
 
@@ -424,7 +556,9 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 		================
 		*/
 		simulate( frame: PrepareFrame, simulated: readonly CharacterActor[] ) {
-			gpuBirths = !!frame.geometry.particleBirths?.();
+			const ticks = !!frame.geometry.particleTicks?.();
+			if ( ticks !== gpuTicks ) births.clear();
+			gpuTicks = ticks;
 			for ( const actor of simulated ) advanceEmitter( frame, actor, models.get( actor.model )! );
 		},
 		/*

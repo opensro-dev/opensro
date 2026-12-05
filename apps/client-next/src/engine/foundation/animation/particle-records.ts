@@ -53,6 +53,11 @@ export const RECORD_SCALE_MOTION = 36;
 export const RECORD_ROTATION = 40;
 export const RECORD_ROTATION_STEP = 56;
 export const RECORD_VELOCITY = 60;
+// GPU ticks (device/particle-shader.ts advanceTicks): the random cursor a
+// particle's reserved scale draws continue from, beside the scale; the
+// region it was born in, beside the velocity.
+export const RECORD_RANDOM = 35;
+export const RECORD_REGION = 63;
 
 // Floats of one ribbon tick frame (a ribbon's CPU strip, graph-owned
 // beside the records): the element frame's last tick rotation step (axis

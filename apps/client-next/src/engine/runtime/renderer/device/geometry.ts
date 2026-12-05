@@ -452,7 +452,7 @@ export function createGeometryResources(
 		clothAvailable() {
 			return cloth.available();
 		},
-		particleBirths() {
+		particleTicks() {
 			return !!particles?.available();
 		},
 		clothStep( draw: GeometryDraw, plan: ClothGpuPlan, command: ClothCommand ) {
