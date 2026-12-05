@@ -100,11 +100,17 @@ test("the guild set follows 5D9100's order for each standing", () => {
 		"master-leave",
 		"compensation",
 		"release",
+		"gp-history",
 		"warehouse"
 	] );
-	assert.deepEqual( rows( guild, "Member" ), [ "secede", "release", "warehouse" ] );
+	assert.deepEqual( rows( guild, "Member" ), [ "secede", "release", "gp-history", "warehouse" ] );
 	const voting = { ...guild, votes: [ { id: 7, kind: 0, remainingMs: 60000 } ] };
-	assert.deepEqual( rows( voting, "Member" ), [ "secede", "vote", "warehouse" ] );
+	assert.deepEqual( rows( voting, "Member" ), [ "secede", "vote", "gp-history", "warehouse" ] );
+	// The history row names the later client's own caption (#3917).
+	assert.equal(
+		guildManagerRows( 0x4000, guild, "Member" ).find( r => r.row === "gp-history" )?.symbol,
+		"UIIT_STT_GUILD_GP_HISTORY"
+	);
 	assert.deepEqual( guildManagerRows( 0x1, guild, "Master" ), [] );
 });
 
