@@ -136,6 +136,7 @@ var catalogueExempt = map[string]string{
 	"SRO_UNIQUE_HISTORY":                       "the in-game unique history answer at runtime; the catalogue publishes no kill ledger (the public API reads the same owners either way)",
 	"SRO_DYNAMIC_RANKING":                      "the in-game dynamic ranking answer at runtime; the catalogue publishes no roster ranking (the public API reads the same owners either way)",
 	"SRO_MAIN_MENU":                            "which menu entries the client offers at runtime; the catalogue publishes no menu (its notes.json is what the Changelog entry reads, either way)",
+	"SRO_GRANT_NAME":                           "whether the client offers the Main Menu's Grant Name entry at runtime; the catalogue publishes no menu",
 	"SRO_CLOSED_OBJECT_RESCUE":                 "a login placement rescue; monsters.json publishes nests, not login placement",
 	"SRO_CAVE_SEAM_STEP":                       "monster pathing at runtime; the catalogue publishes no pathing",
 	"SRO_CAVE_MODERN_CHASE":                    "monster pathing at runtime; the catalogue publishes no pathing",

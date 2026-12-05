@@ -371,6 +371,12 @@ export interface ExperimentalOptions {
 	// menu offers none of them. The server sides it with SRO_MAIN_MENU;
 	// with that off the entries stay absent whatever this row says.
 	readonly mainMenu: boolean;
+	// Port-only, not native (#4959): the Main Menu's Grant Name entry,
+	// opening the Title window. Off unless turned on; off, the menu
+	// lists no entry and no title choice can be sent from it. The
+	// server sides it with SRO_GRANT_NAME; with that off the entry
+	// stays absent whatever this row says.
+	readonly grantName: boolean;
 	// Port-only, not native (#3530): the Job Honor Rank window over the
 	// honor feed. Off unless turned on; off, the System menu has no
 	// honor entry and the window never opens. The server sides it with
@@ -645,6 +651,7 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		sroMacro: record.sroMacro !== false,
 		eventCalendar: enabled( "eventCalendar" ),
 		mainMenu: enabled( "mainMenu" ),
+		grantName: enabled( "grantName" ),
 		jobHonor: enabled( "jobHonor" ),
 		attendanceCalendar: enabled( "attendanceCalendar" ),
 		maintenanceNotice: enabled( "maintenanceNotice" ),

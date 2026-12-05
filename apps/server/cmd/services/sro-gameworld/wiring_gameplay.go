@@ -458,6 +458,9 @@ func newGameplayPlane(
 	// SRO_MAIN_MENU likewise (port-only, not native, #4962): the blob
 	// names the Main Menu entries only while the shard runs them.
 	deps.MainMenu = enterworld.MainMenuFromEnv()
+	// SRO_GRANT_NAME likewise (port-only, not native, #4959): the blob
+	// names the Grant Name entry only while the shard runs it.
+	deps.GrantName = enterworld.GrantNameFromEnv()
 	water.SetCaveSeamStep(movement.CaveSeamStepFromEnv())
 	water.SetCaveModernChase(movement.CaveModernChaseFromEnv())
 	water.SetCaveObstacleEscape(movement.CaveObstacleEscapeFromEnv())
