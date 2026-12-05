@@ -403,7 +403,7 @@ export function createCharacterDraws( ports: DrawPorts ) {
 	================
 	*/
 	function mapSlots( frame: PrepareFrame, group: GroupFrame ): Int32Array | undefined {
-		if ( !frame.geometry.mapActors || !gpuCulled( frame, group ) ) return undefined;
+		if ( !frame.world || !frame.geometry.mapActors || !gpuCulled( frame, group ) ) return undefined;
 		const { rows, batch } = group;
 		let changed = batch.mappedSlots.length !== rows.length;
 		for ( let i = 0; i < rows.length; i++ ) {

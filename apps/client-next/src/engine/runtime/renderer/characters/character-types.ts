@@ -157,6 +157,9 @@ export interface PrepareFrame {
 	readonly deferredEnabled: boolean;
 	readonly night: boolean;
 	readonly dynamicAnimation: boolean;
+	// Whether this is the world's character owner (createCharacters world):
+	// only it maps rows to the device actor table it publishes.
+	readonly world: boolean;
 	// The actors this pass draws, index for index with actors; joinDeferred
 	// completes the light effects behind a query in place.
 	readonly frameActors: CharacterActor[];

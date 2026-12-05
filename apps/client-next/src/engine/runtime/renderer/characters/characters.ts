@@ -84,6 +84,7 @@ type FrameOptions = {
 	deferredEnabled: boolean;
 	night: boolean;
 	dynamicAnimation: boolean;
+	world: boolean;
 };
 
 /*
@@ -164,14 +165,18 @@ function createOwners( random: PresentationRandom | undefined ) {
 createCharacters
 
 Own source resources separately from borrowed assemblies and per-frame
-draw batches. ownsClock: whether this owner sets the GPU skeleton pass's
-render clock and runs its poses' clocked layers on it. The world's owner
-does; a portrait or doll owner, which prepares on the same geometry at
-time 0 after the world, must not, or the world's lines would read a
-clock of 0 (a walk ramping in weighs nothing: the T-pose).
+draw batches. world: whether this is the world's owner, the one owner of
+the geometry's world-scoped GPU state: the skeleton pass's render clock
+(its poses' clocked layers run on it) and the actor table (it publishes
+its scene there and its culled rows are placed from it). A portrait or
+doll owner prepares on the same geometry after the world, with its own
+scene and at time 0: it must touch neither, or the world's walk read a
+clock of 0 (weighing nothing: the T-pose) and the world's culled rows
+read the doll's actor records (the player vanished with the inventory
+open).
 ================
 */
-export function createCharacters( random?: PresentationRandom, { ownsClock = true } = {} ) {
+export function createCharacters( random?: PresentationRandom, { world = true } = {} ) {
 	const owners = createOwners( random );
 	const { hooks, publication, materialClocks, deferred, hierarchy, rowStreams, batches, models } = owners;
 	const scene = owners.scene;
@@ -197,8 +202,8 @@ export function createCharacters( random?: PresentationRandom, { ownsClock = tru
 		const probe = hooks.probe();
 		probe?.characterBegin();
 		deferred.begin( seconds, frameActors.hasDeferred() ? publication.actors() : [], deferredEnabled, night );
-		poses.beginFrame( seconds, !!geometry.prepareGpuBones, ownsClock );
-		if ( ownsClock && geometry.clockGpuBones ) geometry.clockGpuBones( seconds );
+		poses.beginFrame( seconds, !!geometry.prepareGpuBones, world );
+		if ( world && geometry.clockGpuBones ) geometry.clockGpuBones( seconds );
 		gpuAnimation = geometry.gpuAnimationStats;
 		draws.beginFrame();
 		frameGroups = 0;
@@ -629,7 +634,7 @@ export function createCharacters( random?: PresentationRandom, { ownsClock = tru
 			frameActors.begin();
 			if ( !charactersShown ) return [];
 			beginFrame( geometry, seconds, deferredEnabled, night );
-			const options = { preview, seconds, deferredEnabled, night, dynamicAnimation };
+			const options = { preview, seconds, deferredEnabled, night, dynamicAnimation, world };
 			const frame = frameOf( geometry, images, origin, view, options );
 			const frusta = [ view, reflectedView ].filter( ( v ): v is Float32Array => !!v ).map( prepareViewFrustum );
 			emitters.testHeld( frame, frusta );
@@ -644,7 +649,7 @@ export function createCharacters( random?: PresentationRandom, { ownsClock = tru
 			poses.evaluateNeeded( frame.frameActors, needed );
 			for ( const [id, group] of draws.orderGroups( frame, grouped ) ) draws.prepareGroup( frame, id, group );
 			owners.sockets.queue( draws.prepared() );
-			geometry.publishActors?.( scene.update() );
+			if ( world ) geometry.publishActors?.( scene.update() );
 			const probe = hooks.probe();
 			probe?.characterMark( "character-upload" );
 			probe?.characterCount( "pose-evaluations", poses.evaluations() );

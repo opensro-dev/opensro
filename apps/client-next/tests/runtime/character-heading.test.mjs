@@ -278,21 +278,27 @@ test("groups draw opaque first, then fading, then blended and effect programs ba
 
 /*
 ================
-render clock owner
+world owner
 
 The HUD portrait and the dolls prepare their own owners on the world's
 geometry at time 0, after the world. Clocking the GPU there reset the
-world's clocked layers to 0 every frame: a walk ramping in weighed
-nothing and the walker drew the T-pose.
+world's clocked layers to 0 every frame (a walk ramping in weighed
+nothing: the T-pose), and publishing their scenes overwrote the world's
+actor table records (the player vanished with the inventory open).
 ================
 */
-test("only the world's character owner sets the GPU render clock; a portrait owner leaves it", () => {
-	const clocks = [], images = { upload: () => ({}), release() {} };
-	const gpu = geometryFake( { prepareGpuBones: () => true, clockGpuBones: seconds => clocks.push( seconds ) } );
-	const world = createCharacters(), portrait = createCharacters( undefined, { ownsClock: false } );
+test("only the world's character owner clocks the GPU and publishes actors; a portrait owner leaves both", () => {
+	const clocks = [], published = [], images = { upload: () => ({}), release() {} };
+	const gpu = geometryFake( {
+		prepareGpuBones: () => true,
+		clockGpuBones: seconds => clocks.push( seconds ),
+		publishActors: update => published.push( update )
+	} );
+	const world = createCharacters(), portrait = createCharacters( undefined, { world: false } );
 	world.prepare( gpu, images, 0, undefined, false, 12.5 );
 	portrait.prepare( gpu, images, 0, undefined, true, 0 );
 	assert.deepEqual( clocks, [ 12.5 ], "the portrait leaves the world's clock" );
+	assert.equal( published.length, 1, "the portrait leaves the world's actor table" );
 	world.dispose( gpu, null );
 	portrait.dispose( gpu, null );
 });

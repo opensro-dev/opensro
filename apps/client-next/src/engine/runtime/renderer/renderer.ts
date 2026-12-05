@@ -55,8 +55,8 @@ const ENVIRONMENT_AMBIENT = 12;
 const ENVIRONMENT_SUN_DIRECTION = 84;
 // A portrait or doll's character owner: it prepares on the world's
 // geometry at time 0, so it leaves the GPU render clock to the world's
-// owner (createCharacters ownsClock).
-const PORTRAIT_OWNER = { ownsClock: false };
+// owner, as it leaves the actor table (createCharacters world).
+const PORTRAIT_OWNER = { world: false };
 const INVENTORY_DOLL_WIDTH = 176;
 const INVENTORY_DOLL_HEIGHT = 318;
 // A pick casts a 3x3 grid of rays; the centre ray (row 1, column 1 of
