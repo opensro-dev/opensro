@@ -13,7 +13,8 @@ synchronous readback:
   job is composed before its children, and copies it into every
   instance row the actor draws in: a held item, a compound part or a
   rider follows this frame's bone exactly;
-- copies the gathered bones into a readback ring. A slot is mapped at
+- copies the gathered bones and the composed worlds into a readback
+  ring (READBACK_PARTS matrices a job). A slot is mapped at
   the next frame's encode, after the frame that wrote it was submitted
   (mapping a buffer an unsubmitted command buffer uses is invalid), and
   CPU consumers that tolerate a frame of lag (culling, emitters, cloth
@@ -26,9 +27,18 @@ pipeline is built once for all of them (createSocketPipeline).
 ===========================================================================
 */
 import {
+	SOCKET_FLAG_BASIS,
 	SOCKET_FLAG_BONE,
+	SOCKET_FLAG_CLEAR,
+	SOCKET_FLAG_DELTA,
+	SOCKET_FLAG_NORMALIZE,
+	SOCKET_JOB_BASIS,
+	SOCKET_JOB_DELTA,
 	SOCKET_JOB_FLAGS,
 	SOCKET_JOB_FLOATS,
+	SOCKET_JOB_LEFT,
+	SOCKET_JOB_POST,
+	SOCKET_JOB_RIGHT,
 	SOCKET_JOB_VEC4S,
 	SOCKET_MAX_LEVELS,
 	type SocketJobs,
@@ -53,6 +63,8 @@ const READBACK_SLOTS = 4;
 const SLOT_FREE = 0;
 const SLOT_WRITTEN = 1;
 const SLOT_MAPPING = 2;
+// A readback's matrices a job: its gathered bone, then its composed world.
+const READBACK_PARTS = 2;
 // The smallest job capacity a buffer is made with; storage doubles past it.
 const MIN_JOBS = 64;
 const GROWTH = 2;
@@ -62,28 +74,95 @@ const BIND_GATHERED = 1;
 const BIND_WORLDS = 2;
 const BIND_LEVEL = 3;
 
+// A record's vec4 indices (socket-jobs.ts layout, in vec4s).
+const VEC4_FLOATS = 4;
+const JOB_DELTA = SOCKET_JOB_DELTA / VEC4_FLOATS;
+const JOB_BASIS = SOCKET_JOB_BASIS / VEC4_FLOATS;
+const JOB_LEFT = SOCKET_JOB_LEFT / VEC4_FLOATS;
+const JOB_RIGHT = SOCKET_JOB_RIGHT / VEC4_FLOATS;
+const JOB_POST = SOCKET_JOB_POST / VEC4_FLOATS;
+
+/*
+================
+socketShader
+
+One invocation a job of the level being composed: world = parent's world
+(or I) x left x bone x right, then the flagged steps (clear, delta,
+normalize, basis), then x post (actor-transforms.ts order).
+================
+*/
 const socketShader = `
-struct Level {level:f32,count:u32}
-@group(0) @binding(${BIND_JOBS}) var<storage,read> jobs:array<vec4f>;
-@group(0) @binding(${BIND_GATHERED}) var<storage,read> gathered:array<mat4x4f>;
-@group(0) @binding(${BIND_WORLDS}) var<storage,read_write> worlds:array<mat4x4f>;
-@group(0) @binding(${BIND_LEVEL}) var<uniform> level:Level;
-const IDENTITY=mat4x4f(vec4f(1.,0.,0.,0.),vec4f(0.,1.,0.,0.),vec4f(0.,0.,1.,0.),vec4f(0.,0.,0.,1.));
-fn record(b:u32)->mat4x4f{return mat4x4f(jobs[b],jobs[b+1u],jobs[b+2u],jobs[b+3u]);}
-fn unit(v:vec3f)->vec3f{let l=length(v);if(l==0.){return vec3f(0.);}return v/l;}
-fn basis(w:mat4x4f,x:vec3f,y:vec3f,z:vec3f)->mat4x4f{return mat4x4f(vec4f(x,w[0].w),vec4f(y,w[1].w),vec4f(z,w[2].w),w[3]);}
-@compute @workgroup_size(${WORKGROUP}) fn main(@builtin(global_invocation_id) id:vec3u){
- if(id.x>=level.count){return;}
- let i=id.x;let b=i*${SOCKET_JOB_VEC4S}u;let header=jobs[b];
- if(header.z!=level.level){return;}
- let flags=u32(header.y);var base=IDENTITY;if(header.x>=0.){base=worlds[u32(header.x)];}
- let holder=base*record(b+5u);var bone=IDENTITY;if((flags&1u)!=0u){bone=gathered[i];}
- var w=holder*bone*record(b+9u);
- if((flags&2u)!=0u){w=basis(w,vec3f(1.,0.,0.),vec3f(0.,1.,0.),vec3f(0.,0.,1.));}
- if((flags&4u)!=0u){let d=jobs[b+1u];w[3]=vec4f(w[3].xyz+unit(holder[0].xyz)*d.x+unit(holder[1].xyz)*d.y+unit(holder[2].xyz)*d.z,w[3].w);}
- if((flags&8u)!=0u){w=basis(w,unit(w[0].xyz),unit(w[1].xyz),unit(w[2].xyz));}
- if((flags&16u)!=0u){w=basis(w,jobs[b+2u].xyz,jobs[b+3u].xyz,jobs[b+4u].xyz);}
- worlds[i]=w*record(b+13u);
+struct Level {
+	level: f32,
+	count: u32
+}
+@group(0) @binding(${BIND_JOBS}) var<storage, read> jobs: array<vec4f>;
+@group(0) @binding(${BIND_GATHERED}) var<storage, read> gathered: array<mat4x4f>;
+@group(0) @binding(${BIND_WORLDS}) var<storage, read_write> worlds: array<mat4x4f>;
+@group(0) @binding(${BIND_LEVEL}) var<uniform> level: Level;
+const IDENTITY = mat4x4f(
+	vec4f( 1.0, 0.0, 0.0, 0.0 ),
+	vec4f( 0.0, 1.0, 0.0, 0.0 ),
+	vec4f( 0.0, 0.0, 1.0, 0.0 ),
+	vec4f( 0.0, 0.0, 0.0, 1.0 )
+);
+
+fn record( b: u32 ) -> mat4x4f {
+	return mat4x4f( jobs[b], jobs[b + 1u], jobs[b + 2u], jobs[b + 3u] );
+}
+
+fn unit( v: vec3f ) -> vec3f {
+	let l = length( v );
+	if ( l == 0.0 ) {
+		return vec3f( 0.0 );
+	}
+	return v / l;
+}
+
+fn basis( w: mat4x4f, x: vec3f, y: vec3f, z: vec3f ) -> mat4x4f {
+	return mat4x4f( vec4f( x, w[0].w ), vec4f( y, w[1].w ), vec4f( z, w[2].w ), w[3] );
+}
+
+fn holderDelta( holder: mat4x4f, d: vec4f ) -> vec3f {
+	return unit( holder[0].xyz ) * d.x + unit( holder[1].xyz ) * d.y + unit( holder[2].xyz ) * d.z;
+}
+
+@compute @workgroup_size( ${WORKGROUP} )
+fn main( @builtin( global_invocation_id ) id: vec3u ) {
+	if ( id.x >= level.count ) {
+		return;
+	}
+	let i = id.x;
+	let b = i * ${SOCKET_JOB_VEC4S}u;
+	let header = jobs[b];
+	if ( header.z != level.level ) {
+		return;
+	}
+	let flags = u32( header.y );
+	var base = IDENTITY;
+	if ( header.x >= 0.0 ) {
+		base = worlds[u32( header.x )];
+	}
+	let holder = base * record( b + ${JOB_LEFT}u );
+	var bone = IDENTITY;
+	if ( ( flags & ${SOCKET_FLAG_BONE}u ) != 0u ) {
+		bone = gathered[i];
+	}
+	var w = holder * bone * record( b + ${JOB_RIGHT}u );
+	if ( ( flags & ${SOCKET_FLAG_CLEAR}u ) != 0u ) {
+		w = basis( w, vec3f( 1.0, 0.0, 0.0 ), vec3f( 0.0, 1.0, 0.0 ), vec3f( 0.0, 0.0, 1.0 ) );
+	}
+	if ( ( flags & ${SOCKET_FLAG_DELTA}u ) != 0u ) {
+		w[3] = vec4f( w[3].xyz + holderDelta( holder, jobs[b + ${JOB_DELTA}u] ), w[3].w );
+	}
+	if ( ( flags & ${SOCKET_FLAG_NORMALIZE}u ) != 0u ) {
+		w = basis( w, unit( w[0].xyz ), unit( w[1].xyz ), unit( w[2].xyz ) );
+	}
+	if ( ( flags & ${SOCKET_FLAG_BASIS}u ) != 0u ) {
+		let at = b + ${JOB_BASIS}u;
+		w = basis( w, jobs[at].xyz, jobs[at + 1u].xyz, jobs[at + 2u].xyz );
+	}
+	worlds[i] = w * record( b + ${JOB_POST}u );
 }`;
 
 type Animation = ReturnType<typeof createGpuAnimationResources>;
@@ -284,7 +363,7 @@ export function createSocketPass(
 		for ( const slot of slots ) {
 			if ( slot.state !== SLOT_WRITTEN || slot.ticket >= ticket ) continue;
 			slot.state = SLOT_MAPPING;
-			slot.buffer!.mapAsync( GPUMapMode.READ, 0, slot.count * MATRIX_BYTES ).then(
+			slot.buffer!.mapAsync( GPUMapMode.READ, 0, slot.count * READBACK_PARTS * MATRIX_BYTES ).then(
 				() => land( slot ),
 				() => free( slot )
 			);
@@ -318,8 +397,8 @@ export function createSocketPass(
 	================
 	land
 
-	A mapped slot's bones become the latest readback, unless a newer one
-	landed first.
+	A mapped slot's bones and worlds become the latest readback, unless a
+	newer one landed first.
 	================
 	*/
 	function land( slot: ReadbackSlot ) {
@@ -328,9 +407,10 @@ export function createSocketPass(
 			retire( slot.buffer! );
 			return;
 		}
-		const floats = slot.count * MATRIX_FLOATS;
+		const floats = slot.count * READBACK_PARTS * MATRIX_FLOATS;
 		if ( slot.cpu.length < floats ) slot.cpu = new Float32Array( floats * GROWTH );
-		slot.cpu.set( new Float32Array( slot.buffer!.getMappedRange( 0, slot.count * MATRIX_BYTES ) ) );
+		const bytes = slot.count * READBACK_PARTS * MATRIX_BYTES;
+		slot.cpu.set( new Float32Array( slot.buffer!.getMappedRange( 0, bytes ) ) );
 		slot.buffer!.unmap();
 		slot.state = SLOT_FREE;
 		readbacks++;
@@ -344,17 +424,17 @@ export function createSocketPass(
 	================
 	readBack
 
-	Copies this frame's gathered bones into a free slot; none free skips
-	the frame's readback.
+	Copies this frame's gathered bones, then its composed worlds, into a
+	free slot; none free skips the frame's readback.
 	================
 	*/
 	function readBack( encoder: GPUCommandEncoder, count: number ) {
 		const slot = freeSlot();
 		if ( !slot ) return;
 		const bytes = count * MATRIX_BYTES;
-		if ( slot.bytes < bytes ) {
+		if ( slot.bytes < bytes * READBACK_PARTS ) {
 			if ( slot.buffer ) retire( slot.buffer );
-			slot.bytes = capacity * MATRIX_BYTES;
+			slot.bytes = capacity * READBACK_PARTS * MATRIX_BYTES;
 			slot.buffer = device.createBuffer( {
 				label: "socket-readback",
 				size: slot.bytes,
@@ -362,6 +442,7 @@ export function createSocketPass(
 			} );
 		}
 		encoder.copyBufferToBuffer( gathered!, 0, slot.buffer!, 0, bytes );
+		encoder.copyBufferToBuffer( worlds!, 0, slot.buffer!, bytes, bytes );
 		slot.state = SLOT_WRITTEN;
 		slot.ticket = ticket;
 		slot.count = count;

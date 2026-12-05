@@ -26,6 +26,12 @@ A job whose holder the GPU did not sample this frame (refused, declined
 or not drawn) is dropped with its dependants, and their rows keep the
 CPU placement.
 
+An attached actor's valid job is kept as its descriptor
+(attachment-descriptors.ts) with the world the GPU composed from it.
+While the descriptor's inputs hold, a frame replays it (replay): no
+socket is resolved and no attachment step runs on the CPU, and the CPU's
+placement of the actor is the read-back world.
+
 ===========================================================================
 */
 import type { CharacterActor, CharacterPrimitive } from "@/engine/contracts/character";
@@ -47,6 +53,15 @@ import {
 } from "@/engine/foundation/rendering/socket-jobs";
 import type { MatrixAt } from "@/engine/foundation/animation/pose-palette";
 import type { GeometryCommands, GeometryDraw, SocketChannel } from "../internal/gpu-contract";
+import {
+	captureSite,
+	copyRecord,
+	createDescriptor,
+	sameRecord,
+	siteMatches,
+	type AttachmentDescriptor,
+	type DescriptorSite
+} from "./attachment-descriptors";
 import type { CharacterPoses } from "./character-poses";
 import type { CharacterPose, GroupFrame } from "./character-types";
 import type { createPaletteStreams } from "./palette-streams";
@@ -64,6 +79,8 @@ const KEY_RING = 8;
 const WANTED_FRAMES = 30;
 // A job that reads no bone, or a dropped one.
 const NO_NODE = -1;
+// A ticket key's job that places no actor.
+const NO_ACTOR = -1;
 
 type PaletteStreams = ReturnType<typeof createPaletteStreams>;
 /*
@@ -80,10 +97,11 @@ export type PaletteOut = { data: Float32Array; offset: number; entries: Int32Arr
 TicketKeys
 
 The bones one queued ticket reads back: job j's holder gid and node
-(NO_NODE for a job without a bone).
+(NO_NODE for a job without a bone), and the gid of the actor it places
+(NO_ACTOR for a wanted bone or an invalid job).
 ================
 */
-type TicketKeys = { ticket: number; count: number; gids: Float64Array; nodes: Int32Array; };
+type TicketKeys = { ticket: number; count: number; gids: Float64Array; nodes: Int32Array; actors: Float64Array; };
 /*
 ================
 Wanted
@@ -105,6 +123,7 @@ the right factors the attachment adds after the socket.
 */
 export type AttachmentJob = {
 	actor: CharacterActor;
+	owner: CharacterActor;
 	holder: CharacterActor;
 	node: number;
 	compound: Float32Array | null;
@@ -130,6 +149,13 @@ export function createGpuSockets( poses: CharacterPoses ) {
 	// This frame's job by actor gid, and each job's holder (gid, model).
 	const jobOf = new Map<number, number>();
 	const holderGids: number[] = [], holderModels: string[] = [];
+	// Each job's site (attach, replay), pooled; placed[j] is false for a
+	// wanted bone's job, which places no actor.
+	const sites: DescriptorSite[] = [], placed: boolean[] = [];
+	// Each attached actor's kept job, by gid, and the frame counter that
+	// ages a descriptor out.
+	const descriptors = new Map<number, AttachmentDescriptor>();
+	let frame = 0, replays = 0;
 	// Each job's validity at queue time, and the holders' palette streams.
 	let valid = new Uint8Array( 0 );
 	const residency = new Map<number, PaletteStreams>();
@@ -138,7 +164,8 @@ export function createGpuSockets( poses: CharacterPoses ) {
 		ticket: 0,
 		count: 0,
 		gids: new Float64Array( 0 ),
-		nodes: new Int32Array( 0 )
+		nodes: new Int32Array( 0 ),
+		actors: new Float64Array( 0 )
 	}) );
 	// The landed readback: its ticket, bones and each key's row in them.
 	let landed = 0, bones = new Float32Array( 0 );
@@ -181,6 +208,79 @@ export function createGpuSockets( poses: CharacterPoses ) {
 		for ( let j = 0; j < keys.count; j++ ) {
 			if ( keys.nodes[j]! !== NO_NODE ) landedRows.set( keyOf( keys.gids[j]!, keys.nodes[j]! ), j );
 		}
+		for ( let j = 0; j < keys.count; j++ ) landWorld( keys, j, readback.count );
+	}
+
+	/*
+	================
+	landWorld
+
+	Job j's composed world (after count bones in the readback) becomes its
+	actor's descriptor's world, when the descriptor is as old as the
+	ticket's record.
+	================
+	*/
+	function landWorld( keys: TicketKeys, j: number, count: number ) {
+		const gid = keys.actors[j]!, desc = gid === NO_ACTOR ? undefined : descriptors.get( gid );
+		if ( !desc || keys.ticket < desc.ticket ) return;
+		const from = (count + j) * MATRIX_FLOATS;
+		for ( let n = 0; n < MATRIX_FLOATS; n++ ) desc.world[n] = bones[from + n]!;
+		desc.landed = true;
+	}
+
+	/*
+	================
+	placeSite
+
+	Job's pooled site becomes input's actors.
+	================
+	*/
+	function placeSite( job: number, input: Omit<DescriptorSite, "parented">, parented: boolean ) {
+		const site = sites[job] ??= { actor: input.actor, owner: input.owner, holder: input.holder, parented };
+		site.actor = input.actor;
+		site.owner = input.owner;
+		site.holder = input.holder;
+		site.parented = parented;
+		placed[job] = true;
+	}
+
+	/*
+	================
+	retain
+
+	After the ticket is queued: each valid attachment job's record becomes
+	(or stays) its actor's descriptor; an invalid one drops it, and a
+	descriptor not queued this frame ages out.
+	================
+	*/
+	function retain( ticket: number ) {
+		for ( let i = 0; i < jobs.count; i++ ) retainJob( i, ticket );
+		for ( const [gid, desc] of descriptors ) if ( desc.frame !== frame ) descriptors.delete( gid );
+	}
+
+	/*
+	================
+	retainJob
+	================
+	*/
+	function retainJob( i: number, ticket: number ) {
+		const site = sites[i]!;
+		if ( !placed[i] ) return;
+		if ( !valid[i] ) {
+			descriptors.delete( site.actor.gid );
+			return;
+		}
+		let desc = descriptors.get( site.actor.gid );
+		const at = i * SOCKET_JOB_FLOATS;
+		desc ??= createDescriptor();
+		descriptors.set( site.actor.gid, desc );
+		desc.frame = frame;
+		if ( desc.ticket && siteMatches( desc, site ) && sameRecord( desc, jobs.records, at ) ) return;
+		captureSite( desc, site );
+		desc.record.set( jobs.records.subarray( at, at + SOCKET_JOB_FLOATS ) );
+		desc.node = jobs.nodes[i]!;
+		desc.ticket = ticket;
+		desc.landed = false;
 	}
 
 	/*
@@ -306,6 +406,7 @@ export function createGpuSockets( poses: CharacterPoses ) {
 			jobs.nodes[job] = entry.node;
 			holderGids[job] = entry.gid;
 			holderModels[job] = entry.model;
+			placed[job] = false;
 		}
 	}
 
@@ -369,12 +470,14 @@ export function createGpuSockets( poses: CharacterPoses ) {
 		if ( keys.gids.length < jobs.count ) {
 			keys.gids = new Float64Array( jobs.slots.length );
 			keys.nodes = new Int32Array( jobs.slots.length );
+			keys.actors = new Float64Array( jobs.slots.length );
 		}
 		keys.ticket = ticket;
 		keys.count = jobs.count;
 		for ( let j = 0; j < jobs.count; j++ ) {
 			keys.gids[j] = holderGids[j]!;
 			keys.nodes[j] = valid[j] && jobs.sources[j] ? jobs.nodes[j]! : NO_NODE;
+			keys.actors[j] = valid[j] && placed[j] ? sites[j]!.actor.gid : NO_ACTOR;
 		}
 	}
 
@@ -396,6 +499,7 @@ export function createGpuSockets( poses: CharacterPoses ) {
 			}
 			writer.begin();
 			jobOf.clear();
+			frame++;
 			recording = channel?.available() ? cache : null;
 			land();
 		},
@@ -474,8 +578,54 @@ export function createGpuSockets( poses: CharacterPoses ) {
 			jobs.nodes[job] = input.node;
 			holderGids[job] = input.holder.gid;
 			holderModels[job] = input.holder.model;
+			placeSite( job, input, parentJob >= 0 );
 			jobOf.set( input.actor.gid, job );
 			return job;
+		},
+		/*
+		================
+		retainedHolder
+
+		The holder actor's kept job read, when its world has landed and that
+		holder is still in rows; null otherwise (the CPU path builds it).
+		================
+		*/
+		retainedHolder(
+			actor: CharacterActor,
+			cache: Map<number, Float32Array>,
+			rows: ReadonlyMap<number, CharacterActor>
+		): CharacterActor | null {
+			if ( cache !== recording ) return null;
+			const desc = descriptors.get( actor.gid );
+			return desc?.landed ? rows.get( desc.holder ) ?? null : null;
+		},
+		/*
+		================
+		replay
+
+		Queues input.actor's kept job again when its inputs hold, and returns
+		the world the GPU last composed from it (the CPU's placement of the
+		actor, a frame or more late); null when the job must be built again.
+		The returned matrix is the descriptor's: read it, never write it.
+		================
+		*/
+		replay( input: DescriptorSite & { parent: Float32Array; }, cache: Map<number, Float32Array> ) {
+			const desc = cache === recording ? descriptors.get( input.actor.gid ) : undefined;
+			const parentJob = jobOf.get( input.holder.gid ) ?? -1;
+			input.parented = parentJob >= 0;
+			if ( !desc?.landed || !siteMatches( desc, input ) ) return null;
+			const level = parentJob < 0 ? 0 : jobs.levels[parentJob]! + 1;
+			if ( level >= SOCKET_MAX_LEVELS ) return null;
+			const job = writer.add( level, parentJob ), at = job * SOCKET_JOB_FLOATS;
+			copyRecord( desc, jobs.records, at );
+			if ( parentJob < 0 ) jobs.records.set( input.parent, at + SOCKET_JOB_LEFT );
+			jobs.nodes[job] = desc.node;
+			holderGids[job] = input.holder.gid;
+			holderModels[job] = input.holder.model;
+			placeSite( job, input, input.parented );
+			jobOf.set( input.actor.gid, job );
+			replays++;
+			return desc.world;
 		},
 		/*
 		================
@@ -568,9 +718,18 @@ export function createGpuSockets( poses: CharacterPoses ) {
 			}
 			for ( const group of groups ) targetGroup( group );
 			const ticket = channel.queue( jobs );
-			if ( ticket ) keepKeys( ticket );
+			if ( !ticket ) return;
+			keepKeys( ticket );
+			retain( ticket );
 		},
-		stats: () => ({ jobs: jobs.count, targets: jobs.targets, wanted: wanted.size, landed }),
+		stats: () => ({
+			jobs: jobs.count,
+			targets: jobs.targets,
+			wanted: wanted.size,
+			landed,
+			descriptors: descriptors.size,
+			replays
+		}),
 		/*
 		================
 		dispose
@@ -582,6 +741,9 @@ export function createGpuSockets( poses: CharacterPoses ) {
 			wanted.clear();
 			landedRows.clear();
 			residency.clear();
+			descriptors.clear();
+			sites.length = 0;
+			placed.length = 0;
 		}
 	};
 }

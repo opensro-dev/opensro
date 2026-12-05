@@ -11,7 +11,10 @@ A frame caches each actor's matrix by gid; a chain longer than
 MAX_ATTACHMENT_DEPTH or a cycle throws. Socket lookups go through the
 GPU socket owner (gpu-sockets.ts): a GPU-sampled holder answers from its
 read-back bones, and the frame's placements record the socket jobs that
-compose its attached actors on the GPU from this frame's bones.
+compose its attached actors on the GPU from this frame's bones. An
+attached actor whose kept job still holds (attachment-descriptors.ts)
+is not composed on the CPU at all: its job is replayed and its placement
+is the world the GPU composed (replayAttached).
 
 ===========================================================================
 */
@@ -49,6 +52,23 @@ const SADDLE_FACTOR = columnFlip( SADDLE_COLUMNS );
 const NO_JOB = -1;
 
 type Attachment = NonNullable<CharacterActor["attachment"]>;
+/*
+================
+JobSite / ReplaySite / Follow
+
+A socket job's actors and its holder's matrix (recordJob); the replay
+request (replayAttached); a placement query's rows, origin, frame cache
+and owner chain.
+================
+*/
+type JobSite = { actor: CharacterActor; owner: CharacterActor; holder: CharacterActor; parent: Float32Array; };
+type ReplaySite = JobSite & { parented: boolean; };
+type Follow = {
+	rows: ReadonlyMap<number, CharacterActor>;
+	origin: number;
+	cache: Map<number, Float32Array>;
+	chain: Set<number> | undefined;
+};
 type Rows = ReadonlyMap<number, CharacterActor>;
 
 /*
@@ -289,6 +309,10 @@ export function createActorTransforms( poses: CharacterPoses, sockets: GpuSocket
 	let indexedByGid: Map<number, CharacterActor> | null = null;
 	// Scratch right factors for a job; the job copies them.
 	const factor = new Float32Array( MATRIX_FLOATS );
+	// The replay request, refilled per attached actor (replayAttached), and
+	// the placement query transformFor hands it.
+	let replaySite: ReplaySite | null = null;
+	const follow: Follow = { rows: new Map(), origin: 0, cache: new Map(), chain: undefined };
 
 	/*
 	================
@@ -326,18 +350,15 @@ export function createActorTransforms( poses: CharacterPoses, sockets: GpuSocket
 	job holder's rotation, which the GPU does not do.
 	================
 	*/
-	function recordJob(
-		actor: CharacterActor,
-		holder: CharacterActor,
-		parent: Float32Array,
-		cache: Map<number, Float32Array>
-	): number {
+	function recordJob( site: JobSite, cache: Map<number, Float32Array> ): number {
+		const { actor, owner, holder, parent } = site;
 		const attachment = actor.attachment, pose = poses.poseFor( holder );
 		const name = attachment?.bone ?? SADDLE_BONE;
 		const node = attachment?.root || !pose ? NO_SOCKET_NODE : sockets.gpuNode( pose, name );
 		const compound = node !== NO_SOCKET_NODE && attachment?.basis === "compound";
 		const job = sockets.attach( {
 			actor,
+			owner,
 			holder,
 			node,
 			compound: compound ? pose!.compoundRight( node ) : null,
@@ -492,9 +513,38 @@ export function createActorTransforms( poses: CharacterPoses, sockets: GpuSocket
 		const matrix = new Float32Array( MATRIX_FLOATS );
 		multiply( parent, socket, matrix );
 		if ( saddled ) negateColumns( matrix, SADDLE_COLUMNS );
-		const job = recordJob( actor, holder, parent, cache );
+		const job = recordJob( { actor, owner, holder, parent }, cache );
 		if ( job !== NO_JOB ) jobAttachment( job, actor, owner, saddled );
 		return attachmentOffset( matrix, parent, socket, actor, owner );
+	}
+
+	/*
+	================
+	replayAttached
+
+	actor's placement from its kept GPU job (gpu-sockets.ts replay): the
+	holder's own matrix is still composed (a root placement, or a job's
+	replayed world), but no socket is resolved and no attachment step runs.
+	Null when the job must be built again this frame.
+	================
+	*/
+	function replayAttached( actor: CharacterActor, ownerId: number, query: Follow ): Float32Array | null {
+		// The holder's placement below refills the query: read it first.
+		const { rows, origin, cache } = query, owner = rows.get( ownerId );
+		const holder = owner ? sockets.retainedHolder( actor, cache, rows ) : null;
+		if ( !owner || !holder ) return null;
+		const chain = query.chain ?? new Set<number>();
+		chain.add( actor.gid );
+		const owned = transformFor( holder, rows, origin, cache, chain );
+		if ( !owned ) return null;
+		const facing = actor.attachment?.root ? actor.attachment.facing : undefined;
+		const parent = facing === undefined ? owned : facedMatrix( owned, facing );
+		replaySite ??= { actor, owner, holder, parented: false, parent };
+		replaySite.actor = actor;
+		replaySite.owner = owner;
+		replaySite.holder = holder;
+		replaySite.parent = parent;
+		return sockets.replay( replaySite, cache );
 	}
 
 	/*
@@ -550,6 +600,16 @@ export function createActorTransforms( poses: CharacterPoses, sockets: GpuSocket
 		// on its own placement instead of vanishing until the vehicle draws.
 		const rider = !actor.attachment && actor.mountedOn !== undefined;
 		const follows = ownerId !== undefined && !(rider && !rows.has( ownerId ));
+		// A kept GPU job's world is the final placement: no step below runs.
+		follow.rows = rows;
+		follow.origin = origin;
+		follow.cache = cache;
+		follow.chain = chain;
+		const replayed = follows ? replayAttached( actor, ownerId!, follow ) : null;
+		if ( replayed ) {
+			cache.set( actor.gid, replayed );
+			return replayed;
+		}
 		// An attached actor takes its owner's matrix; its own placement
 		// would only be allocated, calculated and immediately discarded.
 		let matrix = follows ?

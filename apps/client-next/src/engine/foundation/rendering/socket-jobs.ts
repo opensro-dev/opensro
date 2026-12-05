@@ -78,8 +78,9 @@ export type SocketJobs<D = unknown> = {
 ================
 SocketReadback
 
-The bones of one submitted frame, read back a frame or more later:
-bones[i * 16..] is job i's bone of the frame ticket names.
+The bones and worlds of one submitted frame, read back a frame or more
+later: bones[i * 16..] is job i's bone of the frame ticket names, and
+bones[(count + i) * 16..] its composed world.
 ================
 */
 export type SocketReadback = { readonly ticket: number; readonly bones: Float32Array; readonly count: number; };
