@@ -21,17 +21,25 @@ Notices are returned to the composer, which owns the notice list: the
 send confirmation and an unknown letter in the notice window (67D030),
 error codes as notice 0x14/code.
 
+The group send (0x7600, the write window's guild and union modes) is
+sent from here too; its answer (0xB600) banners like the single send,
+SENDERR when every letter failed, and names each full box in chat.
+The count sent is kept for that answer's verdict.
+
 ===========================================================================
 */
 import type { WireFrame } from "@/engine/contracts/network";
 import { constantNativeNotice } from "@/engine/foundation/gameplay/native-notice";
 import type { SystemNotice } from "@/engine/foundation/gameplay/system-notices";
 import {
+	decodeGroupLetterSendResult,
 	decodeLetterDeleteResult,
 	decodeLetterEvent,
 	decodeLetterList,
 	decodeLetterReadResult,
 	decodeLetterSendResult,
+	GROUP_LETTER_SEND_RESULT_OPCODE,
+	groupLetterSend,
 	LETTER_DELETE_RESULT_OPCODE,
 	LETTER_EVENT_OPCODE,
 	LETTER_LIST_OPCODE,
@@ -44,6 +52,10 @@ import {
 	type LetterRow,
 	type LettersState
 } from "@/engine/foundation/gameplay/letters";
+
+// The chat channel the failed-delivery lines land on (the system chat
+// the friend lane's lines also use).
+const SYSTEM_CHAT_CHANNEL = 0;
 
 /*
 ================
@@ -87,6 +99,9 @@ createLetters
 */
 export function createLetters( send: ( frame: WireFrame ) => void ) {
 	let rows: readonly LetterRow[] = [], reading = -1, alarm = false;
+	// How many recipients the standing group send carried: 76C200 compares
+	// the failed count against it to choose SENDOK from SENDERR.
+	let groupSent = 0;
 
 	return {
 		/*
@@ -101,6 +116,7 @@ export function createLetters( send: ( frame: WireFrame ) => void ) {
 			rows = [];
 			reading = -1;
 			alarm = false;
+			groupSent = 0;
 		},
 		/*
 		================
@@ -139,6 +155,24 @@ export function createLetters( send: ( frame: WireFrame ) => void ) {
 			if ( receiver.startsWith( "*" ) ) return [ { key: "UIIT_MSG_MEMO_NOTUSE_JOB", value: 0 } ];
 			const frame = letterSend( receiver, body );
 			if ( frame ) send( frame );
+			return [];
+		},
+		/*
+		================
+		sendGroup
+
+		Sends a group letter (the write window's guild and union modes,
+		607B80 into 704EB0), or answers the window's own refusal: an empty
+		body is refused unsent (60D270), as for a single letter. The count
+		sent is kept for the answer's verdict (76C200).
+		================
+		*/
+		sendGroup( kind: number, names: readonly string[], body: string ): readonly SystemNotice[] {
+			if ( !body ) return [ windowNotice( "UIIT_MSG_LETTERERR_MESSAGEWRITE" ) ];
+			const frame = groupLetterSend( kind, names, body );
+			if ( !frame ) return [];
+			groupSent = names.length;
+			send( frame );
 			return [];
 		},
 		/*
@@ -211,6 +245,22 @@ export function createLetters( send: ( frame: WireFrame ) => void ) {
 				const result = decodeLetterSendResult( p );
 				if ( result.kind === "code" ) return { handled: true, notices: codeNotices( result.code ) };
 				return { handled: true, notices: [ windowNotice( "UIIT_MSG_LETTER_SENDOK" ) ] };
+			}
+			if ( frame.opcode === GROUP_LETTER_SEND_RESULT_OPCODE ) {
+				const result = decodeGroupLetterSendResult( p );
+				if ( result.kind === "code" ) return { handled: true, notices: codeNotices( result.code ) };
+				// 76C200: every failed name gets its system chat line; the
+				// banner is SENDERR only when every sent letter failed.
+				const notices: SystemNotice[] = result.failed.map( ( name ) => ({
+					key: "UIIT_MSG_LETTERERR_GUILD_FULLLETTERBOX",
+					value: 0,
+					arguments: [ name ],
+					formatKinds: [ "s" ],
+					nativeType: SYSTEM_CHAT_CHANNEL
+				}) );
+				const allFailed = result.failed.length > 0 && result.failed.length === groupSent;
+				notices.push( windowNotice( allFailed ? "UIIT_MSG_LETTERERR_SENDERR" : "UIIT_MSG_LETTER_SENDOK" ) );
+				return { handled: true, notices };
 			}
 			if ( frame.opcode === LETTER_READ_RESULT_OPCODE ) {
 				const result = decodeLetterReadResult( p );

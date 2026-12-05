@@ -19,6 +19,15 @@ way the original client reads them:
 	C->S 0x7261 send             {sized receiver, sized body}     (704730)
 	C->S 0x73F2 read             {u8 index}                       (701BE0)
 	C->S 0x70CC delete           {u8 index}                       (701CA0)
+	C->S 0x7600 group send       {u8 kind, u8 count, count x sized name,
+	                              sized body}                     (704EB0)
+	S->C 0xB600 group result     {u8 1, u8 failed, failed x sized name}
+	                              | {u8 2, u8 code}               (76C200)
+
+The group send is the write window's guild and union modes (its mode
+byte at +0x800): kind 1 letters the checked guild members, kind 2 the
+union's guild masters, picked in the MultiLetter window. Its answer
+names the recipients whose box was full, one chat line each.
 
 Sized strings are u16 length + bytes. A letter is named by its index in
 the mailbox, which the server and the client keep aligned move for move.
@@ -38,6 +47,14 @@ export const LETTER_READ_OPCODE = 0x73f2;
 export const LETTER_READ_RESULT_OPCODE = 0xb3f2;
 export const LETTER_DELETE_OPCODE = 0x70cc;
 export const LETTER_DELETE_RESULT_OPCODE = 0xb0cc;
+export const GROUP_LETTER_SEND_OPCODE = 0x7600;
+export const GROUP_LETTER_SEND_RESULT_OPCODE = 0xb600;
+
+// The group send's kind byte, the write window's mode byte at +0x800
+// (607B80 into 704EB0): guild mode letters the checked guild members,
+// union mode the union's guild masters.
+export const GROUP_LETTER_GUILD = 1;
+export const GROUP_LETTER_UNION = 2;
 
 // The mailbox cap: the 0x14 of the panel's ": %d / %d" count (605C00).
 export const LETTER_MAILBOX_LIMIT = 20;
@@ -218,6 +235,18 @@ export function decodeLetterList( payload: Uint8Array ): readonly LetterRow[] | 
 
 /*
 ================
+GroupLetterResult
+
+The group send's answer: the names whose boxes were full (empty when
+every letter landed), or a notice code.
+================
+*/
+export type GroupLetterResult =
+	| { readonly kind: "ok"; readonly failed: readonly string[]; }
+	| { readonly kind: "code"; readonly code: number; };
+
+/*
+================
 decodeLetterEvent
 
 A 0x3F9A letter event, or null for the friend lane's cases.
@@ -253,6 +282,28 @@ export function decodeLetterSendResult( payload: Uint8Array ): LetterResult {
 		return { kind: "ok", index: -1 };
 	}
 	return readCode( reader, result, "letter send result" );
+}
+
+/*
+================
+decodeGroupLetterSendResult
+
+76C200: result 1 carries the failed recipients' names; result 2 is the
+notice code lane every other answer uses.
+================
+*/
+export function decodeGroupLetterSendResult( payload: Uint8Array ): GroupLetterResult {
+	const reader = letterReader( payload, "group letter send result" );
+	const result = reader.u8();
+	if ( result === 1 ) {
+		const count = reader.u8();
+		const failed: string[] = [];
+		for ( let i = 0; i < count; i++ ) failed.push( reader.text() );
+		reader.done();
+		return { kind: "ok", failed };
+	}
+	const error = readCode( reader, result, "group letter send result" );
+	return { kind: "code", code: error.kind === "code" ? error.code : 0 };
 }
 
 /*
@@ -316,6 +367,39 @@ export function letterSend( receiver: string, body: string ): WireFrame | null {
 	payload.set( to, 0 );
 	payload.set( text, to.length );
 	return { opcode: LETTER_SEND_OPCODE, payload };
+}
+
+/*
+================
+groupLetterSend
+
+The C->S 0x7600 group letter (704EB0): kind, recipient count, the sized
+recipient names, then the sized body. Null for a send the write window
+would not make: an unknown kind, more names than the count byte holds,
+an empty name, or a body outside the edit cap. An empty recipient list
+is sendable - the original composes it from an unchecked picker and
+lets the server answer.
+================
+*/
+export function groupLetterSend( kind: number, names: readonly string[], body: string ): WireFrame | null {
+	if ( kind !== GROUP_LETTER_GUILD && kind !== GROUP_LETTER_UNION ) return null;
+	if ( names.length > 0xff ) return null;
+	const text = sizedText( body );
+	if ( text.length === 2 || text.length - 2 > LETTER_BODY_LIMIT ) return null;
+	const parts: Uint8Array[] = [ Uint8Array.of( kind, names.length ) ];
+	for ( const name of names ) {
+		const sized = sizedText( name );
+		if ( sized.length === 2 ) return null;
+		parts.push( sized );
+	}
+	parts.push( text );
+	const payload = new Uint8Array( parts.reduce( ( sum, part ) => sum + part.length, 0 ) );
+	let at = 0;
+	for ( const part of parts ) {
+		payload.set( part, at );
+		at += part.length;
+	}
+	return { opcode: GROUP_LETTER_SEND_OPCODE, payload };
 }
 
 /*

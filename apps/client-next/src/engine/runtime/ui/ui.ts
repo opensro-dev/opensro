@@ -35,6 +35,11 @@ const SPEECH_BOARD_WIDTH = 200;
 // the one multiline letter control.
 const LETTER_VISIBLE_ROWS = 11;
 const LETTER_BODY_EDIT = "letter-body";
+// The Letter tab's group-letter gates (CIFLetterBox_RefreshGuildSend-
+// Permissions, 607D60): the guild letter arms at guild level 3, the
+// union letter at 4 - the levels the server answers 0x15 below (#5749).
+const LETTER_GUILD_LEVEL = 3;
+const LETTER_UNION_LEVEL = 4;
 // Port-only, not native (v1.696 interface, #5118): the community window's
 // block tab draws inside the guild shell; the note tab draws the v1.696
 // mailbox list over the v1.150 letter wire (its item mail, group letters and
@@ -143,10 +148,13 @@ import {
 	friendNameOrder
 } from "@/engine/foundation/gameplay/friends";
 import {
+	GROUP_LETTER_GUILD,
+	GROUP_LETTER_UNION,
 	LETTER_BODY_LIMIT,
 	LETTER_MAILBOX_LIMIT,
 	LETTER_RECEIVER_LIMIT,
 	clampLetterText,
+	groupLetterSend,
 	letterSend,
 	letterTime,
 	letterTimeKey,
@@ -1874,13 +1882,82 @@ export function createUi( ports: UiPorts ) {
 	// the list scroll and sort, the write window's draft, and the letter the
 	// delete box asks about (-1 when none).
 	let letterSelected = -1, letterOffset = 0, letterSortByTime = false, letterSortDescending = false;
-	let letterDraft: { receiver: string; body: string; } | null = null, letterDeleting = -1;
+	// A draft's mode is the write window's own (607B80): 0 addresses the
+	// typed receiver, 1 and 2 send to the picker's checked names.
+	let letterDraft: { receiver: string; body: string; mode: number; } | null = null, letterDeleting = -1;
+	// The MultiLetter picker (CIFMultiLetter, opened by 607AA0/607B10):
+	// the kind it lists, its checked recipient names and its name sort.
+	let letterPicker: { kind: number; checked: ReadonlySet<string>; byName: boolean; } | null = null,
+		letterPickerOffset = 0;
+	/*
+	================
+	letterGroupArmed
+
+	Whether one group-letter command is armed (607D60): the guild
+	letter at guild level 3, the union letter at 4, the levels the
+	server answers 0x15 below. Leaving a guild, or dropping below the
+	level, disarms - and the picker it opened goes with it.
+	================
+	*/
+	function letterGroupArmed( kind: number ): boolean {
+		const guild = view?.gameplay?.social?.guild;
+		if ( !guild ) return false;
+		return kind === GROUP_LETTER_GUILD ? guild.level >= LETTER_GUILD_LEVEL : guild.level >= LETTER_UNION_LEVEL;
+	}
+	/*
+	================
+	letterPickerEntries
+
+	The picker's rows (60EBF0): guild mode lists the guild's members,
+	union mode the union guilds' masters, each with the model its race
+	mark reads. The name sort (the header's second button) reorders
+	them; the roster's own order stands otherwise.
+	================
+	*/
+	function letterPickerEntries(): readonly { name: string; model: number; }[] {
+		const social = view?.gameplay?.social;
+		if ( !letterPicker || !social ) return [];
+		const entries = letterPicker.kind === GROUP_LETTER_GUILD ?
+			(social.guild?.members ?? []).map( m => ({ name: m.name, model: m.model }) ) :
+			(social.alliances ?? []).map( a => ({ name: a.master, model: a.model }) );
+		if ( !letterPicker.byName ) return entries;
+		return [ ...entries ].sort( ( a, b ) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0 );
+	}
+	/*
+	================
+	letterSendDraft
+
+	The write window's send button (607B80): mode 0 addresses the typed
+	receiver, a group mode sends the picker's checked names - an empty
+	check list still sends, as the original composes it. A draft the
+	window refuses stays open with its notice (60D270); the picker
+	stands either way.
+	================
+	*/
+	function letterSendDraft() {
+		if ( !letterDraft ) return;
+		if ( letterDraft.mode === 0 ) {
+			sendGameplay( { kind: "letter-send", receiver: letterDraft.receiver, body: letterDraft.body } );
+			if ( !letterSend( letterDraft.receiver, letterDraft.body ) ) return;
+		} else {
+			const names = letterPicker && letterPicker.kind === letterDraft.mode ?
+				[ ...letterPicker.checked ] :
+				[];
+			sendGameplay( { kind: "letter-send-group", mode: letterDraft.mode, names, body: letterDraft.body } );
+			if ( !groupLetterSend( letterDraft.mode, names, letterDraft.body ) ) return;
+		}
+		letterDraft = null;
+		focus = null;
+		focusRequest = { id: null, revision: ++focusRevision, caret: 0 };
+	}
 	/*
 	================
 	letterActivate
 
 	The Letter tab's buttons: the list (605B80), the read window (609BC0:
 	reply, delete), the write window (607B80) and the delete box (605C50).
+	The guild and union commands (607AA0/607B10) open the MultiLetter
+	picker on the list; its rows check the letter's recipients.
 	A letter is named by its mailbox index throughout.
 	================
 	*/
@@ -1902,11 +1979,47 @@ export function createUi( ports: UiPorts ) {
 			letterSortByTime = byTime;
 		} else if ( id === "letter-up" ) letterOffset = Math.max( 0, letterOffset - 1 );
 		else if ( id === "letter-down" ) letterOffset++;
+		else if ( id === "letter-guild" || id === "letter-union" ) {
+			// 607AA0/607B10: the command opens its picker on the list,
+			// freshly populated - re-clicking re-reads the roster.
+			const kind = id === "letter-guild" ? GROUP_LETTER_GUILD : GROUP_LETTER_UNION;
+			if ( letterGroupArmed( kind ) ) {
+				letterPicker = { kind, checked: new Set(), byName: false };
+				letterPickerOffset = 0;
+			}
+		} else if ( id.startsWith( "letter-picker:" ) ) {
+			if ( letterPicker ) {
+				const name = id.slice( 14 );
+				const checked = new Set( letterPicker.checked );
+				if ( checked.has( name ) ) checked.delete( name );
+				else checked.add( name );
+				letterPicker = { ...letterPicker, checked };
+			}
+		} else if ( id === "letter-picker-all" ) {
+			// The header's Select: every listed name, or none when all
+			// stand checked.
+			const picker = letterPicker;
+			if ( picker ) {
+				const names = letterPickerEntries().map( entry => entry.name );
+				const all = names.length > 0 && names.every( name => picker.checked.has( name ) );
+				letterPicker = { ...picker, checked: all ? new Set<string>() : new Set( names ) };
+			}
+		} else if ( id === "letter-picker-sort" ) {
+			if ( letterPicker ) {
+				letterPicker = { ...letterPicker, byName: !letterPicker.byName };
+				letterPickerOffset = 0;
+			}
+		} else if ( id === "letter-picker-up" ) letterPickerOffset = Math.max( 0, letterPickerOffset - 1 );
+		else if ( id === "letter-picker-down" ) letterPickerOffset++;
 		else if ( id === "letter-write" || id === "letter-read-reply" ) {
 			const reading = letters && letters.reading >= 0 ? rows[letters.reading] : undefined;
-			letterDraft = { receiver: id === "letter-read-reply" ? reading?.sender ?? "" : "", body: "" };
+			// The window keeps its mode while the picker stands (607A10
+			// clears it only with no picker): a draft opened over the
+			// picker addresses its checked names, not a typed receiver.
+			const mode = letterPicker?.kind ?? 0;
+			letterDraft = { receiver: id === "letter-read-reply" ? reading?.sender ?? "" : "", body: "", mode };
 			if ( id === "letter-read-reply" ) sendGameplay( { kind: "letter-close" } );
-			focus = id === "letter-read-reply" ? LETTER_BODY_EDIT : "letter-receiver";
+			focus = mode !== 0 || id === "letter-read-reply" ? LETTER_BODY_EDIT : "letter-receiver";
 			selection = [ 0, 0 ];
 			focusRequest = { id: focus, revision: ++focusRevision, caret: 0 };
 		} else if ( id === "letter-read" ) {
@@ -1916,16 +2029,8 @@ export function createUi( ports: UiPorts ) {
 		} else if ( id === "letter-read-delete" ) {
 			if ( letters && rows[letters.reading] ) letterDeleting = letters.reading;
 		} else if ( id === "letter-read-close" ) sendGameplay( { kind: "letter-close" } );
-		else if ( id === "letter-write-send" && letterDraft ) {
-			sendGameplay( { kind: "letter-send", receiver: letterDraft.receiver, body: letterDraft.body } );
-			// A refused draft stays open with its notice (60D270); only a draft
-			// that leaves as a frame closes.
-			if ( letterSend( letterDraft.receiver, letterDraft.body ) ) {
-				letterDraft = null;
-				focus = null;
-				focusRequest = { id: null, revision: ++focusRevision, caret: 0 };
-			}
-		} else if ( id === "letter-write-cancel" ) {
+		else if ( id === "letter-write-send" ) letterSendDraft();
+		else if ( id === "letter-write-cancel" ) {
 			letterDraft = null;
 			focus = null;
 			focusRequest = { id: null, revision: ++focusRevision, caret: 0 };
@@ -3447,6 +3552,7 @@ export function createUi( ports: UiPorts ) {
 		blockOffset = 0;
 		friendDialog = null;
 		letterDraft = null;
+		letterPicker = null;
 		letterDeleting = -1;
 		petNameDialog = null;
 		if ( shopDialog || shopWarning ) closeShopDialog();
@@ -3652,6 +3758,8 @@ export function createUi( ports: UiPorts ) {
 		letterSelected = -1;
 		letterOffset = 0;
 		letterDraft = null;
+		letterPicker = null;
+		letterPickerOffset = 0;
 		letterDeleting = -1;
 		guideIconsHud.resetLetterAlarm();
 		petNameDialog = null;
@@ -9619,7 +9727,22 @@ export function createUi( ports: UiPorts ) {
 				dirty = true;
 				return;
 			}
+			if ( event.kind === "drag" && event.id === "letter-picker-thumb" && panel === "Guild" ) {
+				const extra = Math.max( 0, letterPickerEntries().length - LETTER_VISIBLE_ROWS );
+				letterPickerOffset = Math.max(
+					0,
+					Math.min( extra, letterPickerOffset + event.dy * extra / FRIEND_SCROLL_TRACK )
+				);
+				dirty = true;
+				return;
+			}
 			if ( event.kind === "scroll" && panel === "Guild" && guildTab === 5 ) {
+				const pickerArea = letterPicker ? controls.find( c => c.id === "letter-picker-list" ) : undefined;
+				if ( pickerArea && containsPoint( pickerArea.rect, event.x, event.y ) ) {
+					letterPickerOffset = Math.max( 0, letterPickerOffset + Math.sign( event.delta ) );
+					dirty = true;
+					return;
+				}
 				const area = controls.find( c => c.id === "letter-list" );
 				if ( area && containsPoint( area.rect, event.x, event.y ) ) {
 					letterOffset = Math.max( 0, letterOffset + Math.sign( event.delta ) );
@@ -23951,78 +24074,95 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				CIFLetter (ifletter.txt) and its CIFLetterSlot rows (ifletterslot.txt,
 				60C9B0): race mark, sender and receive time, an unread letter's text
 				drawn heavier (60C7E0's style bit), the ": n / 20" count and the five
-				commands. Guild and union letters (44, 45) need a server lane the
-				port does not have, so they stay disabled (inference: v1.150 arms
-				them only for a guild or union master, CIFLetterBox 607D60).
+				commands. The Guild and Union commands (44, 45) open the MultiLetter
+				picker over the list (607AA0/607B10) and arm by guild level alone
+				(607D60): guild at level 3, union at 4 - the levels the server
+				answers 0x15 below (#5749).
 				================
 				*/
 				function letterPage( page: AuthoredLayout, slot: AuthoredLayout, gx: number, gy: number ) {
 					const rows = letterOrder( game?.letters?.rows ?? [] ),
 						at = ( id: number ) => Object.values( page ).find( n => n.id === id )!,
 						slotAt = ( id: number ) => Object.values( slot ).find( n => n.id === id )!;
+					// 607D60 refreshes the gates as the tab draws: a picker
+					// whose command has disarmed dies with the refresh.
+					if ( letterPicker && !letterGroupArmed( letterPicker.kind ) ) letterPicker = null;
 					if ( !rows.some( entry => entry.index === letterSelected ) ) letterSelected = -1;
 					letterOffset = Math.max(
 						0,
 						Math.min( Math.max( 0, rows.length - LETTER_VISIBLE_ROWS ), letterOffset )
 					);
 					const first = Math.round( letterOffset );
-					nativePage( page, gx, gy, [ 12, 21, 22, 41, 42, 43, 44, 45, 51, 55, 60 ] );
+					nativePage(
+						page,
+						gx,
+						gy,
+						letterPicker ?
+							[ 12, 41, 42, 43, 44, 45, 51, 55, 60 ] :
+							[ 12, 21, 22, 41, 42, 43, 44, 45, 51, 55, 60 ]
+					);
 					authoredText( at( 12 ), gx, gy, ": " + rows.length + " / " + LETTER_MAILBOX_LIMIT );
-					authoredLabeledButton( at( 21 ), gx, gy, "letter-sort-sender", hudCopy( at( 21 ).text ) );
-					authoredLabeledButton( at( 22 ), gx, gy, "letter-sort-time", hudCopy( at( 22 ).text ) );
-					const list = at( 30 ), lx = gx + list.rect[0], ly = gy + list.rect[1];
-					const select = nativeImage( ROOT + "interface/guild/gil_bar02_select.ddj" ),
-						deselect = nativeImage( ROOT + "interface/guild/gil_bar02_deselect.ddj" );
-					paths.push( select, deselect );
-					controls.push( {
-						id: "letter-list",
-						label: hudCopy( "UIIT_STT_LETTER" ),
-						rect: [ lx, ly, list.rect[2], list.rect[3] ],
-						kind: "button"
-					} );
-					for ( let i = 0; i < LETTER_VISIBLE_ROWS; i++ ) {
-						const entry = rows[first + i], r: UiRect = [ lx, ly + i * FRIEND_ROW_STEP, 312, 24 ];
-						if ( resources.has( select ) && resources.has( deselect ) ) {
-							rect( r, white, entry && entry.index === letterSelected ? select : deselect );
-						}
-						if ( !entry ) continue;
-						authoredImage(
-							slotAt( 9 ),
-							lx,
-							r[1],
-							slotAt( 9 ).texture.replace(
-								"china",
-								hudData!.countries[entry.row.modelRefId] === 1 ? "europe" : "china"
-							)
-						);
-						const time = letterTimeText( entry.row.received );
-						// 60C7E0: an unread letter's sender and time carry the heavier
-						// style; one extra pixel of the same text stands in for it.
-						for ( const dx of entry.row.read ? [ 0 ] : [ 0, 1 ] ) {
-							authoredText( slotAt( 10 ), lx + dx, r[1], entry.row.sender );
-							authoredText( slotAt( 11 ), lx + dx, r[1], time );
-						}
+					if ( letterPicker ) {
+						// The picker stands where the mailbox list stands;
+						// its own header replaces the sort buttons.
+						letterPickerList( page, gx, gy );
+					} else {
+						authoredLabeledButton( at( 21 ), gx, gy, "letter-sort-sender", hudCopy( at( 21 ).text ) );
+						authoredLabeledButton( at( 22 ), gx, gy, "letter-sort-time", hudCopy( at( 22 ).text ) );
+						const list = at( 30 ), lx = gx + list.rect[0], ly = gy + list.rect[1];
+						const select = nativeImage( ROOT + "interface/guild/gil_bar02_select.ddj" ),
+							deselect = nativeImage( ROOT + "interface/guild/gil_bar02_deselect.ddj" );
+						paths.push( select, deselect );
 						controls.push( {
-							id: "letter-row:" + entry.index,
-							label: entry.row.sender + " " + time,
-							rect: r,
+							id: "letter-list",
+							label: hudCopy( "UIIT_STT_LETTER" ),
+							rect: [ lx, ly, list.rect[2], list.rect[3] ],
 							kind: "button"
 						} );
+						for ( let i = 0; i < LETTER_VISIBLE_ROWS; i++ ) {
+							const entry = rows[first + i], r: UiRect = [ lx, ly + i * FRIEND_ROW_STEP, 312, 24 ];
+							if ( resources.has( select ) && resources.has( deselect ) ) {
+								rect( r, white, entry && entry.index === letterSelected ? select : deselect );
+							}
+							if ( !entry ) continue;
+							authoredImage(
+								slotAt( 9 ),
+								lx,
+								r[1],
+								slotAt( 9 ).texture.replace(
+									"china",
+									hudData!.countries[entry.row.modelRefId] === 1 ? "europe" : "china"
+								)
+							);
+							const time = letterTimeText( entry.row.received );
+							// 60C7E0: an unread letter's sender and time carry the heavier
+							// style; one extra pixel of the same text stands in for it.
+							for ( const dx of entry.row.read ? [ 0 ] : [ 0, 1 ] ) {
+								authoredText( slotAt( 10 ), lx + dx, r[1], entry.row.sender );
+								authoredText( slotAt( 11 ), lx + dx, r[1], time );
+							}
+							controls.push( {
+								id: "letter-row:" + entry.index,
+								label: entry.row.sender + " " + time,
+								rect: r,
+								kind: "button"
+							} );
+						}
+						const scroll = chatScrollbar(
+							"letter",
+							[ lx + list.rect[2] - 16, ly + 16, 16, FRIEND_SCROLL_TRACK ],
+							Math.max( LETTER_VISIBLE_ROWS, rows.length ),
+							LETTER_VISIBLE_ROWS,
+							Math.max( 0, rows.length - LETTER_VISIBLE_ROWS ) - letterOffset,
+							resources.size,
+							full,
+							hover,
+							pressed
+						);
+						paths.push( ...scroll.paths );
+						quads.push( ...scroll.quads );
+						controls.push( ...scroll.controls );
 					}
-					const scroll = chatScrollbar(
-						"letter",
-						[ lx + list.rect[2] - 16, ly + 16, 16, FRIEND_SCROLL_TRACK ],
-						Math.max( LETTER_VISIBLE_ROWS, rows.length ),
-						LETTER_VISIBLE_ROWS,
-						Math.max( 0, rows.length - LETTER_VISIBLE_ROWS ) - letterOffset,
-						resources.size,
-						full,
-						hover,
-						pressed
-					);
-					paths.push( ...scroll.paths );
-					quads.push( ...scroll.quads );
-					controls.push( ...scroll.controls );
 					authoredLabeledButton( at( 41 ), gx, gy, "letter-write", hudCopy( at( 41 ).text ) );
 					authoredLabeledButton(
 						at( 42 ),
@@ -24040,9 +24180,115 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						hudCopy( at( 43 ).text ),
 						letterSelected < 0
 					);
-					authoredLabeledButton( at( 44 ), gx, gy, "letter-guild", hudCopy( at( 44 ).text ), true );
-					authoredLabeledButton( at( 45 ), gx, gy, "letter-union", hudCopy( at( 45 ).text ), true );
+					authoredLabeledButton(
+						at( 44 ),
+						gx,
+						gy,
+						"letter-guild",
+						hudCopy( at( 44 ).text ),
+						!letterGroupArmed( GROUP_LETTER_GUILD )
+					);
+					authoredLabeledButton(
+						at( 45 ),
+						gx,
+						gy,
+						"letter-union",
+						hudCopy( at( 45 ).text ),
+						!letterGroupArmed( GROUP_LETTER_UNION )
+					);
 					letterChildWindow();
+				}
+				/*
+				================
+				letterPickerList
+
+				The MultiLetter picker (ifmultiletter.txt over ifletter's
+				control 60): the Select and name-sort header (21, 22) and
+				ifmultiletterslot rows - checkbox (10), race mark (11),
+				name (12) - over the list rect the mailbox uses, scrolled
+				the same way. The slot file leaves the race mark's texture
+				to the code; it is the kindred icon every other row reads.
+				================
+				*/
+				function letterPickerList( page: AuthoredLayout, gx: number, gy: number ) {
+					const multi = hudData?.windows?.ifmultiletter, multiSlot = hudData?.windows?.ifmultiletterslot;
+					if ( !multi || !multiSlot || !letterPicker ) return;
+					const at = ( id: number ) => Object.values( page ).find( n => n.id === id )!,
+						multiAt = ( id: number ) => Object.values( multi ).find( n => n.id === id )!,
+						slotAt = ( id: number ) => Object.values( multiSlot ).find( n => n.id === id )!;
+					const area = at( 60 ), px = gx + area.rect[0], py = gy + area.rect[1];
+					const list = multiAt( 30 ), lx = px + list.rect[0], ly = py + list.rect[1];
+					const picker = letterPicker, entries = letterPickerEntries();
+					letterPickerOffset = Math.max(
+						0,
+						Math.min( Math.max( 0, entries.length - LETTER_VISIBLE_ROWS ), letterPickerOffset )
+					);
+					const first = Math.round( letterPickerOffset );
+					authoredLabeledButton( multiAt( 21 ), px, py, "letter-picker-all", hudCopy( multiAt( 21 ).text ) );
+					authoredLabeledButton(
+						multiAt( 22 ),
+						px,
+						py,
+						"letter-picker-sort",
+						hudCopy( "UIIT_CTL_GUILD_NAME" )
+					);
+					const select = nativeImage( ROOT + "interface/guild/gil_bar02_select.ddj" ),
+						deselect = nativeImage( ROOT + "interface/guild/gil_bar02_deselect.ddj" );
+					paths.push( select, deselect );
+					controls.push( {
+						id: "letter-picker-list",
+						label: hudCopy( "UIIT_STT_LETTER" ),
+						rect: [ lx, ly, list.rect[2], list.rect[3] ],
+						kind: "button"
+					} );
+					for ( let i = 0; i < LETTER_VISIBLE_ROWS; i++ ) {
+						const entry = entries[first + i];
+						if ( !entry ) continue;
+						const r: UiRect = [ lx, ly + i * FRIEND_ROW_STEP, 312, 24 ],
+							checked = picker.checked.has( entry.name );
+						if ( resources.has( select ) && resources.has( deselect ) ) {
+							rect( r, white, deselect );
+						}
+						image(
+							[ lx + slotAt( 10 ).rect[0], r[1] + slotAt( 10 ).rect[1], 16, 16 ],
+							nativeImageState(
+								ROOT + "interface/ifcommon/com_checkbutton.ddj",
+								checked ? "_on" : "_off"
+							)
+						);
+						const race = { ...slotAt( 11 ), texture: "interface/ifcommon/com_kindred_china16.ddj" };
+						authoredImage(
+							race,
+							lx,
+							r[1],
+							race.texture.replace(
+								"china",
+								hudData!.countries[entry.model] === 1 ? "europe" : "china"
+							)
+						);
+						authoredText( slotAt( 12 ), lx, r[1], entry.name );
+						controls.push( {
+							id: "letter-picker:" + entry.name,
+							label: entry.name,
+							rect: r,
+							kind: "button",
+							selected: checked
+						} );
+					}
+					const scroll = chatScrollbar(
+						"letter-picker",
+						[ lx + list.rect[2] - 16, ly + 16, 16, FRIEND_SCROLL_TRACK ],
+						Math.max( LETTER_VISIBLE_ROWS, entries.length ),
+						LETTER_VISIBLE_ROWS,
+						Math.max( 0, entries.length - LETTER_VISIBLE_ROWS ) - letterPickerOffset,
+						resources.size,
+						full,
+						hover,
+						pressed
+					);
+					paths.push( ...scroll.paths );
+					quads.push( ...scroll.quads );
+					controls.push( ...scroll.controls );
 				}
 				/*
 				================
@@ -24122,7 +24368,28 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					}
 					if ( !letterDraft ) return;
 					nativePage( layout, ox, oy, [ 11, 12, 20, 21 ] );
-					partyEdit( at( 20 ), ox, oy, "letter-receiver", letterDraft.receiver, LETTER_RECEIVER_LIMIT );
+					// A group mode has no receiver to type: the receiver row
+					// carries the mode's own caption, and the send reads the
+					// picker's checked names (607B80).
+					if ( letterDraft.mode !== 0 ) {
+						authoredText(
+							at( 20 ),
+							ox,
+							oy,
+							hudCopy(
+								letterDraft.mode === GROUP_LETTER_GUILD ?
+									"UIIT_CTL_LETTERERR_GUILD" :
+									"UIIT_CTL_LETTERERR_UNION"
+							)
+						);
+					} else {partyEdit(
+							at( 20 ),
+							ox,
+							oy,
+							"letter-receiver",
+							letterDraft.receiver,
+							LETTER_RECEIVER_LIMIT
+						);}
 					partyEdit( at( 21 ), ox, oy, LETTER_BODY_EDIT, letterDraft.body, LETTER_BODY_LIMIT );
 					authoredLabeledButton( at( 11 ), ox, oy, "letter-write-send", hudCopy( at( 11 ).text ) );
 					authoredLabeledButton( at( 12 ), ox, oy, "letter-write-cancel", hudCopy( at( 12 ).text ) );
@@ -24910,10 +25177,15 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						}
 						if ( guildTab === 5 ) {
 							// The Letter page reflowed: the same rows, order and actions; the
-							// read and write windows open at the screen's centre.
+							// read and write windows open at the screen's centre. The Guild
+							// and Union commands open the group-letter picker over the
+							// list, gated by guild level as the native page gates them
+							// (#5749).
 							const rows = letterOrder( game?.letters?.rows ?? [] ),
 								listTop = top + LINE_HEIGHT + 4,
 								visible = Math.max( 1, Math.floor( (bottom - 60 - listTop) / ROW_HEIGHT ) );
+							if ( letterPicker && !letterGroupArmed( letterPicker.kind ) ) letterPicker = null;
+							const picker = letterPicker;
 							if ( !rows.some( entry => entry.index === letterSelected ) ) letterSelected = -1;
 							letterOffset = Math.max(
 								0,
@@ -24926,56 +25198,125 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								inner,
 								LINE_HEIGHT
 							] );
-							controls.push( {
-								id: "letter-list",
-								label: hudCopy( "UIIT_STT_LETTER" ),
-								rect: [ left, listTop, inner, visible * ROW_HEIGHT ],
-								kind: "button"
-							} );
-							rows.slice( first, first + visible ).forEach( ( entry, i ) => {
-								const r: UiRect = [ left, listTop + i * ROW_HEIGHT, inner, ROW_HEIGHT - 1 ];
-								memberRow(
-									"letter-row:" + entry.index,
-									entry.row.sender,
-									r,
-									entry.index === letterSelected
+							const actionY = bottom - 54, fifth = Math.floor( inner / 5 );
+							if ( picker ) {
+								const entries = letterPickerEntries();
+								letterPickerOffset = Math.max(
+									0,
+									Math.min( Math.max( 0, entries.length - visible ), letterPickerOffset )
 								);
-								put( entry.row.sender, [ r[0] + 6, r[1], Math.floor( r[2] / 2 ) - 8, r[3] ] );
-								put( letterTimeText( entry.row.received ), [
-									r[0] + Math.floor( r[2] / 2 ),
-									r[1],
-									r[2] / 2 - 4,
-									r[3]
-								] );
-							} );
-							const actionY = bottom - 54, third = Math.floor( inner / 3 );
-							if ( rows.length > visible ) {
-								button( "letter-up", "<", left, actionY, 40, first === 0 );
+								const pFirst = Math.round( letterPickerOffset );
+								controls.push( {
+									id: "letter-picker-list",
+									label: hudCopy( "UIIT_STT_LETTER" ),
+									rect: [ left, listTop, inner, visible * ROW_HEIGHT ],
+									kind: "button"
+								} );
+								entries.slice( pFirst, pFirst + visible ).forEach( ( entry, i ) => {
+									const r: UiRect = [ left, listTop + i * ROW_HEIGHT, inner, ROW_HEIGHT - 1 ],
+										checked = picker.checked.has( entry.name );
+									memberRow( "letter-picker:" + entry.name, entry.name, r, false );
+									image(
+										[ r[0] + 4, r[1] + 3, 16, 16 ],
+										nativeImageState(
+											ROOT + "interface/ifcommon/com_checkbutton.ddj",
+											checked ? "_on" : "_off"
+										)
+									);
+									put( entry.name, [ r[0] + 26, r[1], r[2] - 30, r[3] ] );
+								} );
+								if ( entries.length > visible ) {
+									button( "letter-picker-up", "<", left, actionY, 40, pFirst === 0 );
+									button(
+										"letter-picker-down",
+										">",
+										left + inner - 40,
+										actionY,
+										40,
+										pFirst + visible >= entries.length
+									);
+								}
 								button(
-									"letter-down",
-									">",
-									left + inner - 40,
+									"letter-picker-all",
+									hudCopy( "UIIT_CTL_MLEAVE_SELECT" ),
+									left + 44,
 									actionY,
-									40,
-									first + visible >= rows.length
+									90
 								);
+								button(
+									"letter-picker-sort",
+									hudCopy( "UIIT_CTL_GUILD_NAME" ),
+									left + 138,
+									actionY,
+									90
+								);
+							} else {
+								controls.push( {
+									id: "letter-list",
+									label: hudCopy( "UIIT_STT_LETTER" ),
+									rect: [ left, listTop, inner, visible * ROW_HEIGHT ],
+									kind: "button"
+								} );
+								rows.slice( first, first + visible ).forEach( ( entry, i ) => {
+									const r: UiRect = [ left, listTop + i * ROW_HEIGHT, inner, ROW_HEIGHT - 1 ];
+									memberRow(
+										"letter-row:" + entry.index,
+										entry.row.sender,
+										r,
+										entry.index === letterSelected
+									);
+									put( entry.row.sender, [ r[0] + 6, r[1], Math.floor( r[2] / 2 ) - 8, r[3] ] );
+									put( letterTimeText( entry.row.received ), [
+										r[0] + Math.floor( r[2] / 2 ),
+										r[1],
+										r[2] / 2 - 4,
+										r[3]
+									] );
+								} );
+								if ( rows.length > visible ) {
+									button( "letter-up", "<", left, actionY, 40, first === 0 );
+									button(
+										"letter-down",
+										">",
+										left + inner - 40,
+										actionY,
+										40,
+										first + visible >= rows.length
+									);
+								}
 							}
-							button( "letter-write", hudCopy( "UIIT_CTL_LETTER_SEND" ), left, actionY + 28, third - 2 );
+							button( "letter-write", hudCopy( "UIIT_CTL_LETTER_SEND" ), left, actionY + 28, fifth - 2 );
 							button(
 								"letter-read",
 								hudCopy( "UIIT_STT_LETTER_READ" ),
-								left + third,
+								left + fifth,
 								actionY + 28,
-								third - 2,
+								fifth - 2,
 								letterSelected < 0
 							);
 							button(
 								"letter-delete",
 								hudCopy( "UIIT_CTL_LETTER_DELETE" ),
-								left + third * 2,
+								left + fifth * 2,
 								actionY + 28,
-								third - 2,
+								fifth - 2,
 								letterSelected < 0
+							);
+							button(
+								"letter-guild",
+								hudCopy( "UIIT_CTL_LETTERERR_GUILD" ),
+								left + fifth * 3,
+								actionY + 28,
+								fifth - 2,
+								!letterGroupArmed( GROUP_LETTER_GUILD )
+							);
+							button(
+								"letter-union",
+								hudCopy( "UIIT_CTL_LETTERERR_UNION" ),
+								left + fifth * 4,
+								actionY + 28,
+								fifth - 2,
+								!letterGroupArmed( GROUP_LETTER_UNION )
 							);
 							letterChildWindow();
 							return;

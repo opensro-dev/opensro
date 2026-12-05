@@ -4820,6 +4820,13 @@ state here before a command can claim a native wire conversation.
 				}
 				return null;
 			}
+			if ( command.kind === "letter-send-group" ) {
+				for ( const notice of letters.sendGroup( command.mode, command.names, command.body ) ) {
+					notices = [ ...notices.slice( -99 ), { ...notice, sequence: ++noticeSequence } ];
+					dirty = true;
+				}
+				return null;
+			}
 			if ( command.kind === "letter-read" ) {
 				letters.read( command.index );
 				dirty = true;
