@@ -95,3 +95,20 @@ func TestGMSetSpeedScalesATransformedGM(t *testing.T) {
 		t.Fatalf("masked GM speeds %v/%v, want %v/%v", walk, run, 2*maskWalk, 2*maskRun)
 	}
 }
+
+/*
+================
+TestGMSetSpeedIsOnUnlessTurnedOff
+
+A local server sets no Nomad variables: unset, /SETSPEED follows the
+shard settings' default (on), and only an explicit off refuses it.
+================
+*/
+func TestGMSetSpeedIsOnUnlessTurnedOff(t *testing.T) {
+	for value, want := range map[string]bool{"": true, "on": true, "1": true, "off": false, "0": false, "FALSE": false} {
+		t.Setenv(EnvGMSetSpeed, value)
+		if got := GMSetSpeedFromEnv(); got != want {
+			t.Fatalf("%s=%q: /SETSPEED on = %v, want %v", EnvGMSetSpeed, value, got, want)
+		}
+	}
+}
