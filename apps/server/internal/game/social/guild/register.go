@@ -228,7 +228,7 @@ func Register(hub *transport.Hub, deps Dependencies, presence Presence, managers
 			return
 		}
 		guildID := characterGuild(actor)
-		outcome := HandleLeave(deps, divisionID, actor, payload, storageHolderName(managers, divisionID, guildID))
+		outcome := HandleLeave(deps, divisionID, actor, payload, storageHolderName(managers, divisionID, guildID), unions)
 		if outcome.Refusal != "" && outcome.AckPayload != nil {
 			_ = s.Send(OpGuildLeaveAck, outcome.AckPayload)
 		}

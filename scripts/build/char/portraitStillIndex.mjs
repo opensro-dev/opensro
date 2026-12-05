@@ -3,8 +3,8 @@
 
 portraitStillIndex.mjs - which published still a portrait cache key names
 
-A monster portrait is drawn once per renderer fingerprint and monster
-(buildMonsterPortraitAssets.mjs monsterPortraitCacheKey), and published
+A monster portrait is drawn once per description (buildMonsterPortraitAssets.mjs
+portraitStillKey), and published
 under the SHA-256 of its PNG bytes. Until 2026-12-03 the cache kept the
 drawn bytes too, a second copy of every still, keyed by who asked: a
 fingerprint move wrote all 4,235 stills again under new names, each

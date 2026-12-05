@@ -7,14 +7,28 @@ Port-only, not native. The hunting guide and website catalogue share this
 asset family's content-addressed manifest: all monster references, including
 uniques and aliases, as 384px transparent PNGs. The production viewer owns
 framing, lighting, material selection and readiness; this family owns the
-cache and publication ledger. Licensed images never enter source control.
+cache and publication ledger. What a description, a still's key and its
+cache record are is monsterPortraitStills.mjs; this family draws and
+publishes by them. Licensed images never enter source control.
 
 A published still is named by its own PNG bytes, so an unchanged portrait
 keeps its name (and its pack) across builds whose other inputs moved
-(#3104). The renderer fingerprint below only decides whether a still must
-be drawn again; the cache outside the public tree holds which published
-still each key drew (portraitStillIndex.mjs), never a second copy of its
-bytes.
+(#3104). The cache outside the public tree holds which published still
+each key drew (portraitStillIndex.mjs), never a second copy of its bytes.
+
+One still serves every reference whose drawn picture is the same
+(#5204 item 3 PR B): the viewer describes what decides a still's pixels
+(viewer-queries.ts StillDescription), this family draws one
+representative per description, and on a build that draws at all, up to
+VERIFY_DRAW_COUNT non-representatives are drawn too and must come out
+byte-identical, or the build stops naming both references. A still's
+cache key names the draw path's code (exportsCodeHash over the viewer's
+draw entry, not the whole client tree), the description's hash, the
+digests of the files the still reads and this builder - so an unrelated
+client edit, model or effect redraws nothing. A cached build stays
+browser-free: each reference's description is recorded at draw time
+(the description record), keyed by the code and the viewer's data; a
+build whose record is stale must draw, and so redescribe.
 The catalogue's switch to this manifest and retirement of its old publishing
 stage are a maintainer follow-up after this family lands.
 
@@ -30,11 +44,10 @@ they were drawn by an older renderer.
 
 ===========================================================================
 */
-import { createHash } from "node:crypto";
-import { readFile, readdir, stat } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { launchProbeBrowser } from "../../lib/probeBrowser.mjs";
-import { generatedRoot, publicRoot } from "../world/paths.mjs";
+import { publicRoot } from "../world/paths.mjs";
 import { npcManifestModels } from "../shared/npcManifest.mjs";
 import { containedPublicFile } from "../shared/assetPaths.mjs";
 import { writeIntoPublicTree } from "../shared/publicWrite.mjs";
@@ -46,25 +59,25 @@ import { compareText } from "../shared/textOrder.mjs";
 import { sha256Hex } from "../shared/hash.mjs";
 import { finishIndex, INDEX_NAME, keepOnly, lookupStill, noteStill, openStillIndex } from "./portraitStillIndex.mjs";
 import {
-	EFFECT_PROGRAM_INDEX,
-	effectProgramIndexFiles
-} from "../../../apps/client-next/src/engine/foundation/assets/effect-programs.ts";
+	DESCRIPTION_RECORD,
+	descriptionHash,
+	descriptionRecordTrusted,
+	MONSTER_PORTRAIT_PREFIX,
+	monsterPortraitPublishedPath,
+	movedParts,
+	PORTRAIT_CACHE_ROOT,
+	portraitKeyParts,
+	portraitStillKey,
+	readDescriptionRecord,
+	stillReadsDigest,
+	writeDescriptionRecord
+} from "./monsterPortraitStills.mjs";
 
-const PREFIX = "/assets/npc/hunting-portraits/";
-// Drawn stills wait here between builds, outside the public tree: only the
-// content-named publication below is ever claimed or packed.
-const CACHE_ROOT = path.join( generatedRoot, "hunting-portrait-cache" );
 const CLIENT = path.resolve( import.meta.dirname, "../../../apps/client-next" );
-// The client files the viewer loaded on its last complete draw
-// (recordRendererClosure): the code every cached still depends on.
-const RENDERER_CLOSURE = path.join( CACHE_ROOT, "renderer-closure.json" );
-const RENDERER_CLOSURE_FORMAT = "sro-portrait-renderer-closure";
-// A cached still whose key the current fingerprint and rows no longer
-// produce is dropped once it has been idle this long: the age keeps a
-// concurrent build of an older branch (another fingerprint) from losing
-// stills it is still drawing (#5029, the block-texture rule of #5033).
-// What a closure file that no longer exists hashes as.
-const MISSING_FILE = Buffer.from( "\0missing\0" );
+// A cached still whose key the current parts and rows no longer produce
+// is dropped once it has been idle this long: the age keeps a concurrent
+// build of an older branch (another key) from losing stills it is still
+// drawing (#5029, the block-texture rule of #5033).
 export const MONSTER_PORTRAIT_SIZE = 384;
 // A cached or published still at or under this many bytes is a torn write,
 // not a PNG: the family and its cache check treat it as absent.
@@ -78,27 +91,27 @@ const PORTRAIT_DRAW_LANES = 4;
 // same inputs (#5658). A model that cannot draw fails every attempt.
 const LANE_DRAW_ATTEMPTS = 2;
 const PNG_DATA_URL = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/;
-// The renderer fingerprint's parts, in the order the key hashes them
-// (monsterPortraitFingerprintParts).
-const FINGERPRINT_PARTS = [ "code", "viewerData", "effects", "models", "builder" ];
+// Non-representatives drawn to verify a description group on a build
+// that draws at all (#5204 item 3 PR B, the 2026-12-03 ruling's K).
+const VERIFY_DRAW_COUNT = 8;
+// Authored material kinds drawn under their own BMT slot; every other
+// reference draws the base material (slot 0, monsterPortraitReferences).
+const PORTRAIT_MATERIAL_KINDS = [ 1, 3, 4 ];
+// The published manifest's format tag (writePortraitManifest).
+const PORTRAIT_MANIFEST_FORMAT = "sro-hunting-portraits";
+// The published manifest's version: rows are [refObjId, public path]
+// pairs and missing lists the references without a still.
+const PORTRAIT_MANIFEST_VERSION = 1;
 // The last build's parts, so a redraw can name the part that moved.
-const FINGERPRINT_RECORD = path.join( CACHE_ROOT, "fingerprint-parts.json" );
+const FINGERPRINT_RECORD = path.join( PORTRAIT_CACHE_ROOT, "fingerprint-parts.json" );
 // Everything the cache folder may hold: the still index and the two records.
-const CACHE_FILES = new Set( [ INDEX_NAME, path.basename( RENDERER_CLOSURE ), path.basename( FINGERPRINT_RECORD ) ] );
+const CACHE_FILES = new Set( [
+	INDEX_NAME,
+	path.basename( DESCRIPTION_RECORD ),
+	path.basename( FINGERPRINT_RECORD )
+] );
 // The viewport of one still's page.
 const STILL_VIEWPORT = { width: MONSTER_PORTRAIT_SIZE, height: MONSTER_PORTRAIT_SIZE };
-// The viewer page's own files, keyed beside its code closure.
-const VIEWER_PAGE_FILES = [ "src/viewer.ts", "viewer.html" ];
-const VIEWER_MANIFESTS = [
-	"assets/char/roster.json",
-	"assets/npc/manifest.json",
-	"assets/data/missionPresentation.json",
-	"assets/audio/effectsound.json",
-	"assets/anim/manifest.json",
-	"assets/itemdrop/manifest.json",
-	"assets/data/skillAudioData.json",
-	"assets/data/characterActionData.json"
-];
 
 /*
 ================
@@ -112,7 +125,7 @@ export function monsterPortraitReferences( manifest ) {
 	return Object.values( npcManifestModels( manifest ) ).filter( row =>
 		row.kind === "monster" && Number.isInteger( row.refObjId ) && row.refObjId > 0
 	).sort( ( a, b ) => a.refObjId - b.refObjId ).map( row => {
-		const slot = [ 1, 3, 4 ].includes( row.materialKind ) ? row.materialKind : 0;
+		const slot = PORTRAIT_MATERIAL_KINDS.includes( row.materialKind ) ? row.materialKind : 0;
 		return {
 			refObjId: row.refObjId,
 			// Named only when the manifest names the row: an undefined
@@ -121,294 +134,6 @@ export function monsterPortraitReferences( manifest ) {
 			glb: row.materialVariants?.[String( slot )] ?? row.glb
 		};
 	} );
-}
-
-/*
-================
-monsterPortraitCacheKey
-
-What decides a still is drawn again: the renderer fingerprint and the
-reference. The key names only the cache file, never a publication.
-================
-*/
-export function monsterPortraitCacheKey( fingerprint, refObjId ) {
-	return createHash( "sha256" ).update( fingerprint ).update( String( refObjId ) ).digest( "hex" );
-}
-
-/*
-================
-monsterPortraitPublishedPath
-
-The public name of a still: the SHA-256 of its PNG bytes. Same bytes,
-same name, whatever else the build changed; a redrawn still that comes
-out byte-identical keeps the name its players already hold (#3104).
-================
-*/
-export function monsterPortraitPublishedPath( bytes ) {
-	return PREFIX + sha256Hex( bytes ) + ".png";
-}
-
-/*
-================
-readPortraitAsset
-
-Resolve published dependencies through the shared containment boundary.
-================
-*/
-async function readPortraitAsset( publicPath ) {
-	return readFile( containedPublicFile( publicRoot, publicPath ) );
-}
-
-/*
-================
-monsterPortraitRendererFingerprint
-
-The viewer's owners and presentation inputs invalidate cached stills. Include
-the NPC resources too: a riding unique's still depends on its mount's bytes.
-Ambient effects are drawn by the viewer; both their programs and referenced
-texture bytes must invalidate a still, even when no model changed.
-
-The viewer's code is the closure when one is recorded: the client files it
-loaded on its last complete draw, plus the lockfile that pins the compiler.
-Without one it is the whole src/engine tree, so the first build after a cold
-cache still keys on every file. The whole tree moved with any client change:
-r204m's six UI files (#4356) redrew all 1,102 stills, 89 s of a no-asset
-freeze. The client has no import.meta.glob and no computed import(), so a
-module can only join the viewer's graph through a change to a file already
-in it, which misses the key and records the new closure.
-
-The key is the digest of named parts (monsterPortraitFingerprintParts), so
-a build that redraws can say which part moved (#5204: run 9 redrew every
-still and logged no reason).
-================
-*/
-export async function monsterPortraitRendererFingerprint( manifest, readAsset = readPortraitAsset, options = {} ) {
-	return fingerprintOfParts( await monsterPortraitFingerprintParts( manifest, readAsset, options ) );
-}
-
-/*
-================
-monsterPortraitFingerprintParts
-
-The fingerprint's parts, each a sha256: the viewer's code, the viewer's
-data manifests, the effect programs and textures, the NPC models, and
-this builder.
-================
-*/
-export async function monsterPortraitFingerprintParts(
-	manifest,
-	readAsset = readPortraitAsset,
-	{ client = CLIENT, closure = null } = {}
-) {
-	return {
-		code: await viewerCodeHash( client, closure ),
-		viewerData: await assetsHash( VIEWER_MANIFESTS.map( file => "/" + file ), readAsset ),
-		effects: await effectsHash( readAsset ),
-		models: await assetsHash( portraitModelPaths( manifest ), readAsset ),
-		builder: sha256Hex( await readFile( import.meta.filename ) )
-	};
-}
-
-/*
-================
-fingerprintOfParts
-================
-*/
-function fingerprintOfParts( parts ) {
-	const hash = createHash( "sha256" );
-	for ( const name of FINGERPRINT_PARTS ) hash.update( name ).update( "\0" ).update( parts[name] ).update( "\0" );
-	return hash.digest( "hex" );
-}
-
-/*
-================
-movedParts
-
-The parts that differ from the last build's, or null when none was
-recorded.
-================
-*/
-export function movedParts( previous, parts ) {
-	if ( !previous ) return null;
-	return FINGERPRINT_PARTS.filter( name => previous[name] !== parts[name] );
-}
-
-/*
-================
-viewerCodeHash
-
-The recorded closure plus the lockfile, or the whole src/engine tree when
-no closure is recorded; with the page entry and its HTML either way.
-================
-*/
-async function viewerCodeHash( client, closure ) {
-	const hash = createHash( "sha256" );
-	if ( closure ) {
-		hash.update( "closure\n" );
-		for ( const file of [ ...closure, "../../pnpm-lock.yaml" ] ) {
-			hash.update( file ).update( await readOrMissing( path.join( client, file ) ) );
-		}
-	} else await hashTree( hash, path.join( client, "src/engine" ), client );
-	for ( const file of VIEWER_PAGE_FILES ) hash.update( await readFile( path.join( client, file ) ) );
-	return hash.digest( "hex" );
-}
-
-/*
-================
-hashTree
-
-Every file under directory, by its path relative to client, in name order.
-================
-*/
-async function hashTree( hash, directory, client ) {
-	const entries = (await readdir( directory, { withFileTypes: true } )).sort( ( a, b ) =>
-		compareText( a.name, b.name )
-	);
-	for ( const entry of entries ) {
-		const file = path.join( directory, entry.name );
-		if ( entry.isDirectory() ) await hashTree( hash, file, client );
-		else hash.update( path.relative( client, file ) ).update( await readFile( file ) );
-	}
-}
-
-/*
-================
-assetsHash
-
-Published assets by path and bytes, in the order given.
-================
-*/
-async function assetsHash( paths, readAsset ) {
-	const hash = createHash( "sha256" );
-	for ( const file of paths ) hash.update( file ).update( await readAsset( file ) );
-	return hash.digest( "hex" );
-}
-
-/*
-================
-effectsHash
-
-The effect programs are one file per effect and per mesh (#3951); the
-index, every program and every texture they name.
-================
-*/
-async function effectsHash( readAsset ) {
-	const indexBytes = await readAsset( EFFECT_PROGRAM_INDEX );
-	const effects = JSON.parse( indexBytes.toString( "utf8" ) );
-	const textures = [ ...new Set( Object.values( effects.textures ?? {} ) ) ].sort();
-	return assetsHash( [ EFFECT_PROGRAM_INDEX, ...effectProgramIndexFiles( effects ), ...textures ], readAsset );
-}
-
-/*
-================
-portraitModelPaths
-
-Every NPC model and material variant, sorted: a riding unique's still
-depends on its mount's bytes.
-================
-*/
-function portraitModelPaths( manifest ) {
-	const models = new Set();
-	for ( const row of Object.values( npcManifestModels( manifest ) ) ) {
-		if ( row.glb ) models.add( row.glb );
-		for ( const glb of Object.values( row.materialVariants ?? {} ) ) models.add( glb );
-	}
-	return [ ...models ].sort();
-}
-
-/*
-================
-readOrMissing
-
-A closure file's bytes, or MISSING_FILE when it was deleted since.
-================
-*/
-async function readOrMissing( file ) {
-	try {
-		return await readFile( file );
-	} catch ( error ) {
-		if ( error?.code === "ENOENT" ) return MISSING_FILE;
-		throw error;
-	}
-}
-
-/*
-================
-readRendererClosure
-
-The recorded closure, or null when none is recorded or it is not ours.
-================
-*/
-export async function readRendererClosure( file = RENDERER_CLOSURE ) {
-	let record;
-	try {
-		record = JSON.parse( await readFile( file, "utf8" ) );
-	} catch {
-		return null;
-	}
-	if ( record?.format !== RENDERER_CLOSURE_FORMAT || !Array.isArray( record.files ) ) return null;
-	if ( !record.files.every( entry => typeof entry === "string" && !entry.startsWith( ".." ) ) ) return null;
-	return record.files;
-}
-
-/*
-================
-viewerClosure
-
-The client files the dev server served to the viewer: every module in its
-graph inside the client tree, dependencies (pinned by the lockfile) aside,
-as sorted client-relative paths.
-================
-*/
-export function viewerClosure( moduleFiles, client = CLIENT ) {
-	const files = new Set();
-	for ( const file of moduleFiles ) {
-		const relative = path.relative( client, file ).split( path.sep ).join( "/" );
-		if ( relative.startsWith( "../" ) || path.isAbsolute( relative ) ) continue;
-		if ( relative.split( "/" ).includes( "node_modules" ) ) continue;
-		files.add( relative );
-	}
-	return [ ...files ].sort( compareText );
-}
-
-/*
-================
-nextRendererClosure
-
-The closure to record after a draw. A complete draw (every drawable row
-drawn) saw everything the stills need, so its set replaces the old one.
-A partial draw saw only its own rows, so it can only add to a closure the
-key already trusted; with none recorded it records nothing.
-================
-*/
-export function nextRendererClosure( previous, loaded, complete ) {
-	if ( complete ) return loaded;
-	if ( !previous ) return null;
-	return [ ...new Set( [ ...previous, ...loaded ] ) ].sort( compareText );
-}
-
-/*
-================
-recordRendererClosure
-
-Writes the closure and, when it moves the key, the stills' index lines
-under the new key first: a build that dies between the two keeps the old
-closure, whose lines are all still there. Fallback stills (source
-"published") were drawn by an older renderer and never enter the index.
-================
-*/
-async function recordRendererClosure( closure, manifest, fingerprint, run ) {
-	const next = await monsterPortraitRendererFingerprint( manifest, readPortraitAsset, { closure } );
-	if ( next !== fingerprint ) {
-		for ( const outcome of run.outcomes.filter( item => item.source !== "published" ) ) {
-			await noteStill(
-				run.index,
-				monsterPortraitCacheKey( next, outcome.refObjId ),
-				monsterPortraitPublishedPath( outcome.bytes )
-			);
-		}
-	}
-	await writeJsonIfChanged( RENDERER_CLOSURE, { format: RENDERER_CLOSURE_FORMAT, files: closure } );
 }
 
 /*
@@ -524,6 +249,53 @@ export async function renderMonsterPortrait( page, base, refObjId, row ) {
 
 /*
 ================
+viewerDescribeInPage
+
+Runs in the viewer page (page.evaluate sends its source, so it names
+nothing outside itself): the batch viewer's description of id, or a
+timeout's error.
+================
+*/
+async function viewerDescribeInPage( { id, timeout } ) {
+	const described = window.__viewerDescribe( id );
+	let timer;
+	const expiry = new Promise( ( _, reject ) => {
+		timer = setTimeout( () => reject( Error( "Monster portrait description timed out" ) ), timeout );
+	} );
+	return Promise.race( [ described, expiry ] ).finally( () => clearTimeout( timer ) );
+}
+
+/*
+================
+describeMonsterPortrait
+
+One reference described by the batch viewer, without a picture: the
+page loads on the first reference asked, later ones replace it in the
+same page. A failed description names its row like a failed still.
+================
+*/
+export async function describeMonsterPortrait( page, base, refObjId, row ) {
+	try {
+		if ( !(await page.evaluate( () => typeof window.__viewerDescribe === "function" )) ) {
+			const url = new URL( "viewer.html", base );
+			url.search = new URLSearchParams( {
+				monster: String( refObjId ),
+				still: "1",
+				batch: "1",
+				size: String( MONSTER_PORTRAIT_SIZE )
+			} ).toString();
+			await page.goto( url.href );
+			await page.waitForFunction( () => typeof window.__viewerDescribe === "function" );
+		}
+		return await page.evaluate( viewerDescribeInPage, { id: refObjId, timeout: STILL_TIMEOUT_MS } );
+	} catch ( error ) {
+		await page.goto( "about:blank" );
+		throw monsterPortraitFailure( refObjId, row, error );
+	}
+}
+
+/*
+================
 portraitManifestIndex
 
 The stills a previous build published, refObjId -> public path, read
@@ -538,7 +310,7 @@ export function portraitManifestIndex( manifest ) {
 		const [refObjId, published] = row;
 		if (
 			Number.isInteger( refObjId ) && refObjId > 0 && typeof published === "string" &&
-			published.startsWith( PREFIX ) && published.endsWith( ".png" ) && !index.has( refObjId )
+			published.startsWith( MONSTER_PORTRAIT_PREFIX ) && published.endsWith( ".png" ) && !index.has( refObjId )
 		) {
 			index.set( refObjId, published );
 		}
@@ -595,6 +367,106 @@ export async function collectPortraitRows( references, ports, lanes = 1 ) {
 	) );
 	const missing = slots.filter( slot => !slot.bytes ).map( slot => slot.row.refObjId );
 	return { outcomes, missing, drawn: drawing.drawn, reused, down: drawing.down };
+}
+
+/*
+================
+groupDescriptions
+
+References grouped by their description's hash: one group is drawn
+once, by its lowest reference (the representative). descriptions maps
+refObjId -> { hash, reads } for every drawable reference.
+================
+*/
+export function groupDescriptions( references, descriptions ) {
+	const groups = new Map();
+	for ( const row of references ) {
+		const described = descriptions.get( row.refObjId );
+		if ( !described ) continue;
+		const group = groups.get( described.hash ) ?? {
+			hash: described.hash,
+			reads: described.reads,
+			representative: row,
+			members: []
+		};
+		group.members.push( row );
+		if ( row.refObjId < group.representative.refObjId ) group.representative = row;
+		groups.set( described.hash, group );
+	}
+	for ( const group of groups.values() ) group.members.sort( ( a, b ) => a.refObjId - b.refObjId );
+	return [ ...groups.values() ].sort( ( a, b ) => a.representative.refObjId - b.representative.refObjId );
+}
+
+/*
+================
+verificationPicks
+
+The non-representatives a drawing build verifies: up to
+VERIFY_DRAW_COUNT members of groups with more than one, spread across
+the groups in an order the seed (the build's key parts) fixes, so two
+builds of the same inputs verify the same rows.
+================
+*/
+export function verificationPicks( groups, seed, count = VERIFY_DRAW_COUNT ) {
+	const candidates = [];
+	for ( const group of groups ) {
+		for ( const member of group.members.slice( 1 ) ) candidates.push( { group, member } );
+	}
+	const order = new Map( candidates.map( ( pick, index ) => [
+		pick,
+		sha256Hex( Buffer.from( `${seed}:${pick.group.hash}:${pick.member.refObjId}` ) ) + index
+	] ) );
+	return candidates.sort( ( a, b ) => compareText( order.get( a ), order.get( b ) ) ).slice( 0, count );
+}
+
+/*
+================
+describeQueue
+
+Describes rows on lanes pages, mirroring drawQueue's contract: the
+first alone (it starts the viewer; its failure is the environment's
+and is returned as down), the rest at once, and a later failure is
+thrown once every lane has stopped. Answers refObjId -> description.
+================
+*/
+async function describeQueue( rows, ports, lanes ) {
+	const descriptions = new Map();
+	if ( rows.length === 0 ) return { descriptions, down: null };
+	try {
+		const first = rows[0];
+		descriptions.set( first.refObjId, await ports.describe( first, 0 ) );
+	} catch ( error ) {
+		return { descriptions, down: error };
+	}
+	const state = { next: 1, failure: null };
+	await Promise.all(
+		Array.from(
+			{ length: Math.max( 1, lanes ) },
+			( _, laneId ) => describeLane( rows, ports, state, descriptions, laneId )
+		)
+	);
+	if ( state.failure ) throw state.failure;
+	return { descriptions, down: null };
+}
+
+/*
+================
+describeLane
+
+One describe lane: takes the next undescribed row until the rows are
+done or a describe has failed anywhere. A failure is kept in the state,
+not thrown, so every lane stops before describeQueue rethrows it.
+================
+*/
+async function describeLane( rows, ports, state, descriptions, laneId ) {
+	while ( !state.failure && state.next < rows.length ) {
+		const row = rows[state.next++];
+		try {
+			descriptions.set( row.refObjId, await ports.describe( row, laneId ) );
+		} catch ( error ) {
+			state.failure ??= error;
+		}
+	}
 }
 
 /*
@@ -729,11 +601,19 @@ family runs, over the same inputs it reads.
 */
 export async function portraitsNeedViewer() {
 	const manifest = JSON.parse( await readFile( path.join( publicRoot, "assets/npc/manifest.json" ), "utf8" ) );
-	const closure = await readRendererClosure();
-	const fingerprint = await monsterPortraitRendererFingerprint( manifest, readPortraitAsset, { closure } );
-	const index = await openStillIndex( CACHE_ROOT );
+	const parts = await portraitKeyParts( import.meta.filename );
+	const record = await readDescriptionRecord();
+	const trusted = descriptionRecordTrusted( record, parts );
+	const index = await openStillIndex( PORTRAIT_CACHE_ROOT );
+	const digests = new Map();
 	for ( const row of monsterPortraitReferences( manifest ).filter( portraitRowDrawable ) ) {
-		if ( !await indexedStill( index, monsterPortraitCacheKey( fingerprint, row.refObjId ) ) ) return true;
+		const described = trusted ? record.rows[String( row.refObjId )] : undefined;
+		if ( !described ) return true;
+		if ( !digests.has( described.hash ) ) {
+			digests.set( described.hash, await stillReadsDigest( described.reads ) );
+		}
+		const key = portraitStillKey( parts, described.hash, digests.get( described.hash ) );
+		if ( !await indexedStill( index, key ) ) return true;
 	}
 	return false;
 }
@@ -794,16 +674,60 @@ async function viewerPage( run, lane ) {
 ================
 drawStill
 
-One still drawn, published and indexed at once: a build that dies later
-keeps it. Ref ids have their own presentation (rides, scale, effects):
-never collapse them solely because they alias the same base GLB.
+One still drawn, published and indexed at once under its group's key:
+a build that dies later keeps it.
 ================
 */
-async function drawStill( run, row, lane ) {
+async function drawStill( run, row, lane, key ) {
 	run.viewer ??= await startViewer();
 	const bytes = await renderMonsterPortrait( await viewerPage( run, lane ), run.viewer.base, row.refObjId, row );
-	await noteStill( run.index, monsterPortraitCacheKey( run.fingerprint, row.refObjId ), await publishStill( bytes ) );
+	await noteStill( run.index, key, await publishStill( bytes ) );
 	return bytes;
+}
+
+/*
+================
+describeRow
+
+One reference described, starting the viewer on first use like a draw.
+================
+*/
+async function describeRow( run, row, lane ) {
+	run.viewer ??= await startViewer();
+	return describeMonsterPortrait( await viewerPage( run, lane ), run.viewer.base, row.refObjId, row );
+}
+
+/*
+================
+verifyGroups
+
+The verification draws of a build that drew (verificationPicks): each
+drawn non-representative must come out byte-identical to its group's
+still, or the description missed a pixel input and the build stops
+naming both references and the group.
+================
+*/
+async function verifyGroups( run, groups, groupBytes ) {
+	const picks = verificationPicks( groups, `${run.parts.code}:${run.parts.viewerData}` );
+	let verified = 0;
+	for ( const { group, member } of picks ) {
+		const expected = groupBytes.get( group.representative.refObjId );
+		if ( !expected ) continue;
+		const bytes = await renderMonsterPortrait(
+			await viewerPage( run, 0 ),
+			run.viewer.base,
+			member.refObjId,
+			member
+		);
+		if ( !bytes.equals( expected ) ) {
+			throw Error(
+				`Monster portrait verification failed: ${group.representative.refObjId} and ` +
+					`${member.refObjId} share description ${group.hash} but drew different stills`
+			);
+		}
+		verified++;
+	}
+	return verified;
 }
 
 /*
@@ -825,41 +749,18 @@ async function publishedStillBytes( run, row ) {
 ================
 drawPorts
 
-What collectPortraitRows asks of this build: the indexed still, a draw,
-and the published fallback.
+What collectPortraitRows asks of this build for one representative
+job: the indexed still under the group's key, or a draw. The published
+fallback is answered per reference in publishPortraits (each member's
+own published still), never per group, so it is null here.
 ================
 */
 function drawPorts( run ) {
 	return {
-		cached: row => indexedStill( run.index, monsterPortraitCacheKey( run.fingerprint, row.refObjId ) ),
-		draw: ( row, lane ) => drawStill( run, row, lane ),
-		publishedBytes: row => publishedStillBytes( run, row )
+		cached: job => indexedStill( run.index, job.key ),
+		draw: ( job, lane ) => drawStill( run, job, lane, job.key ),
+		publishedBytes: () => null
 	};
-}
-
-/*
-================
-recordDrawnClosure
-
-After a build that drew, the viewer's loaded modules become the
-renderer closure the fingerprint keys on (nextRendererClosure).
-================
-*/
-async function recordDrawnClosure( run, collected ) {
-	if ( !run.viewer ) return;
-	const graph = run.viewer.server.environments?.client?.moduleGraph ?? run.viewer.server.moduleGraph;
-	const drawable = run.references.filter( portraitRowDrawable ).length;
-	const next = nextRendererClosure(
-		run.closure,
-		viewerClosure( graph.fileToModulesMap.keys() ),
-		collected.drawn === drawable && !collected.down
-	);
-	if ( next ) {
-		await recordRendererClosure( next, run.manifest, run.fingerprint, {
-			outcomes: collected.outcomes,
-			index: run.index
-		} );
-	}
 }
 
 /*
@@ -871,10 +772,10 @@ whose model is missing.
 ================
 */
 async function writePortraitManifest( rows, missing ) {
-	const manifest = path.join( publicRoot, (PREFIX + "manifest.json").slice( 1 ) );
+	const manifest = path.join( publicRoot, (MONSTER_PORTRAIT_PREFIX + "manifest.json").slice( 1 ) );
 	await writeJsonIfChanged( manifest, {
-		format: "sro-hunting-portraits",
-		version: 1,
+		format: PORTRAIT_MANIFEST_FORMAT,
+		version: PORTRAIT_MANIFEST_VERSION,
 		image: { mime: "image/png", width: MONSTER_PORTRAIT_SIZE, height: MONSTER_PORTRAIT_SIZE, transparent: true },
 		rows,
 		missing
@@ -887,9 +788,10 @@ familyNote
 ================
 */
 function familyNote( rowCount, collected, moved ) {
+	const verified = collected.verified ? `, ${collected.verified} verified` : "";
 	const note =
-		`${rowCount} native references (${collected.drawn} rendered: ${redrawReason( collected.drawn, moved )}), ` +
-		`${collected.missing.length} missing models`;
+		`${rowCount} native references (${collected.drawn} rendered for ${collected.groups} descriptions${verified}: ` +
+		`${redrawReason( collected.drawn, moved )}), ${collected.missing.length} missing models`;
 	if ( !collected.down ) return note;
 	return `${note}; the viewer could not draw (${collected.down.message}), ` +
 		`${collected.reused} stills reused from the published set`;
@@ -909,29 +811,95 @@ async function closeViewer( run ) {
 ================
 publishPortraits
 
-The family's work once its run state is open: the stills, published and
-listed, then the cache kept to what this build names.
+The family's work once its run state is open: describe what the record
+cannot answer for, group the references by description, draw one
+representative a group (verifying non-representatives on a build that
+draws), publish every member under the group's still, then keep the
+cache to what this build names and record the descriptions drawn.
 ================
 */
 async function publishPortraits( run ) {
-	const collected = await collectPortraitRows( run.references, drawPorts( run ), PORTRAIT_DRAW_LANES );
-	await recordDrawnClosure( run, collected );
+	const drawable = run.references.filter( portraitRowDrawable );
+	const descriptions = new Map();
+	if ( descriptionRecordTrusted( run.record, run.parts ) ) {
+		for ( const row of drawable ) {
+			const recorded = run.record.rows[String( row.refObjId )];
+			if ( recorded ) descriptions.set( row.refObjId, recorded );
+		}
+	}
+	const undescribed = drawable.filter( row => !descriptions.has( row.refObjId ) );
+	let down = null;
+	if ( undescribed.length > 0 ) {
+		const described = await describeQueue(
+			undescribed,
+			{ describe: ( row, lane ) => describeRow( run, row, lane ) },
+			PORTRAIT_DRAW_LANES
+		);
+		down = described.down;
+		for ( const [refObjId, description] of described.descriptions ) {
+			descriptions.set( refObjId, { hash: descriptionHash( description ), reads: description.reads } );
+		}
+	}
+	const groups = groupDescriptions( drawable, descriptions );
+	const groupOf = new Map();
+	for ( const group of groups ) {
+		group.key = portraitStillKey( run.parts, group.hash, await stillReadsDigest( group.reads ) );
+		for ( const member of group.members ) groupOf.set( member.refObjId, group );
+	}
+	const jobs = groups.map( group => ({ ...group.representative, key: group.key }) );
+	const collected = down ?
+		{ outcomes: [], drawn: 0, down } :
+		await collectPortraitRows( jobs, drawPorts( run ), PORTRAIT_DRAW_LANES );
+	down ??= collected.down;
+	const groupBytes = new Map( collected.outcomes.map( outcome => [ outcome.refObjId, outcome.bytes ] ) );
+	const groupSource = new Map( collected.outcomes.map( outcome => [ outcome.refObjId, outcome.source ] ) );
+	const verified = !down && collected.drawn > 0 ? await verifyGroups( run, groups, groupBytes ) : 0;
+	const outcomes = [], missing = [];
+	for ( const row of run.references ) {
+		const group = groupOf.get( row.refObjId );
+		let bytes = group ? groupBytes.get( group.representative.refObjId ) : null;
+		let source = group ? groupSource.get( group.representative.refObjId ) : null;
+		if ( !bytes && down ) {
+			bytes = await publishedStillBytes( run, row );
+			source = bytes ? "published" : null;
+		}
+		if ( bytes ) outcomes.push( { refObjId: row.refObjId, bytes, source } );
+		else missing.push( row.refObjId );
+	}
 	const rows = [], files = [];
-	for ( const outcome of collected.outcomes ) {
+	for ( const outcome of outcomes ) {
 		const output = await publishStill( outcome.bytes );
 		rows.push( [ outcome.refObjId, output ] );
 		files.push( output );
 	}
-	await writePortraitManifest( rows, collected.missing );
-	files.push( PREFIX + "manifest.json" );
+	await writePortraitManifest( rows, missing );
+	files.push( MONSTER_PORTRAIT_PREFIX + "manifest.json" );
 	// A key this build names stays; another branch's goes once idle.
-	await finishIndex(
-		run.index,
-		new Set( run.references.map( row => monsterPortraitCacheKey( run.fingerprint, row.refObjId ) ) )
+	// Fallback stills were drawn by an older renderer and never keep a key.
+	const keep = new Set(
+		groups.filter( group =>
+			groupBytes.has( group.representative.refObjId ) &&
+			groupSource.get( group.representative.refObjId ) !== "published"
+		).map( group => group.key )
 	);
-	await keepOnly( CACHE_ROOT, CACHE_FILES );
+	await finishIndex( run.index, keep );
+	await keepOnly( PORTRAIT_CACHE_ROOT, CACHE_FILES );
 	await writeJsonIfChanged( FINGERPRINT_RECORD, run.parts );
-	return { files, note: familyNote( rows.length, collected, run.moved ) };
+	if ( !down ) {
+		await writeDescriptionRecord(
+			run.parts,
+			Object.fromEntries( [ ...descriptions ].map( ( [refObjId, described] ) => [ refObjId, described ] ) )
+		);
+	}
+	const summary = {
+		drawn: collected.drawn,
+		groups: groups.length,
+		verified,
+		missing,
+		down,
+		reused: outcomes.filter( outcome => outcome.source === "published" ).length
+	};
+	return { files, note: familyNote( rows.length, summary, run.moved ) };
 }
 
 /*
@@ -941,21 +909,22 @@ buildMonsterPortraitAssets
 */
 export async function buildMonsterPortraitAssets() {
 	const manifest = JSON.parse( await readFile( path.join( publicRoot, "assets/npc/manifest.json" ), "utf8" ) );
-	const closure = await readRendererClosure();
-	const parts = await monsterPortraitFingerprintParts( manifest, readPortraitAsset, { closure } );
-	const publishedIndex = await readFile( path.join( publicRoot, (PREFIX + "manifest.json").slice( 1 ) ), "utf8" )
+	const parts = await portraitKeyParts( import.meta.filename );
+	const publishedIndex = await readFile(
+		path.join( publicRoot, (MONSTER_PORTRAIT_PREFIX + "manifest.json").slice( 1 ) ),
+		"utf8"
+	)
 		.then( text => portraitManifestIndex( JSON.parse( text ) ) ).catch( () => new Map() );
-	// The viewer starts on the first still the cache cannot serve, so a
-	// fully cached build never needs a browser - or a GPU - at all.
+	// The viewer starts on the first description or still the cache
+	// cannot serve, so a fully cached build never needs a browser -
+	// or a GPU - at all.
 	const run = {
-		manifest,
-		closure,
 		parts,
+		record: await readDescriptionRecord(),
 		references: monsterPortraitReferences( manifest ),
-		fingerprint: fingerprintOfParts( parts ),
 		moved: movedParts( await readJsonOrNull( FINGERPRINT_RECORD ), parts ),
 		publishedIndex,
-		index: await openStillIndex( CACHE_ROOT ),
+		index: await openStillIndex( PORTRAIT_CACHE_ROOT ),
 		viewer: null
 	};
 	try {

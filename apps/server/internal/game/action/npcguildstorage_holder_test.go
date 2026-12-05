@@ -72,7 +72,7 @@ func TestGuildWarehouseHolderIsLockedInUntilHeCloses(t *testing.T) {
 
 	// His leave, his expulsion and the dissolve all refuse 0x48.
 	gidOnly := wire.NewWriter(4).U32(0).Payload()
-	if outcome := guild.HandleLeave(deps, testDivision, heir, gidOnly, holder); !bytes.Equal(outcome.AckPayload, []byte{2, guild.GuildErrStorageHeld}) {
+	if outcome := guild.HandleLeave(deps, testDivision, heir, gidOnly, holder, nil); !bytes.Equal(outcome.AckPayload, []byte{2, guild.GuildErrStorageHeld}) {
 		t.Fatalf("the holder's leave answered % X (%s)", outcome.AckPayload, outcome.Refusal)
 	}
 	kick := wire.NewWriter(2 + len(heir.Name)).U16(uint16(len(heir.Name)))
