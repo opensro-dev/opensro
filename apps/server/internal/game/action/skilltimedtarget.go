@@ -113,6 +113,10 @@ func (rt *Runtime) acceptTimedTargetEffect(division string, c, snapshot *enterwo
 		}
 		var ok bool
 		installed, ok = rt.commitCharacterEffect(division, target, skill, effectToken, statuseffect.StateActive, false, presentation, now)
+		if ok {
+			// A result landing on the wearer ends a suit change.
+			rt.cancelJobDress(division, target)
+		}
 		return ok
 	})
 	if len(installed) != 0 && rt.PushCharacterFrames != nil {
