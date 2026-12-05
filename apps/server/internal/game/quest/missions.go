@@ -292,7 +292,7 @@ func (rt *Runtime) NormalizeEntryRecords(c *enterworld.Character) error {
 		// A saved count that lags the saved bag (a restart between the two
 		// writes, a catalog change) is re-derived here, as an inventory
 		// change would; once the drop cap is held nothing else would.
-		if refreshesOnItemChange(def) && !(def.TimeLimitMinutes > 0 && c.ActiveQuests[i].RemainingMinutes == 0) {
+		if refreshesOnItemChange(def) && !(def.TimeLimitSeconds > 0 && timedSecondsLeft(c.ActiveQuests[i]) == 0) {
 			c.ActiveQuests[i], _ = refreshMissions(c, def, c.ActiveQuests[i], "", 0)
 		}
 	}

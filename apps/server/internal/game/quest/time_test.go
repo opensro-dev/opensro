@@ -29,7 +29,7 @@ func TestTimedQuestProductionStoreAndCharacterPulse(t *testing.T) {
 		t.Fatal(err)
 	}
 	def, ok := defs.ByCodename("QNO_WC_SMITH_1")
-	if !ok || def.TimeLimitMinutes != 120 || def.KillCount != 20 {
+	if !ok || def.TimeLimitSeconds != 120 || def.KillCount != 20 {
 		t.Fatal("missing primary timed hunt")
 	}
 	dir := filepath.Join(t.TempDir(), "authority")
@@ -53,6 +53,7 @@ func TestTimedQuestProductionStoreAndCharacterPulse(t *testing.T) {
 		}
 		rt.PlanInventory = actions.PlanQuestInventory
 		actions.AdvanceQuestMinute = rt.AdvanceMinute
+		actions.AdvanceQuestSecond = rt.AdvanceSecond
 		rows := authority.Characters().CharactersForDivision("global-official")
 		if len(rows) > 0 {
 			c = rows[0]
@@ -71,11 +72,11 @@ func TestTimedQuestProductionStoreAndCharacterPulse(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := c.Snapshot()
-	if before.ActiveQuests[0].RemainingMinutes != 120 || before.ActiveQuests[0].Progress != 2<<15 {
+	if before.ActiveQuests[0].RemainingSeconds != 120 || before.ActiveQuests[0].Progress != packQuestMinutes(2) {
 		t.Fatal("bad initial duration")
 	}
 	type entry struct {
-		Minute  int    `json:"minute"`
+		Second  int    `json:"second"`
 		Opcode  uint16 `json:"opcode"`
 		Payload string `json:"payloadHex"`
 	}
@@ -87,9 +88,9 @@ func TestTimedQuestProductionStoreAndCharacterPulse(t *testing.T) {
 		fixture.Frames = append(fixture.Frames, entry{0, f.Opcode, hex.EncodeToString(f.Payload)})
 	}
 	actions.BindRecoverySession("global-official", c, 1)
-	for minute := 1; minute <= 120; minute++ {
-		now = now.Add(time.Minute)
-		if minute == 4 {
+	for second := 1; second <= 120; second++ {
+		now = now.Add(time.Second)
+		if second == 4 {
 			zero := int64(0)
 			deps.Update(c, "test-death", func() bool { c.CurrentHP = &zero; return true })
 		}
@@ -99,23 +100,23 @@ func TestTimedQuestProductionStoreAndCharacterPulse(t *testing.T) {
 					if batch.OnlyCharacterID != c.ID {
 						t.Fatal("quest frame leaked")
 					}
-					fixture.Frames = append(fixture.Frames, entry{minute, f.Opcode, hex.EncodeToString(f.Payload)})
+					fixture.Frames = append(fixture.Frames, entry{second, f.Opcode, hex.EncodeToString(f.Payload)})
 				}
 			}
 		}
-		if minute == 10 {
-			if c.ActiveQuests[0].RemainingMinutes != 110 || before.ActiveQuests[0].RemainingMinutes != 120 {
+		if second == 10 {
+			if c.ActiveQuests[0].RemainingSeconds != 110 || before.ActiveQuests[0].RemainingSeconds != 120 {
 				t.Fatal("counter or detached snapshot changed incorrectly")
 			}
 			actions.ForgetCharacter("global-official", c.Name)
 			now = now.Add(24 * time.Hour)
 			actions.TickHook()(now.UnixMilli())
-			if c.ActiveQuests[0].RemainingMinutes != 110 {
+			if c.ActiveQuests[0].RemainingSeconds != 110 {
 				t.Fatal("offline quest elapsed")
 			}
 			authority.Close()
 			open()
-			if c.ActiveQuests[0].RemainingMinutes != 110 || c.ActiveQuests[0].Progress != packQuestMinutes(uint16(110)) {
+			if c.ActiveQuests[0].RemainingSeconds != 110 || c.ActiveQuests[0].Progress != packQuestMinutes(1) {
 				t.Fatal("restart renewed timer")
 			}
 			actions.BindRecoverySession("global-official", c, 2)
@@ -131,7 +132,7 @@ func TestTimedQuestProductionStoreAndCharacterPulse(t *testing.T) {
 	if _, err = rt.StartQuest(c, def.Codename); err != nil {
 		t.Fatal("failed quest cannot be accepted again", err)
 	}
-	if c.ActiveQuests[0].RemainingMinutes != 120 {
+	if c.ActiveQuests[0].RemainingSeconds != 120 {
 		t.Fatal("fresh acceptance retained expired timer")
 	}
 	raw, err := json.MarshalIndent(fixture, "", "  ")
@@ -158,7 +159,7 @@ func TestTimedCollectionCleanupAndStaleReward(t *testing.T) {
 			rt := testRuntime(t)
 			base, _ := rt.Defs.ByCodename("QSP_ALL_POTION_1")
 			def := *base
-			def.TimeLimitMinutes = 1
+			def.TimeLimitSeconds = 1
 			def.TimeoutSymbol = "SN_ABORT"
 			def.KindByte = 1
 			rt.Defs.byRefID[def.RefID] = &def
@@ -178,8 +179,8 @@ func TestTimedCollectionCleanupAndStaleReward(t *testing.T) {
 					t.Fatal("cleanup refusal ignored")
 				}
 			} else {
-				rt.AdvanceMinute(c)
-				if c.ActiveQuests[0].RemainingMinutes != 0 || objectiveMet(c, &def, c.ActiveQuests[0]) {
+				rt.AdvanceSecond(c)
+				if c.ActiveQuests[0].RemainingSeconds != 0 || objectiveMet(c, &def, c.ActiveQuests[0]) {
 					t.Fatal("expired cleanup retry still rewardable")
 				}
 				if _, err := rt.completeReward(c, &def); err == nil {
@@ -192,7 +193,7 @@ func TestTimedCollectionCleanupAndStaleReward(t *testing.T) {
 					t.Fatal(err)
 				}
 			} else {
-				rt.AdvanceMinute(c)
+				rt.AdvanceSecond(c)
 			}
 			if len(c.ActiveQuests) != 0 || len(c.MissionInventory) != 0 {
 				t.Fatal("cleanup left surplus quest items")

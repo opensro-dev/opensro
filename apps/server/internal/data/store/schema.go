@@ -263,7 +263,15 @@ func isVersionMismatch(err error) bool {
 // achievement progress and completions beside ownedTitles, #3502 slice
 // C): a character saved earlier carries none and has earned nothing.
 // The offline upgrade preserves every existing record.
-const CurrentVersion = 70
+// Version 73 adds optional activeQuests remainingSeconds (a timed
+// quest's seconds left, #5740): a character saved earlier carries
+// none, which the quest runtime resumes as the record's saved whole
+// minutes (remainingMinutes) instead of reading the quest expired.
+// The field nests inside the active-quest record, which a schema-70
+// binary refuses inside its read window, so versions 71 and 72 are
+// skipped: no older binary ever opens a version-73 store, and the
+// offline upgrade (a maintenance release) preserves every record.
+const CurrentVersion = 73
 
 /*
 ================
@@ -361,7 +369,8 @@ var storeSteps = map[int]storeStep{
 	67: {true, "optional top-level itemRefCooldowns (group-0 item cooldowns per item reference, #5326)", 20, 20},
 	68: {true, "optional guild introduce (About Guild text, #3917)", 20, 20},
 	69: {true, "optional top-level ownedTitles (owned title list beside titleId, #3502)", 20, 20},
-	70: {true, "optional top-level achievements (achievement progress and completions, #3502)", 5, 20},
+	70: {true, "optional top-level achievements (achievement progress and completions, #3502)", 20, 20},
+	73: {false, "optional activeQuests remainingSeconds (timed quest countdown, #5740); nested in the quest record, so it skips the schema-70 read window", 5, 20},
 }
 
 /*

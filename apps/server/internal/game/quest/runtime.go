@@ -293,7 +293,7 @@ func objectiveMet(c *enterworld.Character, def *Definition, record enterworld.Ac
 	if _, capture := captureRuleForQuest(def.Codename); capture && record.RemainingMinutes == 0 {
 		return false
 	}
-	if def.TimeLimitMinutes > 0 && record.RemainingMinutes == 0 {
+	if def.TimeLimitSeconds > 0 && timedSecondsLeft(record) == 0 {
 		return false
 	}
 	switch def.Objective {
@@ -538,9 +538,9 @@ func (rt *Runtime) StartQuest(character *enterworld.Character, codename string) 
 				record.Flags |= 4
 			}
 		}
-		if def.TimeLimitMinutes > 0 {
-			record.RemainingMinutes = def.TimeLimitMinutes
-			record.Progress = packQuestMinutes(uint16(record.RemainingMinutes))
+		if def.TimeLimitSeconds > 0 {
+			record.RemainingSeconds = def.TimeLimitSeconds
+			record.Progress = packQuestMinutes(record.RemainingSeconds / secondsPerMinute)
 			record.Flags |= 4
 		}
 		record, _ = refreshMissions(character, def, record, "", 0)
@@ -1217,7 +1217,7 @@ func (rt *Runtime) applyInventoryChange(character *enterworld.Character) ([]wire
 		if ok {
 			def, ok = definitionAtStage(def, record.Stage)
 		}
-		if !ok || !refreshesOnItemChange(def) || def.TimeLimitMinutes > 0 && record.RemainingMinutes == 0 {
+		if !ok || !refreshesOnItemChange(def) || def.TimeLimitSeconds > 0 && timedSecondsLeft(record) == 0 {
 			continue
 		}
 		updated, changed := refreshMissions(character, def, record, "", 0)
