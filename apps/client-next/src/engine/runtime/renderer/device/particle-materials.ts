@@ -90,7 +90,7 @@ storageLimit is the device's largest storage binding: no store is larger.
 export function createParticleMaterials( device: GPUDevice, storageLimit: number, retire: Retire, work?: GpuWork ) {
 	const stores: MaterialStore[] = [], replaced: GPUBuffer[] = [];
 	const byFrames = new Map<MaterialFrames, MaterialTable>();
-	let blank: GPUBuffer | undefined, uploads = 0;
+	let blank: GPUBuffer | undefined, uploads = 0, packs = 0;
 
 	/*
 	================
@@ -134,6 +134,7 @@ export function createParticleMaterials( device: GPUDevice, storageLimit: number
 		}
 		store.top = top;
 		store.dead = 0;
+		packs++;
 		upload( store, 0, top );
 	}
 
@@ -228,6 +229,9 @@ export function createParticleMaterials( device: GPUDevice, storageLimit: number
 				stores.splice( i, 1 );
 			}
 		},
+		// How many packs moved tables so far: a retained batch lays out
+		// again when it changed (particle-batches.ts).
+		packs: () => packs,
 		stats: () => ({
 			tables: byFrames.size,
 			stores: stores.length,

@@ -173,6 +173,11 @@ export type Stream = {
 	// changed since that batch last took it.
 	readonly retained: boolean;
 	frameDirty: boolean;
+	// The frame count (particle-batches.ts beginFrame) the stream last
+	// presented in its retained batch, and where its frame sits in that
+	// batch's resident store, in floats.
+	shownFrame: number;
+	retainedAt: number;
 	initialized: boolean;
 	dirtyStart: number;
 	dirtyEnd: number;

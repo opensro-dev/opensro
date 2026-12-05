@@ -17,9 +17,10 @@ A retained stream (a graph stream whose rows name their graph frames,
 particle-graph-frames.ts) is dispatched from its retained batch instead:
 one a material store of the arena, whose dispatch descriptors, parameters
 and actor rows stay resident (particle-resident.ts). A frame with the
-batch's streams in the same places uploads only the frames whose rows the
-CPU rewrote; a stream joining, leaving or moving lays the batch out
-again. Its records take the same staged and graph copies. A retained
+batch's membership is persistent: a frame where the same members present
+uploads only the frames whose rows the CPU rewrote and keeps the layout;
+a stream joining, leaving (released, or a frame without it) or a table
+moving lays the batch out again. Its records take the same staged and graph copies. A retained
 stream past what one retained pass holds goes to the staged batches,
 which draw it alike.
 
@@ -125,39 +126,31 @@ type BatchFrame = {
 ================
 RetainedBatch
 
-An arena's retained streams of one material store: their resident
-descriptors and frames, as last laid out (where each stream's frame
-starts, the slice and table it was laid out with), and the binding over
+An arena's retained streams of one material store, a persistent
+membership: a stream joins when it first presents, and leaves when it is
+released or a frame passes without it presenting. The batch keeps its
+resident descriptors and frames, as last laid out, and the binding over
 the buffers it was made with.
 ================
 */
 type RetainedBatch = {
+	readonly arena: Arena;
+	readonly materials: MaterialStore | undefined;
 	readonly store: ResidentStore;
-	streams: Stream[];
-	frameAt: number[];
-	outputStarts: number[];
-	tableStarts: number[];
+	readonly streams: Stream[];
+	// The members' dispatch groups, frame floats and slots.
 	groups: number;
+	floats: number;
+	slots: number;
+	// Membership or a table moved since the last layout.
+	layoutDirty: boolean;
+	// The material packs the layout saw (particle-materials.ts packs).
+	packs: number;
+	// Members presented this frame, and those whose frame changed.
+	shown: number;
+	readonly dirty: Stream[];
 	binding: GPUBindGroup | undefined;
 	bound: readonly GPUBuffer[];
-	// This frame's streams, collected by encode, with their dispatch groups
-	// and frame floats so far.
-	next: Stream[];
-	nextGroups: number;
-	nextFloats: number;
-};
-
-/*
-================
-RetainedPass
-
-Where an arena's retained batches record this encode.
-================
-*/
-type RetainedPass = {
-	readonly encoder: GPUCommandEncoder;
-	readonly timing: GpuTimingFrame | undefined;
-	readonly target: Output;
 };
 
 /*
@@ -485,6 +478,9 @@ export function createParticleBatches( ports: BatchPorts ) {
 
 	// The retained batches by arena, then material store.
 	const retained = new Map<Arena, Map<MaterialStore | undefined, RetainedBatch>>();
+	// Each member's batch, and the frame count shownFrame compares with.
+	const members = new Map<Stream, RetainedBatch>();
+	let frame = 0;
 
 	/*
 	================
@@ -493,12 +489,14 @@ export function createParticleBatches( ports: BatchPorts ) {
 	The arena's retained batch of store, made at its first stream.
 	================
 	*/
-	function retainedBatch( arena: Arena, store: MaterialStore | undefined ): RetainedBatch {
+	function retainedBatch( arena: Arena, materials: MaterialStore | undefined ): RetainedBatch {
 		let byStore = retained.get( arena );
 		if ( !byStore ) retained.set( arena, byStore = new Map() );
-		let held = byStore.get( store );
+		let held = byStore.get( materials );
 		if ( held ) return held;
 		held = {
+			arena,
+			materials,
 			store: createResidentStore( {
 				device: ports.device,
 				retire: ports.retire,
@@ -506,18 +504,72 @@ export function createParticleBatches( ports: BatchPorts ) {
 				label: "particle-retained"
 			} ),
 			streams: [],
-			frameAt: [],
-			outputStarts: [],
-			tableStarts: [],
 			groups: 0,
+			floats: 0,
+			slots: 0,
+			layoutDirty: true,
+			packs: ports.materials.packs(),
+			shown: 0,
+			dirty: [],
 			binding: undefined,
-			bound: [],
-			next: [],
-			nextGroups: 0,
-			nextFloats: 0
+			bound: []
 		};
-		byStore.set( store, held );
+		byStore.set( materials, held );
 		return held;
+	}
+
+	/*
+	================
+	join
+
+	The stream's retained batch, which it joins; undefined when the batch
+	would pass a device limit.
+	================
+	*/
+	function join( stream: Stream ): RetainedBatch | undefined {
+		const held = retainedBatch( stream.arena, stream.table?.store );
+		const groups = held.groups + groupsOf( stream ), floats = held.floats + stream.frame.length;
+		if ( groups > ports.groupLimit || (groups * GROUP_WORDS + floats) * WORD_BYTES > ports.storageLimit ) {
+			return undefined;
+		}
+		held.streams.push( stream );
+		held.groups = groups;
+		held.floats = floats;
+		held.layoutDirty = true;
+		members.set( stream, held );
+		return held;
+	}
+
+	/*
+	================
+	leave
+
+	The stream leaves its retained batch, which lays out again.
+	================
+	*/
+	function leave( stream: Stream ) {
+		const held = members.get( stream );
+		if ( !held ) return;
+		members.delete( stream );
+		held.streams.splice( held.streams.indexOf( stream ), 1 );
+		held.groups -= groupsOf( stream );
+		held.floats -= stream.frame.length;
+		held.layoutDirty = true;
+		if ( stream.shownFrame === frame ) held.shown--;
+	}
+
+	/*
+	================
+	evict
+
+	The members that did not present this frame leave.
+	================
+	*/
+	function evict( held: RetainedBatch ) {
+		for ( let i = held.streams.length - 1; i >= 0; i-- ) {
+			const stream = held.streams[i]!;
+			if ( stream.shownFrame !== frame ) leave( stream );
+		}
 	}
 
 	/*
@@ -533,34 +585,15 @@ export function createParticleBatches( ports: BatchPorts ) {
 
 	/*
 	================
-	sameLayout
-
-	Whether the batch's streams this frame are the laid-out ones, in their
-	order, slices and tables.
-	================
-	*/
-	function sameLayout( held: RetainedBatch ): boolean {
-		const next = held.next;
-		if ( next.length !== held.streams.length ) return false;
-		for ( let i = 0; i < next.length; i++ ) {
-			const stream = next[i]!;
-			if ( stream !== held.streams[i] || stream.outputStart !== held.outputStarts[i] ) return false;
-			if ( tableStart( stream ) !== held.tableStarts[i] ) return false;
-		}
-		return true;
-	}
-
-	/*
-	================
 	writeRetainedFrame
 
-	Stream i's frame into the batch's mirror, its table word with it.
+	The stream's frame into its batch's mirror, its table word with it.
 	================
 	*/
-	function writeRetainedFrame( held: RetainedBatch, i: number ) {
-		const stream = held.streams[i]!, at = held.frameAt[i]!;
+	function writeRetainedFrame( held: RetainedBatch, stream: Stream ) {
+		const at = stream.retainedAt;
 		held.store.floats().set( stream.frame, at );
-		held.store.words()[at + WORD_TABLE] = held.tableStarts[i]!;
+		held.store.words()[at + WORD_TABLE] = tableStart( stream );
 		held.store.mark( at, stream.frame.length );
 		stream.frameDirty = false;
 	}
@@ -569,28 +602,29 @@ export function createParticleBatches( ports: BatchPorts ) {
 	================
 	layOut
 
-	The batch's descriptors, then each stream's frame, written whole.
+	The batch's descriptors, then each member's frame, written whole.
 	================
 	*/
 	function layOut( held: RetainedBatch ) {
-		const streams = held.streams = held.next.slice();
-		held.groups = streams.reduce( ( sum, stream ) => sum + groupsOf( stream ), 0 );
+		held.layoutDirty = false;
+		held.packs = ports.materials.packs();
+		held.slots = 0;
 		let at = held.groups * GROUP_WORDS;
-		held.frameAt = streams.map( stream => (at += stream.frame.length) - stream.frame.length );
-		held.outputStarts = streams.map( stream => stream.outputStart );
-		held.tableStarts = streams.map( tableStart );
-		held.store.ensure( at );
+		held.store.ensure( at + held.floats );
 		const words = held.store.words();
 		let group = 0;
-		for ( let i = 0; i < streams.length; i++ ) {
-			const stream = streams[i]!, size = streamSize( stream );
+		for ( const stream of held.streams ) {
+			const size = streamSize( stream );
+			stream.retainedAt = at;
+			at += stream.frame.length;
+			held.slots += size;
 			for ( let offset = 0; offset < size; offset += WORKGROUP ) {
-				words[group++] = held.frameAt[i]! / VEC4_FLOATS;
+				words[group++] = stream.retainedAt / VEC4_FLOATS;
 				words[group++] = stream.outputStart;
 				words[group++] = stream.outputStart;
 				words[group++] = offset;
 			}
-			writeRetainedFrame( held, i );
+			writeRetainedFrame( held, stream );
 		}
 		held.store.mark( 0, held.groups * GROUP_WORDS );
 	}
@@ -648,33 +682,32 @@ export function createParticleBatches( ports: BatchPorts ) {
 	================
 	dropRetained
 
-	A batch with no streams this frame leaves with its buffer.
+	A batch with no members leaves with its buffer.
 	================
 	*/
-	function dropRetained( held: RetainedBatch, store: MaterialStore | undefined, arena: Arena ) {
+	function dropRetained( held: RetainedBatch ) {
 		held.store.dispose();
-		retained.get( arena )?.delete( store );
+		retained.get( held.arena )?.delete( held.materials );
 	}
 
 	/*
 	================
-	encodeRetained
+	dispatchRetained
 
 	The batch's one dispatch: its layout or its rewritten frames go up,
-	then its records are staged.
+	then its records are staged. A frame where every member presented and
+	no table moved keeps the layout.
 	================
 	*/
-	function encodeRetained( held: RetainedBatch, store: MaterialStore | undefined, arena: Arena, pass: RetainedPass ) {
-		const { encoder, timing, target } = pass;
-		if ( !held.next.length ) return dropRetained( held, store, arena );
-		if ( !sameLayout( held ) ) layOut( held );
-		for ( let i = 0; i < held.streams.length; i++ ) {
-			if ( held.streams[i]!.frameDirty ) writeRetainedFrame( held, i );
-		}
-		held.next = [];
-		held.nextGroups = held.nextFloats = 0;
+	function dispatchRetained( held: RetainedBatch, encoder: GPUCommandEncoder, timing: GpuTimingFrame | undefined ) {
+		if ( held.shown < held.streams.length ) evict( held );
+		if ( !held.streams.length ) return dropRetained( held );
+		if ( held.packs !== ports.materials.packs() ) held.layoutDirty = true;
+		if ( held.layoutDirty ) layOut( held );
+		for ( const stream of held.dirty ) if ( stream.frameDirty ) writeRetainedFrame( held, stream );
+		held.dirty.length = 0;
 		ports.work?.noteUpload( held.store.upload() );
-		const tables = ports.materials.buffer( store );
+		const target = ports.arenas.flush( encoder, held.arena ), tables = ports.materials.buffer( held.materials );
 		stageRetained( held, encoder, target, tables );
 		const label = "particle-presentation";
 		const compute = encoder.beginComputePass( { label, timestampWrites: timing?.pass( label ) } );
@@ -683,28 +716,7 @@ export function createParticleBatches( ports: BatchPorts ) {
 		compute.dispatchWorkgroups( held.groups );
 		compute.end();
 		dispatches++;
-		slots += held.streams.reduce( ( sum, stream ) => sum + streamSize( stream ), 0 );
-	}
-
-	/*
-	================
-	retain
-
-	Whether stream joins its arena's retained batch this frame: false for
-	a stream that is not retained or would pass a device limit.
-	================
-	*/
-	function retain( arena: Arena, stream: Stream ): boolean {
-		if ( !stream.retained ) return false;
-		const held = retainedBatch( arena, stream.table?.store );
-		const groups = held.nextGroups + groupsOf( stream ), floats = held.nextFloats + stream.frame.length;
-		if ( groups > ports.groupLimit || (groups * GROUP_WORDS + floats) * WORD_BYTES > ports.storageLimit ) {
-			return false;
-		}
-		held.next.push( stream );
-		held.nextGroups = groups;
-		held.nextFloats = floats;
-		return true;
+		slots += held.slots;
 	}
 
 	return {
@@ -728,14 +740,51 @@ export function createParticleBatches( ports: BatchPorts ) {
 		encode( encoder: GPUCommandEncoder, timing: GpuTimingFrame | undefined, arena: Arena ) {
 			const target = ports.arenas.flush( encoder, arena );
 			for ( const stream of arena.pending ) {
-				if ( retain( arena, stream ) ) continue;
 				checkLimits( stream );
 				if ( full( stream ) ) flush( encoder, timing, target );
 				add( stream );
 			}
 			flush( encoder, timing, target );
-			const pass = { encoder, timing, target };
-			for ( const [store, held] of retained.get( arena ) ?? [] ) encodeRetained( held, store, arena, pass );
+		},
+		/*
+		================
+		hold
+
+		The retained stream presents this frame in its batch, which it joins
+		when it is not a member; false when no batch can hold it.
+		================
+		*/
+		hold( stream: Stream ): boolean {
+			const held = members.get( stream ) ?? join( stream );
+			if ( !held ) return false;
+			if ( stream.shownFrame !== frame ) held.shown++;
+			stream.shownFrame = frame;
+			if ( stream.frameDirty ) held.dirty.push( stream );
+			return true;
+		},
+		leave,
+		/*
+		================
+		beginFrame
+
+		A new frame: no member has presented yet.
+		================
+		*/
+		beginFrame() {
+			frame++;
+			for ( const byStore of retained.values() ) for ( const held of byStore.values() ) held.shown = 0;
+		},
+		/*
+		================
+		encodeRetained
+
+		Every retained batch's dispatch, after the staged ones.
+		================
+		*/
+		encodeRetained( encoder: GPUCommandEncoder, timing: GpuTimingFrame | undefined ) {
+			for ( const byStore of [ ...retained.values() ] ) {
+				for ( const held of [ ...byStore.values() ] ) dispatchRetained( held, encoder, timing );
+			}
 		},
 		dispatches: () => dispatches,
 		slots: () => slots,
@@ -743,6 +792,7 @@ export function createParticleBatches( ports: BatchPorts ) {
 			batch.length = 0;
 			for ( const byStore of retained.values() ) for ( const held of byStore.values() ) held.store.dispose();
 			retained.clear();
+			members.clear();
 		}
 	};
 }

@@ -289,6 +289,8 @@ export function createParticlePresentation( device: GPUDevice, retire: Retire = 
 			bound: !!pipeline,
 			retained: !!particles.retained && !!pipeline,
 			frameDirty: true,
+			shownFrame: -1,
+			retainedAt: 0,
 			initialized: false,
 			dirtyStart: 0,
 			dirtyEnd: count,
@@ -311,6 +313,7 @@ export function createParticlePresentation( device: GPUDevice, retire: Retire = 
 	function release( draw: GeometryDraw ) {
 		const stream = streams.get( draw );
 		if ( !stream ) return;
+		batches.leave( stream );
 		stream.arena.pending.delete( stream );
 		if ( !stream.arena.pending.size ) pending.delete( stream.arena );
 		arenas.reclaim( stream.arena, stream.outputStart, stream.outputSlots );
@@ -341,7 +344,8 @@ export function createParticlePresentation( device: GPUDevice, retire: Retire = 
 	The stream draws this frame: its frame parameters are written, unless
 	it stays empty. A retained stream's frame is written only when its rows
 	changed (or before its batch first took it): its clock and follow are
-	its graph frames'.
+	its graph frames'. It presents in its retained batch (hold), not in
+	the arena's pending streams, unless no batch can hold it.
 	================
 	*/
 	function queue( stream: Stream, particles: ParticlePresentation ) {
@@ -352,6 +356,7 @@ export function createParticlePresentation( device: GPUDevice, retire: Retire = 
 		stream.empty = particles.live === 0;
 		if ( !stream.retained || stream.frameDirty ) writeFrame( stream, particles );
 		if ( particles.random ) pages.random( particles.random );
+		if ( stream.retained && batches.hold( stream ) ) return;
 		stream.arena.pending.add( stream );
 		pending.add( stream.arena );
 	}
@@ -387,6 +392,7 @@ export function createParticlePresentation( device: GPUDevice, retire: Retire = 
 			arenas.beginFrame();
 			pages.beginFrame();
 			materials.beginFrame();
+			batches.beginFrame();
 		},
 		/*
 		================
@@ -427,6 +433,7 @@ export function createParticlePresentation( device: GPUDevice, retire: Retire = 
 				arena.pending = new Set();
 			}
 			pending = new Set();
+			batches.encodeRetained( encoder, timing );
 		},
 		release,
 		stats: () => ({

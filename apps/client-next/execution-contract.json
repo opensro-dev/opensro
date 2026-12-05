@@ -7529,7 +7529,7 @@
 		{
 			"file": "src/engine/runtime/renderer/device/particle-batches.ts",
 			"expression": "timing?.pass",
-			"function": "encodeRetained",
+			"function": "dispatchRetained",
 			"kind": "callback",
 			"reason": "Optional device-owned GpuTimingFrame callback for a retained batch's particle presentation pass."
 		},
