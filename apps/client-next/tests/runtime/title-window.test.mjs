@@ -104,6 +104,7 @@ test("the snapshot decodes whole: worn id, grant order, formats", () => {
 	assert.equal( titles.current(), null );
 	assert.equal( titles.receive( frame( OP_TITLE_WINDOW_SNAPSHOT, snapshotBytes( 5, ROWS ) ) ), true );
 	const feed = titles.current();
+	assert.ok( feed );
 	assert.equal( feed.wornId, 5 );
 	assert.deepEqual( feed.rows.map( row => row.id ), [ 5, 9 ] );
 	assert.equal( feed.rows[0].format, "<Big Spender> %s" );
@@ -123,15 +124,17 @@ test("a malformed snapshot is a protocol error, never a partial list", () => {
 test("the self echo settles the worn id; other players' frames do not", () => {
 	const titles = createTitleWindow( () => LOCAL_GID );
 	titles.receive( frame( OP_TITLE_WINDOW_SNAPSHOT, snapshotBytes( 5, ROWS ) ) );
-	const before = titles.current().revision;
+	const seated = titles.current();
+	assert.ok( seated );
+	const before = seated.revision;
 	assert.equal( titles.receive( frame( OP_TITLE_PEER_FRAME, peerBytes( 999, 9, "<Tiger Hunter> %s" ) ) ), false );
-	assert.equal( titles.current().wornId, 5 );
+	assert.equal( titles.current()?.wornId, 5 );
 	assert.equal(
 		titles.receive( frame( OP_TITLE_PEER_FRAME, peerBytes( LOCAL_GID, 9, "<Tiger Hunter> %s" ) ) ),
 		false
 	);
-	assert.equal( titles.current().wornId, 9 );
-	assert.ok( titles.current().revision > before );
+	assert.equal( titles.current()?.wornId, 9 );
+	assert.ok( (titles.current()?.revision ?? 0) > before );
 });
 
 test("a confirmed choice posts its label once; an untitle posts nothing", () => {
@@ -171,7 +174,7 @@ test("titleGrantedText reads the grant on this machine's clock", () => {
 
 test("the window waits, then lists grant order with the worn mark", () => {
 	const waiting = titleWindowView( { origin: [ 0, 0, 0, 0 ], feed: null, selectedId: 0, firstRow: 0 } );
-	assert.equal( waiting.ops[0].title, "Title" );
+	assert.ok( waiting.ops.some( op => op.kind === "box" && op.title === "Title" ) );
 	assert.ok( waiting.ops.some( op => op.kind === "text" && op.value.includes( "Waiting" ) ) );
 	const view = titleWindowView( {
 		origin: [ 0, 0, 0, 0 ],
