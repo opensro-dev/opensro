@@ -27,6 +27,194 @@ import { objectLinks, validateLinks } from "@/engine/foundation/navigation/topol
 import { featuresAt } from "@/engine/foundation/world/plane";
 import { REGION_SIZE, sectorX, sectorY } from "@/engine/foundation/world/world-space";
 
+const CATALOG_PATH = "/assets/world/world-region-catalog.json";
+// The last sector on each axis of the outdoor grid.
+const SECTOR_X_MAX = 255;
+const SECTOR_Z_MAX = 127;
+// A region id holds its sector's x in the low byte and z in the high one,
+// written in the catalogue as 0x plus four hex digits.
+const SECTOR_Z_SHIFT = 8;
+const REGION_ID_RADIX = 16;
+const REGION_ID_DIGITS = 4;
+
+/*
+================
+Catalog
+================
+*/
+type Catalog = { regionsById: Record<string, { area: string; bundlePublicPath: string; }[]>; };
+
+/*
+================
+Neighbour
+
+A sector of the 3x3 neighbourhood the bundle does not cover, and the
+outdoor bundle that does.
+================
+*/
+interface Neighbour {
+	readonly dx: number;
+	readonly dz: number;
+	readonly x: number;
+	readonly z: number;
+	readonly path: string;
+}
+
+/*
+================
+MeshClaim
+
+The navigation meshes an index set provides: inline ones decoded at
+once, published files to read, and every path already provided.
+================
+*/
+interface MeshClaim {
+	readonly meshes: Map<string, NavMesh[]>;
+	readonly files: { key: string; path: string; }[];
+	readonly claimed: Set<string>;
+}
+
+/*
+================
+parseJson
+================
+*/
+function parseJson<T>( bytes: Uint8Array ): T {
+	return JSON.parse( new TextDecoder( "utf-8", { fatal: true } ).decode( bytes ) );
+}
+
+/*
+================
+missingNeighbours
+
+The neighbourhood's sectors the bundle's own rows leave uncovered and
+that have an outdoor bundle, in row order (dz, then dx). Their reads
+start together: one after another they were most of a city entry's
+navigation wait.
+================
+*/
+function missingNeighbours(
+	sx: number,
+	sz: number,
+	covered: readonly { dx: number; dz: number; }[],
+	catalog: Catalog
+) {
+	const list: Neighbour[] = [];
+	for ( let dz = -1; dz <= 1; dz++ ) {
+		for ( let dx = -1; dx <= 1; dx++ ) {
+			const path = neighbourPath( sx + dx, sz + dz, catalog );
+			if ( path && !covered.some( r => r.dx === dx && r.dz === dz ) ) {
+				list.push( { dx, dz, x: sx + dx, z: sz + dz, path } );
+			}
+		}
+	}
+	return list;
+}
+
+/*
+================
+neighbourPath
+================
+*/
+function neighbourPath( x: number, z: number, catalog: Catalog ) {
+	if ( x < 0 || x > SECTOR_X_MAX || z < 0 || z > SECTOR_Z_MAX ) return undefined;
+	const id = (x | (z << SECTOR_Z_SHIFT)).toString( REGION_ID_RADIX ).padStart( REGION_ID_DIGITS, "0" );
+	return catalog.regionsById[`0x${id}`]?.find( r => r.area === "outdoor" )?.bundlePublicPath;
+}
+
+/*
+================
+indexSources
+
+Each source's resource index once, in source order: inline, or the path
+to read. A source with no index must place no objects.
+================
+*/
+function indexSources( sources: readonly NavBundle[] ): (NavResources | string)[] {
+	const loaded = new Set<string>(), list: (NavResources | string)[] = [];
+	for ( const source of sources ) {
+		const path = source.objects.resourceIndexPublicPath;
+		if ( !source.objects.resources && !path ) {
+			requireNoObjects( source );
+			continue;
+		}
+		if ( !source.objects.resources && loaded.has( path ) ) continue;
+		loaded.add( path );
+		list.push( source.objects.resources ?? path );
+	}
+	return list;
+}
+
+/*
+================
+requireNoObjects
+================
+*/
+function requireNoObjects( source: NavBundle ) {
+	if ( source.navmesh.regions.some( r => r.objects?.length ) ) throw Error( "Missing navigation resource index" );
+}
+
+/*
+================
+addBsr
+
+The index's BSR rows for the placed object ids.
+================
+*/
+function addBsr( bsr: Map<number, NavBsr>, index: NavResources, ids: ReadonlySet<number> ) {
+	for ( const row of index.bsr ) {
+		if ( ids.has( row.objectId ) ) bsr.set( row.objectId, row );
+	}
+}
+
+/*
+================
+claimIndexMeshes
+
+The wanted meshes one index provides that no earlier index did: the
+first provider of a path wins, as when they were read in turn.
+================
+*/
+function claimIndexMeshes( index: NavResources, wanted: ReadonlySet<string>, claim: MeshClaim ) {
+	for ( const mesh of index.meshes ?? [] ) {
+		const key = mesh.sourcePath.toLowerCase();
+		if ( !wanted.has( key ) || claim.claimed.has( key ) ) continue;
+		claim.claimed.add( key );
+		claim.meshes.set( key, objectNavigation( mesh ) );
+	}
+	if ( index.meshes ) return;
+	for ( const file of index.meshFiles ?? [] ) {
+		const key = file.sourcePath.toLowerCase();
+		if ( !wanted.has( key ) || claim.claimed.has( key ) ) continue;
+		claim.claimed.add( key );
+		claim.files.push( { key, path: file.publicPath } );
+	}
+}
+
+/*
+================
+navigationMeshes
+
+The wanted navigation meshes, the published files read together.
+================
+*/
+async function navigationMeshes(
+	indices: readonly NavResources[],
+	wanted: ReadonlySet<string>,
+	read: ( path: string ) => Promise<Uint8Array>
+) {
+	const claim: MeshClaim = { meshes: new Map(), files: [], claimed: new Set() };
+	for ( const index of indices ) claimIndexMeshes( index, wanted, claim );
+	const files = await Promise.all( claim.files.map( file => read( file.path ) ) );
+	for ( let i = 0; i < files.length; i++ ) {
+		claim.meshes.set(
+			claim.files[i]!.key,
+			objectNavigation( parseJson<{ mesh: ObjectNavWire; }>( files[i]! ).mesh )
+		);
+	}
+	return claim.meshes;
+}
+
 /*
 ================
 createNavigationResources
@@ -64,29 +252,17 @@ export function createNavigationResources() {
 			if ( !rows.some( r => r.dx === 0 && r.dz === 0 ) ) {
 				throw Error( "Navigation bundle does not cover requested region " + regionId );
 			}
-			const catalog = parse<{ regionsById: Record<string, { area: string; bundlePublicPath: string; }[]>; }>(
-				await read( "/assets/world/world-region-catalog.json" )
-			);
-			for ( let dz = -1; dz <= 1; dz++ ) {
-				for ( let dx = -1; dx <= 1; dx++ ) {
-					const x = sx + dx,
-						z = sz + dz;
-					if ( x < 0 || x > 255 || z < 0 || z > 127 || rows.some( r => r.dx === dx && r.dz === dz ) ) {
-						continue;
-					}
-					const entry = catalog.regionsById[`0x${(x | (z << 8)).toString( 16 ).padStart( 4, "0" )}`]?.find(
-						r => r.area === "outdoor"
-					);
-					if ( entry ) {
-						const neighbor = parse<NavBundle>( await read( entry.bundlePublicPath ) );
-						const row = neighbor.navmesh.regions.find(
-							r => neighbor.source.sectorX + r.dx === x && neighbor.source.sectorY + r.dz === z
-						);
-						if ( !row ) throw Error( "Neighbor navigation coverage missing" );
-						rows.push( { ...row, dx, dz } );
-						sources.push( neighbor );
-					}
-				}
+			const catalog = parse<Catalog>( await read( CATALOG_PATH ) );
+			const neighbours = missingNeighbours( sx, sz, rows, catalog );
+			const neighbourBytes = await Promise.all( neighbours.map( n => read( n.path ) ) );
+			for ( let i = 0; i < neighbours.length; i++ ) {
+				const n = neighbours[i]!, neighbour = parse<NavBundle>( neighbourBytes[i]! );
+				const row = neighbour.navmesh.regions.find(
+					r => neighbour.source.sectorX + r.dx === n.x && neighbour.source.sectorY + r.dz === n.z
+				);
+				if ( !row ) throw Error( "Neighbor navigation coverage missing" );
+				rows.push( { ...row, dx: n.dx, dz: n.dz } );
+				sources.push( neighbour );
 			}
 			bundle.navmesh = { ...bundle.navmesh, regions: rows };
 			const placements = bundle.navmesh.regions.flatMap( r => {
@@ -103,52 +279,20 @@ export function createNavigationResources() {
 			// A city index is scoped to its bundle. Neighbor sectors own their resource
 			// indices too; do not resolve their object IDs through the city-only index.
 			const ids = new Set( placements.map( p => p.assetId ) ),
-				bsr = new Map<number, NavBsr>(),
-				indices: NavResources[] = [],
-				loaded = new Set<string>();
-			for ( const source of sources ) {
-				const path = source.objects.resourceIndexPublicPath;
-				if ( !source.objects.resources && !path ) {
-					if ( source.navmesh.regions.every( r => !r.objects?.length ) ) continue;
-					throw Error( "Missing navigation resource index" );
-				}
-				if ( !source.objects.resources && loaded.has( path ) ) continue;
-				const index = source.objects.resources ?? parse<NavResources>( await read( path ) );
-				loaded.add( path );
-				indices.push( index );
-				for ( const row of index.bsr ) {
-					if ( ids.has( row.objectId ) ) bsr.set( row.objectId, row );
-				}
-			}
+				bsr = new Map<number, NavBsr>();
+			const indices = await Promise.all(
+				indexSources( sources ).map( async item =>
+					typeof item === "string" ? parse<NavResources>( await read( item ) ) : item
+				)
+			);
+			for ( const index of indices ) addBsr( bsr, index, ids );
 			// 441E40 loads an object's navigation from the one mesh its BSR header
 			// names (offset slot 7, primaryMeshPath); its render meshes carry none.
 			const navMeshPaths = ( r: NavBsr ) => r.primaryMeshPath ? [ r.primaryMeshPath ] : [];
 			const wanted = new Set<string>(
 				[ ...bsr.values() ].flatMap( r => navMeshPaths( r ).map( ( s: string ) => s.toLowerCase() ) )
 			);
-			const meshes = new Map<string, NavMesh[]>();
-			for ( const index of indices ) {
-				if ( index.meshes ) {
-					for ( const mesh of index.meshes ) {
-						if (
-							wanted.has( mesh.sourcePath.toLowerCase() ) &&
-							!meshes.has( mesh.sourcePath.toLowerCase() )
-						) {
-							meshes.set( mesh.sourcePath.toLowerCase(), objectNavigation( mesh ) );
-						}
-					}
-				} else {
-					for ( const file of index.meshFiles ?? [] ) {
-						if (
-							wanted.has( file.sourcePath.toLowerCase() ) &&
-							!meshes.has( file.sourcePath.toLowerCase() )
-						) {
-							const value = parse<{ mesh: ObjectNavWire; }>( await read( file.publicPath ) );
-							meshes.set( file.sourcePath.toLowerCase(), objectNavigation( value.mesh ) );
-						}
-					}
-				}
-			}
+			const meshes = await navigationMeshes( indices, wanted, read );
 			const objects: NavPlacement[] = [],
 				sourcePlacements: number[][] = [];
 			for ( const p of placements ) {

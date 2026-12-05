@@ -258,10 +258,12 @@ export type AssetWorkerMessage =
 AssetLane
 
 "interface": the UI's image demand, which always has a slot of its own
-(foundation/assets/asset-slots.ts). A load without a lane is a stream load.
+(foundation/assets/asset-slots.ts). "entry": a load world entry cannot
+finish without (the admitted region's navigation), admitted as the
+interface lane is. A load without a lane is a stream load.
 ================
 */
-export type AssetLane = "interface";
+export type AssetLane = "interface" | "entry";
 
 /*
 ================

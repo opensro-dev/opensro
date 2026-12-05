@@ -23,6 +23,13 @@ they differed, the worker would queue a load the main thread had admitted.
 The interface lane borrows free stream slots, but never starves the
 streams: each slot it frees is admissible to them again.
 
+The entry lane is admitted as the interface lane is: any free slot,
+the interface's own included, and it counts as a stream once it holds
+one. Its owner is world entry's navigation, which the loading screen
+waits on: as a stream it waited behind the world stream's burst, which
+steps first each frame and took every slot as it freed (2.2 to 2.6 s
+from loading-world to its first read in the Jangan bench).
+
 Which demand is interface demand is its owner's call: a UI owner whose
 loads a player waits on in an open window (its art, the M window's
 catalogues, the stall network's categories) passes the lane at each of its
@@ -61,7 +68,7 @@ export function assetSlotsFree(
 		if ( load.lane === "interface" ) interfaces++;
 		else streams++;
 	}
-	if ( lane === "interface" ) return Math.max( 0, slots - interfaces - streams );
+	if ( lane === "interface" || lane === "entry" ) return Math.max( 0, slots - interfaces - streams );
 	const reserved = Math.max( interfaces, INTERFACE_RESERVED_SLOTS );
 	return Math.max( 0, slots - reserved - streams );
 }
