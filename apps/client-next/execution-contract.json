@@ -3848,6 +3848,28 @@
 			"functions": [
 				"updateInstances"
 			]
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-poses.ts",
+			"provider": "src/engine/runtime/characters/pose-presentation.ts",
+			"functions": [
+				"carry",
+				"pose"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-poses.ts",
+			"provider": "src/engine/runtime/presentation/effective-hp.ts",
+			"functions": [
+				"dead"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-poses.ts",
+			"provider": "src/engine/runtime/characters/knockback-presentation.ts",
+			"functions": [
+				"pose"
+			]
 		}
 	],
 	"boundaries": [
@@ -5497,48 +5519,6 @@
 			"reason": "Characters pose owner lends its synchronous presented-pose reads to the per-actor phase."
 		},
 		{
-			"file": "src/engine/runtime/characters/presentation-poses.ts",
-			"expression": "logicalPose",
-			"function": "resolveDrawnPoses",
-			"kind": "callback",
-			"reason": "Current frame pose lookup from presentation-samples, passed by the parent without retaining it."
-		},
-		{
-			"file": "src/engine/runtime/characters/presentation-poses.ts",
-			"expression": "localMover",
-			"function": "resolveDrawnPoses",
-			"kind": "callback",
-			"reason": "Current frame mover predicate from presentation-samples, passed by the parent without retaining it."
-		},
-		{
-			"file": "src/engine/runtime/characters/presentation-poses.ts",
-			"expression": "health?.dead",
-			"function": "resolveDrawnPoses",
-			"kind": "callback",
-			"reason": "Effective health owner supplied by the parent; the same synchronous death check as before the move."
-		},
-		{
-			"file": "src/engine/runtime/characters/presentation-poses.ts",
-			"expression": "statusOwner.view",
-			"function": "resolveDrawnPoses",
-			"kind": "callback",
-			"reason": "Characters status owner lends its synchronous status view to the pose stage."
-		},
-		{
-			"file": "src/engine/runtime/characters/presentation-poses.ts",
-			"expression": "posePresentation.pose",
-			"function": "resolveDrawnPoses",
-			"kind": "callback",
-			"reason": "Characters pose owner lends its synchronous presented-pose reads to the pose stage; the stage is the only caller."
-		},
-		{
-			"file": "src/engine/runtime/characters/presentation-poses.ts",
-			"expression": "posePresentation.carry",
-			"function": "resolveDrawnPoses",
-			"kind": "callback",
-			"reason": "Characters pose owner takes back the drawn pose a released WAIT hold showed, so its track recovers from it instead of jumping."
-		},
-		{
 			"file": "src/engine/runtime/characters/actor-motion.ts",
 			"expression": "footContact",
 			"function": "decide",
@@ -5817,13 +5797,6 @@
 			"function": "step",
 			"kind": "callback",
 			"reason": "Character effect owner lends this synchronous operation through characters.ts; a presented type-5 hit starts SYSTEM_KNOCKBACK (8D5440), effect and hit order remain unchanged."
-		},
-		{
-			"file": "src/engine/runtime/characters/presentation-poses.ts",
-			"expression": "knockbacks.pose",
-			"function": "resolveDrawnPoses",
-			"kind": "callback",
-			"reason": "Knockback presentation owner passed by characters.ts for this frame without retaining it; holds a struck body until its hit lands."
 		},
 		{
 			"file": "src/engine/runtime/characters/presentation-events.ts",
@@ -7385,6 +7358,41 @@
 			"function": "frame",
 			"kind": "callback",
 			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
+		},
+		{
+			"file": "src/engine/runtime/characters/presentation-poses.ts",
+			"expression": "frame.localMover",
+			"function": "requestedMoving",
+			"kind": "callback",
+			"reason": "The current movement sample identifies the local mover without retaining a frame snapshot."
+		},
+		{
+			"file": "src/engine/runtime/characters/presentation-poses.ts",
+			"expression": "frame.localMover",
+			"function": "settleHold",
+			"kind": "callback",
+			"reason": "The current movement sample identifies the local mover without retaining a frame snapshot."
+		},
+		{
+			"file": "src/engine/runtime/characters/presentation-poses.ts",
+			"expression": "frame.logicalPose",
+			"function": "settleHold",
+			"kind": "callback",
+			"reason": "Current frame pose lookup from presentation-samples, passed by the parent without retaining it."
+		},
+		{
+			"file": "src/engine/runtime/characters/presentation-poses.ts",
+			"expression": "frame.logicalPose",
+			"function": "drawnPose",
+			"kind": "callback",
+			"reason": "Current frame pose lookup from presentation-samples, passed by the parent without retaining it."
+		},
+		{
+			"file": "src/engine/runtime/characters/presentation-poses.ts",
+			"expression": "frame.localMover",
+			"function": "drawnPose",
+			"kind": "callback",
+			"reason": "The current movement sample identifies the local mover without retaining a frame snapshot."
 		}
 	],
 	"sequences": [
