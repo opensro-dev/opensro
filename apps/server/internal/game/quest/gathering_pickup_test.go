@@ -60,6 +60,7 @@ func TestGatheringPickupStopsAtTheDropCapNotTheExchangeCount(t *testing.T) {
 }
 
 func TestGatheringPickupNeedsEveryGoalAndSkipsPastCountMissions(t *testing.T) {
+	clientdata.RequireGameData(t)
 	rt := testRuntime(t)
 	c := questCharacter()
 	first := gatherPickupTestDef(991001, "QTEST_GATHER_ONE", 1, false)
