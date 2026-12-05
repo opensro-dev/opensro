@@ -383,7 +383,6 @@ func TestModelledSettingsMoveTheOutput(t *testing.T) {
 		{"SRO_PHARAOH_TEMPLE", "on", nil, "monsters", "pharaoh-temple.txt"},
 		{"SRO_JUPITER_TEMPLE", "on", nil, "monsters", "SRO_JUPITER_TEMPLE requires"},
 		{"SRO_QINSHI_TOMB", "off", nil, "monsters", ""},
-		{"SRO_JANGAN_CAVE_EXTRA_NESTS", "on", nil, "monsters", ""},
 		{"SRO_ALEXANDRIA_EXTRA_NESTS", "on", nil, "monsters", "SRO_CAP110_MONSTERS"},
 		{"SRO_ALEXANDRIA", "on", nil, "npcs-alexandria", ""},
 		{"SRO_HALLOWEEN_EVENT", "on", map[string]string{"SRO_HALLOWEEN_EVENT_WINDOW": halloweenWindow}, "events", ""},
@@ -397,6 +396,7 @@ func TestModelledSettingsMoveTheOutput(t *testing.T) {
 	// over the shipped data can show, and the test that proves the
 	// reader instead. Every other modelled setting flips above.
 	flipUnitProven := map[string]string{
+		"SRO_JANGAN_CAVE_EXTRA_NESTS":   "the copies are pinned by the monster package's TestWithJanganCaveExtraNests and the env read by its TestJanganCaveExtraNestsEnabled; every copy stands in its source nest's region on the same monster, so no monster or region in the catalogue can differ",
 		"SRO_NASRUN":                    "commerce.TestNasrunGoodsFollowTheSwitch proves both switches gate the optional imported token goods",
 		"SRO_NASRUN_UNIQUE_DROPS":       "commerce.TestNasrunGoodsFollowTheSwitch proves both switches gate the optional imported token goods",
 		"SRO_HIGH_LEVEL_SEALS":          "the rows are pinned by the loot package's TestHighLevelSealsFillOnlyTheEmptyRowsWithTheLevelsStar and the env read by its TestHighLevelSealsFromEnv; the shipped fixture has no monster above level 94, so no drop table can differ",
