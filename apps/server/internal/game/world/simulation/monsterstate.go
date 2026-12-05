@@ -40,7 +40,10 @@ type divisionMonsterState struct {
 	approachTargets map[uint32]*monsterApproachSquad
 	behavior        behaviorQueue
 	lease           instance.Lease
-	lastDensityMs   int64
+	// worldCode is the codename of the world this population joins
+	// (INS_DEFAULT for the field); bare fixtures leave it empty.
+	worldCode     string
+	lastDensityMs int64
 	// structureZones indexes each standing structure's event zone to its
 	// gid, so the doorway rule's per-crossing lookup is O(1) rather than a
 	// scan of every hot and cold actor (StructureByZone). nil until the
@@ -563,6 +566,7 @@ createPopulation
 func (s *MonsterState) createPopulation(lease instance.Lease, worldCode string) *divisionMonsterState {
 	state := &divisionMonsterState{
 		lease:         lease,
+		worldCode:     worldCode,
 		lastDensityMs: s.nowMillis(),
 		instances:     newMonsterStorage(nil),
 		byRegion:      make(map[uint16][]uint32),

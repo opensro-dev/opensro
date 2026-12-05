@@ -18,6 +18,8 @@ leaves them unread too.
 
 package monster
 
+import "opensro.online/server/internal/game/world/temple"
+
 const (
 	// tacticsFlagVehicleRedirect (the row flag 4) installs the vehicle
 	// redirect as the target check and, with tacticsFlagJobRedirect,
@@ -35,14 +37,35 @@ const (
 	fixedQueryTacticsIsyutaru = 0x71
 
 	// SquadMemberLimit is how many actors may hold one target without
-	// forcing it: the native world query returns 6 for every world
-	// kind v1.150 has.
+	// forcing it: the squad count the shipped world config leaves at
+	// its default of 6 for every world but the Forgotten World's.
 	SquadMemberLimit = 6
+
+	// ForgottenWorldSquadMemberLimit is the Forgotten World worlds'
+	// squad count: their shipped group config sets 30 where every
+	// other world takes the default.
+	ForgottenWorldSquadMemberLimit = 30
 
 	// monsterAttackRangeParam is parameter 0x21 as native mob parameter
 	// init seeds it; tactics init adds it to the body radius.
 	monsterAttackRangeParam = 15
 )
+
+/*
+================
+SquadLimitForWorld
+
+How many actors may hold one target in worldCode without forcing it.
+A Forgotten World world takes its group config's 30; every other
+world, and a bare fixture's empty code, takes the default.
+================
+*/
+func SquadLimitForWorld(worldCode string) int {
+	if temple.IsWorldCode(worldCode) {
+		return ForgottenWorldSquadMemberLimit
+	}
+	return SquadMemberLimit
+}
 
 /*
 ==================

@@ -4,8 +4,8 @@
 monstersquad.go - target squads and the fixed-query uniques' target switch
 
 Every tactics owner that takes a target joins that target's squad.
-An unforced join is refused once the squad holds SquadMemberLimit
-actors, and the refusal fails the target set: sight acquisition
+An unforced join is refused once the squad holds its population's
+squad limit, and the refusal fails the target set: sight acquisition
 then takes no
 target. The squad is the set of actors whose +0xBC names the target, which is
 what a mover's TargetGID records here.
@@ -57,8 +57,10 @@ func (s *MonsterState) TargetSquad(division string, target uint32) []uint32 {
 ==================
 squadAdmits
 
-Whether gid may take target without forcing it: fewer than SquadMemberLimit
-other actors of its population hold that target. A forced join (retaliation,
+Whether gid may take target without forcing it: fewer than its
+population's squad limit other actors of its population hold that
+target - the default limit, or the Forgotten World limit inside a
+Forgotten World. A forced join (retaliation,
 help, assist, the fixed-query uniques, flag 4/0x80 rows) is never refused.
 A dead actor is no member: the reference server's DEAD state entry clears
 the combat target, which leaves the squad at death, while the port keeps
@@ -69,13 +71,14 @@ func (s *MonsterState) squadAdmits(division string, gid, target uint32) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	state := s.populationForObject(division, gid)
+	limit := monster.SquadLimitForWorld(state.worldCode)
 	members := 0
 	for other, record := range state.movers.records() {
 		if other == gid || record.live == nil || record.live.TargetGID() != target || state.instances.isDead(other) {
 			continue
 		}
 		members++
-		if members >= monster.SquadMemberLimit {
+		if members >= limit {
 			return false
 		}
 	}
