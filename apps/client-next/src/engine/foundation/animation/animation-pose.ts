@@ -51,6 +51,15 @@ import { createPoseSockets } from "./pose-sockets";
 
 // Floats in a rotation quaternion (the rotator's x y z w).
 const QUATERNION_FLOATS = 4;
+// Why a CPU skeleton evaluation began, by the consumer that asked first:
+// evaluate without deferral (or with a GPU refusal), a whole palette, a
+// palette's entries (cloth), or a socket (held items, effects, mounts).
+export const POSE_CPU_REASONS = [ "evaluate", "palette", "entries", "socket" ] as const;
+const REASON_EVALUATE = 0;
+const REASON_PALETTE = 1;
+const REASON_ENTRIES = 2;
+const REASON_SOCKET = 3;
+export type PoseCpuReason = typeof POSE_CPU_REASONS[number];
 // The missing clip limit and the GPU pass's layer limit, re-exported for
 // their readers.
 export { MAX_MISSING_CLIPS } from "./pose-clips";
@@ -216,6 +225,7 @@ export function createCharacterPose( model: CharacterModel, nodeChannels: ClipNo
 	let volume = DEFAULT_BODY_VOLUME, female = false;
 	let resolved: PoseLayer[] = [], pendingLayers: PoseLayer[] = [], hasPose = false;
 	let poseVersion = 0, cpuPending = false, cpuEvaluations = 0;
+	const cpuReasons = new Uint32Array( POSE_CPU_REASONS.length );
 	// A direct evaluation's clip clocks, prepared once by begin for all its
 	// node groups; undefined for a blended one or a direct one with no clip.
 	let directClocks: ChannelClocks | undefined;
@@ -247,13 +257,14 @@ export function createCharacterPose( model: CharacterModel, nodeChannels: ClipNo
 	================
 	begin
 
-	Starts materializing the pending evaluation. A direct pass (one
+	Starts materializing the pending evaluation for reason (an index of
+	POSE_CPU_REASONS). A direct pass (one
 	full-weight layer with one channel per node/path) prepares its clock; a
 	blended pass clears its commit headroom. Either way each group of nodes
 	samples its own channels before it settles.
 	================
 	*/
-	function begin() {
+	function begin( reason: number ) {
 		const layer = resolved[0];
 		const direct = resolved.length === 1 && layer!.weight === 1 &&
 			(!layer!.clip || clips.isSingleTrack( layer!.clip ));
@@ -261,6 +272,7 @@ export function createCharacterPose( model: CharacterModel, nodeChannels: ClipNo
 		directClocks = direct && layer!.clip ? sampler.clocks( layer!.clip, layer!.time ) : undefined;
 		if ( !direct ) mixer.beginBlended();
 		cpuEvaluations++;
+		cpuReasons[reason]!++;
 	}
 
 	/*
@@ -302,7 +314,7 @@ export function createCharacterPose( model: CharacterModel, nodeChannels: ClipNo
 	*/
 	function materializeNode( n: number ) {
 		if ( !cpuPending ) return;
-		if ( !skeleton.begun() ) begin();
+		if ( !skeleton.begun() ) begin( REASON_SOCKET );
 		settleGathered( skeleton.gather( n, 0 ) );
 	}
 
@@ -316,7 +328,7 @@ export function createCharacterPose( model: CharacterModel, nodeChannels: ClipNo
 	*/
 	function materializeEntries( joints: readonly number[], entries: Int32Array ) {
 		if ( !cpuPending ) return;
-		if ( !skeleton.begun() ) begin();
+		if ( !skeleton.begun() ) begin( REASON_ENTRIES );
 		let end = 0;
 		for ( let i = 0; i < entries.length; i++ ) end = skeleton.gather( joints[entries[i]!]!, end );
 		settleGathered( end );
@@ -326,12 +338,13 @@ export function createCharacterPose( model: CharacterModel, nodeChannels: ClipNo
 	================
 	materialize
 
-	Settles every node of the pending evaluation not yet settled.
+	Settles every node of the pending evaluation not yet settled; reason
+	names who asked, should that begin it.
 	================
 	*/
-	function materialize() {
+	function materialize( reason: number ) {
 		if ( !cpuPending ) return;
-		if ( !skeleton.begun() ) begin();
+		if ( !skeleton.begun() ) begin( reason );
 		if ( !skeleton.direct() ) mixer.blendRemaining( resolved, skeleton.ready );
 		else if ( directClocks ) mixer.directRemaining( resolved[0]!, skeleton.ready, directClocks );
 		skeleton.settleAll();
@@ -347,7 +360,7 @@ export function createCharacterPose( model: CharacterModel, nodeChannels: ClipNo
 	================
 	*/
 	function settleBegun() {
-		if ( skeleton.begun() ) materialize();
+		if ( skeleton.begun() ) materialize( REASON_EVALUATE );
 	}
 
 	/*
@@ -507,17 +520,28 @@ export function createCharacterPose( model: CharacterModel, nodeChannels: ClipNo
 			single.time = seconds;
 			single.loop = loop;
 			if ( !resolveLayers( count, layers ) ) {
-				if ( defer === false ) materialize();
+				if ( defer === false ) materialize( REASON_EVALUATE );
 				return false;
 			}
 			pendingLayers.length = count;
 			takeLayers();
-			if ( defer === false || defer === true && !gpuSample() ) materialize();
+			if ( defer === false || defer === true && !gpuSample() ) materialize( REASON_EVALUATE );
 			return true;
 		},
 		gpuSample,
 		gpuRefusal,
 		cpuEvaluations: () => cpuEvaluations,
+		/*
+		================
+		addCpuReasons
+
+		Adds this pose's CPU evaluations, by POSE_CPU_REASONS, into into: a
+		census sums every pose without allocating one record each.
+		================
+		*/
+		addCpuReasons( into: Record<PoseCpuReason, number> ) {
+			for ( let i = 0; i < POSE_CPU_REASONS.length; i++ ) into[POSE_CPU_REASONS[i]!] += cpuReasons[i]!;
+		},
 		/*
 		================
 		inputs
@@ -578,7 +602,7 @@ export function createCharacterPose( model: CharacterModel, nodeChannels: ClipNo
 				materializeEntries( bound.joints, entries );
 				return palette.writeEntries( bound, out, offset, entries );
 			}
-			materialize();
+			materialize( REASON_PALETTE );
 			palette.writeWhole( bound, out, offset );
 		},
 		/*
