@@ -140,6 +140,7 @@ func (rt *Runtime) commitCredited(in creditedHitRequest) (creditedMonsterHit, bo
 	// The hit's door has closed: a sharing kill's deferred fan-out
 	// runs now, before the settlement is published (#4883).
 	rt.settleQuestKillShares(division, &hit.settlement)
+	rt.trackAchievementKills(division, &hit.settlement)
 	attacker := in.attacker
 	if attacker == 0 {
 		attacker = enterworld.ObjectIDForCharacter(c)
