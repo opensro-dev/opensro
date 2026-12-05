@@ -136,13 +136,6 @@
 			]
 		},
 		{
-			"consumer": "src/engine/foundation/rendering/picking.ts",
-			"provider": "src/engine/runtime/renderer/world/world.ts",
-			"functions": [
-				"callback:createOcclusionMemo:0"
-			]
-		},
-		{
 			"consumer": "src/engine/runtime/simulation/worker/session/world/gameplay/arrow-keys/arrow-keys.ts",
 			"provider": "src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts",
 			"functions": [
@@ -404,9 +397,6 @@
 			"consumer": "src/engine/runtime/renderer/world/world.ts",
 			"provider": "src/engine/runtime/renderer/device/geometry.ts",
 			"functions": [
-				"characterShadows",
-				"writeVertices",
-				"cullObject",
 				"cullView"
 			]
 		},
@@ -848,26 +838,9 @@
 		},
 		{
 			"functions": [
-				"upload",
-				"release",
-				"updateIndices",
-				"updatePositions",
-				"updateInstances",
-				"updateBones",
-				"updateTextureTransform",
-				"updateMaterialColors",
-				"updateTextureFactor",
-				"writeVertices"
-			],
-			"provider": "src/engine/runtime/renderer/device/geometry.ts",
-			"consumer": "src/engine/runtime/renderer/world/world.ts"
-		},
-		{
-			"functions": [
-				"upload",
 				"release"
 			],
-			"provider": "src/engine/runtime/renderer/device/images.ts",
+			"provider": "src/engine/runtime/renderer/device/geometry.ts",
 			"consumer": "src/engine/runtime/renderer/world/world.ts"
 		},
 		{
@@ -970,7 +943,8 @@
 				"particleTicks",
 				"placeInstances",
 				"clothStep",
-				"release"
+				"release",
+				"cullInstances"
 			]
 		},
 		{
@@ -1314,13 +1288,6 @@
 			]
 		},
 		{
-			"consumer": "src/engine/runtime/renderer/world/world.ts",
-			"provider": "src/engine/runtime/renderer/readback/readback.ts",
-			"functions": [
-				"readPickAlpha"
-			]
-		},
-		{
 			"consumer": "src/engine/runtime/simulation/worker/session/world/gameplay/training/training.ts",
 			"provider": "src/engine/runtime/simulation/worker/network/network.ts",
 			"functions": [
@@ -1382,13 +1349,6 @@
 				"request",
 				"take",
 				"cancel"
-			]
-		},
-		{
-			"consumer": "src/engine/runtime/frontend/frontend.ts",
-			"provider": "src/engine/runtime/renderer/world/world.ts",
-			"functions": [
-				"interfaceCenters"
 			]
 		},
 		{
@@ -1507,25 +1467,10 @@
 			]
 		},
 		{
-			"consumer": "src/engine/runtime/renderer/world/world.ts",
-			"provider": "src/engine/runtime/random/random.ts",
-			"functions": [
-				"sky",
-				"flicker"
-			]
-		},
-		{
 			"consumer": "src/engine/runtime/assets/assets.ts",
 			"provider": "src/engine/runtime/assets/world-lease.ts",
 			"functions": [
 				"createWorldLease"
-			]
-		},
-		{
-			"consumer": "src/engine/runtime/renderer/world/world.ts",
-			"provider": "src/engine/runtime/assets/world-lease.ts",
-			"functions": [
-				"takeWorld"
 			]
 		},
 		{
@@ -2345,14 +2290,6 @@
 			]
 		},
 		{
-			"consumer": "src/engine/runtime/renderer/world/world.ts",
-			"provider": "src/engine/runtime/frame-work.ts",
-			"functions": [
-				"remaining",
-				"spend"
-			]
-		},
-		{
 			"consumer": "src/engine/runtime/runtime.ts",
 			"provider": "src/engine/runtime/platform/telemetry.ts",
 			"functions": [
@@ -2374,20 +2311,6 @@
 			"provider": "src/engine/runtime/renderer/device/geometry-bindings.ts",
 			"functions": [
 				"encode"
-			]
-		},
-		{
-			"consumer": "src/engine/foundation/animation/cloth.ts",
-			"provider": "src/engine/runtime/renderer/world/world.ts",
-			"functions": [
-				"clothRandom"
-			]
-		},
-		{
-			"consumer": "src/engine/runtime/renderer/world/world.ts",
-			"provider": "src/engine/runtime/random/random.ts",
-			"functions": [
-				"range"
 			]
 		},
 		{
@@ -3470,22 +3393,146 @@
 				"callback:systemMessageLayout:10"
 			]
 		},
-		{ "consumer": "src/engine/runtime/ui/hud/under-bar-hud.ts", "provider": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts", "functions": ["createUnderMenuBarV1696", "draw", "activate", "event", "dismiss"] },
-		{ "consumer": "src/engine/runtime/ui/hud/hotbar-hud.ts", "provider": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts", "functions": ["child", "controlRect"] },
-		{ "consumer": "src/engine/runtime/ui/hud/extended-quickslot-hud.ts", "provider": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "functions": ["createExtendedQuickslotV1696", "ready", "draw", "activate", "event", "dismiss", "enabled", "setEnabled", "extPage", "skinSlotCount", "localRows", "localBinding", "setLocal", "altSlot", "syncClaim"] },
-		{ "consumer": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts", "provider": "src/engine/runtime/ui/hud/hud-draw.ts", "functions": ["image", "retainedHud"] },
-		{ "consumer": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "provider": "src/engine/runtime/ui/hud/hud-draw.ts", "functions": ["authoredImage", "authoredButton", "authoredText"] },
-		{ "consumer": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "provider": "src/engine/runtime/ui/hud/hotbar-hud.ts", "functions": ["quickSlotCell"] },
-		{ "consumer": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts", "provider": "src/engine/runtime/ui/hud/interface-skin.ts", "functions": ["v1696", "text", "revision"] },
-		{ "consumer": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "provider": "src/engine/runtime/ui/hud/interface-skin.ts", "functions": ["v1696", "text"] },
-		{ "consumer": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts", "provider": "src/engine/runtime/ui/hud/v1696-resources.ts", "functions": ["hud"] },
-		{ "consumer": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "provider": "src/engine/runtime/ui/hud/v1696-resources.ts", "functions": ["hud"] },
-		{ "consumer": "src/engine/runtime/runtime.ts", "provider": "src/engine/runtime/platform/platform.ts", "functions": ["v1696Quickslots", "saveV1696Quickslots", "claimAltDigits"] },
-		{ "consumer": "src/engine/runtime/ui/hud/under-bar-hud.ts", "provider": "src/engine/runtime/ui/hud/interface-skin.ts", "functions": ["v1696"] },
-		{ "consumer": "src/engine/runtime/ui/hud/under-bar-hud.ts", "provider": "src/engine/runtime/ui/hud/v1696-resources.ts", "functions": ["hud"] },
-		{ "consumer": "src/engine/runtime/ui/hud/extended-quickslot-hud.ts", "provider": "src/engine/runtime/ui/hud/interface-skin.ts", "functions": ["v1696", "text"] },
-		{ "consumer": "src/engine/runtime/ui/hud/extended-quickslot-hud.ts", "provider": "src/engine/runtime/ui/hud/v1696-resources.ts", "functions": ["hud"] },
-		{ "consumer": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "provider": "src/engine/runtime/ui/ui.ts", "functions": ["extendedOrigin"] },
+		{
+			"consumer": "src/engine/runtime/ui/hud/under-bar-hud.ts",
+			"provider": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts",
+			"functions": [
+				"createUnderMenuBarV1696",
+				"draw",
+				"activate",
+				"event",
+				"dismiss"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/hotbar-hud.ts",
+			"provider": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts",
+			"functions": [
+				"child",
+				"controlRect"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/extended-quickslot-hud.ts",
+			"provider": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"functions": [
+				"createExtendedQuickslotV1696",
+				"ready",
+				"draw",
+				"activate",
+				"event",
+				"dismiss",
+				"enabled",
+				"setEnabled",
+				"extPage",
+				"skinSlotCount",
+				"localRows",
+				"localBinding",
+				"setLocal",
+				"altSlot",
+				"syncClaim"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts",
+			"provider": "src/engine/runtime/ui/hud/hud-draw.ts",
+			"functions": [
+				"image",
+				"retainedHud"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"provider": "src/engine/runtime/ui/hud/hud-draw.ts",
+			"functions": [
+				"authoredImage",
+				"authoredButton",
+				"authoredText"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"provider": "src/engine/runtime/ui/hud/hotbar-hud.ts",
+			"functions": [
+				"quickSlotCell"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts",
+			"provider": "src/engine/runtime/ui/hud/interface-skin.ts",
+			"functions": [
+				"v1696",
+				"text",
+				"revision"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"provider": "src/engine/runtime/ui/hud/interface-skin.ts",
+			"functions": [
+				"v1696",
+				"text"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts",
+			"provider": "src/engine/runtime/ui/hud/v1696-resources.ts",
+			"functions": [
+				"hud"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"provider": "src/engine/runtime/ui/hud/v1696-resources.ts",
+			"functions": [
+				"hud"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/runtime.ts",
+			"provider": "src/engine/runtime/platform/platform.ts",
+			"functions": [
+				"v1696Quickslots",
+				"saveV1696Quickslots",
+				"claimAltDigits"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/under-bar-hud.ts",
+			"provider": "src/engine/runtime/ui/hud/interface-skin.ts",
+			"functions": [
+				"v1696"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/under-bar-hud.ts",
+			"provider": "src/engine/runtime/ui/hud/v1696-resources.ts",
+			"functions": [
+				"hud"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/extended-quickslot-hud.ts",
+			"provider": "src/engine/runtime/ui/hud/interface-skin.ts",
+			"functions": [
+				"v1696",
+				"text"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/extended-quickslot-hud.ts",
+			"provider": "src/engine/runtime/ui/hud/v1696-resources.ts",
+			"functions": [
+				"hud"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": [
+				"extendedOrigin"
+			]
+		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
 			"provider": "src/engine/runtime/runtime.ts",
@@ -3640,6 +3687,167 @@
 			"consumer": "src/engine/foundation/animation/cloth-schedule.ts",
 			"provider": "src/engine/runtime/renderer/characters/character-cloth.ts",
 			"functions": ["clothRandom"]
+		},
+		{
+			"consumer": "src/engine/foundation/animation/cloth.ts",
+			"provider": "src/engine/runtime/renderer/world/world-animation.ts",
+			"functions": [
+				"clothRandom"
+			]
+		},
+		{
+			"consumer": "src/engine/foundation/rendering/picking.ts",
+			"provider": "src/engine/runtime/renderer/world/world-picking.ts",
+			"functions": [
+				"callback:createOcclusionMemo:0"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/frontend/frontend.ts",
+			"provider": "src/engine/runtime/renderer/world/world-picking.ts",
+			"functions": [
+				"interfaceCenters"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/characters/character-culling.ts",
+			"provider": "src/engine/runtime/renderer/device/geometry.ts",
+			"functions": [
+				"instanceCullAvailable"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/renderer.ts",
+			"provider": "src/engine/runtime/renderer/world/world-picking.ts",
+			"functions": [
+				"pick",
+				"pickInterface",
+				"occlusionScope"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/world/world-admission.ts",
+			"provider": "src/engine/runtime/renderer/device/geometry.ts",
+			"functions": [
+				"upload"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/world/world-admission.ts",
+			"provider": "src/engine/runtime/frame-work.ts",
+			"functions": [
+				"remaining",
+				"spend"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/world/world-animation.ts",
+			"provider": "src/engine/runtime/random/random.ts",
+			"functions": [
+				"range"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/world/world-animation.ts",
+			"provider": "src/engine/runtime/renderer/device/geometry.ts",
+			"functions": [
+				"updateMaterialColors",
+				"updateTextureFactor",
+				"updateTextureTransform",
+				"writeVertices",
+				"updateBones"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/world/world-atmosphere.ts",
+			"provider": "src/engine/runtime/random/random.ts",
+			"functions": [
+				"flicker"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/world/world-camera.ts",
+			"provider": "src/engine/runtime/frame-work.ts",
+			"functions": [
+				"remaining",
+				"spend"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/world/world-decals.ts",
+			"provider": "src/engine/runtime/renderer/device/geometry.ts",
+			"functions": [
+				"release",
+				"upload",
+				"updateMaterialColors",
+				"updateInstances",
+				"updatePositions"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/world/world-images.ts",
+			"provider": "src/engine/runtime/renderer/device/images.ts",
+			"functions": [
+				"upload",
+				"release"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/world/world-images.ts",
+			"provider": "src/engine/runtime/renderer/readback/readback.ts",
+			"functions": [
+				"readPickAlpha"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/world/world-order.ts",
+			"provider": "src/engine/runtime/renderer/device/geometry.ts",
+			"functions": [
+				"cullObject"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/world/world-scenes.ts",
+			"provider": "src/engine/runtime/random/random.ts",
+			"functions": [
+				"sky"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/world/world-scenes.ts",
+			"provider": "src/engine/runtime/renderer/device/geometry.ts",
+			"functions": [
+				"release"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/world/world-scenes.ts",
+			"provider": "src/engine/runtime/assets/world-lease.ts",
+			"functions": [
+				"takeWorld"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/world/world-shadow-receivers.ts",
+			"provider": "src/engine/runtime/renderer/device/geometry.ts",
+			"functions": [
+				"characterShadows"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/world/world-terrain.ts",
+			"provider": "src/engine/runtime/renderer/device/geometry.ts",
+			"functions": [
+				"updateIndices",
+				"updatePositions"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/world/world-walk.ts",
+			"provider": "src/engine/runtime/renderer/device/geometry.ts",
+			"functions": [
+				"updateInstances"
+			]
 		}
 	],
 	"boundaries": [
@@ -6709,54 +6917,342 @@
 			"kind": "callback",
 			"reason": "The UI lends this owner operation to the HUD drawing code for the current frame."
 		},
-		{ "file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts", "expression": "deps.skin.v1696", "function": "layout", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts", "expression": "deps.v1696.hud", "function": "layout", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts", "expression": "deps.v1696.hud", "function": "paintImage", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts", "expression": "deps.draw.image", "function": "paintImage", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts", "expression": "frame.text.quads", "function": "paintText", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts", "expression": "deps.collectionBook", "function": "paintMenuRow", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts", "expression": "deps.skin.text", "function": "paintMenuRow", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts", "expression": "deps.draw.image", "function": "paintGauge", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts", "expression": "deps.levels.get", "function": "paintBar", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts", "expression": "deps.spGauge.current", "function": "paintBar", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts", "expression": "deps.skin.text", "function": "paintBar", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts", "expression": "deps.draw.retainedHud", "function": "draw", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts", "expression": "deps.spGauge.current", "function": "draw", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts", "expression": "deps.skin.revision", "function": "draw", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts", "expression": "deps.collectionBook", "function": "draw", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts", "expression": "deps.collectionBook", "function": "activate", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts", "expression": "deps.route", "function": "activate", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts", "expression": "deps.runAction", "function": "activate", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "expression": "deps.skin.v1696", "function": "ready", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "expression": "deps.v1696.hud", "function": "ready", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "expression": "deps.loadV1696Quickslots", "function": "load", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "expression": "deps.saveV1696Quickslots", "function": "save", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "expression": "deps.hotbar.quickSlotCell", "function": "drawNode", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "expression": "deps.draw.authoredButton", "function": "drawNode", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "expression": "deps.draw.authoredText", "function": "drawNode", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "expression": "deps.draw.authoredImage", "function": "drawNode", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "expression": "deps.skin.text", "function": "drawNode", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "expression": "deps.v1696.hud", "function": "draw", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "expression": "deps.extendedOrigin", "function": "draw", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/under-bar-hud.ts", "expression": "deps.skin.v1696", "function": "layout", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/under-bar-hud.ts", "expression": "deps.v1696.hud", "function": "layout", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-hud.ts", "expression": "deps.skin.v1696", "function": "draw", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-hud.ts", "expression": "deps.skin.v1696", "function": "activate", "kind": "callback", "reason": "The skin gates the later options draft even before the next frame." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-hud.ts", "expression": "deps.v1696.hud", "function": "draw", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-hud.ts", "expression": "deps.skin.text", "function": "drawOptions", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-hud.ts", "expression": "deps.v1696.hud", "function": "drawOptions", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "expression": "deps.skin.v1696", "function": "localRows", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "expression": "deps.skin.v1696", "function": "localBinding", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "expression": "deps.skin.v1696", "function": "skinSlotCount", "kind": "callback", "reason": "The UI lends this operation to the optional v1.696 HUD owner." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "expression": "deps.skin.v1696", "function": "setLocal", "kind": "callback", "reason": "The skin gates local writes before the next frame." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "expression": "deps.skin.v1696", "function": "activate", "kind": "callback", "reason": "The skin gates later bar actions before the next frame." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "expression": "deps.skin.v1696", "function": "event", "kind": "callback", "reason": "The skin gates later bar drags before the next frame." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "expression": "deps.skin.v1696", "function": "syncClaim", "kind": "callback", "reason": "The skin gates ownership of the optional Alt shortcuts." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "expression": "deps.v1696.hud", "function": "syncClaim", "kind": "callback", "reason": "The layout must be available before the optional shortcuts are claimed." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "expression": "deps.claimAltDigits", "function": "syncClaim", "kind": "callback", "reason": "The platform reserves Alt digits only while the later second bar owns them." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "expression": "deps.skin.v1696", "function": "altSlot", "kind": "callback", "reason": "The skin gates the optional Alt shortcut dispatch." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "expression": "deps.v1696.hud", "function": "drawSecondLabel", "kind": "callback", "reason": "The first bar supplies the second bar's fallback label positions." },
-		{ "file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts", "expression": "deps.draw.authoredText", "function": "drawSecondLabel", "kind": "callback", "reason": "The frame owner draws the second bar's shortcut captions." },
+		{
+			"file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts",
+			"expression": "deps.skin.v1696",
+			"function": "layout",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts",
+			"expression": "deps.v1696.hud",
+			"function": "layout",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts",
+			"expression": "deps.v1696.hud",
+			"function": "paintImage",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts",
+			"expression": "deps.draw.image",
+			"function": "paintImage",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts",
+			"expression": "frame.text.quads",
+			"function": "paintText",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts",
+			"expression": "deps.collectionBook",
+			"function": "paintMenuRow",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts",
+			"expression": "deps.skin.text",
+			"function": "paintMenuRow",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts",
+			"expression": "deps.draw.image",
+			"function": "paintGauge",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts",
+			"expression": "deps.levels.get",
+			"function": "paintBar",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts",
+			"expression": "deps.spGauge.current",
+			"function": "paintBar",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts",
+			"expression": "deps.skin.text",
+			"function": "paintBar",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts",
+			"expression": "deps.draw.retainedHud",
+			"function": "draw",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts",
+			"expression": "deps.spGauge.current",
+			"function": "draw",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts",
+			"expression": "deps.skin.revision",
+			"function": "draw",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts",
+			"expression": "deps.collectionBook",
+			"function": "draw",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts",
+			"expression": "deps.collectionBook",
+			"function": "activate",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts",
+			"expression": "deps.route",
+			"function": "activate",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts",
+			"expression": "deps.runAction",
+			"function": "activate",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"expression": "deps.skin.v1696",
+			"function": "ready",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"expression": "deps.v1696.hud",
+			"function": "ready",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"expression": "deps.loadV1696Quickslots",
+			"function": "load",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"expression": "deps.saveV1696Quickslots",
+			"function": "save",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"expression": "deps.hotbar.quickSlotCell",
+			"function": "drawNode",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"expression": "deps.draw.authoredButton",
+			"function": "drawNode",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"expression": "deps.draw.authoredText",
+			"function": "drawNode",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"expression": "deps.draw.authoredImage",
+			"function": "drawNode",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"expression": "deps.skin.text",
+			"function": "drawNode",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"expression": "deps.v1696.hud",
+			"function": "draw",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"expression": "deps.extendedOrigin",
+			"function": "draw",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/under-bar-hud.ts",
+			"expression": "deps.skin.v1696",
+			"function": "layout",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/under-bar-hud.ts",
+			"expression": "deps.v1696.hud",
+			"function": "layout",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-hud.ts",
+			"expression": "deps.skin.v1696",
+			"function": "draw",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-hud.ts",
+			"expression": "deps.skin.v1696",
+			"function": "activate",
+			"kind": "callback",
+			"reason": "The skin gates the later options draft even before the next frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-hud.ts",
+			"expression": "deps.v1696.hud",
+			"function": "draw",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-hud.ts",
+			"expression": "deps.skin.text",
+			"function": "drawOptions",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-hud.ts",
+			"expression": "deps.v1696.hud",
+			"function": "drawOptions",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"expression": "deps.skin.v1696",
+			"function": "localRows",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"expression": "deps.skin.v1696",
+			"function": "localBinding",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"expression": "deps.skin.v1696",
+			"function": "skinSlotCount",
+			"kind": "callback",
+			"reason": "The UI lends this operation to the optional v1.696 HUD owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"expression": "deps.skin.v1696",
+			"function": "setLocal",
+			"kind": "callback",
+			"reason": "The skin gates local writes before the next frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"expression": "deps.skin.v1696",
+			"function": "activate",
+			"kind": "callback",
+			"reason": "The skin gates later bar actions before the next frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"expression": "deps.skin.v1696",
+			"function": "event",
+			"kind": "callback",
+			"reason": "The skin gates later bar drags before the next frame."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"expression": "deps.skin.v1696",
+			"function": "syncClaim",
+			"kind": "callback",
+			"reason": "The skin gates ownership of the optional Alt shortcuts."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"expression": "deps.v1696.hud",
+			"function": "syncClaim",
+			"kind": "callback",
+			"reason": "The layout must be available before the optional shortcuts are claimed."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"expression": "deps.claimAltDigits",
+			"function": "syncClaim",
+			"kind": "callback",
+			"reason": "The platform reserves Alt digits only while the later second bar owns them."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"expression": "deps.skin.v1696",
+			"function": "altSlot",
+			"kind": "callback",
+			"reason": "The skin gates the optional Alt shortcut dispatch."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"expression": "deps.v1696.hud",
+			"function": "drawSecondLabel",
+			"kind": "callback",
+			"reason": "The first bar supplies the second bar's fallback label positions."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"expression": "deps.draw.authoredText",
+			"function": "drawSecondLabel",
+			"kind": "callback",
+			"reason": "The frame owner draws the second bar's shortcut captions."
+		},
 		{
 			"file": "src/engine/runtime/ui/hud/under-menu-bar-v1696.ts",
 			"expression": "frame.resources.size",
@@ -6826,6 +7322,104 @@
 			"function": "dispose",
 			"kind": "callback",
 			"reason": "The geometry's optional GPU socket channel (device/socket-pass.ts), present only on a device with the skeletal pass."
+		},
+		{
+			"file": "src/engine/runtime/renderer/characters/characters.ts",
+			"expression": "geometry.publishActors",
+			"function": "prepare",
+			"kind": "callback",
+			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
+		},
+		{
+			"file": "src/engine/runtime/renderer/characters/particle-streams.ts",
+			"expression": "row.pose!.palette",
+			"function": "writeGpuRow",
+			"kind": "callback",
+			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
+		},
+		{
+			"file": "src/engine/runtime/renderer/characters/particle-streams.ts",
+			"expression": "row.pose.palette",
+			"function": "writeParticleRow",
+			"kind": "callback",
+			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
+		},
+		{
+			"file": "src/engine/runtime/renderer/device/geometry.ts",
+			"expression": "channel.copyWorld",
+			"function": "world",
+			"kind": "callback",
+			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
+		},
+		{
+			"file": "src/engine/runtime/renderer/device/instance-cull.ts",
+			"expression": "timing?.pass",
+			"function": "encode",
+			"kind": "callback",
+			"reason": "Optional device-owned GpuTimingFrame callback for the skeletal compute pass."
+		},
+		{
+			"file": "src/engine/runtime/renderer/world/world-camera.ts",
+			"expression": "probe?.worldCount",
+			"function": "resolveCollision",
+			"kind": "callback",
+			"reason": "Optional synchronous frame-owner observer counts exact camera-query reuse without changing collision."
+		},
+		{
+			"file": "src/engine/runtime/renderer/world/world-terrain.ts",
+			"expression": "frame!.probe?.detailBegin",
+			"function": "detail",
+			"kind": "callback",
+			"reason": "Optional frame-owned timing observer. Records UI assembly, comparison and publication without changing the product; covered by ui-resource-lifetime.test.mjs. Runtime supplies it only in development."
+		},
+		{
+			"file": "src/engine/runtime/renderer/world/world-terrain.ts",
+			"expression": "frame!.probe?.detailEnd",
+			"function": "detail",
+			"kind": "callback",
+			"reason": "Optional frame-owned timing observer. Records UI assembly, comparison and publication without changing the product; covered by ui-resource-lifetime.test.mjs. Runtime supplies it only in development."
+		},
+		{
+			"file": "src/engine/runtime/renderer/world/world-walk.ts",
+			"expression": "frame.probe?.detailBegin",
+			"function": "detail",
+			"kind": "callback",
+			"reason": "Optional frame-owned timing observer. Records UI assembly, comparison and publication without changing the product; covered by ui-resource-lifetime.test.mjs. Runtime supplies it only in development."
+		},
+		{
+			"file": "src/engine/runtime/renderer/world/world-walk.ts",
+			"expression": "frame.probe?.detailEnd",
+			"function": "detail",
+			"kind": "callback",
+			"reason": "Optional frame-owned timing observer. Records UI assembly, comparison and publication without changing the product; covered by ui-resource-lifetime.test.mjs. Runtime supplies it only in development."
+		},
+		{
+			"file": "src/engine/runtime/renderer/world/world.ts",
+			"expression": "probe?.sampleDetails",
+			"function": "select",
+			"kind": "callback",
+			"reason": "Optional runtime-owned frame observer replaces profiling source rewriting; production supplies no observer."
+		},
+		{
+			"file": "src/engine/runtime/renderer/world/world.ts",
+			"expression": "probe?.worldMark",
+			"function": "select",
+			"kind": "callback",
+			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
+		},
+		{
+			"file": "src/engine/runtime/renderer/world/world.ts",
+			"expression": "probe?.worldBegin",
+			"function": "prepareFrame",
+			"kind": "callback",
+			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
+		},
+		{
+			"file": "src/engine/runtime/renderer/world/world.ts",
+			"expression": "probe?.worldMark",
+			"function": "prepareFrame",
+			"kind": "callback",
+			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
 		}
 	],
 	"sequences": [

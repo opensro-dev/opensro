@@ -25,7 +25,7 @@ shader reads as is: no word holds bits a float cannot hold exactly.
 
 // Floats a record, and its vec4s.
 export const ACTOR_RECORD = 40;
-export const ACTOR_RECORD_VEC4S = ACTOR_RECORD / 4;
+export const ACTOR_RECORD_VEC4S = 10;
 
 // Placement: the actor's world matrix this frame, origin-relative, as the
 // CPU composed it (an attached actor's is replaced on the GPU by its job's

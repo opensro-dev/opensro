@@ -48,6 +48,19 @@ function geometryOwner( writes ) {
 		createBindGroup() {
 			return {};
 		},
+		// The geometry owner's compute passes (cloth, culls) compile at start.
+		createBindGroupLayout() {
+			return {};
+		},
+		createPipelineLayout() {
+			return {};
+		},
+		createComputePipelineAsync() {
+			return Promise.resolve( { getBindGroupLayout: () => ({}) } );
+		},
+		createComputePipeline() {
+			return { getBindGroupLayout: () => ({}) };
+		},
 		queue: {
 			writeBuffer( buffer, offset, data ) {
 				if ( writes ) writes.push( data.byteLength ?? data.length ?? 0 );

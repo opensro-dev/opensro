@@ -80,10 +80,11 @@ export const RECORD_PRESENTED = 2;
 export const RECORD_REBASE = 32;
 export const REBASE_POINT_SHIFT = 6;
 // Words of the step and motion vec4s the terms take: velocity terms and
-// their point count, then position terms.
-const TERMS_VELOCITY = RECORD_MATRIX_STEP;
-const TERMS_VELOCITY_POINTS = RECORD_MATRIX_STEP + 3;
-const TERMS_POSITION = RECORD_MOTION;
+// their point count, then position terms (RECORD_MATRIX_STEP, its fourth
+// word, RECORD_MOTION).
+const TERMS_VELOCITY = 16;
+const TERMS_VELOCITY_POINTS = 19;
+const TERMS_POSITION = 20;
 
 // Floats in one actor row: time, opacity, graph tick fraction, padding,
 // the palette every particle of the actor starts from, then a graph's

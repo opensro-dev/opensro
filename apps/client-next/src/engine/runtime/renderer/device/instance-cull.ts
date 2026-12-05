@@ -183,15 +183,22 @@ export function createInstanceCull( ports: InstanceCullPorts ) {
 	let viewBuffer: GPUBuffer | null = null, dummy: GPUBuffer | null = null;
 	const view = new Float32Array( VIEW_FLOATS ), viewWords = new Uint32Array( view.buffer );
 	let viewSet = false, dispatches = 0;
-	const ready = ports.indirectDraws ? device.createComputePipelineAsync( {
-		label: "instance-cull",
-		layout: "auto",
-		compute: { module: device.createShaderModule( { label: "instance-cull", code: shader } ), entryPoint: "main" }
+	// As object-cull.ts: compiled inside the chain, so a device that cannot
+	// compile it records a failure instead of throwing from the constructor;
+	// adapters without indirect draws (gpu-facts.ts) compile nothing.
+	const ready = Promise.resolve().then( () => {
+		if ( !ports.indirectDraws ) return undefined;
+		const module = device.createShaderModule( { label: "instance-cull", code: shader } );
+		return device.createComputePipelineAsync( {
+			label: "instance-cull",
+			layout: "auto",
+			compute: { module, entryPoint: "main" }
+		} );
 	} ).then( created => {
-		if ( !disposed ) pipeline = created;
+		if ( !disposed && created ) pipeline = created;
 	} ).catch( error => {
 		if ( !disposed ) failure = String( error );
-	} ) : Promise.resolve();
+	} );
 
 	/*
 	================
@@ -457,7 +464,11 @@ export function createInstanceCull( ports: InstanceCullPorts ) {
 			}
 			culled.clear();
 			for ( const buffer of [ args, jobs, viewBuffer, dummy ] ) buffer?.destroy();
-			args = jobs = viewBuffer = dummy = null;
+			args =
+				jobs =
+				viewBuffer =
+				dummy =
+					null;
 		}
 	};
 }
