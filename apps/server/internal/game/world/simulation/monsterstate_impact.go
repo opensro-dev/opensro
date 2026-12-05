@@ -182,8 +182,9 @@ func (s *MonsterState) applyDamageLocked(division string, state *divisionMonster
 ================
 linkedFatalLocked
 
-The linked pair rule for a fatal hit (the native behaviour is
-recorded on #5718): a mode-0 god's death strikes its body for the
+The linked pair rule for a fatal hit (monster.LinkedSummonBody;
+the native behaviour is recorded on #5718, audit U15-03): a mode-0
+god's death strikes its body for the
 body's whole remaining HP in the killer's name, and the strike's own
 fatal result rides the god's impact so the reward lane settles the
 body as the killer's kill; a mode-1 body's own death only clears the
