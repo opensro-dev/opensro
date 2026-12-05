@@ -10,7 +10,10 @@ monster the native client lacks was dropped. This carries the Alexandria and
 tomb monsters' own rules instead: the fixed drops (_RefMonster_AssignedItemDrop),
 the random groups (_RefMonster_AssignedItemRndDrop, _RefDropItemGroup), and the
 few ETC items they name that the native item table does not have (alchemy
-materials, tokens). The qinshi family's rules (#1800 step 2) ride the same
+materials, tokens). Rewards naming any other kind (the export assigns
+equipment) are not carried: their rules wait, listed in the summary, for a
+step that installs the items - the Roc rewards' posture (#3399 step 5b).
+The qinshi family's rules (#1800 step 2) ride the same
 projection: its monsters join the rewarded population when its nest file
 does, and a rule the server cannot represent refuses exactly as the field
 family's does. The supplied exports are data, never executable input.
@@ -53,8 +56,8 @@ REWARDS_VERSION = 1
 # Source group ids are offset into a range the native groups never use, so an
 # imported group can neither replace nor join a native one.
 GROUP_BASE = 1000000
-# The ETC item kinds the rewards name: alchemy materials and SD tokens. Any
-# other kind is a different mechanic and refuses the import.
+# The ETC item kinds the rewards import: alchemy materials and SD tokens.
+# A reward of any other kind is not imported; its rules wait (drop_waiting).
 ITEM_KINDS = (("3", "3", "11", "4"), ("3", "3", "5", "1"))
 MAGIC_COLUMNS = tuple("m" + str(index) for index in range(1, 10))
 
@@ -114,8 +117,8 @@ def project_rewards(fixed, random, groups, population):
 		listed = []
 		for row in members[group]:
 			# The magic group column only shapes equipment; it carries the group's
-			# own id here. Every reward item is checked to be an ETC kind instead
-			# (select_imports), so no equipment can reach it.
+			# own id here. Equipment members never reach the written groups
+			# (drop_waiting), so the column is never owed a reading.
 			if row["item"] is None:
 				raise ValueError(f"unsupported reward group member in group {group}")
 			listed.append({"Codename": row["item"], "Probability": checked_chance(row["ratio"], f"group {group} member")})
@@ -138,18 +141,22 @@ def reward_items(rules):
 # ================
 # select_imports
 #
-# The later client's rows for the reward items the native table lacks. A
-# native row wins. An item in neither client, or of a kind other than an
-# alchemy material or token (native or not), refuses.
+# The later client's rows for the reward items the native table lacks,
+# and the reward items this step does not carry. A native row wins. An
+# item in neither client refuses. An item of a kind other than an
+# alchemy material or token waits instead (native or not): this step
+# imports no equipment, so its rules are left out (drop_waiting) for a
+# step that installs the items, the Roc rewards' posture (#3399).
 # ================
 def select_imports(named, later, native):
-	selected = []
+	selected, waiting = [], set()
 	for code in named:
 		row = native.get(code) or later.get(code)
 		if row is None or row[items.SERVICE] != "1":
 			raise ValueError("reward item is in neither client: " + code)
 		if tuple(row[items.TYPE_FIRST:items.TYPE_FOURTH + 1]) not in ITEM_KINDS:
-			raise ValueError("reward item is not an alchemy material or token: " + code)
+			waiting.add(code)
+			continue
 		if code in native:
 			continue
 		# The parameter columns of a material hold its alchemy elements, a count
@@ -160,7 +167,36 @@ def select_imports(named, later, native):
 			if link.startswith("ITEM_") and link not in native:
 				raise ValueError(f"reward item links an item the native table lacks: {code} -> {link}")
 		selected.append(row)
-	return selected
+	return selected, waiting
+
+
+# ================
+# drop_waiting
+#
+# The rules naming a waiting item leave the projection, listed as
+# monster/item (a random rule as monster/group): a fixed rule goes, a
+# group keeps the members it carries at their authored weights, and a
+# group the drop empties - or leaves too small for its distinct roll -
+# takes its random rule with it (the server refuses an empty group,
+# and a shortened distinct roll is a different reward than authored).
+# ================
+def drop_waiting(rules, waiting):
+	kept = {"Version": rules["Version"], "Fixed": [], "Random": [], "Groups": {}}
+	left = []
+	for rule in rules["Fixed"]:
+		if rule["Item"] in waiting:
+			left.append(rule["Monster"] + "/" + rule["Item"])
+			continue
+		kept["Fixed"].append(rule)
+	for rule in rules["Random"]:
+		authored = rules["Groups"][str(rule["Group"])]
+		members = [member for member in authored if member["Codename"] not in waiting]
+		if not members or (len(members) != len(authored) and rule["Distinct"] and len(members) < rule["Max"]):
+			left.append(rule["Monster"] + "/group " + str(rule["Group"] - GROUP_BASE))
+			continue
+		kept["Groups"][str(rule["Group"])] = members
+		kept["Random"].append(rule)
+	return kept, left
 
 
 # ================
@@ -296,6 +332,8 @@ def merged_names(variant, read_later, converted):
 def stage_rewards(variant, vsro_root, source_root, marker, prior):
 	monsters.require_pinned_export(source_root)
 	read_export = lambda name: json.loads((source_root / name).read_text(encoding="utf-8"))
+	export_hashes = {name: sro_pk2.digest((source_root / name).read_bytes()) for name in (
+		"vsro-assigned-fixed.json", "vsro-assigned-random.json", "vsro-assigned-groups.json")}
 	population = population_codes(variant)
 	if not population:
 		raise ValueError("no installed Alexandria monster population to reward")
@@ -311,7 +349,18 @@ def stage_rewards(variant, vsro_root, source_root, marker, prior):
 		later = items.index_items(later_rows)
 		native_items = items.index_items(item_import.read_item_tables(later_tables.Archive.game(variant.native)))
 		native_codes = set(native_items)
-		selected = select_imports(reward_items(rules), later, native_items)
+		selected, waiting = select_imports(reward_items(rules), later, native_items)
+		rules, left_waiting = drop_waiting(rules, waiting)
+		if not rules["Fixed"] and not rules["Random"]:
+			# Every rule waited: no rewards file, as a client-only build
+			# writes none - the monsters keep their native drops.
+			remove_owned(variant, prior)
+			summary = {"enabled": True, "format": "opensro-cap110-rewards-v1", "portOnly": True,
+				"source": "export", "fixed": 0, "random": 0, "groups": 0,
+				"monsters": sorted(population), "imported": 0, "nameSymbols": [],
+				"waiting": sorted(left_waiting), "exportHashes": export_hashes}
+			write_atomically(marker, (json.dumps(summary, indent=2) + "\n").encode("utf-8"))
+			return summary
 		converted = convert_rows(selected, occupied_identities(variant, later_rows),
 			{code: entry["target"] for code, entry in prior.get("idMap", {}).items()})
 		merged_text, missing_descriptions, added_names = merged_names(variant, read_later, converted)
@@ -325,13 +374,13 @@ def stage_rewards(variant, vsro_root, source_root, marker, prior):
 		"fixed": len(rules["Fixed"]), "random": len(rules["Random"]), "groups": len(rules["Groups"]),
 		"monsters": sorted({rule["Monster"] for rule in rules["Fixed"] + rules["Random"]}),
 		"imported": len(converted), "alreadyNative": sorted(set(reward_items(rules)) & native_codes),
+		"waiting": sorted(left_waiting),
 		"idMap": {row[items.CODENAME]: {"source": int(later[row[items.CODENAME]][items.IDENTITY]),
 			"target": int(row[items.IDENTITY])} for row in converted},
 		"nameSymbols": sorted(set(prior.get("nameSymbols", [])) | set(added_names)),
 		"absentAuthoredDescriptions": missing_descriptions, "assets": assets,
 		"laterArchiveHashes": identities, "shardSha256": sro_pk2.digest(raw_shard),
-		"exportHashes": {name: sro_pk2.digest((source_root / name).read_bytes()) for name in (
-			"vsro-assigned-fixed.json", "vsro-assigned-random.json", "vsro-assigned-groups.json")}}
+		"exportHashes": export_hashes}
 	write_atomically(marker, (json.dumps(summary, indent=2) + "\n").encode("utf-8"))
 	return summary
 
