@@ -26,6 +26,9 @@ const { createCharacterPose, createPaletteStreams, createGpuClipPlan, createGpuS
 	...(await load( "src/engine/runtime/renderer/characters/palette-streams.ts" )),
 	...(await load( "src/engine/foundation/animation/gpu-animation-plan.ts" ))
 };
+// cursefire.glb's node count, and the GPU skeleton pass's workgroup size.
+const CURSE_MONSTER_NODES = 221;
+const WORKGROUP_NODES = 256;
 const I = () => Float32Array.of( 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 );
 /*
 ================
@@ -208,10 +211,11 @@ test("GPU admission bounds rigs and packs all bindings without changing model in
 	assert.equal( skeleton.configurations.get( m.primitives[0] )[0], 2 );
 	assert.equal( skeleton.configurations.get( m.primitives[0] )[9], clips.nodes, "the shader bounds clip tables" );
 	assert.deepEqual( m, snapshot );
-	assert.equal(
-		createGpuSkeletonPlan( { ...m, nodes: Array.from( { length: 129 }, () => m.nodes[0] ) }, clips.nodes ),
-		null
-	);
+	// The largest rigs built (the Arabia curse monsters) have 221 nodes; they
+	// are admitted, and only a rig past the workgroup's 256 is declined.
+	const rig = ( nodes ) => ({ ...m, nodes: Array.from( { length: nodes }, () => m.nodes[0] ) });
+	assert.ok( createGpuSkeletonPlan( rig( CURSE_MONSTER_NODES ), clips.nodes ), "a 221-node rig is admitted" );
+	assert.equal( createGpuSkeletonPlan( rig( WORKGROUP_NODES + 1 ), clips.nodes ), null );
 	assert.throws(
 		() => createGpuSkeletonPlan( { ...m, nodes: [ { ...m.nodes[0], parent: 0 } ] }, clips.nodes ),
 		/hierarchy/

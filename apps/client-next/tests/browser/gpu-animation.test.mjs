@@ -18,6 +18,10 @@ import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs
 import { holdProbeRuntime } from "./helpers/hold-runtime.mjs";
 import { mkdir, writeFile } from "node:fs/promises";
 
+// The largest rig built: cursefire.glb's 221 nodes, past the 128 the
+// skeleton pass once held.
+const DEEP_RIG_NODES = 221;
+
 test( "shipping GPU pose owner matches CPU palettes across clocks, bindings, release and recreation", {
 	timeout: 90000
 }, async () => {
@@ -28,7 +32,7 @@ test( "shipping GPU pose owner matches CPU palettes across clocks, bindings, rel
 	try {
 		await holdProbeRuntime( page );
 		await page.goto( CLIENT_NEXT_BASE_URL );
-		const result = await page.evaluate( async bytes => {
+		const result = await page.evaluate( async ( [bytes, deepNodes] ) => {
 			const { createModelDecoder } = await import( "/src/engine/runtime/assets/worker/model/model.ts" );
 			const { createCharacterPose } = await import( "/src/engine/foundation/animation/animation-pose.ts" );
 			const { createGpuAnimationResources } = await import( "/src/engine/runtime/renderer/device/animation.ts" );
@@ -56,6 +60,24 @@ test( "shipping GPU pose owner matches CPU palettes across clocks, bindings, rel
 					} ],
 					primitives: m.primitives.map( p => ({ ...p, joints: [ ...p.joints.slice( 0, -1 ), extra ] }) )
 				};
+			// A rig past 128 nodes, as large as the largest built (cursefire.glb,
+			// 221): a chain of rest nodes hangs under the root, and the deepest
+			// is a joint. Invocations past 128 evaluate their nodes, and each
+			// link reads its parent's world across them.
+			const deep = {
+				...m,
+				nodes: [
+					...m.nodes,
+					...Array.from( { length: deepNodes - m.nodes.length }, ( _, i ) => ({
+						name: `chain-${i}`,
+						parent: i ? m.nodes.length + i - 1 : 0,
+						translation: [ .1, .05, 0 ],
+						rotation: [ 0, 0, .0499792, .9987503 ],
+						scale: [ 1, 1, 1 ]
+					}) )
+				],
+				primitives: m.primitives.map( p => ({ ...p, joints: [ ...p.joints.slice( 0, -1 ), deepNodes - 1 ] }) )
+			};
 			for ( let recovery = 0; recovery < 2; recovery++ ) {
 				const device = await (await navigator.gpu.requestAdapter()).requestDevice();
 				device.addEventListener( "uncapturederror", e => errors.push( e.error.message ) );
@@ -135,7 +157,8 @@ test( "shipping GPU pose owner matches CPU palettes across clocks, bindings, rel
 					for (
 						const [model, primitive] of [
 							...m.primitives.map( p => [ m, p ] ),
-							...assembled.primitives.map( p => [ assembled, p ] )
+							...assembled.primitives.map( p => [ assembled, p ] ),
+							...deep.primitives.map( p => [ deep, p ] )
 						]
 					) {
 						const size = cases.length * primitive.joints.length * 64,
@@ -208,7 +231,7 @@ test( "shipping GPU pose owner matches CPU palettes across clocks, bindings, rel
 				}
 			}
 			return { runs, errors };
-		}, [ ...bytes ] );
+		}, [ [ ...bytes ], DEEP_RIG_NODES ] );
 		await mkdir( "temp/artifacts/gpu-animation", { recursive: true } );
 		await writeFile( "temp/artifacts/gpu-animation/owner-parity.json", JSON.stringify( result, null, 2 ) );
 		assert.deepEqual( result.errors, [] );
