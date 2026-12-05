@@ -13,7 +13,7 @@ so a measurement window subtracts two readings.
 
 ===========================================================================
 */
-import type { CharacterActor, CharacterModel } from "@/engine/contracts/character";
+import type { CharacterActor, CharacterLayer, CharacterModel } from "@/engine/contracts/character";
 import type { Degradation } from "@/engine/contracts/network";
 import { createPoseLod } from "@/engine/foundation/animation/pose-lod";
 import { NATIVE_FRAME_MS } from "@/engine/foundation/rendering/native-cadence";
@@ -319,13 +319,32 @@ export function createCharacterPoses(
 	mustSample
 
 	Whether an input forces the pose past both gates: a new catalogue, a
-	cold or changed clip, a protected actor, an event layer, a rotated bone.
+	cold or changed clip, a protected actor, an event layer, a rotated bone,
+	a blend under way (blending).
 	================
 	*/
 	function mustSample( actor: CharacterActor, state: OwnedPose, catalogChanged: boolean ): boolean {
 		return catalogChanged || state.sampled === undefined || state.clip !== actor.clip ||
 			actor.animationLod?.optional === false || actor.layers?.some( layer => layer.lane === "event" ) ||
-			!!actor.boneRotation;
+			!!actor.boneRotation || !!actor.layers?.some( blending );
+	}
+
+	/*
+	================
+	blending
+
+	A layer still entering (rising under full weight) or leaving. Its set
+	of layers is about to change, and a held clock line cannot carry that:
+	the first frame of a clip change holds only the outgoing layer (the
+	entering one has no weight yet, locomotion-blend.ts incomingAt), and
+	held past its exit by the cadence gate the GPU line fades it to zero
+	weight, which draws the bind pose (a T-pose for seconds) until a later
+	sample. A blend lasts a fraction of a second.
+	================
+	*/
+	function blending( layer: CharacterLayer ): boolean {
+		const rate = layer.clock?.weightRate ?? 0;
+		return rate < 0 ? layer.weight > 0 : rate > 0 && layer.weight < 1;
 	}
 
 	/*
