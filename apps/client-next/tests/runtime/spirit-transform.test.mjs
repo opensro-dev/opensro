@@ -88,8 +88,17 @@ function handRecord( slot, glb ) {
 function handModels( weaponHidden, shieldHidden ) {
 	const assembly = assembleEquipmentAppearance( {
 		resource: { codename: "CHAR_CH_WOMAN_ADVENTURER" },
-		dress: { equipment: { [SWORD]: handRecord( WEAPON_SLOT, "/assets/test/sword.glb" ), [SHIELD]: handRecord( SHIELD_SLOT, "/assets/test/shield.glb" ) } },
-		equipment: [ { slot: WEAPON_SLOT, refObjId: SWORD, plus: 0 }, { slot: SHIELD_SLOT, refObjId: SHIELD, plus: 0 } ],
+		dress: {
+			equipment: {
+				[SWORD]: handRecord( WEAPON_SLOT, "/assets/test/sword.glb" ),
+				[SHIELD]: handRecord( SHIELD_SLOT, "/assets/test/shield.glb" )
+			}
+		},
+		equipment: [ { slot: WEAPON_SLOT, refObjId: SWORD, plus: 0 }, {
+			slot: SHIELD_SLOT,
+			refObjId: SHIELD,
+			plus: 0
+		} ],
 		avatars: [],
 		hwanHair: false,
 		mounted: false,
