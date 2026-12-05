@@ -430,6 +430,13 @@ func NewDevDepsWithRoster(paths DevPaths, textdata *TextdataCatalogs, roster *Ro
 			template, scaled = template.WithJobMonsterSpeed()
 			log.Infof("bootstrap: %d job monster types move 30%% faster (%s)", scaled, monster.EnvJobMonsterSpeed)
 		}
+		// Port-only, not native: with SRO_MOB_LEVEL_CLAMP on, ordinary monsters
+		// above the level cap stand one below it (monster/levelclamp.go).
+		// Last, so its curve sees every family the switches above appended.
+		template, err = WithMobLevelClamp(template, skills, monsterSpawns.LevelCap)
+		if err != nil {
+			return nil, fmt.Errorf("bootstrap: %w", err)
+		}
 		monsters = simulation.NewMonsterState(template)
 		if monster.QinShiTombFromEnv() {
 			// Port-only, not native: the tomb trigger chain owns the
