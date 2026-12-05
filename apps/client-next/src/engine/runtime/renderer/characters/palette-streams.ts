@@ -45,6 +45,9 @@ type Stream = {
 	revision: number;
 	mappingChanged: boolean;
 	cpuValid: boolean;
+	// Which slots the GPU pass sampled when the stream last changed: their
+	// bone transforms (device/animation.ts) hold the slot's pose.
+	sampled: Uint8Array;
 };
 
 /*
@@ -74,12 +77,16 @@ export function createPaletteStreams( model: CharacterModel, capacity: number ) 
 				words: data.subarray( 0, 0 ),
 				revision: 0,
 				mappingChanged: true,
-				cpuValid: true
+				cpuValid: true,
+				sampled: new Uint8Array( capacity )
 			};
 			canonical.set( key, stream );
 		}
 		return stream;
 	} );
+	// The stream whose GPU bone transforms place this batch's poses: the
+	// first with joints (the skeletal pass refuses a jointless one).
+	const boneStream = [ ...canonical.values() ].find( stream => stream.primitive.joints.length > 0 );
 	// Why each pose of the last update drew without a palette: the GPU pass
 	// refused it (gpuRefusal) or declined its batch. Reused every update.
 	const refusals: string[] = [];
@@ -133,6 +140,7 @@ export function createPaletteStreams( model: CharacterModel, capacity: number ) 
 		source: CharacterModel
 	) {
 		const stride = stream.primitive.joints.length * PALETTE_FLOATS;
+		stream.sampled.fill( 0 );
 		for ( let i = 0; i < ordered.length; i++ ) {
 			if ( samples[i] === null ) writeIdentity( stream.data, i * stride, stream.primitive.joints.length );
 		}
@@ -140,7 +148,10 @@ export function createPaletteStreams( model: CharacterModel, capacity: number ) 
 		// admitted) is its bind palette, just written: the pass has nothing
 		// to sample and would decline it (#5658).
 		if ( samples.every( sample => sample === null ) ) return;
-		if ( gpu( stream.data, source, stream.primitive, samples, stream.revision + 1 ) ) return;
+		if ( gpu( stream.data, source, stream.primitive, samples, stream.revision + 1 ) ) {
+			for ( let i = 0; i < ordered.length; i++ ) stream.sampled[i] = samples[i] === null ? 0 : 1;
+			return;
+		}
 		refusals.push( "batch declined" );
 		writeIdentity( stream.data, 0, ordered.length * stream.primitive.joints.length );
 	}
@@ -187,6 +198,28 @@ export function createPaletteStreams( model: CharacterModel, capacity: number ) 
 		streams,
 		/*
 		================
+		gpuSlot
+
+		The slot of pose in the GPU bone transforms of boneSource, or -1 when
+		the GPU pass did not sample it (a CPU pose, a refused or declined
+		one, or a pose this batch does not hold).
+		================
+		*/
+		gpuSlot( pose: Pose ): number {
+			const slot = unique.get( pose );
+			if ( slot === undefined || !boneStream || !boneStream.sampled[slot] ) return -1;
+			return boneStream.previous[slot] === pose ? slot : -1;
+		},
+		/*
+		================
+		boneSource
+
+		The palette source whose GPU bone transforms gpuSlot indexes.
+		================
+		*/
+		boneSource: (): Float32Array | null => boneStream?.data ?? null,
+		/*
+		================
 		update
 
 		Use the current animation catalog for GPU admission while preserving the
@@ -213,6 +246,7 @@ export function createPaletteStreams( model: CharacterModel, capacity: number ) 
 				const changed = changedSince( stream );
 				if ( changed && gpu ) gpuStream( stream, samples, gpu, source );
 				else if ( changed ) cpuStream( stream );
+				if ( changed && !gpu ) stream.sampled.fill( 0 );
 				if ( changed ) stream.cpuValid = !gpu;
 				if ( changed ) stream.revision++;
 				remember( stream, poses );

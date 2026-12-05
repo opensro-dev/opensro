@@ -12,7 +12,24 @@ import type { UiScene } from "@/engine/contracts/ui";
 import type { Geometry } from "@/engine/contracts/geometry";
 import type { Disposable, RuntimePhase, Viewport } from "@/engine/contracts/runtime";
 import type { UiTexture } from "@/engine/contracts/texture";
+import type { SocketJobs, SocketReadback } from "@/engine/foundation/rendering/socket-jobs";
 // Narrow capabilities: device and queue never leave their owner.
+/*
+================
+SocketChannel
+
+One character renderer's GPU sockets. available: whether queue runs
+jobs (the pipeline is built). queue: this frame's jobs, run at the
+frame's encode; the ticket a later readback names, 0 when refused.
+readback: the newest bones that landed, a frame or more old.
+================
+*/
+export type SocketChannel = {
+	available(): boolean;
+	queue( jobs: SocketJobs<GeometryDraw> ): number;
+	readback(): SocketReadback | null;
+	dispose(): void;
+};
 /*
 ================
 FrameCommands
@@ -482,6 +499,10 @@ export interface GeometryCommands {
 	// while the draw is live.
 	releasedDraw?( draw: GeometryDraw ): DrawRelease | undefined;
 	characterShadows?( requests: readonly CharacterShadowRequest[], blob?: ImageDraw ): readonly GeometryDraw[];
+	// A character renderer's own GPU socket channel (device/socket-pass.ts):
+	// attached actors composed from GPU bones, and bones read back a frame
+	// later. Absent without GPU animation.
+	socketChannel?(): SocketChannel;
 	// Null samples are CPU-owned slots already materialized in source; GPU samples preserve their canonical indices.
 	prepareGpuBones?(
 		source: Float32Array,

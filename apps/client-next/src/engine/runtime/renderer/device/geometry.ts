@@ -54,6 +54,7 @@ import { DeviceDraw } from "./device-draw";
 import { createGeometryUploads } from "./geometry-uploads";
 import type { createParticlePresentation } from "./particles";
 import type { createGpuAnimationResources } from "./animation";
+import { createSocketPass, createSocketPipeline, type SocketPass } from "./socket-pass";
 import { DEFAULT_BLEND, type GeometryPipelineState, type SceneSurface } from "./pipelines";
 import { D3DBLEND_SRCCOLOR, D3DBLEND_ZERO, type BlendPair } from "@/engine/foundation/rendering/blend-state";
 import type { Geometry } from "@/engine/contracts/geometry";
@@ -311,6 +312,9 @@ export function createGeometryResources(
 	let aoBoundView = aoDummyView;
 	const uploads = createGeometryUploads( created, retire, work );
 	const packInstances = createInstancePacking();
+	// GPU sockets: one pipeline, one channel a character renderer.
+	const socketPipeline = animation ? createSocketPipeline( created ) : undefined;
+	const socketChannels = new Set<SocketPass>();
 	// Per-draw uniforms and instance tables are slab ranges (buffer-slabs.ts):
 	// thousands of small buffers each cost the GPU process an allocation.
 	const instanceUsage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
@@ -472,6 +476,41 @@ export function createGeometryResources(
 			meta.material.offset + at,
 			data as Float32Array<ArrayBuffer>
 		);
+	}
+	/*
+	================
+	socketRow
+
+	The instance buffer and byte offset of draw's row, which a socket job
+	writes; null for a released draw or a row past its capacity.
+	================
+	*/
+	function socketRow( draw: unknown, row: number ) {
+		const handle = draw as GeometryDraw, meta = metadata.get( handle );
+		if ( !meta || row < 0 || row >= handle.instanceCapacity ) return null;
+		return { buffer: meta.instances.buffer, offset: (meta.instances.offset ?? 0) + row * INSTANCE_ROW_BYTES };
+	}
+	/*
+	================
+	socketChannel
+
+	A new character renderer's socket channel; its dispose forgets it.
+	================
+	*/
+	function socketChannel(
+		animation: ReturnType<typeof createGpuAnimationResources>
+	): import("../internal/gpu-contract").SocketChannel {
+		const pass = createSocketPass( created, animation, socketPipeline!, retire );
+		socketChannels.add( pass );
+		return {
+			available: pass.available,
+			queue: jobs => pass.queue( jobs, socketRow ),
+			readback: pass.readback,
+			dispose() {
+				socketChannels.delete( pass );
+				pass.dispose();
+			}
+		};
 	}
 	/*
 	================
@@ -860,6 +899,7 @@ export function createGeometryResources(
 		...(animation ?
 			{
 				gpuAnimationStats: () => ({ ...animation.stats(), cpuUploadBytes: mixedCpuUploadBytes }),
+				socketChannel: () => socketChannel( animation ),
 				prepareGpuBones: (
 					source: Float32Array,
 					model: import("@/engine/contracts/character").CharacterModel,
@@ -1869,6 +1909,7 @@ export function createGeometryResources(
 			weatherParticles.encode( encoder, timing );
 			objectCull.encode( encoder, timing );
 			animation?.encode( encoder, timing );
+			for ( const channel of socketChannels ) channel.encode( encoder, timing );
 			particles?.encode( encoder, timing );
 			shadows?.encode( encoder, timing );
 		},
@@ -1984,6 +2025,8 @@ export function createGeometryResources(
 			waterReflection.dispose();
 			shadows?.dispose();
 			sunShadows?.dispose();
+			for ( const channel of socketChannels ) channel.dispose();
+			socketChannels.clear();
 			animation?.dispose();
 			particles?.dispose();
 			for ( const buffers of geometryBuffers.values() ) {
