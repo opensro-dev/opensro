@@ -77,6 +77,10 @@ export const TOOLCHAIN_READ = "toolchain:";
 // whole, the stamp reran the world lane for every variant code or setting
 // move (the a7853bdfe rehearsal).
 export const VARIANT_READ = "variant:";
+// The variable naming the file a process appends its setting reads to
+// (heardSettings.mjs, build_env.py HEARD_ENV): a child whose environment
+// names a live sink is heard by the process that started it.
+export const HEARD_ENV = "SRO_SETTINGS_HEARD";
 // The kinds of read named by what they mean rather than by a path.
 const NAMED_READS = Object.freeze( [ GAME_READ, SETTING_READ, TOOLCHAIN_READ, VARIANT_READ ] );
 
@@ -97,6 +101,8 @@ const PROMISE_LISTERS = [ "readdir", "opendir" ];
 const SPAWNERS = [ "spawn", "spawnSync", "exec", "execSync", "execFile", "execFileSync", "fork" ];
 
 let hooksInstalled = false;
+// The sinks this process collects setting reads from (openHearingSink).
+const liveSinks = new Set();
 
 /*
 ================
@@ -114,6 +120,90 @@ export async function trackReads( step, { complete = false } = {} ) {
 	const frame = { reads: new Set(), complete, opaque: undefined, parent: scope.getStore() };
 	const result = await scope.run( frame, step );
 	return { result, reads: frame.reads, opaque: frame.opaque };
+}
+
+/*
+================
+hearSettings
+
+Runs step() and returns { result, settings, unheard }: every setting
+read noted while it ran (without the SETTING_READ prefix), and unheard,
+the first reason that account may be partial: a child process or worker
+whose environment names no live sink (openHearingSink), whose setting
+reads would reach nobody, or one noted by markUnheard.
+================
+*/
+export async function hearSettings( step ) {
+	installReadHooks();
+	const frame = { reads: new Set(), complete: false, opaque: undefined, parent: scope.getStore(), hears: true };
+	const result = await scope.run( frame, step );
+	const settings = [ ...frame.reads ].filter( read => read.startsWith( SETTING_READ ) ).map( read =>
+		read.slice( SETTING_READ.length )
+	);
+	return { result, settings: settings.sort(), unheard: frame.unheard };
+}
+
+/*
+================
+markUnheard
+
+The hearing scopes around this point cannot account for every setting
+read (a replayed lane keyed on every answer): reason says why.
+================
+*/
+export function markUnheard( reason ) {
+	for ( let frame = scope.getStore(); frame; frame = frame.parent ) {
+		if ( frame.hears ) frame.unheard ??= reason;
+	}
+}
+
+/*
+================
+openHearingSink
+
+A sink file this process reads back (heardSettings.mjs): a child whose
+environment names it is heard.
+================
+*/
+export function openHearingSink( sink ) {
+	liveSinks.add( sink );
+}
+
+/*
+================
+closeHearingSink
+================
+*/
+export function closeHearingSink( sink ) {
+	liveSinks.delete( sink );
+}
+
+/*
+================
+noteChild
+
+A child process or worker started inside a scope: complete scopes go
+opaque (noteOpaque), and hearing scopes cannot hear it unless its
+environment names a live sink.
+================
+*/
+function noteChild( reason, env ) {
+	noteOpaque( reason );
+	if ( liveSinks.has( (env ?? process.env)[HEARD_ENV] ) ) return;
+	markUnheard( `${reason} with no hearing sink` );
+}
+
+/*
+================
+spawnEnv
+
+The environment a child_process call gives its child: the env of its
+options (the last plain object argument), else undefined (inherited).
+================
+*/
+function spawnEnv( args ) {
+	const options = args.findLast( arg => arg !== null && typeof arg === "object" && !Array.isArray( arg ) );
+	return options?.env;
 }
 
 /*
@@ -374,11 +464,15 @@ function installReadHooks() {
 	for ( const name of PROMISE_FILE_READERS ) wrap( fs.promises, name, file );
 	wrap( fs.promises, "open", opened );
 	for ( const name of PROMISE_LISTERS ) wrap( fs.promises, name, listed );
-	for ( const name of SPAWNERS ) wrap( childProcess, name, () => noteOpaque( `child process (${name})` ) );
+	for ( const name of SPAWNERS ) {
+		wrap( childProcess, name, args => noteChild( `child process (${name})`, spawnEnv( args ) ) );
+	}
 	const Worker = workerThreads.Worker;
 	workerThreads.Worker = class extends Worker {
 		constructor( filename, options ) {
-			noteOpaque( "worker thread" );
+			// SHARE_ENV (a symbol) shares this process's environment.
+			const env = typeof options?.env === "object" ? options.env : undefined;
+			if ( scope.getStore() ) noteChild( "worker thread", env );
 			super( filename, options );
 		}
 	};
