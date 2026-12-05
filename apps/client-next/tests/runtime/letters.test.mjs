@@ -349,7 +349,7 @@ test("a group send refuses an empty body and its answer banners and names full b
 	let lastNotices = [];
 	const noticesNow = () => {
 		const state = g.take();
-		if ( state ) lastNotices = state.notices.map( notice => ({ ...notice, sequence: undefined }) );
+		if ( state ) lastNotices = defined( state.notices ).map( notice => ({ ...notice, sequence: undefined }) );
 		return lastNotices;
 	};
 	assert.deepEqual( noticesNow().slice( -2 ), [
