@@ -345,6 +345,15 @@ func setCharacterWorld(c *enterworld.Character, world instance.ID) {
 	if c.EventMembership != nil && c.EventMembership.ID != uint32(world) {
 		c.EventMembership = nil
 	}
+	// The return anchor belongs to the layer the transfer entered:
+	// arriving at the world the anchor points back to ends that
+	// membership, whichever exit carried the character there (the
+	// lane's return, a return scroll, a town rebirth, a GM warp).
+	// Clearing it in this write, not a later one, leaves no exit that
+	// strands it until the next login's repair (#5678).
+	if c.World.InstanceReturn != nil && uint32(world) == c.World.InstanceReturn.PackedInstance {
+		c.World.InstanceReturn = nil
+	}
 	if uint32(world) == domain.DefaultWorldInstance {
 		c.World.PackedInstance = nil
 		return
