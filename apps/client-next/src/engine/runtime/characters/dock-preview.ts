@@ -168,6 +168,7 @@ export function createDockPreview( owners: DockPreviewOwners ) {
 							hwanHair: false,
 							mounted: false,
 							weaponHidden: false,
+							shieldHidden: false,
 							attachmentsHidden: false,
 							fortressIndex: -1,
 							player: true,

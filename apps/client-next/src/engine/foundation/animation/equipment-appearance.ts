@@ -110,6 +110,10 @@ export interface AppearanceInput {
 	readonly hwanHair: boolean;
 	readonly mounted: boolean;
 	readonly weaponHidden: boolean;
+	// The costume's own rule (visual-changes.ts costumeArmsAway): the
+	// shield leaves with the weapon; the effects' weaponHidden above
+	// stays weapon-only, as its native skills author it.
+	readonly shieldHidden: boolean;
 	readonly attachmentsHidden: boolean;
 	readonly fortressIndex: number;
 	readonly player: boolean;
@@ -304,6 +308,7 @@ export function assembleEquipmentAppearance( input: AppearanceInput ): Appearanc
 		if ( item.slot < 0 || item.slot >= WORN_SLOT_COUNT ) continue;
 		if ( !equipmentIds.has( item.refObjId ) ) continue;
 		if ( item.slot === WEAPON_SLOT && input.weaponHidden ) continue;
+		if ( item.slot === SHIELD_SLOT && input.shieldHidden ) continue;
 		if ( item.slot >= WEAPON_SLOT && input.attachmentsHidden ) continue;
 		const visual = dress.equipment![String( item.refObjId )]!;
 		// Inventory-only categories (jewelry/ammunition) have no compound slot.
