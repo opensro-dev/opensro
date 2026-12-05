@@ -155,6 +155,9 @@ export function poseWorkWindow( before, after ) {
 	if ( !before || !after ) return null;
 	return {
 		held: after.held - before.held,
+		// Optional poses the native cadence held (character-poses.ts); a
+		// renderer from before the cadence reports none.
+		cadence: (after.cadence ?? 0) - (before.cadence ?? 0),
 		deferred: after.deferred - before.deferred,
 		mandatory: after.mandatory - before.mandatory,
 		mandatoryMs: after.mandatoryMs - before.mandatoryMs,

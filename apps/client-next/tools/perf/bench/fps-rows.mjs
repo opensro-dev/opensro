@@ -55,15 +55,18 @@ function cpuRow( result ) {
 ================
 poseWorkRow
 
-The window's held, deferred and forced poses, the forced ones' cost, and
+The window's held (crowd gate, native cadence), deferred and forced
+poses, the forced ones' cost, and
 the pose age as it ended (--counts).
 ================
 */
 function poseWorkRow( work ) {
 	if ( !work ) return "";
-	return `  poses held ${work.held} deferred ${work.deferred} forced ${work.mandatory} (${
-		work.mandatoryMs.toFixed( 1 )
-	} ms) age max ${work.ageMaxMs.toFixed( 0 )} mean ${work.ageMeanMs.toFixed( 0 )} ms`;
+	return `  poses held ${work.held} cadence ${
+		work.cadence ?? 0
+	} deferred ${work.deferred} forced ${work.mandatory} (${work.mandatoryMs.toFixed( 1 )} ms) age max ${
+		work.ageMaxMs.toFixed( 0 )
+	} mean ${work.ageMeanMs.toFixed( 0 )} ms`;
 }
 
 /*

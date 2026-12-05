@@ -140,10 +140,11 @@ test("a throttled crowd's held poses, its forced evaluations and its pose age ar
 });
 
 test("a benchmark window's pose work is the counters' growth and the age as it ended", () => {
-	const before = { held: 10, deferred: 2, mandatory: 3, mandatoryMs: 1.5, ageMaxMs: 9, ageMeanMs: 4 };
-	const after = { held: 40, deferred: 2, mandatory: 5, mandatoryMs: 2, ageMaxMs: 30, ageMeanMs: 12 };
+	const before = { held: 10, cadence: 4, deferred: 2, mandatory: 3, mandatoryMs: 1.5, ageMaxMs: 9, ageMeanMs: 4 };
+	const after = { held: 40, cadence: 9, deferred: 2, mandatory: 5, mandatoryMs: 2, ageMaxMs: 30, ageMeanMs: 12 };
 	assert.deepEqual( poseWorkWindow( before, after ), {
 		held: 30,
+		cadence: 5,
 		deferred: 0,
 		mandatory: 2,
 		mandatoryMs: .5,
