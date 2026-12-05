@@ -6,8 +6,9 @@ contributor-titles.ts - the shown Contributor roster (port-only 0x3FC1, not nati
 Under SRO_CONTRIBUTOR_TITLES (#3358) the server pushes the character
 names currently shown with the Contributor title: the online characters
 whose account holds the Discord Contributor role and has not hidden
-the title. The nameplate draws the title row over a rostered player
-(overhead-layout.ts) and chat tags a rostered sender (chat-layout.ts).
+the title. A rostered player's name line prints through the
+Contributor title format (overhead-layout.ts nameLineTitleFormat,
+#3502 slice E) and chat tags a rostered sender (chat-layout.ts).
 Nothing arrives with the flag off, and a client that predates the
 frame drops the unknown opcode.
 
