@@ -61,7 +61,7 @@ func (rt *Runtime) HandleTargetInteract(
 	}
 	previous := rt.captureActionSession(divisionID, character)
 	lane := wire.ClassifyTargetActionLane(payload)
-	result := rt.handleTargetInteractLocked(divisionID, character, payload, rt.Now().UnixMilli(), rt.handlerDoors())
+	result := rt.handleTargetInteractLocked(divisionID, character, payload, rt.Now().UnixMilli(), rt.handlerDoors(), true)
 	switch lane {
 	case wire.TargetActionBasicAttack, wire.TargetActionFollow, wire.TargetActionSkill:
 		result = rt.publishActionSession(divisionID, character, result, previous)
@@ -88,9 +88,14 @@ the tick count it starts on (#4739). Starting the replayed press on the
 wall clock instead put its start some milliseconds past the tick, so its
 start + casting + duration close always fell just after a tick and every
 queued skill lasted one tick more (plus any tick lag, rounded up).
+
+networkPress separates the two callers: only a press the client just sent
+may be answered with the invalid-target error when its named target is
+already dead (#5687). The queue's replay is a continuation, and the
+reference server answers nothing for it (#5679).
 ================
 */
-func (rt *Runtime) handleTargetInteractLocked(divisionID string, character *enterworld.Character, payload []byte, nowMs int64, doors characterDoors) OpResult {
+func (rt *Runtime) handleTargetInteractLocked(divisionID string, character *enterworld.Character, payload []byte, nowMs int64, doors characterDoors, networkPress bool) OpResult {
 	switch wire.ClassifyTargetActionLane(payload) {
 	case wire.TargetActionFollow:
 		request, err := wire.DecodeFollowTarget(payload)
@@ -184,7 +189,7 @@ func (rt *Runtime) handleTargetInteractLocked(divisionID string, character *ente
 			}
 		}
 
-		return rt.dispatchRetainingAttack(divisionID, character, snapshot, cast, nowMs, doors)
+		return rt.dispatchRetainingAttack(divisionID, character, snapshot, cast, nowMs, doors, networkPress)
 
 	case wire.TargetActionFortressStructure:
 		// 692CB0's CICATStruct [02][01][01][gid] form is retail-valid,
@@ -457,7 +462,7 @@ caster, posture, target): dispatchRetainingAttack restores the replaced
 attack when it does.
 ================
 */
-func (rt *Runtime) dispatchSkillCommand(divisionID string, character, snapshot *enterworld.Character, cast wire.SkillAction, now int64, doors characterDoors) OpResult {
+func (rt *Runtime) dispatchSkillCommand(divisionID string, character, snapshot *enterworld.Character, cast wire.SkillAction, now int64, doors characterDoors, networkPress bool) OpResult {
 	source := rt.deps.SkillData()
 	if source == nil {
 		return rt.acceptSkillCast(divisionID, character, snapshot, cast, now)
@@ -500,7 +505,7 @@ func (rt *Runtime) dispatchSkillCommand(divisionID string, character, snapshot *
 		result, _ := rt.acceptCombatTrap(divisionID, character, snapshot, cast, skill, now, nil, doors)
 		return result
 	}
-	return rt.beginOffensiveSkill(divisionID, character, snapshot, cast, now, doors)
+	return rt.beginOffensiveSkill(divisionID, character, snapshot, cast, now, doors, networkPress)
 }
 
 /*
@@ -515,12 +520,12 @@ command of its own puts the running attack and its queued continuation back.
 Only movement and an accepted command end auto-attack.
 ================
 */
-func (rt *Runtime) dispatchRetainingAttack(divisionID string, character, snapshot *enterworld.Character, cast wire.SkillAction, nowMs int64, doors characterDoors) OpResult {
+func (rt *Runtime) dispatchRetainingAttack(divisionID string, character, snapshot *enterworld.Character, cast wire.SkillAction, nowMs int64, doors characterDoors, networkPress bool) OpResult {
 	key := simulation.WorldKey(divisionID, snapshot.Name)
 	prior, attacking := rt.combatIntentFor(divisionID, snapshot.Name)
 	session, published := rt.actionSessions.Load(key)
 	rt.ClearCombatIntent(divisionID, snapshot.Name)
-	result := rt.dispatchSkillCommand(divisionID, character, snapshot, cast, nowMs, doors)
+	result := rt.dispatchSkillCommand(divisionID, character, snapshot, cast, nowMs, doors, networkPress)
 	if !attacking || !commandRefused(result) {
 		return result
 	}

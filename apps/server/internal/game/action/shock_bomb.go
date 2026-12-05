@@ -232,7 +232,7 @@ func (rt *Runtime) beginShockBombCast(division string, c, snapshot *enterworld.C
 		return OpResult{}, false
 	}
 	cast := wire.SkillAction{ActionId: skill.ID, HasTarget: true, TargetGid: use.target}
-	out := rt.beginOffensiveIntent(division, c, snapshot, cast, rt.Now().UnixMilli(), rt.handlerDoors(), true)
+	out := rt.beginOffensiveIntent(division, c, snapshot, cast, rt.Now().UnixMilli(), rt.handlerDoors(), true, false)
 	if out.DiagnosticRefusal != "" {
 		return OpResult{}, false
 	}

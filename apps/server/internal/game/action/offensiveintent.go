@@ -95,8 +95,8 @@ beginOffensiveSkill
 Retain the target through approach; release revalidates authority and costs.
 ================
 */
-func (rt *Runtime) beginOffensiveSkill(division string, c, snapshot *enterworld.Character, cast wire.SkillAction, now int64, doors characterDoors) OpResult {
-	return rt.beginOffensiveIntent(division, c, snapshot, cast, now, doors, false)
+func (rt *Runtime) beginOffensiveSkill(division string, c, snapshot *enterworld.Character, cast wire.SkillAction, now int64, doors characterDoors, networkPress bool) OpResult {
+	return rt.beginOffensiveIntent(division, c, snapshot, cast, now, doors, false, networkPress)
 }
 
 /*
@@ -105,10 +105,12 @@ beginOffensiveIntent
 
 beginOffensiveSkill's body. itemSkill marks the intent as an item's
 cast (resolveItemOffensiveSkill): only that intent, while it stays the
-character's current one, may release the unlearned skill.
+character's current one, may release the unlearned skill. networkPress
+marks a press the client just sent, the only kind judged against its
+named target here (#5687).
 ================
 */
-func (rt *Runtime) beginOffensiveIntent(division string, c, snapshot *enterworld.Character, cast wire.SkillAction, now int64, doors characterDoors, itemSkill bool) OpResult {
+func (rt *Runtime) beginOffensiveIntent(division string, c, snapshot *enterworld.Character, cast wire.SkillAction, now int64, doors characterDoors, itemSkill bool, networkPress bool) OpResult {
 	if c == nil {
 		return OpResult{}
 	}
@@ -121,6 +123,19 @@ func (rt *Runtime) beginOffensiveIntent(division string, c, snapshot *enterworld
 	}
 	if !cast.HasTarget || cast.HasGroundTarget || cast.TargetGid == 0 {
 		return offensiveRefusal(0x3011)
+	}
+	// A press the client just sent is judged against its named target now:
+	// the reference server's target validation refuses a target it cannot
+	// find or that is already dead with 0x3006, answered on the skill
+	// error reply. The same failure met later - the target dying during
+	// the approach, or a queued press reaching the front - stays silent:
+	// the intent advance ends it without an answer (#5679), so neither
+	// the queue's replay nor an item-started cast (networkPress false)
+	// is judged here.
+	if networkPress {
+		if _, ok := rt.resolveCombatTarget(division, snapshot, cast.TargetGid, now); !ok {
+			return offensiveRefusal(0x3006)
+		}
 	}
 	if target, ok := rt.characterMonster(division, snapshot, cast.TargetGid); ok {
 		// Refused at the press, before the approach walks or the cost.
