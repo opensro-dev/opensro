@@ -857,3 +857,33 @@ func TestBootstrapPublishesMainMenu(t *testing.T) {
 		}
 	}
 }
+
+/*
+================
+TestBootstrapPublishesGrantName
+
+SRO_GRANT_NAME reaches the client through the world-entry blob: the
+client lists the Grant Name entry only on a shard that runs it,
+beside its own Experimental row; off leaves the blob as the native one.
+================
+*/
+func TestBootstrapPublishesGrantName(t *testing.T) {
+	for _, on := range []bool{false, true} {
+		result := BootstrapResult{
+			NativeResult: nativeResultSuccess, Character: &Character{Name: "keeper", AccountID: "a"},
+			LocalPlayerEntry: &LocalPlayerEntry{RaceKey: RaceKeyChina},
+			ChatMessages:     []string{}, SystemMessages: []string{}, Packets: []Packet{},
+			GrantName: on,
+		}
+		blob, err := json.Marshal(&result)
+		if err != nil {
+			t.Fatalf("marshal: %v", err)
+		}
+		if got := strings.Contains(string(blob), `"grantName":true`); got != on {
+			t.Fatalf("GrantName=%v: blob carries the switch %v", on, got)
+		}
+		if !on && strings.Contains(string(blob), `"grantName"`) {
+			t.Fatal("the native blob names the port-only switch")
+		}
+	}
+}

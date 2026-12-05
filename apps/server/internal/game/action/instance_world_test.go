@@ -425,6 +425,88 @@ func TestInstanceWorldDeadlineClosesTheLayer(t *testing.T) {
 
 /*
 ================
+closeAlertMinutes
+
+The minutes bytes of every layer-close alert in a frame batch, in
+order (#5284).
+================
+*/
+func closeAlertMinutes(frames []wire.Frame) []byte {
+	var minutes []byte
+	for _, frame := range frames {
+		if frame.Opcode == wire.OpEventNotice && len(frame.Payload) == 3 && frame.Payload[0] == 0x1A && frame.Payload[1] == 0x0C {
+			minutes = append(minutes, frame.Payload[2])
+		}
+	}
+	return minutes
+}
+
+/*
+================
+TestInstanceWorldCloseWarnings
+
+Pins the three close warnings against the layer deadline (#5284): at
+60, 10 and 5 minutes left the resident is sent the 0x300C 0x0C1A alert
+with the minutes byte, exactly once each, and never at or after the
+close. A layer opened without warning marks stays silent throughout.
+================
+*/
+func TestInstanceWorldCloseWarnings(t *testing.T) {
+	warned := instanceWorldTestCharacter(11, "Warned")
+	silent := instanceWorldTestCharacter(12, "Silent")
+	rt, clock := newInstanceWorldRuntime(t, warned, silent)
+	admitInstanceWorldCharacter(t, rt, warned, 1, instanceWorldTestStart)
+	admitInstanceWorldCharacter(t, rt, silent, 2, instanceWorldTestStart)
+	frames := map[string][]wire.Frame{}
+	rt.PushCharacterFrames = func(_, name string, f []wire.Frame) { frames[name] = append(frames[name], f...) }
+
+	start := clock.NowMs()
+	deadline := start + 2*60*60*1000
+	warnedLease, status := rt.OpenInstanceWorld(InstanceOpenRequest{Division: testDivision, Definition: instanceWorldTestPartyDefinition, DeadlineMs: deadline, CloseWarningsMs: []int64{3600000, 600000, 300000}})
+	if status != instance.Success {
+		t.Fatalf("warned open: status %d", status)
+	}
+	silentLease := openInstanceWorldOrFail(t, rt, instanceWorldTestPartyDefinition, deadline)
+	if status := rt.TransferCharacterToInstance(testDivision, warned, warnedLease, instanceWorldTestEntry); status != instance.Success {
+		t.Fatalf("warned transfer: status %d", status)
+	}
+	if status := rt.TransferCharacterToInstance(testDivision, silent, silentLease, instanceWorldTestEntry); status != instance.Success {
+		t.Fatalf("silent transfer: status %d", status)
+	}
+	// Only the tick's own frames count from here.
+	frames = map[string][]wire.Frame{}
+
+	rt.tickInstanceWorlds(deadline - 3600001)
+	if got := closeAlertMinutes(frames["Warned"]); len(got) != 0 {
+		t.Fatalf("warning before its mark: %v", got)
+	}
+	want := []struct {
+		at      int64
+		minutes byte
+	}{
+		{deadline - 3600000, 60},
+		{deadline - 600000, 10},
+		{deadline - 300000, 5},
+	}
+	for i, mark := range want {
+		rt.tickInstanceWorlds(mark.at)
+		rt.tickInstanceWorlds(mark.at)
+		got := closeAlertMinutes(frames["Warned"])
+		if len(got) != i+1 || got[i] != mark.minutes {
+			t.Fatalf("alerts at the %d-minute mark: %v, want %d alerts ending in %d", mark.minutes, got, i+1, mark.minutes)
+		}
+	}
+	rt.tickInstanceWorlds(deadline)
+	if got := closeAlertMinutes(frames["Warned"]); len(got) != 3 {
+		t.Fatalf("alerts after the close: %v, want the three marks only", got)
+	}
+	if got := closeAlertMinutes(frames["Silent"]); len(got) != 0 {
+		t.Fatalf("layer without warning marks alerted: %v", got)
+	}
+}
+
+/*
+================
 TestInstanceReturnAnchorClearFollowsTheLane
 
 The anchor clear after a return is bookkeeping nothing reads (#3099):

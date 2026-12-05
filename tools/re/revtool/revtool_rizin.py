@@ -99,6 +99,11 @@ ANALYSIS_CHOICES = ("aac", "aap", "aaa", "none")
 # What `index` runs on a loaded project before it reads the function
 # set: `aar` finds references without redrawing the seed's functions.
 PROJECT_REFS_CHOICES = ("aar", "aac", "none")
+# How much of the existing index a session must still see for `index`
+# to replace it unchecked: below 1/INDEX_SHRINK_DIVISOR of the current
+# rows the session reads as a failed load, not a re-index (2026-12-05:
+# a project that loaded empty wiped a 77,195-row index; #5753).
+INDEX_SHRINK_DIVISOR = 10
 # rizin 0.8 has no `?e` and parses `@@` as an iterator: a batch
 # using either failed to parse whole and every signature came back
 # empty (blind dogfood, 2026-11-09). `echo` of a plain word is safe.
@@ -420,6 +425,13 @@ def owner_of(func_rows, va):
 # =====================================================================
 
 def cmd_index(args, con, rz):
+	"""Rebuild the overlay function index from the rizin session.
+
+	Two guards keep a sick session from destroying a healthy index
+	(#5753): refuse to replace the table with an empty or drastically
+	smaller function set, and commit the index before saving the
+	project so a save failure cannot roll a good index back.
+	"""
 	binary = revtool.get_binary(con, args) or getattr(args, "binary", None)
 	if not binary or not os.path.isfile(binary):
 		print(f"error: binary not found: {binary}", file=sys.stderr)
@@ -435,6 +447,18 @@ def cmd_index(args, con, rz):
 
 	entries = [e for e in rz.functions() if e.get("offset") is not None]
 	entries.sort(key=lambda e: e["offset"])
+	# Refuse before touching the table or the project: a session whose
+	# project failed to load sees zero functions, which is otherwise
+	# indistinguishable from a real re-index and deletes the lot.
+	existing = con.execute("SELECT COUNT(*) FROM functions").fetchone()[0]
+	if existing and not getattr(args, "allow_shrink", False) and \
+			len(entries) < max(1, existing // INDEX_SHRINK_DIVISOR):
+		print(f"error: this session sees {len(entries)} functions but the "
+		      f"index already holds {existing}; refusing to shrink it - a "
+		      f"project that fails to load looks exactly like this. Pass "
+		      f"--allow-shrink if the smaller set is intended.",
+		      file=sys.stderr)
+		return 1
 	signatures = rz.signature_parts_many([e["offset"] for e in entries])
 	rows = []
 	for ordinal, entry in enumerate(entries):
@@ -464,8 +488,18 @@ def cmd_index(args, con, rz):
 		con, "rizin-analysis", rz.rzdb if rz.rzdb and os.path.exists(rz.rzdb) else binary,
 		record_count=len(rows), producer="rizin aflj analysis",
 		version=RIZIN_VERSION, settings={"analysis": analysis})
-	rz.save()
+	# Commit before saving the project: the save can die under us
+	# (rizin 0.8.2 crashes inside `Ps` on a project it loaded with
+	# `Po`, 2026-12-05) and must not roll back a good index. With
+	# --refs none the session changed nothing, so the save is
+	# dispensable there; with a reference pass the warning tells the
+	# reader the saved references may lag the index.
 	con.commit()
+	try:
+		rz.save()
+	except Exception as exc:
+		print(f"warning: project save failed ({exc}); the committed "
+		      f"index is unaffected.", file=sys.stderr)
 	named = sum(1 for row in rows if not row[1].startswith("sub_"))
 	if from_project:
 		print(f"indexed {len(rows)} functions ({named} named) from the loaded "
@@ -1035,6 +1069,9 @@ def main(argv=None) -> int:
 	sp.add_argument("--refs", choices=PROJECT_REFS_CHOICES, default="aar",
 	                help="reference pass on a loaded project before indexing (default aar: "
 	                     "a seeded project has no references until it runs)")
+	sp.add_argument("--allow-shrink", action="store_true",
+	                help="replace the index even when this session sees far fewer "
+	                     "functions than it holds (a failed project load also looks like this)")
 	sp.set_defaults(handler=cmd_index, need_rizin=True)
 
 	sp = sub.add_parser("strings", help="strings matching a pattern, and the functions that use them")

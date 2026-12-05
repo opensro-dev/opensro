@@ -6,7 +6,8 @@ main-menu-view.ts - the Main Menu window as draw operations
 Port-only, not native (#3256). The Main Menu is the shell the epic's
 features open their windows from; #4961 built the shell and its first
 entry (Unique History), and each later child adds its own entry here -
-#4962's three (Event Schedule, Achievements, Changelog) among them.
+#4962's three (Event Schedule, Achievements, Changelog) among them,
+and #4959's Grant Name, which opens the Title window.
 An entry shows only while its own Experimental row is on - off, the
 entry is absent - so the menu lists exactly what the player turned
 on, plus Settings, which opens the native Option window. The window
@@ -78,6 +79,14 @@ exists. A later child adds its field and its entry together.
 ================
 */
 export interface MainMenuFlags {
+	// #4959: the Grant Name entry, listed while the player's Grant
+	// Name row is on and the shard runs it (SRO_GRANT_NAME; ui.ts
+	// combines both). It opens the Title window (#3502).
+	readonly grantName: boolean;
+	// #4960: the player's Dynamic Ranking row alone lists the entry
+	// (as Unique History's does); the shard's SRO_DYNAMIC_RANKING flag
+	// gates whether an ask is ever answered, not the listing.
+	readonly dynamicRanking: boolean;
 	readonly uniqueHistory: boolean;
 	// #4962: the shard runs the Main Menu entries (SRO_MAIN_MENU) and
 	// the player turned their Experimental row on (ui.ts combines both).
@@ -95,6 +104,15 @@ it, and is always listed - it opens the native Option window.
 */
 export function mainMenuEntries( flags: MainMenuFlags ): readonly MainMenuEntry[] {
 	const entries: MainMenuEntry[] = [];
+	// Port-only, not native (#4959): Grant Name stands first, as the
+	// epic lists it; it opens the Title window, where earned titles
+	// are granted and the worn one is chosen (#3502).
+	if ( flags.grantName ) {
+		entries.push( { key: "grantName", label: "Grant Name", action: "open-window:Title" } );
+	}
+	if ( flags.dynamicRanking ) {
+		entries.push( { key: "dynamicRanking", label: "Dynamic Ranking", action: "open-window:Dynamic Ranking" } );
+	}
 	if ( flags.uniqueHistory ) {
 		entries.push( { key: "uniqueHistory", label: "Unique History", action: "open-window:Unique History" } );
 	}

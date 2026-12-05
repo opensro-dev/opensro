@@ -40,6 +40,18 @@ SPEECH_TEXT = "\n".join([
 ])
 
 
+BY_TITLE_TEXT = "\n".join([
+	"15\t544\t10",
+	"3\t593\t5",
+])
+
+MAGICOPT_TEXT = "\n".join([
+	"1\t593\tMATTR_STR\t+\t21",
+	"0\t544\tMATTR_NOT_IN_SERVICE\t+\t1",
+	"1\t544\tMATTR_SHARE_PARTY_DAMAGE_UP_TITLE\t+\t1",
+])
+
+
 class TitleImportTest(unittest.TestCase):
 	# ================
 	# test_rows_join_and_sort
@@ -75,6 +87,42 @@ class TitleImportTest(unittest.TestCase):
 			titles.parse_ref_titles("1\tTITLE\t9\tSN_TITLE_X")
 		with self.assertRaises(ValueError):
 			titles.parse_ref_titles("1\tTITLE")
+
+	# ================
+	# test_option_rows_join_and_render
+	# ================
+	def test_option_rows_join_and_render(self):
+		rows = titles.build_option_rows(BY_TITLE_TEXT, [MAGICOPT_TEXT])
+		# The non-service 544 row is skipped; the service row names it.
+		self.assertEqual(rows, [
+			(3, "MATTR_STR", 5),
+			(15, "MATTR_SHARE_PARTY_DAMAGE_UP_TITLE", 10),
+		])
+		body = titles.render_options(rows).decode("utf-8")
+		lines = body.splitlines()
+		self.assertTrue(lines[0].startswith("# opensro-title-options-v1"))
+		self.assertEqual(lines[1], "3\tMATTR_STR\t5")
+		self.assertTrue(body.endswith("\n"))
+
+	# ================
+	# test_option_row_with_unknown_option_refuses
+	# ================
+	def test_option_row_with_unknown_option_refuses(self):
+		with self.assertRaises(ValueError):
+			titles.build_option_rows("3\t999\t5", [MAGICOPT_TEXT])
+
+	# ================
+	# test_malformed_by_title_row_refuses
+	# ================
+	def test_malformed_by_title_row_refuses(self):
+		with self.assertRaises(ValueError):
+			titles.parse_magic_opt_by_title("3\t593")
+		with self.assertRaises(ValueError):
+			titles.parse_magic_opt_by_title("3\tx\t5")
+		with self.assertRaises(ValueError):
+			titles.parse_magic_opt_by_title("3\t593\t0")
+		with self.assertRaises(ValueError):
+			titles.parse_magic_opt_by_title("3\t593\t5\n3\t596\t7")
 
 
 class TitleBuildTest(unittest.TestCase):
@@ -124,9 +172,12 @@ class TitleBuildTest(unittest.TestCase):
 			target = pk2_fixture.variant_text(out) / "titles.txt"
 			target.parent.mkdir(parents=True)
 			target.write_bytes(b"stale")
+			options_target = pk2_fixture.variant_text(out) / "titleoptions.txt"
+			options_target.write_bytes(b"stale")
 			summary = titles.add_titles(Path(scratch), out, {}, default_root=Path(scratch) / "absent")
-			self.assertEqual(summary, {"enabled": False, "titles": 0})
+			self.assertEqual(summary, {"enabled": False, "titles": 0, "options": 0})
 			self.assertFalse(target.exists())
+			self.assertFalse(options_target.exists())
 
 
 if __name__ == "__main__":

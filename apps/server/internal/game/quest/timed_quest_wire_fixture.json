@@ -2,72 +2,72 @@
   "code": "QNO_WC_SMITH_1",
   "frames": [
     {
-      "minute": 0,
+      "second": 0,
       "opcode": 12781,
-      "payloadHex": "011300000011001c00000100010101011500534e5f434f4e5f514e4f5f57435f534d4954485f310100000000"
+      "payloadHex": "011300000011001c00002000010101011500534e5f434f4e5f514e4f5f57435f534d4954485f310100000000"
     },
     {
-      "minute": 10,
+      "second": 10,
       "opcode": 12781,
-      "payloadHex": "021300000011000400802003"
+      "payloadHex": "021300000011000400001000"
     },
     {
-      "minute": 20,
+      "second": 20,
       "opcode": 12781,
-      "payloadHex": "021300000011000400808002"
+      "payloadHex": "021300000011000400001000"
     },
     {
-      "minute": 30,
+      "second": 30,
       "opcode": 12781,
-      "payloadHex": "02130000001100040080e001"
+      "payloadHex": "021300000011000400001000"
     },
     {
-      "minute": 40,
+      "second": 40,
       "opcode": 12781,
-      "payloadHex": "021300000011000400804001"
+      "payloadHex": "021300000011000400001000"
     },
     {
-      "minute": 50,
+      "second": 50,
       "opcode": 12781,
-      "payloadHex": "02130000001100040080a000"
+      "payloadHex": "021300000011000400001000"
     },
     {
-      "minute": 60,
+      "second": 60,
       "opcode": 12781,
-      "payloadHex": "021300000011000400800000"
+      "payloadHex": "021300000011000400001000"
     },
     {
-      "minute": 70,
+      "second": 70,
       "opcode": 12781,
-      "payloadHex": "021300000011000400002003"
+      "payloadHex": "021300000011000400000000"
     },
     {
-      "minute": 80,
+      "second": 80,
       "opcode": 12781,
-      "payloadHex": "021300000011000400008002"
+      "payloadHex": "021300000011000400000000"
     },
     {
-      "minute": 90,
+      "second": 90,
       "opcode": 12781,
-      "payloadHex": "02130000001100040000e001"
+      "payloadHex": "021300000011000400000000"
     },
     {
-      "minute": 100,
+      "second": 100,
       "opcode": 12781,
-      "payloadHex": "021300000011000400004001"
+      "payloadHex": "021300000011000400000000"
     },
     {
-      "minute": 110,
+      "second": 110,
       "opcode": 12781,
-      "payloadHex": "02130000001100040000a000"
+      "payloadHex": "021300000011000400000000"
     },
     {
-      "minute": 120,
+      "second": 120,
       "opcode": 12781,
       "payloadHex": "0413000000"
     },
     {
-      "minute": 120,
+      "second": 120,
       "opcode": 14015,
       "payloadHex": "1900534e5f54414c4b5f514e4f5f57435f534d4954485f315f3037"
     }

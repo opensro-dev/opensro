@@ -413,7 +413,7 @@ func (rt *Runtime) partySummonLeaderLayer(division string, leader *enterworld.Ch
 		layer.minLevel, layer.maxLevel, layer.hasBand = minLevel, maxLevel, true
 	}
 	if tracked, found := rt.instanceWorlds.Load(instanceWorldKey{division: division, id: lease.ID}); found {
-		layer.deadlineMs = tracked.(trackedInstanceWorld).deadlineMs
+		layer.deadlineMs = tracked.(*trackedInstanceWorld).deadlineMs
 	}
 	return layer, true
 }

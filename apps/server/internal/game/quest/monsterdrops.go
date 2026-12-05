@@ -47,6 +47,10 @@ type MonsterDropRule struct {
 	// DropCount is the stack one successful drop leaves (mission +0x245,
 	// read by the server's gather-mission drop); zero means one.
 	DropCount uint16
+	// CountsPastGoal is the gather mission's past-the-count byte
+	// (mission +0x24D): the item keeps counting past the goal, so a
+	// pickup of it never refuses. No shipped drop rule sets it yet.
+	CountsPastGoal bool
 	// FastDrop makes the drop follow SRO_HWAN_3_FAST_DROP (HwanKnobs): the
 	// stack is the knob's count (one off, FastDropCount on), never more than
 	// the quest still needs. Port-only, not native; off is DropCount.
@@ -117,7 +121,12 @@ MonsterDropsFor
 
 MonsterDrops restricted to the named quests (only nil takes all): the
 party kill fan-out rolls a shared kill's gather drops for the member
-the share credited, no one else.
+the share credited, no one else. Within one quest, only one gathering
+mission drops per kill (U17-15): the missions are tried in slot
+order and the first that drops consumes the kill - one that matches
+but drops nothing (held at its cap, or its chance missed) does not
+stop the next mission's try, and another quest's missions are tried
+the same way on the same kill.
 ================
 */
 func (rt *Runtime) MonsterDropsFor(c *enterworld.Character, monster string, rarity uint8, roll func() (uint32, error), only map[uint32]bool) []inventory.ItemAmount {
@@ -134,12 +143,22 @@ func (rt *Runtime) MonsterDropsFor(c *enterworld.Character, monster string, rari
 		if ok {
 			def, ok = definitionAtStage(def, record.Stage)
 		}
-		if !ok || def.TimeLimitMinutes > 0 && record.RemainingMinutes == 0 || waitingBranch(def, record) {
+		if !ok || def.TimeLimitSeconds > 0 && timedSecondsLeft(record) == 0 || waitingBranch(def, record) {
+			continue
+		}
+		// A party quest's (DivideType 1) gathering drops count only
+		// while its holder stands in a party sharing experience and
+		// items, exactly as its kill counting does (kill.go).
+		if def.StartParty() && !rt.inSharingParty(c) {
 			continue
 		}
 		for i := 0; i < missionCount(def); i++ {
 			m := missionDefinition(def, i)
-			out = append(out, missionMonsterDrops(c, m, monster, rarity, fast, roll)...)
+			drops := missionMonsterDrops(c, m, monster, rarity, fast, roll)
+			out = append(out, drops...)
+			if len(drops) > 0 {
+				break
+			}
 		}
 	}
 	return out
@@ -188,16 +207,7 @@ func missionMonsterDrops(c *enterworld.Character, def *Definition, monster strin
 	if c.Level == nil || *c.Level < int64(rule.MinPlayerLevel) {
 		return nil
 	}
-	var held uint64
-	for _, item := range c.MissionInventory {
-		matches := item.RefObjID == def.CollectItemRefID
-		if rule.ItemCodename != "" {
-			matches = item.Codename == code
-		}
-		if matches && inventory.InBag(c, item.Slot) {
-			held += uint64(max(1, item.StackCount))
-		}
-	}
+	held := gatherHeldCount(c, def, rule, code)
 	cap := rule.MaxHeld
 	if cap == 0 {
 		cap = def.CollectCount
@@ -222,6 +232,116 @@ func missionMonsterDrops(c *enterworld.Character, def *Definition, monster strin
 		count = min(uint32(max(1, fast)), uint32(cap)-uint32(held))
 	}
 	return []inventory.ItemAmount{{Codename: code, Count: count}}
+}
+
+/*
+================
+gatherHeldCount
+
+How many of a gathering mission's item c holds in the bag: the count
+the drop roll's admission and the pickup refusal both read.
+================
+*/
+func gatherHeldCount(c *enterworld.Character, def *Definition, rule *MonsterDropRule, code string) uint64 {
+	var held uint64
+	for _, item := range c.MissionInventory {
+		matches := item.RefObjID == def.CollectItemRefID
+		if rule.ItemCodename != "" {
+			matches = item.Codename == code
+		}
+		if matches && inventory.InBag(c, item.Slot) {
+			held += uint64(max(1, item.StackCount))
+		}
+	}
+	return held
+}
+
+/*
+================
+GatheringPickupRefused
+
+Whether picking up itemCodename is refused for c: every gathering
+mission of c's that asks for the item already holds its count, so the
+pickup answers the achieve-condition refusal instead of scooping
+past the count the drop roll stops at. A mission whose item counts
+past its goal (CountsPastGoal) never refuses and does not hold the
+pickup for the others. Held and ceiling read the same bag count and
+the same admission ceiling as the drop roll (missionMonsterDrops),
+so a drop the kill side may still leave stays pickable.
+================
+*/
+func (rt *Runtime) GatheringPickupRefused(c *enterworld.Character, itemCodename string) bool {
+	if c == nil || c.DeletePending || itemCodename == "" {
+		return false
+	}
+	found := false
+	for _, record := range c.ActiveQuests {
+		def, ok := rt.Defs.ByRefID(record.RefID)
+		if ok {
+			def, ok = definitionAtStage(def, record.Stage)
+		}
+		if !ok || def.TimeLimitSeconds > 0 && timedSecondsLeft(record) == 0 || waitingBranch(def, record) {
+			continue
+		}
+		asks, holds := gatheringGoalHolds(c, def, itemCodename)
+		if asks && !holds {
+			return false
+		}
+		found = found || asks
+	}
+	return found
+}
+
+/*
+================
+gatheringGoalHolds
+
+One quest definition's gathering answer for a pickup of
+itemCodename: asks whether one of its gathering missions wants the
+item and can refuse it, and holds whether every such mission
+already holds its count.
+================
+*/
+func gatheringGoalHolds(c *enterworld.Character, def *Definition, itemCodename string) (asks, holds bool) {
+	holds = true
+	for i := 0; i < missionCount(def); i++ {
+		missionAsks, missionHolds := gatheringMissionHolds(c, missionDefinition(def, i), itemCodename)
+		if !missionAsks {
+			continue
+		}
+		asks = true
+		holds = holds && missionHolds
+	}
+	return asks, holds
+}
+
+/*
+================
+gatheringMissionHolds
+
+One gathering mission's answer for a pickup: asks whether the
+mission gathers itemCodename and can refuse (a past-the-count
+mission never does), and holds whether c already holds the count
+the drop roll admits to (MaxHeld, else the goal count).
+================
+*/
+func gatheringMissionHolds(c *enterworld.Character, def *Definition, itemCodename string) (asks, holds bool) {
+	if def.Objective != ObjectiveCollect || def.MonsterDrop == nil {
+		return false, false
+	}
+	rule := def.MonsterDrop
+	code := rule.ItemCodename
+	if code == "" {
+		code = def.CollectItemCodename
+	}
+	if code == "" || code != itemCodename || rule.CountsPastGoal {
+		return false, false
+	}
+	ceiling := rule.MaxHeld
+	if ceiling == 0 {
+		ceiling = def.CollectCount
+	}
+	return true, gatherHeldCount(c, def, rule, code) >= uint64(ceiling)
 }
 
 /*

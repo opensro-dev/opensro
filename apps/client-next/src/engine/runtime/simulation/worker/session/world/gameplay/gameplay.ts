@@ -491,6 +491,12 @@ import { createBattleArena } from "./battle-arena/battle-arena";
 import { arenaApplyRequest, arenaCancelRequest } from "@/engine/foundation/gameplay/battle-arena";
 import { createUniqueStatus } from "./unique-status/unique-status";
 import { createUniqueHistory, OP_UNIQUE_HISTORY_REQUEST } from "./unique-history/unique-history";
+import {
+	createDynamicRanking,
+	dynamicRankingBoardByte,
+	OP_DYNAMIC_RANKING_REQUEST
+} from "./dynamic-ranking/dynamic-ranking";
+import { createTitleWindow, OP_TITLE_CHOOSE, OP_TITLE_WINDOW_REQUEST } from "./title-window/title-window";
 import { createHwanLevel } from "./hwan-level/hwan-level";
 import { createReverseUserPoint } from "./reverse-user-point/reverse-user-point";
 import {
@@ -829,6 +835,8 @@ export function createGameplay(
 	let consignment = false;
 	// The server's port-only Main Menu entries (SRO_MAIN_MENU, #4962).
 	let mainMenu = false;
+	// The server's port-only Grant Name entry (SRO_GRANT_NAME, #4959).
+	let grantName = false;
 	// The server's port-only job-suit armour rule (jobSuitHidesArmor).
 	let jobSuitHidesArmor = false;
 	// The server's port-only Moonlit Ash thief suit rule (moonlitThiefSuit).
@@ -936,6 +944,8 @@ export function createGameplay(
 		collectionBook = createCollectionBook(),
 		uniqueStatus = createUniqueStatus(),
 		uniqueHistory = createUniqueHistory(),
+		dynamicRanking = createDynamicRanking(),
+		titleWindow = createTitleWindow( () => localGid || undefined ),
 		mostWanted = createMostWanted(),
 		hwanLevel = createHwanLevel(),
 		reverseUserPoint = createReverseUserPoint(),
@@ -2533,6 +2543,8 @@ clears it when another character enters.
 		collectionBookUseInFlight = null;
 		uniqueStatus.clear();
 		uniqueHistory.clear();
+		dynamicRanking.clear();
+		titleWindow.clear();
 		mostWanted.clear();
 		hwanLevel.clear();
 		reverseUserPoint.clear();
@@ -2787,6 +2799,7 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 			tradeTiers = (value as { tradeTiers?: unknown; } | null)?.tradeTiers === true;
 			consignment = (value as { consignment?: unknown; } | null)?.consignment === true;
 			mainMenu = (value as { mainMenu?: unknown; } | null)?.mainMenu === true;
+			grantName = (value as { grantName?: unknown; } | null)?.grantName === true;
 			jobSuitHidesArmor = (value as { jobSuitHidesArmor?: unknown; } | null)?.jobSuitHidesArmor === true;
 			moonlitThiefSuit = (value as { moonlitThiefSuit?: unknown; } | null)?.moonlitThiefSuit === true;
 			alexandria = (value as { alexandria?: unknown; } | null)?.alexandria === true;
@@ -3432,6 +3445,32 @@ state here before a command can claim a native wire conversation.
 				// Not entered yet sends nothing.
 				if ( !localGid ) return null;
 				return sendFrame( { opcode: OP_UNIQUE_HISTORY_REQUEST, payload: new Uint8Array( 0 ) } );
+			}
+			if ( command.kind === "dynamic-ranking" ) {
+				// Port-only (#4960): 0x7FDC, the ranking window's ask
+				// for one board. Not entered yet sends nothing.
+				if ( !localGid ) return null;
+				dynamicRanking.noteAsked( command.board );
+				return sendFrame( {
+					opcode: OP_DYNAMIC_RANKING_REQUEST,
+					payload: new Uint8Array( [ dynamicRankingBoardByte( command.board ) ] )
+				} );
+			}
+			if ( command.kind === "title-window" ) {
+				// The Title window's ask (#3502): 0x7FDB, empty body.
+				// Not entered yet sends nothing.
+				if ( !localGid ) return null;
+				return sendFrame( { opcode: OP_TITLE_WINDOW_REQUEST, payload: new Uint8Array( 0 ) } );
+			}
+			if ( command.kind === "title-choose" ) {
+				// The Title window's choice (#3502): 0x7FDD, one u32 id
+				// (0 untitles). The wearer's own 0x3FC3 echo answers;
+				// the watch in title-window.ts confirms it from there.
+				if ( !localGid ) return null;
+				const payload = new Uint8Array( 4 );
+				new DataView( payload.buffer ).setUint32( 0, command.id, true );
+				titleWindow.noteChoose( command.id );
+				return sendFrame( { opcode: OP_TITLE_CHOOSE, payload } );
 			}
 			if ( command.kind === "caravan-hire-close" ) {
 				caravanHire.clear();
@@ -4781,6 +4820,13 @@ state here before a command can claim a native wire conversation.
 				}
 				return null;
 			}
+			if ( command.kind === "letter-send-group" ) {
+				for ( const notice of letters.sendGroup( command.mode, command.names, command.body ) ) {
+					notices = [ ...notices.slice( -99 ), { ...notice, sequence: ++noticeSequence } ];
+					dirty = true;
+				}
+				return null;
+			}
 			if ( command.kind === "letter-read" ) {
 				letters.read( command.index );
 				dirty = true;
@@ -5637,6 +5683,25 @@ Packet handling must not depend on which HUD panel is currently open.
 				if ( uniqueHistory.receive( frame ) ) {
 					dirty = true;
 					return true;
+				}
+				// Port-only (#4960): the Dynamic Ranking answer
+				// (dynamic-ranking.ts), under SRO_DYNAMIC_RANKING.
+				if ( dynamicRanking.receive( frame ) ) {
+					dirty = true;
+					return true;
+				}
+				// The Title window's answer (title-window.ts, #3502).
+				// The same call watches the local player's peer-title
+				// echo without consuming it; a confirmed choice posts
+				// its label to this client's own chat.
+				if ( titleWindow.receive( frame ) ) {
+					dirty = true;
+					return true;
+				}
+				const titleNotice = titleWindow.takeNotice();
+				if ( titleNotice ) {
+					chat.localLine( titleNotice );
+					dirty = true;
 				}
 				if ( jobHonor.receive( frame ) ) {
 					dirty = true;
@@ -7904,6 +7969,7 @@ The published plane when something changed since the last take, else null.
 				...(tradeTiers ? { tradeTiers } : {}),
 				...(consignment ? { consignment } : {}),
 				...(mainMenu ? { mainMenu } : {}),
+				...(grantName ? { grantName } : {}),
 				...(jobSuitHidesArmor ? { jobSuitHidesArmor } : {}),
 				...(moonlitThiefSuit ? { moonlitThiefSuit } : {}),
 				...(alexandria ? { alexandria } : {}),
@@ -8022,6 +8088,12 @@ The published plane when something changed since the last take, else null.
 				// Port-only (#4961): the Unique History answer
 				// (unique-history.ts), under SRO_UNIQUE_HISTORY.
 				uniqueHistory: uniqueHistory.current(),
+				// Port-only (#4960): the Dynamic Ranking answer
+				// (dynamic-ranking.ts), under SRO_DYNAMIC_RANKING.
+				dynamicRanking: dynamicRanking.current(),
+				// The owned titles and the one worn (title-window.ts,
+				// #3502), answered on the Title window's ask.
+				titleWindow: titleWindow.current(),
 				mostWanted: mostWanted.current(),
 				hwanLevel: localGid === undefined ? undefined : hwanLevel.levelOf( localGid ) || undefined,
 				hwanLevels: hwanLevel.all(),

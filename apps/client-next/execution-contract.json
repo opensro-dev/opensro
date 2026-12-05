@@ -179,6 +179,13 @@
 			]
 		},
 		{
+			"consumer": "src/engine/runtime/simulation/worker/session/world/gameplay/title-window/title-window.ts",
+			"provider": "src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts",
+			"functions": [
+				"callback:createTitleWindow:0"
+			]
+		},
+		{
 			"consumer": "src/engine/runtime/viewer/viewer.ts",
 			"provider": "src/engine/runtime/viewer-runtime.ts",
 			"functions": [
@@ -226,6 +233,7 @@
 				"dressed",
 				"glows",
 				"glowing",
+				"describe",
 				"linkedRide"
 			]
 		},
@@ -4348,6 +4356,27 @@
 			"function": "linkedRide",
 			"kind": "callback",
 			"reason": "Port-only 3D viewer query: the characters owner lends its synchronous catalogue lookup to tell whether the entity's model rides a linked ride the viewer must wait for."
+		},
+		{
+			"file": "src/engine/runtime/characters/viewer-queries.ts",
+			"expression": "resourceFor",
+			"function": "describe",
+			"kind": "callback",
+			"reason": "Port-only 3D viewer query: the characters owner lends its synchronous catalogue lookup so a batch description reads the same resource the draw resolves (#5204 item 3 PR B)."
+		},
+		{
+			"file": "src/engine/runtime/assets/worker/packs/persistent.ts",
+			"expression": "entry.fail",
+			"function": "drain",
+			"kind": "callback",
+			"reason": "Queued cache operation rejection: each waiting entry carries its own caller's fail closure (storage)."
+		},
+		{
+			"file": "src/engine/runtime/assets/worker/packs/persistent.ts",
+			"expression": "queue.shift()!.start",
+			"function": "drain",
+			"kind": "callback",
+			"reason": "Queued cache operation admission: drain starts the next waiting entry's own start closure (storage)."
 		},
 		{
 			"file": "src/engine/foundation/animation/particle-commands.ts",

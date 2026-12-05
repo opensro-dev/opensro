@@ -465,7 +465,7 @@ func (rt *Runtime) advanceBasicAttackIntent(character *enterworld.Character, int
 	intent.WaitUntilMs = 0
 	if intent.Deferred != nil {
 		rt.finishCombatIntent(intent.DivisionID, intent.CharacterName)
-		return rt.handleTargetInteractLocked(intent.DivisionID, character, intent.Deferred.payload, nowMs, doors)
+		return rt.handleTargetInteractLocked(intent.DivisionID, character, intent.Deferred.payload, nowMs, doors, false)
 	}
 	if intent.FollowTarget {
 		return rt.advanceFollowIntent(character, intent, nowMs, doors)

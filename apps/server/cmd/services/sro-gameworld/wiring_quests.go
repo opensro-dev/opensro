@@ -51,11 +51,18 @@ conversation hooks; then the programme composition below.
 */
 func (game *gameplayPlane) wireQuestDoors(quests *quest.Runtime) {
 	quests.PlanInventory = game.items.PlanQuestInventory
+	quests.RewardRoom = game.items.QuestRewardRoom
 	quests.SpawnQuestMonster = func(character *enterworld.Character, request simulation.QuestMonsterSpawn) bool {
 		return game.items.SpawnQuestMonster(game.divisionID, character, request)
 	}
 	quests.SelectedMonster = func(character *enterworld.Character) (string, simulation.Spawn, bool) {
 		return game.items.SelectedMonster(game.divisionID, character)
+	}
+	quests.InSharingParty = func(character *enterworld.Character) bool {
+		return game.items.CharacterInSharingParty(game.divisionID, character)
+	}
+	quests.InNpcConversation = func(character *enterworld.Character) bool {
+		return game.items.CharacterInNpcConversation(game.divisionID, character)
 	}
 	game.wireQuestProgrammes(quests)
 	game.items.CanPlaceQuestTrap = quests.CanPlaceTrap
@@ -72,6 +79,7 @@ func (game *gameplayPlane) wireQuestDoors(quests *quest.Runtime) {
 		return out
 	}
 	game.items.QuestMonsterDropsFor = quests.MonsterDropsFor
+	game.items.QuestGatheringPickupRefused = quests.GatheringPickupRefused
 	game.items.UpdateQuestTeleport = quests.TeleportUpdater()
 	game.items.NoteQuestKillSite = quests.NoteKillSite
 	quests.SpawnExitGate = func(world instance.ID, fell simulation.Spawn) bool {
@@ -81,6 +89,7 @@ func (game *gameplayPlane) wireQuestDoors(quests *quest.Runtime) {
 	quests.RemoveExitGates = game.items.RemoveQuestExitGates
 	game.items.QuestTravelBlocks = quests.TravelBlocks
 	game.items.AdvanceQuestMinute = quests.AdvanceMinute
+	game.items.AdvanceQuestSecond = quests.AdvanceSecond
 	game.items.AdvanceQuestItem = quests.AdvanceItemUse
 	game.items.ForgetQuestItem = quests.ForgetItemUse
 	game.items.UseQuestItem = quests.BeginItemUse

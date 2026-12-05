@@ -333,6 +333,15 @@ func newGameWorldApplication(
 	ts.SetBootPhase(transport.BootPhaseWiring)
 	application.authority = authority.store
 	application.controlAPI = authority.agentAPI
+	// Before gameplay reads a single stored row: the authority is
+	// bound to the game-data bundle that wrote it (store records the
+	// loaded bundle on a first bind, refuses a different one), so a
+	// world never opens against another bundle's catalogues (#5771).
+	bundleRecord, err := authority.store.BindGameDataBundle(dataPaths.Identity(), dataPaths.BundleRoot)
+	if err != nil {
+		return nil, fmt.Errorf("game-data bundle: %w", err)
+	}
+	log.Infof("store: world bound to game-data bundle %s", bundleRecord.Identity().Describe())
 	journal, err := history.Open(filepath.Join(store.DirForShardFromEnv(ownedShard.ID), "history.sqlite"), "gameworld", ownedShard.ID, history.Build())
 	if err != nil {
 		return nil, fmt.Errorf("operator history: %w", err)
@@ -494,6 +503,9 @@ func newGameWorldApplication(
 	// the marks directory, and one audit event per committed change.
 	gameplay.items.Crests = authority.crests
 	gameplay.items.RecordCrestChange = func(change action.CrestChange) { journal.Record(crestChangeEvent(change)) }
+	// The character game log (#5750): character lifecycle facts as
+	// operator history events (wiring_character_history.go).
+	wireCharacterHistory(gameplay, authority.store, journal, ownedShard.ID)
 	// The consignment market's in-game window (#3529; port-only, not
 	// native, SRO_CONSIGNMENT): the desk the website's routes use.
 	wireGameMarket(gameplay, ts.Hub, authority.store, ownedShard.ID)

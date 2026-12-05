@@ -452,6 +452,7 @@ func (rt *Runtime) acceptSkillStagePhaseAt(divisionID string, character, snapsho
 	var battleFrames []wire.Frame
 	var tuning, stolen wire.Frame
 	var refusal uint16
+	deferred := rt.beginPlayerDeferred(divisionID, character, skill, nowMs)
 	{
 		// Character ammo and monster HP move under the same per-division lock
 		// and the same character authority closure. Validation is read-only;
@@ -505,6 +506,9 @@ func (rt *Runtime) acceptSkillStagePhaseAt(divisionID string, character, snapsho
 				settlement = rt.settleStrikeFatal(divisionID, character, roster, canKill, committed[len(committed)-1], monsterPose, nowMs)
 				killProgressionFrames, killDrops = settlement.actorFrames, settlement.drops
 			}
+			// The swing has landed: a caster that queued a deferred vital
+			// instruction at engage takes it now (playerdeferred.go).
+			deferred.applyInDoor(character)
 			return true
 		}) {
 			if refusal != 0 {
@@ -513,9 +517,11 @@ func (rt *Runtime) acceptSkillStagePhaseAt(divisionID string, character, snapsho
 			return OpResult{}, skillCastRefused
 		}
 	}
+	deferred.commitLatch()
 	// The strike door has closed: a sharing kill's deferred fan-out
 	// runs now, before the kill's frames are composed (#4883).
 	rt.settleQuestKillShares(divisionID, &settlement)
+	rt.trackAchievementKills(divisionID, &settlement)
 	killProgressionFrames, killDrops = settlement.actorFrames, settlement.drops
 	finalImpact := committed[len(committed)-1]
 	if skill.PositionEffect.Charge {
@@ -648,6 +654,11 @@ func (rt *Runtime) acceptSkillStagePhaseAt(divisionID string, character, snapsho
 	// its burst like the other damage-application state changes.
 	actorFrames = append(actorFrames, battleFrames...)
 	broadcastFrames = append(broadcastFrames, battleFrames...)
+	deferredPublic, deferredPrivate := deferred.frames()
+	actorFrames = append(actorFrames, deferredPublic...)
+	broadcastFrames = append(broadcastFrames, deferredPublic...)
+	actorFrames = append(actorFrames, deferredPrivate...)
+	privateFrames = append(privateFrames, deferredPrivate...)
 	rt.transferSookDamage(sookTransferHit{division: divisionID, character: character, at: targetAt, impacts: committed, now: nowMs})
 	if rootID == 0 {
 		for _, impact := range committed {

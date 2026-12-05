@@ -88,21 +88,29 @@ type TrainingCampMemberBuffState struct {
 }
 
 // TrainingCampAdmission is the complete policy input for admitting one
-// student. ExpectedCampID names the camp the master opened at the NPC
+// member. ExpectedCampID names the camp the master opened at the NPC
 // (OpenCamp); the master must still own that exact camp. An admission never
 // creates a camp: v1.150 opens one only through the NPC's 0x72EC.
 //
-// The level and capacity values are supplied by the gameplay package because
-// they are protocol/version policy. The authority store applies them while it
+// The member's class (MemberKind), its current-level band and its class
+// place limit are supplied by the gameplay package because they are
+// protocol/version policy. The authority store applies them while it
 // owns the character and camp records, eliminating a check-then-commit race.
 type TrainingCampAdmission struct {
-	MasterCharID    int64
-	StudentCharID   int64
-	ExpectedCampID  int64
-	MasterMinLevel  int64
-	StudentMaxLevel int64
-	StudentLimit    int
-	NowMs           int64
+	MasterCharID   int64
+	StudentCharID  int64
+	ExpectedCampID int64
+	MasterMinLevel int64
+	// MemberKind is the member class the admission installs (the mentor
+	// lane's kind byte: assistant or student).
+	MemberKind uint8
+	// MemberMinLevel and MemberMaxLevel bound the member's CURRENT level
+	// for the class, both inclusive.
+	MemberMinLevel int64
+	MemberMaxLevel int64
+	// MemberLimit caps the camp's members OF THIS CLASS.
+	MemberLimit int
+	NowMs       int64
 }
 
 // TrainingCampAdmissionResult is the committed aggregate snapshot returned
@@ -114,13 +122,18 @@ type TrainingCampAdmissionResult struct {
 
 // TrainingCampOpening is the policy input for opening a camp at the NPC
 // (the v1.188 camp opening check and its manager): the master's level floor
-// and the gold fee the opening burns. The gameplay package supplies both;
+// and the gold fee the opening burns. The gameplay package supplies them;
 // the store applies them with the debit and the new rows under one lock.
+// KeeperInReach is the gameplay lane's answer to the opening's last test:
+// the master stands in a talk with a storage keeper (the NPC check the
+// reference server runs after its opening validation). The store cannot
+// see NPCs, so the lane measures reach and the door enforces the answer.
 type TrainingCampOpening struct {
-	MasterCharID int64
-	MinLevel     int64
-	Fee          int64
-	NowMs        int64
+	MasterCharID  int64
+	MinLevel      int64
+	Fee           int64
+	KeeperInReach bool
+	NowMs         int64
 }
 
 // TrainingCampOpenRefusal is why OpenCamp refused. The gameplay package maps
@@ -142,6 +155,10 @@ const (
 	TrainingCampOpenInCamp
 	// TrainingCampOpenReopenWait: within the 7-day disband cooldown (0x681C).
 	TrainingCampOpenReopenWait
+	// TrainingCampOpenNoKeeper: no storage keeper within reach. The
+	// reference server runs this NPC test after its opening validation
+	// and before the creation burns the fee.
+	TrainingCampOpenNoKeeper
 )
 
 // TrainingCampOpenResult is the committed opening: the new camp, its one
@@ -194,7 +211,6 @@ type TrainingCampLeaveRefusal uint8
 const (
 	TrainingCampLeaveAccepted TrainingCampLeaveRefusal = iota
 	TrainingCampLeaveUnavailable
-	TrainingCampLeaveDead
 	TrainingCampLeaveNotInCamp
 	TrainingCampLeaveIsMaster
 	TrainingCampLeaveWait24h
@@ -216,7 +232,6 @@ type TrainingCampKickRefusal uint8
 const (
 	TrainingCampKickAccepted TrainingCampKickRefusal = iota
 	TrainingCampKickUnavailable
-	TrainingCampKickDead
 	TrainingCampKickNotInCamp
 	TrainingCampKickNotMaster
 	TrainingCampKickTargetNotFound

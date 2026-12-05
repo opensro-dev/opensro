@@ -31,8 +31,15 @@ import (
 	log "github.com/sirupsen/logrus"
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/world"
+	"opensro.online/server/internal/game/world/monster"
+	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/transport"
 )
+
+// LivePose reads a character's live world position (the movement owner's
+// interpolated spawn), which the invitation reach test measures.
+type LivePose func(divisionID string, character *enterworld.Character) simulation.Spawn
 
 // Presence is the single cross-session lookup this lane consumes. The
 // interface stays at the consumer boundary so the lane owns no session map.
@@ -80,6 +87,7 @@ legitimately dies on process reboot, the guild lane's verdict).
 type InviteRuntime struct {
 	deps     Dependencies
 	presence Presence
+	livePose LivePose
 
 	mu              sync.Mutex
 	pendingByTarget map[string]PendingInvite
@@ -136,6 +144,12 @@ type InviteRuntime struct {
 	// action of theirs); a busy invite target is refused {2, 0x06}.
 	// Nil in detached tests: nobody is busy.
 	TargetBusy func(divisionID string, target *enterworld.Character) bool
+
+	// StorageKeeperInReach answers the camp opening's last test: the
+	// actor's selected NPC is the storage keeper and stands within
+	// range. Wiring points it at the action runtime. Nil in detached
+	// tests: the keeper is taken as present.
+	StorageKeeperInReach func(divisionID string, actor *enterworld.Character) bool
 }
 
 /*
@@ -154,6 +168,46 @@ func NewInviteRuntime(deps Dependencies, presence Presence) *InviteRuntime {
 		pendingByTarget: make(map[string]PendingInvite),
 		Now:             time.Now,
 	}
+}
+
+/*
+================
+UseLivePose
+
+UseLivePose installs the live position read the invitation reach test
+uses. Without it every invite target reads out of reach: a missing
+position source must never admit a cross-map proposal (the party
+lane's posture).
+================
+*/
+func (r *InviteRuntime) UseLivePose(fn LivePose) {
+	if r != nil {
+		r.livePose = fn
+	}
+}
+
+/*
+================
+targetInReach
+
+targetInReach applies the reference server's hit-range test between
+the inviter and the target: the same plane, the sectors the same or
+neighbouring, and the distance within InviteHitRange.
+================
+*/
+func (r *InviteRuntime) targetInReach(divisionID string, actor, target *enterworld.Character) bool {
+	if r.livePose == nil {
+		return false
+	}
+	from, to := r.livePose(divisionID, actor), r.livePose(divisionID, target)
+	if !world.SamePlaneAdjacent(from.RegionID, to.RegionID) {
+		return false
+	}
+	distance := monster.NativeActorDistance(
+		monster.Pose{RegionID: from.RegionID, X: from.X, Y: from.Y, Z: from.Z},
+		monster.Pose{RegionID: to.RegionID, X: to.X, Y: to.Y, Z: to.Z},
+	)
+	return distance <= InviteHitRange
 }
 
 // inviteAnswerWindowMs is the transaction timeout (the native
@@ -429,6 +483,42 @@ func (r *InviteRuntime) campWireRows(divisionID string, members []enterworld.Tra
 
 /*
 ================
+inviteClass
+
+inviteClass is one invitation class: the member kind it installs, the
+inclusive CURRENT-level band that classes into it, and how many
+places of it a camp holds.
+================
+*/
+type inviteClass struct {
+	kind     uint8
+	minLevel int64
+	maxLevel int64
+	places   int
+}
+
+/*
+================
+classForLevel
+
+classForLevel classes an invitation target by its CURRENT level (the
+reference server's invite pre-check): below the 0x28 boundary an
+apprentice, from there to the 0x3c master floor an assistant, and at
+the master floor no class at all.
+================
+*/
+func classForLevel(level uint8) (inviteClass, bool) {
+	if level < StudentMaxLevel {
+		return inviteClass{kind: MemberKindStudent, minLevel: 1, maxLevel: int64(StudentMaxLevel) - 1, places: CampStudentCap}, true
+	}
+	if level < MasterMinLevel {
+		return inviteClass{kind: MemberKindSubMentor, minLevel: int64(StudentMaxLevel), maxLevel: int64(MasterMinLevel) - 1, places: CampSubMentorCap}, true
+	}
+	return inviteClass{}, false
+}
+
+/*
+================
 countCampKind
 
 countCampKind tallies one member kind across a camp's member set.
@@ -452,14 +542,16 @@ handleInvite applies one 0x76B1 proposal: the actor must be a
 recognizable camp MASTER (level >= 0x3c - the
 TrainingCampMember_ClassifyGrade kind-0 gate
 the client's own master-is-me path depends on - and the kind-0 master
-of a camp opened at the NPC, with student headroom), the target
-must resolve by world gid within the actor's division, be someone
-else, not delete-pending, ONLINE (the prompt needs a live session),
-campless and inside the student band, and not busy. Then the target
-gets the 0x3393 type-9 prompt and the proposal parks in the pending
-table - NOTHING commits here; the membership moves only when the
-target's accept consent arrives. Every refusal stays silent but the
-busy target's 0xB6B1 {2, 0x06}.
+of a camp opened at the NPC), the target must resolve by world gid
+within the actor's division, stand within the hit-range reach, be
+someone else, not delete-pending, ONLINE (the prompt needs a live
+session), campless, classed by its CURRENT level (apprentice below
+0x28, assistant up to 0x3c, nothing at the master floor) with a free
+place in that class, and not busy. Then the target gets the 0x3393
+type-9 prompt and the proposal parks in the pending table - NOTHING
+commits here; the membership moves only when the target's accept
+consent arrives. Every refusal stays silent but the busy target's
+0xB6B1 {2, 0x06}.
 ==================
 */
 func (r *InviteRuntime) handleInvite(s *transport.Session, opcode uint16, payload []byte) {
@@ -510,10 +602,6 @@ func (r *InviteRuntime) handleInvite(s *transport.Session, opcode uint16, payloa
 		log.Debugf("mentor: 0x76B1 (invite) refused for %s: not the master of camp %d", actor.Name, campID)
 		return
 	}
-	if countCampKind(members, MemberKindStudent) >= CampStudentCap {
-		log.Debugf("mentor: 0x76B1 (invite) refused for %s: camp %d sits at the %d-student cap", actor.Name, campID, CampStudentCap)
-		return
-	}
 	target := findCampCharacterByGid(r.deps, divisionID, targetRef)
 	if target == nil {
 		log.Debugf("mentor: 0x76B1 (invite) refused for %s: target gid %d not in the division", actor.Name, targetRef)
@@ -537,8 +625,25 @@ func (r *InviteRuntime) handleInvite(s *transport.Session, opcode uint16, payloa
 		log.Debugf("mentor: 0x76B1 (invite) refused for %s: target %s already sits in a camp", actor.Name, target.Name)
 		return
 	}
-	if characterLevel(target) > StudentMaxLevel {
-		log.Debugf("mentor: 0x76B1 (invite) refused for %s: target %s level %d over the 0x28 student band", actor.Name, target.Name, characterLevel(target))
+	// The class places count by the target's CURRENT level, before the
+	// target's own checks (the reference server's order): below 0x28
+	// an apprentice place, 0x28..0x3b an assistant place, at 0x3c no
+	// class at all.
+	class, classed := classForLevel(characterLevel(target))
+	if !classed {
+		log.Debugf("mentor: 0x76B1 (invite) refused for %s: target %s level %d in no invite class", actor.Name, target.Name, characterLevel(target))
+		return
+	}
+	if countCampKind(members, class.kind) >= class.places {
+		log.Debugf("mentor: 0x76B1 (invite) refused for %s: camp %d sits at the %d-place cap for class %d", actor.Name, campID, class.places, class.kind)
+		return
+	}
+	// The target must stand within the hit-range reach (the reference
+	// server finds the target through that check, so a far or
+	// cross-plane target is simply not found); the refusal is silent
+	// like the other target refusals here.
+	if !r.targetInReach(divisionID, actor, target) {
+		log.Debugf("mentor: 0x76B1 (invite) refused for %s: target %s out of reach", actor.Name, target.Name)
 		return
 	}
 	// The reference server's target check opens with the target's busy
@@ -585,9 +690,10 @@ the wire except the ONE pinned-carrier notice:
     notice (UIIT_MSG_TC_ERROR_INVITE_REJECTION - the trigger pairing
     is the wire.go DECISION);
   - inviter logged off / no longer resolvable, the proposed camp
-    gone or re-mastered, caps reached, target camped or over the
-    band meanwhile -> refused silently, and the admission door
-    re-validates every membership, lifecycle, level, and capacity edge.
+    gone or re-mastered, the target's class places filled, target
+    camped or out of every invite class meanwhile -> refused
+    silently, and the admission door re-validates every membership,
+    lifecycle, level, and capacity edge.
 
 On the committed accept the joiner receives their own 0x3AC5
 status-10 sub-1 seed (their client holds no camp state) and every OTHER
@@ -626,21 +732,28 @@ func (r *InviteRuntime) ApplyConsent(s *transport.Session, divisionID string, ac
 		log.Debugf("mentor: 0x3393 accept from %s dropped: inviter %s logged off", actor.Name, invite.InviterName)
 		return
 	}
-	if characterLevel(actor) > StudentMaxLevel {
-		log.Debugf("mentor: 0x3393 accept from %s dropped: level %d over the student band", actor.Name, characterLevel(actor))
+	// The class re-derives from the CURRENT level at consent time: a
+	// target who crossed a band edge while the prompt was up joins
+	// under the class they stand in now (the admission door enforces
+	// the band and the class place count under its lock).
+	class, classed := classForLevel(characterLevel(actor))
+	if !classed {
+		log.Debugf("mentor: 0x3393 accept from %s dropped: level %d in no invite class", actor.Name, characterLevel(actor))
 		return
 	}
-	joinerRow := enterworld.TrainingCampMemberRecord{CharID: actor.ID, Kind: MemberKindStudent, JoinLevel: characterLevel(actor)}
+	joinerRow := enterworld.TrainingCampMemberRecord{CharID: actor.ID, Kind: class.kind, JoinLevel: characterLevel(actor)}
 	admission, ok := r.deps.TrainingCampAuthority().AdmitStudent(
 		divisionID,
 		enterworld.TrainingCampAdmission{
-			MasterCharID:    inviter.ID,
-			StudentCharID:   actor.ID,
-			ExpectedCampID:  invite.CampID,
-			MasterMinLevel:  MasterMinLevel,
-			StudentMaxLevel: StudentMaxLevel,
-			StudentLimit:    CampStudentCap,
-			NowMs:           r.Now().UnixMilli(),
+			MasterCharID:   inviter.ID,
+			StudentCharID:  actor.ID,
+			ExpectedCampID: invite.CampID,
+			MasterMinLevel: MasterMinLevel,
+			MemberKind:     class.kind,
+			MemberMinLevel: class.minLevel,
+			MemberMaxLevel: class.maxLevel,
+			MemberLimit:    class.places,
+			NowMs:          r.Now().UnixMilli(),
 		},
 	)
 	if !ok {

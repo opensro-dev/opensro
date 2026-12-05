@@ -20,8 +20,10 @@ const experimentalModule = await import(
 	"../../src/engine/foundation/ui/experimental-options.ts"
 );
 const { experimentalOptions, experimentalVideo } = experimentalModule;
-const { createExperimentalHud, experimentalRows, experimentalTabs, EXPERIMENTAL_TABS, installStatusText } =
-	await import( "../../src/engine/runtime/ui/hud/experimental-hud.ts" );
+const { createExperimentalHud, experimentalTabs, installStatusText } = await import(
+	"../../src/engine/runtime/ui/hud/experimental-hud.ts"
+);
+const { experimentalRows, EXPERIMENTAL_TABS } = await import( "../../src/engine/foundation/ui/experimental-tabs.ts" );
 
 test("safe loading defaults off and persists only after Confirm", () => {
 	for ( const value of [ undefined, null, {}, { safeLoadingScreen: "true" }, { safeLoadingScreen: 1 } ] ) {
@@ -218,11 +220,13 @@ test("six tabs group every preference once, in the spec's sections", () => {
 	// 73: the whole-game download (#3926) joined Downloads; 74: Unlimited
 	// zoom out joined Movement and camera; 75: the Unique History window
 	// (#4961) joined Combat; 76: the Guild GP history row (#3917) joined
-	// Windows; 77: the Main Menu entries (#4962) joined Events.
+	// Windows; 77: the Main Menu entries (#4962) joined Events; 78: the
+	// Dynamic Ranking window (#4960) joined Combat; 79: the Grant Name
+	// entry (#4959) joined Events.
 	// The Server Mission gauge (#3803) has no row: it is the v1.696 client's
 	// own window, native here. Retail typos are fixed in the reviewed
 	// English table (englishCorrections.json), not by a row.
-	assert.equal( keys.length, 77 );
+	assert.equal( keys.length, 79 );
 	assert.deepEqual( [ ...keys ].sort(), Object.keys( OFF ).sort() );
 	const kinds = EXPERIMENTAL_TABS.flatMap( experimentalRows ).filter( row => row.parent );
 	assert.deepEqual(

@@ -37,6 +37,7 @@ export function uiPanels() {
 		"Character",
 		"Chat",
 		"Collection Book",
+		"Dynamic Ranking",
 		"Event Calendar",
 		"Experimental",
 		"Fortress war application",
@@ -65,6 +66,7 @@ export function uiPanels() {
 		"Storage",
 		"Styria Clash",
 		"System",
+		"Title",
 		"Unique History",
 		"Unique Status"
 	] as const;

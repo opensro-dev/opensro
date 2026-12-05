@@ -682,7 +682,7 @@ func (rt *Runtime) spawnEntrySkillsAt(divisionID, characterName string, nowMs in
 	rows := rt.effects.Snapshot(divisionID, characterName)
 	if len(rows) == 0 {
 		out, _, _ := rt.projectEntrySkills(rows, nowMs)
-		return out
+		return rt.withPetrifySpawnSkill(divisionID, characterName, nowMs, out)
 	}
 	key := entrySpawnOwner{divisionID: divisionID, characterName: characterName}
 	rt.entrySpawnMu.Lock()
@@ -694,7 +694,7 @@ func (rt *Runtime) spawnEntrySkillsAt(divisionID, characterName string, nowMs in
 				*row.Remaining = rows[cached.sourceIndex[i]].RemainingMs(nowMs)
 			}
 		}
-		return cached.out
+		return rt.withPetrifySpawnSkill(divisionID, characterName, nowMs, cached.out)
 	}
 	out, sourceIndex, live := rt.projectEntrySkills(rows, nowMs)
 	if rt.entrySpawnCache == nil {
@@ -713,7 +713,7 @@ func (rt *Runtime) spawnEntrySkillsAt(divisionID, characterName string, nowMs in
 		out:         out,
 		builtAtMs:   nowMs,
 	}
-	return out
+	return rt.withPetrifySpawnSkill(divisionID, characterName, nowMs, out)
 }
 
 /*

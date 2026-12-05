@@ -20,6 +20,7 @@ import (
 	"sync"
 
 	log "github.com/sirupsen/logrus"
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/tombbox"
@@ -208,6 +209,54 @@ func (s *NpcDialogStore) Clear(divisionID, characterName string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.byCharacter, selectionKey(divisionID, characterName))
+}
+
+/*
+================
+Runtime.CharacterInNpcConversation
+
+Whether the character has an NPC conversation open: a live dialog
+choice, or an NPC selected for talk (the selection the talk pane
+opens from, which outlives a base-speech answer that stored no
+choice session). A quest exit gate selected for its travel rows is
+a conversation of the same kind. The quest lane's give-up door asks
+it through the composition root; both stores lock themselves and
+the rosters are read-only after boot, so a caller behind a
+character door may ask without the division lock.
+================
+*/
+func (rt *Runtime) CharacterInNpcConversation(divisionID string, character *enterworld.Character) bool {
+	if rt == nil || character == nil {
+		return false
+	}
+	if rt.NpcDialogs != nil {
+		if _, ok := rt.NpcDialogs.Get(divisionID, character.Name); ok {
+			return true
+		}
+	}
+	if rt.Selected == nil {
+		return false
+	}
+	selected, ok := rt.Selected.Get(divisionID, character.Name)
+	if !ok {
+		return false
+	}
+	if rt.NpcSpawn.Enabled {
+		for _, npc := range rt.fieldRoster(character) {
+			if npc.ObjectID == selected {
+				return true
+			}
+		}
+		if rt.worldNpcAt(character, selected) != nil {
+			return true
+		}
+	}
+	for _, gate := range rt.QuestGateNpcs(divisionID, domain.CharacterWorldInstance(character)) {
+		if gate.ObjectID == selected {
+			return true
+		}
+	}
+	return false
 }
 
 // The reason classes a refused 0x3773 choice is counted under (#2293).

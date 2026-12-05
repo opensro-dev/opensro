@@ -115,8 +115,14 @@ type petSession struct {
 	boundCOS *enterworld.CharacterCOS
 	// tether is the parked trade transport's hold on its owner this tick
 	// (simulation/tether.go); nil for every other companion state.
-	tether     *simulation.Tether
-	generation uint64
+	tether *simulation.Tether
+	// spacingSpot, spacingAnchor and spacingSet are the unridden
+	// vehicle's kept random spot and the owner pose it was picked
+	// around (vehiclespacing.go); spacingSet false keeps no spot.
+	spacingSpot   simulation.Spawn
+	spacingAnchor simulation.Spawn
+	spacingSet    bool
+	generation    uint64
 	// The spawn row last published for this companion and the exact
 	// inputs it was derived from (companionPresentation): while they
 	// stand, the kept row and vitals are handed out again instead of
@@ -642,14 +648,22 @@ func (rt *Runtime) advancePetSession(key petOwnerKey, state *petSession, nowMs i
 	}
 	cos := snapshot.CompanionByGID(key.gid)
 	ref, found := refs.CharacterRefByCodename(cos.Codename)
-	if !found || ref == nil || ref.RefObjID != cos.RefObjID || ref.TidWord&0x7fe != 0x1c6 || !rt.companionFollows(ref.TidWord) {
+	refValid := found && ref != nil && ref.RefObjID == cos.RefObjID && ref.TidWord&0x7fe == 0x1c6
+	if refValid && unriddenVehicleBand(ref.TidWord) && !rt.companionFollows(ref.TidWord) {
+		// Native (#5716): an unridden ride or transport keeps a
+		// random spot near its owner (vehiclespacing.go); a trade
+		// transport also holds its trader by the tether.
+		state.roar = nil
+		if isVehicleCOS(ref.TidWord) {
+			state.tether = rt.parkedVehicleTether(key.division, snapshot, cos, nowMs)
+		}
+		return rt.advanceVehicleSpacing(key, state, snapshot, cos, ref, nowMs)
+	}
+	if !refValid || !rt.companionFollows(ref.TidWord) {
 		state.roar = nil
 		state.mover.StopInPlace(nowMs)
 		if found && ref != nil && ref.RefObjID == cos.RefObjID && isVehicleCOS(ref.TidWord) {
-			// Natively the first primary actor is a vehicle (the
-			// band-2 trade transport), so it holds its owner.
-			state.tether = &simulation.Tether{Anchor: rt.companionLiveSpawn(key.division, snapshot, cos, nowMs),
-				Range: simulation.TradeTransportTetherRange, Reason: simulation.TetherTradeTransport}
+			state.tether = rt.parkedVehicleTether(key.division, snapshot, cos, nowMs)
 		}
 		return nil
 	}
@@ -888,7 +902,11 @@ func (rt *Runtime) companionPresentation(division string, state *petSession, cos
 	var revision uint64
 	// Port-only (transportfollow.go): a following transport presents its
 	// follower like a pet; a parked one, natively, its admission anchor.
-	following := rt.companionFollows(ref.TidWord) && state.mover.AnyFollower() != nil && state.mover.AnyFollower().GID() == cos.GID
+	// A vehicle keeping its random spot (#5716, vehiclespacing.go)
+	// walks on a follower too, so while one is bound for it the
+	// follower is what peers see.
+	following := state.mover.AnyFollower() != nil && state.mover.AnyFollower().GID() == cos.GID &&
+		(rt.companionFollows(ref.TidWord) || ref.TidWord>>11 <= 2)
 	if ref.TidWord>>11 <= 2 && !following || cos.Mounted {
 		if state.boundCOS != cos {
 			// A record the session was not bound for stands at its

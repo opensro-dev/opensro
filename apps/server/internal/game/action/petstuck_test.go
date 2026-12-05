@@ -183,8 +183,10 @@ func TestStuckNeedsTenStalledStopsAndClearsOnStateChange(t *testing.T) {
 ================
 TestHorsesAndTransportsNeverStuckWarp
 
-A ride horse (band 1) and a trade transport (band 2) run no follower AI
-unmounted in the port, and the stuck handler's gate excludes them: they never warp.
+A ride horse (band 1) and a trade transport (band 2) never warp: the
+stuck handler's gate excludes them, and the spacing state (#5716)
+only ever walks them - so walled in on every side, fifty ticks move
+nothing and no relocation is ever published.
 ================
 */
 func TestHorsesAndTransportsNeverStuckWarp(t *testing.T) {
@@ -196,11 +198,15 @@ func TestHorsesAndTransportsNeverStuckWarp(t *testing.T) {
 		gid := c.ActiveCOS.GID
 		state := rt.petSessionFor(testDivision, c.Name, gid)
 		key := petOwnerKey{division: testDivision, name: lowerName(c), gid: gid}
+		start := rt.cosLiveSpawn(testDivision, c, 2_000_000)
 		for i := 0; i < 50; i++ {
 			rt.advancePet(key, int64(2_000_000+i*100))
 		}
-		if state.relocatedAtMs != 0 || state.mover.AnyFollower() != nil {
-			t.Fatalf("band %d: relocated at %d, follower %v", band, state.relocatedAtMs, state.mover.AnyFollower() != nil)
+		if state.relocatedAtMs != 0 {
+			t.Fatalf("band %d: relocated at %d", band, state.relocatedAtMs)
+		}
+		if at := rt.cosLiveSpawn(testDivision, c, 2_004_900); at.RegionID != start.RegionID || simulation.WorldDistance2D(at, start) > 0.01 {
+			t.Fatalf("band %d: the walled-in vehicle moved from %+v to %+v", band, start, at)
 		}
 	}
 }

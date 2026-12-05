@@ -12,9 +12,19 @@ type ActiveQuestRecord struct {
 	// Stage belongs to the server quest owner. It is persisted but never added
 	// to the versioned SQuestInfo wire grammar. Legacy records begin at zero.
 	Stage uint16 `json:"stage,omitempty"`
-	// RemainingMinutes is native quest-user +4, decremented by the online
-	// character's minute pulse. Zero with a timed definition means expired.
+	// RemainingMinutes is a capture quest's minute counter (native
+	// quest-user +4 in the capture rule's minutes), decremented by the
+	// online character's minute pulse. Ordinary timed quests keep
+	// RemainingSeconds instead.
 	RemainingMinutes uint8 `json:"remainingMinutes,omitempty"`
+	// RemainingSeconds is an ordinary timed quest's seconds left (the
+	// timed class's own counter, #5740): the holder's tick takes one
+	// second off per in-world second and the record is saved, so the
+	// countdown resumes at the next entry and offline time is never
+	// spent. Zero with a timed definition means expired. Records saved
+	// before this field carry whole minutes in RemainingMinutes, which
+	// the quest runtime resumes as seconds (quest/time.go).
+	RemainingSeconds uint16 `json:"remainingSeconds,omitempty"`
 	// ToolStep is native quest-user +0 for a tool quest whose steps run in
 	// order: Rahid 5's peaks cleared. Acceptance starts it at 1 and the peak timer adds
 	// one per success; it is stored less one, so legacy records begin at 0.

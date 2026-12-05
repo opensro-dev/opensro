@@ -81,4 +81,6 @@ The server owns the table (pharaohtemple/sanctum.go, with its evidence) and the 
   - the countdown notices before an open;
   - the temple association reputation the native entry check reads;
   - the keepers living only while their sanctum is open (today they stand on their 3-hour respawn);
-  - Haroeris's skill summons (ssou) and decoys, on the iSRO-R counts and _RefGameWorldNPC points.
+  - the keepers' native AI tactic rows (which ssou wave the native selector picks). Their summons
+    already land on the authored _RefGameWorldNPC points, and each god's linked loot body stands
+    with him, untouchable, and falls in the same killer's name when he falls.

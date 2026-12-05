@@ -40,7 +40,10 @@ type divisionMonsterState struct {
 	approachTargets map[uint32]*monsterApproachSquad
 	behavior        behaviorQueue
 	lease           instance.Lease
-	lastDensityMs   int64
+	// worldCode is the codename of the world this population joins
+	// (INS_DEFAULT for the field); bare fixtures leave it empty.
+	worldCode     string
+	lastDensityMs int64
 	// structureZones indexes each standing structure's event zone to its
 	// gid, so the doorway rule's per-crossing lookup is O(1) rather than a
 	// scan of every hot and cold actor (StructureByZone). nil until the
@@ -56,6 +59,10 @@ type divisionMonsterState struct {
 	abnormalActive   map[uint32]struct{}          // active-only abnormal tick index; blocks live on instances
 	aiEvents         map[uint32][]monsterAIEvent  // fear/confusion tactics events awaiting the behavior step
 	pendingSummons   map[uint32]pendingMonsterSummon
+	// linkedSummons holds both sides of each linked god/body pair
+	// (monstersummon.go): population state, never instance state, so
+	// the tick's per-actor instance copies never pay for the bond.
+	linkedSummons map[uint32]linkedSummon
 	// followLeaderMemo is one leg's resolved leader reading per
 	// summoner gid (monsterfollow_transaction.go): the followers of
 	// one leader share the first follower's reading within the leg,
@@ -559,6 +566,7 @@ createPopulation
 func (s *MonsterState) createPopulation(lease instance.Lease, worldCode string) *divisionMonsterState {
 	state := &divisionMonsterState{
 		lease:         lease,
+		worldCode:     worldCode,
 		lastDensityMs: s.nowMillis(),
 		instances:     newMonsterStorage(nil),
 		byRegion:      make(map[uint16][]uint32),

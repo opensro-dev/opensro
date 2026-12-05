@@ -278,6 +278,12 @@ export type GameplayCommand =
 	| { readonly kind: "friend-delete"; readonly jid: number; }
 	| { readonly kind: "friend-conclusion-close"; }
 	| { readonly kind: "letter-send"; readonly receiver: string; readonly body: string; }
+	| {
+		readonly kind: "letter-send-group";
+		readonly mode: number;
+		readonly names: readonly string[];
+		readonly body: string;
+	}
 	| { readonly kind: "letter-read"; readonly index: number; }
 	| { readonly kind: "letter-close"; }
 	| { readonly kind: "letter-delete"; readonly index: number; }
@@ -596,6 +602,16 @@ export type GameplayCommand =
 	// Port-only Unique History ask (#4961, unique-history.ts): the window
 	// opened; the worker sends 0x7FDA and the answer is the latest kills.
 	| { readonly kind: "unique-history"; }
+	// Port-only Dynamic Ranking ask (#4960, dynamic-ranking.ts): the
+	// window opened, picked a board, or is re-asking while open; the
+	// worker sends 0x7FDC and the answer is that board's top fifty.
+	| { readonly kind: "dynamic-ranking"; readonly board: import("./dynamic-ranking").DynamicRankingBoard; }
+	// The Title window's ask (#3502, title-window.ts): the window
+	// opened; the worker sends 0x7FDB and the answer is the owned set.
+	| { readonly kind: "title-window"; }
+	// The Title window's choice (#3502): wear this owned title id
+	// (0x7FDD), 0 to untitle; the wearer's own 0x3FC3 echo answers.
+	| { readonly kind: "title-choose"; readonly id: number; }
 	| { readonly kind: "arena-decision"; readonly operation: 0 | 1 | 2 | 5; readonly id: string; }
 	| {
 		readonly kind: "arena-decision";
@@ -985,6 +1001,12 @@ export interface GameplayState extends MoverPublication {
 	// Port-only (#4961): the Unique History answer (unique-history.ts),
 	// under SRO_UNIQUE_HISTORY.
 	readonly uniqueHistory?: import("./unique-history").UniqueHistoryFeed | null;
+	// Port-only (#4960): the Dynamic Ranking answer (dynamic-ranking.ts),
+	// under SRO_DYNAMIC_RANKING.
+	readonly dynamicRanking?: import("./dynamic-ranking").DynamicRankingFeed | null;
+	// The owned titles and the one worn (title-window.ts, #3502),
+	// answered on the Title window's ask.
+	readonly titleWindow?: import("./title-window").TitleWindowFeed | null;
 	// Port-only most-wanted state of the local player (most-wanted.ts).
 	readonly mostWanted?: import("./most-wanted").MostWantedState;
 	// Port-only Blue Berserk level of the local player (hwan-level.ts); absent at 0.
@@ -1082,6 +1104,10 @@ export interface GameplayState extends MoverPublication {
 	// System menu offers Event Schedule, Achievements and Changelog
 	// (with the Experimental Main Menu row); absent is off (#4962).
 	readonly mainMenu?: boolean;
+	// The server's port-only SRO_GRANT_NAME, published at world entry:
+	// the Main Menu lists its Grant Name entry, opening the Title
+	// window (with the Experimental Grant Name row); absent is off (#4959).
+	readonly grantName?: boolean;
 	// The server's port-only SRO_JOB_SUIT_HIDES_ARMOR rule, published at world
 	// entry: trader and hunter suits hide worn armour (equipment-visuals.ts).
 	readonly jobSuitHidesArmor?: boolean;

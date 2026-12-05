@@ -22,10 +22,16 @@ import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 
 import { resolveVsroRoot, stampedVsroRoot } from "./shared/laterClientRoot.mjs";
-import { runPython } from "./shared/pythonRun.mjs";
+import { runDeclaredPython } from "./shared/declaredPython.mjs";
 import { claimPublicPaths } from "./shared/publicationLedger.mjs";
 import { publicRoot, rebuildRoot } from "./world/paths.mjs";
 import { NATIVE_IMAGE_SUFFIX } from "./shared/assetPaths.mjs";
+
+// The one archive every VSRO importer reads and verifies against its pin
+// (import_vsro_alexandria.py verify_vsro_archive): the client folder's
+// Media.pk2. Declared per step (declaredPython.mjs) so the lane memo keys
+// a step on the archive's bytes, not on the whole client folder (#5204).
+const VSRO_MEDIA_ARCHIVE = "Media.pk2";
 
 // The later client's dungeon floor pages (#2661) live under this catalogue;
 // the client asks for exactly it and the images it names.
@@ -72,8 +78,21 @@ looks for its archive, then asks plan.
 async function vsroStepPlan( plan, stamped ) {
 	const { root } = resolveVsroRoot( process.env, stamped );
 	const archiveThere = root !== "" &&
-		await stat( path.join( root, "Media.pk2" ) ).then( ( entry ) => entry.isFile(), () => false );
+		await stat( path.join( root, VSRO_MEDIA_ARCHIVE ) ).then( ( entry ) => entry.isFile(), () => false );
 	return plan( process.env, archiveThere, stamped );
+}
+
+/*
+================
+vsroArchive
+
+The archive file one step's importer reads under its client root: the
+declared read its lane record keys on (the importer's other inputs are
+its code closure, declaredPython.mjs).
+================
+*/
+function vsroArchive( root ) {
+	return path.join( root, VSRO_MEDIA_ARCHIVE );
 }
 
 /*
@@ -141,14 +160,14 @@ export async function importLaterDungeonMapsStep( stamped = stampedVsroRoot() ) 
 		console.log( plan.line );
 		return { skipped: true };
 	}
-	const result = await runPython( plan.args, {
+	const result = await runDeclaredPython( plan.args, {
 		task: "[dungeon-maps] later-client dungeon map import",
 		cwd: rebuildRoot,
 		context: [
 			"The dungeon floor pages are native to the later client (#2661); the build imports them " +
 			"from the pinned VSRO archive (SRO_VSRO_ROOT) and publishes them with the other loose assets."
 		]
-	} );
+	}, { reads: [ vsroArchive( plan.root ) ] } );
 	const output = result.stdout.trim();
 	if ( output ) console.log( output );
 	const catalog = JSON.parse(
@@ -233,7 +252,7 @@ export async function importLaterArenaMapsStep( stamped = stampedVsroRoot() ) {
 		console.log( plan.line );
 		return { skipped: true };
 	}
-	const result = await runPython( plan.args, {
+	const result = await runDeclaredPython( plan.args, {
 		task: "[arena-maps] later-client regional map import",
 		cwd: rebuildRoot,
 		context: [
@@ -241,7 +260,7 @@ export async function importLaterArenaMapsStep( stamped = stampedVsroRoot() ) {
 			"are native; the build imports both from the pinned VSRO archive (SRO_VSRO_ROOT) and publishes " +
 			"them with the other loose assets."
 		]
-	} );
+	}, { reads: [ vsroArchive( plan.root ) ] } );
 	const output = result.stdout.trim();
 	if ( output ) console.log( output );
 	const arena = JSON.parse(
@@ -345,7 +364,7 @@ export async function importLaterWorldMapButtonsStep( stamped = stampedVsroRoot(
 		console.log( plan.line );
 		return { skipped: true };
 	}
-	const result = await runPython( plan.args, {
+	const result = await runDeclaredPython( plan.args, {
 		task: "[dungeon-maps] later-client world map button import",
 		cwd: rebuildRoot,
 		context: [
@@ -353,7 +372,7 @@ export async function importLaterWorldMapButtonsStep( stamped = stampedVsroRoot(
 			"(issue #3210); the build imports them from the pinned VSRO archive (SRO_VSRO_ROOT) and " +
 			"publishes them with the other loose assets."
 		]
-	} );
+	}, { reads: [ vsroArchive( plan.root ) ] } );
 	const output = result.stdout.trim();
 	if ( output ) console.log( output );
 	const paths = laterWorldMapButtonPublicPaths();
@@ -434,14 +453,14 @@ export async function importLaterResLayoutsStep( stamped = stampedVsroRoot() ) {
 		console.log( plan.line );
 		return { skipped: true };
 	}
-	const result = await runPython( plan.args, {
+	const result = await runDeclaredPython( plan.args, {
 		task: "[quest-layouts] later-client res_ui layout import",
 		cwd: rebuildRoot,
 		context: [
 			"The quest list and the mini quest tracker are the later client's res_ui windows (#4245); " +
 			"the build imports their layouts and art from the pinned VSRO archive (SRO_VSRO_ROOT)."
 		]
-	} );
+	}, { reads: [ vsroArchive( plan.root ) ] } );
 	const output = result.stdout.trim();
 	if ( output ) console.log( output );
 	const index = JSON.parse( await readFile( path.join( publicRoot, LATER_RES_LAYOUT_INDEX ), "utf8" ) );
@@ -500,14 +519,14 @@ export async function importLaterOptionalTeleportStep( stamped = stampedVsroRoot
 		console.log( plan.line );
 		return { skipped: true };
 	}
-	const result = await runPython( plan.args, {
+	const result = await runDeclaredPython( plan.args, {
 		task: "[reverse-return] later-client optional teleport import",
 		cwd: rebuildRoot,
 		context: [
 			"The reverse return map's destinations are the later client's refoptionalteleport.txt; the build " +
 			"imports them from the pinned VSRO archive (SRO_VSRO_ROOT) for the server game-data build."
 		]
-	} );
+	}, { reads: [ vsroArchive( plan.root ) ] } );
 	const output = result.stdout.trim();
 	if ( output ) console.log( output );
 	return { imported: true };
@@ -578,14 +597,14 @@ export async function importLaterTombMinimapStep( stamped = stampedVsroRoot() ) 
 		console.log( plan.line );
 		return { skipped: true };
 	}
-	const result = await runPython( plan.args, {
+	const result = await runDeclaredPython( plan.args, {
 		task: "[tomb-minimap] later-client dungeon minimap import",
 		cwd: rebuildRoot,
 		context: [
 			"The Ch'in Tomb's and Flame Mountain's floor minimaps are native to the later client; the build " +
 			"imports them from the pinned VSRO archive (SRO_VSRO_ROOT) and publishes them with the other loose assets."
 		]
-	} );
+	}, { reads: [ vsroArchive( plan.root ) ] } );
 	const output = result.stdout.trim();
 	if ( output ) console.log( output );
 	const catalog = JSON.parse(
@@ -657,14 +676,14 @@ export async function importLaterRenewalMallStep( stamped = stampedVsroRoot() ) 
 		console.log( plan.line );
 		return { skipped: true };
 	}
-	const result = await runPython( plan.args, {
+	const result = await runDeclaredPython( plan.args, {
 		task: "[renewal-mall] later-client renewal Item Mall import",
 		cwd: rebuildRoot,
 		context: [
 			"The renewal Item Mall window is native to the later client; the build imports its layouts and art " +
 			"from the pinned VSRO archive (SRO_VSRO_ROOT); the client draws it as its desktop Item Mall."
 		]
-	} );
+	}, { reads: [ vsroArchive( plan.root ) ] } );
 	const output = result.stdout.trim();
 	if ( output ) console.log( output );
 	const catalog = JSON.parse(

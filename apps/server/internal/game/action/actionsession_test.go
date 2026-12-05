@@ -91,6 +91,80 @@ func TestCommittedSkillPublishesBasicHandoffForHeldMovement(t *testing.T) {
 
 /*
 ================
+TestQueuedSkillEndsSilentlyWhenTargetDies
+
+#5679: a skill queued behind a running cast whose target dies before
+the queued cast starts never starts. When the queue hands the press
+to the front it is re-judged, finds no target, and ends silently: no
+cast opens, no error answers (the reference server answers an error
+only for a fresh press - the investigation on the issue), and no
+command state is left behind.
+================
+*/
+func TestQueuedSkillEndsSilentlyWhenTargetDies(t *testing.T) {
+	rt, clock, c, target := newCombatTestRuntime(t, 100000)
+	skill := shippedOffense(t, "SKILL_CH_SWORD_SMASH_A_01")
+	rt.deps.SkillData().(staticSkillSource)[skill.ID] = skill
+	c.Skills = append(c.Skills, skill.ID)
+	c.CurrentMP = testInt64(10000)
+	// The front: a basic swing opens on the monster.
+	rt.HandleTargetInteract(testDivision, c, wire.BasicAttackEngage{TargetGid: target.Gid}.Encode())
+	if !rt.hasOpenSkillCast(testDivision, c.Name) {
+		t.Fatal("fixture: the front swing is not open")
+	}
+	// The skill queues behind it (count two, nothing else published).
+	assertQueuedAction(t, rt.HandleTargetInteract(testDivision, c,
+		wire.SkillAction{ActionId: skill.ID, HasTarget: true, TargetGid: target.Gid}.Encode()))
+	// The target dies before the queued cast can start.
+	live, _ := rt.Monsters.Get(testDivision, target.Gid)
+	if hit, ok := rt.Monsters.ApplyDamage(testDivision, target.Gid, live.CurrentHP); !ok || !hit.Fatal {
+		t.Fatalf("fixture kill failed: %+v %v", hit, ok)
+	}
+	installed, opened, refused := false, false, false
+	for tick := 0; tick < 300; tick++ {
+		clock.Advance(10 * time.Millisecond)
+		for _, burst := range rt.TickHook()(clock.NowMs()) {
+			for _, frame := range burst.Frames {
+				if frame.Opcode == wire.OpActionState && bytes.Equal(frame.Payload, []byte{2, 1}) {
+					installed = true
+					continue
+				}
+				if frame.Opcode != wire.OpSkillCastResult || len(frame.Payload) == 0 {
+					continue
+				}
+				// A short refusal after the install can only be the
+				// replayed press answering; before it, a refusal is
+				// the front's own business and is not judged here.
+				if frame.Payload[0] == 2 && installed {
+					refused = true
+				}
+				if len(frame.Payload) >= 6 && binary.LittleEndian.Uint32(frame.Payload[2:6]) == skill.ID {
+					if frame.Payload[0] == 1 {
+						opened = true
+					}
+					if frame.Payload[0] == 2 {
+						refused = true
+					}
+				}
+			}
+		}
+	}
+	if opened || refused {
+		t.Fatalf("queued skill opened=%v refused=%v; it must end silently", opened, refused)
+	}
+	if !installed {
+		t.Fatal("the queue never handed the press to the front (no count-one publication)")
+	}
+	if rt.actionQueueCount(testDivision, c.Name) != 0 || rt.hasOpenSkillCast(testDivision, c.Name) {
+		t.Fatal("the dead queued press left command state behind")
+	}
+	if enterworld.CurrentMP(c) != 10000 {
+		t.Fatal("the dead queued press charged MP")
+	}
+}
+
+/*
+================
 finishTestCast
 
 Loot-specific fixtures begin after the fatal action's normal close. Drive

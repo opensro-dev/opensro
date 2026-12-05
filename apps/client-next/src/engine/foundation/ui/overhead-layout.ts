@@ -8,8 +8,9 @@ crest, a stall's title, and (port-only, #2958) a 5-star caravan's star
 row over its transport; speech rises above the highest row.
 withoutBoardPass is the same stack with the /id byte clear: only the stall
 title and speech board remain. A Contributor's title (port-only, #3358)
-is no row of its own: it rides the name board, left of the name, as
-the owner asked (titledNameRow). The Hwan title (native in the later
+is no board segment of its own: it prints on the name line through its
+title format, like a worn title (#3502 slice E, nameLineTitleFormat).
+The Hwan title (native in the later
 client, #3919) rides the same board, closest to the name: the word of
 the character's Hwan level for its race, from the level table the later
 client loads (hwanleveldata.txt, textdata type 0x44 in its loader at
@@ -44,16 +45,13 @@ const STALL_TITLE_RISE = 20;
 // cos-trade-info.ts); the row rides this far above the highest row.
 const CARAVAN_STAR_PATH = "Media/interface/ifcommon/com_star.ddj";
 const CARAVAN_STAR_RISE = 20;
-// Port-only, not native (#3358): a rostered player's Contributor title,
-// yellow (0xffff00) as the owner asked, on the name board left of the
-// name, in the guild and fortress wars too (owner, 2026-11-14), not on
-// a row of its own. v1.150 has no such placement to copy: its one
-// player title, the fortress officer title, rides the guild row as
-// "[Guild(Title)]" (client 86BA5F). The roster is the server's word
-// (contributor-titles.ts); with SRO_CONTRIBUTOR_TITLES off no frame
-// arrives and no title ever shows.
-export const CONTRIBUTOR_TITLE_TEXT = "Contributor";
-export const CONTRIBUTOR_TITLE_COLOR = [ 1, 1, 0, 1 ] as const;
+// Port-only, not native (#3358): a rostered player's Contributor title
+// as a title format, the shape every RefTitle row takes ("<Big
+// Spender> %s"): the name line prints the name through it, so the
+// title sits on the name line like a worn title (#3502 slice E). The
+// roster is the server's word (contributor-titles.ts); with
+// SRO_CONTRIBUTOR_TITLES off no frame arrives and no title ever shows.
+export const CONTRIBUTOR_TITLE_FORMAT = "<Contributor> %s";
 // The gap between the title and the name on the board, in pixels.
 export const TITLE_NAME_GAP = 4;
 // The Hwan title's colour on the name board: bold gold, the colour the
@@ -133,11 +131,40 @@ prints. The local player is the entity whose gid is the local gid.
 export function visibleTitleFormat(
 	entity: Pick<EntityState, "gid" | "characterTitleFormat">,
 	localGid: number | undefined,
-	options: GameOptions
+	options: Pick<GameOptions, "ownTitle" | "otherTitles">
 ): string | undefined {
 	if ( !entity.characterTitleFormat ) return undefined;
 	const shown = entity.gid === localGid ? options.ownTitle : options.otherTitles;
 	return shown ? entity.characterTitleFormat : undefined;
+}
+
+/*
+================
+nameLineTitleFormat
+
+The one title format a player's name line may print (#3502 slice E):
+the worn title's format when the player wears one, else the
+Contributor title's format when the server's roster shows this
+player. One title sits on the line - the native shape - so the worn
+title wins and the Contributor title fills an otherwise untitled
+line. Whichever format is picked passes the same own/other title
+options visibleTitleFormat keeps, so hiding titles hides the
+Contributor title with them. Only players carry the Contributor
+title, the local player's own included.
+================
+*/
+export function nameLineTitleFormat(
+	entity: Pick<EntityState, "gid" | "kind" | "name" | "characterTitleFormat">,
+	contributorTitles: readonly string[] | undefined,
+	localGid: number | undefined,
+	options: Pick<GameOptions, "ownTitle" | "otherTitles">
+): string | undefined {
+	const rostered = (entity.kind === "player" || entity.kind === "local-player") && !!entity.name &&
+		!!contributorTitles?.includes( entity.name );
+	const format = entity.characterTitleFormat ?? (rostered ? CONTRIBUTOR_TITLE_FORMAT : undefined);
+	if ( !format ) return undefined;
+	const shown = entity.gid === localGid ? options.ownTitle : options.otherTitles;
+	return shown ? format : undefined;
 }
 
 /*
@@ -242,13 +269,6 @@ export function overheadLayout(
 		social?.wars?.some( w => w.name === name ) ?
 		[ 1, 0, 0, 1 ] :
 		[ 102 / 255, 185 / 255, 1, 1 ];
-	// Port-only, not native (#3358): the Contributor title in front of a
-	// rostered player's name, the local player's own included; the board
-	// pass below hides it with the name board's other rows.
-	const contributorText = (entity.kind === "player" || entity.kind === "local-player") && entity.name &&
-			game.contributorTitles?.includes( entity.name ) ?
-		CONTRIBUTOR_TITLE_TEXT :
-		"";
 	// Port-only, not native (#3530): the tier's coloured title in front
 	// of a rostered player's name, the local player's own included. The
 	// roster (job-honor-tiers.ts) is the server's word; with
@@ -321,8 +341,6 @@ export function overheadLayout(
 		guildText,
 		guildColor: color,
 		guildY,
-		contributorText,
-		contributorColor: CONTRIBUTOR_TITLE_COLOR,
 		tierText,
 		tierColor: jobTierColor( tier ),
 		hwanText,
@@ -359,7 +377,6 @@ export function withoutBoardPass( layout: OverheadLayout ): OverheadLayout {
 		fortressCrest: null,
 		guildText: "",
 		guildY: 0,
-		contributorText: "",
 		tierText: "",
 		hwanText: "",
 		status: null,

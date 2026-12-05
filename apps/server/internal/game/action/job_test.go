@@ -289,6 +289,104 @@ func TestJobSuitDressCancelsOnSkillCommand(t *testing.T) {
 
 /*
 ================
+TestJobSuitDressCancelsOnFriendlyHeal
+
+A friend's heal landing on the wearer is a skill result on her: the
+reference server's result application clears the suit change on every
+player a result lands on, so the bar dies and the suit stays in the
+bag even though nothing hostile happened. The heal row is built by
+hand so the pin runs without shipped skill data.
+================
+*/
+func TestJobSuitDressCancelsOnFriendlyHeal(t *testing.T) {
+	rt, clock, c, _ := newCombatTestRuntime(t, 100000)
+	skill := enterworld.SkillRow{
+		ID:                  9100,
+		Codename:            "TEST_FRIEND_HEAL",
+		TargetRequired:      true,
+		ActionRange:         150,
+		RequiredWeaponKinds: [2]uint8{0xff, 0xff},
+		Group:               9100,
+		Consumption:         enterworld.SkillConsumption{Pinned: true},
+		Heal:                enterworld.SkillHeal{Present: true, HP: 50},
+		Targets:             enterworld.SkillTargets{Self: true, Ally: true, Party: true},
+	}
+	rt.deps.SkillData().(staticSkillSource)[skill.ID] = skill
+	c.Skills = append(c.Skills, skill.ID)
+	c.CurrentHP, c.CurrentMP = testInt64(40), testInt64(50000)
+
+	suit := &enterworld.ItemRef{RefObjID: 9101, Codename: "ITEM_CH_M_TRADE_TRADER_04", Country: 3,
+		TypeIDs: [4]int64{3, 1, 7, 1}, ReqQuadTypes: [4]int64{-1, -1, -1, -1}, RequiredSex: 2,
+		Combat: &enterworld.ItemCombatRef{}}
+	rt.deps.ItemReferences().(staticItemSource)[suit.Codename] = suit
+
+	m := *c
+	m.ID, m.Name = 4, "mate"
+	m.CurrentHP, m.CurrentMP = testInt64(1), testInt64(50000)
+	m.Job = domain.CharacterJob{Type: domain.JobTrader, Grade: 1, Alias: "Merchant"}
+	m.Skills = nil
+	m.MissionInventory = append(m.MissionInventory, enterworld.InventoryRow{Slot: int64(jobTestSuitSlot),
+		RefObjID: suit.RefObjID, Codename: suit.Codename, TypeFlags: suit.TypeFlags(), StackCount: 1})
+	world := *c.World
+	spawn := *world.Spawn
+	world.Spawn = &spawn
+	m.World = &world
+	deps := rt.deps.(*enterworld.Deps)
+	fixtureCharacters(deps.Characters)[testDivision] = append(
+		fixtureCharacters(deps.Characters)[testDivision], &m)
+	origin := rt.liveSpawn(simulation.WorldKey(testDivision, c.Name), c, clock.NowMs())
+	rt.Worlds.Update(
+		simulation.WorldKey(testDivision, m.Name),
+		func() simulation.WorldState { return simulation.SeedWorldState(&m) },
+		func(w *simulation.WorldState) { w.Spawn = origin; w.SpawnSet = true },
+	)
+
+	wear := encodeMove(t, wire.ItemMoveRequest{MovementType: wire.MoveTypeInventory, SourceSlot: jobTestSuitSlot, DestSlot: jobSuitSlot, Quantity: 1})
+	if out := rt.HandleItemMove(testDivision, &m, wear); len(out.Frames) != 1 || out.Frames[0].Opcode != opJobDressBar {
+		t.Fatalf("dress began with %+v", out.Frames)
+	}
+	var own, peers []wire.Frame
+	rt.PushCharacterFrames = func(_, name string, frames []wire.Frame) {
+		if name == m.Name {
+			own = append(own, frames...)
+		}
+	}
+	rt.PushDivisionPeerFrames = func(_, name string, frames []wire.Frame) {
+		if name == m.Name {
+			peers = append(peers, frames...)
+		}
+	}
+
+	r := rt.HandleTargetInteract(testDivision, c, wire.SkillAction{
+		ActionId: skill.ID, HasTarget: true, TargetGid: enterworld.ObjectIDForCharacter(&m),
+	}.Encode())
+	if r.DiagnosticRefusal != "" || len(r.Frames) == 0 || r.Frames[0].Payload[0] == 2 {
+		t.Fatalf("friendly heal refused %q frames %+v", r.DiagnosticRefusal, r.Frames)
+	}
+	if *m.CurrentHP <= 1 {
+		t.Fatalf("the heal never landed: hp %d", *m.CurrentHP)
+	}
+	gid := wire.NewWriter(4).U32(enterworld.ObjectIDForCharacter(&m)).Payload()
+	if len(own) != 2 || own[0].Opcode != opJobDressCancel || !bytes.Equal(own[0].Payload, gid) ||
+		own[1].Opcode != wire.OpItemMoveResponse || !bytes.Equal(own[1].Payload, wire.EncodeItemMoveError(jobDressErrCancelled)) {
+		t.Fatalf("wearer got %+v", own)
+	}
+	if len(peers) != 1 || peers[0].Opcode != opJobDressCancel || !bytes.Equal(peers[0].Payload, gid) {
+		t.Fatalf("observers got %+v", peers)
+	}
+	own, peers = nil, nil
+	clock.now = clock.now.Add(jobDressSeconds * time.Second)
+	rt.advanceJobDresses(clock.NowMs())
+	if enterworld.DressedJob(&m) != 0 || len(own) != 0 || len(peers) != 0 {
+		t.Fatalf("after the cancel: job %d frames %+v / %+v", enterworld.DressedJob(&m), own, peers)
+	}
+	if _, ok := inventoryRowAt(&m, jobTestSuitSlot); !ok {
+		t.Fatal("the suit left its bag slot")
+	}
+}
+
+/*
+================
 TestThiefDenScrollRefusesAnyoneButADressedThief
 
 Natively THIEFDEN answers 0x186A to anyone not dressed as a thief.

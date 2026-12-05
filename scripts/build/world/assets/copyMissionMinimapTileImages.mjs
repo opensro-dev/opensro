@@ -169,7 +169,9 @@ function missionMinimapTileFileName( sectorX, sectorY ) {
 	return `${sectorX}x${sectorY}${NATIVE_IMAGE_SUFFIX}`;
 }
 
-async function listConvertedMinimapImages( directoryName ) {
+// Exported for its regression test, which lists through a swapped
+// overlay-only tree (#5375); the build calls it per source directory.
+export async function listConvertedMinimapImages( directoryName ) {
 	const tree = buildGameTree();
 	const folder = `Media/${directoryName}`;
 	const publicDirectory = `/assets/images/Media_extracted/${directoryName}`;

@@ -127,6 +127,24 @@ func (rt *Runtime) HandleNpcAction(divisionID string, character *enterworld.Char
 	if rt.stallBusy(divisionID, character.Name) {
 		return npcFunctionRefusal(errCodeKeeperBusy), "an exchange, a stall or a stall visit is open"
 	}
+	// The same byte's window values refuse the talk request: a shop or
+	// warehouse function already open answers IM_BUSY to the menu. The
+	// function openings themselves replace the byte (a shop ends an
+	// open warehouse), so only the talk mask reads 5/6 as busy. The
+	// client closes the window (its target release) before it asks
+	// again, and its own interaction lock drops world clicks while a
+	// window stands, so in legitimate play this answers only forged or
+	// replayed requests.
+	if mask == simulation.NpcTalkFlagTalk && rt.Selected != nil && rt.Selected.AnyFunctionOpen(divisionID, character.Name) {
+		return npcFunctionRefusal(errCodeKeeperBusy), "an NPC function window is already open"
+	}
+	// The byte's alchemy arm: a compound batch still executing its steps
+	// on the character's clock refuses the talk the same way.
+	if mask == simulation.NpcTalkFlagTalk {
+		if _, running := rt.compoundJob(compoundKey{divisionID, character.Name}); running {
+			return npcFunctionRefusal(errCodeKeeperBusy), "an alchemy batch is running"
+		}
+	}
 	// The reference server's second busy test (the PC's motion-change lock
 	// check): an attack lock or a committed front action answers the
 	// same IM_BUSY, so a talk mid-swing or mid-cast is refused.

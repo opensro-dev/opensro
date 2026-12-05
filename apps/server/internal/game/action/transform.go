@@ -69,7 +69,9 @@ func transformWord(row enterworld.SkillRow) uint8 {
 // returns the skin broadcast. The caller holds c's door.
 func applyTransform(c *enterworld.Character, word uint8, p EffectPresentation) wire.Frame {
 	c.TransformRefObjID, c.TransformMode = p.TransformRefObjID, word
-	c.TransformShape, c.TransformEquipment = p.TransformShape, p.TransformEquipment
+	c.TransformShape = p.TransformShape
+	equipment := p.TransformEquipment
+	c.TransformEquipment = &equipment
 	skin := enterworld.CharacterTransformSkin(c)
 	return wire.Frame{Opcode: wire.OpSkinChange, Payload: wire.SkinChange{GID: enterworld.ObjectIDForCharacter(c), Skin: skin}.Encode()}
 }
@@ -84,7 +86,7 @@ func clearTransform(c *enterworld.Character, ended []statuseffect.Effect) bool {
 	for _, e := range ended {
 		if e.TransformRefObjID != 0 {
 			c.TransformRefObjID, c.TransformMode = 0, 0
-			c.TransformShape, c.TransformEquipment = 0, [9]uint32{}
+			c.TransformShape, c.TransformEquipment = 0, nil
 			return true
 		}
 	}

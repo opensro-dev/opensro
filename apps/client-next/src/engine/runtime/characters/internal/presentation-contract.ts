@@ -150,6 +150,9 @@ Ride Type and ride), published as an npc manifest row of kind "ride".
 ================
 */
 export interface LinkedRide {
+	// The ride row's own codename: riderModes is keyed by it, and a still
+	// description names the mode its rider is seated by (viewer-queries).
+	readonly codename: string;
 	readonly glb: string;
 	readonly clips: readonly string[];
 }

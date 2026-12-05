@@ -11,10 +11,10 @@ piece as an avatar record of the equipment catalog under a reserved id
 above every RefItemID, and dress.visualChanges names each skill's pieces
 (scripts/build/char/visualChanges.mjs). While such a buff is attached to
 an actor, the costume replaces its worn avatars; the pieces' masks and
-priority hide the equipment they cover, as any avatar's do. The weapon
-has no visual mask, so the costume puts it away by its own rule: hidden
-while the wearer stands or moves, drawn again while a skill animates
-(costumeHidesWeapon).
+priority hide the equipment they cover, as any avatar's do. The hand
+items have no visual mask, so the costume puts them away by its own
+rule: weapon and shield hidden while the wearer stands or moves, drawn
+again while a skill animates (costumeArmsAway).
 
 ===========================================================================
 */
@@ -43,16 +43,18 @@ export function visualChangeAvatars(
 
 /*
 ================
-costumeHidesWeapon
+costumeArmsAway
 
-Whether a costume puts its wearer's weapon away: while the Spirit's buff
-holds, the weapon is hidden standing and moving, and drawn only while a
-skill animates (the owner's account of the later client, 2026-11-27).
-casting is the body's own criterion (auxiliary-motion.ts castAnimating):
-the transformation's self buff keeps its cast for the buff's whole
-duration, so membership in the cast table is not casting.
+Whether a costume puts its wearer's hand items away: while the Spirit's
+buff holds, the weapon and the shield are hidden standing and moving,
+and drawn only while a skill animates (the owner's account of the later
+client, 2026-11-27; the shield half confirmed by BR-261204-1133-3E9C,
+whose wearer kept hers on). casting is the body's own criterion
+(auxiliary-motion.ts castAnimating): the transformation's self buff
+keeps its cast for the buff's whole duration, so membership in the cast
+table is not casting.
 ================
 */
-export function costumeHidesWeapon( costumed: boolean, casting: boolean ): boolean {
+export function costumeArmsAway( costumed: boolean, casting: boolean ): boolean {
 	return costumed && !casting;
 }

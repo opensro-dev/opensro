@@ -270,6 +270,11 @@ type MonsterDamageResult struct {
 	// positive HP to zero. Population removal remains an explicit Defeat
 	// lifecycle step so the combat lane can publish the death result first.
 	Fatal bool
+	// LinkedFatal is the fatal outcome of the linked partner this hit
+	// struck dead alongside its victim (a Pharaoh god's loot body,
+	// killed in the same killer's name for the reward lane to settle).
+	// Nil for every ordinary hit.
+	LinkedFatal *MonsterDamageResult
 	// Abnormal reports the break/application consequences of this impact.
 	Abnormal  MonsterAbnormalEffects
 	Knockdown *MonsterKnockdownPlan

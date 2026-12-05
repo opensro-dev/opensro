@@ -246,6 +246,9 @@ func (rt *Runtime) grantPickupTo(g pickupGrant, doors characterDoors) (result Op
 	if !rt.groundItemPickable(groundItem) {
 		return pickupRefusal(wire.ErrCodeCannotBePicked)
 	}
+	if rt.QuestGatheringPickupRefused != nil && rt.QuestGatheringPickupRefused(character, groundItem.Codename) {
+		return pickupRefusal(wire.ErrCodeQuestGoalHeld)
+	}
 	defer func() {
 		result = rt.routeSharedPickup(result, g)
 		// A granted pickup publishes its scoop; only then does the party learn of it.

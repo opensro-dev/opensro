@@ -173,8 +173,47 @@ func (s *MonsterState) applyDamageLocked(division string, state *divisionMonster
 	}
 	if result.Fatal {
 		result.Contributions = state.contributionSnapshot(gid)
+		result.LinkedFatal = s.linkedFatalLocked(division, state, gid, creditGID, nowMs)
 	}
 	return result
+}
+
+/*
+================
+linkedFatalLocked
+
+The linked pair rule for a fatal hit (monster.LinkedSummonBody;
+the native behaviour is recorded on #5718, audit U15-03): a mode-0
+god's death strikes its body for the
+body's whole remaining HP in the killer's name, and the strike's own
+fatal result rides the god's impact so the reward lane settles the
+body as the killer's kill; a mode-1 body's own death only clears the
+bond, and a partner already dead leaves nothing to strike. The
+strike is a commit, not a second impact: the body stands untouchable,
+so no caller can race this debit.
+================
+*/
+func (s *MonsterState) linkedFatalLocked(division string, state *divisionMonsterState, gid uint32, killerGID uint32, nowMs int64) *MonsterDamageResult {
+	pair, linked := state.linkedSummons[gid]
+	if !linked {
+		return nil
+	}
+	state.unlinkSummonedPair(gid)
+	if pair.body {
+		return nil
+	}
+	partner, found := state.instances.lookup(pair.partner)
+	if !found || partner.CurrentHP == 0 {
+		return nil
+	}
+	before := partner.CurrentHP
+	state.recordContribution(pair.partner, killerGID, before)
+	partner.CurrentHP = 0
+	partner.DamageSinceSummon += before
+	state.settleCorpseLocked(&partner, nowMs, s.ground)
+	state.instances.set(pair.partner, partner)
+	s.noteVitalsLocked(division, pair.partner, VitalsSourceCombatDamage)
+	return &MonsterDamageResult{Population: state.lease, Instance: partner, BeforeHP: before, CurrentHP: 0, Damage: before, Applied: before, Fatal: true, Contributions: state.contributionSnapshot(pair.partner)}
 }
 
 /*

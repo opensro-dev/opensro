@@ -26,6 +26,7 @@ import (
 	"opensro.online/server/internal/game/caravan"
 	"opensro.online/server/internal/game/caravanai"
 	"opensro.online/server/internal/game/companion"
+	"opensro.online/server/internal/game/dynamicranking"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/honor"
 	"opensro.online/server/internal/game/item/alchemy"
@@ -780,10 +781,18 @@ func publicRules(items *action.Runtime) publicstats.RulesResponse {
 				Native: "A unique kill is announced as it happens and then is gone; no kill history is kept for players.",
 				Now:    "The Unique History window (Main Menu, its own Experimental row) lists the shard's latest hundred unique kills - the unique, who killed it and when (server time) - from the same kill record as the public API's uniques page.",
 				Why:    "Owner ask in the Main Menu epic (#3256), split out as #4961, so hunters can see who took a unique without leaving the game; the original silence returns with one setting, and no respawn timing is ever shown."},
+			{Flag: dynamicranking.EnvDynamicRanking, On: dynamicranking.Enabled(os.Getenv),
+				Native: "No window ranks the shard's players; who leads is outside knowledge.",
+				Now:    "The Dynamic Ranking window (Main Menu, its own Experimental row) lists the shard's top fifty players by level and by unique kills - the same boards, in the same order, as the public rankings page - composed fresh each time the window asks.",
+				Why:    "Owner ask in the Main Menu epic (#3256), split out as #4960, so who leads the shard is readable without leaving the game; the original silence returns with one setting."},
 			{Flag: enterworld.EnvMainMenu, On: enterworld.MainMenuFromEnv(),
 				Native: "The menu offers no event schedule, achievements or changelog.",
 				Now:    "The Main Menu window (Experimental row) also offers Event Schedule, which opens the week's event calendar, Achievements, which shows the progress the shard tracks, and Changelog, which shows the patch notes the catalogue publishes.",
 				Why:    "Feature request (#4962), so the week's events, a player's progress and the latest changes are readable without leaving the game; the original menu returns with one setting."},
+			{Flag: enterworld.EnvGrantName, On: enterworld.GrantNameFromEnv(),
+				Native: "No menu offers the player's titles; the name a player wears is the plain character name.",
+				Now:    "The Main Menu window (its own Experimental row) also offers Grant Name, opening the Title window, where the titles a player has earned sit and the one the player wears is chosen.",
+				Why:    "Owner ask in the Main Menu epic (#3256), split out as #4959, so earned titles can be seen and the worn one chosen without leaving the game; the original menu returns with one setting."},
 			{Flag: action.EnvJobKillNoticeRepeat, On: action.AnnouncementsFromEnv().JobKillRepeat,
 				Native: fmt.Sprintf("The same two players' job kills are announced at most once every %d minutes.",
 					settings.Int(tunables.JobKillRepeatMinutes)),

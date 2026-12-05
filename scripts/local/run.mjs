@@ -39,7 +39,13 @@ the runner upgrades a local authority left behind by a schema bump
 for a schema its own validator refuses); the doctor compares the
 assets the client requires at startup against the published pack
 manifest, not just the directory's existence; and a stdin close before
-ready says it was stdin, not a process that "never became ready".
+ready says it was stdin, not a process that "never became ready". A
+fourth: the world records the game-data bundle it was written with
+(the server stamps its store at boot), and the runner resolves the
+GameWorld's data root from that record - a recorded bundle that is
+gone is refused by name before any child starts, instead of the
+GameWorld dying on a stored row the loaded bundle does not serve
+(#5771).
 
 ===========================================================================
 */
@@ -53,7 +59,13 @@ import net from "node:net";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { authorityDirFor, backupStamp, unpublishedStartupAssets, upgradeLocalAuthority } from "./preboot.mjs";
+import {
+	authorityDirFor,
+	backupStamp,
+	recordedGameDataRoot,
+	unpublishedStartupAssets,
+	upgradeLocalAuthority
+} from "./preboot.mjs";
 import { countWorldCharacters, describeWorld, resolveLocalWorldRoot } from "./worldRoot.mjs";
 import { resolveServerGameDataRoot } from "../build/world/paths.mjs";
 import { resolveGeneratedRoot, resolveMainCheckout } from "../lib/generatedRoot.mjs";
@@ -282,12 +294,24 @@ async function doctor( settings, verbose ) {
 
 	// The resolvers own both trees (AGENTS.md "Worktrees"), overrides included:
 	// the Go server reads SRO_SERVER_GAME_DATA_ROOT, so the doctor must too.
+	// The world's own record steers first (preboot.mjs): the default tree
+	// standing built is no answer when it is not the bundle the world was
+	// written with, so a recorded bundle that is gone is refused by name
+	// here instead of dying inside the GameWorld (#5771).
 	const mainCheckout = resolveMainCheckout( repoRoot );
-	const serverData = resolveServerGameDataRoot( process.env, mainCheckout );
+	const shardID = localSetting( settings, "LOCAL_SHARD_ID", "global-official" );
+	let serverData = null;
+	let serverDataRefusal = null;
+	try {
+		serverData = (await recordedGameDataRoot( settings, shardID )) ??
+			resolveServerGameDataRoot( process.env, mainCheckout );
+	} catch ( error ) {
+		serverDataRefusal = error.message;
+	}
 	check(
-		existsSync( serverData ) && statSync( serverData ).isDirectory(),
-		"server game data is built",
-		"run `pnpm assets build full` then `pnpm task build server-game-data:local`"
+		serverData !== null && existsSync( serverData ) && statSync( serverData ).isDirectory(),
+		"server game data matches the local world",
+		serverDataRefusal ?? "run `pnpm assets build full` then `pnpm task build server-game-data:local`"
 	);
 	// The client loads published assets only (the pack index), so a loose
 	// tree with a stale manifest is not built enough: compare the startup
@@ -447,6 +471,17 @@ async function run( settings ) {
 		process.exit( 1 );
 	}
 	provision();
+	// The world's own record of the bundle it was written with steers
+	// the GameWorld's data root (preboot.mjs). The doctor already
+	// refused a recorded bundle that is gone, so a refusal here is a
+	// race with another run changing the world in between.
+	let gameDataRoot = null;
+	try {
+		gameDataRoot = await recordedGameDataRoot( settings, shard.id );
+	} catch ( error ) {
+		console.error( `pnpm local: ${error.message}` );
+		process.exit( 1 );
+	}
 	const identity = await prepareIdentity( shard );
 	const agentAddr = localSetting( settings, "LOCAL_AGENT_ADDR", "127.0.0.1:8787" );
 	const vitePort = clientPort( settings );
@@ -482,6 +517,10 @@ async function run( settings ) {
 			// The GameWorld would otherwise resolve both under its working
 			// directory, which is this checkout, not the world.
 			SRO_AUTHORITY_STATE_DIR: authorityDir,
+			// The world's recorded bundle, resolved above; unset keeps
+			// the GameWorld's own default (an operator's named root
+			// reaches it through the settings merge, as before).
+			...(gameDataRoot ? { SRO_SERVER_GAME_DATA_ROOT: gameDataRoot } : {}),
 			TRANSPORT_CERT_DIR: settingOrEnvironment(
 				settings,
 				"TRANSPORT_CERT_DIR",

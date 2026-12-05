@@ -8,14 +8,14 @@ and the fingerprint covers every engine source file: any client edit
 renamed all 464 stills, replaced the image packs, and stranded open tabs
 on pack files the new release no longer served (#3104). These tests pin
 the published name to the PNG bytes alone - same bytes, same name on
-every build; the fingerprint now only keys the render cache.
+every build; the still key now only keys the render cache.
 
 ===========================================================================
 */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
-import { monsterPortraitCacheKey, monsterPortraitPublishedPath } from "../../build/char/buildMonsterPortraitAssets.mjs";
+import { monsterPortraitPublishedPath, portraitStillKey } from "../../build/char/monsterPortraitStills.mjs";
 
 const STILL_A = Buffer.from( "portrait bytes A" );
 const STILL_B = Buffer.from( "portrait bytes B" );
@@ -37,15 +37,15 @@ test("the same still bytes publish under the same name on every build", () => {
 
 /*
 ================
-the name ignores the renderer fingerprint
+the name ignores the still key
 ================
 */
-test("a moved renderer fingerprint renames nothing that renders the same", () => {
-	// Two builds whose engine sources differ draw the identical still:
+test("a moved still key renames nothing that renders the same", () => {
+	// Two builds whose draw code differs draw the identical still:
 	// the cache keys differ (each build re-draws), the publication does not.
 	assert.notEqual(
-		monsterPortraitCacheKey( "fingerprint-one", 14838 ),
-		monsterPortraitCacheKey( "fingerprint-two", 14838 )
+		portraitStillKey( { code: "one", viewerData: "data", builder: "b" }, "hash", "reads" ),
+		portraitStillKey( { code: "two", viewerData: "data", builder: "b" }, "hash", "reads" )
 	);
 	assert.equal( monsterPortraitPublishedPath( STILL_A ), monsterPortraitPublishedPath( STILL_A ) );
 });

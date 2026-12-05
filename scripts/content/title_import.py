@@ -1,7 +1,7 @@
 """
 ===========================================================================
 
-title_import.py - the later client's title table, cut for the server (#3502)
+title_import.py - the later client's title tables, cut for the server (#3502)
 
 Later-native, not port-only: the title system is the later client's own
 (build 1696), so it ships as the default with no switch (the owner's
@@ -10,6 +10,17 @@ Media.pk2 (scripts/core/sro_pk2.py) and writes titles.txt into a server
 textdata root:
 
 	id <TAB> codename <TAB> category <TAB> name-line format
+
+Slice D adds the stat half beside it: titleoptions.txt from
+RefMagicOptByTitle (title id, magicoption param id, value), the option
+id joined to its MATTR_* codename in the same archive's magicoption.txt
+shards:
+
+	title id <TAB> option codename <TAB> value
+
+The server joins the codename against its own v1.150 magicoption table
+(the later and v1.150 param-id spaces differ), so this file carries
+codenames, never later param ids.
 
 The table is server_dep/silkroad/textdata/RefTitle.txt (id, codename,
 category 0-4, SN text code). The format is that code's text in the
@@ -25,20 +36,21 @@ this client, so they stay out rather than print another language's
 line.
 
 The variant build runs this cut as a stage (add_titles, called from
-build_alexandria_variant.py after the later layers): titles.txt lands
-in the variant's server textdata (Media_extracted/server_dep/silkroad/
-textdata), and the server bundle's projection copies it with every
-other .txt of that root, so a release server always holds the table.
+build_alexandria_variant.py after the later layers): titles.txt and
+titleoptions.txt land in the variant's server textdata
+(Media_extracted/server_dep/silkroad/textdata), and the server
+bundle's projection copies them with every other .txt of that root,
+so a release server always holds the tables.
 Later-native means no switch: a build that names the later client
 (SRO_V1696_ROOT, or the inputs/sro_1696 folder beside the game root)
-and cannot produce the file fails, as vsroImportPlan's named-folder
+and cannot produce the files fails, as vsroImportPlan's named-folder
 rule does; a tree that names none prints one skip line and builds
-without it, and InitTitles' missing-file case covers that local-dev
+without them, and InitTitles' missing-file case covers that local-dev
 build only. The command line below stays for a maintainer's manual
 cut and freshness check:
 
-	py -3 scripts/content/title_import.py --media <Media.pk2> --out <textdata>/titles.txt
-	py -3 scripts/content/title_import.py --media <Media.pk2> --out <textdata>/titles.txt --check
+	py -3 scripts/content/title_import.py --media <Media.pk2> --out <textdata>/titles.txt --options-out <textdata>/titleoptions.txt
+	py -3 scripts/content/title_import.py --media <Media.pk2> --out <textdata>/titles.txt --options-out <textdata>/titleoptions.txt --check
 
 ===========================================================================
 """
@@ -58,11 +70,18 @@ from core import build_env
 
 REF_TITLE_TABLE = "RefTitle.txt"
 SPEECH_TABLE = "textquest_speech&name.txt"
+# RefMagicOptByTitle: one row per titled title (title id, magicoption
+# param id, value); the option's codename lives in magicoption.txt.
+MAGICOPT_BY_TITLE_TABLE = "RefMagicOptByTitle.txt"
+MAGICOPT_TABLE = "magicoption.txt"
 FORMAT = "opensro-titles-v1"
+OPTIONS_FORMAT = "opensro-title-options-v1"
 # The variant's server textdata (build_alexandria_variant's TEXTDATA,
 # import_vsro_alexandria's stage-1 root under Media_extracted).
 # The server table the stage lays in the variant's textdata.
 TITLE_TABLE = "titles.txt"
+# The slice-D stat table, laid beside titles.txt by the same stage.
+TITLE_OPTIONS_TABLE = "titleoptions.txt"
 # Speech&Name columns: 1, id, code, Korean, then "0" fillers with the
 # English text tenth (the Arabia importer's layout).
 SPEECH_CODE_FIELD = 2
@@ -146,6 +165,92 @@ def render(rows):
 
 
 # ================
+# parse_magic_opt_by_title
+# ================
+def parse_magic_opt_by_title(text):
+	"""RefMagicOptByTitle rows as (title id, option param id, value); strict.
+
+	The table carries one option per title; a second row for a title, a
+	zero in any column, or a short row is a bad cut and refuses.
+	"""
+	rows = []
+	seen = set()
+	for line in records(text):
+		if not line.strip():
+			continue
+		fields = line.split("\t")
+		if len(fields) < 3:
+			raise ValueError(f"RefMagicOptByTitle row has {len(fields)} fields: {line!r}")
+		try:
+			title_id, option_id, value = int(fields[0]), int(fields[1]), int(fields[2])
+		except ValueError:
+			raise ValueError(f"RefMagicOptByTitle row is not all numbers: {line!r}") from None
+		if title_id <= 0 or option_id <= 0 or value <= 0:
+			raise ValueError(f"RefMagicOptByTitle row out of range: {line!r}")
+		if title_id in seen:
+			raise ValueError(f"RefMagicOptByTitle names title {title_id} twice")
+		seen.add(title_id)
+		rows.append((title_id, option_id, value))
+	return rows
+
+
+# ================
+# parse_magic_option_codenames
+# ================
+def parse_magic_option_codenames(texts):
+	"""magicoption.txt param id -> MATTR_* codename, over its shards.
+
+	Columns: 0 service flag, 1 param id, 2 codename. Only service rows
+	carry an option; the first shard to name an id wins.
+	"""
+	codenames = {}
+	for text in texts:
+		for line in records(text):
+			fields = line.split("\t")
+			if len(fields) < 3 or fields[0].strip() != "1":
+				continue
+			try:
+				option_id = int(fields[1])
+			except ValueError:
+				continue
+			if option_id > 0 and fields[2] and option_id not in codenames:
+				codenames[option_id] = fields[2]
+	return codenames
+
+
+# ================
+# build_option_rows
+# ================
+def build_option_rows(by_title_text, magicoption_texts):
+	"""titleoptions rows (title id, option codename, value), sorted by title.
+
+	An option id the same archive's magicoption table does not name
+	means the archive contradicts itself and refuses; every ByTitle row
+	is emitted, even for titles titles.txt leaves out (their formats
+	are unauthored, so the option simply never applies until then).
+	"""
+	codenames = parse_magic_option_codenames(magicoption_texts)
+	rows = []
+	for title_id, option_id, value in parse_magic_opt_by_title(by_title_text):
+		codename = codenames.get(option_id)
+		if codename is None:
+			raise ValueError(f"RefMagicOptByTitle names magicoption {option_id}, which magicoption.txt does not")
+		rows.append((title_id, codename, value))
+	rows.sort(key=lambda row: row[0])
+	return rows
+
+
+# ================
+# render_options
+# ================
+def render_options(rows):
+	lines = [f"# {OPTIONS_FORMAT} - generated by scripts/content/title_import.py from the later client's Media.pk2; do not edit."]
+	for title_id, codename, value in rows:
+		lines.append(f"{title_id}\t{codename}\t{value}")
+	return ("\n".join(lines) + "\n").encode("utf-8")
+
+
+# ================
 # generate
 # ================
 def generate(media_path):
@@ -158,6 +263,20 @@ def generate(media_path):
 	speech = [source.file(part).decode("utf-16") for part in source.files(SPEECH_TABLE)]
 	rows, unresolved = build_rows(source.file(REF_TITLE_TABLE).decode("utf-16"), speech)
 	return render(rows), len(rows), unresolved
+
+
+# ================
+# generate_options
+# ================
+def generate_options(media_path):
+	"""The titleoptions.txt cut from one later client's archive."""
+	data = sro_pk2.map_archive(str(media_path))
+	source = later_tables.Archive.media(data, later_tables.archive_index(data), str(media_path))
+	if not source.has(MAGICOPT_BY_TITLE_TABLE):
+		raise ValueError(f"{MAGICOPT_BY_TITLE_TABLE} not in {media_path}")
+	shards = [source.file(part).decode("utf-16") for part in source.files(MAGICOPT_TABLE)]
+	rows = build_option_rows(source.file(MAGICOPT_BY_TITLE_TABLE).decode("utf-16"), shards)
+	return render_options(rows), len(rows)
 
 
 #============================================================================
@@ -223,28 +342,44 @@ def stage_titles(variant, env, default_root):
 		print("Titles: skipped (no later client named: SRO_V1696_ROOT is not set and inputs/sro_1696 "
 			"is absent; titles print plain)", flush=True)
 		variant_tables.remove_file(variant, TITLE_TABLE)
-		return {"enabled": False, "titles": 0}
-	body, count, unresolved = generate(verify_media(root))
+		variant_tables.remove_file(variant, TITLE_OPTIONS_TABLE)
+		return {"enabled": False, "titles": 0, "options": 0}
+	media = verify_media(root)
+	body, count, unresolved = generate(media)
 	variant.write(variant_tables.text_path(TITLE_TABLE), body)
-	print(f"Titles: wrote {count} titles to {TITLE_TABLE} ({len(unresolved)} unresolved SN codes left out)",
+	option_body, option_count = generate_options(media)
+	variant.write(variant_tables.text_path(TITLE_OPTIONS_TABLE), option_body)
+	print(f"Titles: wrote {count} titles to {TITLE_TABLE} ({len(unresolved)} unresolved SN codes left out)"
+		f" and {option_count} title options to {TITLE_OPTIONS_TABLE}",
 		flush=True)
-	return {"enabled": True, "titles": count, "unresolved": len(unresolved)}
+	return {"enabled": True, "titles": count, "unresolved": len(unresolved), "options": option_count}
 
 
 def main():
 	parser = argparse.ArgumentParser(description="Cut titles.txt from the later client's Media.pk2 (#3502).")
 	parser.add_argument("--media", required=True, help="the later client's Media.pk2")
 	parser.add_argument("--out", required=True, help="titles.txt to write")
+	parser.add_argument("--options-out", help="titleoptions.txt to write beside it")
 	parser.add_argument("--check", action="store_true", help="fail when the written file differs")
 	args = parser.parse_args()
 	body, count, unresolved = generate(Path(args.media))
+	option_body, option_count = (None, 0)
+	if args.options_out:
+		option_body, option_count = generate_options(Path(args.media))
 	out = Path(args.out)
 	if args.check:
-		if not out.exists() or out.read_bytes() != body:
+		stale = not out.exists() or out.read_bytes() != body
+		if args.options_out:
+			options_out = Path(args.options_out)
+			stale = stale or not options_out.exists() or options_out.read_bytes() != option_body
+		if stale:
 			print(f"title_import: {out} is stale; regenerate without --check")
 			return 1
-		print(f"title_import: {out} current ({count} titles)")
+		print(f"title_import: {out} current ({count} titles, {option_count} title options)")
 		return 0
 	write_atomically(out, body)
 	print(f"title_import: wrote {count} titles to {out}; {len(unresolved)} unresolved SN codes left out")
+	if args.options_out:
+		write_atomically(Path(args.options_out), option_body)
+		print(f"title_import: wrote {option_count} title options to {args.options_out}")
 	return 0

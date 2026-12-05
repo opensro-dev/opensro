@@ -27,9 +27,10 @@ tab loaded before this release decodes the spawn row length-strictly,
 so a grown row would fail it at the first player spawn, while a client
 that predates the frame drops the unknown opcode.
 
-InitTitles is the one load, at wiring time; a missing file leaves
-every id unresolved and names print plain, as a native title lookup
-miss does.
+InitTitles is the one load of this table, at wiring time; a missing
+file leaves every id unresolved and names print plain, as a native
+title lookup miss does. The titles' stat options ride a sibling
+table with the same posture (titleoptions.go).
 
 ===========================================================================
 */
@@ -174,4 +175,17 @@ Whether the table carries a title id at all.
 func Known(id uint32) bool {
 	_, ok := table[id]
 	return ok
+}
+
+/*
+================
+Row
+
+The table's row for a title id (codename, category, format); false
+for id 0 and for ids the table does not carry.
+================
+*/
+func Row(id uint32) (Title, bool) {
+	row, ok := table[id]
+	return row, ok
 }

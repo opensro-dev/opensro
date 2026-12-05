@@ -171,6 +171,7 @@ def build_variant(vsro_root, native, variant, imported_root=None, force=False, e
 	from cap110.cap110_rewards import add_rewards
 	from variant import variant_later_layers
 	from content.title_import import add_titles
+	from content.achievement_import import add_achievements
 	from content.roc_import import add_roc
 	from content import bandit_fortress_import
 	from content import hotan_fortress_import
@@ -246,6 +247,12 @@ def build_variant(vsro_root, native, variant, imported_root=None, force=False, e
 	# skip line; a tree naming one that cannot produce the table
 	# fails inside title_import.
 	runner.register("titles", add_titles, (native, out,))
+	# The later client's achievement tables (#3502 slice C): later-native
+	# like the titles above, so a stage here rather than a layer -
+	# achievements.txt joins the variant's server textdata after the
+	# title cut, and the server bundle's projection copies it with the
+	# root's other tables.
+	runner.register("achievements", add_achievements, (native, out,))
 	# The Roc range's kinds (SRO_ROC, #3399): after every later layer,
 	# so their identities allocate above all of the layers' rows.
 	runner.register("roc", add_roc, (vsro_root, native, out,))

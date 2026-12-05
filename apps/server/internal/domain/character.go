@@ -323,9 +323,11 @@ type Character struct {
 	TransformMode uint8 `json:"-"`
 	// TransformShape and TransformEquipment are a Duplicate's copy of the
 	// other player's record byte and nine worn slots (the server's copy
-	// step).
+	// step). The slots ride behind a pointer: the block exists only while
+	// a Duplicate wears it, and a value array would tax every copy of the
+	// record (the tick allocation guard) with nine dead words.
 	TransformShape     uint8          `json:"-"`
-	TransformEquipment [9]uint32      `json:"-"`
+	TransformEquipment *[9]uint32     `json:"-"`
 	BuybackNext        uint32         `json:"buybackNext,omitempty"`
 	Buyback            []BuybackEntry `json:"-"`
 	BuybackSession     uint64         `json:"-"`
@@ -422,6 +424,10 @@ type Character struct {
 	// The worn title (later-native, #3502, schema 49); character_title.go
 	// owns the title state.
 	TitleState
+	// The achievement progress (later-native, #3502 slice C, schema
+	// 70); character_achievement.go owns the achievement state. Behind
+	// a pointer so the record shell grows one word.
+	Achievements *AchievementState `json:"achievements,omitempty"`
 	// PublicHidden keeps the character off the community site's public read
 	// API (port-only, not native: the opensro.online privacy choice). Its
 	// kills read as "a hunter" there and its profile answers 404.

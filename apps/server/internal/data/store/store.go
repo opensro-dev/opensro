@@ -417,6 +417,9 @@ type Store struct {
 
 	now       func() time.Time
 	writeFile func(path string, payload []byte) error // failpoint seam (tests)
+	// characterEventSink is the installed lifecycle observer
+	// (SetCharacterEventSink); nil records nothing.
+	characterEventSink func(CharacterEvent)
 	// commitFail is a test failpoint: when non-nil every commit fails
 	// with it (the database is never touched), exercising the
 	// fail-open-loud path.

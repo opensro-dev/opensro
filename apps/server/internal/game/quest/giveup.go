@@ -6,7 +6,9 @@ giveup.go - abandoning an active quest
 The player's give-up (0x71EB) and the GM's /REMOVEQ, /INITQ and /RESETQ end an
 active quest the same way: cleanup items leave, the journal record goes and no
 completion history is written. abandonActiveLocked is that one transaction
-body; each caller owns its checks and its abandon frame.
+body; each caller owns its checks and its abandon frame. The player's door
+additionally refuses while an NPC conversation is open; the GM and internal
+callers abandon through the shared body and keep their own rules.
 
 ===========================================================================
 */
@@ -53,6 +55,13 @@ func (rt *Runtime) HandleGiveUp(character *enterworld.Character, payload []byte)
 		at := activeQuestIndex(character, refID)
 		if at < 0 {
 			refusal = fmt.Errorf("quest give-up: %s (id %d) is not active", def.Codename, refID)
+			return false
+		}
+		// An open NPC conversation holds the quest window's owner: the
+		// quest stays until the conversation ends (the talk closes, the
+		// target is released, or another object is selected).
+		if rt.inNpcConversation(character) {
+			refusal = fmt.Errorf("quest give-up: %s (id %d) cannot be given up while an NPC conversation is open", def.Codename, refID)
 			return false
 		}
 		if len(def.Stages) > 0 && character.ActiveQuests[at].Stage > 0 {

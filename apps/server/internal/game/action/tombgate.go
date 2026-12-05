@@ -16,13 +16,12 @@ textuisystem) on the banner and in chat (v1.696 client 0x300C cases
 their low bytes on v1.150's 0x3058 event notice, as the Roc's
 countdowns do (roc.go), and the browser client decodes them.
 
-The window is the owner's call (2026-11-23), not a native row: the only
-_Schedule rows on file for this job are the iSRO-R shard's (define 9:
-four daily 6-hour windows from 00:00:01, back to back, so the gate
-would never close for long), the vSRO shards carry none, and the native
-text says only that the gate "opens for a set time at designated
-intervals". The owner chose ten minutes every hour, from one second
-past the hour as those rows start.
+The windows are the native rows for this job's define, from the
+#4490 audit's vSRO record: the gate opens daily at 10:59:12 and again
+at 13:59:12, for 600 seconds each (#5719). The port first ran an
+owner-chosen hourly stand-in (2026-11-23), picked while the only rows
+on file were another shard's, whose windows would barely ever close
+the gate; the audit's rows supersede it.
 
 The gate rides the shipped tomb's switch (SRO_QINSHI_TOMB): with the
 tomb off there is no link to schedule.
@@ -52,21 +51,43 @@ const (
 	tombGateKindOpened byte = 0x10
 	tombGateKindClosed byte = 0x11
 
-	// The owner's window (2026-11-23): ten minutes, every hour, from
-	// one second past it (the iSRO-R rows' start second).
-	tombGateStartSecond = 1
-	tombGateDuration    = 10 * time.Minute
+	// The native windows' starts, in seconds after midnight on the
+	// shard's local clock (the audit record's 10:59:12 and 13:59:12),
+	// and how long each opening lasts (the record's 600 s).
+	tombGateFirstStartSecond  = 10*3600 + 59*60 + 12
+	tombGateSecondStartSecond = 13*3600 + 59*60 + 12
+	tombGateDuration          = 10 * time.Minute
 )
 
 /*
 ================
-tombGateWindow
+tombGateWindows
 
-The gate's schedule row.
+The gate's schedule rows: the job's two daily windows.
 ================
 */
-func tombGateWindow() schedule.Window {
-	return schedule.Window{Every: schedule.Hourly, StartSecond: tombGateStartSecond, Duration: tombGateDuration}
+func tombGateWindows() []schedule.Window {
+	return []schedule.Window{
+		{Every: schedule.Daily, StartSecond: tombGateFirstStartSecond, Duration: tombGateDuration},
+		{Every: schedule.Daily, StartSecond: tombGateSecondStartSecond, Duration: tombGateDuration},
+	}
+}
+
+/*
+================
+tombGateOpenAt
+
+Whether either of the gate's windows holds t, read on the shard's
+local clock: inside one, the native job has the gate's link set.
+================
+*/
+func tombGateOpenAt(t time.Time, loc *time.Location) bool {
+	for _, window := range tombGateWindows() {
+		if _, _, in := window.Current(t, loc); in {
+			return true
+		}
+	}
+	return false
 }
 
 /*
@@ -113,8 +134,7 @@ func (rt *Runtime) tombGateShut(source string) bool {
 	if g == nil || source != tombGateSource {
 		return false
 	}
-	_, _, in := tombGateWindow().Current(rt.Now(), g.loc)
-	return !in
+	return !tombGateOpenAt(rt.Now(), g.loc)
 }
 
 /*
@@ -132,7 +152,7 @@ func (rt *Runtime) advanceTombGate(int64) []simulation.DivisionFrames {
 	if g == nil || rt.Monsters == nil {
 		return nil
 	}
-	_, _, in := tombGateWindow().Current(rt.Now(), g.loc)
+	in := tombGateOpenAt(rt.Now(), g.loc)
 	g.mu.Lock()
 	first := !g.known
 	changed := first || g.open != in

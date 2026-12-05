@@ -83,6 +83,10 @@ export interface HudView {
 		guide: boolean;
 		eventGuide: boolean;
 		hideSystemMessages: boolean;
+		// The title indication rows (#3502): the chat prefix follows
+		// the name board's own-title / other-titles switches.
+		ownTitle: boolean;
+		otherTitles: boolean;
 	};
 	/** Frame clock for gauge animation. */
 	now: number;
@@ -193,7 +197,9 @@ export function createHudView(): HudView {
 			partyBuffs: false,
 			guide: false,
 			eventGuide: false,
-			hideSystemMessages: false
+			hideSystemMessages: false,
+			ownTitle: true,
+			otherTitles: true
 		},
 		now: 0,
 		berserkActor: 0,

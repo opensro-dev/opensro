@@ -458,6 +458,9 @@ func newGameplayPlane(
 	// SRO_MAIN_MENU likewise (port-only, not native, #4962): the blob
 	// names the Main Menu entries only while the shard runs them.
 	deps.MainMenu = enterworld.MainMenuFromEnv()
+	// SRO_GRANT_NAME likewise (port-only, not native, #4959): the blob
+	// names the Grant Name entry only while the shard runs it.
+	deps.GrantName = enterworld.GrantNameFromEnv()
 	water.SetCaveSeamStep(movement.CaveSeamStepFromEnv())
 	water.SetCaveModernChase(movement.CaveModernChaseFromEnv())
 	water.SetCaveObstacleEscape(movement.CaveObstacleEscapeFromEnv())
@@ -562,6 +565,8 @@ func newGameplayPlane(
 	items.GuildWars = warAuthority
 	items.GuildWarKill = guildWars.RecordKill
 	guildWars.Near = items.GuildWarMastersNear
+	guildWars.InFlagWarWorld = guild.TimedEventWorld
+	guildWars.InBattleArenaWorld = guild.BattleArenaWorld
 	unions.GuildWars = warAuthority
 
 	communitySeeds := community.SeedFramesFunc(presence, deps.Letters)
@@ -611,6 +616,8 @@ func newGameplayPlane(
 	guildInvites.Unions = unions
 	guildInvites.Wars = items.Fortresses
 	mentorInvites := mentor.NewInviteRuntime(deps, presence)
+	mentorInvites.UseLivePose(items.LiveSpawnFor)
+	mentorInvites.StorageKeeperInReach = items.StorageKeeperInReach
 	deps.OnCharacterLevelChanged = func(character *enterworld.Character) {
 		mentorInvites.NotifyMemberLevel(ownedShard.ID, character)
 	}
@@ -686,6 +693,8 @@ func newGameplayPlane(
 	wireUniqueStatus(game, authorityStore)
 	// The Unique History answer (port-only, #4961; uninstalled while off).
 	wireUniqueHistory(game, authorityStore)
+	// The Dynamic Ranking answer (port-only, #4960; uninstalled while off).
+	wireDynamicRanking(game, authorityStore)
 	// The Activity Honor engine (port-only, SRO_ACTIVITY_HONOR; nil while off).
 	if game.honorEngine, err = openHonorEngine(game, authorityStore); err != nil {
 		return nil, err

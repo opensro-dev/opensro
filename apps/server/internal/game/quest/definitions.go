@@ -142,7 +142,11 @@ Authored mechanics keyed by codename. Definition resolves media-owned fields.
 ================
 */
 type QuestSpec struct {
-	TimeLimitMinutes uint8
+	// TimeLimitSeconds is the quest's time limit in the questdata's own
+	// unit, seconds (#5740): the timed class's limit goes into the
+	// record's counter unchanged, so QNO_WC_SMITH_1 and
+	// QNO_KT_ACCESSORY_1 allow 120 seconds, not 120 minutes.
+	TimeLimitSeconds uint16
 	TimeoutSymbol    string
 	DayOrNight       uint8
 	PeriodStartLimit uint32
@@ -218,12 +222,15 @@ type QuestSpec struct {
 	// class's own byte): in an auto-share party the kill counts for one
 	// holder at a time in turn (0, also unset), every near holder
 	// (1/4/5), or the killer only (2/3). Gather missions ride the same
-	// share. Zero is the rotation, the common case: across the original
-	// quest script's 542 quests the setters are the later Arabian,
-	// Forgotten-World and temple quests (106 at 5, 20 at 1), none of
-	// which this client's catalog ships, and no compiled quest class
-	// writes the byte - so every spec here leaves it zero until a
-	// share-bearing quest is authored, byte included.
+	// share. Byte 1 is also the party-quest byte (StartParty): the
+	// offer and every kill or gathering drop of a carrier require a
+	// party sharing experience and items. Zero is the rotation, the
+	// common case: across the original quest script's 542 quests the
+	// setters are the later Arabian, Forgotten-World and temple quests
+	// (106 at 5, 20 at 1), none of which this client's catalog ships,
+	// and no compiled quest class writes the byte - so every spec here
+	// leaves it zero until a share-bearing quest is authored, byte
+	// included.
 	DivideType uint8
 	Repeatable bool
 	// KindByte is the wire u10 the CIFQuestReward content button
@@ -547,6 +554,29 @@ type Definition struct {
 	completeForgetsIDs     []uint32
 }
 
+// divideTypeStartParty is the DivideType byte (LuaSetDivideType 1)
+// whose quests are party quests: the native divide type's own party
+// test gates their offer and their counting on a party sharing
+// experience and items.
+const divideTypeStartParty uint8 = 1
+
+/*
+================
+StartParty
+
+Whether the quest is a party quest: the giver offers it only to a
+member of a party sharing experience and items, and each kill and
+gathering drop counts only while its holder stands in such a party.
+No other divide type carries a start or counting condition - in the
+native script only DivideType 1's test asks for the party, so a
+holder of any other share mode counts alone exactly as the share
+itself already provides.
+================
+*/
+func (def *Definition) StartParty() bool {
+	return def.DivideType == divideTypeStartParty
+}
+
 /*
 ================
 windowKindByte
@@ -614,7 +644,7 @@ func LoadDefinitions(catalog *Catalog, items enterworld.ItemRefSource) (*Definit
 		if spec.DayOrNight > 2 || spec.PeriodStartLimit > 0 && spec.DayOrNight == 0 || spec.DayOrNight > 0 && len(spec.Stages) > 0 {
 			return nil, fmt.Errorf("quest %s has unsupported calendar conditions", spec.Codename)
 		}
-		if spec.TimeLimitMinutes > 0 && (spec.TimeoutSymbol == "" || len(spec.Stages) > 0) {
+		if spec.TimeLimitSeconds > 0 && (spec.TimeoutSymbol == "" || len(spec.Stages) > 0) {
 			return nil, fmt.Errorf("quest %s timed lifecycle lacks an authored abort contract", spec.Codename)
 		}
 		if spec.MaxCompletions > 15 {

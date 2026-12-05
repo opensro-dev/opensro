@@ -187,6 +187,14 @@ export interface ExperimentalOptions {
 	// adds its Main Menu entry; with the shard's flag off no answer comes and
 	// the window only waits. Off unless turned on, so each player opts in.
 	readonly uniqueHistory: boolean;
+	// Port-only, not native: the Dynamic Ranking window (dynamic-ranking-hud.ts)
+	// lists the shard's top players by level and unique kills from its
+	// answer (0x3FDC, server SRO_DYNAMIC_RANKING), asked for when the
+	// window opens, a board is picked, and while it stays open (0x7FDC).
+	// The row adds its Main Menu entry; with the shard's flag off no
+	// answer comes and the window only waits. Off unless turned on, so
+	// each player opts in.
+	readonly dynamicRanking: boolean;
 	// Port-only, not native: the Consignment Market (market-hud.ts) sells
 	// while the seller is offline (server SRO_CONSIGNMENT). The row adds
 	// its System menu entry; the window itself also opens from its button
@@ -363,6 +371,12 @@ export interface ExperimentalOptions {
 	// menu offers none of them. The server sides it with SRO_MAIN_MENU;
 	// with that off the entries stay absent whatever this row says.
 	readonly mainMenu: boolean;
+	// Port-only, not native (#4959): the Main Menu's Grant Name entry,
+	// opening the Title window. Off unless turned on; off, the menu
+	// lists no entry and no title choice can be sent from it. The
+	// server sides it with SRO_GRANT_NAME; with that off the entry
+	// stays absent whatever this row says.
+	readonly grantName: boolean;
 	// Port-only, not native (#3530): the Job Honor Rank window over the
 	// honor feed. Off unless turned on; off, the System menu has no
 	// honor entry and the window never opens. The server sides it with
@@ -601,6 +615,7 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		uniqueDamageRank: enabled( "uniqueDamageRank" ),
 		uniqueStatus: enabled( "uniqueStatus" ),
 		uniqueHistory: enabled( "uniqueHistory" ),
+		dynamicRanking: enabled( "dynamicRanking" ),
 		consignmentMarket: enabled( "consignmentMarket" ),
 		vHidesCompanions: enabled( "vHidesCompanions" ),
 		exchangeClickShortcuts: record.exchangeClickShortcuts !== false,
@@ -636,6 +651,7 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		sroMacro: record.sroMacro !== false,
 		eventCalendar: enabled( "eventCalendar" ),
 		mainMenu: enabled( "mainMenu" ),
+		grantName: enabled( "grantName" ),
 		jobHonor: enabled( "jobHonor" ),
 		attendanceCalendar: enabled( "attendanceCalendar" ),
 		maintenanceNotice: enabled( "maintenanceNotice" ),

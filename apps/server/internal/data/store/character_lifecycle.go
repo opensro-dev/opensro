@@ -36,6 +36,68 @@ var (
 	ErrCharacterNameConflict = errors.New("character name already exists")
 )
 
+// The character lifecycle facts the store reports to its installed
+// sink: a record installed by CreateCharacter, a record archived by
+// the deletion reap. Kind carries one of these two words.
+const (
+	CharacterEventCreated = "created"
+	CharacterEventDeleted = "deleted"
+)
+
+/*
+================
+CharacterEvent
+
+CharacterEvent is one committed character lifecycle fact: the record
+existed (creation) or stopped existing (deletion) under the store
+lock, so no creation or deletion can be missed by construction (the
+ledger doors' argument). Level is the record's level at the fact.
+================
+*/
+type CharacterEvent struct {
+	Kind     string
+	Division string
+	Account  string
+	Name     string
+	Level    int64
+}
+
+/*
+================
+SetCharacterEventSink
+
+SetCharacterEventSink installs the lifecycle observer (the operator
+history journal, at composition). The sink runs under the store lock:
+it must only enqueue, never block and never call back into the store.
+Nil, the default, records nothing.
+================
+*/
+func (s *Store) SetCharacterEventSink(sink func(CharacterEvent)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.characterEventSink = sink
+}
+
+/*
+================
+noteCharacterEventLocked
+
+noteCharacterEventLocked reports one committed fact to the sink. The
+caller holds the store lock and has just committed the fact. Runtime
+actors are not characters and never report.
+================
+*/
+func (s *Store) noteCharacterEventLocked(kind, divisionID string, c *domain.Character) {
+	if s.characterEventSink == nil || c == nil || c.RuntimeOnly {
+		return
+	}
+	level := int64(1)
+	if c.Level != nil && *c.Level > 1 {
+		level = *c.Level
+	}
+	s.characterEventSink(CharacterEvent{Kind: kind, Division: divisionID, Account: c.AccountID, Name: c.Name, Level: level})
+}
+
 /*
 ================
 CharacterNameShapeValid
@@ -242,6 +304,7 @@ func (s *Store) CreateCharacter(divisionID, accountID string, c *domain.Characte
 	s.beginNewCharacterLocked(c)
 	s.changes.nextCharID[divisionID] = true
 	s.finishDoorLocked("create-character "+c.Name, false, []*domain.Character{c})
+	s.noteCharacterEventLocked(CharacterEventCreated, divisionID, c)
 	return nil
 }
 

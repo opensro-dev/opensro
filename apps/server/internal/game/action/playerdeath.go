@@ -64,6 +64,19 @@ func (rt *Runtime) settlePlayerDeathInDoor(division string, c *enterworld.Charac
 	// corpse and its EXP loss, drop and PK relief are one durable
 	// transition; packet routing happens after the door closes.
 	cost := rt.settleDeathCostInDoor(division, c, killer, now)
+	// The death is settled (kind stamped, cost committed): the game
+	// log's character event rides out here, enqueue-only like every
+	// door-side journal hook.
+	if rt.RecordCharacterDeath != nil {
+		killerName := ""
+		if killer.player != nil {
+			killerName = killer.player.Name
+		}
+		if killer.player == nil && killer.monster != nil {
+			killerName = killer.monster.Ref.Codename
+		}
+		rt.RecordCharacterDeath(division, c, c.DeathKind, killerName)
+	}
 	effects = append(effects, cost.public...)
 	progression = cost.actor
 	// The death's cost reads the interaction state the player died in

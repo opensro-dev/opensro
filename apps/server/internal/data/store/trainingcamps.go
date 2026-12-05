@@ -56,6 +56,14 @@ const (
 	// campHonorRankingLimit caps the division Honor Ranking table at 50 entries
 	// (domain.HonorRankingLimit, shared with port-only Activity Honor).
 	campHonorRankingLimit = domain.HonorRankingLimit
+	// campMemberKindAssistant and campMemberKindStudent are the member
+	// classes an admission can install (the member record's kind byte;
+	// kind 0 is the master, installed only by OpenCamp).
+	campMemberKindAssistant = 1
+	campMemberKindStudent   = 2
+	// campMemberTotalCap is the camp's whole-roster ceiling (master,
+	// assistants and students together).
+	campMemberTotalCap = 8
 )
 
 /*
@@ -118,9 +126,10 @@ func (door storeCampDoor) CampOfCharacter(divisionID string, characterID int64) 
 ================
 AdmitStudent
 
-AdmitStudent appends one student to the master's existing camp. The gameplay
-layer supplies version-specific level/capacity policy, and this door applies
-it together with relationship and lifecycle invariants under one lock.
+AdmitStudent appends one member of the supplied class to the master's
+existing camp. The gameplay layer supplies version-specific class, level
+and capacity policy, and this door applies it together with relationship
+and lifecycle invariants under one lock.
 ================
 */
 func (door storeCampDoor) AdmitStudent(
@@ -136,9 +145,11 @@ func (door storeCampDoor) AdmitStudent(
 		admission.StudentCharID < 1 ||
 		admission.MasterCharID == admission.StudentCharID ||
 		admission.MasterMinLevel < 1 ||
-		admission.StudentMaxLevel < 1 ||
-		admission.StudentLimit < 1 ||
-		admission.StudentLimit > 7 {
+		admission.MemberKind != campMemberKindAssistant && admission.MemberKind != campMemberKindStudent ||
+		admission.MemberMinLevel < 1 ||
+		admission.MemberMaxLevel < admission.MemberMinLevel ||
+		admission.MemberLimit < 1 ||
+		admission.MemberLimit > 7 {
 		return refused, false
 	}
 	master := s.characterByIDLocked(divisionID, admission.MasterCharID)
@@ -148,7 +159,8 @@ func (door storeCampDoor) AdmitStudent(
 	}
 	studentLevel := resolvedCharacterLevel(student)
 	if resolvedCharacterLevel(master) < admission.MasterMinLevel ||
-		studentLevel > admission.StudentMaxLevel {
+		studentLevel < admission.MemberMinLevel ||
+		studentLevel > admission.MemberMaxLevel {
 		return refused, false
 	}
 	if _, joined := door.campOfCharacterLocked(divisionID, student.ID); joined {
@@ -165,13 +177,13 @@ func (door storeCampDoor) AdmitStudent(
 	}
 	members := s.campMembers[divisionID][campID]
 
-	studentCount := 0
+	classCount := 0
 	for _, member := range members {
-		if member.Kind == 2 {
-			studentCount++
+		if member.Kind == admission.MemberKind {
+			classCount++
 		}
 	}
-	if studentCount >= admission.StudentLimit || len(members) >= 8 {
+	if classCount >= admission.MemberLimit || len(members) >= campMemberTotalCap {
 		return refused, false
 	}
 
@@ -183,7 +195,7 @@ func (door storeCampDoor) AdmitStudent(
 	copy(next, members)
 	next = append(next, domain.TrainingCampMemberRecord{
 		CharID:     student.ID,
-		Kind:       2,
+		Kind:       admission.MemberKind,
 		JoinedAtMs: nowMs,
 		JoinLevel:  uint8(studentLevel),
 	})
@@ -205,7 +217,8 @@ The NPC's camp opening (v1.150 0x72EC; the reference server's opening check
 runs first, then its camp creation burns the fee and answers). The check's
 order: alive (0x6807),
 level (0x6809), gold (0x680A), already in a camp (0x6812), and TimedJob (2, 7)'s
-7-day reopen wait after a disband (0x681C).
+7-day reopen wait after a disband (0x681C); then the lane's storage-keeper
+test, before any gold moves.
 ================
 */
 func (door storeCampDoor) OpenCamp(divisionID string, opening domain.TrainingCampOpening) (domain.TrainingCampOpenResult, domain.TrainingCampOpenRefusal) {
@@ -252,6 +265,11 @@ func (door storeCampDoor) OpenCamp(divisionID string, opening domain.TrainingCam
 				RemainingSeconds: uint32(campReopenCooldownSec - elapsedSec),
 			}, domain.TrainingCampOpenReopenWait
 		}
+	}
+	// The keeper test runs last, as the reference server runs its NPC
+	// check after the opening validation: nothing is debited here.
+	if !opening.KeeperInReach {
+		return refused, domain.TrainingCampOpenNoKeeper
 	}
 
 	s.beginDoorLocked(master)
@@ -445,9 +463,8 @@ func (door storeCampDoor) DisbandCamp(divisionID string, masterCharID int64, now
 LeaveCamp
 
 The v1.188 server's leave request, submitted through its shared
-leave-or-ban command:
- 1. Member must belong to a camp (0x680B -> 0x0B) and be alive
-    (0x6807 -> 0x07).
+leave-or-ban command, which asks for no life:
+ 1. Member must belong to a camp (0x680B -> 0x0B).
  2. Founding master cannot leave via 0x7785 (0x6816 -> 0x16).
  3. At least 24 hours (86,400 s = 0x15180 in the server's join-cooldown
     test) must have elapsed since JoinedAtMs (0x6821 -> 0x21).
@@ -462,9 +479,6 @@ func (door storeCampDoor) LeaveCamp(divisionID string, memberCharID int64, nowMs
 	memberChar := s.characterByIDLocked(divisionID, memberCharID)
 	if memberChar == nil || memberChar.DeletePending {
 		return domain.TrainingCampLeaveResult{Refusal: domain.TrainingCampLeaveUnavailable}
-	}
-	if charactervitals.CurrentHP(memberChar) == 0 {
-		return domain.TrainingCampLeaveResult{Refusal: domain.TrainingCampLeaveDead}
 	}
 	campID, joined := door.campOfCharacterLocked(divisionID, memberCharID)
 	camp, exists := s.camps[divisionID][campID]
@@ -515,9 +529,8 @@ func (door storeCampDoor) LeaveCamp(divisionID string, memberCharID int64, nowMs
 KickMember
 
 The v1.188 server's kick request, submitted through its shared
-leave-or-ban command:
- 1. Master must belong to a camp (0x680B -> 0x0B) and be alive
-    (0x6807 -> 0x07).
+leave-or-ban command, which asks for no life:
+ 1. Master must belong to a camp (0x680B -> 0x0B).
  2. Requester must be the camp's master (0x6816 -> 0x16).
  3. Target must exist in the same camp by case-insensitive name
     (the server's member-by-name lookup: 0x6815 -> 0x15) and not be the
@@ -535,9 +548,6 @@ func (door storeCampDoor) KickMember(divisionID string, masterCharID int64, targ
 	master := s.characterByIDLocked(divisionID, masterCharID)
 	if master == nil || master.DeletePending {
 		return domain.TrainingCampKickResult{Refusal: domain.TrainingCampKickUnavailable}
-	}
-	if charactervitals.CurrentHP(master) == 0 {
-		return domain.TrainingCampKickResult{Refusal: domain.TrainingCampKickDead}
 	}
 	campID, joined := door.campOfCharacterLocked(divisionID, masterCharID)
 	camp, exists := s.camps[divisionID][campID]

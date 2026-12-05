@@ -78,6 +78,8 @@ export const OFF = Object.freeze( {
 	uniqueStatus: false,
 	// Off by default: each player opts in to the Unique History window (#4961).
 	uniqueHistory: false,
+	// Off by default: each player opts in to the Dynamic Ranking window (#4960).
+	dynamicRanking: false,
 	// Off by default: each player opts in to the market's menu entry (#3529).
 	consignmentMarket: false,
 	// Off by default: V hides only monsters and players, as the original does.
@@ -159,6 +161,7 @@ export const OFF = Object.freeze( {
 	// Off by default (#4962): the Main Menu entries are port-only; off,
 	// the menu offers none of them.
 	mainMenu: false,
+	grantName: false,
 	jobHonor: false,
 	// Off by default (#3255): the Attendance Calendar is port-only; off,
 	// the System menu has no attendance entry.
