@@ -77,12 +77,13 @@ func (rt *Runtime) HandleExchangeRequest(division string, c *enterworld.Characte
 	nowMs := rt.Now().UnixMilli()
 	// The asker's own interaction state, ahead of the reach (the
 	// native door's order): a dead asker, and one keeping a stall of
-	// their own, is busy; a stall visitor gets the stall refusal; an
-	// asker already inside an exchange hears nothing at all; and an
-	// asker with an ask still out cancels it and asks again. An NPC
-	// window or the Open Market would refuse here too, but the port
-	// keeps no such per-player window state to judge.
-	if !enterworld.CharacterAlive(c) || rt.Stalls.Keeping(division, c.Name) {
+	// their own or holding an NPC's function window, is busy; a stall
+	// visitor gets the stall refusal; an asker already inside an
+	// exchange hears nothing at all; and an asker with an ask still
+	// out cancels it and asks again. The Open Market's window would
+	// refuse here too, but the client opens that window without a
+	// frame, so the server keeps no such state to judge (#5748).
+	if !enterworld.CharacterAlive(c) || rt.Stalls.Keeping(division, c.Name) || rt.npcWindowOpen(division, c.Name) {
 		return refuse(wire.ExchangeErrAskerBusy)
 	}
 	if _, visiting := rt.Stalls.Visiting(division, c.Name); visiting {
@@ -101,6 +102,7 @@ func (rt *Runtime) HandleExchangeRequest(division string, c *enterworld.Characte
 	if rt.Exchanges.Trading(division, target.Name) ||
 		rt.Exchanges.Pending(division, target.Name, nowMs) ||
 		rt.ProposalPending != nil && rt.ProposalPending(division, target.Name) ||
+		rt.npcWindowOpen(division, target.Name) ||
 		rt.Stalls.Keeping(division, target.Name) {
 		return refuse(wire.ExchangeErrBusy)
 	}
@@ -111,6 +113,23 @@ func (rt *Runtime) HandleExchangeRequest(division string, c *enterworld.Characte
 	prompt := wire.NewWriter(5).U8(exchangePromptKind).U32(enterworld.ObjectIDForCharacter(c)).Payload()
 	rt.PushCharacterFrames(division, target.Name, []wire.Frame{{Opcode: opInvitationProposal, Payload: prompt}})
 	return OpResult{}
+}
+
+/*
+================
+npcWindowOpen
+
+Whether the character holds an NPC's function window: natively the
+interaction byte's NPC states gate the exchange on both sides
+(#5748), and the port's window fact is the selection store's - the
+same fact the movement lane weighs. The Open Market's window state
+has no server fact to read (the client opens that window without a
+frame and the stall network answers stateless searches), so it
+stays unjudged at this door.
+================
+*/
+func (rt *Runtime) npcWindowOpen(division, name string) bool {
+	return rt.Selected != nil && rt.Selected.AnyFunctionOpen(division, name)
 }
 
 /*
