@@ -59,7 +59,9 @@ const device = runtime + "renderer/device/device.ts",
 const pipelines = runtime + "renderer/device/pipelines.ts",
 	images = runtime + "renderer/device/images.ts",
 	geometry = runtime + "renderer/device/geometry.ts";
-const ui = runtime + "renderer/device/ui.ts", uiBridge = runtime + "platform/ui/ui.ts";
+const ui = runtime + "renderer/device/ui.ts",
+	uiAnchors = runtime + "renderer/device/ui-anchors.ts",
+	uiBridge = runtime + "platform/ui/ui.ts";
 const flares = runtime + "renderer/device/flares.ts";
 const bugReport = runtime + "bug-report/bug-report.ts",
 	buildInfo = runtime + "build-info/build-info.ts",
@@ -148,6 +150,7 @@ const deviceInternals = [
 	geometryUploads,
 	bufferSlabs,
 	ui,
+	uiAnchors,
 	flares,
 	thunder,
 	timing,
@@ -374,7 +377,7 @@ for (
 		"writeTexture",
 		"copyExternalImageToTexture"
 	]
-) rules[name].push( ui );
+) rules[name].push( ui, uiAnchors );
 for (
 	const name of [
 		"createShaderModule",

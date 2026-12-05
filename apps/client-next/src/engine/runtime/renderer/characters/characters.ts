@@ -28,6 +28,7 @@ poses, then build each planned batch in submission order.
 */
 import type { ActorClocks, CharacterActor, CharacterAttachment, CharacterModel } from "@/engine/contracts/character";
 import type { Degradation } from "@/engine/contracts/network";
+import type { LabelPoints } from "@/engine/foundation/ui/world-labels";
 import type { PresentationRandom } from "@/engine/contracts/presentation-random";
 import type { FrameWork, RenderFrameProbe } from "@/engine/contracts/runtime";
 import type { DungeonBlockLight } from "@/engine/contracts/scene";
@@ -266,6 +267,17 @@ export function createCharacters( random?: PresentationRandom ) {
 		*/
 		labelAnchors( origin: number, view: Float32Array, width: number, height: number, gids: ReadonlySet<number> ) {
 			return owners.queries.labelAnchors( origin, view, width, height, gids );
+		},
+		/*
+		================
+		labelPoints
+
+		Write retained actor label points for the GPU projection
+		(character-queries.ts).
+		================
+		*/
+		labelPoints( origin: number, gids: ReadonlySet<number>, points: LabelPoints ) {
+			return owners.queries.labelPoints( origin, gids, points );
 		},
 		/*
 		================

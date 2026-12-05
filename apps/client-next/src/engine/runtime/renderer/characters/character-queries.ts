@@ -15,6 +15,7 @@ never advance a simulation clock.
 */
 import type { CharacterActor } from "@/engine/contracts/character";
 import { characterLabelHeight } from "@/engine/foundation/ui/character-labels";
+import { type LabelPoints, pushLabelPoint } from "@/engine/foundation/ui/world-labels";
 import { multiply } from "@/engine/foundation/math/pose-math";
 import { nativeModelOffset } from "@/engine/foundation/rendering/world-math";
 import type { ActorPublication } from "./actor-publication";
@@ -48,6 +49,8 @@ export function createCharacterQueries(
 ) {
 	// The projected label point, reused (labelAnchors).
 	const clip = new Float64Array( CLIP_WORDS );
+	// The frame's transform cache (labelPoints), cleared and reused.
+	const pointTransforms = new Map<number, Float32Array>();
 
 	/*
 	================
@@ -166,6 +169,26 @@ export function createCharacterQueries(
 				result.set( gid, [ (clip[0]! / w + 1) * width / 2, (1 - clip[1]! / w) * height / 2, clip[2]! / w ] );
 			}
 			return result;
+		},
+		/*
+		================
+		labelPoints
+
+		The retained actors' label points, region-relative, into points: the
+		UI vertex stage projects them (world-labels.ts).
+		================
+		*/
+		labelPoints( origin: number, gids: ReadonlySet<number>, points: LabelPoints ): LabelPoints {
+			const rows = publication.snapshots.index;
+			pointTransforms.clear();
+			points.count = 0;
+			for ( const gid of gids ) {
+				const actor = rows.get( gid );
+				if ( !actor || actor.attachment || (actor.opacity ?? 1) <= 0 ) continue;
+				const point = labelPoint( actor, rows, origin, pointTransforms );
+				if ( point ) pushLabelPoint( points, gid, point );
+			}
+			return points;
 		},
 		/*
 		================

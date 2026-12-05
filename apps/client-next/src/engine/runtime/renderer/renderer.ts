@@ -23,7 +23,7 @@ import {
 import { uiTextureResidency } from "@/engine/foundation/rendering/ui-texture-residency";
 import { cameraBasis } from "@/engine/foundation/rendering/world-math";
 import { createPortrait } from "./characters/portrait";
-import { createLabelProjection } from "@/engine/foundation/ui/character-labels";
+import { clearLabelPoints, createLabelPoints, createWorldLabelProjection } from "@/engine/foundation/ui/world-labels";
 import { damageTextAssets, damageTextQuads } from "@/engine/foundation/ui/damage-text";
 import { pickDestination } from "@/engine/foundation/rendering/pick-destination";
 import type { PresentationRandom } from "@/engine/contracts/presentation-random";
@@ -344,8 +344,9 @@ export function createRenderer(
 		};
 	}
 	const uiPreparation = createUiPreparation();
-	// Last frame's placed labels: a still label keeps its packed GPU records.
-	const labelProjection = createLabelProjection();
+	// World labels the UI vertex stage projects (world-labels.ts): a still
+	// label keeps its packed GPU records through a camera move.
+	const labelProjection = createWorldLabelProjection(), labelPoints = createLabelPoints();
 	let uiProduct: ReturnType<typeof prepareUi> | null = null;
 	const uiTextures = new Map<string, UiTexture>(), dirtyUi = new Set<string>();
 	let residentUi = new Set<string>(), residentUiProduct: ReturnType<typeof prepareUi> | null = null;
@@ -1066,14 +1067,8 @@ export function createRenderer(
 					labelProjection.project(
 						uiScene,
 						preview || !anchored?.size ?
-							new Map() :
-							characters.labelAnchors(
-								scene.originRegion,
-								scene.matrix,
-								uiScene.width,
-								uiScene.height,
-								anchored!
-							),
+							clearLabelPoints( labelPoints ) :
+							characters.labelPoints( scene.originRegion, anchored!, labelPoints ),
 						preview ? undefined : { origin: scene.originRegion, matrix: scene.matrix },
 						damage
 					) :
@@ -1247,7 +1242,7 @@ export function createRenderer(
 					staleDraws.single( "mesh", meshDraw ?? undefined ),
 					surface.depth(),
 					[ ...opaqueWorld, ...transparentWorld ],
-					device.ui( projectedUi, viewport.width ),
+					device.ui( projectedUi, viewport.width, labelProjection.anchors() ),
 					preview ? device.geometry()!.hdrPreview( liveCharacters ) : [],
 					scene.flares && video.records[video.active][10] === 1 ?
 						device.flares( scene.flares, surface.depth() ) :
@@ -1341,6 +1336,11 @@ export function createRenderer(
 						} :
 						undefined
 				);
+				// Phase 7: a camera move alone should write anchor rows and the
+				// view, not label records (world-labels.ts).
+				const uiUploads = device.uiUploads?.();
+				probe?.characterCount( "ui-record-bytes", uiUploads?.recordBytes ?? 0 );
+				probe?.characterCount( "ui-anchor-bytes", uiUploads?.anchorBytes ?? 0 );
 				probe?.renderMark( "submit" );
 				if ( pending ) {
 					// The deferred pass records its second command buffer after the

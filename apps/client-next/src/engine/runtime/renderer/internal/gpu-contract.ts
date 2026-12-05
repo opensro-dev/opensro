@@ -9,7 +9,7 @@ Draw handles and the command interfaces the device owners implement
 ===========================================================================
 */
 import type { ActorSceneUpdate } from "@/engine/foundation/rendering/actor-scene-layout";
-import type { UiScene } from "@/engine/contracts/ui";
+import type { UiAnchors, UiScene, UiUploads } from "@/engine/contracts/ui";
 import type { Geometry } from "@/engine/contracts/geometry";
 import type { Disposable, RuntimePhase, Viewport } from "@/engine/contracts/runtime";
 import type { UiTexture } from "@/engine/contracts/texture";
@@ -250,7 +250,10 @@ export interface DeviceOwner extends Disposable {
 	readPortrait( id: string ): Promise<{ width: number; height: number; rgba: Uint8ClampedArray; }>;
 	uiTexture( id: string, image: UiTexture | null ): void;
 	// targetWidth: the frame's physical width, so the UI pass knows its pixels per UI unit.
-	ui( scene: UiScene | null, targetWidth?: number ): readonly UiDraw[];
+	// anchors: the rows and view placed labels name (world-labels.ts).
+	ui( scene: UiScene | null, targetWidth?: number, anchors?: UiAnchors ): readonly UiDraw[];
+	/** What the last UI prepare wrote: quad records and anchor rows (ui.ts). */
+	uiUploads?(): UiUploads;
 	// directional: light along the environment's sun direction this frame
 	// (the 3D viewer's studio light), whatever the Experimental stage says.
 	worldView(
