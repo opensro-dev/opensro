@@ -51,11 +51,14 @@ export type PoseLayer = {
 sampled
 
 Whether the GPU pass takes layer: it has a clip, and a weight or a clock
-that can give it one.
+that ramps one in. A clocked layer that has faded to zero (or is still
+falling) never contributes again: counted, a chase's spent run, stop and
+attack crossfades passed MAX_GPU_LAYERS and the pose was refused.
 ================
 */
 function sampled( layer: PoseLayer ): layer is PoseLayer & { clip: CharacterClip; } {
-	return !!layer.clip && (layer.weight !== 0 || layer.clock !== undefined);
+	if ( !layer.clip ) return false;
+	return layer.weight !== 0 || (layer.clock !== undefined && layer.clock.weightRate > 0);
 }
 
 /*
