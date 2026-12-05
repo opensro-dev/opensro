@@ -150,6 +150,31 @@ func (t *TextdataMagicOptions) MagicOptionByCodenameDegree(codename string, degr
 
 /*
 ==================
+MagicOptionByCodename
+
+MagicOptionByCodename resolves a row by its MATTR_* codename alone,
+the lowest param id when several degrees carry it: the tag a
+codename dispatches on is degree-invariant, so any of its rows
+answers for the codename (the worn title's option join,
+internal/game/combat/titleoptions.go).
+==================
+*/
+func (t *TextdataMagicOptions) MagicOptionByCodename(codename string) (*MagicOptionRow, bool) {
+	t.once.Do(t.load)
+	var best *MagicOptionRow
+	for _, row := range t.byParamID {
+		if row.OptionName != codename {
+			continue
+		}
+		if best == nil || row.ParamID < best.ParamID {
+			best = row
+		}
+	}
+	return best, best != nil
+}
+
+/*
+==================
 AllMagicOptions
 
 AllMagicOptions publishes the bounded immutable reference catalogue once.

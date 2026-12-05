@@ -377,6 +377,9 @@ func playerStatsWithModifiers(
 		return Stats{}, Loadout{}, err
 	}
 	writes = append(writes, avatarWrites...)
+	// The worn title's magic option rides as its own keeper source
+	// (titleoptions.go); untitled it writes nothing.
+	writes = append(writes, titleOptionWrites(character, catalogs.MagicOptions)...)
 	// Option 390's flat half rides the keeper like any other owner's
 	// writes, under each group's own source (setbonus.go).
 	for _, effect := range setEffects {
@@ -399,6 +402,9 @@ func playerStatsWithModifiers(
 	// Option 390's percent half lands in the same buckets the learned
 	// real projection filed, after both rank branches converge.
 	applySetStatusResistance(&out.StatusResistance, setEffects)
+	// The worn title's status resistances land in the same buckets
+	// (titleoptions.go).
+	applyTitleStatusResistance(&out.StatusResistance, character)
 	out.SkillParameters = power
 	writes = append(writes, passives...)
 	// Source identity belongs to an application, not a parameter number. A

@@ -22,6 +22,7 @@ import (
 	"opensro.online/server/internal/data/store"
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/action"
+	"opensro.online/server/internal/game/combat"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/loot"
@@ -176,6 +177,13 @@ func loadAuthorityTextdata(devPaths enterworld.DevPaths) (authorityTextdata, err
 	if err := title.InitTitles(textdataDir); err != nil {
 		return authorityTextdata{}, err
 	}
+	// Later-native (#3502 slice D): the worn titles' magic options,
+	// audited against this build's magicoption table so the options
+	// it cannot apply are named at boot, not discovered missing.
+	if err := title.InitTitleOptions(textdataDir); err != nil {
+		return authorityTextdata{}, err
+	}
+	auditTitleOptions(textdata.MagicOptions)
 	textdata.Items.ApplyAttackPetExpansion()
 	// Port-only, not native: raise configured stack caps before any owner
 	// reads a reference row. Unset keeps every itemdata cap.
@@ -235,6 +243,35 @@ func loadAuthorityTextdata(devPaths enterworld.DevPaths) (authorityTextdata, err
 		return quest.LoadDefinitions(questCatalog, enterworld.NewTextdataItems(questCatalog.Dir()))
 	})
 	return authorityTextdata{catalogs: textdata, loadQuests: loadQuests}, nil
+}
+
+/*
+================
+auditTitleOptions
+
+Names the title options this build cannot apply: a title option
+whose codename the v1.150 magicoption table carries no row for
+(the move-speed, critical and party-damage titles among them)
+grants nothing while worn, and that is owed at boot as one line,
+not discovered title by title. The deferred families are recorded
+on #3502.
+================
+*/
+func auditTitleOptions(source *enterworld.TextdataMagicOptions) {
+	codenames := title.OptionCodenames()
+	if len(codenames) == 0 || source == nil {
+		return
+	}
+	var unapplied []string
+	for _, codename := range codenames {
+		if !combat.TitleOptionApplies(codename, source) {
+			unapplied = append(unapplied, codename)
+		}
+	}
+	if len(unapplied) > 0 {
+		log.Infof("titles: %d of %d title option codenames apply in this build; unapplied: %s",
+			len(codenames)-len(unapplied), len(codenames), strings.Join(unapplied, ", "))
+	}
 }
 
 // crestMarksSubdir is the marks directory's name inside a shard's
