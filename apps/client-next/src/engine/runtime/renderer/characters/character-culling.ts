@@ -19,10 +19,10 @@ import { hypot3 } from "@/engine/foundation/math/hypot";
 import type { ActorTransforms } from "./actor-transforms";
 import type { CharacterModels } from "./character-models";
 import type { CharacterPoses } from "./character-poses";
-import type { PrepareFrame } from "./character-types";
+import type { ModelResource, PrepareFrame } from "./character-types";
 
 // A body volume (the native height slider) grows the sphere by this much.
-const BODY_VOLUME_SCALE = 1.2;
+export const BODY_VOLUME_SCALE = 1.2;
 // A prepared frustum: six planes of five words (normal, distance, length).
 const FRUSTUM_WORDS = 30;
 const PLANE_WORDS = 5;
@@ -111,6 +111,21 @@ function sphereViolation( frusta: Frusta, sphere: Float64Array ): number {
 		violation = Math.min( violation, worst );
 	}
 	return violation;
+}
+
+/*
+================
+gpuCullable
+
+Whether actor's batch is culled on the GPU (instance-cull.ts) rather
+than here: a world frame on a device that culls instances, an opaque
+model at full opacity. Such a body is admitted whatever the view, so a
+turning camera changes no batch.
+================
+*/
+export function gpuCullable( frame: PrepareFrame, resource: ModelResource, actor: CharacterActor ): boolean {
+	if ( frame.preview || !frame.geometry.instanceCullAvailable?.() ) return false;
+	return !resource.effect && !resource.plan.blended && frame.opacity( actor ) >= 1;
 }
 
 /*
@@ -312,6 +327,17 @@ export function createCharacterCulling( models: CharacterModels, poses: Characte
 
 	/*
 	================
+	chainResident
+
+	Whether actor's whole chain is resident (it can be drawn at all).
+	================
+	*/
+	function chainResident( frame: PrepareFrame, actor: CharacterActor ): boolean {
+		return cullSphere( actor, frame.chains, frame.origin, sphere );
+	}
+
+	/*
+	================
 	chainInView
 
 	Whether actor's culling sphere meets one of frusta (any, with none);
@@ -337,7 +363,9 @@ export function createCharacterCulling( models: CharacterModels, poses: Characte
 		selectBodies( frame: PrepareFrame, frusta: Frusta ) {
 			const opacity = frame.opacity;
 			return frame.frameActors.filter( actor => {
-				if ( opacity( actor ) <= 0 || models.get( actor.model )?.plan.emission ) return false;
+				const resource = models.get( actor.model );
+				if ( opacity( actor ) <= 0 || resource?.plan.emission ) return false;
+				if ( resource && gpuCullable( frame, resource, actor ) && chainResident( frame, actor ) ) return true;
 				return chainInView( frame, actor, frusta ) === true;
 			} );
 		},

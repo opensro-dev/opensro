@@ -51,6 +51,7 @@ import { createSocketPass, createSocketPipeline, type SocketPass } from "./socke
 import { createClothPass } from "./cloth-pass";
 import { createActorTable } from "./actor-table";
 import type { ActorSceneUpdate } from "@/engine/foundation/rendering/actor-scene-layout";
+import { createInstanceCull } from "./instance-cull";
 import { createPlacementPass } from "./placement-pass";
 import type { ClothGpuPlan } from "@/engine/foundation/animation/cloth-gpu-plan";
 import type { ClothCommand } from "@/engine/foundation/animation/cloth-schedule";
@@ -155,6 +156,22 @@ export function createGeometryResources(
 		defaultSkin: stores.defaultSkin,
 		retire
 	} );
+	// GPU-culled character draws: every row kept, the survivors compacted
+	// and counted on the GPU (instance-cull.ts).
+	const instanceCull = createInstanceCull( { device: created, retire, registry, bindings, indirectDraws } );
+	// The culls a draw's count changes and release reach: the object cull's
+	// and the instance cull's, one port.
+	const drawCulls: typeof objectCull = {
+		...objectCull,
+		refresh( draw: DeviceDraw ) {
+			objectCull.refresh( draw );
+			instanceCull.refresh( draw );
+		},
+		forget( draw: DeviceDraw ) {
+			objectCull.forget( draw );
+			instanceCull.forget( draw );
+		}
+	};
 	const tables = createGeometryInstanceTables( {
 		current,
 		fail,
@@ -162,10 +179,10 @@ export function createGeometryResources(
 		stores,
 		bindings,
 		shadows,
-		objectCull,
+		objectCull: drawCulls,
 		retire
 	} );
-	const streams = createGeometryStreams( { current, registry, meshes, stores, objectCull } );
+	const streams = createGeometryStreams( { current, registry, meshes, stores, objectCull: drawCulls } );
 	const lifetime = createGeometryLifetime( {
 		current,
 		fail,
@@ -180,7 +197,7 @@ export function createGeometryResources(
 		shadows,
 		scene,
 		indexCull,
-		objectCull,
+		objectCull: drawCulls,
 		weatherParticles,
 		particles,
 		retire
@@ -338,6 +355,7 @@ export function createGeometryResources(
 		cullView( main: Float64Array, mirror: Float64Array | null ) {
 			indexCull.view( main, mirror );
 			objectCull.view( main, mirror );
+			instanceCull.view( main, mirror );
 		},
 		/*
 		================
@@ -351,6 +369,17 @@ export function createGeometryResources(
 		cullObject( draw: GeometryDraw, sphere: readonly number[] ) {
 			objectCull.adopt( liveDeviceDraw( draw ), sphere );
 		},
+		/*
+		================
+		cullInstances
+
+		Makes an opaque character draw's rows GPU-culled and compacted
+		(instance-cull.ts) against its model's radius; false when the draw
+		keeps the CPU's instance count.
+		================
+		*/
+		cullInstances: ( draw: GeometryDraw, radius: number ) => instanceCull.adopt( liveDeviceDraw( draw ), radius ),
+		instanceCullAvailable: () => instanceCull.available(),
 		drawRevision: () => DeviceDraw.revision,
 		/*
 		================
@@ -533,7 +562,8 @@ export function createGeometryResources(
 			particles?.ready,
 			indexCull.ready,
 			weatherParticles.ready,
-			objectCull.ready
+			objectCull.ready,
+			instanceCull.ready
 		] ),
 		/*
 		================
@@ -555,6 +585,7 @@ export function createGeometryResources(
 			for ( const channel of socketChannels ) channel.encode( encoder, timing );
 			cloth.encode( encoder, timing );
 			particles?.encode( encoder, timing );
+			instanceCull.encode( encoder, timing );
 			shadows.encode( encoder, timing );
 		},
 		textureOptions( nextFiltered: boolean, nextDetail: number, nextAnisotropic?: boolean ) {
@@ -612,6 +643,7 @@ export function createGeometryResources(
 			indexCull.dispose();
 			weatherParticles.dispose();
 			objectCull.dispose();
+			instanceCull.dispose();
 			stores.dispose();
 			registry.buffers.clear();
 			registry.metadata.clear();

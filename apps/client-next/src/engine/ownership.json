@@ -366,6 +366,7 @@
     "src/engine/runtime/renderer/device/skeletal-samples.ts": "src/engine/runtime/renderer/device/device.ts",
     "src/engine/runtime/renderer/device/bone-arena.ts": "src/engine/runtime/renderer/device/device.ts",
     "src/engine/runtime/renderer/device/actor-table.ts": "src/engine/runtime/renderer/device/device.ts",
+    "src/engine/runtime/renderer/device/instance-cull.ts": "src/engine/runtime/renderer/device/device.ts",
     "src/engine/runtime/renderer/device/particle-query.ts": "src/engine/runtime/renderer/device/device.ts",
     "src/engine/runtime/renderer/device/particles.ts": "src/engine/runtime/renderer/device/device.ts",
     "src/engine/runtime/renderer/device/particle-materials.ts": "src/engine/runtime/renderer/device/device.ts",

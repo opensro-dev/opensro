@@ -99,11 +99,22 @@ export function createFrame( commands: FrameCommands ): FrameOwner {
 			const draw = live[start + i]!;
 			if (
 				draw !== cached.draws[i] || draw.binding !== cached.bindings[i] ||
-				draw.indirect !== cached.indirects[i] ||
-				draw.indexCount !== cached.counts[i * 2] || draw.instanceCount !== cached.counts[i * 2 + 1]
+				draw.indirect !== cached.indirects[i] || !countsCurrent( draw, cached.counts, i )
 			) return false;
 		}
 		return true;
+	}
+	/*
+	================
+	countsCurrent
+
+	An indirect draw's recording reads its counts from its arguments: only
+	a direct draw's recorded counts can go stale.
+	================
+	*/
+	function countsCurrent( draw: GeometryDraw, counts: readonly number[], i: number ): boolean {
+		if ( draw.indirect ) return true;
+		return draw.indexCount === counts[i * 2] && draw.instanceCount === counts[i * 2 + 1];
 	}
 	/*
 	================

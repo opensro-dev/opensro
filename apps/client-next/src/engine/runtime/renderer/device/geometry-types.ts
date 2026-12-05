@@ -115,6 +115,10 @@ export type DrawMeta = {
 	// (particles.ts ParticleBinding). CPU writes keep going to
 	// instances and bones. Stable objects: binding caches compare them.
 	drawn: { instances: Binding; bones: GPUBufferBinding; };
+	// A GPU-culled character draw's compact tables (instance-cull.ts): the
+	// main pass binds these in place of drawn.instances and rowStates;
+	// shadows, picking and every writer keep the source tables.
+	compacted?: { instances: Binding; rowStates?: Binding; };
 	// A cloth mesh's vertex count, where its slot map starts in the skin
 	// table, its stream starting at twice that (cloth-stream.ts); 0 for
 	// any other draw.

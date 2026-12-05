@@ -572,6 +572,10 @@ export interface GeometryCommands {
 	// The persistent actor records' changes this frame (actor-scene-layout.ts)
 	// and the GPU table every subsystem reads them from.
 	publishActors?( update: ActorSceneUpdate ): void;
+	// GPU visibility and compaction of an opaque character draw's rows
+	// (instance-cull.ts): every row stays drawn-eligible, the GPU counts.
+	cullInstances?( draw: GeometryDraw, radius: number ): boolean;
+	instanceCullAvailable?(): boolean;
 	actorTable?(): GPUBuffer | null;
 	gpuAnimationStats?(): {
 		enabled: boolean;

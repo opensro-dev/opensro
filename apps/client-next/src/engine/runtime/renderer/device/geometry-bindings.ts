@@ -69,6 +69,7 @@ export type BindingSource = Pick<
 	| "uniform"
 	| "material"
 	| "rowStates"
+	| "compacted"
 	| "weather"
 	| "clampedSampling"
 	| "image"
@@ -126,8 +127,8 @@ That variant's own binding: 16, a draw's row states; 17, a weather draw's
 drop region.
 ================
 */
-function variantBinding( meta: Pick<DrawMeta, "rowStates" | "weather"> ): GPUBindGroupEntry[] {
-	if ( meta.rowStates ) return [ { binding: BIND_ROW_STATES, resource: meta.rowStates } ];
+function variantBinding( meta: Pick<DrawMeta, "rowStates" | "weather" | "compacted"> ): GPUBindGroupEntry[] {
+	if ( meta.rowStates ) return [ { binding: BIND_ROW_STATES, resource: meta.compacted?.rowStates ?? meta.rowStates } ];
 	return meta.weather ? [ { binding: BIND_WEATHER, resource: meta.weather } ] : [];
 }
 
@@ -256,7 +257,7 @@ export function createGeometryBindings( ports: BindingPorts ) {
 			entries: [
 				...sharedEntries( capture ),
 				{ binding: BIND_UNIFORM, resource: source.uniform },
-				{ binding: BIND_INSTANCES, resource: source.drawn.instances },
+				{ binding: BIND_INSTANCES, resource: source.compacted?.instances ?? source.drawn.instances },
 				{ binding: BIND_MATERIAL, resource: source.material },
 				...variantBinding( source ),
 				{ binding: BIND_SAMPLER, resource: source.clampedSampling ? lightmapSampler : worldSampler },

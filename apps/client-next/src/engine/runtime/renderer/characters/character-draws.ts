@@ -33,6 +33,7 @@ import type { CharacterModels } from "./character-models";
 import type { CharacterPoses } from "./character-poses";
 import type { CharacterRibbons } from "./character-ribbons";
 import { batchPoseKey, stableSlots, type CharacterRows } from "./character-rows";
+import { BODY_VOLUME_SCALE, gpuCullable } from "./character-culling";
 import type { ActorAnimation, ActorInstances, ActorScene } from "./actor-scene";
 import { ACTOR_VISIBLE_DRAWN } from "@/engine/foundation/rendering/actor-scene-layout";
 import type { GroupFrame, MaterialClocks, PrepareFrame, PrimitiveRows } from "./character-types";
@@ -192,11 +193,25 @@ export function createCharacterDraws( ports: DrawPorts ) {
 			paletteOffsets,
 			secondImage( group, p )
 		);
+		// An opaque world batch keeps every row; the GPU culls and compacts
+		// them (instance-cull.ts), so a turning camera rebuilds nothing.
+		if ( gpuCulled( frame, group ) ) frame.geometry.cullInstances?.( draw, group.resource.radius * BODY_VOLUME_SCALE );
 		const glow = primitive.equipmentGlow, clock = group.modifierClocks?.[p]?.glow;
 		if ( !rowStates || !glow || !clock ) return draw;
 		const enabled = glowEnabled( group );
 		frame.geometry.updateEquipmentGlow( draw, clock.color, clock.uv, glow.gain, glow.alphaTest, enabled );
 		return draw;
+	}
+
+	/*
+	================
+	gpuCulled
+
+	Whether group's draws are GPU-culled (gpuCullable on its first row).
+	================
+	*/
+	function gpuCulled( frame: PrepareFrame, group: GroupFrame ): boolean {
+		return !group.fading && gpuCullable( frame, group.resource, group.rows[0]! );
 	}
 
 	/*
