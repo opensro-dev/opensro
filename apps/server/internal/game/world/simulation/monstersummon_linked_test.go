@@ -128,12 +128,8 @@ func TestHaroerisSummonsLandOnNamedPlacesAndLinkTheBody(t *testing.T) {
 	body, child := created[0], created[1]
 	assertTemplePlace(t, body, god, "", 0)
 	assertTemplePlace(t, child, god, "", 1)
-	if !body.LinkedBody || body.LinkedPartnerGID != god.Gid || body.BodyStatus != monster.LinkedBodyStatus() {
-		t.Fatalf("body not linked in mode 2: %+v", body)
-	}
-	stored, _ := s.Get("summon", god.Gid)
-	if stored.LinkedPartnerGID != body.Gid || stored.LinkedBody {
-		t.Fatalf("god does not name its body: %+v", stored)
+	if body.BodyStatus != monster.LinkedBodyStatus() {
+		t.Fatalf("body not standing in mode 2: %+v", body)
 	}
 	hit, _ := s.ApplyDamage("summon", god.Gid, god.EffectiveMaxHP()/10+1)
 	second, ok := s.CommitSummon("summon", hit.Instance, templeWave("MSKILL_SD_HAROERIS_ATTACK08", templeEntry(3, 6)), *now, *now, ranges)
@@ -159,12 +155,8 @@ func TestHaroerisSummonsLandOnNamedPlacesAndLinkTheBody(t *testing.T) {
 		t.Fatalf("the strike is not in the killer's name: %+v", linked.Contributions)
 	}
 	bodyAfter, _ := s.Get("summon", body.Gid)
-	if bodyAfter.CurrentHP != 0 || bodyAfter.LinkedPartnerGID != 0 {
-		t.Fatalf("body stands or stays linked after the strike: %+v", bodyAfter)
-	}
-	godAfter, _ := s.Get("summon", god.Gid)
-	if godAfter.LinkedPartnerGID != 0 {
-		t.Fatalf("god stays linked after the strike: %+v", godAfter)
+	if bodyAfter.CurrentHP != 0 {
+		t.Fatalf("body stands after the strike: %+v", bodyAfter)
 	}
 }
 
@@ -189,8 +181,8 @@ func TestSethSummonsFollowSkillThenEntryPlaces(t *testing.T) {
 	}
 	body := created[3]
 	assertTemplePlace(t, body, god, "", 3)
-	if !body.LinkedBody || body.LinkedPartnerGID != god.Gid {
-		t.Fatalf("body not linked: %+v", body)
+	if body.BodyStatus != monster.LinkedBodyStatus() {
+		t.Fatalf("body not standing in mode 2: %+v", body)
 	}
 	hit, _ := s.ApplyDamage("summon", god.Gid, god.EffectiveMaxHP()/10+1)
 	second, ok := s.CommitSummon("summon", hit.Instance, templeWave("MSKILL_SD_SETH_ATTACK16", templeEntry(3, 6), templeEntry(3, 6)), *now, *now, ranges)
@@ -222,8 +214,8 @@ func TestLinkedBodyKilledFirstOnlyUnlinks(t *testing.T) {
 		t.Fatalf("the body's own death struck back: %+v", result.LinkedFatal)
 	}
 	godAfter, _ := s.Get("summon", god.Gid)
-	if godAfter.CurrentHP != godBefore.CurrentHP || godAfter.LinkedPartnerGID != 0 {
-		t.Fatalf("the god was struck or stays linked: before %+v after %+v", godBefore, godAfter)
+	if godAfter.CurrentHP != godBefore.CurrentHP {
+		t.Fatalf("the god was struck with its body: before %+v after %+v", godBefore, godAfter)
 	}
 	if result := killTempleMonster(t, s, god.Gid); result.LinkedFatal != nil {
 		t.Fatalf("the god's death struck a body already dead: %+v", result.LinkedFatal)

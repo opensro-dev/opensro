@@ -622,13 +622,6 @@ type Instance struct {
 	SummonActionUntilMs int64
 	// Summoned instances have no nest slot and never respawn independently.
 	SummonerGID uint32
-	// A Pharaoh god and its linked loot body name each other here once
-	// the summon links them (LinkedSummonBody); zero on both sides is
-	// unlinked. LinkedBody marks the body half (mode 1); the god stands
-	// as mode 0 and its death strikes the body (simulation owns both
-	// transitions).
-	LinkedPartnerGID uint32
-	LinkedBody       bool
 	// Acquisition uses default tactics plus body radius; follow uses leader action range.
 	SummonSightRange    float64
 	SummonerFollowRange float64

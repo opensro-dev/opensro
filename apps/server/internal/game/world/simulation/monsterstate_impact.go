@@ -173,7 +173,7 @@ func (s *MonsterState) applyDamageLocked(division string, state *divisionMonster
 	}
 	if result.Fatal {
 		result.Contributions = state.contributionSnapshot(gid)
-		result.LinkedFatal = s.linkedFatalLocked(division, state, gid, &instance, creditGID, nowMs)
+		result.LinkedFatal = s.linkedFatalLocked(division, state, gid, creditGID, nowMs)
 	}
 	return result
 }
@@ -182,39 +182,37 @@ func (s *MonsterState) applyDamageLocked(division string, state *divisionMonster
 ================
 linkedFatalLocked
 
-The linked pair rule for a fatal hit (monster.LinkedSummonBody,
-native sub_4C2740): a mode-0 god's death strikes its body for the
+The linked pair rule for a fatal hit (the native behaviour is
+recorded on #5718): a mode-0 god's death strikes its body for the
 body's whole remaining HP in the killer's name, and the strike's own
 fatal result rides the god's impact so the reward lane settles the
-body as the killer's kill; a mode-1 body's own death only clears both
-links, and a partner already dead leaves nothing to strike. The
+body as the killer's kill; a mode-1 body's own death only clears the
+bond, and a partner already dead leaves nothing to strike. The
 strike is a commit, not a second impact: the body stands untouchable,
 so no caller can race this debit.
 ================
 */
-func (s *MonsterState) linkedFatalLocked(division string, state *divisionMonsterState, gid uint32, victim *monster.Instance, killerGID uint32, nowMs int64) *MonsterDamageResult {
-	partnerGID := victim.LinkedPartnerGID
-	if partnerGID == 0 {
+func (s *MonsterState) linkedFatalLocked(division string, state *divisionMonsterState, gid uint32, killerGID uint32, nowMs int64) *MonsterDamageResult {
+	pair, linked := state.linkedSummons[gid]
+	if !linked {
 		return nil
 	}
-	victim.LinkedPartnerGID = 0
-	state.instances.set(gid, *victim)
-	partner, found := state.instances.lookup(partnerGID)
-	if found && partner.LinkedPartnerGID == gid {
-		partner.LinkedPartnerGID = 0
-		state.instances.set(partnerGID, partner)
+	state.unlinkSummonedPair(gid)
+	if pair.body {
+		return nil
 	}
-	if victim.LinkedBody || !found || partner.CurrentHP == 0 {
+	partner, found := state.instances.lookup(pair.partner)
+	if !found || partner.CurrentHP == 0 {
 		return nil
 	}
 	before := partner.CurrentHP
-	state.recordContribution(partnerGID, killerGID, before)
+	state.recordContribution(pair.partner, killerGID, before)
 	partner.CurrentHP = 0
 	partner.DamageSinceSummon += before
 	state.settleCorpseLocked(&partner, nowMs, s.ground)
-	state.instances.set(partnerGID, partner)
-	s.noteVitalsLocked(division, partnerGID, VitalsSourceCombatDamage)
-	return &MonsterDamageResult{Population: state.lease, Instance: partner, BeforeHP: before, CurrentHP: 0, Damage: before, Applied: before, Fatal: true, Contributions: state.contributionSnapshot(partnerGID)}
+	state.instances.set(pair.partner, partner)
+	s.noteVitalsLocked(division, pair.partner, VitalsSourceCombatDamage)
+	return &MonsterDamageResult{Population: state.lease, Instance: partner, BeforeHP: before, CurrentHP: 0, Damage: before, Applied: before, Fatal: true, Contributions: state.contributionSnapshot(pair.partner)}
 }
 
 /*

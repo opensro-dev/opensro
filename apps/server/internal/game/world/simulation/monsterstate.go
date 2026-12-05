@@ -56,6 +56,10 @@ type divisionMonsterState struct {
 	abnormalActive   map[uint32]struct{}          // active-only abnormal tick index; blocks live on instances
 	aiEvents         map[uint32][]monsterAIEvent  // fear/confusion tactics events awaiting the behavior step
 	pendingSummons   map[uint32]pendingMonsterSummon
+	// linkedSummons holds both sides of each linked god/body pair
+	// (monstersummon.go): population state, never instance state, so
+	// the tick's per-actor instance copies never pay for the bond.
+	linkedSummons map[uint32]linkedSummon
 	// followLeaderMemo is one leg's resolved leader reading per
 	// summoner gid (monsterfollow_transaction.go): the followers of
 	// one leader share the first follower's reading within the leg,
