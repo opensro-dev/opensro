@@ -500,6 +500,16 @@ export const EXPERIMENTAL_TABS = [
 						description: "Main menu: schedule, achievements and changelog."
 					},
 					{
+						// Port-only, not native (#4959): the entry has no
+						// native counterpart; the row only lists the Main
+						// Menu's Grant Name entry, opening the Title
+						// window, over the shard's SRO_GRANT_NAME switch.
+						key: "grantName",
+						id: "experimental-grant-name",
+						label: "Grant name",
+						description: "Main menu: your earned titles, and the one you wear."
+					},
+					{
 						// Port-only, not native (#3925): the title screens
 						// gain one notice line while a maintenance runs.
 						key: "maintenanceNotice",

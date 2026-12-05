@@ -116,9 +116,9 @@ test("the row reads off by default and only on when turned on", () => {
 });
 
 test("off, the Main Menu has no Dynamic Ranking entry; on, it leads the menu", () => {
-	const off = mainMenuEntries( { dynamicRanking: false, uniqueHistory: false, mainMenu: false } );
+	const off = mainMenuEntries( { grantName: false, dynamicRanking: false, uniqueHistory: false, mainMenu: false } );
 	assert.deepEqual( off.map( entry => entry.key ), [ "settings" ] );
-	const on = mainMenuEntries( { dynamicRanking: true, uniqueHistory: true, mainMenu: false } );
+	const on = mainMenuEntries( { grantName: false, dynamicRanking: true, uniqueHistory: true, mainMenu: false } );
 	assert.deepEqual( on.map( entry => entry.key ), [ "dynamicRanking", "uniqueHistory", "settings" ] );
 	assert.equal( on[0].action, "open-window:Dynamic Ranking" );
 	const ops = mainMenuView( { origin: [ 0, 0, 300, 100 ], entries: off } );

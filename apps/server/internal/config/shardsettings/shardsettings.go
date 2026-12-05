@@ -413,6 +413,11 @@ var Settings = []Setting{
 	// Menu window. Off, the world-entry bootstrap never names the
 	// menu and the entries stay absent whatever the client saved.
 	{Env: "SRO_MAIN_MENU", NomadVar: "main_menu", Default: "off"},
+	// Port-only, not native (#4959): the in-game Main Menu's Grant
+	// Name entry, opening the Title window. Off, the world-entry
+	// bootstrap never names the entry and it stays absent whatever
+	// the client saved.
+	{Env: "SRO_GRANT_NAME", NomadVar: "grant_name", Default: "off"},
 	// Port-only, not native (#4960): the in-game Dynamic Ranking
 	// window's answer - the shard's top fifty by level and by unique
 	// kills from the same roster and ledger the public API's rankings

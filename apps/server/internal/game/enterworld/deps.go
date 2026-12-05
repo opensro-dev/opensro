@@ -178,6 +178,10 @@ type Deps struct {
 	// MainMenu publishes the port-only SRO_MAIN_MENU switch (mainmenu.go):
 	// the client then offers its Main Menu entries; false is native.
 	MainMenu bool
+	// GrantName publishes the port-only SRO_GRANT_NAME switch
+	// (mainmenu.go): the client then lists the Main Menu's Grant Name
+	// entry, opening the Title window; false is native.
+	GrantName bool
 	// RaisedGoldCaps publishes the port-only SRO_RAISED_GOLD_CAPS rule
 	// (action/goldcaps.go): the client's stall price editor and warehouse
 	// deposit dialog raise their native caps; false is native.

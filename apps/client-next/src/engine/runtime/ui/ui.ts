@@ -1827,12 +1827,12 @@ export function createUi( ports: UiPorts ) {
 		if ( experimental.state().saved.jobHonor ) extras.push( JOB_HONOR_MENU_ID );
 		if ( experimental.state().saved.attendanceCalendar ) extras.push( ATTENDANCE_CALENDAR_MENU_ID );
 		// The Main Menu stands while any of its children's rows is on
-		// (Unique History's, #4961; the Main Menu entries', #4962 - those
-		// list only while the shard also runs them; the draw combines
-		// both gates).
+		// (Unique History's, #4961; the Main Menu entries', #4962; Grant
+		// Name's, #4959 - those list only while the shard also runs them;
+		// the draw combines both gates).
 		if (
 			experimental.state().saved.uniqueHistory || experimental.state().saved.mainMenu ||
-			experimental.state().saved.dynamicRanking
+			experimental.state().saved.dynamicRanking || experimental.state().saved.grantName
 		) {
 			extras.push( MAIN_MENU_MENU_ID );
 		}
@@ -19039,9 +19039,11 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					// open-window ids this page already dispatches.
 					// #4962's entries list only while the shard runs them
 					// (SRO_MAIN_MENU, published at world entry) as well as
-					// their Experimental row; the shell's other children
+					// their Experimental row; Grant Name likewise over
+					// SRO_GRANT_NAME (#4959); the shell's other children
 					// read their own rows (main-menu-view.ts).
 					const entries = mainMenuEntries( {
+						grantName: experimental.state().saved.grantName && next.gameplay?.grantName === true,
 						dynamicRanking: experimental.state().saved.dynamicRanking,
 						uniqueHistory: experimental.state().saved.uniqueHistory,
 						mainMenu: experimental.state().saved.mainMenu && next.gameplay?.mainMenu === true
