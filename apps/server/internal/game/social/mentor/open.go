@@ -19,8 +19,10 @@ The server rule is the retail server's, whose academy opcodes are
 renumbered:
 it refuses a dead master (0x6807), a level under 60 (0x6809), gold
 under 100,000 (0x680A) and a master already in a camp (0x6812); its database
-success burns the fee (-0x186A0) and answers [1] with the camp. The store
-door applies the checks, the debit and the new rows in one commit.
+success burns the fee (-0x186A0) and answers [1] with the camp; its
+opening first runs an NPC test - a storage keeper targeted and in
+range - which the door runs last of its checks. The store door applies
+the checks, the debit and the new rows in one commit.
 
 ===========================================================================
 */
@@ -59,15 +61,22 @@ const (
 	OpenErrGold       uint8 = 0x0A // UIIT_MSG_TC_ERROR_OPEN_GOLD
 	OpenErrInCamp     uint8 = 0x12 // UIIT_MSG_TC_ERROR_OTHER_TRAININGCAMP_ENTRY
 	OpenErrReopenWait uint8 = 0x1C // UIIT_MSG_TC_ERROR_NOT_OPEN_7D
+
+	// OpenErrInvalidTarget UIIT_STT_ERR_COMMON_INVALID_TARGET. The
+	// storage-keeper test has no dedicated opening code in the
+	// category-0x1D table, so it answers the common invalid-target
+	// code, the guild lane's posture for a wrong or out-of-range NPC.
+	OpenErrInvalidTarget uint8 = 0x03
 )
 
 // openRefusalCodes maps the store's refusals onto the wire codes. A refusal
 // missing here (an unavailable character) stays silent.
 var openRefusalCodes = map[domain.TrainingCampOpenRefusal]uint8{
-	domain.TrainingCampOpenDead:   OpenErrDead,
-	domain.TrainingCampOpenLevel:  OpenErrLevel,
-	domain.TrainingCampOpenGold:   OpenErrGold,
-	domain.TrainingCampOpenInCamp: OpenErrInCamp,
+	domain.TrainingCampOpenDead:     OpenErrDead,
+	domain.TrainingCampOpenLevel:    OpenErrLevel,
+	domain.TrainingCampOpenGold:     OpenErrGold,
+	domain.TrainingCampOpenInCamp:   OpenErrInCamp,
+	domain.TrainingCampOpenNoKeeper: OpenErrInvalidTarget,
 }
 
 /*
@@ -112,10 +121,28 @@ func EncodeOpenReopenWaitB2EC(remainingSeconds uint32) []byte {
 
 /*
 ================
+storageKeeperInReach
+
+The opening's keeper test: the wired hook's answer. An unwired hook
+(detached tests) takes the keeper as present.
+================
+*/
+func (r *InviteRuntime) storageKeeperInReach(divisionID string, actor *enterworld.Character) bool {
+	if r.StorageKeeperInReach == nil {
+		return true
+	}
+	return r.StorageKeeperInReach(divisionID, actor)
+}
+
+/*
+================
 handleOpen
 
-One 0x72EC. The NPC is not checked: the server keeps no NPC-interaction
-plane (the guild create lane's posture) and the request names none.
+One 0x72EC. The request names no NPC (its u32 is the confirm box's
+own UI id), so the lane asks the action runtime whether the actor's
+selected NPC is the storage keeper within range and passes the
+answer in as the opening's keeper-in-reach policy; the door runs that
+test last, after the reopen wait and before any gold moves.
 ================
 */
 func (r *InviteRuntime) handleOpen(s *transport.Session, opcode uint16, payload []byte) {
@@ -137,10 +164,11 @@ func (r *InviteRuntime) handleOpen(s *transport.Session, opcode uint16, payload 
 		return
 	}
 	opened, refusal := r.deps.TrainingCampAuthority().OpenCamp(divisionID, domain.TrainingCampOpening{
-		MasterCharID: actor.ID,
-		MinLevel:     MasterMinLevel,
-		Fee:          CampOpenFee,
-		NowMs:        r.Now().UnixMilli(),
+		MasterCharID:  actor.ID,
+		MinLevel:      MasterMinLevel,
+		Fee:           CampOpenFee,
+		KeeperInReach: r.storageKeeperInReach(divisionID, actor),
+		NowMs:         r.Now().UnixMilli(),
 	})
 	if refusal != domain.TrainingCampOpenAccepted {
 		log.Debugf("mentor: 0x72EC (open) refused for %s: refusal %d", actor.Name, refusal)

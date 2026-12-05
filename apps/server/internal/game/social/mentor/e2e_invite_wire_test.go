@@ -931,3 +931,41 @@ func TestMentorInvitePartyGuildOneProposalPerPlayerEndToEnd(t *testing.T) {
 	campSendFrame(t, connH, transport.OpBye, []byte{transport.ByeReasonNormal})
 	campSendFrame(t, connI, transport.OpBye, []byte{transport.ByeReasonNormal})
 }
+
+/*
+================
+TestMentorOpenCampNeedsTheStorageKeeper
+
+Founding an academy needs the storage keeper within reach (#5712):
+with the reach hook answering no, a funded level-60 master gets
+{2, OpenErrInvalidTarget} and keeps every gold piece; with the hook
+answering yes, the same request opens the camp.
+================
+*/
+func TestMentorOpenCampNeedsTheStorageKeeper(t *testing.T) {
+	t.Parallel()
+	race := func() *int64 { v := enterworld.RaceChina; return &v }
+	gender := func() *int64 { v := enterworld.GenderMale; return &v }
+	seeds := []*enterworld.Character{
+		{Name: campE2ENameM, ModelCodename: "CHAR_CH_MAN_ADVENTURER", RaceIndex: race(), Gender: gender(), Level: campLevel(60)},
+	}
+	first := startCampServer(t, t.TempDir(), seeds)
+	master := campE2ECharacter(t, first.authority, campE2ENameM)
+	connM := campDialWS(t, first.srv)
+	campHelloWS(t, connM)
+	campEnterWorld(t, connM, campE2ENameM)
+
+	gold := int64(mentor.CampOpenFee)
+	first.authority.MutateCharacter(master, "test-open-fee", func() { master.Gold = &gold })
+	first.mentorInv.StorageKeeperInReach = func(string, *enterworld.Character) bool { return false }
+	campSendFrame(t, connM, mentor.OpTCOpenRequest, campU32(0x2710))
+	if got := campExpectFrame(t, connM, mentor.OpTCOpenAnswer, "keeperless answer"); !bytes.Equal(got, []byte{2, mentor.OpenErrInvalidTarget}) {
+		t.Fatalf("keeperless 0xB2EC = % X, want [02 %02X]", got, mentor.OpenErrInvalidTarget)
+	}
+	if *master.Gold != gold {
+		t.Fatalf("the keeper refusal moved gold: %d, want %d", *master.Gold, gold)
+	}
+
+	first.mentorInv.StorageKeeperInReach = func(string, *enterworld.Character) bool { return true }
+	campOpenCamp(t, connM, first.authority, master, 60)
+}

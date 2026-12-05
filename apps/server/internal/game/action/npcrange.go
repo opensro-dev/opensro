@@ -119,6 +119,27 @@ func (rt *Runtime) npcWithinHitRange(divisionID string, character *enterworld.Ch
 
 /*
 ================
+StorageKeeperInReach
+
+The camp opening's NPC test: the reference server runs the same
+function-and-range check the guild manager lane mirrors, its target
+named by the academy request; the v1.150 opening names no NPC, so the
+selected NPC must be the storage keeper (service 3) and stand in
+range. Choreography callers hold the division lock, as the guild
+manager's test requires.
+================
+*/
+func (rt *Runtime) StorageKeeperInReach(division string, character *enterworld.Character) bool {
+	gid, ok := rt.Selected.Get(division, character.Name)
+	if !ok {
+		return false
+	}
+	npc, ok := rt.npcForCurrentViewer(division, character, gid)
+	return ok && rt.npcWithinHitRange(division, character, npc) && npc.Services.Has(simulation.NpcServiceStorage)
+}
+
+/*
+================
 npcFunctionRefusal
 
 The native NPC function refusal: 0xB338 kind 2 with one reason code.
