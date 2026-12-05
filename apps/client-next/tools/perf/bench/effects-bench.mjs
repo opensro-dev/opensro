@@ -34,7 +34,7 @@ runs diagnose GPU work and must not be compared to uninstrumented FPS.
 import { launchProbeBrowser } from "../../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../../scripts/lib/probeEndpoints.mjs";
 import { parseOptions } from "../core/report.mjs";
-import { createCaptures } from "../core/client.mjs";
+import { createCaptures } from "../core/captures.mjs";
 import { writeFile } from "node:fs/promises";
 
 const USAGE =
@@ -72,7 +72,7 @@ async function admitEffects( { count, match, holders, width, height, counts, gpu
 	const pattern = new RegExp( match );
 	const paths = index.effects.filter( name => pattern.test( name ) ).slice( 0, count ).map( effectProgramModel );
 	// The renderer's frame probe (frame-probes.ts): counts, and "@stage" ms
-	// since the owner's previous mark, as client.mjs records them.
+	// since the owner's previous mark, as frame-probe.mjs records them.
 	const tally = {}, marks = { render: 0, character: 0 };
 	const add = ( key, value ) => {
 		tally[key] = (tally[key] ?? 0) + value;

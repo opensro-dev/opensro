@@ -112,7 +112,7 @@ main thread's frame and world-preparation time per frame. Options add:
             tree is refused, not measured.
 A busy crowd (--act busy=...) is a combat window: the run fails unless at
 least COMBAT_FRAME_SHARE of its frames drew effect actors and particles
-(core/client.mjs verifyCombatWorkload). Every row records the per-second
+(core/frame-measure.mjs verifyCombatWorkload). Every row records the per-second
 workload timeline (workload in --json).
 
 Read the captures with tools/perf/analyze (profile.mjs, trace.mjs).
@@ -141,7 +141,10 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { MISSION_MOVEMENT_FIXTURES } from "../../../../../scripts/lib/missionMovementFixture.mjs";
 import { parseOptions } from "../core/report.mjs";
 import { frameLimits } from "../../../src/engine/foundation/rendering/video-options.ts";
-import { openClient, closeClient, createCaptures, measure, revive, verifyCombatWorkload } from "../core/client.mjs";
+import { openClient, closeClient } from "../core/client.mjs";
+import { createCaptures } from "../core/captures.mjs";
+import { measure, verifyCombatWorkload } from "../core/frame-measure.mjs";
+import { revive } from "../core/revive.mjs";
 import {
 	buildIdentity,
 	verifyMeasuredIdentity,

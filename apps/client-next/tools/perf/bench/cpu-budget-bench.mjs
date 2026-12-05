@@ -12,7 +12,9 @@ Reports CPU core equivalents, not percentages of the entire host machine.
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { MISSION_MOVEMENT_FIXTURES } from "../../../../../scripts/lib/missionMovementFixture.mjs";
-import { openClient, closeClient, measure, pageMetrics, selectFrameLimit } from "../core/client.mjs";
+import { openClient, closeClient, selectFrameLimit } from "../core/client.mjs";
+import { measure } from "../core/frame-measure.mjs";
+import { pageMetrics } from "../core/captures.mjs";
 import { keepGoing } from "./scenarios.mjs";
 
 const SECONDS = 8;

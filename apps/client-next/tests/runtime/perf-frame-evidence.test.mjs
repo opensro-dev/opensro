@@ -13,7 +13,8 @@ import "../helpers/native-source-loader.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createContext, runInContext } from "node:vm";
-import { COMBAT_FRAME_SHARE, instrument, measure, verifyCombatWorkload } from "../../tools/perf/core/client.mjs";
+import { COMBAT_FRAME_SHARE, measure, verifyCombatWorkload } from "../../tools/perf/core/frame-measure.mjs";
+import { instrument } from "../../tools/perf/core/frame-probe.mjs";
 
 /*
 ================
@@ -27,11 +28,13 @@ function fixture() {
 	let clock = 0;
 	const target = /** @type {any} */ ({ performance: { now: () => clock, timeOrigin: 12345 } });
 	const context = createContext( target );
-	runInContext( `(${instrument.toString()})({ counts: false, spans: true })`, context );
+	runInContext( `(${instrument.toString()})({ spans: true })`, context );
 	const probe = target.__worldProbeFrameProfiler;
 	return {
 		target,
-		page: { evaluate: async fn => runInContext( `(${fn.toString()})()`, context ) },
+		page: {
+			evaluate: async ( fn, arg ) => runInContext( `(${fn.toString()})(${JSON.stringify( arg ) ?? ""})`, context )
+		},
 		/*
 		================
 		frame
