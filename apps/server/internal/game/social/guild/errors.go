@@ -79,8 +79,13 @@ const (
 	GuildErrFortressDisbandHolder byte = 0x70
 	GuildErrFortressInviteWar     byte = 0x71
 	GuildErrFortressStorageWar    byte = 0x72
-	GuildErrFortressKickWar       byte = 0x73
-	GuildErrFortressDisbandWar    byte = 0x74
+	// The leave of a member of a guild fighting a running war hears
+	// the same word as the warehouse open (0x72): the reference
+	// server's leave handler answers that one word for the war arm,
+	// ahead of the holder and vote arms.
+	GuildErrFortressLeaveWar   byte = 0x72
+	GuildErrFortressKickWar    byte = 0x73
+	GuildErrFortressDisbandWar byte = 0x74
 	// The fortress position grant's refusals (0xB65F result 2), in the
 	// reference server's grant order; the v1.150 client reads them as
 	// category 0x10 (CNetProcess_OnResponse0xB65F, client 768E0B) and
