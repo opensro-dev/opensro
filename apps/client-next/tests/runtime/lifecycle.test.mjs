@@ -45,7 +45,7 @@ const GPU_LIMITS = {
 const { createFrame } = await load( "src/engine/runtime/renderer/frame/frame.ts" );
 const { createSurface } = await load( "src/engine/runtime/renderer/surface/surface.ts" );
 const { createDevice } = await load( "src/engine/runtime/renderer/device/device.ts" );
-const { writeSnapshot, readSnapshot, SNAPSHOT_BYTES } = await load( "src/engine/contracts/simulation.ts" );
+const { checkSnapshot } = await load( "src/engine/contracts/simulation.ts" );
 test("one pass ends before one submit", () => {
 	const log = [];
 	const frame = createFrame( {
@@ -247,13 +247,11 @@ test("deferred frames acquire the swapchain only after readback and present in t
 		surface.dispose();
 	}
 });
-test("snapshot contract rejects wrong version and size", () => {
-	const b = new ArrayBuffer( SNAPSHOT_BYTES );
-	writeSnapshot( b, 12, 192, 200 );
-	assert.deepEqual( readSnapshot( b ), { sequence: 12, timeMs: 192, publishedAtMs: 200, acceptedInputSequence: 0 } );
-	new DataView( b ).setUint32( 0, 99, true );
-	assert.throws( () => readSnapshot( b ) );
-	assert.throws( () => readSnapshot( new ArrayBuffer( 1 ) ) );
+test("snapshot contract rejects a time that is not finite and non-negative", () => {
+	const snapshot = { sequence: 12, timeMs: 192, publishedAtMs: 200, acceptedInputSequence: 0 };
+	assert.equal( checkSnapshot( snapshot ), snapshot );
+	assert.throws( () => checkSnapshot( { ...snapshot, timeMs: -1 } ) );
+	assert.throws( () => checkSnapshot( { ...snapshot, publishedAtMs: Number.NaN } ) );
 });
 test("device resolved after disposal is destroyed, never activated", async () => {
 	const old = Object.getOwnPropertyDescriptor( globalThis, "navigator" );
@@ -530,25 +528,37 @@ test("device loss rebuilds only renderer resources and bounds repeated recovery"
 		for ( let attempt = 3; attempt < 10; attempt++ ) {
 			await loseAndRecover( attempt );
 		}
-		assert.equal( configured, 11 );
-		assert.equal( unconfigured, 10 );
-		assert.equal( submissions, 12 );
-		assert.equal( mipSubmissions, 11 );
-		devices[10].lose( { reason: "unknown", message: "repeated loss" } );
+		// The budget's last attempt is the software-adapter one (#4882):
+		// due at once, it replaces like the hardware ones, and only its
+		// loss is final. No clock jump here: a start still building when
+		// the clock leaps reads as stalled, and a stalled software start
+		// is final too, so this step keeps the paced helper's clock still.
+		devices[10].lose( { reason: "unknown", message: "fixture loss" } );
+		await settle();
+		renderer.frame( { width: 100, height: 100 } );
+		assert.ok( devices[10].device.destroyed );
+		await settle();
+		renderer.frame( { width: 100, height: 100 } );
+		assert.equal( renderer.phase(), "running" );
+		assert.equal( configured, 12 );
+		assert.equal( unconfigured, 11 );
+		assert.equal( submissions, 13 );
+		assert.equal( mipSubmissions, 12 );
+		devices[11].lose( { reason: "unknown", message: "repeated loss" } );
 		await settle();
 		renderer.frame( { width: 100, height: 100 } );
 		assert.equal( renderer.phase(), "failed" );
-		assert.equal( devices.length, 11 );
-		assert.equal( uploads, 11 );
+		assert.equal( devices.length, 12 );
+		assert.equal( uploads, 12 );
 		assert.equal( imageDisposals, 0 );
 		renderer.dispose();
 		assert.equal( imageDisposals, 1 );
 		// The sun cascade's 1x1 dummy depth view (bindings 13/14) is one
 		// more texture a generation; the cascade itself stays unbuilt while
 		// the stage is off.
-		assert.equal( textureDisposals, 55 );
+		assert.equal( textureDisposals, 60 );
 		renderer.dispose();
-		assert.equal( textureDisposals, 55 );
+		assert.equal( textureDisposals, 60 );
 		assert.equal( imageDisposals, 1 );
 	} finally {
 		if ( old ) Object.defineProperty( globalThis, "navigator", old );

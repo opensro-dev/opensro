@@ -13,17 +13,47 @@ import "../helpers/native-source-loader.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-// A sample's input words (device/animation.ts): two vec4 records.
-const SAMPLE_WORDS = 8;
+// A sample's header words (device/animation.ts): three vec4 records.
+const SAMPLE_HEADER_WORDS = 12;
+// One layer record's words: one vec4.
+const LAYER_WORDS = 4;
+// The header word holding the sample's palette slot.
+const SLOT_WORD = 0;
 
 /*
 ================
 single
 
-A one-clip GPU sample (CharacterGpuSample with no second layer).
+A one-layer GPU sample (CharacterGpuSample): a timed layer at full weight,
+on the default body with no bone rotator.
 ================
 */
-const single = ( clip, time ) => ({ clip, time, next: null, nextTime: 0, share: 0 });
+const single = ( clip, time ) => ({
+	layers: [ { clip, time, weight: 1, event: false } ],
+	volume: 2,
+	female: false,
+	rotatedNode: -1,
+	rotation: [ 0, 0, 0, 1 ]
+});
+
+/*
+================
+sampleRow
+
+The input words single( clip 0, time ) puts in palette slot: the header
+(slot, one layer, default volume, male; no rotated node; the identity
+rotator), its one layer (phase, clip, weight, timed lane), three unused
+layers.
+================
+*/
+const sampleRow = ( slot, time ) => [
+	...[ slot, 1, 2, 0 ],
+	...[ -1, 0, 0, 0 ],
+	...[ 0, 0, 0, 1 ],
+	...[ time, 0, 1, 0 ],
+	// The unused layer records.
+	...Array( (MAX_GPU_LAYERS - 1) * LAYER_WORDS ).fill( 0 )
+];
 
 /*
 ================
@@ -34,6 +64,9 @@ async function load( path ) {
 	return import( sourceFileUrl( path ).href );
 }
 const { createGpuAnimationResources } = { ...(await load( "src/engine/runtime/renderer/device/animation.ts" )) };
+const { MAX_GPU_LAYERS } = await load( "src/engine/foundation/animation/gpu-pose-layers.ts" );
+// A sample's input words: the header, then MAX_GPU_LAYERS layer records.
+const SAMPLE_WORDS = SAMPLE_HEADER_WORDS + MAX_GPU_LAYERS * LAYER_WORDS;
 globalThis.GPUBufferUsage = { UNIFORM: 1, COPY_DST: 2, STORAGE: 4 };
 // WebGPU's default minStorageBufferOffsetAlignment.
 const ALIGNMENT = 256;
@@ -296,8 +329,8 @@ test("sparse GPU inputs preserve destination indices around CPU-owned slots", as
 	const [dispatch] = f.encode();
 	const inputs = dispatch.values;
 	assert.equal( inputs.length, 2 * SAMPLE_WORDS );
-	assert.equal( inputs[2], 1 );
-	assert.equal( inputs[SAMPLE_WORDS + 2], 3 );
+	assert.equal( inputs[SLOT_WORD], 1 );
+	assert.equal( inputs[SAMPLE_WORDS + SLOT_WORD], 3 );
 	assert.equal( dispatch.count, 2 );
 	f.owner.dispose();
 });
@@ -342,7 +375,7 @@ the rows its samples must put in the bound input range.
 */
 function stream( f, capacity, times ) {
 	const samples = times.map( time => time === null ? null : single( f.clip, time ) );
-	const rows = times.flatMap( ( time, i ) => time === null ? [] : [ time, 0, i, 0, 0, -1, 0, 0 ] );
+	const rows = times.flatMap( ( time, i ) => time === null ? [] : sampleRow( i, time ) );
 	return {
 		source: new Float32Array( capacity * 16 ),
 		output: { size: capacity * 64 },

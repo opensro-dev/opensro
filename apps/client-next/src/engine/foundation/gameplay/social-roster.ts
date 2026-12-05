@@ -142,7 +142,26 @@ export interface Guild {
 	readonly gp: number;
 	readonly subject: string;
 	readonly contents: string;
+	// The About Guild text (v1.696, #3917): the 0x32C4 block predates
+	// it, so the block starts it empty and the port-only 0x3FD9 frame
+	// (seeded at entry, fanned on every edit) is its only writer.
+	readonly introduce?: string;
 	readonly members: readonly GuildMember[];
+}
+/*
+================
+GuildGpHistoryRow
+
+One recorded guild-point spend (0xB501, #3917): the spender's name as
+it stood, the points, the category byte (guild-introduce.ts owns its
+labels) and the spend time in unix seconds, as the frame carries it.
+================
+*/
+export interface GuildGpHistoryRow {
+	readonly at: number;
+	readonly name: string;
+	readonly amount: number;
+	readonly category: number;
 }
 // 75AD90 / 828D50: peer-relative projection; retain opaque native words by offset.
 /*
@@ -198,6 +217,11 @@ export interface SocialState {
 	readonly jobParty?: boolean;
 	readonly members: readonly PartyMember[];
 	readonly guild: Guild | null;
+	// The last GP usage history read (0xB501, #3917), newest first;
+	// gpHistorySeq counts the answers so a window can tell a standing
+	// list from the one its own request brought.
+	readonly gpHistory?: readonly GuildGpHistoryRow[];
+	readonly gpHistorySeq?: number;
 	readonly alliances?: readonly {
 		id: number;
 		name: string;

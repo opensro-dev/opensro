@@ -136,6 +136,22 @@ type ClipReport struct {
 	// Dungeon mesh and circle contacts propagate the same bits through the
 	// server's dungeon move. Zero for clear moves.
 	NativeResult uint32
+	// SightFlaggedEntry: this leg entered an object mesh from outside
+	// across an outline edge whose flags carry 0x80, at or before the
+	// point the leg stopped. The native move test sets result bit 0x80
+	// on exactly that entry (its object-entry step reads the crossed
+	// edge's flag byte), and the line-of-sight judgment then replaces
+	// the failure-bit test with the endpoint cell-type test (#5345).
+	// Dungeon legs never set it: a dungeon walk starts resident on its
+	// block's cells and crosses only links, and no shipped dungeon mesh
+	// carries the flag on an outline edge (census on #5345).
+	SightFlaggedEntry bool
+	// SightRegionFlag: the mesh a flagged entry crossed into carries
+	// its header-flags bit 3, so the entry set the native result bit
+	// 0x100 alongside 0x80 and the judgment clears the line outright,
+	// before the endpoint cell-type test (#5345). Set only together
+	// with SightFlaggedEntry.
+	SightRegionFlag bool
 	// RestOwner is the surface the walk reached at Rest (navowner.go), and
 	// Rest.Y is that surface's height there - never the request's int16 Y.
 	// Unresolved on planes without ownership data (dungeon, no coverage).
@@ -492,6 +508,8 @@ func (v *WaterValidator) clipOutdoorSegment(from simulation.Spawn, fromOwner sim
 		if report.continuation {
 			return report, nil
 		}
+		report.SightFlaggedEntry = walk.enteredFlaggedBefore(1)
+		report.SightRegionFlag = walk.enteredFlaggedRegionBefore(1)
 		return report, walk
 	}
 
@@ -516,12 +534,16 @@ func (v *WaterValidator) clipOutdoorSegment(from simulation.Spawn, fromOwner sim
 		if report.continuation {
 			return report, nil
 		}
+		report.SightFlaggedEntry = walk.enteredFlaggedBefore(1)
+		report.SightRegionFlag = walk.enteredFlaggedRegionBefore(1)
 		return report, walk
 	}
 
 	report.Outcome = ClipBlocked
 	report.Class = ClipClassTerrain
 	report.continuation = false
+	report.SightFlaggedEntry = walk.enteredFlaggedBefore(contact.t)
+	report.SightRegionFlag = walk.enteredFlaggedRegionBefore(contact.t)
 	report.NativeResult = monster.NavResultClipped
 	report.BlockedTileX, report.BlockedTileZ = contact.tile.x, contact.tile.z
 	report.BlockedAtGoal = contact.tile == endTile
@@ -570,6 +592,8 @@ destination. Only contacts without a resolved native cell use chord pullback.
 func (v *WaterValidator) clipObjectRest(report ClipReport, walk *navWalk, from, to simulation.Spawn, fromWX, fromWZ, toWX, toWZ, contactT float64, point objectContactPoint) ClipReport {
 	report.Outcome = ClipBlocked
 	report.Class = ClipClassObject
+	report.SightFlaggedEntry = walk.enteredFlaggedBefore(contactT)
+	report.SightRegionFlag = walk.enteredFlaggedRegionBefore(contactT)
 	report.NativeResult = monster.NavResultClipped
 	if point.outline && !point.outside {
 		report.NativeResult = monster.NavResultBlocked

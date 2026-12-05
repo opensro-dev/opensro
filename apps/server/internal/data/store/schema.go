@@ -252,7 +252,10 @@ func isVersionMismatch(err error) bool {
 // of group-0 items, kept per item reference, #5326): a character saved
 // earlier carries none, so no group-0 item is cooling down. The offline
 // upgrade preserves every existing record.
-const CurrentVersion = 67
+// Version 68 adds optional guild introduce (the v1.696 About Guild
+// text, #3917): a guild saved earlier carries none, which reads as
+// no About text. The offline upgrade preserves every existing record.
+const CurrentVersion = 68
 
 /*
 ================
@@ -323,10 +326,10 @@ var storeSteps = map[int]storeStep{
 	41: {true, "optional account gourdCount", 12, 20},
 	42: {true, "optional arena entry markers and reward chest", 12, 20},
 	43: {false, "the survival arena count moves to the account plane: the character count becomes a seed, so an older binary would count against it", 12, 20},
-	// 44 to 66 are no longer the current schema: each low end is the
+	// 44 to 67 are no longer the current schema: each low end is the
 	// layout it ran at, and its high end follows the current layout
 	// (layouts 25 and up always end at the current one). The current
-	// schema (67) takes the wide low end so role repair can run on a
+	// schema (68) takes the wide low end so role repair can run on a
 	// store at any older layout (upgrade_tables_test.go).
 	44: {true, "optional top-level ravenRefugeReadyAtMs recovery deadline", 12, 20},
 	45: {true, "no record change; layout 13 adds trade_history", 13, 20},
@@ -347,7 +350,8 @@ var storeSteps = map[int]storeStep{
 	64: {true, "optional per-character jobWarPaid (port-only, SRO_JOB_WAR)", 17, 20},
 	65: {true, "no record change; layout 18 adds Activity Honor balance, ledger, evaluation, week-archive and state tables (port-only, SRO_ACTIVITY_HONOR)", 18, 20},
 	66: {true, "optional top-level dailyCompletionDays (daily quest reset, #4933)", 19, 20},
-	67: {true, "optional top-level itemRefCooldowns (group-0 item cooldowns per item reference, #5326)", 5, 20},
+	67: {true, "optional top-level itemRefCooldowns (group-0 item cooldowns per item reference, #5326)", 20, 20},
+	68: {true, "optional guild introduce (About Guild text, #3917)", 5, 20},
 }
 
 /*

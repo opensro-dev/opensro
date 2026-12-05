@@ -1,8 +1,8 @@
 /*
 ===========================================================================
 
-guild_gp_history_test.go - the spend history stays newest first and
-capped at GuildGPHistoryRows
+guild_gp_history_test.go - the spend history stays newest first,
+capped at GuildGPHistoryRows and pruned to its thirty-day window
 
 ===========================================================================
 */
@@ -64,5 +64,30 @@ func TestGuildGPHistoryPrependDropsTheOldestPastTheCap(t *testing.T) {
 	}
 	if next[len(next)-1].Amount != 2 {
 		t.Fatalf("oldest kept spend = %d, want 2 (the 1 GP spend fell off)", next[len(next)-1].Amount)
+	}
+}
+
+/*
+================
+TestGuildGPHistoryPrependDropsSpendsPastTheWindow
+
+A spend more than thirty days behind the new one falls off as the new
+spend lands; one exactly at the window's edge stays.
+================
+*/
+func TestGuildGPHistoryPrependDropsSpendsPastTheWindow(t *testing.T) {
+	head := GuildGPHistoryEntry{
+		CharacterID: 1, Name: "Spender", Amount: 30, Category: GuildGPHistoryEtc,
+		AtMs: 10_000_000_000}
+	entries := []GuildGPHistoryEntry{
+		{CharacterID: 1, Name: "Edge", Amount: 20, Category: GuildGPHistoryEtc, AtMs: head.AtMs - GuildGPHistoryWindowMs},
+		{CharacterID: 1, Name: "Aged", Amount: 10, Category: GuildGPHistoryEtc, AtMs: head.AtMs - GuildGPHistoryWindowMs - 1},
+	}
+	next := GuildGPHistoryPrepend(entries, head)
+	if len(next) != 2 {
+		t.Fatalf("history holds %d entries, want the head and the edge spend", len(next))
+	}
+	if next[0].Name != "Spender" || next[1].Name != "Edge" {
+		t.Fatalf("history = %+v, want the aged spend dropped", next)
 	}
 }

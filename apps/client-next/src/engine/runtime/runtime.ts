@@ -19,6 +19,7 @@ import { worldCursor } from "@/engine/foundation/ui/world-cursor";
 import { experimentalGameplay, experimentalVideo } from "@/engine/foundation/ui/experimental-options";
 import { blindableCharacter, blindableCompanion } from "@/engine/foundation/ui/name-visibility";
 import { createNativeCadence } from "@/engine/foundation/rendering/native-cadence";
+import { isDeviceCreationRefusal } from "@/engine/foundation/rendering/device-recovery";
 import { sampleWorldClock } from "@/engine/foundation/gameplay/world-clock";
 import { createWorldDoubleClick } from "@/engine/foundation/gameplay/world-double-click";
 import type { UniqueNotifySettings } from "@/engine/foundation/gameplay/unique-status";
@@ -435,6 +436,7 @@ export function startRuntime(
 		function uiEvent( event: import("@/engine/contracts/ui").UiEvent ) {
 			if ( event.kind === "video-preferences" ) {
 				framePacing.setFrameLimit( event.value.frameLimit );
+				frameWork.setFrameLimit( framePacing.frameLimit() );
 				renderer.videoOptions( event.value );
 				effectDetail = event.value.records[event.value.active][13] ?? 2;
 				normalFortressClothes = event.value.records[event.value.active][15] === 1;
@@ -1225,6 +1227,8 @@ export function startRuntime(
 				// Input is delivered even when this display refresh needs no new draw.
 				const commands = input.drain();
 				if ( commands ) simulation.sendInput( commands );
+				// Paced-out refreshes still measure the display period for the budget.
+				frameWork.display( now, visible );
 				if ( !framePacing.admit( now, visible ) ) {
 					raf = requestAnimationFrame( displayFrame );
 					return;
@@ -1665,7 +1669,10 @@ export function startRuntime(
 					renderer.frame( platform.readViewport(), now / 1000, frameId, frameProbe() ) :
 					undefined;
 				if ( rendered ) {
+					// The awaited readback is not frame CPU time (frame-work.ts).
+					frameWork.suspend();
 					await rendered;
+					frameWork.resume();
 				} else if ( !visible ) {
 					// BUG-070: without a frame the release half of retirement never
 					// ran, so a hidden tab kept retired scenes, draws and texture
@@ -1717,7 +1724,16 @@ export function startRuntime(
 				);
 				markStage( "audio" );
 				if ( renderer.phase() === "failed" ) {
-					platform.report( `Renderer failed: ${renderer.error()}` );
+					// #4882: a device the browser refuses to create survives
+					// a tab reload (the GPU process keeps it), so name the
+					// one cure. The incident below keeps the raw error.
+					const rendererError = renderer.error();
+					platform.report(
+						`Renderer failed: ${rendererError}` +
+							(isDeviceCreationRefusal( rendererError ) ?
+								" Fully close and reopen your browser — reloading this tab is not enough." :
+								"")
+					);
 					// #2337: the on-screen renderer error is cut off, so before
 					// disposing, file the full error text and the adapter facts
 					// as an incident. Best-effort: a dead session must not stop
@@ -1749,7 +1765,7 @@ export function startRuntime(
 				// frame cost; the callback span is this runtime's share of it.
 				if ( lastFrameAt ) sample( frameHistory, now - lastFrameAt );
 				lastFrameAt = now;
-				const cpuMs = performance.now() - cpuStart;
+				const cpuMs = frameWork.cpuMs();
 				sample( cpuHistory, cpuMs );
 				frameWork.recordCpu( cpuMs );
 				frameProbe()?.characterCount( "cpu-ms", cpuMs );

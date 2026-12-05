@@ -241,6 +241,19 @@ at it:
 SRO_PROBE_CLIENT_NEXT_BASE_URL=http://127.0.0.1:5199 node tools/perf/bench/effects-bench.mjs
 ```
 
+### What the UI costs per frame
+
+```
+node tools/perf/bench/ui-time-bench.mjs [--base URL] [--seconds 6] [scenario ...]
+```
+
+With the UI gallery running (`apps/client-next/tools/ui-gallery/README.md`),
+this opens each gallery scenario (default: `hud-tools`, `inventory-gold`,
+`guild-roster`) with the frame rate unlocked, CPU-profiles it, and prints
+the milliseconds per frame of the UI step, the UI geometry (`frame.ts`
+draw), its finish and the whole renderer frame. The gallery has no world
+and no live actors: nameplates and chat under load need fps-bench.
+
 ### What one WebGPU call costs
 
 ```

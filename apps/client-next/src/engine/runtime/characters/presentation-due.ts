@@ -23,16 +23,62 @@ import type {
 	PresentationDue,
 	RecordStamp
 } from "./internal/presentation-contract";
+import type { EntityState } from "@/engine/contracts/world";
+import { ENTITY_MOTION_FIELDS, ENTITY_POSE_FIELDS, sameFieldsExcept } from "@/engine/foundation/world/record-identity";
+
+/*
+================
+sameUnplacedRecord
+
+Every term of sameRecordStamp but the drawn pose (region, position, yaw).
+================
+*/
+function sameUnplacedRecord( a: RecordStamp, b: RecordStamp ): boolean {
+	return a.resolved === b.resolved && a.manifest === b.manifest && a.localGid === b.localGid &&
+		a.shadowSize === b.shadowSize && a.bloodEffects === b.bloodEffects && a.appearance === b.appearance &&
+		a.fraction === b.fraction && a.crowded === b.crowded && a.optional === b.optional &&
+		a.height === b.height && a.petResolve === b.petResolve && a.modifierId === b.modifierId;
+}
+
+/*
+================
+samePlacement
+================
+*/
+function samePlacement( a: RecordStamp, b: RecordStamp ): boolean {
+	return a.regionId === b.regionId && a.x === b.x && a.y === b.y && a.z === b.z && a.yaw === b.yaw;
+}
+
+/*
+================
+sameAppearanceEntity
+
+Whether two entity records are the same appearance input: one object, or
+two with the same fields whose values are identical but for motion
+(ENTITY_MOTION_FIELDS, record-identity.ts). A moving entity is a new record every update and a new
+copy every frame, so identity alone made every walker resolve its dress
+again each frame. Every other field is compared, including ones added
+later; the world keeps unchanged parts' objects (record-identity.ts).
+================
+*/
+export function sameAppearanceEntity( a: EntityState, b: EntityState ): boolean {
+	return sameFieldsExcept( a, b, ENTITY_MOTION_FIELDS );
+}
 
 /*
 ================
 sameMotionStamp
 
-Every term compared by value or identity, none skipped.
+Every term compared by value or identity. The entity is compared but for
+its pose sample (ENTITY_POSE_FIELDS, record-identity.ts), which a reused
+decision takes again each frame: a walker is a new record every update
+and a new drawn copy every frame, and identity alone made every mover
+decide again, and publish a full copy, each frame.
 ================
 */
 export function sameMotionStamp( a: MotionStamp, b: MotionStamp ): boolean {
-	return a.entity === b.entity && a.glb === b.glb && a.codename === b.codename && a.clips === b.clips &&
+	return sameFieldsExcept( a.entity, b.entity, ENTITY_POSE_FIELDS ) && a.glb === b.glb && a.codename === b.codename &&
+		a.clips === b.clips &&
 		a.clipFacts === b.clipFacts && a.animationStates === b.animationStates && a.commit === b.commit &&
 		a.manifest === b.manifest && a.hpZero === b.hpZero && a.abnormal === b.abnormal &&
 		a.healthDead === b.healthDead && a.pendingDeath === b.pendingDeath && a.hitToken === b.hitToken &&
@@ -61,7 +107,7 @@ Every term compared by value or identity, none skipped.
 ================
 */
 export function sameAppearanceStamp( a: AppearanceStamp, b: AppearanceStamp ): boolean {
-	return a.entity === b.entity && a.manifest === b.manifest && a.resource === b.resource &&
+	return sameAppearanceEntity( a.entity, b.entity ) && a.manifest === b.manifest && a.resource === b.resource &&
 		a.disguise === b.disguise && a.skin === b.skin && a.local === b.local && a.weaponHidden === b.weaponHidden &&
 		a.emoteHidden === b.emoteHidden && a.dead === b.dead && a.fortressIndex === b.fortressIndex &&
 		a.localTeam === b.localTeam && a.normalFortressClothes === b.normalFortressClothes &&
@@ -92,11 +138,7 @@ Every term compared by value or identity, none skipped.
 ================
 */
 export function sameRecordStamp( a: RecordStamp, b: RecordStamp ): boolean {
-	return a.resolved === b.resolved && a.manifest === b.manifest && a.localGid === b.localGid &&
-		a.shadowSize === b.shadowSize && a.bloodEffects === b.bloodEffects && a.appearance === b.appearance &&
-		a.fraction === b.fraction && a.crowded === b.crowded &&
-		a.optional === b.optional && a.regionId === b.regionId && a.x === b.x && a.y === b.y && a.z === b.z &&
-		a.yaw === b.yaw && a.height === b.height && a.petResolve === b.petResolve && a.modifierId === b.modifierId;
+	return sameUnplacedRecord( a, b ) && samePlacement( a, b );
 }
 
 /*
@@ -110,9 +152,22 @@ export function recordDue( kept: KeptRecord | undefined, stamp: RecordStamp | un
 	return !kept || !stamp || !sameRecordStamp( kept.stamp, stamp );
 }
 
+/*
+================
+recordMoved
+
+The production rule for a moved steady actor: a kept actor whose stamp
+differs from this frame's in the drawn pose alone.
+================
+*/
+export function recordMoved( kept: KeptRecord | undefined, stamp: RecordStamp | undefined ): boolean {
+	return !!kept && !!stamp && sameUnplacedRecord( kept.stamp, stamp ) && !samePlacement( kept.stamp, stamp );
+}
+
 // The production rules, one frozen set for the presenter's lifetime.
 export const PRESENTATION_DUE: PresentationDue = Object.freeze( {
 	appearance: appearanceDue,
 	motion: motionDue,
-	record: recordDue
+	record: recordDue,
+	moved: recordMoved
 } );

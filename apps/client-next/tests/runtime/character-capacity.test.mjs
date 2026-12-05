@@ -261,18 +261,18 @@ test("pose eligibility diagnostics are copied, deduplicate sharing and never eva
 		assert.deepEqual( snapshot.poseEligibility, {
 			actors: 3,
 			unique: 2,
-			gpuSamples: 1,
-			linearSamples: 1,
+			gpuSamples: 2,
+			linearSamples: 2,
 			sharedPaletteSamples: 0,
 			clothSamples: 0,
 			gpuPaletteSamples: 0,
-			// The body-volume actor is the pose the GPU sampler refuses, and
-			// the unskinned model keeps both unique poses off the GPU palette.
-			cpuSampleReasons: { "body volume": 1 },
+			// Body volume rides the GPU sample, so no pose is refused; the
+			// unskinned model keeps both unique poses off the GPU palette.
+			cpuSampleReasons: {},
 			cpuModels: [ { model: "m", actors: 2, reason: "unskinned primitive" } ]
 		} );
 		snapshot.poseEligibility.gpuSamples = 999;
-		assert.equal( f.owner.stats( true ).poseEligibility.gpuSamples, 1 );
+		assert.equal( f.owner.stats( true ).poseEligibility.gpuSamples, 2 );
 		assert.equal( f.owner.stats().liveOwnedCpuEvaluations, before.liveOwnedCpuEvaluations );
 		assert.equal( f.owner.stats().poseEvaluations, before.poseEvaluations );
 	} finally {

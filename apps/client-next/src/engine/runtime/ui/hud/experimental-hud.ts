@@ -280,6 +280,14 @@ export const EXPERIMENTAL_TABS: readonly ExperimentalTab[] = [
 						id: "experimental-v1696-interface",
 						label: "v1.696 interface",
 						description: "Later client's HUD and windows."
+					},
+					// Port-only, not native (#3917): the guild manager's
+					// GP history row in the NPC talk menu.
+					{
+						key: "guildGpHistory",
+						id: "experimental-guild-gp-history",
+						label: "Guild GP history",
+						description: "Guild manager menu: the guild's GP usage history."
 					}
 				]
 			},
@@ -436,6 +444,16 @@ export const EXPERIMENTAL_TABS: readonly ExperimentalTab[] = [
 						id: "experimental-unique-status",
 						label: "Unique status window",
 						description: "Each unique alive or dead; alerts for the ones you mark."
+					},
+					{
+						// Port-only, not native (#4961): the Unique
+						// History window over the shard's kill ledger;
+						// the row only adds its Main Menu entry and
+						// window.
+						key: "uniqueHistory",
+						id: "experimental-unique-history",
+						label: "Unique history window",
+						description: "Main Menu: who killed each unique, and when."
 					},
 					{
 						// Port-only, not native (#3529): the market has no

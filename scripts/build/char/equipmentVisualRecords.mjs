@@ -15,6 +15,16 @@ import { listGameTextDataShards, readGameTextDataRows } from "../shared/textData
 
 // TypeID3 of an avatar item.
 const AVATAR_TYPE_ID3 = 13;
+// TypeID3 of a mall balloon item (TypeID 3.3.13.x, #4668).
+const BALLOON_TYPE_ID3 = 13;
+// A balloon's codename family (balloon_import.BALLOON_PREFIX, the client's
+// avatar-socket.ts BALLOON_CODENAME_PREFIX): the type alone is every
+// miscellaneous mall item, the hwan look changes (3.3.13.13) among them.
+const BALLOON_CODE_PREFIX = "ITEM_MALL_BALLOON_";
+// The family markers in a balloon's worn resources: the row names the
+// right-hand resource, the left hangs beside it (mall_avatar_import.py).
+const BALLOON_MODEL_RIGHT = "mall_balloon_r_";
+const BALLOON_MODEL_LEFT = "mall_balloon_l_";
 
 /*
 ================
@@ -44,6 +54,36 @@ They are worn but have no compound-model slot (visualSocket is null).
 */
 export function isAvatarItem( tid ) {
 	return tid[0] === 3 && tid[1] === 1 && tid[2] === AVATAR_TYPE_ID3;
+}
+
+/*
+================
+isBalloonItem
+
+The mall balloons (TypeID 3.3.13.x named ITEM_MALL_BALLOON_*, #4668):
+worn like an avatar in their own socket, dressed as a pair of animated
+handles. Their rows author no model; the import names the family's
+right-hand resource there (mall_avatar_import.py). The type alone is
+not a balloon: the import and the client also require the codename, and
+a hwan look change (3.3.13.13) whose model lists four resources was
+dressed as one and stopped the asset build (2026-12-05).
+================
+*/
+export function isBalloonItem( tid, code ) {
+	return tid[0] === 3 && tid[1] === 3 && tid[2] === BALLOON_TYPE_ID3 &&
+		typeof code === "string" && code.startsWith( BALLOON_CODE_PREFIX );
+}
+
+/*
+================
+balloonLeftModel
+
+The family's left-hand resource beside the right-hand one a balloon
+row's model names.
+================
+*/
+export function balloonLeftModel( model ) {
+	return model.replace( BALLOON_MODEL_RIGHT, BALLOON_MODEL_LEFT );
 }
 
 /*
@@ -86,7 +126,8 @@ export function loadEquipmentRecords( folder = TEXTDATA_FOLDER ) {
 		row.resolvedModel = row.model ?? linked?.model ?? null;
 		row.modelSource = row.model ? row.id : linked?.model ? linked.id : null;
 		row.slot = visualSocket( row.tid );
-		row.avatar = isAvatarItem( row.tid );
+		row.balloon = isBalloonItem( row.tid, row.code );
+		row.avatar = isAvatarItem( row.tid ) || row.balloon;
 		row.armorClass = row.tid[0] === 3 && row.tid[1] === 1 ?
 			({ 1: 1, 9: 1, 2: 2, 10: 2, 3: 3, 11: 3 }[row.tid[2]] ?? 0) :
 			0;

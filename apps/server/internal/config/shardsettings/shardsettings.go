@@ -397,6 +397,12 @@ var Settings = []Setting{
 	// composed from the same owners as the public API's uniques page
 	// (game/uniquestatus). Off, no frame is ever sent.
 	{Env: "SRO_UNIQUE_STATUS", NomadVar: "unique_status", Default: "off"},
+	// Port-only, not native (#4961): the in-game Unique History window's
+	// answer - the latest recorded unique kills (name, killer, time)
+	// from the same ledger the public API's uniques page reads
+	// (game/uniquehistory). Off, the request is ignored and no frame is
+	// sent. No respawn data is ever published.
+	{Env: "SRO_UNIQUE_HISTORY", NomadVar: "unique_history", Default: "off"},
 	// Owner, 2026-10-15: a login inside a closed object (a tree trunk) is
 	// rescued to the nearest open ground.
 	{Env: "SRO_CLOSED_OBJECT_RESCUE", NomadVar: "closed_object_rescue", Default: "on"},
@@ -803,6 +809,11 @@ var Settings = []Setting{
 	// of nearby tomb nests stand in those gaps (monster/jangan_cave_nests.go).
 	// The catalogue publishes the nests the shard runs. "off" is native.
 	{Env: "SRO_JANGAN_CAVE_EXTRA_NESTS", NomadVar: "jangan_cave_extra_nests", Default: "off", Catalogue: true},
+	// Port-only, not native: Alexandria's cap-110 field nests hold one
+	// monster each; when on, each holds six and 922 copies stand on its
+	// empty ground (monster/alexandria_nests.go). Needs SRO_CAP110_MONSTERS.
+	// The catalogue publishes the nests the shard runs. "off" is native.
+	{Env: "SRO_ALEXANDRIA_EXTRA_NESTS", NomadVar: "alexandria_extra_nests", Default: "off", Catalogue: true},
 	// Owner, 2026-10-13 (F7): Lucky Powder stacks to 500; 2026-10-14:
 	// arrows and bolts stack to 2500. "off" is native. The catalogue
 	// publishes the caps the shard runs, so it reads the setting too.

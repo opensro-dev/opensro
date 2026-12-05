@@ -1,0 +1,129 @@
+/*
+===========================================================================
+
+main-menu-view.ts - the Main Menu window as draw operations
+
+Port-only, not native (#3256). The Main Menu is the shell the epic's
+features open their windows from; this slice (#4961) builds the shell
+and its first entry, and each later child adds its own entry here.
+An entry shows only while its own Experimental row is on - off, the
+entry is absent - so the menu lists exactly what the player turned
+on, plus Settings, which opens the native Option window. The window
+is the "Main Menu" panel; its buttons carry the open-window ids ui.ts
+already dispatches, so the menu needs no click routing of its own.
+The third-party menu's three top-right shortcut buttons and three
+bottom link buttons are not built: no child issue names them or what
+they open. They belong to whichever child first needs them.
+
+This module turns the shown entries into a flat list of draw
+operations; the renderer (ui.ts) paints them with its ordinary
+primitives between beginWindow and endWindow.
+
+===========================================================================
+*/
+import type { UiRect } from "@/engine/contracts/ui";
+
+/*
+================
+MainMenuOp
+
+One draw operation, in screen pixels. "box" is the window frame with
+its title and close button; a "button" is a hit area as well as
+pixels. ui.ts paints them with its ordinary window primitives.
+================
+*/
+export type MainMenuOp =
+	| { readonly kind: "box"; readonly title: string; readonly rect: UiRect; }
+	| {
+		readonly kind: "button";
+		readonly id: string;
+		readonly label: string;
+		readonly rect: UiRect;
+		readonly disabled: boolean;
+		readonly selected: boolean;
+	};
+
+export const MAIN_MENU_WIDTH = 300;
+
+const ENTRY_TOP = 44;
+const ENTRY_PITCH = 30;
+const ENTRY_HEIGHT = 24;
+
+// The menu frame's height for the entries shown.
+export function mainMenuHeight( entries: number ): number {
+	return ENTRY_TOP + entries * ENTRY_PITCH + 14;
+}
+
+/*
+================
+MainMenuEntry
+
+One listed feature: its button caption and the control id a click
+sends (an open-window route ui.ts already dispatches).
+================
+*/
+export interface MainMenuEntry {
+	readonly key: string;
+	readonly label: string;
+	readonly action: string;
+}
+
+/*
+================
+MainMenuFlags
+
+The Main Menu children's Experimental rows, one field per entry that
+exists. A later child adds its field and its entry together.
+================
+*/
+export interface MainMenuFlags {
+	readonly uniqueHistory: boolean;
+}
+
+/*
+================
+mainMenuEntries
+
+The entries the menu lists, in the epic's order (#3256): an entry
+whose row is off is absent. Settings stands last, as the epic lists
+it, and is always listed - it opens the native Option window.
+================
+*/
+export function mainMenuEntries( flags: MainMenuFlags ): readonly MainMenuEntry[] {
+	const entries: MainMenuEntry[] = [];
+	if ( flags.uniqueHistory ) {
+		entries.push( { key: "uniqueHistory", label: "Unique History", action: "open-window:Unique History" } );
+	}
+	entries.push( { key: "settings", label: "Settings", action: "open-window:Option" } );
+	return entries;
+}
+
+/*
+================
+mainMenuView
+
+The whole window as operations: the frame, then one button per entry.
+================
+*/
+export function mainMenuView( input: {
+	readonly origin: UiRect;
+	readonly entries: readonly MainMenuEntry[];
+} ): readonly MainMenuOp[] {
+	const px = input.origin[0], py = input.origin[1];
+	const ops: MainMenuOp[] = [ {
+		kind: "box",
+		title: "Main Menu",
+		rect: [ px, py, MAIN_MENU_WIDTH, mainMenuHeight( input.entries.length ) ]
+	} ];
+	input.entries.forEach( ( entry, i ) => {
+		ops.push( {
+			kind: "button",
+			id: entry.action,
+			label: entry.label,
+			rect: [ px + 20, py + ENTRY_TOP + i * ENTRY_PITCH, MAIN_MENU_WIDTH - 40, ENTRY_HEIGHT ],
+			disabled: false,
+			selected: false
+		} );
+	} );
+	return ops;
+}

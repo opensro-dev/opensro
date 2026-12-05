@@ -329,6 +329,8 @@ const EQUIPMENT_SOCKET_PREFIX = "equipment:";
 // Missing-clip reports one renderer holds between takes: each pose evaluator
 // already reports a name once, so this only bounds an undrained owner.
 const MAX_POSE_DEGRADATIONS = 32;
+// Pose ages are reported in milliseconds of the presentation clock.
+const MS_PER_SECOND = 1000;
 // graphHolderTransform's result, consumed by advanceGraphEmitter before the
 // next emitter asks for it.
 const graphHolder = new Float32Array( 16 );
@@ -402,6 +404,8 @@ export function createCharacters( random?: import("@/engine/contracts/presentati
 	// that fit the existing draw budget. Actor snapshots bound both arrays.
 	const rowStreams: RowStreams = {};
 	const poseDegradations: import("@/engine/contracts/network").Degradation[] = [];
+	// Each model and reason a GPU refusal was reported for (reportGpuRefusal).
+	const reportedRefusals = new Set<string>();
 	/*
  ================
  clothRandom
@@ -529,7 +533,6 @@ export function createCharacters( random?: import("@/engine/contracts/presentati
 			clip?: string;
 		}
 	>();
-	let poseFrame = 0;
 	let frameWork: import("@/engine/contracts/runtime").FrameWork | undefined;
 	let poseSeconds = 0;
 	// Graphic option 0x16 as negated by /char (graphic-options.ts),
@@ -561,6 +564,9 @@ export function createCharacters( random?: import("@/engine/contracts/presentati
 		gids: readonly number[];
 		draws: GeometryDraw[];
 		instances: Float32Array;
+		// instances' first rows * 16 words, the view the draws take: rebuilt
+		// only when the row count changes (drawnInstances).
+		drawn: Float32Array;
 		times: Float64Array;
 		palettes: Float32Array[];
 		streams?: ReturnType<typeof createPaletteStreams>;
@@ -630,6 +636,11 @@ export function createCharacters( random?: import("@/engine/contracts/presentati
 	// stats add the live ones, so cpuEvaluations only grows: a measurement
 	// window may subtract two readings even when peers leave or change model.
 	let retiredCpuEvaluations = 0;
+	// The pose work since the renderer began, never reset, so a measurement
+	// window subtracts two readings (stats().poseWork): poses the crowd
+	// gate held, optional poses the frame budget deferred, evaluations an
+	// input forced past both gates, and the milliseconds those took.
+	const poseWork = { held: 0, deferred: 0, mandatory: 0, mandatoryMs: 0 };
 	// The culling sphere of the actor being tested, [x, y, z, radius]; reused.
 	const sphere = new Float64Array( 4 );
 	// The last main (non-preview) frame's culling inputs and
@@ -910,19 +921,23 @@ export function createCharacters( random?: import("@/engine/contracts/presentati
 			actor.animationLod?.optional === false || actor.layers?.some( layer => layer.lane === "event" ) ||
 			!!actor.boneRotation;
 		const lodAllowed = !actor.animationLod ||
-			state.lod.sample( actor.animationLod.fraction, actor.animationLod.crowded, poseFrame );
+			state.lod.sample( actor.animationLod.fraction, actor.animationLod.crowded, poseSeconds );
 		const interval = frameWork?.level() === 2 ? .1 : frameWork?.level() === 1 ? .05 : 0;
 		if (
 			optional && !mustSample && state.sampled !== undefined &&
 			(frameWork?.remaining() === 0 || poseSeconds >= state.sampled && poseSeconds - state.sampled < interval)
 		) {
 			probe?.characterCount( "cosmetic-pose-deferred" );
+			poseWork.deferred++;
 			return state.pose;
 		}
 		// A cold evaluator contains only rest transforms. Resource replacement,
 		// action entry and protected actors must initialize before any LOD gate.
-		if ( !mustSample && !lodAllowed ) return state.pose;
-		const started = optional && frameWork ? performance.now() : 0;
+		if ( !mustSample && !lodAllowed ) {
+			poseWork.held++;
+			return state.pose;
+		}
+		const started = mustSample || optional && frameWork ? performance.now() : 0;
 		state.pose.bodyVolume( actor.bodyVolume?.index, actor.bodyVolume?.female );
 		state.pose.setBoneRotation( actor.boneRotation?.bone ?? "", actor.boneRotation?.rotation ?? null );
 		if (
@@ -948,7 +963,12 @@ export function createCharacters( random?: import("@/engine/contracts/presentati
 		}
 		state.sampled = poseSeconds;
 		state.clip = actor.clip;
-		if ( optional && frameWork ) frameWork.spend( performance.now() - started );
+		const spent = started ? performance.now() - started : 0;
+		if ( optional && frameWork ) frameWork.spend( spent );
+		if ( mustSample ) {
+			poseWork.mandatory++;
+			poseWork.mandatoryMs += spent;
+		}
 		if ( share ) {
 			let samples = framePoses!.get( actor.model );
 			if ( !samples ) {
@@ -960,6 +980,26 @@ export function createCharacters( random?: import("@/engine/contracts/presentati
 			else samples.set( actor.time, [ { actor, pose: state.pose } ] );
 		}
 		return state.pose;
+	}
+	/*
+	================
+	poseAges
+
+	How old the owned poses' last samples are at the last prepared frame,
+	in milliseconds: the largest and the mean. A pose the gates held keeps
+	its age; an evaluated one is 0.
+	================
+	*/
+	function poseAges(): { max: number; mean: number; } {
+		let max = 0, sum = 0, count = 0;
+		for ( const state of ownedPoses.values() ) {
+			if ( state.sampled === undefined ) continue;
+			const age = Math.max( 0, poseSeconds - state.sampled ) * MS_PER_SECOND;
+			max = Math.max( max, age );
+			sum += age;
+			count++;
+		}
+		return { max, mean: count ? sum / count : 0 };
 	}
 	/*
 	================
@@ -2491,12 +2531,14 @@ the next full prepare pass, so this may run between frames.
 			const streams = plan.sharedPalette ?
 				createPaletteStreams( model, capacity ) :
 				undefined;
+			const instances = new Float32Array( capacity * 16 );
 			batch = {
 				signature,
 				capacity,
 				gids: rows.map( row => row.gid ),
 				draws: [],
-				instances: new Float32Array( capacity * 16 ),
+				instances,
+				drawn: instances.subarray( 0, 0 ),
 				times: new Float64Array( capacity ).fill( NaN ),
 				streams,
 				palettes: streams ?
@@ -2656,6 +2698,26 @@ the next full prepare pass, so this may run between frames.
 	}
 	/*
 	================
+	reportGpuRefusal
+
+	A pose the GPU skeleton pass refused drew in the bind pose: no CPU
+	palette stands in for it. A development build throws, naming the model
+	and the reason, so the case is migrated to the GPU; a release reports it
+	once as degraded and keeps drawing.
+	================
+	*/
+	function reportGpuRefusal( model: string, reason: string ) {
+		const key = model + ": " + reason;
+		if ( reportedRefusals.has( key ) ) return;
+		reportedRefusals.add( key );
+		const message = `GPU skeleton pass refused a pose of ${model}: ${reason}`;
+		if ( import.meta.env?.DEV ) throw Error( message );
+		if ( poseDegradations.length < MAX_POSE_DEGRADATIONS ) {
+			poseDegradations.push( { code: "gpu-pose-refused", message } );
+		}
+	}
+	/*
+	================
 	writeBatchRows
 
 	Publish the rows' poses: shared palette streams, then each row's instance
@@ -2664,7 +2726,7 @@ the next full prepare pass, so this may run between frames.
 	*/
 	function writeBatchRows( frame: PrepareFrame, group: GroupFrame ) {
 		const { rows, model, plan, batch } = group, geometry = frame.geometry, view = frame.view;
-		batch.streams?.update(
+		const refusals = batch.streams?.update(
 			rows.map( actor => {
 				const state = poses.get( actor.gid );
 				if ( !state || state.model !== actor.model ) throw Error( "Missing prepared character pose" );
@@ -2675,6 +2737,7 @@ the next full prepare pass, so this may run between frames.
 			geometry.prepareGpuBones,
 			model
 		);
+		for ( const reason of refusals ?? [] ) reportGpuRefusal( rows[0]!.model, reason );
 		for ( let i = 0; i < rows.length; i++ ) {
 			const actor = rows[i]!;
 			// The needed-pose phase evaluates every admitted actor.
@@ -3183,8 +3246,7 @@ the next full prepare pass, so this may run between frames.
 		const palette = batch.palettes[p]!;
 		if ( cloth ) {
 			if ( stream ) {
-				boneUploadBytes +=
-					geometry.updateBones( draw, stream.data.subarray( 0, stream.length ), stream.revision ) ?? 0;
+				boneUploadBytes += geometry.updateBones( draw, stream.words, stream.revision ) ?? 0;
 			} else {
 				const upload = palette.subarray( 0, rows.length * primitive.joints.length * 16 );
 				boneUploadBytes += upload.byteLength;
@@ -3230,8 +3292,7 @@ the next full prepare pass, so this may run between frames.
 		const geometry = frame.geometry;
 		const { preview, view } = frame, { rows, batch, fading, capacity } = group;
 		const { instances, appearance, pointLights } = streams, primitive = group.model.primitives[p]!;
-		const stream = batch.streams?.streams[p],
-			paletteOffsets = stream?.offsets.subarray( 0, rows.length );
+		const stream = batch.streams?.streams[p];
 		let draw = batch.draws[p];
 		if ( !draw ) {
 			draw = uploadPrimitive( frame, group, p, batch.instances, stream?.offsets );
@@ -3243,7 +3304,7 @@ the next full prepare pass, so this may run between frames.
 					group.opacities,
 					appearance?.subarray( 0, instances.length / 2 ),
 					pointLights,
-					paletteOffsets,
+					stream?.offsets.subarray( 0, rows.length ),
 					instanceRows( group, true )
 				);
 				batch.draws[p] = draw;
@@ -3257,7 +3318,7 @@ the next full prepare pass, so this may run between frames.
 					group.opacities,
 					appearance?.subarray( 0, instances.length / 2 ),
 					pointLights,
-					paletteOffsets,
+					stream?.offsets.subarray( 0, rows.length ),
 					instanceRows( group, full )
 				);
 			}
@@ -3270,12 +3331,23 @@ the next full prepare pass, so this may run between frames.
 			if ( preview ) geometry.updateTransform( draw, view! );
 		}
 		if ( stream ) {
-			boneUploadBytes +=
-				geometry.updateBones( draw, stream.data.subarray( 0, stream.length ), stream.revision ) ??
-					0;
+			boneUploadBytes += geometry.updateBones( draw, stream.words, stream.revision ) ??
+				0;
 		}
 		updateModifiers( geometry, group, draw, p, true );
 		return draw;
+	}
+	/*
+	================
+	drawnInstances
+
+	The batch's instance words for rows rows, kept while the count holds:
+	every primitive of every batch took a new view each frame.
+	================
+	*/
+	function drawnInstances( batch: CharacterBatch, rows: number ): Float32Array {
+		if ( batch.drawn.length !== rows * 16 ) batch.drawn = batch.instances.subarray( 0, rows * 16 );
+		return batch.drawn;
 	}
 	/*
 	================
@@ -3303,7 +3375,7 @@ the next full prepare pass, so this may run between frames.
 		}
 		const streams: PrimitiveRows = {
 			appearance: writeAppearance( group, p ),
-			instances: group.batch.instances.subarray( 0, group.rows.length * 16 ),
+			instances: drawnInstances( group.batch, group.rows.length ),
 			pointLights: group.pointLights
 		};
 		if ( primitive.cloth ) return drawCloth( frame, group, p, streams );
@@ -3861,7 +3933,10 @@ the next full prepare pass, so this may run between frames.
 						continue;
 					}
 					gpuSamples++;
-					if ( sample.clip.channels.every( channel => channel.interpolation === "LINEAR" ) ) linearSamples++;
+					const linear = sample.layers.every( layer =>
+						layer.clip.channels.every( channel => channel.interpolation === "LINEAR" )
+					);
+					if ( linear ) linearSamples++;
 					const plan = models.get( state.model )?.plan;
 					if ( plan?.sharedPalette ) sharedPaletteSamples++;
 					if ( plan?.cloth ) clothSamples++;
@@ -3889,6 +3964,7 @@ the next full prepare pass, so this may run between frames.
 			}
 			let liveOwnedCpuEvaluations = 0;
 			for ( const state of ownedPoses.values() ) liveOwnedCpuEvaluations += state.pose.cpuEvaluations();
+			const ages = poseAges();
 			return {
 				poseEligibility,
 				cullSlack,
@@ -3911,7 +3987,8 @@ the next full prepare pass, so this may run between frames.
 				residencyPasses,
 				gpuAnimation: gpuAnimation?.(),
 				liveOwnedCpuEvaluations,
-				cpuEvaluations: retiredCpuEvaluations + liveOwnedCpuEvaluations
+				cpuEvaluations: retiredCpuEvaluations + liveOwnedCpuEvaluations,
+				poseWork: { ...poseWork, ageMaxMs: ages.max, ageMeanMs: ages.mean }
 			};
 		},
 		/*
@@ -4275,7 +4352,6 @@ the next full prepare pass, so this may run between frames.
 			if ( !charactersShown ) return [];
 			poseSeconds = seconds;
 			probe?.characterBegin();
-			poseFrame++;
 			deferred.begin( seconds, hasDeferred ? actors : [], deferredEnabled, night );
 			deferPoses = !!geometry.prepareGpuBones;
 			gpuAnimation = geometry.gpuAnimationStats;

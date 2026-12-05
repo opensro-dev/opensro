@@ -254,6 +254,59 @@ type navWalk struct {
 	// bridges are the [visit, crossing] fractions an outline entry skips
 	// (CRTNavMeshObj_EnterFromOutside places the walker at the crossing).
 	bridges [][2]float64
+	// sightEntries are the crossing fractions of the outline entries
+	// whose edge flags carry 0x80: the entries the native move test
+	// marks with result bit 0x80 (#5345). Almost every chord has none,
+	// so the slice stays nil.
+	sightEntries []float64
+	// sightRegion[i] says the mesh sightEntries[i] entered carries
+	// its header-flags bit 3: that entry also sets the move test's
+	// result bit 0x100, which clears the line outright (#5345).
+	sightRegion []bool
+}
+
+// enteredFlaggedBefore reports whether the walk entered an object across
+// a 0x80-flagged outline edge at or before chord fraction t: an entry
+// past the point a leg stopped was never walked by that leg, so it does
+// not mark the leg's result.
+/*
+================
+navWalk.enteredFlaggedBefore
+================
+*/
+func (w *navWalk) enteredFlaggedBefore(t float64) bool {
+	if w == nil {
+		return false
+	}
+	for _, at := range w.sightEntries {
+		if at <= t {
+			return true
+		}
+	}
+	return false
+}
+
+// enteredFlaggedRegionBefore reports whether a flagged entry at or
+// before chord fraction t crossed into a mesh whose header-flags
+// bit 3 is set: the entry the native move test answers with result
+// bit 0x100 alongside 0x80 (#5345). Same window as
+// enteredFlaggedBefore: an entry past the stop point never marked
+// the leg.
+/*
+================
+navWalk.enteredFlaggedRegionBefore
+================
+*/
+func (w *navWalk) enteredFlaggedRegionBefore(t float64) bool {
+	if w == nil {
+		return false
+	}
+	for i, at := range w.sightEntries {
+		if at <= t && w.sightRegion[i] {
+			return true
+		}
+	}
+	return false
 }
 
 // lastExitBefore is the chord fraction at which the walker last left an
@@ -542,13 +595,17 @@ func (v *WaterValidator) outdoorOwnerWalk(from simulation.Spawn, fromOwner simul
 				continue
 			}
 		}
-		entered, at, visit := v.terrainOutlineEntry(a.X, a.Z, b.X, b.Z, t)
+		entered, at, visit, entryFlags := v.terrainOutlineEntry(a.X, a.Z, b.X, b.Z, t)
 		if entered == nil {
 			break
 		}
 		// 428300 moves the walker straight to the outline crossing: the terrain
 		// between the visit and the crossing is never walked.
 		walk.bridges = append(walk.bridges, [2]float64{visit, at})
+		if entryFlags&sightEntryEdgeFlag != 0 {
+			walk.sightEntries = append(walk.sightEntries, at)
+			walk.sightRegion = append(walk.sightRegion, entered.mesh.regionFlag)
+		}
 		stand, t = entered, at
 	}
 	return walk
@@ -747,17 +804,25 @@ func sunkenSealedStand(v *WaterValidator, stand *objectDeckStand, gx, gz, y floa
 	return v.objectDeckStandSealed(stand)
 }
 
+// sightEntryEdgeFlag is the outline-edge flag bit the native move test
+// turns into result bit 0x80 when a walk enters an object across the
+// edge: the object-entry step reads the crossed edge's flag byte, and
+// the line-of-sight judgment keys on that result bit (#5345).
+const sightEntryEdgeFlag = 0x80
+
 // terrainOutlineEntry finds the first object the terrain walker enters on
 // the chord after tMin: an OUTLINE edge crossed from outside whose flags
 // carry neither side-block bit 0x01 nor 0x10 (the same admission client-next
 // ports as terrainOwnerPath (client 404510 -> 403FB0 -> 428300). The entered cell is
-// the edge's source cell; the object's own walk then owns the chord.
+// the edge's source cell; the object's own walk then owns the chord. The
+// fourth return is the crossed edge's flag byte, which the sight rule
+// reads on the walk (sightEntries).
 /*
 ================
 terrainOutlineEntry
 ================
 */
-func (v *WaterValidator) terrainOutlineEntry(ax, az, bx, bz, tMin float64) (*objectDeckStand, float64, float64) {
+func (v *WaterValidator) terrainOutlineEntry(ax, az, bx, bz, tMin float64) (*objectDeckStand, float64, float64, byte) {
 	const eps = 1e-9
 	var sectorBuf [8]globalTile
 	sectors := v.chordSectors(sectorBuf[:], ax, az, bx, bz)
@@ -767,6 +832,7 @@ func (v *WaterValidator) terrainOutlineEntry(ax, az, bx, bz, tMin float64) (*obj
 	var checkedBuf [32]objectNavSetKey
 	checked := checkedBuf[:0]
 	var best *objectDeckStand
+	var bestFlags byte
 	bestT, bestKey := math.Inf(1), math.Inf(1)
 	for _, sector := range sectors {
 		if sector.x < 0 || sector.z < 0 || sector.x > 0xff || sector.z > 0xff {
@@ -845,16 +911,16 @@ func (v *WaterValidator) terrainOutlineEntry(ax, az, bx, bz, tMin float64) (*obj
 							placement: pl, anchorX: baseX, anchorZ: baseZ,
 							surface: p.surface, setDX: p.dx, setDZ: p.dz, meshIndex: meshIndex,
 						}
-						bestT, bestKey = t, visit
+						bestT, bestKey, bestFlags = t, visit, edges.flags[e]
 					}
 				}
 			}
 		}
 	}
 	if best == nil {
-		return nil, 0, 0
+		return nil, 0, 0, 0
 	}
-	return best, bestT, bestKey
+	return best, bestT, bestKey, bestFlags
 }
 
 // NavAuthority is the surface-ownership seam the movement runtime consumes.

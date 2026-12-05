@@ -33,6 +33,10 @@ import (
 	"opensro.online/server/internal/game/world/simulation"
 )
 
+// caravanSightRange is how far an agent notices another agent or a
+// player, in world units.
+const caravanSightRange = 320
+
 /*
 ================
 caravanRuntimeState
@@ -65,10 +69,23 @@ type caravanRuntimeState struct {
 	// caravanLootRefused: ground items an agent's pickup was refused, by
 	// agent then gid, until when it leaves them alone (a full bag, a
 	// spot it cannot stand on).
-	caravanLootRefused    map[string]map[uint32]int64
-	caravanGround         []grounditem.Item
-	caravanGroundAtMs     int64
-	caravanRosterSnap     []caravanai.AgentUnit
+	caravanLootRefused map[string]map[uint32]int64
+	caravanGround      []grounditem.Item
+	caravanGroundAtMs  int64
+	caravanRosterSnap  []caravanai.AgentUnit
+	// caravanPreyAt is this pass's entered players and where they
+	// stand, read once (caravanPreyCandidates); caravanPreyStale
+	// marks it for a re-read after any agent acted.
+	caravanPreyAt    []caravanPreyCandidate
+	caravanPreyStale bool
+	// caravanViewers is where this pass's outdoor players in the default
+	// world stand, read once (caravanViewerPositions); caravanFarDueMs is
+	// when each resting agent steps next (caravanAgentResting), and
+	// caravanQuietDueMs when the hook next runs with nobody outdoors
+	// (caravanQuiet).
+	caravanViewers        []caravanai.Waypoint
+	caravanFarDueMs       map[string]int64
+	caravanQuietDueMs     int64
 	caravanChords         map[string]*caravanChord
 	caravanRoads          map[string]*caravanRoad
 	caravanRoadBudget     int
@@ -299,6 +316,10 @@ func (game *gameplayPlane) caravanAgentsTick(ticker *simulation.Ticker, nowMs in
 	game.caravanNextStepMs = nowMs + caravanStepIntervalMs
 
 	views := sessionViews(ticker.Source)
+	game.caravanViewers = game.caravanViewerPositions(views, nowMs)
+	if game.caravanQuiet(nowMs) {
+		return nil
+	}
 	var adminSessions []string
 	var adminInArena map[string]bool
 	var mapPlayers []wire.BetaMapPlayer
@@ -355,6 +376,7 @@ func (game *gameplayPlane) caravanAgentsTick(ticker *simulation.Ticker, nowMs in
 	}
 	game.pushCaravanLeads(ticker, views)
 	game.caravanRosterSnap = game.caravanAgents.SnapshotDivisionRosterInto(game.divisionID, game.caravanRosterSnap)
+	game.caravanPreyStale = true
 	roster := game.caravanRosterSnap
 	ctx := context.Background()
 	game.caravanRoadBudgeted = true
@@ -380,31 +402,25 @@ func (game *gameplayPlane) caravanAgentsTick(ticker *simulation.Ticker, nowMs in
 	var nearbyBuf [24]caravanai.ObservedPlayer
 	for i := range roster {
 		unit := &roster[i]
+		observed := game.caravanAgentObserved(unit)
+		if game.caravanAgentResting(unit.Name, observed, nowMs) {
+			if needMapPush && !unit.IsDead(nowMs) {
+				mapPlayers = append(mapPlayers, caravanMapRow(i, unit))
+				mapInArena = append(mapInArena, false)
+			}
+			continue
+		}
 		nearby := nearbyBuf[:0]
 		for _, other := range outdoor {
 			if other.Name == unit.Name {
 				continue
 			}
 			distance := float32(caravanai.WaypointDistance(caravanai.Waypoint{RegionID: unit.RegionID, X: unit.X, Z: unit.Z}, caravanai.Waypoint{RegionID: other.RegionID, X: other.X, Z: other.Z}))
-			if distance <= 320 {
+			if distance <= caravanSightRange {
 				nearby = append(nearby, caravanai.ObservedPlayer{Name: other.Name, JobType: caravanJob(other.Role), HPPercent: caravanai.HPPercent(int64(other.HP), int64(other.MaxHP)), Distance: distance})
 			}
 		}
-		for _, view := range views {
-			if view.DivisionID != game.divisionID || view.WorldInstance != domain.DefaultWorldInstance {
-				continue
-			}
-			c := game.deps.CharacterByID(game.divisionID, view.CharacterID)
-			if c == nil {
-				continue
-			}
-			if p, ok := game.caravanPrey(c.Name); ok {
-				p.Distance = float32(caravanai.WaypointDistance(p.At, caravanai.Waypoint{RegionID: unit.RegionID, X: unit.X, Z: unit.Z}))
-				if p.Distance <= 320 {
-					nearby = append(nearby, p.ObservedPlayer)
-				}
-			}
-		}
+		nearby = game.appendNearbyPrey(nearby, views, unit)
 		var mustRejoin, casting, castingKnown bool
 		if i < len(game.caravanActors) {
 			c := game.caravanActors[i]
@@ -460,7 +476,7 @@ func (game *gameplayPlane) caravanAgentsTick(ticker *simulation.Ticker, nowMs in
 		// Idle agents stroll in town, where no monster reaches them: no scan.
 		// A Hunter with an AI or player Thief in sight goes for the Thief
 		// before any of the world's own monsters.
-		if !unit.IsDead(nowMs) && !mustRejoin && unit.State != caravanai.StateIdleInTown && unit.State != caravanai.StateRecruiting && !(unit.Role == caravanai.RoleHunter && thiefInSight(nearby)) {
+		if observed && !unit.IsDead(nowMs) && !mustRejoin && unit.State != caravanai.StateIdleInTown && unit.State != caravanai.StateRecruiting && !(unit.Role == caravanai.RoleHunter && thiefInSight(nearby)) {
 			npcGID, npcAt = game.caravanNPCThreat(unit, nowMs)
 		}
 		decision, updatedVal, ok := game.caravanAgents.StepAgentTick(ctx, game.divisionID, unit.Name, nearby, npcGID != 0, casting, castingKnown, nowMs)
@@ -524,7 +540,7 @@ func (game *gameplayPlane) caravanAgentsTick(ticker *simulation.Ticker, nowMs in
 			}
 		}
 		if needMapPush && !deadNow {
-			mapPlayers = append(mapPlayers, wire.BetaMapPlayer{Gid: uint32(caravanActorIDBase+int64(i)) + domain.PlayerGIDBase, RegionID: updated.RegionID, X: updated.X, Z: updated.Z, Name: formatCaravanMapLabel(updated)})
+			mapPlayers = append(mapPlayers, caravanMapRow(i, updated))
 			mapInArena = append(mapInArena, false)
 		}
 	}
@@ -807,4 +823,78 @@ func (game *gameplayPlane) playerHPPercent(c *enterworld.Character) int {
 	}
 	current, maximum, _, _ := game.items.GameplayVitals(game.divisionID, c)
 	return caravanai.HPPercent(current, maximum)
+}
+
+/*
+================
+caravanPreyCandidate
+
+One entered player of the pass and where it stood when read.
+================
+*/
+type caravanPreyCandidate struct {
+	name string
+	at   caravanai.Waypoint
+}
+
+/*
+================
+caravanPreyCandidates
+
+The division's entered players in the default world and where they
+stand, read once for every agent of the pass instead of once per
+agent: a player's live position re-steps its ground walk with the
+mesh clip (LiveSpawnFor), and the pass used to pay it for every agent
+and every player - 1.25 ms of a 10 ms tick with one player (#4587).
+The list is read again after any agent acts (publishCaravanAction),
+since a cast can move or hurt a player within the pass.
+================
+*/
+func (game *gameplayPlane) caravanPreyCandidates(views []simulation.SessionView) []caravanPreyCandidate {
+	if !game.caravanPreyStale {
+		return game.caravanPreyAt
+	}
+	game.caravanPreyStale = false
+	game.caravanPreyAt = game.caravanPreyAt[:0]
+	for _, view := range views {
+		if view.DivisionID != game.divisionID || view.WorldInstance != domain.DefaultWorldInstance {
+			continue
+		}
+		c := game.deps.CharacterByID(game.divisionID, view.CharacterID)
+		if c == nil {
+			continue
+		}
+		if p, ok := game.caravanPlayer(game.divisionID, c.Name); ok {
+			game.caravanPreyAt = append(game.caravanPreyAt, caravanPreyCandidate{name: c.Name, at: p.At})
+		}
+	}
+	return game.caravanPreyAt
+}
+
+/*
+================
+appendNearbyPrey
+
+The players one agent can see. A candidate out of sight range where
+the pass read it is out of range now - nothing between that read and
+this one moved it - so only the ones in range are read again whole
+(caravanPrey: alive, dressed for a job, and where they stand now).
+================
+*/
+func (game *gameplayPlane) appendNearbyPrey(nearby []caravanai.ObservedPlayer, views []simulation.SessionView, unit *caravanai.AgentUnit) []caravanai.ObservedPlayer {
+	from := caravanai.Waypoint{RegionID: unit.RegionID, X: unit.X, Z: unit.Z}
+	for _, candidate := range game.caravanPreyCandidates(views) {
+		if caravanai.WaypointDistance(candidate.at, from) > caravanSightRange {
+			continue
+		}
+		p, ok := game.caravanPrey(candidate.name)
+		if !ok {
+			continue
+		}
+		p.Distance = float32(caravanai.WaypointDistance(p.At, from))
+		if p.Distance <= caravanSightRange {
+			nearby = append(nearby, p.ObservedPlayer)
+		}
+	}
+	return nearby
 }

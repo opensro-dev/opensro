@@ -7,8 +7,10 @@ entities.ts - The entity journal owns wire admission and ordered lifecycle publi
 */
 import {
 	AVATAR_STORAGE_CAPACITY,
+	BALLOON_SLOT,
 	avatarSlotFits,
 	isAvatarItem,
+	isBalloonItem,
 	isSpiritItem
 } from "@/engine/foundation/gameplay/avatar-socket";
 import { petNameUpdate } from "@/engine/foundation/gameplay/pet-name";
@@ -158,16 +160,28 @@ slot, 0 when no projection row names the slot.
 function localAvatarSeed(
 	avatarItems: readonly { slot: number; refObjId: number; }[],
 	projectionPlus: ReadonlyMap<number, number>,
-	itemRefs: ReadonlyMap<number, number>
+	itemRefs: ReadonlyMap<number, number>,
+	itemCodenames: ReadonlyMap<number, string>
 ): { slot: number; refObjId: number; typeFlags: number; plus: number; }[] {
 	if ( avatarItems.length > AVATAR_STORAGE_CAPACITY ) throw new Error( "Avatar capacity exceeded" );
 	const seen = new Set<number>(), worn: { slot: number; refObjId: number; typeFlags: number; plus: number; }[] = [];
 	for ( const row of avatarItems ) {
 		const typeFlags = itemRefs.get( row.refObjId );
+		const balloon = typeFlags !== undefined &&
+			isBalloonItem( typeFlags, itemCodenames.get( row.refObjId ) );
+		// A world saved before #5621 can hold a plain 3/3/13 consumable in
+		// the balloon slot (the server admitted the whole kind): it is no
+		// balloon, so it is not worn - and it must not fail the entry
+		// either; the server owns moving it back to the bag.
+		if (
+			row.slot === BALLOON_SLOT && typeFlags !== undefined &&
+			avatarSlotFits( typeFlags, BALLOON_SLOT ) && !balloon
+		) continue;
 		if (
 			!Number.isInteger( row.slot ) || row.slot < 0 || row.slot >= AVATAR_STORAGE_CAPACITY ||
 			seen.has( row.slot ) ||
-			typeFlags === undefined || !equipmentBand( typeFlags ) || !isAvatarItem( typeFlags ) ||
+			typeFlags === undefined || !(equipmentBand( typeFlags ) || balloon) ||
+			!isAvatarItem( typeFlags, itemCodenames.get( row.refObjId ) ) ||
 			!avatarSlotFits( typeFlags, row.slot )
 		) throw new Error( "Invalid local avatar" );
 		seen.add( row.slot );
@@ -1230,7 +1244,8 @@ export function createEntities(
 			localAvatars = localAvatarSeed(
 				(b as { avatarItems?: { slot: number; refObjId: number; }[]; }).avatarItems ?? [],
 				projectionPlus,
-				itemRefs
+				itemRefs,
+				itemCodenames
 			);
 			entities.clear();
 			motion.clear();
@@ -1605,7 +1620,9 @@ export function createEntities(
 				if ( equip && typeFlags === undefined ) throw new Error( "Unknown peer equipment reference" );
 				// 777980: a missing reference is the ordinary clear-by-slot arm.
 				// Avatar removal alone is addressed by an existing item reference.
-				const avatar = typeFlags !== undefined && equipmentBand( typeFlags ) && (typeFlags & 0x780) === 0x680;
+				const avatar = typeFlags !== undefined &&
+					(equipmentBand( typeFlags ) && (typeFlags & 0x780) === 0x680 ||
+						isBalloonItem( typeFlags, itemCodenames.get( refObjId ) ));
 				if ( p.length !== (equip && equipmentBand( typeFlags! ) ? 10 : 9) || equip && p[4] !== 0 ) {
 					throw new Error( "Invalid equipment visual" );
 				}

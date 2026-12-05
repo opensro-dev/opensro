@@ -27,7 +27,8 @@ type Presence interface {
 // Register wires the guild lane onto the hub: eight REAL mutators -
 // create 0x7663, notice edit 0x777A, kick 0x74B1, leave 0x756E, break
 // 0x766E, name grant 0x72BC, position grant 0x765F and GP donate
-// 0x740F. 0x73AD (invite) registers on the InviteRuntime instead
+// 0x740F - plus the v1.696 About edit (port-only 0x7FD8) and GP
+// history read (0x7501) of #3917. 0x73AD (invite) registers on the InviteRuntime instead
 // (invite.go - the consent handshake; wiring.go constructs and hooks
 // it).
 //
@@ -139,8 +140,65 @@ func Register(hub *transport.Hub, deps Dependencies, presence Presence, managers
 			return
 		}
 		_ = s.Send(OpGuildNoticeEditAck, outcome.AckPayload)
-		sendToOnlineMembers(presence, divisionID, guildID, outcome.MemberNames, outcome.PushPayload)
+		sendToOnlineMembers(presence, OpGuildUpdatePush, divisionID, guildID, outcome.MemberNames, outcome.PushPayload)
 		log.Debugf("guild: %s edited the guild notice (%d member(s) named for the subOp-5 fan-out)", actor.Name, len(outcome.MemberNames))
+	})
+	hub.Handle(OpGuildIntroduceEditRequest, func(s *transport.Session, opcode uint16, payload []byte) {
+		actor, divisionID, bound := enterworld.SessionCharacter(deps, s)
+		if !bound {
+			log.Debugf("guild: 0x%04X (introduce-edit) from unbound session %d discarded", opcode, s.ID)
+			return
+		}
+		// The edit writes player text: the chat restriction gates it,
+		// as it gates the notice edit.
+		if restriction.Report(s, transport.CommandRestrictionChat) {
+			return
+		}
+		guildID := characterGuild(actor)
+		outcome := HandleIntroduceEdit(deps, divisionID, actor, payload)
+		if outcome.Refusal != "" {
+			if outcome.ErrorPayload != nil {
+				_ = s.Send(OpGuildIntroduceEditAck, outcome.ErrorPayload)
+			}
+			log.Debugf("guild: 0x7FD8 (introduce-edit) refused for %s: %s", actor.Name, outcome.Refusal)
+			return
+		}
+		_ = s.Send(OpGuildIntroduceEditAck, outcome.AckPayload)
+		sendToOnlineMembers(presence, OpGuildIntroduceUpdate, divisionID, guildID, outcome.MemberNames, outcome.PushPayload)
+		log.Debugf("guild: %s edited the guild introduce (%d member(s) named for the update fan-out)", actor.Name, len(outcome.MemberNames))
+	})
+	hub.Handle(OpGuildGpHistoryRequest, func(s *transport.Session, opcode uint16, payload []byte) {
+		actor, divisionID, bound := enterworld.SessionCharacter(deps, s)
+		if !bound {
+			log.Debugf("guild: 0x%04X (gp-history) from unbound session %d discarded", opcode, s.ID)
+			return
+		}
+		// The native read stands at the guild manager. The request
+		// decodes once here - a body that does not decode names no
+		// manager and is refused, never answered ungated - and a wired
+		// manager gate then refuses a selected manager out of range,
+		// before the store read runs. The harness wires no managers;
+		// there the decode alone stands.
+		request, err := DecodeGpHistoryRequest(payload)
+		if err != nil {
+			_ = s.Send(OpGuildGpHistoryAck, EncodeGuildErrorResult(GuildErrManagerOutOfReach))
+			log.Debugf("guild: 0x7501 (gp-history) refused for %s: undecodable request body", actor.Name)
+			return
+		}
+		if managers != nil && !managers.GuildManagerInRange(divisionID, actor, request.SelectedTargetGid) {
+			_ = s.Send(OpGuildGpHistoryAck, EncodeGuildErrorResult(GuildErrManagerOutOfReach))
+			log.Debugf("guild: 0x7501 (gp-history) refused for %s: no guild manager %d in range", actor.Name, request.SelectedTargetGid)
+			return
+		}
+		outcome := HandleGpHistory(deps, divisionID, actor)
+		if outcome.Refusal != "" {
+			if outcome.ErrorPayload != nil {
+				_ = s.Send(OpGuildGpHistoryAck, outcome.ErrorPayload)
+			}
+			log.Debugf("guild: 0x7501 (gp-history) refused for %s: %s", actor.Name, outcome.Refusal)
+			return
+		}
+		_ = s.Send(OpGuildGpHistoryAck, outcome.AckPayload)
 	})
 	hub.Handle(OpGuildKickRequest, func(s *transport.Session, opcode uint16, payload []byte) {
 		actor, divisionID, bound := enterworld.SessionCharacter(deps, s)
@@ -157,7 +215,7 @@ func Register(hub *transport.Hub, deps Dependencies, presence Presence, managers
 			log.Debugf("guild: 0x74B1 (kick) refused for %s: %s", actor.Name, outcome.Refusal)
 			return
 		}
-		sendToOnlineMembers(presence, divisionID, guildID, outcome.MemberNames, outcome.PushPayload)
+		sendToOnlineMembers(presence, OpGuildUpdatePush, divisionID, guildID, outcome.MemberNames, outcome.PushPayload)
 		retireOnline(presence, divisionID, guildID, []string{outcome.KickedName})
 		faces.refresh(divisionID, []string{outcome.KickedName})
 		unions.GuildMembersChanged(divisionID, guildID)
@@ -179,7 +237,7 @@ func Register(hub *transport.Hub, deps Dependencies, presence Presence, managers
 			return
 		}
 		_ = s.Send(OpGuildLeaveAck, outcome.AckPayload)
-		sendToOnlineMembers(presence, divisionID, guildID, outcome.MemberNames, outcome.PushPayload)
+		sendToOnlineMembers(presence, OpGuildUpdatePush, divisionID, guildID, outcome.MemberNames, outcome.PushPayload)
 		faces.refresh(divisionID, []string{actor.Name})
 		RetireBaseline(s, guildID)
 		unions.GuildMembersChanged(divisionID, guildID)
@@ -201,7 +259,7 @@ func Register(hub *transport.Hub, deps Dependencies, presence Presence, managers
 			return
 		}
 		_ = s.Send(OpGuildBreakAck, outcome.AckPayload)
-		sendToOnlineMembers(presence, divisionID, guildID, outcome.MemberNames, outcome.PushPayload)
+		sendToOnlineMembers(presence, OpGuildUpdatePush, divisionID, guildID, outcome.MemberNames, outcome.PushPayload)
 		retireOnline(presence, divisionID, guildID, outcome.MemberNames)
 		faces.refresh(divisionID, outcome.MemberNames)
 		unions.GuildBroken(divisionID, guildID)
@@ -241,7 +299,7 @@ func Register(hub *transport.Hub, deps Dependencies, presence Presence, managers
 			return
 		}
 		_ = s.Send(OpGuildPositionGrantAck, outcome.AckPayload)
-		sendToOnlineMembers(presence, divisionID, guildID, outcome.MemberNames, outcome.PushPayload)
+		sendToOnlineMembers(presence, OpGuildUpdatePush, divisionID, guildID, outcome.MemberNames, outcome.PushPayload)
 		faces.fortressRole(divisionID, guildID, outcome.TargetName, outcome.Role)
 		log.Debugf("guild: %s granted a fortress position to %s (0xB65F acked; subOp-6 &0x40 fanned to %d named member(s))", actor.Name, outcome.TargetName, len(outcome.MemberNames))
 	})
@@ -260,7 +318,7 @@ func Register(hub *transport.Hub, deps Dependencies, presence Presence, managers
 			log.Debugf("guild: 0x744E (permission) refused for %s: %s", actor.Name, outcome.Refusal)
 			return
 		}
-		sendToOnlineMembers(presence, divisionID, guildID, outcome.MemberNames, outcome.PushPayload)
+		sendToOnlineMembers(presence, OpGuildUpdatePush, divisionID, guildID, outcome.MemberNames, outcome.PushPayload)
 	})
 	hub.Handle(OpGuildGpDonateRequest, func(s *transport.Session, opcode uint16, payload []byte) {
 		actor, divisionID, bound := enterworld.SessionCharacter(deps, s)
@@ -278,8 +336,8 @@ func Register(hub *transport.Hub, deps Dependencies, presence Presence, managers
 			return
 		}
 		_ = s.Send(OpGuildGpDonateAck, outcome.AckPayload)
-		sendToOnlineMembers(presence, divisionID, guildID, outcome.MemberNames, outcome.GuildGpPushPayload)
-		sendToOnlineMembers(presence, divisionID, guildID, outcome.MemberNames, outcome.DonorGpPushPayload)
+		sendToOnlineMembers(presence, OpGuildUpdatePush, divisionID, guildID, outcome.MemberNames, outcome.GuildGpPushPayload)
+		sendToOnlineMembers(presence, OpGuildUpdatePush, divisionID, guildID, outcome.MemberNames, outcome.DonorGpPushPayload)
 		log.Debugf("guild: %s donated GP (0xB40F acked; subOp-5 &0x08 + subOp-6 &0x08 fanned to %d named member(s) including the donor)", actor.Name, len(outcome.MemberNames))
 	})
 }
@@ -288,18 +346,21 @@ func Register(hub *transport.Hub, deps Dependencies, presence Presence, managers
 ================
 sendToOnlineMembers
 
-Pushes one prebuilt 0x3B29 delta of guildID to the live session of every
-named member that holds guildID's block (baseline.go); offline names and
-sessions without the block simply miss.
+Pushes one prebuilt payload of guildID, under opcode, to the live
+session of every named member that holds guildID's block (baseline.go),
+behind the same baseline guard, so a member who left between commit and
+send is not told of a guild they no longer hold; offline names and
+sessions without the block simply miss. The 0x3B29 guild deltas and the
+port-only About update share this one fan-out rule.
 ================
 */
-func sendToOnlineMembers(presence Presence, divisionID string, guildID int64, names []string, payload []byte) {
+func sendToOnlineMembers(presence Presence, opcode uint16, divisionID string, guildID int64, names []string, payload []byte) {
 	if presence == nil {
 		return
 	}
 	for _, name := range names {
 		if peer, online := presence.SessionByName(divisionID, name); online {
-			SendDelta(peer, guildID, func() error { return peer.Send(OpGuildUpdatePush, payload) })
+			SendDelta(peer, guildID, func() error { return peer.Send(opcode, payload) })
 		}
 	}
 }

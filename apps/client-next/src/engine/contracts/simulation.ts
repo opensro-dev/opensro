@@ -1,7 +1,6 @@
 import type { SessionCommand, SessionState } from "./session";
 import type { InputBatch } from "./input";
-export const PROTOCOL_VERSION = 3;
-export const SNAPSHOT_BYTES = 32;
+export const PROTOCOL_VERSION = 4;
 export const SIMULATION_STEP_MS = 16;
 export type HostMessage = { kind: "world-ack"; sequence: number; } | {
 	kind: "session";
@@ -11,10 +10,7 @@ export type HostMessage = { kind: "world-ack"; sequence: number; } | {
 	batch: InputBatch;
 } | {
 	kind: "start";
-	version: 3;
-} | {
-	kind: "recycle";
-	buffer: ArrayBuffer;
+	version: number;
 } | {
 	kind: "stop";
 };
@@ -32,7 +28,7 @@ export type WorkerMessage = {
 	kind: "snapshot";
 	/** Last completed wake; the publishing wake is still executing. */
 	clock?: import("./runtime").ClockSample;
-	buffer: ArrayBuffer;
+	snapshot: SimulationSnapshot;
 } | {
 	kind: "failure";
 	message: string;
@@ -41,43 +37,35 @@ export type WorkerMessage = {
 	kind: "net-journal";
 	records: Float64Array;
 };
-// Foundation snapshots intentionally contain no fabricated gameplay state.
-export function writeSnapshot(
-	buffer: ArrayBuffer,
-	sequence: number,
-	timeMs: number,
-	publishedAtMs: number,
-	acceptedInputSequence = 0
-): void {
-	const view = new DataView( buffer );
-	view.setUint32( 0, PROTOCOL_VERSION, true );
-	view.setUint32( 4, sequence, true );
-	view.setFloat64( 8, timeMs, true );
-	view.setFloat64( 16, publishedAtMs, true );
-	view.setUint32( 24, acceptedInputSequence, true );
-	view.setUint32( 28, 0, true );
+/*
+================
+SimulationSnapshot
+
+The worker's step as the host reads it: four numbers on the snapshot
+message. They used to ride a pooled 32-byte buffer the host sent back
+after each read, one main-thread postMessage per worker step (294 ms of
+a 43.8 s trace, 2026-12-05) to return 32 bytes.
+================
+*/
+export interface SimulationSnapshot {
+	readonly sequence: number;
+	readonly timeMs: number;
+	readonly publishedAtMs: number;
+	readonly acceptedInputSequence: number;
 }
-export function readSnapshot( buffer: ArrayBuffer ): {
-	sequence: number;
-	timeMs: number;
-	publishedAtMs: number;
-	acceptedInputSequence: number;
-} {
-	if ( buffer.byteLength !== SNAPSHOT_BYTES ) {
-		throw new Error( "Invalid snapshot size" );
-	}
-	const view = new DataView( buffer );
-	if ( view.getUint32( 0, true ) !== PROTOCOL_VERSION ) {
-		throw new Error( "Unsupported simulation snapshot version" );
-	}
-	const timeMs = view.getFloat64( 8, true ), publishedAtMs = view.getFloat64( 16, true );
+
+/*
+================
+checkSnapshot
+
+Foundation snapshots intentionally contain no fabricated gameplay state.
+Throws on a time that is not a finite, non-negative number.
+================
+*/
+export function checkSnapshot( snapshot: SimulationSnapshot ): SimulationSnapshot {
+	const { timeMs, publishedAtMs } = snapshot;
 	if ( !Number.isFinite( timeMs ) || timeMs < 0 || !Number.isFinite( publishedAtMs ) || publishedAtMs < 0 ) {
 		throw new Error( "Invalid simulation time" );
 	}
-	return {
-		sequence: view.getUint32( 4, true ),
-		timeMs,
-		publishedAtMs,
-		acceptedInputSequence: view.getUint32( 24, true )
-	};
+	return snapshot;
 }

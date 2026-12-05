@@ -49,19 +49,12 @@ const ACADEMY_V1696_TITLE = "UIIT_STT_TC_MACHING_TITLE";
 // Port-only, not native (v1.696 interface, #5118): the skin's Academy
 // window's own placement frame (mainPopupStart).
 const ACADEMY_V1696_PLACEMENT = "academy-v1696";
-// Port-only, not native (v1.696 interface, #5118): the later exchange
-// window's text-box lines (exchange-hud.ts), its subframe captions
-// "[guild - name]'s item" (0xa499b0) and the head-shot inset (0x7a8400
-// draws the view 2 px inside the visual box).
+// The exchange's note lines (exchange-hud.ts owns the list;
+// exchange-window.ts draws it under the later skin, #5118).
 const EXCHANGE_START = "UIIT_MSG_EXCHANGE_START";
 const EXCHANGE_DISTRUST = "UIIT_MSG_EXCHANGE_DECEPTION_COMPARE";
 const EXCHANGE_REAFFIRM = "UIIT_MSG_EXCHANGE_DECEPTION_REAFFIRM";
 const EXCHANGE_WAIT = "UIIT_MSG_EXCHANGE_AGREEMENT_WAIT";
-const EXCHANGE_ITEMS = "UIIT_STT_SOMEONESITEM_GUILD", EXCHANGE_NO_GUILD = "UIIT_STT_WITH_OUT_GUILD";
-const EXCHANGE_PORTRAIT_INSET = 2, EXCHANGE_NOTE_LINE = 14, EXCHANGE_NOTE_INSET = 4;
-// A subframe caption's box inside its frame, as authoredChrome places a
-// sub-frame's text: 10 px in, 7 px down, one 12 px line.
-const EXCHANGE_CAPTION_X = 10, EXCHANGE_CAPTION_Y = 7, EXCHANGE_CAPTION_H = 12;
 // The read and write windows (ifletter.txt ids 55 and 51): 439 x 271
 // popups framed by LETTER_CHILD_FRAME.
 const LETTER_CHILD_WIDTH = 439;
@@ -122,7 +115,11 @@ const EDIT_CARET_WIDTH = 2;
 import {
 	AVATAR_STORAGE_SLOTS,
 	avatarSocket,
+	BALLOON_SLOT,
+	BALLOON_SOCKET,
+	BALLOON_SOCKET_RECT,
 	isAvatarItem,
+	isBalloonItem,
 	isDormantSpirit,
 	isSpiritItem,
 	SPIRIT_SLOT,
@@ -588,6 +585,7 @@ import { guildWarRequest, warScoreLimits, WAR_UNLIMITED } from "@/engine/foundat
 import { guildMemberTextColor, guildRankSymbol, guildSelf } from "@/engine/foundation/gameplay/social-roster";
 import { targetPlayer } from "@/engine/foundation/gameplay/target-player";
 import { createExchangeHud } from "./hud/exchange-hud";
+import { drawExchangeWindow, type ExchangePaint } from "./hud/exchange-window";
 import {
 	createStallHud,
 	stallNetworkOrder,
@@ -625,6 +623,9 @@ import { compositeItemCaption, compositeItemLayout, createCompositeItemHud } fro
 import { createUniqueRankHud } from "./hud/unique-rank-hud";
 import { createUniqueStatusHud, notifyBrowserUnique } from "./hud/unique-status-hud";
 import { UNIQUE_STATUS_HEIGHT, UNIQUE_STATUS_WIDTH, uniqueStatusView } from "./hud/unique-status-view";
+import { createUniqueHistoryHud } from "./hud/unique-history-hud";
+import { UNIQUE_HISTORY_HEIGHT, UNIQUE_HISTORY_WIDTH, uniqueHistoryView } from "./hud/unique-history-view";
+import { MAIN_MENU_WIDTH, mainMenuEntries, mainMenuHeight, mainMenuView } from "./hud/main-menu-view";
 import {
 	createServerEventHud,
 	gaugeRatio,
@@ -677,6 +678,7 @@ import {
 } from "@/engine/foundation/gameplay/avatar-magic-option";
 import {
 	guildBanRefused,
+	GUILD_CAPABILITY,
 	guildLevelUpPrice,
 	guildManagerRows,
 	guildTransferRefusal,
@@ -685,6 +687,7 @@ import {
 	guildSoldierPrompt,
 	MASTER_RELEASE_VOTE
 } from "@/engine/foundation/gameplay/guild-manager";
+import { GUILD_INTRODUCE_MAX_CHARS, introduceCharCount } from "@/engine/foundation/gameplay/guild-introduce";
 import { noticeText } from "@/engine/foundation/ui/notice-text";
 import {
 	ACADEMY_HONOR_PANEL,
@@ -719,7 +722,6 @@ import {
 	itemIsMallItem,
 	itemIsRare,
 	itemSlotBlockedOverlay,
-	itemSlotExchangeOverlay,
 	slotGlowOverlay,
 	slotSeed
 } from "@/engine/foundation/ui/item-slot-effects";
@@ -1206,7 +1208,8 @@ import {
 	UNIQUE_STATUS_MENU_ID,
 	JOB_HONOR_MENU_ID,
 	ATTENDANCE_CALENDAR_MENU_ID,
-	COLLECTION_BOOK_MENU_ID
+	COLLECTION_BOOK_MENU_ID,
+	MAIN_MENU_MENU_ID
 } from "@/engine/foundation/ui/system-menu";
 import {
 	bagTabRow,
@@ -1346,6 +1349,30 @@ const STYRIA_COPY: Readonly<Record<string, string>> = {
 	UIIT_PORT_STYRIA_LOSE: "Defeat",
 	UIIT_PORT_STYRIA_DRAW: "Draw",
 	UIIT_PORT_STYRIA_CONFIRM: "Confirm"
+};
+// The About Guild and GP history copy (v1.696, #3917): the later
+// client's own rows, which neither the v1.150 catalogue nor the
+// skin's later table carries, so hudCopy serves them as they stand in
+// the later Media text. The one port-written row (the history page's
+// hint) is keyed UIIT_PORT_* like the other port copy.
+const GUILD_HISTORY_COPY: Readonly<Record<string, string>> = {
+	UIIT_PAG_GUILD_INTRODUCE: "About Guild",
+	UIIT_STT_GUILD_INTRODUCE_TIP:
+		"The content in About Guild will be displayed in the fortress tool tip in the world map upon occupying the fortress.",
+	UIIT_STT_GUILD_INTRODUCE_LIMIT: "Max. number of characters (%d/%d)",
+	UIIT_MSG_GUILD_INTRODUCE_CHANGE: "About Guild has been updated.",
+	UIIT_MSG_GUILD_INTRODUCE_ERR: "Cannot edit About Guild",
+	UIIT_STT_GUILD_GP_HISTORY: "GP Usage History",
+	UIIT_MSG_GUILD_GP_HISTORY: "[%s] has spent [%d] GP for [%s]. (%d/%d/%d %d:%d)",
+	UIIT_STT_FORTRESS_GP_HISTORY_STRUCTURE: "Fortress Structures",
+	UIIT_STT_FORTRESS_GP_HISTORY_NPC_EMPLOYMENT: "Fortress NPC Employment",
+	UIIT_STT_FORTRESS_GP_HISTORY_GUARD_EMPLOYMENT: "Fortress Guard Employment",
+	UIIT_STT_FORTRESS_GP_HISTORY_FORTRESS_ITEM_CREATE: "Fortress Items Production",
+	UIIT_STT_FORTRESS_GP_HISTORY_GROWTH: "Guild Growth",
+	UIIT_STT_FORTRESS_GP_HISTORY_DUNGEON: "Cave of Discipline (Fortress Instance Dungeon)",
+	UIIT_STT_FORTRESS_GP_HISTORY_GUILD_ITEM_BUY: "Guild Item Purchases",
+	UIIT_STT_FORTRESS_GP_HISTORY_ETC: "Misc.",
+	UIIT_PORT_GUILD_GP_HISTORY_HINT: "No GP usage history has been read yet. Read it at a guild manager."
 };
 const CONTRIBUTOR_PROMPT_COPY: Readonly<Record<string, string>> = {
 	UIIT_PORT_CONTRIBUTOR_TITLE: "Contributor title",
@@ -1755,6 +1782,9 @@ export function createUi( ports: UiPorts ) {
 		[MARKET_MENU_ID]: { label: "Consignment Market", action: "system-menu-market" },
 		[JOB_HONOR_MENU_ID]: { label: "Job Honor Rank", action: "open-window:Job Honor Rank" },
 		[ATTENDANCE_CALENDAR_MENU_ID]: { label: "Attendance Calendar", action: "open-window:Attendance Calendar" },
+		// Port-only (#4961): the Main Menu shell (#3256); its entries
+		// live in main-menu-view.ts, one per child feature's row.
+		[MAIN_MENU_MENU_ID]: { label: "Main Menu", action: "open-window:Main Menu" },
 		// The v1.188 Collection Book (#4898): offered only on a shard that
 		// runs the book, so it is no Experimental row (see systemMenuExtras).
 		// Every port row here carries a literal English label - the native
@@ -1775,6 +1805,9 @@ export function createUi( ports: UiPorts ) {
 		if ( experimental.state().saved.consignmentMarket ) extras.push( MARKET_MENU_ID );
 		if ( experimental.state().saved.jobHonor ) extras.push( JOB_HONOR_MENU_ID );
 		if ( experimental.state().saved.attendanceCalendar ) extras.push( ATTENDANCE_CALENDAR_MENU_ID );
+		// The Main Menu stands while any of its children's rows is on
+		// (today Unique History's, #4961; later children extend this).
+		if ( experimental.state().saved.uniqueHistory ) extras.push( MAIN_MENU_MENU_ID );
 		// The shard's own switch, not an Experimental row: the book's
 		// snapshot arrived, its catalogue is published and both windows'
 		// layouts decoded (#4898), so the row never opens an empty frame.
@@ -2124,6 +2157,7 @@ export function createUi( ports: UiPorts ) {
 	// Port-only, not native: a unique kill's damage ranking (SRO_UNIQUE_DAMAGE_RANK).
 	const uniqueRankHud = createUniqueRankHud();
 	const uniqueStatusHud = createUniqueStatusHud( () => extensions.uniqueNotifyBook?.() ?? {} );
+	const uniqueHistoryHud = createUniqueHistoryHud();
 	// Port-only (#3531): the Unique Status window's last drawn list (its
 	// wheel and thumb drag find it here) and the server clock's base: the
 	// last feed's server time and the local time it landed, so the Died
@@ -2567,6 +2601,10 @@ export function createUi( ports: UiPorts ) {
 	// Whether the last frame drew the paged compact guild list instead of
 	// the native window, so the wheel moves the list that is on screen.
 	let guildMemberOffset = 0, compactGuildShown = false;
+	// The GP history page's first row and the About editor (v1.696, #3917):
+	// the editor's open stand and its draft; the standing text itself is
+	// the social state's (0x3FD9).
+	let gpHistoryOffset = 0, gpHistoryRange = 0, guildIntroduceOpen = false, guildIntroduceDraft = "";
 	// The nickname box 0x17 asks about (5E35E0): the member and the nickname.
 	let grantAsk: { readonly id: number; readonly member: string; readonly name: string; } | null = null;
 	// The crest delete's confirm box (52F460 types 0x16/0x19, #2282):
@@ -3097,6 +3135,9 @@ export function createUi( ports: UiPorts ) {
 		// The Styria Clash windows and manager rows (port-only, #3648).
 		const styriaCopy = STYRIA_COPY[key];
 		if ( styriaCopy ) return styriaCopy;
+		// The About Guild and GP history rows (v1.696, #3917).
+		const guildHistoryCopy = GUILD_HISTORY_COPY[key];
+		if ( guildHistoryCopy ) return guildHistoryCopy;
 		// The Battle Arena's windows and notices (port-only, #3910): the
 		// later client's own text, which the v1.150 catalogue lacks.
 		const arenaCopy = battleArenaCopy( key );
@@ -3460,6 +3501,11 @@ export function createUi( ports: UiPorts ) {
 				sendGameplay( { kind: "academy-page", page: 1 } );
 			}
 		}
+		if ( next === "Unique History" ) {
+			// Port-only (#4961): opening the window asks the shard for
+			// its latest kills (0x7FDA); the answer draws when it comes.
+			sendGameplay( { kind: "unique-history" } );
+		}
 		// 69C150 sounds the resulting visible window, including a hotkey retarget.
 		// Sidebar selection calls 589960 directly and keeps its button-click cue.
 		if ( panel && (!wasOpen || intent !== "select") ) sound( "open" );
@@ -3624,7 +3670,7 @@ export function createUi( ports: UiPorts ) {
 		const bag = game.inventory,
 			avatars = game.avatarInventory ?? [],
 			item = (equip ? bag : avatars).find( i => i.slot === source );
-		if ( !item || !isAvatarItem( item.typeFlags ) ) return;
+		if ( !item || !isAvatarItem( item.typeFlags, item.codename ) ) return;
 		// Port-only (SRO_NASRUN, #4364): a Spirit arrives dormant and the
 		// server wears only an awake one, so an equip gesture on a dormant
 		// Spirit sends the use that wakes it (the v1.188 server's 3/1/14/1
@@ -3647,8 +3693,11 @@ export function createUi( ports: UiPorts ) {
 				hudMessages.append( hudCopy( "UIIT_STT_AVATAR_MAIL_ONLY_WEAR" ), 0xffff7070 );
 				return;
 			}
-			// The Spirit has storage slot 4 to itself (avatar-socket.ts, port-only).
-			destination = socket === SPIRIT_SOCKET ?
+			// The Spirit has storage slot 4 to itself, the balloon slot 5
+			// (avatar-socket.ts, port-only).
+			destination = socket === BALLOON_SOCKET ?
+				BALLOON_SLOT :
+				socket === SPIRIT_SOCKET ?
 				SPIRIT_SLOT :
 				Array.from( { length: AVATAR_STORAGE_SLOTS }, ( _, i ) => i ).find( i =>
 					!avatars.some( a => a.slot === i )
@@ -5177,6 +5226,18 @@ export function createUi( ports: UiPorts ) {
 				else if ( vote ) {
 					guildManagerHud.awaitVote( vote.id, npc );
 					sendGameplay( { kind: "guild-vote-join", vote: vote.id } );
+				}
+			} else if ( row === "gp-history" ) {
+				// Port-only (v1.696, #3917): the read stands at this
+				// manager, and the list opens on the guild window's GP
+				// page (the later interface's own tab).
+				sendGameplay( { kind: "guild-gp-history", gid: npc } );
+				if ( skin.v1696() ) {
+					if ( !canLeavePanel() ) return;
+					npcPanel.hide();
+					gpHistoryOffset = 0;
+					guildTab = 7;
+					setPanel( "Guild" );
 				}
 			} else if ( row === "warehouse" ) {
 				if ( !canLeavePanel() ) return;
@@ -6890,6 +6951,9 @@ export function createUi( ports: UiPorts ) {
 				}
 				dirty = true;
 			}
+		} else if ( id.startsWith( "unique-history-" ) ) {
+			// Port-only (#4961): the window's list steps.
+			if ( uniqueHistoryHud.click( id ) ) dirty = true;
 		} else if ( id === "server-event-close" ) {
 			serverEventHud.close();
 		} else if ( id.startsWith( MACRO_ID ) || id === "sro-macro-close" ) {
@@ -7623,6 +7687,20 @@ export function createUi( ports: UiPorts ) {
 				socialMember = 0;
 				socialPage = 0;
 				guildMemberOffset = 0;
+				if ( tab === 7 ) {
+					gpHistoryOffset = 0;
+					// The GP history read stands at a guild manager
+					// (#3917): opening the page mid-conversation with
+					// one asks it (0x7501); anywhere else the page
+					// shows the standing list or its hint.
+					const conversation = view.gameplay?.npcConversation;
+					if (
+						conversation?.phase === "menu" &&
+						((view.gameplay?.targetCapabilities ?? 0) & GUILD_CAPABILITY)
+					) {
+						sendGameplay( { kind: "guild-gp-history", gid: conversation.gid } );
+					}
+				}
 			}
 		} // 5C50B0 / 81AFB0: only the local academy master opens mode 2.
 		else if ( id === "academy-notice" ) {
@@ -7656,7 +7734,21 @@ export function createUi( ports: UiPorts ) {
 				guildNoticeHud.open();
 			}
 		} else if ( id === "guild-notice-close" ) guildNoticeHud.close();
-		else if ( id === "guild-notice-scroll-up" || id === "guild-notice-scroll-down" ) {
+		else if ( id === "guild-introduce-edit" ) {
+			// The About page's edit button (v1.696, #3917): the draft
+			// starts from the standing text the 0x3FD9 lane brought.
+			guildIntroduceDraft = view.gameplay?.social?.guild?.introduce ?? "";
+			guildIntroduceOpen = true;
+			focusAtEnd( "guild-introduce-text", guildIntroduceDraft );
+		} else if ( id === "guild-introduce-confirm" ) {
+			if ( introduceCharCount( guildIntroduceDraft ) <= GUILD_INTRODUCE_MAX_CHARS ) {
+				sendGameplay( { kind: "guild-introduce", text: guildIntroduceDraft } );
+				guildIntroduceOpen = false;
+			}
+		} else if ( id === "guild-introduce-close" ) guildIntroduceOpen = false;
+		else if ( id === "guild-gp-history-scroll-up" || id === "guild-gp-history-scroll-down" ) {
+			gpHistoryOffset = Math.max( 0, gpHistoryOffset + (id.endsWith( "-up" ) ? -1 : 1) );
+		} else if ( id === "guild-notice-scroll-up" || id === "guild-notice-scroll-down" ) {
 			guildNoticeHud.scroll( id.endsWith( "-up" ) ? -1 : 1 );
 		} else if ( id === "guild-dialog:authority" ) {
 			guildNoticeHud.close();
@@ -9230,6 +9322,7 @@ export function createUi( ports: UiPorts ) {
 			if ( event.kind === "scroll" && panel === "Guild" ) {
 				if ( guildNoticeHud.isOpen() ) guildNoticeHud.scroll( Math.sign( event.delta ) );
 				else if ( grantPowerHud.isOpen() ) grantPowerHud.scroll( Math.sign( event.delta ) );
+				else if ( guildTab === 7 ) gpHistoryOffset = Math.max( 0, gpHistoryOffset + Math.sign( event.delta ) );
 				else if ( guildTab === 2 || guildTab === 1 && guildWarHud.state().relation === 1 ) {
 					const state = guildWarHud.state(), social = view?.gameplay?.social;
 					const memberControl = controls.find( c => c.id === "war-members-up" );
@@ -9575,6 +9668,16 @@ export function createUi( ports: UiPorts ) {
 			) {
 				// Port-only (#3531): the list's wheel and thumb live in the hud.
 				if ( uniqueStatusHud.pointer( event ) ) {
+					dirty = true;
+					return;
+				}
+			}
+			if (
+				(event.kind === "scroll" || event.kind === "drag" || event.kind === "drag-end") &&
+				panel === "Unique History"
+			) {
+				// Port-only (#4961): the list's wheel and thumb live in the hud.
+				if ( uniqueHistoryHud.pointer( event ) ) {
 					dirty = true;
 					return;
 				}
@@ -10624,6 +10727,22 @@ export function createUi( ports: UiPorts ) {
 				return;
 			}
 			if (
+				event.kind === "drag" && event.id === "guild-gp-history-scroll-thumb" && panel === "Guild" &&
+				guildTab === 7
+			) {
+				const track = controls.find( c => c.id === "guild-gp-history-scroll-down" );
+				const up = controls.find( c => c.id === "guild-gp-history-scroll-up" );
+				const travel = track && up ? track.rect[1] - up.rect[1] - 32 : 0;
+				if ( travel > 0 && gpHistoryRange > 0 ) {
+					gpHistoryOffset = Math.max(
+						0,
+						Math.min( gpHistoryRange, gpHistoryOffset + event.dy * gpHistoryRange / travel )
+					);
+				}
+				dirty = true;
+				return;
+			}
+			if (
 				event.kind === "drag" &&
 				[ "war-scroll-thumb", "war-members-thumb", "war-combo-thumb" ].includes( event.id ) &&
 				controls.some( c => c.id === event.id )
@@ -11371,7 +11490,7 @@ export function createUi( ports: UiPorts ) {
 						dirty = true;
 						return;
 					}
-					if ( item && isAvatarItem( item.typeFlags ) ) moveAvatar( true, item.slot );
+					if ( item && isAvatarItem( item.typeFlags, item.codename ) ) moveAvatar( true, item.slot );
 					else if ( item && useInventorySlot( item.slot ) ) dirty = true;
 					return;
 				}
@@ -11412,7 +11531,7 @@ export function createUi( ports: UiPorts ) {
 				}
 				if ( event.id.startsWith( "slot:" ) && view?.gameplay ) {
 					const avatar = view.gameplay.inventory.find( i =>
-						i.slot === Number( event.id.slice( 5 ) ) && isAvatarItem( i.typeFlags )
+						i.slot === Number( event.id.slice( 5 ) ) && isAvatarItem( i.typeFlags, i.codename )
 					);
 					if ( avatar ) {
 						moveAvatar( true, avatar.slot );
@@ -11540,6 +11659,7 @@ export function createUi( ports: UiPorts ) {
 				} else if ( event.id === "social-name" ) socialName = event.value;
 				else if ( event.id === "social-subject" ) socialSubject = event.value;
 				else if ( event.id === "social-contents" ) socialContents = event.value;
+				else if ( event.id === "guild-introduce-text" ) guildIntroduceDraft = event.value;
 				else if ( event.id === "social-amount" ) socialAmount = event.value;
 				else if ( event.id === STALL_CHAT_TEXT ) stallHud.typeChat( event.value );
 				else if ( event.id === STALL_PROMPT_TEXT ) stallHud.type( "text", event.value );
@@ -12830,6 +12950,12 @@ export function createUi( ports: UiPorts ) {
 				const skinPanel = panel === "Auto Potion" || panel === "Attendance Calendar" || panel === "Guild" ||
 					panel === "Blocking";
 				if ( skinPanel && setPanel( "" ) ) dirty = true;
+				// The About editor and its pages live in the later
+				// interface (#3917): a skin switch closes the editor
+				// and returns the guild window to its first tab, so
+				// the v1.150 window never inherits a later tab.
+				if ( !skin.v1696() && guildTab > 5 ) guildTab = 0;
+				guildIntroduceOpen = false;
 				if ( sroMacroHud.state().window !== "none" ) {
 					sroMacroHud.close();
 					dirty = true;
@@ -12906,6 +13032,7 @@ export function createUi( ports: UiPorts ) {
 					guildWarHud.reset( true );
 					uniqueRankHud.reset();
 					uniqueStatusHud.reset();
+					uniqueHistoryHud.reset();
 					eventCalendar.reset();
 					jobHonor.reset();
 					attendance.reset();
@@ -17435,6 +17562,24 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								]
 							} );
 						}
+						// Port-only, not native (#4668): a mall balloon, worn or
+						// carried, gets its own socket right of the Spirit's, so
+						// a player holding one sees where it goes.
+						const balloonShown = sockets.length >= 4 && (
+							game?.avatarInventory?.some( i => isBalloonItem( i.typeFlags, i.codename ) ) ||
+							game?.inventory.some( i => isBalloonItem( i.typeFlags, i.codename ) )
+						);
+						if ( balloonShown ) {
+							sockets.push( {
+								type: BALLOON_SOCKET,
+								r: [
+									ex + BALLOON_SOCKET_RECT[0],
+									ey + BALLOON_SOCKET_RECT[1],
+									BALLOON_SOCKET_RECT[2],
+									BALLOON_SOCKET_RECT[3]
+								]
+							} );
+						}
 						// Port-only (SRO_NASRUN, #4384): the worn Spirit's lent skills in
 						// the later clients' strip under its socket (GDR_AVATAR_SKILL_WND,
 						// CIFEquipSkillSlotWnd). A slot casts its skill on a right-click
@@ -17505,7 +17650,10 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							const item = game?.avatarInventory?.find( i => avatarSocket( i.typeFlags ) === type ),
 								path = nativeImage(
 									ROOT + "interface/equipment/equip_slot_" +
-										[ "helm", "cloth", "pandernt", "plag", "extraneous" ][type - 1] + ".ddj"
+										// The two port-only sockets (Spirit, balloon) share
+										// the generic plate; the v1.150 art has none of theirs.
+										[ "helm", "cloth", "pandernt", "plag", "extraneous", "extraneous" ][type - 1] +
+										".ddj"
 								);
 							paths.push( path );
 							if ( resources.has( path ) ) {
@@ -18730,6 +18878,97 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					}
 					endWindow( admission, "unique-status" );
 				}
+				if ( panel === "Main Menu" && game ) {
+					// Port-only, not native (#3256): the shell the epic's
+					// features open from, drawn from the operations
+					// main-menu-view.ts shapes; its buttons carry the
+					// open-window ids this page already dispatches.
+					const entries = mainMenuEntries( experimental.state().saved );
+					const height = mainMenuHeight( entries.length );
+					const admission = beginWindow();
+					const menuOps = mainMenuView( {
+						origin: windowOrigin( "MainMenu", [
+							(w - MAIN_MENU_WIDTH) / 2,
+							Math.max( 0, (h - height) / 3 ),
+							MAIN_MENU_WIDTH,
+							height
+						] ),
+						entries
+					} );
+					for ( const op of menuOps ) {
+						if ( op.kind === "box" ) {
+							windowBox( op.title, op.rect[0], op.rect[1], op.rect[2], op.rect[3] );
+							closeButton(
+								op.rect[0] + op.rect[2] - 26,
+								op.rect[1] + 10,
+								panelCloseId( "Main Menu" )
+							);
+						} else if ( op.kind === "button" ) {
+							button( op.id, op.label, op.rect[0], op.rect[1], op.rect[2], op.disabled, op.selected );
+						}
+					}
+					endWindow( admission, "main-menu" );
+				}
+				const uniqueHistoryState = uniqueHistoryHud.state();
+				if ( panel === "Unique History" && game ) {
+					// Port-only, not native (#4961): the window is drawn
+					// from the operations unique-history-view.ts shapes;
+					// this loop only paints them with the ordinary
+					// window primitives. The ask went out when the panel
+					// opened (setPanel); until the answer comes the
+					// window only waits.
+					const feed = next.gameplay?.uniqueHistory ?? null;
+					const admission = beginWindow();
+					const historyView = uniqueHistoryView( {
+						origin: windowOrigin( "UniqueHistory", [
+							(w - UNIQUE_HISTORY_WIDTH) / 2,
+							Math.max( 0, (h - UNIQUE_HISTORY_HEIGHT) / 3 ),
+							UNIQUE_HISTORY_WIDTH,
+							UNIQUE_HISTORY_HEIGHT
+						] ),
+						feed,
+						firstRow: uniqueHistoryState.firstRow,
+						serverNowMs: uniqueHistoryHud.serverNowMs( feed, next.simulationTimeMs ?? 0 )
+					} );
+					uniqueHistoryHud.noteDrawn( historyView.list );
+					for ( const op of historyView.ops ) {
+						if ( op.kind === "box" ) {
+							windowBox( op.title, op.rect[0], op.rect[1], op.rect[2], op.rect[3] );
+							closeButton(
+								op.rect[0] + op.rect[2] - 26,
+								op.rect[1] + 10,
+								panelCloseId( "Unique History" )
+							);
+						} else if ( op.kind === "text" ) {
+							quads.push(
+								...text.quads( op.value, op.rect, op.rect, op.color, {
+									hAlign: op.hAlign,
+									vAlign: op.vAlign,
+									overflow: "ellipsis"
+								} )
+							);
+						} else if ( op.kind === "rect" ) {
+							rect( op.rect, op.color );
+						} else if ( op.kind === "scrollbar" ) {
+							const bar = chatScrollbar(
+								op.id,
+								op.rect,
+								op.total,
+								op.page,
+								op.value,
+								resources.size,
+								full,
+								hover,
+								pressed
+							);
+							paths.push( ...bar.paths );
+							quads.push( ...bar.quads );
+							controls.push( ...bar.controls );
+							uniqueHistoryHud.noteDrawn( historyView.list, bar.travel );
+						}
+					}
+					endWindow( admission, "unique-history" );
+				}
 				// The bag scroll's box (561D50 opens type 0x21 at 562251) and
 				// 6AD990's type 0x24 box are one box: 52F460 runs 53259C for both,
 				// the reverse return's two points and Cancel.
@@ -19708,7 +19947,12 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						canWithdrawSkill: !!(capabilities & 0x200),
 						// 5D9100 lists the guild set ahead of the job menu.
 						jobRows: [
-							...guildManagerRows( capabilities, game.social?.guild, game.social?.localName ?? "" ).map(
+							...guildManagerRows(
+								capabilities,
+								game.social?.guild,
+								game.social?.localName ?? "",
+								experimental.state().saved.guildGpHistory
+							).map(
 								row => ({
 									id: "npc-guild:" + row.row,
 									label: copy( row.symbol )
@@ -22380,214 +22624,35 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					}
 					endWindow( admission, "service:Magic Pang" );
 				}
-				/*
-				================
-				laterExchangeContent
-
-				Port-only, not native (v1.696 interface, #5118): what the later
-				CIFExchange puts in its page. Each subframe's caption names its
-				side (0xa499b0); the visual boxes 150 / 250 show the partner's and
-				the own head shot (0xa48a50 aims each view at "Bip01 Head",
-				0xa484e0 draws it); the text box 304 lists the trade's notes.
-				Left out: the untraced name flash 153 and the distrust blink
-				155 / 156 (its warning reaches the text box instead).
-				================
-				*/
-				function laterExchangeContent(
-					page: AuthoredLayout,
-					px: number,
-					py: number,
-					partner: UiView["entities"][number] | undefined
-				) {
-					const self = next.entities.find( e => e.gid === game?.localGid );
-					for (
-						const [frame, who] of [
-							[ page.GDR_EXCHANGE_OTHER_SUBFRAME, partner ],
-							[ page.GDR_EXCHANGE_MY_SUBFRAME, self ]
-						] as const
-					) {
-						if ( !frame || !who ) continue;
-						const caption = v1696Copy( EXCHANGE_ITEMS )
-							.replace( "%s", () => who.guildName || v1696Copy( EXCHANGE_NO_GUILD ) )
-							.replace( "%s", () => who.name );
-						const r = authoredRect( frame, px, py );
-						quads.push(
-							...text.quads(
-								caption,
-								[
-									r[0] + EXCHANGE_CAPTION_X,
-									r[1] + EXCHANGE_CAPTION_Y,
-									r[2] - 2 * EXCHANGE_CAPTION_X,
-									EXCHANGE_CAPTION_H
-								],
-								full,
-								white,
-								{
-									hAlign: 1,
-									vAlign: 1,
-									overflow: "ellipsis"
-								}
-							)
-						);
-					}
-					for (
-						const [box, gid] of [
-							[ page.GDR_EXCHANGE_USER_VISUAL, partner?.gid ],
-							[ page.GDR_EXCHANGE_PLAYER_VISUAL, game?.localGid ]
-						] as const
-					) {
-						if ( !box || !gid ) continue;
-						const r = authoredRect( box, px, py ), inset = EXCHANGE_PORTRAIT_INSET;
-						quads.push( {
-							portraitGid: gid,
-							texture: "__portrait",
-							rect: [ r[0] + inset, r[1] + inset, r[2] - 2 * inset, r[3] - 2 * inset ],
-							uv: [ 0, 0, 1, 1 ],
-							color: white,
-							clip: r
-						} );
-					}
-					const box = page.GDR_EXCHANGE_TEXT_BOX;
-					if ( !box ) return;
-					const r = authoredRect( box, px, py ), width = r[2] - 2 * EXCHANGE_NOTE_INSET;
-					// CIFTextBox wraps each line to the box and shows the newest.
-					const rows = exchangeHud.notes().flatMap( note =>
-						textLines(
-							v1696Copy( note.key ).replace( "%s", () => note.name ),
-							width,
-							value => text.run( value, 0 ).width
-						).map( line => ({ line, color: note.color }) )
-					);
-					const shown = rows.slice( -Math.floor( (r[3] - 2 * EXCHANGE_NOTE_INSET) / EXCHANGE_NOTE_LINE ) );
-					shown.forEach( ( row, index ) => {
-						const y = r[1] + EXCHANGE_NOTE_INSET + index * EXCHANGE_NOTE_LINE;
-						quads.push(
-							...text.quads( row.line, [ r[0] + EXCHANGE_NOTE_INSET, y, width, EXCHANGE_NOTE_LINE ], r, [
-								...row.color
-							], { vAlign: 1 } )
-						);
-					} );
-				}
-				/*
-				================
-				exchangeWindow
-
-				CIFExchange (ginterface GDR_EXCHANGE, resinfo\ifexchange.txt): the
-				partner's twelve slots and gold above, the own below, the money
-				button and the confirm button that locks and then approves (6B2280).
-				================
-				*/
-				function exchangeWindow() {
-					const state = game?.exchange;
-					// Port-only, not native (v1.696 interface, #5118): the later
-					// window's size and page: the v1.696 ginterface root
-					// (GDR_EXCHANGE, 365x500) with the later resinfo page
-					// (resinfo\ifexchange.txt) when both are loaded, else the
-					// v1.150 pair unchanged. Asked for only while an exchange
-					// is open.
-					const later = state?.open && interfaceSkin.v1696() ? v1696Resources.window( "ifexchange" ) : null,
-						laterRoot = later ? v1696Resources.hud()?.layouts.ginterface?.GDR_EXCHANGE : undefined,
-						laterPage = !!(later && laterRoot);
-					const root = laterPage ? laterRoot : hudData?.root.GDR_EXCHANGE,
-						page = laterPage ? later : hudData?.windows.ifexchange;
-					if ( !state?.open || !root || !page ) {
-						exchangeHud.reset();
-						if ( goldDialog === "exchange" ) {
-							goldDialog = false;
-							focus = drawFrame.focus = null;
-						}
-						return;
-					}
-					if ( state.ownLocked && goldDialog === "exchange" ) {
+				const exchangeLater = game?.exchange?.open && interfaceSkin.v1696() ?
+					v1696Resources.window( "ifexchange" ) :
+					null;
+				const exchangePaint: ExchangePaint = {
+					endWindow: ( frame, mark, owner ) => frameDraw.endWindow( frame, mark, owner ),
+					windowOrigin: ( frame, spec ) => frameDraw.windowOrigin( frame, spec ),
+					nativePage: ( frame, spec ) => frameDraw.nativePage( frame, spec )
+				};
+				drawExchangeWindow( drawFrame, exchangePaint, {
+					draw: hudDraw,
+					state: game?.exchange,
+					entities: next.entities,
+					localGid: game?.localGid,
+					later: exchangeLater,
+					laterRoot: exchangeLater ? v1696Resources.hud()?.layouts.ginterface?.GDR_EXCHANGE : undefined,
+					root: hudData?.root.GDR_EXCHANGE,
+					classicPage: hudData?.windows.ifexchange,
+					goldOpen: goldDialog === "exchange",
+					dismissGoldDialog: () => {
 						goldDialog = false;
 						focus = drawFrame.focus = null;
-					}
-					const admission = beginWindow(),
-						[px, py] = windowOrigin( "Exchange", [
-							Math.max( 0, w / 2 - root.rect[2] - 8 ),
-							Math.max( 0, (h - root.rect[3]) / 2 ),
-							root.rect[2],
-							root.rect[3]
-						] ),
-						at = ( id: number ) => Object.values( page ).find( n => n.id === id )!,
-						partner = next.entities.find( e => e.gid === state.partner );
-					nativeFrame(
-						root,
-						px,
-						py,
-						// The later title is the bare caption: its subframes name both sides.
-						hudCopy( root.text ) + (partner && !laterPage ? " - " + partner.name : ""),
-						"exchange-close"
-					);
-					// Port-only, not native (v1.696 interface, #5118): under the
-					// later page also skip its two runtime-state arts, records 153
-					// (GDR_EXCHANGE_USER_NAME, effect\icon\icon_effect1) and 155
-					// (GDR_EXCHANGE_USER_VISUAL_EFFECT, ch_red 128x128): their
-					// trigger is not traced, so the port leaves them out. The
-					// visual boxes and the text box draw as their authored
-					// chrome, empty (Open item).
-					nativePage( page, px, py, laterPage ? [ 11, 12, 15, 153, 155 ] : [ 11, 12, 15 ] );
-					for ( const id of [ 13, 14 ] ) authoredText( at( id ), px, py, hudCopy( at( id ).text ) );
-					for (
-						const [rows, base, mine, locked] of [
-							[ state.theirs, 100, false, state.theirLocked ],
-							[ state.own, 200, true, state.ownLocked ]
-						] as const
-					) {
-						for ( let slot = 0; slot < 12; slot++ ) {
-							const node = at( base + slot ),
-								r = authoredRect( node, px, py ),
-								row = rows.find( offer => offer.slot === slot );
-							const icon = row ? iconPath( row.item.icon ) : null;
-							if ( row && icon ) {
-								image( r, icon );
-								itemEffects( (mine ? "exchange-my:" : "exchange-their:") + slot, row.item, r );
-								itemCount( row.item, r );
-							}
-							// 6B21B0 / 6B2120: a locked side washes all twelve slots.
-							if ( locked ) {
-								const overlay = itemSlotExchangeOverlay( r );
-								image( overlay.rect, overlay.path, white, overlay.uv );
-							}
-							controls.push( {
-								id: (mine ? "exchange-my:" : "exchange-their:") + slot,
-								label: row?.item.name ?? "Exchange slot " + slot,
-								rect: r,
-								kind: "button",
-								disabled: mine && state.ownLocked
-							} );
-						}
-					}
-					authoredText( { ...at( 18 ), rect: [ 71, 152, 100, 16 ] }, px, py, String( state.theirGold ) );
-					authoredText( { ...at( 19 ), rect: [ 71, 296, 100, 16 ] }, px, py, String( state.ownGold ) );
-					authoredButton(
-						at( 15 ),
-						px,
-						py,
-						"exchange-gold-set",
-						hudCopy( "UIIT_STT_GOLD" ),
-						state.ownLocked
-					);
-					// 6B21B0 (CIFExchange_SetConfirmMode): 0xB095 [1] accepting the
-					// own lock (75B450) turns confirm mode on, which relabels this
-					// button UIIT_CTL_ACKNOWLEDGMENT ("Approve") at 6B21F6. It stays
-					// disabled until the partner locks too (6B1F40 / 540740), and
-					// 0xB34A [1] (75B4B0) only disables it again (6B1F30).
-					authoredLabeledButton(
-						at( 11 ),
-						px,
-						py,
-						"exchange-confirm",
-						state.ownLocked ?
-							hudCopy( "UIIT_CTL_ACKNOWLEDGMENT" ) || hudCopy( at( 11 ).text ) :
-							hudCopy( at( 11 ).text ),
-						state.approved || state.ownLocked && !state.theirLocked
-					);
-					authoredLabeledButton( at( 12 ), px, py, "exchange-cancel", hudCopy( at( 12 ).text ) );
-					if ( laterPage ) laterExchangeContent( page, px, py, partner );
-					endWindow( admission, "service:Exchange" );
-				}
-				exchangeWindow();
+					},
+					notes: exchangeHud.notes(),
+					resetNotes: () => exchangeHud.reset(),
+					hudCopy,
+					v1696Copy,
+					iconPath,
+					itemSlots
+				} );
 				/*
 				================
 				stallWindow
@@ -23400,6 +23465,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						grantCanPrevious: grantPowerHud.canScroll( -1 ),
 						grantCanNext: grantPowerHud.canScroll( 1 ),
 						noticeOpen: guildNoticeHud.isOpen(),
+						gpHistory: social?.gpHistory,
+						gpHistoryOffset,
 						unionRows: unionHud.order( social?.alliances ?? [] ),
 						warRows: guildWarHud.order( social?.wars ?? [] ),
 						warMembers: guildWarHud.members( social?.guild?.members ?? [] ),
@@ -23426,6 +23493,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						return false;
 					}
 					guildMemberOffset = result.guildMemberOffset;
+					gpHistoryOffset = result.gpHistoryOffset;
+					gpHistoryRange = result.gpHistoryRange;
 					friendOffset = result.friendOffset;
 					friendSelected = result.friendSelected;
 					blockOffset = result.blockOffset;
@@ -23438,7 +23507,140 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					endWindow( admission );
 					if ( name === "Guild" && friendDialog ) friendDialogBox();
 					if ( tab === V1696_NOTE_TAB && letterDeleting >= 0 ) letterDialogBox();
+					if ( name === "Guild" ) guildIntroduceWindow();
 					return true;
+				}
+				/*
+				================
+				guildIntroduceWindow
+
+				The About Guild editor (v1.696, #3917): the later client's
+				guild_intro window over the guild panel. Its edit (1215)
+				is a CNIFEdit the layout renderer only frames, so the
+				draft, its wrapped lines and the caret draw here, on the
+				same text-control contract as the notice board
+				(partyEdit). Confirm sends the port's edit (0x7FD8); the
+				standing text returns on 0x3FD9, the answer on 0x3FD8.
+				================
+				*/
+				function guildIntroduceWindow() {
+					if ( !guildIntroduceOpen ) return;
+					// The editor belongs to a guild: leaving or losing
+					// it closes the editor with the window.
+					if ( !game?.social?.guild ) {
+						guildIntroduceOpen = false;
+						return;
+					}
+					const win = v1696Windows.window( "guild_intro" );
+					if ( !win ) return;
+					const rect = v1696Windows.place( drawFrame, "guild-introduce", win.layout ),
+						root = win.layout.root,
+						at = ( key: string ): UiRect => {
+							const r = win.control( key )!.rect;
+							return [ rect[0] + r[0] - root.rect[0], rect[1] + r[1] - root.rect[1], r[2], r[3] ];
+						};
+					win.setText( root.key, hudCopy( "UIIT_PAG_GUILD_INTRODUCE" ) );
+					win.setId( "1228", "guild-introduce-confirm" );
+					win.setStates( "1228", {
+						focus: drawFrame.hover === "guild-introduce-confirm",
+						press: drawFrame.pressed === "guild-introduce-confirm" &&
+							drawFrame.hover === "guild-introduce-confirm"
+					} );
+					const count = introduceCharCount( guildIntroduceDraft );
+					win.setText(
+						"1216",
+						hudCopy( "UIIT_STT_GUILD_INTRODUCE_LIMIT" )
+							.replace( "%d", String( count ) )
+							.replace( "%d", String( GUILD_INTRODUCE_MAX_CHARS ) )
+					);
+					win.draw( drawFrame, rect[0], rect[1] );
+					const tip = at( "1214" ), edit = at( "1215" ), confirm = at( "1228" );
+					drawFrame.quads.push(
+						...drawFrame.text.quads(
+							hudCopy( "UIIT_STT_GUILD_INTRODUCE_TIP" ),
+							tip,
+							tip,
+							drawFrame.white,
+							{ vAlign: 0, overflow: "clip" }
+						),
+						...drawFrame.text.quads(
+							hudCopy( "UIIT_CTL_CONFIRM" ),
+							confirm,
+							confirm,
+							drawFrame.white,
+							{ hAlign: 1, vAlign: 1, overflow: "clip" }
+						)
+					);
+					drawGuildIntroduceEdit( edit );
+					closeButton( rect[0] + rect[2] - 19, rect[1] + 2, "guild-introduce-close" );
+				}
+				/*
+				================
+				drawGuildIntroduceEdit
+
+				The editor's draft over its CNIFEdit: the board's wrapped
+				lines, the selection and the caret, as the notice board
+				draws them (partyEdit's multiline arm).
+				================
+				*/
+				function drawGuildIntroduceEdit( r: UiRect ) {
+					const value = guildIntroduceDraft, id = "guild-introduce-text";
+					drawFrame.controls.push( {
+						id,
+						label: "About Guild",
+						kind: "text",
+						value,
+						rect: r,
+						maxLength: GUILD_INTRODUCE_MAX_CHARS,
+						multiline: true,
+						textAlign: "left"
+					} );
+					const LINE_HEIGHT = 16;
+					const measure = ( line: string ) => text.run( line ).width,
+						lines = textBoardLines( value, r[2], measure ),
+						start = Math.min( value.length, selection[0] ?? 0 ),
+						end = Math.min( value.length, selection[1] ?? start ),
+						caretLines = textBoardLines( value.slice( 0, end ), r[2], measure ),
+						capacity = Math.max( 1, Math.floor( r[3] / LINE_HEIGHT ) ),
+						first = focus === id ? Math.max( 0, caretLines.length - capacity ) : 0;
+					let offset = 0;
+					for ( const [index, line] of lines.entries() ) {
+						const y = r[1] + (index - first) * LINE_HEIGHT;
+						if ( index >= first && index < first + capacity ) {
+							if ( focus === id && end > offset && start < offset + line.length ) {
+								const left = measure( line.slice( 0, Math.max( 0, start - offset ) ) ),
+									right = measure( line.slice( 0, Math.min( line.length, end - offset ) ) );
+								rect( [ r[0] + left, y, right - left, LINE_HEIGHT ], [ .2, .4, .7, .6 ], "", [
+									0,
+									0,
+									1,
+									1
+								], r );
+							}
+							drawFrame.quads.push(
+								...drawFrame.text.quads( line, [ r[0], y, r[2], LINE_HEIGHT ], r, drawFrame.white, {
+									vAlign: 0,
+									overflow: "clip"
+								} )
+							);
+						}
+						offset += line.length;
+						if ( value[offset] === "\n" ) offset++;
+					}
+					if ( focus === id && caretVisible ) {
+						rect(
+							[
+								r[0] + measure( caretLines.at( -1 ) ?? "" ),
+								r[1] + (caretLines.length - 1 - first) * LINE_HEIGHT,
+								1,
+								LINE_HEIGHT
+							],
+							drawFrame.white,
+							"",
+							[ 0, 0, 1, 1 ],
+							r
+						);
+					}
 				}
 				/*
 				================

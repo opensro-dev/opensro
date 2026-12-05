@@ -214,9 +214,37 @@ export function createCharacterResources(
 	================
 	*/
 	function plan( paths: readonly string[] ): boolean {
-		// A path admitted this frame is already charged and wanted. Shared
-		// crowd models must not allocate a Set/filter for each additional actor.
-		if ( paths.every( path => planned.has( path ) ) ) return true;
+		// Every worn part of every actor is planned on the frame's first
+		// sight of it, so the common case, decoded sources only, is decided
+		// here without arrays: the same sums over the same paths, in the same
+		// order, as planCold.
+		let extra = 0, bytes = 0;
+		for ( let i = 0; i < paths.length; i++ ) {
+			const path = paths[i]!;
+			if ( planned.has( path ) || paths.indexOf( path ) !== i ) continue;
+			if ( !costs.has( path ) ) return planCold( paths );
+			extra++;
+			bytes += costs.get( path )!;
+		}
+		// A path admitted this frame is already charged and wanted.
+		if ( !extra ) return true;
+		if ( planned.size + extra > CHARACTER_MODELS || plannedBytes + bytes > CHARACTER_RESIDENT_BYTES ) return false;
+		for ( let i = 0; i < paths.length; i++ ) {
+			planned.add( paths[i]! );
+			wanted.add( paths[i]! );
+		}
+		plannedBytes += bytes;
+		return true;
+	}
+	/*
+	================
+	planCold
+
+	plan when a path to admit has no cost yet: an undecoded source needs a
+	reservation and its headroom.
+	================
+	*/
+	function planCold( paths: readonly string[] ): boolean {
 		const extra = [ ...new Set( paths ) ].filter( path => !planned.has( path ) );
 		// Equipped actors admit their parts one source at a time. A group
 		// that needs two sources no slot holds yet cannot start both and
@@ -684,6 +712,20 @@ export function createCharacterResources(
 		*/
 		failed( path: string ) {
 			return failures.has( path ) || gone.has( path );
+		},
+
+		/*
+		================
+		gone
+
+		True once the source is gone for this page (absent or stale): it
+		will never arrive, as failed() cannot tell from a retry wait. The
+		outfit wait (actor-appearance.ts) holds a wearer only while every
+		part can still arrive.
+		================
+		*/
+		gone( path: string ) {
+			return gone.has( path );
 		},
 
 		/*

@@ -76,6 +76,8 @@ export const OFF = Object.freeze( {
 	uniqueDamageRank: false,
 	// Off by default: each player opts in to the Unique Status window (#3531).
 	uniqueStatus: false,
+	// Off by default: each player opts in to the Unique History window (#4961).
+	uniqueHistory: false,
 	// Off by default: each player opts in to the market's menu entry (#3529).
 	consignmentMarket: false,
 	// Off by default: V hides only monsters and players, as the original does.
@@ -162,5 +164,8 @@ export const OFF = Object.freeze( {
 	// off, the title never reads the schedule feed.
 	maintenanceNotice: false,
 	// Off by default (#5118): the v1.696 interface is port-only; off, every window is v1.150's.
-	v1696Interface: false
+	v1696Interface: false,
+	// Off by default (#3917): the guild manager's GP history row is port-only; off,
+	// the manager's menu is the native list.
+	guildGpHistory: false
 } );

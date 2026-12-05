@@ -143,6 +143,11 @@ export function socialPacket(
 			0xb56e,
 			0xb66e,
 			0xb77a,
+			// The About text and GP history lane (#3917), decoded in
+			// the guild lane (social-guild-union).
+			0x3fd8,
+			0x3fd9,
+			0xb501,
 			0xb40f,
 			0xb2bc,
 			0xb65f,

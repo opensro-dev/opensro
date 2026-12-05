@@ -593,6 +593,9 @@ export type GameplayCommand =
 	// Port-only attendance calendar request (#3255, attendance.ts): operation
 	// 0 checks in today, 1 claims a continuity tier, 2 an accumulation tier.
 	| { readonly kind: "attendance"; readonly operation: 0 | 1 | 2; readonly tier: number; }
+	// Port-only Unique History ask (#4961, unique-history.ts): the window
+	// opened; the worker sends 0x7FDA and the answer is the latest kills.
+	| { readonly kind: "unique-history"; }
 	| { readonly kind: "arena-decision"; readonly operation: 0 | 1 | 2 | 5; readonly id: string; }
 	| {
 		readonly kind: "arena-decision";
@@ -979,6 +982,9 @@ export interface GameplayState extends MoverPublication {
 	// SRO_JOB_HONOR.
 	readonly jobHonorTiers?: ReadonlyMap<string, number>;
 	readonly uniqueStatus?: import("./unique-status").UniqueStatusFeed | null;
+	// Port-only (#4961): the Unique History answer (unique-history.ts),
+	// under SRO_UNIQUE_HISTORY.
+	readonly uniqueHistory?: import("./unique-history").UniqueHistoryFeed | null;
 	// Port-only most-wanted state of the local player (most-wanted.ts).
 	readonly mostWanted?: import("./most-wanted").MostWantedState;
 	// Port-only Blue Berserk level of the local player (hwan-level.ts); absent at 0.
@@ -1312,6 +1318,10 @@ export interface GameplayState extends MoverPublication {
 	// The local press's predicted cast, animated until the server's cast
 	// adopts it or it blends out (cast-prediction.ts).
 	readonly castPrediction?: CastState;
+	// Port-only diagnostics (#4745): the session's prediction tally —
+	// adopted by the server's cast, and missed (refused, queued away,
+	// replaced or unanswered), so a report counts the wrong guesses.
+	readonly predictionOutcomes?: { readonly adopted: number; readonly missed: number; };
 	readonly casts: readonly CastState[];
 	readonly error: string | null;
 }

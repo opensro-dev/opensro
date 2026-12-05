@@ -112,6 +112,8 @@ type legStats struct {
 	// of this record: no behaviour reads these numbers.
 	steps, restSettled, restSettledDrained, cadenceArms, gateSuspended int
 	restGuards                                                         [restGuardCount]int
+	sleepCensus                                                        [dormancyRefusalCount]int
+	scans                                                              [scanBucketCount]int
 	plans                                                              [navCallerCount][navOutcomeCount]int
 	planProbes                                                         [navCallerCount]int
 	planTime                                                           [navCallerCount]time.Duration
@@ -281,6 +283,17 @@ them (#3027 stage 1).
 func (s *legStats) noteRestGuard(guard restGuard) {
 	if s != nil {
 		s.restGuards[guard]++
+	}
+}
+
+/*
+================
+legStats.noteScan
+================
+*/
+func (s *legStats) noteScan(bucket scanBucket) {
+	if s != nil {
+		s.scans[bucket]++
 	}
 }
 

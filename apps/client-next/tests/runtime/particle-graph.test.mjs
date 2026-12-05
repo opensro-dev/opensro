@@ -406,6 +406,35 @@ test("a child keeps following a moving holder after its followed parent expires 
 		assert.equal( offset, offsets[0], "the child rode the holder: " + offsets.join( "," ) );
 	}
 });
+test("world-space instances keep their birth position while the holder moves (later-client content, #4754)", () => {
+	// The later client's Devil's Spirit aura (keep03): its groups are born
+	// at the wearer as it runs, and an instance already emitted stays where
+	// it was born instead of riding the holder as one block. The same graph
+	// without worldSpace rides, as native content does (the test above).
+	const build = worldSpace => [
+		emitter( { frames: 20, followDepth: 1, births: [ 0, 8 ], parents: [ 0, 0 ], worldSpace } ),
+		emitter( { parent: 0, births: [ 1 ], frames: 20, followDepth: 1, worldSpace } )
+	];
+	const flagged = build( true ), state = createParticleGraph( flagged, 0 ), transform = identity();
+	for ( let tick = 0; tick <= 12; tick++ ) {
+		transform[12] = tick * 10;
+		advanceParticleGraph( state, flagged, tick / 20, transform, table );
+	}
+	// Births still track the wearer: the second group was born at tick 8
+	// under the holder at x 80, the first at x 0, and neither moved after.
+	assert.deepEqual( particleElements( state, 0 ).map( e => e.position ), [ [ 0, 0, 0 ], [ 80, 0, 0 ] ] );
+	// The child emitted at tick 1 under the first group is still at its
+	// birth position with the holder now at x 120: the trail.
+	assert.deepEqual( particleElements( state, 1 )[0].position, [ 0, 0, 0 ] );
+	// And its record carries no holder link for the draw to carry.
+	assert.deepEqual( [ ...state.plan.rootLink ], [ 0, 0 ] );
+	const unflagged = build( false ), control = createParticleGraph( unflagged, 0 ), moved = identity();
+	for ( let tick = 0; tick <= 12; tick++ ) {
+		moved[12] = tick * 10;
+		advanceParticleGraph( control, unflagged, tick / 20, moved, table );
+	}
+	assert.ok( particleElements( control, 1 )[0].position[0] > 100, "native content still rides its holder" );
+});
 test("an hour-old looping effect replays one window and shows the same live elements as a full replay", () => {
 	const graph = [
 		emitter( { frames: 20, loop: true } ),

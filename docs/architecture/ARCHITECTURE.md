@@ -52,7 +52,8 @@ parent, declared in `src/engine/ownership.json` and enforced by
 - platform owns browser listeners and the viewport; input owns sequenced command batches;
 - simulation owns clocks, transport and session state, and authoritative entity/gameplay evolution;
 - assets own fetching, verified packs, bounded decoding and cancellation;
-- world and character presentation derive visual intent, never simulation truth;
+- world and character presentation derive visual intent, never simulation truth
+  ([CHARACTER_PRESENTATION.md](CHARACTER_PRESENTATION.md): the frame's stages, lanes and retention);
 - the renderer subtree owns scene resources, poses, the GPU device, surface and pass submission;
 - UI owns display intent; audio exclusively owns the AudioContext and playback.
 

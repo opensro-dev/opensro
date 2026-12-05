@@ -15,14 +15,12 @@ import (
 	"errors"
 	"fmt"
 	log "github.com/sirupsen/logrus"
-	"math"
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/honor"
 	"opensro.online/server/internal/game/item/commerce"
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/wire"
-	"opensro.online/server/internal/game/tunables"
 	"opensro.online/server/internal/game/world/simulation"
 	"strconv"
 	"strings"
@@ -457,36 +455,6 @@ func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wir
 	roster := rt.commerceRoster(division, c)
 	availableHonor := rt.honorPoints(division, snapshot)
 	isGuildMaster, availableGuildPoints := rt.guildShopAdmission(division, snapshot)
-	var collected int64
-	var guildPointCost uint64
-	var honorCost uint64
-	// The native honor debit's outcome, captured inside the door for the
-	// post-commit camp notice; the debit itself rides the door.
-	var honorDebited bool
-	var honorRemaining uint32
-	var honorMembers []domain.TrainingCampMemberRecord
-	// tokenCost is the Devil's Spirit tokens a token offer spends
-	// (port-only, SRO_NASRUN_UNIQUE_DROPS; commerce/nasrungoods.go). The balance is the
-	// buyer's own record, so it is spent inside the door, with the goods.
-	var tokenCost uint64
-	// The ordinary sale's item evidence (noteItemSale after the
-	// commit): the sold item, how many, the gold credited.
-	var soldItem string
-	var soldCount int
-	var soldGold int64
-	// Job honor (jobhonor.go): a sale's profit and suited job, scored
-	// after the commit; a goods purchase opens a new run.
-	var honorProfit int64
-	var honorJob uint8
-	// Whether the sale travels the hour's hot route (hotroute.go).
-	var honorHot bool
-	var boughtGoods bool
-	// A dressed trader's trade-goods sale is its caravan's arrival,
-	// profitable or not (the honor escorts' payout).
-	var tradeArrival bool
-	// Port-only, not native (SRO_JOB_WAR, jobwar_goods.go): a Thief Town
-	// sale of marked goods, told to the event after the commit.
-	var jobWarSold jobWarSale
 	label, cargoCapacity := commerceDoorLabel(snapshot, q, isCOS)
 	if cargoCapacity >= 0 {
 		// The stars are read off the snapshot, as the door word was: the
@@ -511,401 +479,54 @@ func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wir
 	if q.MovementType == wire.MoveTypeShopSell && !isCOS {
 		spentAdditions = rt.unusableStorageAdditions(snapshot)
 	}
-	committed := rt.deps.SettleTrade(roster.members, label, func(pool *domain.TradeRewardPool) bool {
-		if c.DeletePending {
-			return false
-		}
-		before := invItemsFromBag(c)
-		inv := inventory.New(before, inventory.BagEnd(c))
-		var container *domain.COSContainer
-		if isCOS {
-			var valid bool
-			container, inv, valid = rt.ownedCOSContainer(c, q.CosGID)
-			if !valid {
-				return false
-			}
-			before = inv.Items()
-		}
-
-		balance := goldOf(c)
-		var response []byte
-		var payouts []tradePayout
-		var weeklyCredit uint64
-		// collected is the fortress tax this trade paid (the taxed price
-		// minus the untaxed one): the purchase charge or the trade
-		// goods sale. An ordinary item sale collects nothing; no sale path
-		// in the original accrues fortress tax.
-		collected = 0
-		guildPointCost = 0
-		honorCost = 0
-		tokenCost = 0
-		jobWarSold = jobWarSale{}
-		if rt.HonorWallet != nil {
-			// Port-only (SRO_ACTIVITY_HONOR): the live balance, read behind the
-			// door that will debit it.
-			availableHonor = rt.HonorWallet.Balance(c)
-		}
-		settledPool := *pool
-		buyback, nextID := c.Buyback, c.BuybackNext
-		switch q.MovementType {
-		case wire.MoveTypeShopBuy:
-			var offer *commerce.Offer
-			rt.eachShopOffer(npc, func(tab uint8, o commerce.Offer) {
-				if tab == q.ShopTab && o.Slot == q.ShopSlot {
-					copy := o
-					offer = &copy
-				}
-			})
-			if offer == nil || q.Quantity == 0 {
-				return false
-			}
-			unit, valid := offerUnitPrice(*offer, rt.commerceTax(division, npc, c))
-			if !valid || unit > math.MaxInt64/uint64(q.Quantity) {
-				return false
-			}
-			cost := unit * uint64(q.Quantity)
-			if offer.Currency == 0 || offer.Currency == commerce.PaymentGold {
-				collected = int64(cost) - int64(offer.Price*uint64(q.Quantity))
-			}
-			switch offer.Currency {
-			case commerce.PaymentHonor:
-				if cost > math.MaxUint32 || cost > availableHonor {
-					refusal = wire.ErrCodeNotEnoughHonor
-					return false
-				}
-				honorCost = cost
-				// Paid in honor: the gold balance is untouched.
-				cost = 0
-			case commerce.PaymentGuildPoint:
-				if !isGuildMaster {
-					refusal = wire.ErrCodeGuildShopNotMaster
-					return false
-				}
-				if cost > math.MaxUint32 || cost > availableGuildPoints {
-					refusal = wire.ErrCodeNotEnoughGuildPoints
-					return false
-				}
-				guildPointCost = cost
-				cost = 0
-			case commerce.PaymentNasrunToken:
-				// Port-only, not native: no v1.150 refusal names tokens, so
-				// a short balance is the native silent refusal. The browser
-				// client shows the balance and never sends such a buy.
-				if c.NasrunTokens < 0 || cost > uint64(c.NasrunTokens) {
-					return false
-				}
-				tokenCost = cost
-				cost = 0
-			default:
-				if cost > balance {
-					refusal = wire.ErrCodeNotEnoughGold
-					return false
-				}
-				// Port-only: the arena coin row, after gold (arenastore.go).
-				if code := arenaCoinAdmission(inv, *offer, q.Quantity, isCOS); code != 0 {
-					refusal = code
-					return false
-				}
-				if offer.HonorPrice > 0 {
-					if offer.HonorPrice > math.MaxUint32/uint64(q.Quantity) {
-						return false
-					}
-					honorCost = offer.HonorPrice * uint64(q.Quantity)
-					if honorCost > availableHonor {
-						refusal = wire.ErrCodeNotEnoughHonor
-						return false
-					}
-				}
-				if offer.GuildPointPrice > 0 {
-					if !isGuildMaster {
-						refusal = wire.ErrCodeGuildShopNotMaster
-						return false
-					}
-					if offer.GuildPointPrice > math.MaxUint32/uint64(q.Quantity) {
-						return false
-					}
-					guildPointCost = offer.GuildPointPrice * uint64(q.Quantity)
-					if guildPointCost > availableGuildPoints {
-						refusal = wire.ErrCodeNotEnoughGuildPoints
-						return false
-					}
-				}
-			}
-			contents := append([]commerce.Content(nil), offer.Contents...)
-			if len(contents) == 0 {
-				contents = []commerce.Content{{Ref: offer.Ref, Stack: offer.Stack}}
-			}
-			// INFERENCE from the native item owner checks: seed purchased goods
-			// with the buyer's original job alias,
-			// including when another holder later picks them up. Set it before
-			// GrantPackage chooses a merge destination, on a private template.
-			for index := range contents {
-				if contents[index].Ref != nil && inventory.IsTradeGoods(contents[index].Ref.TypeFlags()) {
-					contents[index].TradeOwner = c.Job.Alias
-					// Natively a suited trader with a transport out buys.
-					if code := rt.tradePurchaseAdmission(division, c, npc); code != 0 {
-						refusal = code
-						return false
-					}
-					boughtGoods = true
-					if !rt.buysIntoTransport(c, q.CosGID, isCOS) {
-						refusal = tradeErrOnlyTrader
-						return false
-					}
-				}
-			}
-			capacity := uint16(inventory.BagEnd(c) - inventory.EquipmentSlotEnd)
-			if container != nil {
-				capacity = uint16(container.Capacity)
-			}
-			dest, grantErr := commerce.GrantPackage(inv, contents, q.Quantity, capacity, commerce.GrantMarks{NowUnix: rt.Now().Unix()})
-			if grantErr != nil {
-				refusal = commerceFailureCode(grantErr)
-				return false
-			}
-			// The coins leave once the goods have their slots (arenastore.go).
-			if !spendArenaCoins(inv, *offer, q.Quantity) {
-				return false
-			}
-			balance -= cost
-			w := wire.NewWriter(7 + len(dest)).U8(1).U8(8).U8(q.ShopTab).U8(q.ShopSlot).U8(uint8(len(dest)))
-			for _, slot := range dest {
-				w.U8(slot)
-			}
-			response = w.U16(q.Quantity).Payload()
-		case wire.MoveTypeShopSell:
-			item, found := inv.At(q.SourceSlot)
-			if !found || !isCOS && q.SourceSlot < inventory.EquipmentSlotEnd {
-				return false
-			}
-			// Port-only (forge.go, issue #1980): a bound forged item
-			// cannot be sold to a merchant, from bag or COS bag alike.
-			if item.ForgeBound {
-				refusal = wire.ErrCodeCannotDealAtShop
-				return false
-			}
-			// Port-only, not native (#3906): a Magic Cube that still holds
-			// elixirs refuses the merchant (UIIT_STT_MAGIC_CUBE_STORE_SELL_
-			// ERROR / 01:8E). Empty cubes sell like any other mall item.
-			// Off (MagicCube false) never sees a cube row in a native bag.
-			if rt.MagicCube && wire.IsMagicCube(item.TypeFlags) && item.Data > 0 {
-				refusal = wire.ErrCodeMagicCubeStoreSell
-				return false
-			}
-			// Port-only, not native (halloween.go): the seal leaves the
-			// merchant open. A sealed event helmet may be sold; the sale
-			// destroys it (the bag row drops) and the item classes a
-			// helmet row carries keep it out of the buyback bench
-			// (commerceNoBuyback), so it never reaches another player.
-			ref, found := rt.deps.ItemReferences().ItemRefByCodename(item.Codename)
-			if !found || ref == nil || ref.RefObjID != item.RefObjID || ref.TypeFlags() != item.TypeFlags {
-				return false
-			}
-			if !commerceItemSaleAdmitted(ref, item) && !spentAdditions[item.RefObjID] {
-				refusal = wire.ErrCodeCannotDealAtShop
-				return false
-			}
-			if !inventory.IsEtcStackableTypeFlags(item.TypeFlags) && q.Quantity != 1 {
-				return false
-			}
-			if code := rt.tradeAdmission(division, c, npc, item); code != 0 {
-				refusal = code
-				return false
-			}
-			// The native special-trade tail: above the stack cap 0x1815, above the held count
-			// 0x1814, both after the merchant's admission.
-			if q.Quantity > rt.maxStackFor(item.TypeFlags, item.Codename) {
-				refusal = tradeErrOverStack
-				return false
-			}
-			if q.Quantity > item.Quantity {
-				refusal = wire.ErrCodeInputFewerThanRemain
-				return false
-			}
-			if q.Quantity == 0 {
-				return false
-			}
-			price, restore, priced := commerce.SalePrices(ref, item.MagicOptions, rt.Commerce.Magic, rt.commerceTax(division, npc, c))
-			if !priced || price > math.MaxInt64/uint64(q.Quantity) || restore > math.MaxInt64/uint64(q.Quantity) {
-				return false
-			}
-			// Port-only, not native (#3308): what the starter kit hands
-			// out free carries no merchant value while its switch is on
-			// (enterworld.FreeGrantItem owns the list). The sale still
-			// succeeds and clears the bag, and the buyback restore
-			// price is untouched.
-			if enterworld.FreeGrantItem(item.Codename) || spentAdditions[item.RefObjID] {
-				price = 0
-			}
-			credit := price * uint64(q.Quantity)
-			if inventory.IsTradeGoods(item.TypeFlags) {
-				part := item
-				part.Quantity = q.Quantity
-				var profit int64
-				// One snapshot of the live tunables prices the sale and splits it.
-				settings := tunables.Current()
-				credit, profit, collected, priced = rt.tradeSaleValue(division, c, npc, part, settings)
-				if !priced {
-					return false
-				}
-				honorHot = rt.saleRouteHot(npc, part, rt.Now())
-				payouts = rt.tradeRewards(division, c, roster, commerce.TradeRewardInput{Credit: int64(credit), Profit: profit},
-					settings)
-				for _, payout := range payouts {
-					if payout.Gold < 0 || uint64(payout.Gold) > math.MaxInt64-goldOf(payout.character) {
-						return false
-					}
-				}
-				tradeArrival = enterworld.DressedJob(c) == domain.JobTrader
-				// Port-only (SRO_JOB_WAR): a sale of the run's goods tells
-				// the event its stars; ordinary goods tell it nothing.
-				jobWarSold = rt.jobWarSaleInDoor(npc, item.TradeOwner, item.Codename, item.TypeFlags, q.Quantity)
-				if profit > 0 {
-					weeklyCredit = credit
-					// D7 (jobwar_goods.go): marked goods never score job honor.
-					if !jobWarMarked(item.TradeOwner) {
-						honorProfit, honorJob = profit, enterworld.DressedJob(c)
-					}
-					// The reference server routes the same ten-percent contribution to the
-					// shard's hunter pool for traders or thief pool for thieves.
-					if !settledPool.Credit(c.Job.Type, int64(float64(credit)*0.1)) {
-						return false
-					}
-				}
-				credit = uint64(payouts[0].Gold)
-			}
-			if !inventory.IsTradeGoods(item.TypeFlags) {
-				// Port-only (#3307): an ordinary merchant sale's item
-				// evidence for the per-item hourly buckets, noted
-				// after the commit. Trade-goods sales pay out under
-				// their own doors, not npc_sale, and keep theirs.
-				soldItem, soldCount, soldGold = item.Codename, int(q.Quantity), int64(credit)
-			}
-			if credit > math.MaxInt64-balance {
-				return false
-			}
-			if _, fault := inv.DropQuantity(q.SourceSlot, q.Quantity); fault != nil {
-				refusal = commerceFailureCode(fault)
-				return false
-			}
-			if !commerceNoBuyback(item.TypeFlags, item.Codename) {
-				var retained bool
-				buyback, nextID, retained = retainSale(c, npc.RefObjID, item, q.Quantity, restore*uint64(q.Quantity))
-				if !retained {
-					return false
-				}
-			}
-			balance += credit
-			response = wire.NewWriter(10).U8(1).U8(9).U8(q.SourceSlot).U16(q.Quantity).U32(q.NpcGID).U8(uint8(len(buyback) - 1)).Payload()
-		default:
-			return false
-		}
-		frames := []wire.Frame{}
-		broadcasts := []wire.Frame{}
-		if q.MovementType == wire.MoveTypeShopBuy {
-			frame, e := rt.shopInventory(inv.Items(), before, q)
-			if e != nil {
-				return false
-			}
-			reference := rt.commerceReferences(inv.Items(), before)
-			frames = append(frames, reference, frame)
-			broadcasts = append(broadcasts, rt.publicCommerceReferences(inv.Items(), before)...)
-		}
-		if isCOS {
-			response = append(wire.NewWriter(6).U8(1).U8(nativeType).U32(q.CosGID).Payload(), response[2:]...)
-		}
-		frames = append(frames, wire.Frame{Opcode: wire.OpItemMoveResponse, Payload: response}, wire.Frame{Opcode: wire.OpPointsUpdate, Payload: wire.GoldRefresh{Balance: balance}.Encode()})
-		if honorCost > 0 && rt.HonorWallet == nil {
-			// Native Academy honor: the debit rides this door with the
-			// goods. It sits before the record settles (a refused door
-			// must leave the record untouched), so a camp row that
-			// cannot cover the cost refuses the purchase here instead
-			// of handing the goods out unpaid.
-			remaining, members, ok := rt.spendHonorPointsInDoor(division, c, uint32(honorCost))
-			if !ok {
-				refusal = wire.ErrCodeNotEnoughHonor
-				return false
-			}
-			honorRemaining, honorMembers, honorDebited = remaining, members, true
-		}
-		if isCOS {
-			container.Rows = rowsFromInvItems(inv.Items())
-		} else {
-			c.MissionInventory = rowsFromInvItems(inv.Items())
-		}
-		setGold(c, balance)
-		c.NasrunTokens -= int64(tokenCost)
-		if honorCost > 0 && rt.HonorWallet != nil {
-			// Port-only (SRO_ACTIVITY_HONOR): the debit rides this door with the
-			// goods. The balance was checked above against the live record,
-			// so it cannot come up short here.
-			if !rt.HonorWallet.SpendInDoor(c, honorCost, honorSpendRef(npc.RefObjID, q)) {
-				log.Errorf("commerce: honor debit of %d refused after its check for %s", honorCost, c.Name)
-			}
-		}
-		c.Buyback, c.BuybackNext = buyback, nextID
-		if q.MovementType == wire.MoveTypeShopSell {
-			frames = append(frames, rt.buybackFrame(c, q.NpcGID, npc.RefObjID, 0, nil, ""))
-		}
-		var recipients []RecipientFrames
-		for _, payout := range payouts {
-			if payout.character.ID != c.ID {
-				setGold(payout.character, goldOf(payout.character)+uint64(payout.Gold))
-			}
-			experience, _ := rt.addJobExperience(division, payout.character, payout.Experience)
-			if payout.character.ID == c.ID {
-				frames = append(frames, experience...)
-			} else {
-				private := append([]wire.Frame{goldFrame(payout.character)}, experience...)
-				recipients = append(recipients, RecipientFrames{CharacterID: payout.character.ID, Frames: private})
-			}
-		}
-		if weeklyCredit > 0 && c.Job.Type == domain.JobTrader {
-			c.Job.WeeklyReward = commerce.AddWeeklyTradeReward(c.Job.WeeklyReward, int32(float64(weeklyCredit)*0.1))
-		}
-		*pool = settledPool
-		result = OpResult{Frames: frames, Broadcast: broadcasts, Recipients: recipients}
-		return true
-	})
+	s := &commerceSettlement{
+		rt: rt, division: division, c: c, q: q, npc: npc, isCOS: isCOS,
+		nativeType: nativeType, roster: roster, spentAdditions: spentAdditions,
+		availableHonor: availableHonor, isGuildMaster: isGuildMaster,
+		availableGuildPoints: availableGuildPoints,
+		result:               result, refusal: refusal,
+	}
+	committed := rt.deps.SettleTrade(roster.members, label, s.settle)
 	if !committed {
-		return failureResult(refusal)
+		return failureResult(s.refusal)
 	}
-	if soldItem != "" {
-		rt.noteItemSale(c.ID, soldItem, soldCount, soldGold)
+	result = s.result
+	if s.soldItem != "" {
+		rt.noteItemSale(c.ID, s.soldItem, s.soldCount, s.soldGold)
 	}
-	if boughtGoods {
+	if s.boughtGoods {
 		rt.openHonorRun(snapshot)
 	}
-	if honorProfit > 0 {
-		rt.scoreTradeSale(snapshot, honorJob, honorProfit, honorHot, rt.Now())
+	if s.honorProfit > 0 {
+		rt.scoreTradeSale(snapshot, s.honorJob, s.honorProfit, s.honorHot, rt.Now())
 	}
-	if tradeArrival {
+	if s.tradeArrival {
 		// Port-only, not native (#3530): the caravan arrived; its
 		// escorts' held damage pays out.
-		rt.payHonorEscorts(snapshot, honorHot, rt.Now())
+		rt.payHonorEscorts(snapshot, s.honorHot, rt.Now())
 	}
-	if jobWarSold.runID != "" {
-		result.Frames = append(result.Frames, rt.postJobWarSale(snapshot, jobWarSold)...)
+	if s.jobWarSold.runID != "" {
+		result.Frames = append(result.Frames, rt.postJobWarSale(snapshot, s.jobWarSold)...)
 	}
-	if honorCost > 0 {
+	if s.honorCost > 0 {
 		if rt.HonorWallet != nil {
 			after := rt.characterSnapshot(division, c)
-			result.Frames = append(result.Frames, wire.PrivateLineFrame(honor.NoticeSender, honor.SpendNotice(honorCost, int64(rt.HonorWallet.Balance(after)))))
-		} else if honorDebited && rt.NotifyHonorPointsSpent != nil {
-			rt.NotifyHonorPointsSpent(division, snapshot, honorRemaining, honorMembers)
+			result.Frames = append(result.Frames, wire.PrivateLineFrame(honor.NoticeSender, honor.SpendNotice(s.honorCost, int64(rt.HonorWallet.Balance(after)))))
+		} else if s.honorDebited && rt.NotifyHonorPointsSpent != nil {
+			rt.NotifyHonorPointsSpent(division, snapshot, s.honorRemaining, s.honorMembers)
 		}
 	}
-	if guildPointCost > 0 {
-		result = rt.spendGuildPoints(division, snapshot, uint32(guildPointCost), result)
+	if s.guildPointCost > 0 {
+		result = rt.spendGuildPoints(division, snapshot, uint32(s.guildPointCost), result)
 	}
-	if tokenCost > 0 {
+	if s.tokenCost > 0 {
 		// Port-only (SRO_NASRUN_UNIQUE_DROPS): the spend is told as 3a tells an award,
 		// and the shop is sent again so the client's balance follows.
 		after := rt.characterSnapshot(division, c)
-		result.Frames = append(result.Frames, sookBanner(fmt.Sprintf(nasrunTokenSpentNotice, tokenCost, after.NasrunTokens)),
+		result.Frames = append(result.Frames, sookBanner(fmt.Sprintf(nasrunTokenSpentNotice, s.tokenCost, after.NasrunTokens)),
 			rt.shopCatalog(division, c, q.NpcGID))
 	}
-	rt.collectFortressTax(division, npc, collected)
+	rt.collectFortressTax(division, npc, s.collected)
 	return result
 }
 

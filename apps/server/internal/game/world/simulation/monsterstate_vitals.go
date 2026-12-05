@@ -20,6 +20,8 @@ with both latches up and no restore pending.
 
 package simulation
 
+import "opensro.online/server/internal/game/world/monster"
+
 // monsterRecoveryIntervalMs is the native recovery timer's period,
 // armed at spawn.
 const monsterRecoveryIntervalMs int64 = 4000
@@ -135,9 +137,14 @@ func (s *MonsterState) AdvanceMonsterVitals(nowMs int64) {
 ================
 discoverHurtMonsters
 
-Find hurt monsters with an authored recovery and give them a record,
-throttled per division. Both residency tiers are read in place: a
-dormant monster is discovered without waking it.
+Give every monster hurt since the last pass, with an authored
+recovery, a record, throttled per division. The candidates are the
+rows the storage queued when they were written hurt
+(monsterStorage.noteHurt); each is weighed again as it stands now, so
+one healed, killed or removed since is skipped, exactly as the scan
+of every row this replaced would have. That scan walked the whole
+division each second to find the few hurt rows: 1.2 ms a tick of a
+10 ms tick with one player in Ch'in Tomb (#4587).
 ================
 */
 func (s *MonsterState) discoverHurtMonsters(state *divisionMonsterState, nowMs int64) {
@@ -148,26 +155,32 @@ func (s *MonsterState) discoverHurtMonsters(state *divisionMonsterState, nowMs i
 	if state.vitals == nil {
 		state.vitals = make(map[uint32]*monsterVitalRecord)
 	}
-	for gid, row := range state.instances.hotRows() {
-		if row.currentHP == 0 || state.vitals[gid] != nil {
-			continue
-		}
-		if row.ref.Value().RecoveryHP == 0 {
-			continue
-		}
-		if instance := state.instances.hotValue(gid, row); instance.CurrentHP < instance.EffectiveMaxHP() {
-			state.vitals[gid] = freshMonsterVitalRecord(nowMs)
-		}
-	}
-	for gid, cold := range state.instances.cold {
-		if cold.hp == 0 || cold.hp >= cold.maxHP || state.vitals[gid] != nil {
-			continue
-		}
-		if cold.ref.Value().RecoveryHP == 0 {
+	for _, gid := range state.instances.takeHurt() {
+		if state.vitals[gid] != nil || !s.hurtNow(state, gid) {
 			continue
 		}
 		state.vitals[gid] = freshMonsterVitalRecord(nowMs)
 	}
+}
+
+/*
+================
+MonsterState.hurtNow
+
+Whether a queued monster is still alive, below its maximum and has
+an authored recovery, in either residency tier, without waking it.
+================
+*/
+func (s *MonsterState) hurtNow(state *divisionMonsterState, gid uint32) bool {
+	if row, ok := state.instances.hotRow(gid); ok {
+		if row.currentHP == 0 || row.ref.Value().RecoveryHP == 0 {
+			return false
+		}
+		instance := state.instances.hotValue(gid, row)
+		return instance.CurrentHP < instance.EffectiveMaxHP()
+	}
+	cold, ok := state.instances.cold[gid]
+	return ok && cold.hp != 0 && cold.hp < cold.maxHP && cold.ref.Value().RecoveryHP != 0
 }
 
 /*
@@ -259,4 +272,39 @@ func (s *MonsterState) recoverMonster(state *divisionMonsterState, division stri
 		cold.hp += min(amount, cold.maxHP-cold.hp)
 		state.instances.cold[gid] = cold
 	}
+}
+
+/*
+================
+noteHurt
+
+Queues a row written alive, below its maximum and with an authored
+recovery, for the recovery pass's discovery (monsterstate_vitals.go).
+set is the only door a stored row's HP or maximum changes through -
+freeze copies a hot row unchanged, and a cold row's HP only rises -
+so the queue holds every monster that became hurt, and discovery
+reads it instead of walking every row of the division.
+================
+*/
+func (s *monsterStorage) noteHurt(gid uint32, row *monster.Instance) {
+	if row.CurrentHP == 0 || row.Ref.RecoveryHP == 0 {
+		return
+	}
+	if row.CurrentHP < row.EffectiveMaxHP() {
+		s.hurtQueue = append(s.hurtQueue, gid)
+	}
+}
+
+/*
+================
+takeHurt
+
+The rows queued hurt since the last take, oldest first; the queue is
+emptied and its storage kept. The slice is valid until the next set.
+================
+*/
+func (s *monsterStorage) takeHurt() []uint32 {
+	queued := s.hurtQueue
+	s.hurtQueue = s.hurtQueue[:0]
+	return queued
 }

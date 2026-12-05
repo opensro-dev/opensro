@@ -29,6 +29,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { serverSourceRoot } from "../build/world/paths.mjs";
 import { pythonEnvironment, pythonExecutable } from "../build/shared/pythonRun.mjs";
+import { untracked } from "../build/graph/reads.mjs";
 import { hearSetting } from "./heardSettings.mjs";
 
 // The one resolver, run through the scripts runner (build_env.main).
@@ -86,12 +87,20 @@ resolution reads (the server's profile and registry, the build-only
 table) as one digest, as build_env.document_key keys them. A fixture
 that rewrites its registry in place resolves again; an absent file is
 stamped absent, and the resolver says what it lacks.
+
+The stamps key this process's cache only, so they are no read of the
+step asking: what it depends on is each setting it reads, heard by name
+(hearSetting) and keyed by its value. Seen by a lane's fs hooks
+(reads.mjs), the registry's stat made every lane that read a setting
+depend on the whole registry: one new flag (#5638) reran all five asset
+lanes of a release rehearsal, 775 s (2026-12-05).
 ================
 */
 function environmentKey( env ) {
 	const hash = createHash( "sha256" );
 	const files = [ ...SERVER_FILES.map( file => path.join( serverSourceRoot(), file ) ), BUILD_ROWS ];
-	for ( const file of files ) hash.update( `${file}\0${fileStamp( file )}\n` );
+	const stamps = untracked( () => files.map( fileStamp ) );
+	files.forEach( ( file, index ) => hash.update( `${file}\0${stamps[index]}\n` ) );
 	for ( const name of Object.keys( env ).filter( name => name.startsWith( SETTING_PREFIX ) ).sort() ) {
 		hash.update( `${name}\0${env[name]}\n` );
 	}

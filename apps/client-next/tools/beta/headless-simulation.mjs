@@ -6,8 +6,8 @@ headless-simulation.mjs - run a release's own simulation worker in Node
 The simulation worker (session, network, world) is one self-contained module
 that talks to its page only through HostMessage/WorkerMessage. Node runs the
 shipped bytes in a worker_threads thread; this owner plays the page's part:
-it bridges postMessage/onmessage, recycles snapshot buffers, acknowledges
-world batches, and keeps session state, entities and the gameplay state.
+it bridges postMessage/onmessage, acknowledges world batches, and keeps
+session state, entities and the gameplay state.
 Rendering, audio and the asset worker are absent by design: the release
 gate needs no GPU.
 
@@ -31,9 +31,12 @@ spends its time.
 */
 import { MessageChannel, Worker } from "node:worker_threads";
 import { mergeGameplaySnapshots } from "../../src/engine/foundation/gameplay/gameplay-snapshot.ts";
+import { PROTOCOL_VERSION } from "../../src/engine/contracts/simulation.ts";
 
-// HostMessage "start" version (contracts/simulation.ts PROTOCOL_VERSION).
-export const SIMULATION_PROTOCOL = 3;
+// HostMessage "start" version: derived from the contract, never a copy.
+// The worker refuses any other version, and a kept copy drifted once
+// already (it sat at 3 after the contract moved to 4, #5628).
+export const SIMULATION_PROTOCOL = PROTOCOL_VERSION;
 const POLL_MS = 50;
 // Socket messages timed per connection: the entry burst, not the game tick.
 const TRACED_SOCKET_MESSAGES = 12;
@@ -169,10 +172,7 @@ export async function startHeadlessSimulation( { workerUrl, origin, cookies = []
 			state.timeline.push( { event: message.event, atMs: message.at - startedAt } );
 			return;
 		}
-		if ( message.kind === "snapshot" ) {
-			worker.postMessage( { kind: "recycle", buffer: message.buffer }, [ message.buffer ] );
-			return;
-		}
+		if ( message.kind === "snapshot" ) return;
 		if ( message.kind === "session" ) {
 			if ( message.state.phase !== state.session?.phase ) {
 				state.timeline.push( { event: "session " + message.state.phase, atMs: Date.now() - startedAt } );

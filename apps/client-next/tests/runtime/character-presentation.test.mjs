@@ -31,6 +31,8 @@ const { createCharacterPresentation } = await load( "src/engine/runtime/characte
 const { createCharacters, BATCH_IDLE_PREPARES } = await load( "src/engine/runtime/renderer/characters/characters.ts" );
 const { createModelMaterialClocks } = await load( "src/engine/foundation/animation/model-material-clock.ts" );
 const { createPresentationRandom } = await load( "src/engine/runtime/random/random.ts" );
+// The mall balloons' codename family (avatar-socket.ts BALLOON_CODENAME_PREFIX).
+const BALLOON_CODE_PREFIX = "ITEM_MALL_BALLOON_";
 let publishedRosterValue, publishedItemsValue;
 /*
 ================
@@ -3356,8 +3358,12 @@ test("auxiliary avatar wings keep independent tracks and retire across cold repl
 				{},
 				{ appearance, blockedPaths }
 			);
+		// The wings only: since #5614 the mall balloons are auxiliary handles
+		// too (a pair per body, scripts/build/char/buildEquipmentVisuals.mjs),
+		// published wherever the avatar import is on.
 		const ids = Object.keys( roster.dress.avatarAuxiliary ).map( Number ).filter( id =>
-			roster.dress.equipment[id].bodies[prefix]
+			roster.dress.equipment[id].bodies[prefix] &&
+			!roster.dress.equipment[id].code.startsWith( BALLOON_CODE_PREFIX )
 		);
 		assert.equal( ids.length, 2 );
 		let now = 0;
@@ -3489,8 +3495,12 @@ test("body avatar override restores normal run and restarts same-name replacemen
 			{},
 			{ appearance }
 		);
+		// The wings only: since #5614 the mall balloons are auxiliary handles
+		// too (a pair per body, scripts/build/char/buildEquipmentVisuals.mjs),
+		// published wherever the avatar import is on.
 		const ids = Object.keys( roster.dress.avatarAuxiliary ).map( Number ).filter( id =>
-			roster.dress.equipment[id].bodies[prefix]
+			roster.dress.equipment[id].bodies[prefix] &&
+			!roster.dress.equipment[id].code.startsWith( BALLOON_CODE_PREFIX )
 		);
 		let now = 0, movementRevision = 0;
 		const step = ( avatars, movementMode = 3, moving = true ) => {
@@ -4361,7 +4371,11 @@ test("a characterInfo ride joins its rider, follows its motions and links by the
 test("a character seen for the first time waits unseen for its worn parts instead of showing its bare body", () => {
 	// The original loads a wearer's parts with the wearer and never shows one
 	// undressed; this port loads them one at a time. A crowd seen at world
-	// entry stood naked for seconds until each part came in.
+	// entry stood naked for seconds until each part came in, and several
+	// clients logging in at once (#4472) stretched the same window until
+	// alt accounts stood bare beside their owner: a part's first answer on
+	// such a login is routinely one transient error, which used to end the
+	// unseen wait on the spot.
 	const roster = publishedRoster();
 	const appearance = {
 		items: publishedItems(),
@@ -4380,8 +4394,12 @@ test("a character seen for the first time waits unseen for its worn parts instea
 	);
 	assert.ok( id, "the roster carries a CH_M chest garment" );
 	const part = "http://localhost" + roster.dress.equipment[id].bodies.CH_M.glb;
-	for ( const failing of [ false, true ] ) {
-		const blockedPaths = new Set( [ part ] );
+	// loads: the part lands late. never: it never lands. transient: each
+	// fetch errors until the test lets it through. gone: the release does
+	// not publish it at all.
+	for ( const branch of [ "loads", "never", "transient", "gone" ] ) {
+		const blockedPaths = new Set( branch === "loads" || branch === "never" ? [ part ] : [] );
+		const absentPaths = new Set( branch === "gone" ? [ part ] : [] );
 		const f = fixture(
 			{},
 			2,
@@ -4397,7 +4415,7 @@ test("a character seen for the first time waits unseen for its worn parts instea
 			undefined,
 			undefined,
 			{},
-			{ appearance, blockedPaths }
+			{ appearance, blockedPaths, absentPaths }
 		);
 		f.warm();
 		// A gid the warm-up never drew: a character seen for the first time.
@@ -4407,17 +4425,36 @@ test("a character seen for the first time waits unseen for its worn parts instea
 		const stepTo = target => {
 			while ( now < target ) f.presentation.step( wearer, null, now = Math.min( target, now + .05 ) );
 		};
+		if ( branch === "transient" ) f.failures.add( part );
 		stepTo( 1 );
-		assert.equal( f.presentation.error(), null );
+		if ( branch === "gone" ) {
+			// A part that can never arrive this page hides nobody.
+			assert.equal( drawn()?.model, "/assets/1.glb", "the body shows at once, not after the wait" );
+			f.dispose();
+			continue;
+		}
+		// The transient branch's error is the fixture's own, recorded while
+		// the part retries; the quiet branches carry none.
+		if ( branch === "transient" ) assert.match( String( f.presentation.error() ), /Unavailable/ );
+		else assert.equal( f.presentation.error(), null );
 		assert.equal( drawn(), undefined, "the wearer stays unseen while its chest garment loads" );
-		if ( failing ) {
-			// A part that never arrives must not hide its wearer for good.
-			stepTo( 6.5 );
-			assert.equal( drawn()?.model, "/assets/1.glb", "after the bounded wait the body shows as before" );
-		} else {
+		if ( branch === "loads" ) {
 			blockedPaths.clear();
 			stepTo( 2 );
 			assert.match( drawn()?.model ?? "", /^assembly:/, "the wearer first appears dressed" );
+		} else if ( branch === "transient" ) {
+			// One transient error used to show the bare body immediately.
+			stepTo( 8 );
+			assert.equal( drawn(), undefined, "a part retrying keeps its wearer unseen, not bare" );
+			f.failures.delete( part );
+			stepTo( 12 );
+			assert.match( drawn()?.model ?? "", /^assembly:/, "the wearer first appears dressed" );
+		} else {
+			// A part that never arrives must not hide its wearer for good.
+			stepTo( 6 );
+			assert.equal( drawn(), undefined, "still unseen past the old five-second bound" );
+			stepTo( 21 );
+			assert.equal( drawn()?.model, "/assets/1.glb", "after the bounded wait the body shows as before" );
 		}
 		f.dispose();
 	}

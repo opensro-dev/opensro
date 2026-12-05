@@ -26,11 +26,20 @@ func parseRegionID(id string) uint16 {
 	return uint16(parsed)
 }
 
-func normalizeRegionID(id string) string {
-	if id == "" {
-		return ""
-	}
-	return formatRegionID(parseRegionID(id))
+/*
+================
+regionIDMatches
+
+Whether a region id as the assets spell it ("0x6060", "6060", any case)
+names regionID, without formatting a string: the surface resolution
+compares it against every row of the world index on a region's first
+touch, and formatting each row was most of what a caravan agent
+allocated entering new ground (#4587). An empty id matches nothing and
+an unparseable one reads as 0, as the formatted comparison did.
+================
+*/
+func regionIDMatches(id string, regionID uint16) bool {
+	return id != "" && parseRegionID(id) == regionID
 }
 
 func jsonInt(number json.Number) (int, bool) {

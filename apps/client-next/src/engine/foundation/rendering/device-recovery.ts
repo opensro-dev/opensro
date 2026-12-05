@@ -6,8 +6,10 @@ device-recovery.ts - when the renderer may try for a new GPU device
 A device the browser takes away is replaced, not the session ended. Right
 after a GPU-process or driver reset, requestDevice itself can reject for a
 while (#2337: "ID3D12Device::Create..."), so one immediate attempt is not
-enough. This module owns the pacing and the judgement of which refusals a
-new device can cure; renderer.ts owns the device. Frame
+enough. Behind the paced hardware attempts sits one software-adapter
+attempt (#4882): it touches no hardware device, so it is the last resort
+before the failure is final. This module owns the pacing and the judgement
+of which refusals a new device can cure; renderer.ts owns the device. Frame
 time drives it, with no timer of its own.
 
 ===========================================================================
@@ -43,20 +45,47 @@ export function isOutOfMemoryRefusal( error: unknown ): boolean {
 
 /*
 ================
+isDeviceCreationRefusal
+
+Whether an error is the browser refusing to create a device at all (the
+requestDevice rejection family). The browser's GPU process keeps one
+device per adapter; once it is removed, device creation keeps failing
+until the browser fully restarts, and a tab reload keeps that GPU
+process (#4882). So this family is the one the failure text answers
+with "fully close and reopen the browser". Stringified like
+isOutOfMemoryRefusal: the class name survives stringification.
+================
+*/
+export function isDeviceCreationRefusal( error: unknown ): boolean {
+	return /requestDevice|ID3D12Device|CreateDevice/i.test( String( error ) );
+}
+
+/*
+================
 createDeviceRecovery
 ================
 */
 export function createDeviceRecovery() {
-	let attempts = 0, failedAt: number | null = null, runningSince: number | null = null;
+	let attempts = 0, fallbackUsed = false, failedAt: number | null = null, runningSince: number | null = null;
 	return {
 		/*
 		================
 		pending
 
-		Another attempt remains, so a failed device isn't the end yet.
+		Another attempt remains, so a failed device isn't the end yet:
+		the hardware ladder first, then the one software attempt.
 		================
 		*/
-		pending: () => attempts < DEVICE_RECOVERY_DELAYS_MS.length,
+		pending: () => attempts < DEVICE_RECOVERY_DELAYS_MS.length || !fallbackUsed,
+		/*
+		================
+		fallback
+
+		The next attempt is the software-adapter one: the hardware
+		ladder is spent and it has not run yet (#4882).
+		================
+		*/
+		fallback: () => attempts >= DEVICE_RECOVERY_DELAYS_MS.length && !fallbackUsed,
 		/*
 		================
 		due
@@ -66,7 +95,9 @@ export function createDeviceRecovery() {
 		*/
 		due( nowMs: number ) {
 			runningSince = null;
-			if ( attempts >= DEVICE_RECOVERY_DELAYS_MS.length ) return false;
+			// The software attempt touches no hardware device, so it is
+			// due the moment the ladder is spent.
+			if ( attempts >= DEVICE_RECOVERY_DELAYS_MS.length ) return !fallbackUsed;
 			failedAt ??= nowMs;
 			return nowMs - failedAt >= DEVICE_RECOVERY_DELAYS_MS[attempts]!;
 		},
@@ -76,7 +107,8 @@ export function createDeviceRecovery() {
 		================
 		*/
 		began() {
-			attempts++;
+			if ( attempts < DEVICE_RECOVERY_DELAYS_MS.length ) attempts++;
+			else fallbackUsed = true;
 			failedAt = null;
 		},
 		/*
@@ -88,7 +120,10 @@ export function createDeviceRecovery() {
 		*/
 		running( nowMs: number ) {
 			runningSince ??= nowMs;
-			if ( attempts > 0 && nowMs - runningSince >= DEVICE_STABLE_MS ) attempts = 0;
+			if ( attempts > 0 && nowMs - runningSince >= DEVICE_STABLE_MS ) {
+				attempts = 0;
+				fallbackUsed = false;
+			}
 		}
 	};
 }

@@ -9,7 +9,7 @@ Usage:
        [--screenshot] [--snow] [--frames N] [--frame-ms MS] [--memory] [--gpu-time]
        [--hide ground,sky,objects,characters] [--render-scale 100|75|50]
        [--paced] [--cpu-rate N] [--frame-limit 0|60|120|240] [--shadow-detail 0|1|2]
-       [--expect-commit SHA] [--v1696ui]
+       [--expect-commit SHA] [--v1696ui] [--cpu-budget MEAN,P95,P99] [--missed-budget SHARE]
 
 For each location (--at) resets the scratch character there, boots the dev
 client uncapped at 1600x900 (core/client.mjs) and runs the location's
@@ -85,6 +85,13 @@ main thread's frame and world-preparation time per frame. Options add:
             the later client's HUD and windows instead of v1.150's.
   --render-scale  the Experimental render scale (port-only): the scene at
             75% or 50% resolution; with --gpu-time, whether the pass is fill-bound.
+  --cpu-budget MEAN,P95,P99  fail the run unless every row's main-thread
+            CPU ms per frame meets these (core/frame-budget.mjs); the
+            240 Hz definition of done is 3,3.5,4 on the bench bundle.
+  --missed-budget SHARE  fail the run unless every row misses a
+            presentation opportunity (an interval past 1.5 display
+            periods) in at most this share of frames, such as 0.01;
+            meaningful with --paced or --frame-limit.
   --gpu-time  the GPU's own time per frame: the page opens with the
             renderer's pass timestamps on (gpu-timing=1) and each row gains
             the frames' GPU ms (mean, p50, p99) and the costliest passes
@@ -141,6 +148,7 @@ import { CROWD_HOST_URL, DEFAULT_ACTIVITY_SEED, obtainCrowd } from "../core/crow
 import { BUSY_IMBUE_SKILL, parseActivity } from "../core/crowd-activity.mjs";
 import { gpuTimingCursor, gpuTimingSince, summarizeGpuTiming } from "../core/gpu-time.mjs";
 import { fpsRow } from "./fps-rows.mjs";
+import { budgetFailures, parseBudget } from "../core/frame-budget.mjs";
 import { assertDrawn, captureFrames, holdSnow, judgeFrames, RAIN_MODE, SNOW_MODE } from "../core/scene-evidence.mjs";
 import { cleanupCombat, combatResidue } from "../core/combat-cleanup.mjs";
 import { processCosts } from "../core/trace.mjs";
@@ -698,7 +706,7 @@ async function session( options, location, results ) {
 			await captures.start();
 			capturing = true;
 			const started = Date.now();
-			const result = await measure( client.page, `${location.name}/${name}`, ms, input );
+			const result = await measure( client.page, `${location.name}/${name}`, ms, input, options.frameLimit );
 			if ( gpuCursor !== null ) {
 				// Late samples resolve a few frames after the window: wait for them.
 				await client.page.waitForTimeout( GPU_TIMING_SETTLE_MS );
@@ -902,6 +910,7 @@ async function run( options ) {
 		await session( options, location, results );
 	}
 	if ( options.json ) await writeFile( options.json, JSON.stringify( results, null, 2 ) );
+	const budget = parseBudget( options.cpuBudget, options.missedBudget );
 	if ( !results.length || results.some( result => !Number.isFinite( result.fps ) || result.fps <= 0 ) ) {
 		throw Error( "no valid frame-rate verdict: missing or invalid measurements" );
 	}
@@ -917,6 +926,10 @@ async function run( options ) {
 			}` +
 			(results.some( r => r.identity.build === "dev-server" ) ? " (dev server: not a release verdict)" : "")
 	);
+	if ( !budget ) return;
+	const failures = budgetFailures( results, budget );
+	if ( failures.length ) throw Error( `CPU frame budget not met:\n  ${failures.join( "\n  " )}` );
+	console.log( `CPU frame budget met by every row (${results.length})` );
 }
 
 const options = parseOptions( process.argv.slice( 2 ), {
@@ -956,6 +969,12 @@ const options = parseOptions( process.argv.slice( 2 ), {
 	provisioning: "http://127.0.0.1:8789",
 	token: path.join( REPO_ROOT, "apps/server/.state/cluster/agent-provisioning-token" ),
 	out: "temp/artifacts/fps-bench",
+	// The CPU frame budget every row must meet: mean,p95,p99 ms of the
+	// main thread (frame-budget.mjs); empty for none.
+	cpuBudget: [],
+	// The largest share of frames that may miss a presentation opportunity
+	// (0 for no limit).
+	missedBudget: 0,
 	// The commit the served bundle must name (build-identity.mjs verifyServedCommit).
 	expectCommit: "",
 	// The asset manifest hash the page must serve (verifyServedAssets).

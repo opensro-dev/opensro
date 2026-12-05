@@ -63,6 +63,9 @@ A parsed CPU profile reduced to exact totals.
 ================
 */
 type cpuProfile struct {
+	// labelled: the samples carry the server's zone labels (labels.go),
+	// so tick membership is read off each sample, not its stack.
+	labelled  bool
 	totalNs   float64
 	samples   int
 	perFuncNs map[string]float64
@@ -180,7 +183,7 @@ func loadCPUProfile(path string) (*cpuProfile, error) {
 	if idx < 0 {
 		return nil, fmt.Errorf("%s: no cpu or samples sample type - not a CPU profile", path)
 	}
-	out := &cpuProfile{prof: prof, cpuIndex: idx, perFuncNs: make(map[string]float64)}
+	out := &cpuProfile{prof: prof, cpuIndex: idx, perFuncNs: make(map[string]float64), labelled: profileLabelled(prof)}
 	for _, sample := range prof.Sample {
 		ns := out.sampleCPU(sample)
 		out.totalNs += ns
@@ -212,9 +215,9 @@ func (p *cpuProfile) totalMs() float64 {
 ================
 tickMs
 
-The CPU of the samples taken on the tick goroutines: a stack through
-one of the tick entries (tickStackMarkers), the same membership the
-trace reduction uses. The process also runs the session read and write
+The CPU of the samples taken on the tick: those that carry a zone
+label (labels.go), or for a profile from before the labels, a stack
+through one of the tick entries (tickStackMarkers). The process also runs the session read and write
 loops, the store's lanes and the collector; comparing their CPU with
 the tick goroutines' running time reported a blind spot on every
 healthy capture (live read of 2026-11-11: 68.9 ms/tick whole process,
@@ -224,7 +227,7 @@ healthy capture (live read of 2026-11-11: 68.9 ms/tick whole process,
 func (p *cpuProfile) tickMs() float64 {
 	ns := 0.0
 	for _, sample := range p.prof.Sample {
-		if onTickStack(stackFuncs(sample)) {
+		if p.onTick(sample) {
 			ns += p.sampleCPU(sample)
 		}
 	}
@@ -333,16 +336,12 @@ func outermostMatch(names []string, pattern *regexp.Regexp) int {
 
 /*
 ================
-sampleOwner
+launchedOwner
 
-The function a sample's goroutine exists to run: the outermost frame
-that is not a launcher. The tick goroutines all read as one owner.
+The outermost frame of a stack that is not a goroutine launcher.
 ================
 */
-func sampleOwner(names []string) string {
-	if onTickStack(names) {
-		return tickOwner
-	}
+func launchedOwner(names []string) string {
 	for i := len(names) - 1; i >= 0; i-- {
 		if !slices.Contains(goroutineLaunchers, names[i]) {
 			return names[i]
@@ -368,7 +367,11 @@ store).
 func (p *cpuProfile) byOwner(limit int) (top []funcTime, restMs float64) {
 	perOwner := make(map[string]float64)
 	for _, sample := range p.prof.Sample {
-		perOwner[sampleOwner(stackFuncs(sample))] += p.sampleCPU(sample)
+		owner := tickOwner
+		if !p.onTick(sample) {
+			owner = launchedOwner(stackFuncs(sample))
+		}
+		perOwner[owner] += p.sampleCPU(sample)
 	}
 	all := topFuncTimes(perOwner, len(perOwner))
 	if len(all) <= limit {

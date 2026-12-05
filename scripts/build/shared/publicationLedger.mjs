@@ -353,6 +353,15 @@ whose refused field lists the kept outputs that are not their committed
 bytes, so the caller can drop the replay records that kept them
 (laneMemo.mjs forget): the message says "rerun their builders", and a
 replayed lane has no running marker to make that happen on its own.
+
+A refused commit still records what the run proved (every other file's
+digest; a refused file keeps its last committed one) and leaves the
+dirty marker, so the next run hashes its kept files against those
+digests. Until 2026-12-05 a refusal recorded nothing: the outputs the
+run's other lanes had just written correctly were never committed, those
+lanes' replay records stood, and the next build refused them in turn,
+one failed asset build per lane (a release rehearsal refused 14 icons,
+then 137 avatar models on the rerun).
 ================
 */
 export async function commitPublication() {
@@ -377,7 +386,13 @@ export async function commitPublication() {
 		if ( claim.digest ) written[file] = claim.digest;
 	}
 	if ( refused.length > 0 ) {
-		// The marker stays: the next run of this owner reruns their builders.
+		// The marker stays: the next run of this owner reruns their builders
+		// and checks every kept file against what this run proved.
+		for ( const file of refused ) {
+			const committed = recorded.get( file.toLowerCase() );
+			if ( committed ) written[file] = committed;
+		}
+		await writeRecord( target, { owner, files: merged, digests: written } );
 		const message =
 			`Publication ${owner} keeps ${refused.length} output(s) that are not its last committed bytes ` +
 			`(${refused.slice( 0, REFUSED_NAMED ).join( ", " )}${
@@ -385,19 +400,31 @@ export async function commitPublication() {
 			}): rerun their builders`;
 		throw Object.assign( new Error( message ), { refused } );
 	}
+	await writeRecord( target, { owner, files: merged, digests: written } );
+	await rm( dirtyMarker( owner ), { force: true } );
+	return { owner, files: merged.size, hashed };
+}
+
+/*
+================
+writeRecord
+
+Replaces an owner's record at target with its files and digests, through
+a temporary file so a reader never sees half of one.
+================
+*/
+async function writeRecord( target, { owner, files, digests } ) {
 	await mkdir( ledgerRoot(), { recursive: true } );
 	const temporary = `${target}.${process.pid}${TEMPORARY_SUFFIX}`;
 	const record = {
 		format: LEDGER_FORMAT,
 		version: LEDGER_VERSION,
 		owner,
-		files: [ ...merged ].sort(),
-		digests: written
+		files: [ ...files ].sort(),
+		digests
 	};
 	await writeFile( temporary, JSON.stringify( record ) );
 	await rename( temporary, target );
-	await rm( dirtyMarker( owner ), { force: true } );
-	return { owner, files: merged.size, hashed };
 }
 
 /*

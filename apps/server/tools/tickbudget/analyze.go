@@ -231,6 +231,9 @@ func gatherMeasurements(dir string) (*measurements, []string, error) {
 	if cpuPath, ok := findCPUProfile(dir); ok {
 		if cpu, err := loadCPUProfile(cpuPath); err == nil {
 			m.cpu = cpu
+			if !cpu.labelled {
+				notes = append(notes, "note: the CPU profile carries no zone labels (a server from before #4587) - tick samples are found by their stacks and zone frames by their names")
+			}
 		} else {
 			notes = append(notes, "note: CPU profile not read: "+err.Error())
 		}
@@ -239,6 +242,12 @@ func gatherMeasurements(dir string) (*measurements, []string, error) {
 	if _, err := os.Stat(tracePath); err == nil {
 		if stats, err := reduceTrace(tracePath); err == nil {
 			m.trace = stats
+			if stats.Regioned && stats.Ticks > 0 {
+				// The trace's own ticks: its closed phase:total regions.
+				m.traceTick = stats.Ticks
+			} else {
+				notes = append(notes, "note: the trace carries no zone regions (a server from before #4587) - tick goroutines are found by their stacks, which misses a worker that never blocks on the tick")
+			}
 		} else {
 			notes = append(notes, "note: execution trace not read: "+err.Error())
 		}
@@ -297,27 +306,8 @@ func analyzeDir(dir, targetsPath string, w io.Writer) (int, error) {
 		}
 		fmt.Fprintln(w)
 		printOwners(w, m.cpu, m.cpuTicks)
-		if len(flat) > 0 {
-			fmt.Fprintln(w, "top frames under each zone (cumulative, the zone's own function and what it calls):")
-			for _, r := range flat {
-				if strings.HasPrefix(r.Key, unattributedLabel) {
-					continue
-				}
-				pattern := zonePattern(r.Key)
-				if pattern == nil {
-					continue
-				}
-				top := m.cpu.topFuncsUnder(pattern, topFramesPerZone)
-				if len(top) == 0 {
-					continue
-				}
-				fmt.Fprintf(w, "  %s:\n", r.Key)
-				for _, ft := range top {
-					fmt.Fprintf(w, "    %9.3f ms/tick  %s\n", ft.Ms/float64(m.cpuTicks), ft.Func)
-				}
-			}
-			fmt.Fprintln(w)
-		}
+		printZoneCPU(w, m.cpu, m.cpuTicks)
+		printZoneFrames(w, m, flat)
 	}
 
 	if m.trace != nil {
@@ -493,6 +483,55 @@ func printOwners(w io.Writer, cpu *cpuProfile, ticks int64) {
 
 /*
 ================
+printZoneCPU
+
+The tick's CPU by the innermost zone each sample ran in: every tick
+millisecond of the profile under exactly one zone. Needs the zone
+labels; an older profile prints nothing here.
+================
+*/
+func printZoneCPU(w io.Writer, cpu *cpuProfile, ticks int64) {
+	if !cpu.labelled {
+		return
+	}
+	fmt.Fprintln(w, "tick CPU by innermost zone (ms/tick, from the zone labels; a zone's own time, its inner zones apart):")
+	for _, row := range cpu.byZone(topZonesByCPU) {
+		fmt.Fprintf(w, "  %9.3f ms/tick  %s\n", row.Ms/float64(ticks), row.Func)
+	}
+	fmt.Fprintln(w)
+}
+
+/*
+================
+printZoneFrames
+
+Each zone row's top frames, under the row's key.
+================
+*/
+func printZoneFrames(w io.Writer, m *measurements, flat []*zoneRow) {
+	if len(flat) == 0 {
+		return
+	}
+	heading := "top frames under each zone (cumulative, the zone's own function and what it calls):"
+	if m.cpu.labelled {
+		heading = "top frames of each zone's own samples (its entry first, then what it calls):"
+	}
+	fmt.Fprintln(w, heading)
+	for _, r := range flat {
+		top := m.cpu.framesOf(r.Key)
+		if strings.HasPrefix(r.Key, unattributedLabel) || len(top) == 0 {
+			continue
+		}
+		fmt.Fprintf(w, "  %s:\n", r.Key)
+		for _, ft := range top {
+			fmt.Fprintf(w, "    %9.3f ms/tick  %s\n", ft.Ms/float64(m.cpuTicks), ft.Func)
+		}
+	}
+	fmt.Fprintln(w)
+}
+
+/*
+================
 printLegCensus
 
 The monster leg's window read (#3119): actors dispatched, steps and
@@ -535,6 +574,8 @@ func printLegCensus(w io.Writer, win window) {
 		}
 		fmt.Fprintf(w, "  rest guards (share of steps): %s\n", strings.Join(parts, ", "))
 	}
+	printKeyedCensus(w, win, ticks, "sleep.", "dormancy verdicts")
+	printKeyedCensus(w, win, ticks, "scan.", "sight scans")
 	modes := []string{"idle", "wandering", "chasing", "attacking", "returning", "pending", "other"}
 	seen := make(map[string]bool, len(modes))
 	parts := make([]string, 0, len(modes)+2)
@@ -554,4 +595,39 @@ func printLegCensus(w io.Writer, win window) {
 	}
 	fmt.Fprintf(w, "  steps by mode (per tick): %s\n", strings.Join(parts, ", "))
 	fmt.Fprintln(w)
+}
+
+/*
+================
+printKeyedCensus
+
+One leg census of the window per tick, largest first: the keys under
+prefix (sleep.* - why each due actor stayed in the behaviour queue,
+monster_dormancy_census.go; scan.* - where the nearest player stood
+when a sight scan ran, monsteracquisition_census.go). Absent from a
+server that predates them.
+================
+*/
+func printKeyedCensus(w io.Writer, win window, ticks float64, prefix, title string) {
+	var verdicts []string
+	for key := range win.LegDeltas {
+		if name, ok := strings.CutPrefix(key, prefix); ok {
+			verdicts = append(verdicts, name)
+		}
+	}
+	if len(verdicts) == 0 {
+		return
+	}
+	sort.Slice(verdicts, func(i, j int) bool {
+		left, right := win.LegDeltas[prefix+verdicts[i]], win.LegDeltas[prefix+verdicts[j]]
+		if left != right {
+			return left > right
+		}
+		return verdicts[i] < verdicts[j]
+	})
+	parts := make([]string, 0, len(verdicts))
+	for _, verdict := range verdicts {
+		parts = append(parts, fmt.Sprintf("%s %.2f", verdict, float64(win.LegDeltas[prefix+verdict])/ticks))
+	}
+	fmt.Fprintf(w, "  %s (per tick): %s\n", title, strings.Join(parts, ", "))
 }

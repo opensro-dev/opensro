@@ -393,7 +393,10 @@ export function createViewer( host: ViewerHost ) {
 		const failure = reason === "asset-load" ? host.characters.failure?.() ?? null : null;
 		let detail: string | undefined;
 		if ( failure ) detail = failure.path ? `${failure.path}: ${failure.message}` : failure.message;
-		else if ( reason === "render" && readbackError ) detail = readbackError;
+		// A renderer that failed says why (renderer.error: a device loss, a
+		// validation error, a frame exception); a bare "render" left the
+		// intermittent guild-flag portraits undiagnosable (#5658).
+		else if ( reason === "render" ) detail = readbackError ?? host.renderer.error() ?? undefined;
 		post( { type: "viewer-error", reason, stage: at, ...(detail ? { detail } : {}) } );
 		settle( { reason, stage: at, detail } );
 	};

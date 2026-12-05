@@ -50,6 +50,7 @@ export function uiPanels() {
 		"Job ranking",
 		"Magic Pang",
 		"Magic option",
+		"Main Menu",
 		"Map",
 		"Option",
 		"Party",
@@ -62,6 +63,7 @@ export function uiPanels() {
 		"Storage",
 		"Styria Clash",
 		"System",
+		"Unique History",
 		"Unique Status"
 	] as const;
 }

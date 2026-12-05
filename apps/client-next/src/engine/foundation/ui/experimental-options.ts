@@ -181,6 +181,12 @@ export interface ExperimentalOptions {
 	// and in the browser once allowed - when a marked unique spawns or
 	// dies. Off unless turned on, so each player opts in.
 	readonly uniqueStatus: boolean;
+	// Port-only, not native: the Unique History window (unique-history-hud.ts)
+	// lists the shard's latest unique kills from its answer (0x3FDA, server
+	// SRO_UNIQUE_HISTORY), asked for when the window opens (0x7FDA). The row
+	// adds its Main Menu entry; with the shard's flag off no answer comes and
+	// the window only waits. Off unless turned on, so each player opts in.
+	readonly uniqueHistory: boolean;
 	// Port-only, not native: the Consignment Market (market-hud.ts) sells
 	// while the seller is offline (server SRO_CONSIGNMENT). The row adds
 	// its System menu entry; the window itself also opens from its button
@@ -372,6 +378,10 @@ export interface ExperimentalOptions {
 	// interface (CNIFUnderMenuBar, CNIFMinimap, the v1.696 resinfo windows)
 	// in place of v1.150's. Off unless turned on; off, every window is v1.150's.
 	readonly v1696Interface: boolean;
+	// Port-only, not native (#3917): the guild manager's GP history row
+	// in the NPC talk menu (the later client's read). Off unless turned
+	// on; off, the manager's menu is the native 5D9100 list.
+	readonly guildGpHistory: boolean;
 }
 
 /*
@@ -585,6 +595,7 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		highlightEventNotices: record.highlightEventNotices !== false,
 		uniqueDamageRank: enabled( "uniqueDamageRank" ),
 		uniqueStatus: enabled( "uniqueStatus" ),
+		uniqueHistory: enabled( "uniqueHistory" ),
 		consignmentMarket: enabled( "consignmentMarket" ),
 		vHidesCompanions: enabled( "vHidesCompanions" ),
 		exchangeClickShortcuts: record.exchangeClickShortcuts !== false,
@@ -622,7 +633,8 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		jobHonor: enabled( "jobHonor" ),
 		attendanceCalendar: enabled( "attendanceCalendar" ),
 		maintenanceNotice: enabled( "maintenanceNotice" ),
-		v1696Interface: enabled( "v1696Interface" )
+		v1696Interface: enabled( "v1696Interface" ),
+		guildGpHistory: enabled( "guildGpHistory" )
 	};
 }
 

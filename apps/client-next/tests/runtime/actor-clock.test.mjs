@@ -126,3 +126,27 @@ test("a saddle ride takes its rider's clocks from the entry, and the rider's cop
 	assert.equal( rider.mountedOn, ride.gid );
 	assert.equal( clocks.get( rider ), entry, "the seated rider is a copy that keeps its clocks" );
 });
+
+/*
+================
+actorOf
+
+A partial actor record typed as the full one: these tests read only the
+fields they set.
+================
+*/
+/** @returns {import("../../src/engine/contracts/character").CharacterActor} */
+function actorOf( row ) {
+	return /** @type {any} */ (Object.freeze( row ));
+}
+
+test("a copy with other fields changed keeps the clocks and drops the base", () => {
+	const base = actorOf( { gid: 3, time: 0 } ), moved = actorOf( { ...base, pose: { x: 1 } } );
+	const clocks = new Map( [ [ moved, { time: 5, base } ] ] );
+	const faded = republished( moved, { opacity: .5 }, clocks );
+	assert.deepEqual( clocks.get( faded ), { time: 5 }, "a fade is not its base moved" );
+	const held = createRepublisher()( moved, { opacity: .5 }, clocks );
+	assert.equal( clocks.get( held )?.base, undefined );
+	assert.equal( "base" in clocked( moved, clocks ), false, "a query never sees the base" );
+	assert.equal( clocked( moved, clocks ).time, 5 );
+});

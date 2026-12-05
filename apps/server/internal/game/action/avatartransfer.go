@@ -27,9 +27,10 @@ the visible socket. Occupied costume sockets refuse replacement.
 
 The Devil's Spirit (port-only, not native: SRO_NASRUN, #3456) is socketed
 by its TID3 into a fifth socket, storage slot 4, which no v1.150 avatar may
-take. The storage is always read at all five slots, so a Spirit stored
-while the switch was on survives a move made with it off; only wearing one
-needs the switch, and taking one off never does.
+take, and the mall balloon (#4668) owns the sixth, storage slot 5. The
+storage is always read at all six slots, so a Spirit stored while the
+switch was on survives a move made with it off; only wearing one needs
+the switch, and taking one off never does.
 ================
 */
 func (rt *Runtime) applyAvatarTransfer(divisionID string, c *enterworld.Character, q wire.ItemMoveRequest) OpResult {
@@ -44,7 +45,7 @@ func (rt *Runtime) applyAvatarTransfer(divisionID string, c *enterworld.Characte
 		if c.AvatarInventory != nil {
 			rows = c.AvatarInventory.Rows
 		}
-		avatars, fault := inventory.NewContainer(invItemsFromRowsWithin(rows, nasrun.StorageSlots), nasrun.StorageSlots)
+		avatars, fault := inventory.NewContainer(invItemsFromRowsWithin(rows, nasrun.BalloonStorageSlots), nasrun.BalloonStorageSlots)
 		if fault != nil {
 			return false
 		}
@@ -58,12 +59,16 @@ func (rt *Runtime) applyAvatarTransfer(divisionID string, c *enterworld.Characte
 		if !ok {
 			return false
 		}
-		socket, avatar := nasrun.Socket(item.TypeFlags)
+		socket, avatar := nasrun.Socket(item.TypeFlags, item.Codename)
 		if !avatar {
 			return false
 		}
 		spirit := socket == nasrun.SpiritSocket
+		balloon := socket == nasrun.BalloonSocket
 		if equip {
+			if balloon && q.DestSlot != nasrun.BalloonSlot {
+				return false
+			}
 			if spirit && (!rt.NasrunSocket || q.DestSlot != nasrun.SpiritSlot) {
 				return false
 			}
@@ -73,8 +78,9 @@ func (rt *Runtime) applyAvatarTransfer(divisionID string, c *enterworld.Characte
 				result = failureResult(wire.ErrCodeSpiritAsleep)
 				return false
 			}
-			// Slot 4 is the Spirit's alone; v1.150's avatars keep 0..3.
-			if !spirit && q.DestSlot >= nasrun.AvatarStorageSlots {
+			// Slot 4 is the Spirit's alone, slot 5 the balloon's;
+			// v1.150's avatars keep 0..3.
+			if !spirit && !balloon && q.DestSlot >= nasrun.AvatarStorageSlots {
 				return false
 			}
 			if _, occupied := dest.At(q.DestSlot); occupied {
@@ -96,7 +102,7 @@ func (rt *Runtime) applyAvatarTransfer(divisionID string, c *enterworld.Characte
 		if equip {
 			dress := false
 			for _, worn := range avatars.Items() {
-				wornSocket, _ := nasrun.Socket(worn.TypeFlags)
+				wornSocket, _ := nasrun.Socket(worn.TypeFlags, worn.Codename)
 				if wornSocket == socket {
 					return false
 				}
@@ -123,7 +129,7 @@ func (rt *Runtime) applyAvatarTransfer(divisionID string, c *enterworld.Characte
 		var attachmentDestination uint8
 		if !equip && socket == avatarDressSocket {
 			for _, worn := range avatars.Items() {
-				if wornSocket, _ := nasrun.Socket(worn.TypeFlags); wornSocket != avatarAttachmentSocket {
+				if wornSocket, _ := nasrun.Socket(worn.TypeFlags, worn.Codename); wornSocket != avatarAttachmentSocket {
 					continue
 				}
 				free, ok := player.FirstFreeBagSlot()
@@ -141,11 +147,14 @@ func (rt *Runtime) applyAvatarTransfer(divisionID string, c *enterworld.Characte
 
 		nextBag := rowsFromInvItems(player.Items())
 		// Five slots while the switch is on, or while a Spirit stored with
-		// it on still sits in slot 4: a saved row never lies past its
-		// container's capacity.
+		// it on still sits in slot 4, and six while a balloon sits in
+		// slot 5: a saved row never lies past its container's capacity.
 		capacity := int64(nasrun.AvatarStorageSlots)
 		if _, held := avatars.At(nasrun.SpiritSlot); rt.NasrunSocket || held {
 			capacity = nasrun.StorageSlots
+		}
+		if _, held := avatars.At(nasrun.BalloonSlot); held {
+			capacity = nasrun.BalloonStorageSlots
 		}
 		nextAvatars := &domain.AvatarInventory{Capacity: capacity, Rows: rowsFromInvItems(avatars.Items())}
 		// The Spirit's abilities ride the same snapshot (spiritability.go).
@@ -158,6 +167,9 @@ func (rt *Runtime) applyAvatarTransfer(divisionID string, c *enterworld.Characte
 		// the next snapshot so a broken record refuses before anything moves.
 		next := c.Snapshot()
 		next.MissionInventory, next.AvatarInventory = nextBag, nextAvatars
+		// The worn balloon's buff settles on the next storage before the
+		// stats read it (ballooneffect.go).
+		balloonPublic, balloonActor := rt.syncBalloonEffect(divisionID, c, nextAvatars, rt.Now().UnixMilli())
 		display, err := rt.PlayerBaseStats(divisionID, next)
 		if err != nil {
 			log.Warnf("action: avatar move %d->%d refused - %v", q.SourceSlot, q.DestSlot, err)
@@ -203,6 +215,10 @@ func (rt *Runtime) applyAvatarTransfer(divisionID string, c *enterworld.Characte
 			public, actor := rt.spiritDetachFrames(divisionID, c, rt.Now().UnixMilli())
 			result.Frames = append(append(result.Frames, public...), actor...)
 			result.Broadcast = append(result.Broadcast, public...)
+		}
+		if len(balloonPublic) != 0 || len(balloonActor) != 0 {
+			result.Frames = append(append(result.Frames, balloonPublic...), balloonActor...)
+			result.Broadcast = append(result.Broadcast, balloonPublic...)
 		}
 		// The owner's Spirit skill strip follows the worn Spirit (#4384).
 		if skills := spiritSkills(nextAvatars); !slices.Equal(skills, previousSkills) {

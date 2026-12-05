@@ -384,6 +384,12 @@ func (r *InviteRuntime) ApplyConsent(s *transport.Session, divisionID string, ac
 	}
 	seed := EncodeGuildInfo32C4(guild, joined, online, r.Now().UnixMilli())
 	_ = SendBaseline(s, invite.GuildID, func() error { return s.Send(OpGuildInfo, seed) })
+	// The joiner reads the standing About text with the block, as the
+	// entry seed carries it (#3917): a guild that never wrote one sends
+	// nothing.
+	if guild.Introduce != "" {
+		_ = s.Send(OpGuildIntroduceUpdate, EncodeIntroduceUpdate(guild.Introduce))
+	}
 	joinPush := EncodeMemberJoin3B29(row, online)
 	for _, member := range joined {
 		if member.CharID == actor.ID {

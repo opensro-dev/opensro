@@ -21,7 +21,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { noteRead, trackReads } from "../../build/graph/reads.mjs";
+import { hearSettings, noteRead, trackReads } from "../../build/graph/reads.mjs";
 import { createLaneMemo, decodeResult, encodeResult } from "../../build/shared/laneMemo.mjs";
 import { switchOn } from "../../lib/buildSettings.mjs";
 import {
@@ -519,4 +519,28 @@ test("a reads-only memo records only the runs its scope saw whole", async t => {
 	await readsOnly().lane( "lane", inputs, produceOpaque( counter ) );
 	assert.equal( counter.runs, 3 );
 	assert.equal( existsSync( record ), false, "an opaque run removes the record it could not renew" );
+});
+
+test("a replayed lane's setting reads are heard by the build around it (#5659)", async t => {
+	const { memo, module } = await laneFixture( t );
+	withSetting( t, SWITCH, "off" );
+	const counter = { runs: 0 }, inputs = { seeds: seedsOf( module ) };
+	const first = memo();
+	await first.lane( "lane", inputs, produceReading( counter, () => switchOn( SWITCH ) ) );
+	await first.commit();
+	const heard = await hearSettings( () => memo().lane( "lane", inputs, produce( counter ) ) );
+	assert.equal( counter.runs, 1, "the lane replayed" );
+	assert.deepEqual( heard.settings, [ `flag ${SWITCH}` ] );
+	assert.equal( heard.unheard, undefined );
+});
+
+test("a replayed lane keyed on every answer leaves the build's account partial (#5659)", async t => {
+	const { memo, module } = await laneFixture( t );
+	const counter = { runs: 0 }, inputs = { seeds: seedsOf( module ) };
+	const first = memo();
+	await first.lane( "lane", inputs, produceOpaque( counter ) );
+	await first.commit();
+	const heard = await hearSettings( () => memo().lane( "lane", inputs, produceOpaque( counter ) ) );
+	assert.equal( counter.runs, 1, "the lane replayed" );
+	assert.match( heard.unheard, /lane lane replayed a record keyed on every setting/ );
 });

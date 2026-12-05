@@ -17,11 +17,22 @@ Three sources, reconciled, never merged silently:
   histogram bucket midpoints.
 - **The CPU profile**, reduced with no node dropping: every sample
   counts, and a function's cumulative time credits each sample once
-  per distinct function on its stack.
-- **The execution trace**, integrated for the tick goroutines (stacks
-  through `Ticker.runScheduledTick` / `Ticker.runDivision`): running,
-  runnable and blocked time per tick, with the top stacks for the
-  runnable and blocked waits.
+  per distinct function on its stack. Every tick zone sets the pprof
+  label `zone` on its goroutine while it is open
+  (`simulation/zone_labels.go`, #4587), so each sample names the
+  innermost zone it ran in, on whichever goroutine took it.
+- **The execution trace**, integrated for every goroutine while it is
+  inside a tick zone: each zone also opens a `runtime/trace` region of
+  the same name while a trace runs, and so does each monster-leg plan
+  worker. Running, runnable and blocked time per tick, with the top
+  stacks for the runnable and blocked waits; the trace counts and
+  times its own ticks from its `phase:total` regions.
+
+Nothing is inferred from function names. Captures from a server
+before #4587 have no labels and no regions; the tool then falls back
+to finding the tick goroutines by their stacks (`Ticker.runScheduledTick`
+/ `Ticker.runDivision`) and says so in a note, because that read
+misses a worker that never blocks on the tick.
 
 The tool is `sro-tickbudget` in `apps/server/tools/tickbudget` (its
 own Go module, so the server module gains no dependencies):
@@ -44,13 +55,17 @@ This runs the whole sequence on the host in a private `/tmp`
 directory that is deleted when it ends (the files hold player names
 in stack samples - never copy a capture into this repository):
 
-1. metrics, a 30 s CPU profile, metrics;
-2. metrics, a 5 s execution trace, metrics;
-3. a heap pull, 60 s, a second heap pull and metrics.
+1. metrics; a 31 s execution trace and a 30 s CPU profile together;
+   metrics;
+2. a heap pull, 60 s, a second heap pull and metrics.
 
 The bracketing metrics snapshots are what make the windows exact:
 each profile is scaled by the tick count measured around it, not by
-a duration someone typed. `--pprof` (default `127.0.0.1:8792`) and
+a duration someone typed. The trace and the profile share one window
+on purpose: when a 5 s trace followed the 30 s profile, the two saw
+different load whenever a player moved, and their comparison failed
+on its own. (A five-snapshot capture from the older tool still
+analyzes, each source by its own pair.) `--pprof` (default `127.0.0.1:8792`) and
 `--metrics` (default `127.0.0.1:8788`) name the host-local service
 addresses. Both must be loopback - the pprof listener exposes the
 whole process - and the tool refuses anything else before it fetches
@@ -132,23 +147,26 @@ zones (ms/tick, exact from tick_zones):
 - Under the table, the CPU profile's top cumulative functions; the
   **process CPU by goroutine owner** (the tick goroutines as one row,
   then the collector, the session read and write loops, the store:
-  every sample under exactly one owner); the top frames under each
-  zone (the zone's own function and what it calls, never the frames
-  above it); then the trace's running / runnable / blocked per tick
-  with the top blocking and runnable stacks.
+  every sample under exactly one owner); the **tick CPU by innermost
+  zone** (every on-tick sample under the one zone it ran in, from the
+  labels); the top frames of each zone's own samples (the zone's entry
+  first, then what it calls, never the frames above it); then the
+  trace's running / runnable / blocked per tick with the top blocking
+  and runnable stacks.
 
 ## 4. Reconciliation: the BLIND SPOT lines
 
 Six checks print PASS, FAIL or SKIP with their numbers:
 
 - (a) the phases sum to `phase:total` within 2%;
-- (b) the trace's on-tick wall time per tick for the tick goroutines
-  (running, runnable and blocked together) agrees within 15% with the
-  zones over the trace's own window. The zones are wall time: a tick
-  waiting for a lock is inside its zones for that wait. Comparing the
-  running time alone failed every capture whose tick contended a lock;
-- (c) CPU per tick from the profile agrees with the trace's running
-  time within 15%;
+- (b) the trace's `phase:total` regions, begin to end, per tick the
+  trace closed, agree within 15% with the ledger's `phase:total` over
+  the window around the trace: one span on two clocks. (An older
+  trace without regions compares its tick goroutines' running,
+  runnable and blocked time with the zones instead.);
+- (c) the CPU of every zone-labelled sample per tick agrees with the
+  running time of every goroutine inside a zone region per tick,
+  within 15%, both over the one window;
 - (d) runnable and blocked time per tick are reported, with the top
   stacks (this is the check that would have caught the 27 ms misread:
   scheduler latency is not runnable wait);
@@ -166,13 +184,14 @@ pass - a capture without a trace cannot fail (b), and says so.
 
 Two reading notes:
 
-- The tick goroutines are the coordinator plus the shard workers
-  that actually ran a division in the window. An idle shard never
-  enters `runDivision`; its channel wait is not tick time and is not
-  counted as blocked.
-- Blocked time for the coordinator is mostly waiting for shard
-  workers to finish a tick's divisions. Read it beside the divisions
-  rows, not as waste by itself.
+- A goroutine is on the tick exactly while it is inside a zone
+  region: the coordinator, a shard worker running a division, a
+  monster-leg plan worker. An idle shard's channel wait is outside
+  every region and is not tick time.
+- The tick's own fan-out joins are idle, not blocked: the coordinator
+  inside `phase:divisions` waiting for the shards, and the leg inside
+  `sub:monsterLeg` waiting for its plan workers. Their work is counted
+  on the workers' goroutines.
 
 ## 5. Feeding the budget
 

@@ -69,6 +69,9 @@ func validateGuildRecord(guild domain.GuildRecord) error {
 	if len(guild.NoticeContents) > domain.GuildNoticeBodyBytes {
 		return fmt.Errorf("guild %d notice contents exceed %d bytes", guild.ID, domain.GuildNoticeBodyBytes)
 	}
+	if len(guild.Introduce) > domain.GuildIntroduceMaxBytes {
+		return fmt.Errorf("guild %d introduce exceeds %d bytes", guild.ID, domain.GuildIntroduceMaxBytes)
+	}
 	return nil
 }
 

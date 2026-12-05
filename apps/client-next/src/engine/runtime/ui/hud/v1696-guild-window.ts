@@ -18,6 +18,8 @@ import {
 	type SocialState
 } from "@/engine/foundation/gameplay/social-roster";
 import { guildMemberCountText } from "@/engine/foundation/ui/alliance-guild";
+import { gpHistoryLine } from "@/engine/foundation/gameplay/guild-introduce";
+import type { GuildGpHistoryRow } from "@/engine/foundation/gameplay/social-roster";
 import { chatScrollbar } from "@/engine/foundation/ui/chat-scrollbar";
 import type { UiFrame } from "../frame/frame-contract";
 import { RES_LAYOUT_TYPE_BUTTON, type ResLayoutWindow } from "../res-layout/res-layout";
@@ -88,6 +90,14 @@ const WAR_TAB = 2;
 const FRIEND_TAB = 3;
 const BLOCK_TAB = 4;
 const NOTE_TAB = 5;
+// The later shell's own two guild tabs (layout tabs 178 and 179, the
+// explain and GP-explain plates the shell already authors): the About
+// Guild page and the GP usage history (v1.696, #3917). The port's tab
+// ids continue the v1.150 set above.
+const ABOUT_TAB = 6;
+const GP_TAB = 7;
+// One drawn history or About line (the notice board's line height).
+const PAGE_LINE_HEIGHT = 16;
 // The authority button reads "grant" for the master and "confirm" for the rest (v1.150 authorityLabel).
 const AUTHORITY_GRANT = "UIIT_CTL_GUILD_UNION_CHAT_GRANT";
 const AUTHORITY_CONFIRM = "UIIT_CTL_GUILD_UNION_CHAT_CONFIRM";
@@ -140,6 +150,10 @@ export interface V1696GuildInput extends V1696GuildRelationsInput, V1696Communit
 	readonly grantCanPrevious: boolean;
 	readonly grantCanNext: boolean;
 	readonly noticeOpen: boolean;
+	// The GP usage history read standing in the social state (0xB501,
+	// #3917) and the GP page's first row.
+	readonly gpHistory?: readonly GuildGpHistoryRow[];
+	readonly gpHistoryOffset: number;
 	readonly copy: ( key: string ) => string;
 }
 
@@ -151,6 +165,10 @@ V1696GuildResult
 export interface V1696GuildResult {
 	readonly drawn: boolean;
 	readonly guildMemberOffset: number;
+	readonly gpHistoryOffset: number;
+	// The GP page's scroll range (rows past the visible ones), so the
+	// caller can move the offset by a thumb drag's fraction.
+	readonly gpHistoryRange: number;
 	readonly friendOffset: number;
 	readonly friendSelected: number;
 	readonly blockOffset: number;
@@ -314,11 +332,16 @@ configureShell
 */
 function configureShell( view: GuildView ) {
 	const win = view.window, input = view.input;
-	const caption = input.tab >= FRIEND_TAB ?
+	// The community group is the friend, block and note tabs only; the
+	// About and GP tabs (6, 7) stay in the guild group.
+	const communityGroup = input.tab >= FRIEND_TAB && input.tab <= NOTE_TAB;
+	const caption = communityGroup ?
 		view.frame.hud?.root.GDR_COMMUNITY?.text ?? "UIIT_CTL_FRIEND" :
 		GUILD_CAPTION;
 	win.setText( win.layout.root.key, input.copy( caption ) );
-	for ( const key of [ "178", "179", "180" ] ) win.hide( key );
+	// The storage plate (180) stays hidden: the port's guild storage
+	// opens from its own panel, not this shell.
+	win.hide( "180" );
 	for ( const [index, [key, text]] of GUILD_TABS.entries() ) {
 		win.show( key );
 		win.setChecked( key, input.tab === index );
@@ -326,11 +349,24 @@ function configureShell( view: GuildView ) {
 		win.setLabel( key, input.copy( text ) );
 		win.setHelp( key, input.copy( text ) );
 	}
+	// The shell's own About and GP plates (178, 179), hidden until now:
+	// the About Guild page and the GP usage history (#3917).
+	for (
+		const [key, tab, text] of [
+			[ "178", ABOUT_TAB, "UIIT_PAG_GUILD_INTRODUCE" ],
+			[ "179", GP_TAB, "UIIT_STT_GUILD_GP_HISTORY" ]
+		] as const
+	) {
+		win.show( key );
+		win.setChecked( key, input.tab === tab );
+		win.setId( key, "guild-tab:" + tab );
+		win.setLabel( key, input.copy( text ) );
+		win.setHelp( key, input.copy( text ) );
+	}
 	// The side buttons switch between the guild and community groups; the
 	// current group's button stays inert, so its id never repeats a page tab's.
-	const community = input.tab >= FRIEND_TAB;
-	sideButton( view, SIDE_GUILD, community ? "guild-tab:0" : "", input.copy( GUILD_CAPTION ) );
-	sideButton( view, SIDE_COMMUNITY, community ? "" : "guild-tab:3", input.copy( "UIIT_CTL_FRIEND" ) );
+	sideButton( view, SIDE_GUILD, communityGroup ? "guild-tab:0" : "", input.copy( GUILD_CAPTION ) );
+	sideButton( view, SIDE_COMMUNITY, communityGroup ? "" : "guild-tab:3", input.copy( "UIIT_CTL_FRIEND" ) );
 }
 
 /*
@@ -611,18 +647,17 @@ function noGuild( view: GuildView ) {
 
 /*
 ================
-guildInfo
+guildHeader
+
+The guild header every guild page shares: name, level, master, member
+count, GP and the notice subject. False draws the no-guild page.
 ================
 */
-function guildInfo( view: GuildView ): number {
+function guildHeader( view: GuildView ): boolean {
 	const win = view.window, input = view.input, guild = input.social?.guild;
-	resetGuildPage( view );
-	// Inference: no GP maximum is available, so show the value without a gauge.
-	win.hide( "47/120" );
-	win.hide( "47/121" );
 	if ( !guild ) {
 		noGuild( view );
-		return 0;
+		return false;
 	}
 	const leader = guild.members.find( member => member.grade === 0 );
 	win.show( "47/150", !!leader );
@@ -641,6 +676,160 @@ function guildInfo( view: GuildView ): number {
 			[ "47/222/117", guild.subject || input.copy( "UIIT_MSG_GUILD_COMMON_NOTEXIST" ) ]
 		] as const
 	) win.setText( key, value );
+	return true;
+}
+
+/*
+================
+hideMemberChrome
+
+The About and GP pages stand where the member list stands: the rows,
+their headers, the sort arrow, the commands and the notice bar leave;
+the guild header stays.
+================
+*/
+function hideMemberChrome( view: GuildView ) {
+	const win = view.window;
+	for ( const key of GUILD_ROWS ) win.hide( key );
+	for ( const key of HEADERS ) win.hide( key );
+	for ( const key of [ "47/37", "47/38", "47/39", "47/40", "47/41", "47/23", "47/222", "47/250" ] ) win.hide( key );
+}
+
+/*
+================
+pageBody
+
+The member list's rect, where the About and GP pages draw.
+================
+*/
+function pageBody( view: GuildView ): UiRect {
+	const first = placedRect( view, GUILD_ROWS[0] );
+	const last = placedRect( view, GUILD_ROWS[GUILD_ROWS.length - 1]! );
+	return [ first[0], first[1], first[2], last[1] + last[3] - first[1] ];
+}
+
+/*
+================
+aboutPage
+
+The About Guild page (#3917): the standing text, or the tip that
+explains where it shows while the guild has written none. A member
+holding the notice right gets the edit button; the editor itself is
+the later client's guild_intro window (ui.ts).
+================
+*/
+function aboutPage( view: GuildView ) {
+	const win = view.window, input = view.input, guild = input.social?.guild;
+	resetGuildPage( view );
+	// Inference: no GP maximum is available, so show the value without a gauge.
+	win.hide( "47/120" );
+	win.hide( "47/121" );
+	if ( !guildHeader( view ) || !guild ) return;
+	hideMemberChrome( view );
+	const body = pageBody( view );
+	view.frame.quads.push(
+		...view.frame.text.quads(
+			guild.introduce || input.copy( "UIIT_STT_GUILD_INTRODUCE_TIP" ),
+			body,
+			body,
+			view.frame.white,
+			{ vAlign: 0, overflow: "clip" }
+		)
+	);
+	if ( !(guildSelf( input.social )?.permissions! & NOTICE_RIGHT) ) return;
+	const label = input.copy( "UIIT_PAG_GUILD_INTRODUCE" );
+	const rect: UiRect = [ body[0], body[1] + body[3] + 6, 112, 24 ];
+	view.frame.controls.push( { id: "guild-introduce-edit", label, rect, kind: "button" } );
+	view.frame.quads.push(
+		...view.frame.text.quads( label, rect, view.frame.full, view.frame.white, {
+			hAlign: 1,
+			vAlign: 1,
+			overflow: "clip"
+		} )
+	);
+}
+
+/*
+================
+gpPage
+
+The GP usage history page (#3917): the recorded spends, newest
+first, one formatted line each. Nothing read yet says where the read
+stands (the guild manager), in the port's own words.
+================
+*/
+function gpPage( view: GuildView ): { offset: number; range: number; } {
+	const win = view.window, input = view.input;
+	resetGuildPage( view );
+	// Inference: no GP maximum is available, so show the value without a gauge.
+	win.hide( "47/120" );
+	win.hide( "47/121" );
+	if ( !guildHeader( view ) ) return { offset: 0, range: 0 };
+	hideMemberChrome( view );
+	const body = pageBody( view );
+	const rows = input.gpHistory ?? [];
+	view.frame.controls.push( {
+		id: "guild-gp-history-list",
+		label: input.copy( "UIIT_STT_GUILD_GP_HISTORY" ),
+		kind: "region",
+		rect: body
+	} );
+	if ( !rows.length ) {
+		view.frame.quads.push(
+			...view.frame.text.quads(
+				input.copy( "UIIT_PORT_GUILD_GP_HISTORY_HINT" ),
+				body,
+				body,
+				view.frame.white,
+				{ vAlign: 0, overflow: "clip" }
+			)
+		);
+		return { offset: 0, range: 0 };
+	}
+	const visible = Math.max( 1, Math.floor( body[3] / PAGE_LINE_HEIGHT ) );
+	const range = Math.max( 0, rows.length - visible );
+	const offset = Math.max( 0, Math.min( range, Math.round( input.gpHistoryOffset ) ) );
+	for ( let i = 0; i < visible && offset + i < rows.length; i++ ) {
+		view.frame.quads.push(
+			...view.frame.text.quads(
+				gpHistoryLine( rows[offset + i]!, input.copy ),
+				[ body[0], body[1] + i * PAGE_LINE_HEIGHT, body[2], PAGE_LINE_HEIGHT ],
+				body,
+				view.frame.white,
+				{ vAlign: 0, overflow: "clip" }
+			)
+		);
+	}
+	const r = placedRect( view, "47/21" );
+	const scroll = chatScrollbar(
+		"guild-gp-history-scroll",
+		[ r[0], r[1] + SCROLL_ARROW, r[2], V1696_GUILD_SCROLL_TRACK ],
+		Math.max( visible, rows.length ),
+		visible,
+		Math.max( 0, rows.length - visible ) - offset,
+		view.frame.resources.size,
+		view.frame.full,
+		view.frame.hover,
+		view.frame.pressed
+	);
+	view.frame.paths.push( ...scroll.paths );
+	view.frame.quads.push( ...scroll.quads );
+	view.frame.controls.push( ...scroll.controls );
+	return { offset, range };
+}
+
+/*
+================
+guildInfo
+================
+*/
+function guildInfo( view: GuildView ): number {
+	const win = view.window, input = view.input, guild = input.social?.guild;
+	resetGuildPage( view );
+	// Inference: no GP maximum is available, so show the value without a gauge.
+	win.hide( "47/120" );
+	win.hide( "47/121" );
+	if ( !guildHeader( view ) || !guild ) return 0;
 	const rows = [ ...guild.members ].sort( ( a, b ) =>
 		(input.guildSort === 122 ?
 			a.level - b.level :
@@ -706,10 +895,11 @@ function guildInfoControls( view: GuildView ) {
 ================
 drawV1696Guild
 
-The guild info, union, war, friend, block and note tabs; any other tab, or
-the shell layout still loading, returns drawn false and the caller keeps
-v1.150. A page layout still loading draws the shell alone: falling back
-there swapped in the v1.150 window for a frame on every first tab switch.
+The guild info, union, war, friend, block, note, About and GP tabs; any
+other tab, or the shell layout still loading, returns drawn false and the
+caller keeps v1.150. A page layout still loading draws the shell alone:
+falling back there swapped in the v1.150 window for a frame on every
+first tab switch.
 ================
 */
 export function drawV1696Guild( frame: UiFrame, input: V1696GuildInput ): V1696GuildResult {
@@ -717,6 +907,8 @@ export function drawV1696Guild( frame: UiFrame, input: V1696GuildInput ): V1696G
 	const fallback: V1696GuildResult = {
 		drawn: false,
 		guildMemberOffset: input.guildMemberOffset,
+		gpHistoryOffset: input.gpHistoryOffset,
+		gpHistoryRange: 0,
 		friendOffset: input.friendOffset,
 		friendSelected: input.friendSelected,
 		blockOffset: input.blockOffset,
@@ -724,19 +916,26 @@ export function drawV1696Guild( frame: UiFrame, input: V1696GuildInput ): V1696G
 		letterOffset: input.letterOffset,
 		rect: null
 	};
-	if ( input.tab < 0 || input.tab > NOTE_TAB ) return fallback;
+	if ( input.tab < 0 || input.tab > GP_TAB ) return fallback;
 	const window = input.windows.window( "guild_ko" );
 	if ( !window ) return fallback;
 	for ( const name of PAGE_LAYOUTS ) input.windows.layout( name );
 	const relations = input.tab === RELATION_TAB || input.tab === WAR_TAB;
 	const page = relations ? input.windows.window( input.tab === RELATION_TAB ? "guild_r_ko" : "guild_w_ko" ) : null;
-	const community = input.tab >= FRIEND_TAB ? input.windows.window( "cumunity_friend_ko" ) : null;
+	const community = input.tab >= FRIEND_TAB && input.tab <= NOTE_TAB ?
+		input.windows.window( "cumunity_friend_ko" ) :
+		null;
 	const block = input.tab === BLOCK_TAB ? input.windows.window( "community_cut_ko" ) : null;
 	const mail = input.tab === NOTE_TAB ? input.windows.window( "community_note_mailbox" ) : null;
-	const loading = relations && !page || input.tab >= FRIEND_TAB && !community ||
+	const loading = relations && !page || input.tab >= FRIEND_TAB && input.tab <= NOTE_TAB && !community ||
 		input.tab === BLOCK_TAB && !block || input.tab === NOTE_TAB && !mail;
 	const rect = input.windows.place( frame, "v1696-guild", window.layout );
-	const view: GuildView = { frame, input, window, rect };
+	// The About and GP pages belong to a guild; without one they read
+	// as the guild info page's no-guild stand.
+	const pageInput: V1696GuildInput = (input.tab === ABOUT_TAB || input.tab === GP_TAB) && !input.social?.guild ?
+		{ ...input, tab: 0 } :
+		input;
+	const view: GuildView = { frame, input: pageInput, window, rect };
 	configureShell( view );
 	if ( loading ) {
 		window.hide( "47" );
@@ -758,8 +957,16 @@ export function drawV1696Guild( frame: UiFrame, input: V1696GuildInput ): V1696G
 		return { ...fallback, drawn: true, rect };
 	}
 	const quadStart = frame.quads.length, pathStart = frame.paths.length, controlStart = frame.controls.length;
-	const offset = guildInfo( view );
-	guildInfoControls( view );
+	let memberOffset = input.guildMemberOffset, gpOffset = input.gpHistoryOffset, gpRange = 0;
+	if ( pageInput.tab === ABOUT_TAB ) aboutPage( view );
+	else if ( pageInput.tab === GP_TAB ) {
+		const gp = gpPage( view );
+		gpOffset = gp.offset;
+		gpRange = gp.range;
+	} else {
+		memberOffset = guildInfo( view );
+		guildInfoControls( view );
+	}
 	const foregroundQuads = frame.quads.splice( quadStart );
 	const foregroundPaths = frame.paths.splice( pathStart );
 	const foregroundControls = frame.controls.splice( controlStart );
@@ -767,5 +974,12 @@ export function drawV1696Guild( frame: UiFrame, input: V1696GuildInput ): V1696G
 	frame.quads.push( ...foregroundQuads );
 	frame.paths.push( ...foregroundPaths );
 	frame.controls.push( ...foregroundControls );
-	return { ...fallback, drawn: true, guildMemberOffset: offset, rect };
+	return {
+		...fallback,
+		drawn: true,
+		guildMemberOffset: memberOffset,
+		gpHistoryOffset: gpOffset,
+		gpHistoryRange: gpRange,
+		rect
+	};
 }

@@ -104,6 +104,7 @@ func (ops *MonsterMoverOps) acquireSightTarget(division string, instance *monste
 		query = &cleared
 	}
 	target, found := nearestEligiblePlayer(query, from, players, tactics.SightRange, ops.siegeJudge(division, query))
+	ops.leg.noteScan(scanBucketFor(found, from, players, tactics.SightRange))
 	if !found {
 		return playerPose{}, false
 	}

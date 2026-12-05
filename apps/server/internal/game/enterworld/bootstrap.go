@@ -142,7 +142,7 @@ func buildBootstrap(deps *Deps, request BootstrapRequest) *BootstrapResult {
 		deps.Mutate(liveCharacter, "bootstrap-seed", func() {
 			// A concurrent enter-world can seed between the snapshot and
 			// this door; the grant rechecks under the authority write lock.
-			GrantStarterInventory(liveCharacter, starter)
+			GrantStarterInventory(liveCharacter, starter, CreationExternItems(deps.Items))
 		})
 
 		character = readCharacterSnapshot(

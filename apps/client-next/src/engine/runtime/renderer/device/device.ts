@@ -187,10 +187,17 @@ createDevice
 Initialize one device generation and grant checked capabilities after its pipelines are ready.
 `recovering` marks a replacement for a lost device: the adapter can be
 missing for a moment during a GPU reset, where on a first start it means
-this machine has no WebGPU.
+this machine has no WebGPU. `fallbackAdapter` asks for the browser's
+software adapter instead of a hardware one: the last resort when device
+creation itself keeps refusing (#4882).
 ================
 */
-export function createDevice( timingEnabled = false, gpuAnimationEnabled = true, recovering = false ): DeviceOwner {
+export function createDevice(
+	timingEnabled = false,
+	gpuAnimationEnabled = true,
+	recovering = false,
+	fallbackAdapter = false
+): DeviceOwner {
 	let textureFiltered = true, textureDetail = DEFAULT_TEXTURE_DETAIL;
 	// Experimental > Image / World / Lighting. All off is the native frame:
 	// the plain copy to the swapchain, retail samplers, env.stages zero and
@@ -292,7 +299,12 @@ export function createDevice( timingEnabled = false, gpuAnimationEnabled = true,
 	if ( !navigator.gpu ) {
 		fail( "WebGPU is unavailable" );
 	} else {
-		navigator.gpu.requestAdapter().then( adapter => {
+		// The software adapter only when this start is the last resort:
+		// a plain request must keep meeting the hardware adapter.
+		const adapterRequest: GPURequestAdapterOptions | undefined = fallbackAdapter ?
+			{ forceFallbackAdapter: true } :
+			undefined;
+		navigator.gpu.requestAdapter( adapterRequest ).then( adapter => {
 			if ( generation !== epoch ) {
 				return null;
 			}
@@ -326,8 +338,9 @@ export function createDevice( timingEnabled = false, gpuAnimationEnabled = true,
 				// running first: a loss seen while running was the browser's, even
 				// with reason "destroyed" (Chrome destroys a page's device after a
 				// GPU-process or driver reset). The renderer recreates the device
-				// (device-recovery.ts paces eight attempts, renewed after a
-				// stable minute) instead of ending the session.
+				// (device-recovery.ts paces eight attempts and one software
+				// attempt, renewed after a stable minute) instead of ending
+				// the session.
 				if ( phase === "running" || phase === "starting" ) {
 					fail( `Device lost (${info.reason}): ${info.message}`, true );
 				}

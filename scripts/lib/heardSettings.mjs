@@ -11,20 +11,21 @@ HEARD_ENV (build_env.py hears the same way, and reads the sink back).
 
 A Python child this process starts reports its reads back the same way:
 childHearing gives it a sink and notes the child's reads here when it
-ends. Kept apart from buildSettings.mjs, which spawns the resolver
+ends. hearBuild does it for a whole build: every child it starts inherits
+one sink, and the build's record keys the settings it heard (#5659). Kept apart from buildSettings.mjs, which spawns the resolver
 through pythonRun.mjs, so the read scope can hear without importing it.
 
 ===========================================================================
 */
 import { readFileSync, rmSync } from "node:fs";
 import path from "node:path";
-import { noteSettingRead } from "../build/graph/reads.mjs";
+import { closeHearingSink, HEARD_ENV, hearSettings, noteSettingRead, openHearingSink } from "../build/graph/reads.mjs";
 import { appendScratchLine, runScratchFolder } from "./runTemp.mjs";
 
-// The file a hearing parent's children append their reads to, and one
-// line of it: "<kind> <name>" TAB "<reader>" (build_env.HEARD_ENV,
+// One line of the file a hearing parent's children append their reads to
+// (reads.mjs HEARD_ENV): "<kind> <name>" TAB "<reader>" (build_env.py
 // HEARD_SEPARATOR).
-export const HEARD_ENV = "SRO_SETTINGS_HEARD";
+export { HEARD_ENV };
 const HEARD_SEPARATOR = "\t";
 const HEARD_FILE = "heard.txt";
 const SINK_PREFIX = "sro-heard-";
@@ -57,14 +58,56 @@ child made here, then removes the sink.
 export function childHearing() {
 	const folder = runScratchFolder( SINK_PREFIX );
 	const sink = path.join( folder, HEARD_FILE );
+	openHearingSink( sink );
 	return {
 		env: { [HEARD_ENV]: sink },
 		collect() {
+			closeHearingSink( sink );
 			const reads = sinkReads( sink );
 			rmSync( folder, { recursive: true, force: true } );
 			for ( const read of reads ) hearSetting( read );
 		}
 	};
+}
+
+/*
+================
+hearBuild
+
+Runs step() as one build whose every setting read is heard, and returns
+{ result, settings, unheard } (reads.mjs hearSettings): this process's
+reads, and its children's through one sink every child inherits (the
+sink stands in this process's environment while the step runs). The
+sink of an enclosing hearing parent is restored after, and hears the
+child's reads in turn.
+================
+*/
+export async function hearBuild( step ) {
+	const hearing = childHearing();
+	const outer = process.env[HEARD_ENV];
+	process.env[HEARD_ENV] = hearing.env[HEARD_ENV];
+	try {
+		return await hearSettings( async () => {
+			try {
+				return await step();
+			} finally {
+				restoreSink( outer );
+				hearing.collect();
+			}
+		} );
+	} finally {
+		restoreSink( outer );
+	}
+}
+
+/*
+================
+restoreSink
+================
+*/
+function restoreSink( outer ) {
+	if ( outer === undefined ) delete process.env[HEARD_ENV];
+	else process.env[HEARD_ENV] = outer;
 }
 
 /*

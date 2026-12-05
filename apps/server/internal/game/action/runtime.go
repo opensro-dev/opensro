@@ -69,6 +69,7 @@ type Runtime struct {
 	ServerActorHit          func(division, victim, attacker string, damage int, fatal bool, nowMs int64)
 	berserkActors           sync.Map         // derived expiry index; character store owns state
 	spiritActors            sync.Map         // attached Devil's Spirit lapse index (spiritability.go)
+	balloonActors           sync.Map         // worn balloon buff watch (ballooneffect.go)
 	battleActors            sync.Map         // battle-state expiry index (battlestate.go)
 	cosRefusalLog           sync.Map         // cosground.go: cosRefusalKey -> *cosRefusalWindow (refusal log rollup)
 	cosRefusalTotals        sync.Map         // cosground.go: cause string -> *atomic.Uint64 (refusal metric)
@@ -249,6 +250,10 @@ type Runtime struct {
 	// AttendanceRequest answers the port-only attendance request
 	// (wire.OpAttendanceCheckIn); nil when SRO_ATTENDANCE is off.
 	AttendanceRequest AttendanceRequestFunc
+	// UniqueHistoryRequest answers the port-only Unique History
+	// request (wire.OpUniqueHistoryRequest); nil when
+	// SRO_UNIQUE_HISTORY is off.
+	UniqueHistoryRequest UniqueHistoryRequestFunc
 	// CaravanHireLabel names the caravan hire row an NPC offers this
 	// character ("" for none); select sends it as OpCaravanHireNpc so the
 	// client lists it first in the NPC's menu.
@@ -275,7 +280,7 @@ type Runtime struct {
 	// and copy kind across a tick hook's steps (tick_snapshots.go).
 	tickSnaps tickSnapshots
 	// keptCasts keeps EntryActionSpeed's cast copies across ticks,
-	// under the same epoch proof (tick_snapshots.go).
+	// under the consumed-input key (tick_snapshots.go, #4587).
 	keptCasts keptCastCopies
 
 	// partyAuras are open efr-kind-2 contexts. The tick owns joins.

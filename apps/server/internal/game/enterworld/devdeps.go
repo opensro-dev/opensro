@@ -253,6 +253,12 @@ func NewDevDepsWithRoster(paths DevPaths, textdata *TextdataCatalogs, roster *Ro
 		if err != nil {
 			return nil, fmt.Errorf("bootstrap: %w", err)
 		}
+		// Port-only, not native: a denser Alexandria field
+		// (monster/alexandria_nests.go).
+		template, err = template.WithAlexandriaExtraNests(monster.AlexandriaExtraNestsEnabled(), monster.Cap110Enabled())
+		if err != nil {
+			return nil, fmt.Errorf("bootstrap: %w", err)
+		}
 		if monster.PharaohTombEnabled() {
 			// Port-only (#1750): the tomb worlds join the catalogue only
 			// while their switch is on, before any division opens.

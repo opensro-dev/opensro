@@ -33,7 +33,7 @@ ready and dressed, so a running renderer frames it at once.
 ================
 */
 function fakeHost( phase ) {
-	const state = { phase, readbacks: 0 };
+	const state = { phase, readbacks: 0, error: /** @type {string | null} */ (null) };
 	const host = {
 		canvas: { width: 0, height: 0 },
 		picture: {
@@ -49,6 +49,7 @@ function fakeHost( phase ) {
 		renderer: {
 			setViewerLight() {},
 			phase: () => state.phase,
+			error: () => state.error,
 			setUi() {},
 			frame() {},
 			characterBounds: () => /** @type {const} */ ([ -1, 0, -1, 1, 2, 1 ]),
@@ -173,6 +174,19 @@ test("a renderer that never starts fails the still as a timeout, not a render", 
 		const rejection = assert.rejects( still, /timeout/ );
 		// 30 s of driven frames without the phase ever reaching "running".
 		for ( let i = 0; i < 2500; i++ ) viewer.frame( i * 16 );
+		await rejection;
+		assert.equal( state.readbacks, 0 );
+	} ));
+
+test("a renderer that fails names its reason in the still's render failure (#5658)", () =>
+	withBrowserGlobals( async () => {
+		const { host, state } = fakeHost( "running" );
+		state.phase = "failed";
+		state.error = "device lost: the GPU process exited";
+		const viewer = createViewer( host );
+		const still = scope.window.__viewerStill;
+		const rejection = assert.rejects( still, /^Error: render: device lost: the GPU process exited$/ );
+		viewer.frame( 0 );
 		await rejection;
 		assert.equal( state.readbacks, 0 );
 	} ));

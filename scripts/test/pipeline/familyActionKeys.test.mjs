@@ -61,3 +61,9 @@ test("the dungeon-worlds action declares the manifest and one gzip-only bundle p
 	] );
 	assert.equal( dungeonRegionPublicPath( 0x800a ), "/assets/world/dungeon/regions/0x800a.json" );
 });
+
+test("the dungeon-worlds action lays its outputs as links into the store", () => {
+	// Its outputs are only replaced whole (the JSON pass renames over the
+	// manifest), so the store and the tree share one copy of each.
+	assert.equal( defineAction( dungeonWorldsAction( [ 0x8001 ], ROOT ) ).link, true );
+});

@@ -971,6 +971,7 @@ export function createCombat(
 				huntingPoints,
 				skillCooldowns: cooldowns.state(),
 				castPrediction: prediction.state(),
+				predictionOutcomes: prediction.outcomes(),
 				attachedEffects,
 				environmentalDamage,
 				casts: publishedCasts ?? (publishedCasts = [ ...casts.values() ]),

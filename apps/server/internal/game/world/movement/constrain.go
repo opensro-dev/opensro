@@ -87,6 +87,18 @@ monster hits players who cannot hit it back. Inferred, not read from
 the original (its terrain move test does not decompile cleanly): an
 actor the original lets stand on a tile must be targetable there. A
 wall between two open tiles still blocks both ways.
+
+When the final leg entered an object across a 0x80-flagged outline
+edge (SightFlaggedEntry, the move test's result bit 0x80), the native
+judgment replaces the failure-bit test with the cell types of the
+final leg's two endpoints (its start is the point the previous leg
+reached): the line is blocked only when both stand on terrain cells -
+an object or dungeon side sees through the entry (#5345). The word's
+companion bit (0x100) is ported too: the decoder retains the entered
+mesh's header-flags bit 3, the walk carries it to the report
+(SightRegionFlag), and it clears the line before the endpoint test.
+No shipped mesh sets that bit (census on #5345: 0 of 1191 payloads),
+so on current data the endpoint test alone decides.
 ==================
 */
 func (rt *Runtime) LineOfSight(from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn) bool {
@@ -100,27 +112,31 @@ func (rt *Runtime) LineOfSight(from simulation.Spawn, fromOwner simulation.NavOw
 	from, to = simulation.NormalizeSpawnFrame(from), simulation.NormalizeSpawnFrame(to)
 	segments, ok := clip.Validator.(segmentClipValidator)
 	if !ok {
-		// Validators without a leg seam keep the single-query answer.
+		// Validators without a leg seam keep the single-query answer;
+		// a flagged entry still earns the step-3 cell-type judgment.
 		var report ClipReport
 		if owned, ok := clip.Validator.(ownerClipValidator); ok {
 			report = owned.ClipMovementPathFrom(from, fromOwner, to)
 		} else {
 			report = clip.Validator.ClipMovementPath(from, to)
 		}
-		return report.Outcome != ClipBlocked || report.BlockedAtGoal
+		if report.Outcome != ClipBlocked || report.BlockedAtGoal {
+			return true
+		}
+		return lineOfSightStep3Clear(clip.Validator, report, from, fromOwner, to)
 	}
 	var report ClipReport
 	legFrom, legOwner := from, fromOwner
 	for leg := 0; leg < maxLineOfSightLegs; leg++ {
 		report = segments.ClipMovementSegmentFrom(legFrom, legOwner, to)
 		if report.NativeResult&monster.NavResultBlocked != 0 {
-			return false
+			return lineOfSightVerdict(clip.Validator, report, legFrom, legOwner, to)
 		}
 		if report.BlockedAtGoal {
 			return true
 		}
 		if !report.continuation {
-			return report.NativeResult&monster.NavResultClipped == 0
+			return lineOfSightVerdict(clip.Validator, report, legFrom, legOwner, to)
 		}
 		// A continued leg is not a failure: when the leg started within
 		// the native completion distance of the target, the movement query settles
@@ -134,6 +150,83 @@ func (rt *Runtime) LineOfSight(from simulation.Spawn, fromOwner simulation.NavOw
 	// The leg cap ran out on a leg that still continues: the line-of-sight
 	// test judges the final leg's result, and a continuing leg carries no failure.
 	return true
+}
+
+/*
+================
+lineOfSightVerdict
+
+The judgment the native line test makes on its final leg's result:
+with no flagged entry, the failure bits (0x10000001) decide; with one,
+the endpoint cell-type test replaces them (lineOfSightStep3Clear).
+================
+*/
+func lineOfSightVerdict(validator ClipPathValidator, report ClipReport, from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn) bool {
+	if report.SightFlaggedEntry {
+		return lineOfSightStep3Clear(validator, report, from, fromOwner, to)
+	}
+	return report.NativeResult&(monster.NavResultClipped|monster.NavResultBlocked) == 0
+}
+
+/*
+================
+lineOfSightStep3Clear
+
+Step 3 of the native judgment (#5345): a leg that entered an object
+across a 0x80-flagged outline edge blocks the line only when both of
+the final leg's endpoint cells are terrain (its start is the point the
+previous leg reached, not the line's origin). Either side standing on
+an object or dungeon cell clears it - the failure bits the leg
+collected inside the object do not refuse sight to the object's own
+floor. When the entered mesh's header-flags bit 3 rode along
+(SightRegionFlag, the result word's 0x100), the line clears outright,
+before the endpoint test.
+================
+*/
+func lineOfSightStep3Clear(validator ClipPathValidator, report ClipReport, from simulation.Spawn, fromOwner simulation.NavOwner, to simulation.Spawn) bool {
+	if !report.SightFlaggedEntry {
+		return false
+	}
+	if report.SightRegionFlag {
+		return true
+	}
+	if !lineOfSightTerrainCell(validator, from, fromOwner) {
+		return true
+	}
+	return !lineOfSightTerrainCell(validator, to, simulation.NavOwner{})
+}
+
+/*
+================
+lineOfSightTerrainCell
+
+Whether the cell an endpoint stands on is a terrain cell: the retained
+owner when the caller carries one, else the validator's fresh
+resolution (the native teleport rule). A cell that cannot be resolved
+reads as terrain, keeping the pre-step-3 refusal: step 3 only ever
+clears a line on positive evidence of an object or dungeon stand.
+================
+*/
+func lineOfSightTerrainCell(validator ClipPathValidator, at simulation.Spawn, hint simulation.NavOwner) bool {
+	owner := hint
+	if !owner.Resolved() {
+		resolver, ok := validator.(navOwnerResolver)
+		if !ok {
+			return true
+		}
+		resolved, _, found := resolver.ResolveNavOwner(at, simulation.NavOwner{})
+		if !found {
+			return true
+		}
+		owner = resolved
+	}
+	return owner.Kind == simulation.NavOwnerTerrain
+}
+
+// navOwnerResolver is the validator's fresh surface-owner resolution,
+// the cell an endpoint stands on when no owner is retained for it.
+type navOwnerResolver interface {
+	ResolveNavOwner(at simulation.Spawn, hint simulation.NavOwner) (simulation.NavOwner, float64, bool)
 }
 
 /*
