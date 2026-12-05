@@ -83,6 +83,9 @@ machine, so the page must say so).
 ================
 */
 func publicRules(items *action.Runtime) publicstats.RulesResponse {
+	// The boot refuses a malformed unique tuning, so the zero values here
+	// are what a running shard with the settings empty means.
+	uniqueLootDegree, uniqueSealChances, _ := progression.UniqueTuningFromEnv()
 	silkRate, _ := action.BetaSilkFromEnv()
 	silkActiveOnly, _ := action.BetaSilkActiveOnlyFromEnv()
 	earnedTradable, _ := action.EarnedSilkTradableFromEnv()
@@ -354,6 +357,14 @@ func publicRules(items *action.Runtime) publicstats.RulesResponse {
 				Native: "A unique drops sealed (SoX) equipment only from its ordinary rare roll, without a guaranteed seal reward.",
 				Now:    "Every unique kill leaves one Seal of Star of the top degree and a Seal of Moon on a kill in five. A Seal of Sun drops at the unique's own chance: Tiger Girl and Cerberus 1%, Captain Ivy and Uruchi 5%, Isyutaru 8%, Lord Yarkan 10%, Demon Shaitan 15%, the White Viper 50% and the Black Viper 25% (STR and INT copies alike); other uniques guarantee no Sun.",
 				Why:    "Opt-in beta tuning to reward competition for uniques; off keeps ordinary rare rolls without a guaranteed seal reward."},
+			{Flag: progression.EnvUniqueLootDegree, On: uniqueLootDegree > 0,
+				Native: "A unique's equipment is rolled from the table of the unique's own level.",
+				Now:    fmt.Sprintf("Every unique's equipment and guaranteed seals roll at degree %d, whatever the level cap.", uniqueLootDegree),
+				Why:    "Owner-chosen for this release (2026-12-06); the cap's degree returns with one setting."},
+			{Flag: progression.EnvUniqueSealChances, On: uniqueSealChances.Named,
+				Native: "A unique drops sealed (SoX) equipment only from its ordinary rare roll, without a guaranteed seal reward.",
+				Now:    fmt.Sprintf("Every unique kill leaves a Seal of Moon at %d%% and a Seal of Sun at %d%%, the same for every unique; these replace the Moon and Sun chances above.", uniqueSealChances.Moon, uniqueSealChances.Sun),
+				Why:    "Owner-chosen for this release (2026-12-06); the shipped chances return with one setting."},
 			{Flag: monster.EnvStrIntUniques, On: monster.StrIntUniquesEnabled(),
 				Native: "Each field unique spawns once per species: one Tiger Girl, one Cerberus, one Uruchi, and so on.",
 				Now:    "Tiger Girl, Cerberus, Captain Ivy, Uruchi, Isyutaru, Lord Yarkan and Main Shaitan also have an STR copy and an INT copy on the species' own spawn points, so all three can be up at once on their usual timers and loot, though never two of them on the same spot. A strictly physical character can damage the STR copy only; everyone else, balanced characters included, can damage the INT copy only.",

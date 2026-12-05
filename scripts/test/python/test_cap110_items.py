@@ -133,6 +133,21 @@ class WeaponTests(unittest.TestCase):
 			self.assertEqual(row[4:], original[row[2]][4:])
 
 	# ================
+	# test_a_degree_limit_stages_no_degree_11_piece
+	#
+	# SRO_MAX_ITEM_DEGREE=10 (owner 2026-12-06): degree 11 never enters the
+	# tree, so nothing can drop, sell or reward it. Empty stages both.
+	# ================
+	def test_a_degree_limit_stages_no_degree_11_piece(self):
+		self.assertEqual(items.staged_degrees({items.MAX_DEGREE_ENV: "10"}), (10,))
+		self.assertEqual(items.staged_degrees({items.MAX_DEGREE_ENV: ""}), (10, 11))
+		with self.assertRaises(ValueError):
+			items.staged_degrees({items.MAX_DEGREE_ENV: "12"})
+		rows = [weapon("ITEM_CH_SWORD_10_A", 10), weapon("ITEM_CH_SWORD_11_A", 11, item_class=31)]
+		added, _ = items.merge_equipment([], rows, degrees=(10,))
+		self.assertEqual([row[items.CODENAME] for row in added], ["ITEM_CH_SWORD_10_A"])
+
+	# ================
 	# test_published_weapon_ids_survive_expanding_the_import
 	# ================
 	def test_published_weapon_ids_survive_expanding_the_import(self):

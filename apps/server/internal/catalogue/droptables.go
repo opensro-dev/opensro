@@ -131,7 +131,23 @@ type UniqueRules struct {
 	// SunChances maps a base unique codename to its guaranteed Seal of Sun
 	// chance per 10000 kills. A build-locked STR/INT copy shares its
 	// base's chance; a unique absent from the map leaves no Sun.
-	SunChances map[string]uint32 `json:"sunChances,omitempty" doc:"Port-only: the guaranteed Seal of Sun chance of each unique, per 10000 kills, keyed by base codename (STR/INT copies share their base's chance); a unique absent from the map guarantees no Sun. Present only while sealDrops runs."`
+	SunChances map[string]uint32 `json:"sunChances,omitempty" doc:"Port-only: the guaranteed Seal of Sun chance of each unique, per 10000 kills, keyed by base codename (STR/INT copies share their base's chance); a unique absent from the map guarantees no Sun. Present only while sealDrops runs and sealPercents is absent."`
+	LootDegree uint8             `json:"lootDegree,omitempty" doc:"Port-only: the degree maxLevelLoot rolls at in place of the level cap's (SRO_UNIQUE_LOOT_DEGREE); absent means the cap's degree."`
+	// SealPercents replaces the one-in-five Moon and sunChances while the
+	// owner names them (SRO_UNIQUE_SEAL_CHANCES): every unique alike.
+	SealPercents *UniqueSealPercents `json:"sealPercents,omitempty" doc:"Port-only: the Moon and Sun chances every unique kill shares, in percent (SRO_UNIQUE_SEAL_CHANCES); while present they replace the one-in-five Moon and sunChances."`
+}
+
+/*
+================
+UniqueSealPercents
+
+The Moon and Sun percents of SRO_UNIQUE_SEAL_CHANCES.
+================
+*/
+type UniqueSealPercents struct {
+	Moon uint32 `json:"moon" doc:"The Seal of Moon chance of every unique kill, in percent."`
+	Sun  uint32 `json:"sun" doc:"The Seal of Sun chance of every unique kill, in percent."`
 }
 
 /*
@@ -248,7 +264,15 @@ func BuildDropTables(monsters []Monster, itemID func(string) uint32, header Head
 		if rules.PopTicket {
 			unique.PopTicketItem = itemID(gacha.CardCodename)
 		}
-		if rules.SealDrops {
+		// The boot refuses a malformed tuning, so an error here is never
+		// published; the zero values publish nothing.
+		degree, chances, _ := progression.UniqueTuningFromEnv()
+		if rules.MaxLevelLoot {
+			unique.LootDegree = degree
+		}
+		if rules.SealDrops && chances.Named {
+			unique.SealPercents = &UniqueSealPercents{Moon: chances.Moon, Sun: chances.Sun}
+		} else if rules.SealDrops {
 			unique.SunChances = action.UniqueSunChances()
 		}
 		file.Unique = unique
