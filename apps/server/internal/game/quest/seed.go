@@ -23,12 +23,19 @@ import (
 //	QEVENT_GUIDE  race 3 (both), level 1   -> DELIBERATELY NOT SEEDED
 //	              (declared choice): its shipped questdata row is the
 //	              "EventGuide(서버전용)" server-only marker (title symbol
-//	              is the literal "xxx" miss), and its client-visible
-//	              machinery is the EVENT-GUIDE plane this server already
-//	              persists (Character.Mission.EventGuideStateMask, the
-//	              0x707B ack lane) - seeding it as a pane quest would
-//	              put a titleless row in the quest window that retail
-//	              players never saw.
+//	              is the literal "xxx" miss). Natively the marker's own
+//	              record carries the beginner-bubble memory (a 64-bit
+//	              seen mask over the guide's event articles) - a plane
+//	              of its own, NOT the event-popup plane this server
+//	              already persists (Character.Mission.EventGuideStateMask,
+//	              the 0x707B ack lane). The shipped v1.150 pools hold no
+//	              bubble entries, texts or triggers beyond the same 21
+//	              event articles the popups use (the game-guide table is
+//	              412 rows of one article shape - slice 1 of #5735), so
+//	              the bubbles await their own state and window. Either
+//	              way the row stays unseeded: seeding it as a pane
+//	              quest would put a titleless row in the quest window
+//	              that retail players never saw.
 //
 // The shard's other 12 rows are its custom QEV_ALL_BASIC_* event chain
 // (level-keyed grants) whose codenames do not exist in v1.150 - the
