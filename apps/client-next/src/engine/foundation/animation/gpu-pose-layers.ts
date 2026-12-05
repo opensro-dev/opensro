@@ -37,12 +37,20 @@ Why the GPU sampler cannot take these layers (null when it can): it
 samples at most MAX_GPU_LAYERS clips, none of them a clip clipRefusals
 names (with the clip's cause). Body volume and a bone rotator ride the
 sample (CharacterGpuSample).
+
+A pose with no clip admitted (admitted 0: a guild flag's one-joint skin
+has none) is no refusal: its bind pose is its pose, which is what a pose
+without a sample draws. Refused as "no clip", it threw in the portrait
+viewer's development build and failed every asset build that drew a
+guild flag (#5658).
 ================
 */
 export function gpuPoseRefusal(
 	layers: readonly PoseLayer[],
-	clipRefusals: ReadonlyMap<CharacterClip, string>
+	clipRefusals: ReadonlyMap<CharacterClip, string>,
+	admitted: number
 ): string | null {
+	if ( admitted === 0 ) return null;
 	// The mixer skips a layer without a clip or weight (sampleLayers):
 	// only the layers that contribute count.
 	let live = 0;
