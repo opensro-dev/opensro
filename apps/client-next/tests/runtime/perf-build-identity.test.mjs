@@ -42,21 +42,25 @@ function fixture( scripts = [ "/assets/index-old-build.js" ], video = /** @type 
 			}
 		},
 		localStorage: { getItem: () => state.preference },
-		fetch: async url =>
-			url === "/assets/manifest.json" && state.manifest ?
-				{ ok: true, json: async () => state.manifest } :
-				{ ok: false, json: async () => null },
 		document: {
 			querySelectorAll: () => state.scripts.map( src => ({ getAttribute: () => src }) ),
 			querySelector: selector => selector === "video.sro-replay-source" ? state.video : { srcObject: {} }
 		}
 	} );
+	// The harness reads the manifest from the page's origin, outside the
+	// page: a parse inside it charged the timed window.
+	const readManifest = async url =>
+		String( url ) === "http://other-checkout.test/assets/manifest.json" && state.manifest ?
+			{ ok: true, json: async () => state.manifest } :
+			{ ok: false, json: async () => null };
 	return {
 		state,
 		read: () =>
-			buildIdentity( {
-				evaluate: async fn => runInContext( `(${fn.toString()})()`, context )
-			}, "new-harness-commit" )
+			buildIdentity(
+				{ evaluate: async fn => runInContext( `(${fn.toString()})()`, context ) },
+				"new-harness-commit",
+				readManifest
+			)
 	};
 }
 
@@ -145,7 +149,6 @@ test("late recorder startup, reload and changed entry invalidate a measurement",
 
 test("the served asset manifest is part of the identity, and an expected one is enforced", async () => {
 	const f = fixture(), identity = await f.read();
-	// The page realm's object: compare its fields, not its prototype.
 	assert.equal( identity.servedAssets.manifestHash, "f0cd9a737c2a45ec" );
 	assert.equal( identity.servedAssets.generatedAt, "2026-11-26T06:41:59Z" );
 	verifyServedAssets( identity, "" );

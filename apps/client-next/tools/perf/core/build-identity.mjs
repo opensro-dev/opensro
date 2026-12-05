@@ -41,7 +41,12 @@ Read only the recorder's own video. A live, advancing capture is different
 from a preference, a paused video, or an unrelated media element.
 ================
 */
-export async function buildIdentity( page, harnessCommit = harnessRevision() ) {
+/**
+ * @param {any} page
+ * @param {string} [harnessCommit]
+ * @param {(url: URL, init?: object) => Promise<{ ok: boolean, json: () => Promise<any> }>} [read]
+ */
+export async function buildIdentity( page, harnessCommit = harnessRevision(), read = globalThis.fetch ) {
 	const observed = await page.evaluate( () => {
 		const scripts = [ ...document.querySelectorAll( 'script[type="module"][src]' ) ]
 			.map( script => new URL( script.getAttribute( "src" ) ?? "", location.href ).href );
@@ -73,7 +78,7 @@ export async function buildIdentity( page, harnessCommit = harnessRevision() ) {
 		...observed,
 		harnessCommit,
 		servedCommit: await servedRevision( page ),
-		servedAssets: await servedAssets( page )
+		servedAssets: await servedAssets( observed.origin, read )
 	};
 }
 
@@ -85,17 +90,22 @@ The served asset manifest's own hash and generation time, or null when the
 page serves none. A stale generated tree on one machine (2026-11-28: the
 laptop served the 11-17 tree, without the per-effect programs of asset
 schema 5) is otherwise invisible: the client skips assets it cannot load.
+
+The harness reads it from origin itself, not inside the page: fps-bench
+reads the identity right before each timed window, and parsing the 8.7 MB
+manifest in the page was a 57 ms main-thread task whose garbage the
+collector then paid for inside the window (2026-12-05 Jangan drag trace).
+read is the fetch it uses (a test's fake).
 ================
 */
-async function servedAssets( page ) {
-	return page.evaluate( async () => {
-		const response = await fetch( "/assets/manifest.json", { cache: "no-store" } ).catch( () => null );
-		if ( !response?.ok ) return null;
-		const manifest = await response.json().catch( () => null );
-		return typeof manifest?.manifestHash === "string" ?
-			{ manifestHash: manifest.manifestHash, generatedAt: manifest.generatedAt ?? null } :
-			null;
-	} );
+async function servedAssets( origin, read ) {
+	const url = new URL( "/assets/manifest.json", origin );
+	const response = await read( url, { cache: "no-store" } ).catch( () => null );
+	if ( !response?.ok ) return null;
+	const manifest = await response.json().catch( () => null );
+	return typeof manifest?.manifestHash === "string" ?
+		{ manifestHash: manifest.manifestHash, generatedAt: manifest.generatedAt ?? null } :
+		null;
 }
 
 /*
