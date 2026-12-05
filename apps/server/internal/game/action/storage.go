@@ -17,8 +17,11 @@ Admission rules:
   - the guild warehouse judges by its own rule instead (the same code
     answers): the CanBorrow guild bit 0x40, never a quest-shaped row
     (TypeIDs 3/3/9), and only a tradeable one (CanTrade, token 16);
-  - a deposit charges KeepingFee (token 30) per unit. INFERENCE: the column
-    is authored per unit (potion 1, a 890-gold sword 21).
+  - a deposit charges the row's KeepingFee (token 30, row +0xAC) per
+    piece times the moved stack: the whole fee at the account door,
+    half of it (truncated) at the guild door, the total clamped to
+    [1, 10,000,000] at both (#5707, native read 2026-12-05). The gold
+    is taken only once the transfer has succeeded, as natively.
 
 The remote warehouse ticket (ITEM_MALL_WAREHOUSE_TICKET, 3/3/13/10) has no
 native rule in either binary: v1.188's special-consumable case 9 falls through, and the
@@ -56,6 +59,15 @@ const storableFlag = 0x80
 // instead: the column byte's 0x40, where the account room tests 0x80
 // (the server packs the two into its row flags word as bits 13 and 12).
 const guildStorableFlag = 0x40
+
+// keepingFeeFloor is the least a deposit costs: both deposit handlers
+// clamp the total fee to [1, 10,000,000] (#5707), so a row with
+// KeepingFee 0 still pays 1.
+const keepingFeeFloor int64 = 1
+
+// keepingFeeCap is the clamp's other end: no deposit costs more than
+// 10,000,000 gold, however dear the row's KeepingFee runs per piece.
+const keepingFeeCap int64 = 10_000_000
 
 // errCodeInvalidStorageTarget is UIIT_MSG_STRGERR_INVALID_TARGET_STORAGE.
 const errCodeInvalidStorageTarget uint8 = 0x43
@@ -431,22 +443,37 @@ func (rt *Runtime) guildStorableItem(item inventory.Item) bool {
 /*
 ================
 keepingFee
+
+The deposit fee for one moved stack: the row's KeepingFee (token 30,
+row +0xAC) per piece, times the pieces. The guild room pays half,
+truncated; the account room pays it whole; both clamp the total to
+[keepingFeeFloor, keepingFeeCap] (#5707).
 ================
 */
-func (rt *Runtime) keepingFee(item inventory.Item) (int64, bool) {
+func (rt *Runtime) keepingFee(item inventory.Item, guild bool) (int64, bool) {
 	ref, ok := rt.deps.ItemReferences().ItemRefByCodename(item.Codename)
 	if !ok || ref == nil {
 		return 0, false
 	}
-	fee, present := ref.NativeFields.Lookup("keepingFee")
-	if !present || fee < 0 || math.Trunc(fee) != fee || fee > math.MaxInt32 {
+	perPiece, present := ref.NativeFields.Lookup("keepingFee")
+	if !present || perPiece < 0 || math.Trunc(perPiece) != perPiece || perPiece > math.MaxInt32 {
 		return 0, false
 	}
 	units := int64(1)
 	if inventory.IsEtcStackableTypeFlags(item.TypeFlags) && item.Quantity > 0 {
 		units = int64(item.Quantity)
 	}
-	return int64(fee) * units, true
+	fee := int64(perPiece) * units
+	if guild {
+		fee /= 2
+	}
+	if fee < keepingFeeFloor {
+		fee = keepingFeeFloor
+	}
+	if fee > keepingFeeCap {
+		fee = keepingFeeCap
+	}
+	return fee, true
 }
 
 /*
@@ -543,7 +570,7 @@ func (rt *Runtime) storageMutation(movement uint8, q wire.ItemMoveRequest, guild
 			if !admitted {
 				return storageRefusal(errCodeInvalidStorageTarget)
 			}
-			fee, ok := rt.keepingFee(item)
+			fee, ok := rt.keepingFee(item, guild)
 			if !ok {
 				return storageRefusal(wire.ErrCodeInvalidRequest)
 			}
