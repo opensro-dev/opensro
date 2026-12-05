@@ -35,8 +35,12 @@ checks) reads the same numbers the client ships.
 // releaseprotocol.RequireFrom): an older tab gets the 426 that reloads it
 // at its next enter-world or transport token.
 // The port-only 0x3FD2 / 0x7FD2 attendance calendar snapshot and request
-// (attendance.ts, #3255) ride protocol 20 unbumped like Styria's 0x3FC8: a
+// (attendance.ts, #3255) rode protocol 20 unbumped like Styria's 0x3FC8: a
 // tab that predates them drops the snapshot and never sends the request.
+// Protocol 29 (the server's AttendanceContract 1) gives each 0x3FD2 tier a
+// list of items with counts; a protocol-28 tab reads that body as
+// malformed and ends its session, so a shard with SRO_ATTENDANCE on serves
+// only 29 (releaseprotocol.AttendanceProtocol) and reloads an older tab.
 // The port-only 0x3FD4 Collection Book snapshot (#4898) rides the current
 // protocol unbumped the same way: only a shard with SRO_CAP110_TEMPLE
 // sends it, and a tab that predates it drops the frame and shows no book.
@@ -114,7 +118,7 @@ checks) reads the same numbers the client ships.
 // Protocol 28 reads asset schema 6, every archive image as its .texture
 // container (#5301, #5302); 27 and older ask for PNGs that are gone, so
 // they are refused.
-export const RELEASE_PROTOCOL = 28;
+export const RELEASE_PROTOCOL = 29;
 // The public reference file's contract (releaseprotocol.ReferencesContract).
 export const REFERENCES_CONTRACT = 4;
 export const RELEASE_PROTOCOL_HEADER = "X-OpenSRO-Protocol";

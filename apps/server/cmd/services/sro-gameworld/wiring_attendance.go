@@ -6,9 +6,11 @@ wiring_attendance.go - the attendance ledger and calendar feed (#3255)
 Port-only, not native (SRO_ATTENDANCE, off by default). On, the ledger
 (platform/attendance) opens beside the shard's authority state, the
 calendar feed (game/attendancefeed) keeps every entered session told of
-its character's month (0x3FD2), the action runtime answers the request
+its account's month (0x3FD2), the action runtime answers the request
 (0x7FD2) for check-in and tier claims, and the application closes the
-ledger at shutdown. Off, nothing opens, no tick hook is installed,
+ledger at shutdown. The month is the account's (owner's decision,
+2026-12-05): a character is resolved to its AccountID here, so every
+character of one account reads and writes one row. Off, nothing opens, no tick hook is installed,
 0x7FD2 is ignored and no frame is sent.
 
 ===========================================================================
@@ -22,7 +24,6 @@ import (
 
 	log "github.com/sirupsen/logrus"
 	"opensro.online/server/internal/data/store"
-	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/action"
 	"opensro.online/server/internal/game/attendancefeed"
 	"opensro.online/server/internal/game/enterworld"
@@ -51,11 +52,23 @@ func installAttendance(application *gameWorldApplication, gameplay *gameplayPlan
 	}
 	application.ledgers.attendance = service
 	gameplay.attendance = service
+	// The first schema kept a month per character (#4756, live since
+	// #4830); fold those rows into their accounts before the first read.
+	folded, err := service.FoldCharacterMonths(gameplay.attendanceAccount)
+	if err != nil {
+		return fmt.Errorf("attendance: %w", err)
+	}
+	if folded.Folded > 0 || folded.Kept > 0 {
+		log.Infof("attendance: folded %d character months into their accounts; %d kept for an unknown character",
+			folded.Folded, folded.Kept)
+	}
 	gameplay.attendanceFeed = attendancefeed.New(attendancefeed.Sources{
-		Month: service.Current,
-		Now:   service.Now,
+		Month: func(characterID int64) (attendance.Month, error) {
+			return service.Current(gameplay.attendanceAccount(characterID))
+		},
+		Now: service.Now,
 	})
-	gameplay.items.AttendanceRequest = attendanceRequest(gameplay.items, gameplay.deps, service)
+	gameplay.items.AttendanceRequest = attendanceRequest(service, gameplay.items.GrantAttendanceReward)
 	log.Infof("attendance: monthly calendar on (%s, port-only, not native); ledger in %s",
 		action.EnvAttendance, filepath.Join(dir, attendance.FileName))
 	return nil
@@ -63,77 +76,120 @@ func installAttendance(application *gameWorldApplication, gameplay *gameplayPlan
 
 /*
 ================
+attendanceAccount
+
+The account of an entered character, for the feed's poll; "" (which
+the ledger refuses, so the feed skips the session) when the division's
+lookup does not know it. The lookup is the store's published index,
+read without a door; AccountID never changes on a live record.
+================
+*/
+func (game *gameplayPlane) attendanceAccount(characterID int64) string {
+	c := game.deps.CharacterByID(game.divisionID, characterID)
+	if c == nil {
+		return ""
+	}
+	return c.AccountID
+}
+
+// attendanceGrantFunc pays one claimed tier's items, or refuses whole
+// (action.Runtime.GrantAttendanceReward; tests inject a refusal).
+type attendanceGrantFunc func(division string, c *enterworld.Character, items []inventory.ItemAmount) ([]wire.Frame, error)
+
+/*
+================
 attendanceRequest
 
 Answers 0x7FD2: check-in (empty or op 0) or a continuity/accumulation
-claim (op 1/2 + tier index). A claim marks the tier, grants the reward
-item, and rolls the mark back if the grant refuses. Every answer is the
-month snapshot (claims also carry the inventory receipts).
+claim (op 1/2 + tier index), for the character's account. A claim marks
+the tier, grants every item of it, and rolls the mark back if the grant
+refuses. Every answer is the month snapshot (claims also carry the
+inventory receipts).
 ================
 */
-func attendanceRequest(items *action.Runtime, deps *enterworld.Deps, service *attendance.Service) action.AttendanceRequestFunc {
+func attendanceRequest(service *attendance.Service, grant attendanceGrantFunc) action.AttendanceRequestFunc {
 	return func(division string, c *enterworld.Character, payload []byte) []wire.Frame {
 		if c == nil || service == nil {
 			return nil
 		}
 		switch {
 		case len(payload) == 0 || (len(payload) == 1 && payload[0] == wire.AttendanceOpCheckIn):
-			month, _, err := service.CheckIn(c.ID)
+			month, _, err := service.CheckIn(c.AccountID)
 			if err != nil {
 				return nil
 			}
 			return attendanceSnapshotFrames(month, service.Now())
 		case len(payload) == 2 && (payload[0] == wire.AttendanceOpClaimContinuity || payload[0] == wire.AttendanceOpClaimAccumulation):
-			return attendanceClaim(items, deps, service, division, c, payload[0] == wire.AttendanceOpClaimContinuity, int(payload[1]))
+			claim := attendanceClaimRequest{division: division, character: c,
+				continuity: payload[0] == wire.AttendanceOpClaimContinuity, tierIndex: int(payload[1])}
+			return attendanceClaim(service, grant, claim)
 		default:
 			return nil
 		}
 	}
 }
 
-func attendanceClaim(items *action.Runtime, deps *enterworld.Deps, service *attendance.Service, division string, c *enterworld.Character, continuity bool, tierIndex int) []wire.Frame {
-	if items == nil || deps == nil {
+/*
+================
+attendanceClaimRequest
+
+One tier claim: who asks, on which track, for which tier.
+================
+*/
+type attendanceClaimRequest struct {
+	division   string
+	character  *enterworld.Character
+	continuity bool
+	tierIndex  int
+}
+
+/*
+================
+attendanceClaim
+
+Marks the tier for the account, pays all its items in one grant, and on
+a refused grant clears the mark again. Both a refused grant and a
+failed rollback are logged: a failed rollback leaves the tier marked
+received with nothing paid, which an operator must be able to find.
+================
+*/
+func attendanceClaim(service *attendance.Service, grant attendanceGrantFunc, claim attendanceClaimRequest) []wire.Frame {
+	if grant == nil {
 		return nil
 	}
-	if items.Stalls != nil && items.Stalls.Keeping(division, c.Name) ||
-		items.Exchanges != nil && items.Exchanges.Trading(division, c.Name) {
-		return nil
-	}
+	c := claim.character
 	var month attendance.Month
 	var err error
-	if continuity {
-		month, err = service.ClaimContinuity(c.ID, tierIndex)
+	if claim.continuity {
+		month, err = service.ClaimContinuity(c.AccountID, claim.tierIndex)
 	} else {
-		month, err = service.ClaimAccumulation(c.ID, tierIndex)
+		month, err = service.ClaimAccumulation(c.AccountID, claim.tierIndex)
 	}
 	if err != nil {
 		return nil
 	}
-	reward := attendance.RewardFor(tierIndex)
-	var frames []wire.Frame
-	var planErr error
-	if !deps.Update(c, domain.GrantAttendanceReward, func() bool {
-		rows, receipts, err := items.PlanQuestInventory(c, nil,
-			[]inventory.ItemAmount{{Codename: reward, Count: 1}})
-		if err != nil {
-			planErr = err
-			return false
-		}
-		c.MissionInventory = rows
-		frames = receipts
-		return true
-	}) {
-		if continuity {
-			_ = service.UnclaimContinuity(c.ID, month.Key, tierIndex)
-		} else {
-			_ = service.UnclaimAccumulation(c.ID, month.Key, tierIndex)
-		}
-		if planErr != nil {
-			log.Infof("attendance: reward %s for %s refused: %v", reward, c.Name, planErr)
-		}
-		return nil
+	rewards := attendance.Rewards(claim.continuity, claim.tierIndex)
+	items := make([]inventory.ItemAmount, len(rewards))
+	for i, reward := range rewards {
+		items[i] = inventory.ItemAmount{Codename: reward.Codename, Count: uint32(reward.Count)}
 	}
-	return append(frames, attendanceSnapshotFrames(month, service.Now())...)
+	frames, grantErr := grant(claim.division, c, items)
+	if grantErr == nil {
+		return append(frames, attendanceSnapshotFrames(month, service.Now())...)
+	}
+	track := "accumulation"
+	var rollbackErr error
+	if claim.continuity {
+		track = "continuity"
+		rollbackErr = service.UnclaimContinuity(c.AccountID, month.Key, claim.tierIndex)
+	} else {
+		rollbackErr = service.UnclaimAccumulation(c.AccountID, month.Key, claim.tierIndex)
+	}
+	log.Infof("attendance: %s tier %d reward for %s refused: %v", track, claim.tierIndex, c.Name, grantErr)
+	if rollbackErr != nil {
+		log.Infof("attendance: %s tier %d claim rollback for %s failed: %v", track, claim.tierIndex, c.Name, rollbackErr)
+	}
+	return nil
 }
 
 func attendanceSnapshotFrames(month attendance.Month, now time.Time) []wire.Frame {
