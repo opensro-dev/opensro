@@ -462,6 +462,8 @@ export interface ParticlePresentation {
 	readonly axes: Float32Array;
 	dirtyStart: number;
 	dirtyEnd: number;
+	// The pass runs the stream's births (particle-shader.ts gpuBirth).
+	gpuBirths?: boolean;
 }
 /*
 ================
@@ -509,6 +511,9 @@ export interface GeometryCommands {
 	// cloth draw's command for this frame on plan's state (false: draw is
 	// not a live cloth draw, nothing queued).
 	clothAvailable?(): boolean;
+	// Whether the particle pass runs program-less births on the GPU
+	// (device/particle-shader.ts gpuBirth): its pipeline is built.
+	particleBirths?(): boolean;
 	clothStep?( draw: GeometryDraw, plan: ClothGpuPlan, command: ClothCommand ): boolean;
 	// Null samples are CPU-owned slots already materialized in source; GPU samples preserve their canonical indices.
 	prepareGpuBones?(

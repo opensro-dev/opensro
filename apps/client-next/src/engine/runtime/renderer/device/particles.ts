@@ -67,6 +67,8 @@ import { particleShader } from "./particle-shader";
 import { destroyNow, type Retire } from "./retirement";
 
 const PARAMS_FLOATS = 24;
+// Params.sampling.z: a stream whose births the pass runs (particle-shader.ts).
+const GPU_BIRTHS_WORD = 10;
 const WORKGROUP = 64;
 const INSTANCE_BYTES = 160;
 const PALETTE_BYTES = 64;
@@ -693,6 +695,15 @@ export function createParticlePresentation( device: GPUDevice, retire: Retire = 
 
 	return {
 		ready,
+		/*
+		================
+		available
+
+		Whether the GPU pass runs (and with it GPU births): its pipeline is
+		built.
+		================
+		*/
+		available: (): boolean => !!pipeline,
 		failed: () => failure !== null,
 		/*
 		================
@@ -808,6 +819,8 @@ export function createParticlePresentation( device: GPUDevice, retire: Retire = 
 			frame[6] = particles.frames?.fps ?? 0;
 			frame[7] = particles.frames ? particles.frames.colors.length / 4 : 0;
 			words[8] = particles.frames?.sampling === "step" ? 1 : 0;
+			// particle-shader.ts: the stream's births run on the GPU.
+			words[GPU_BIRTHS_WORD] = particles.gpuBirths ? 1 : 0;
 			frame.set( particles.axes, 12 );
 			frame.set( particles.actors, PARAMS_FLOATS );
 			stream.arena.pending.add( stream );

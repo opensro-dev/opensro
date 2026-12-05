@@ -23,6 +23,17 @@ deviation). The steps follow the CPU order they replace:
 An empty slot, or one outside its lifetime, is a zero matrix: the draw
 keeps one instance per slot and the slot's vertices collapse.
 
+A stream with GPU births (params.sampling.z, particle-streams.ts
+gpuBirthPrimitive: a primitive's own emission with no program and no
+graph) is simulated here too, as character-emitters.ts advanceBirths did:
+an unborn slot whose birth time is due is born at the actor's transform
+(actor.follow), which the record keeps with the region it was born in; a
+following emission takes the transform every frame; a birth at or past
+the emission end is not drawn. The region crossing is applied when the
+slot is drawn (regionShift), not written, so a frame encoded twice draws
+the same. actor.pivot carries the current region, the emission end and
+the follow flag.
+
 ===========================================================================
 */
 export const particleShader = `
@@ -49,7 +60,7 @@ struct Instance {
 	pointAmbient: vec4f,
 	pointDiffuse: vec4f,
 }
-@group(0) @binding(0) var<storage, read> records: array<vec4f>;
+@group(0) @binding(0) var<storage, read_write> records: array<vec4f>;
 // One descriptor per workgroup, followed by each stream's Params and Actors.
 @group(0) @binding(1) var<storage, read> frame: array<vec4u>;
 @group(0) @binding(2) var<storage, read> frames: array<vec4f>;
@@ -70,6 +81,44 @@ const VIEW_NONE = 0u;
 const VIEW_V = 3u;
 const TICKS_PER_SECOND = 20.0;
 const MIN_DETERMINANT = 1e-12;
+// world-space.ts: the dungeon bit, a sector's X and Y fields, its size.
+const DUNGEON_REGION = 0x8000u;
+const SECTOR_X = 0xffu;
+const SECTOR_Y_SHIFT = 8u;
+const SECTOR_Y = 0x7fu;
+const REGION_SIZE = 1920.0;
+
+// regionOffsetXZ( current, captured ): zero when either is a dungeon.
+fn regionShift( current: f32, captured: f32 ) -> vec3f {
+	let from = u32( current );
+	let to = u32( captured );
+	if ( ( ( from | to ) & DUNGEON_REGION ) != 0u ) {
+		return vec3f( 0.0 );
+	}
+	let dx = f32( i32( to & SECTOR_X ) - i32( from & SECTOR_X ) );
+	let dz = f32( i32( ( to >> SECTOR_Y_SHIFT ) & SECTOR_Y ) - i32( ( from >> SECTOR_Y_SHIFT ) & SECTOR_Y ) );
+	return vec3f( dx, 0.0, dz ) * REGION_SIZE;
+}
+
+// advanceBirths: slot base born (or, following, moved) at the actor's
+// transform when due; the record keeps the region it was born in.
+fn gpuBirth( base: u32, actor: Actor, lifetime: f32 ) {
+	let birth = records[base + 7u].w;
+	let followed = actor.pivot.z != 0.0;
+	let live = ( u32( records[base + 5u].w ) & RECORD_LIVE ) != 0u;
+	let since = actor.clock.x - birth;
+	let due = followed || ( !live && since >= 0.0 && since < lifetime );
+	if ( !due || birth >= actor.pivot.y ) {
+		return;
+	}
+	records[base] = actor.follow[0];
+	records[base + 1u] = actor.follow[1];
+	records[base + 2u] = actor.follow[2];
+	records[base + 3u] = actor.follow[3];
+	records[base + 4u] = vec4f( 0.0 );
+	records[base + 5u] = vec4f( 0.0, 0.0, 0.0, f32( RECORD_LIVE ) );
+	records[base + 6u] = vec4f( actor.pivot.x, 0.0, 0.0, 0.0 );
+}
 
 // turnByStep: m with its 3x3 part times the step's rotation by fraction of
 // its angle about its unit axis; the rest of m is kept.
@@ -108,6 +157,35 @@ fn faceColumn(
 	return vec4f( turned, fallback.w );
 }
 
+// The "v" view mode's basis along velocity (ahead, velocity, side), with
+// column 3's x at 1 when it exists: no speed, straight up, or a degenerate
+// cross product has none.
+fn velocityBasis( velocity: vec3f ) -> mat4x4f {
+	let speed = length( velocity );
+	if ( !( speed > 0.0 ) ) {
+		return mat4x4f();
+	}
+	let v = velocity / speed;
+	if ( v.x == 0.0 && v.y == 1.0 && v.z == 0.0 ) {
+		return mat4x4f();
+	}
+	let across = cross( v, vec3f( 0.0, 1.0, 0.0 ) );
+	if ( !( length( across ) > 0.0 ) ) {
+		return mat4x4f();
+	}
+	let side = normalize( across );
+	let ahead = cross( v, side );
+	if ( !( length( ahead ) > 0.0 ) ) {
+		return mat4x4f();
+	}
+	return mat4x4f(
+		vec4f( normalize( ahead ), 0.0 ),
+		vec4f( v, 0.0 ),
+		vec4f( side, 0.0 ),
+		vec4f( 1.0, 0.0, 0.0, 0.0 )
+	);
+}
+
 // faceEffectMesh (effect-billboard.ts): the palette's rotation replaced by
 // the view mode's basis, converted back through the instance matrix,
 // keeping the palette's scale and translation.
@@ -130,23 +208,12 @@ fn face( palette: mat4x4f, instance: mat4x4f, mode: u32, velocity: vec3f, params
 	var axis2 = params.axis2.xyz;
 	var kept = false;
 	if ( mode == VIEW_V ) {
-		var valid = false;
-		let speed = length( velocity );
-		if ( speed > 0.0 ) {
-			let v = velocity / speed;
-			if ( !( v.x == 0.0 && v.y == 1.0 && v.z == 0.0 ) ) {
-				let across = cross( v, vec3f( 0.0, 1.0, 0.0 ) );
-				if ( length( across ) > 0.0 ) {
-					let side = normalize( across );
-					let ahead = cross( v, side );
-					if ( length( ahead ) > 0.0 ) {
-						axis0 = normalize( ahead );
-						axis1 = v;
-						axis2 = side;
-						valid = true;
-					}
-				}
-			}
+		let basis = velocityBasis( velocity );
+		let valid = basis[3].x != 0.0;
+		if ( valid ) {
+			axis0 = basis[0].xyz;
+			axis1 = basis[1].xyz;
+			axis2 = basis[2].xyz;
 		}
 		if ( !valid ) {
 			kept = true;
@@ -167,7 +234,8 @@ fn face( palette: mat4x4f, instance: mat4x4f, mode: u32, velocity: vec3f, params
 	);
 }
 
-@compute @workgroup_size(64) fn main( @builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) local: u32 ) {
+@compute @workgroup_size(64)
+fn main( @builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) local: u32 ) {
 	let descriptor = frame[group.x];
 	let slot = descriptor.w + local;
 	let at = descriptor.x;
@@ -178,9 +246,6 @@ fn face( palette: mat4x4f, instance: mat4x4f, mode: u32, velocity: vec3f, params
 	}
 	let output = descriptor.z + slot;
 	let base = ( descriptor.y + slot ) * RECORD_ROW;
-	let motionFlags = records[base + 5u];
-	let positionTick = records[base + 6u];
-	let positionMotionBirth = records[base + 7u];
 	let row = at + 6u + ( slot / params.shape.x ) * ACTOR_ROW;
 	let actor = Actor( bitcast<vec4f>( frame[row] ), mat4x4f(
 		bitcast<vec4f>( frame[row + 1u] ), bitcast<vec4f>( frame[row + 2u] ),
@@ -188,12 +253,20 @@ fn face( palette: mat4x4f, instance: mat4x4f, mode: u32, velocity: vec3f, params
 		bitcast<vec4f>( frame[row + 5u] ), bitcast<vec4f>( frame[row + 6u] ),
 		bitcast<vec4f>( frame[row + 7u] ), bitcast<vec4f>( frame[row + 8u] ) ), bitcast<vec4f>( frame[row + 9u] ) );
 	let lifetime = params.timing.x;
+	let gpuBirths = params.sampling.z == 1u;
+	if ( gpuBirths ) {
+		gpuBirth( base, actor, lifetime );
+	}
+	let motionFlags = records[base + 5u];
+	let positionTick = records[base + 6u];
+	let positionMotionBirth = records[base + 7u];
 	var age = actor.clock.x - positionMotionBirth.w;
 	if ( params.timing.y > 0.5 && age >= 0.0 && lifetime > 0.0 ) {
 		age = age - floor( age / lifetime ) * lifetime;
 	}
 	let flags = u32( motionFlags.w );
-	if ( ( flags & RECORD_LIVE ) == 0u || age < 0.0 || age >= lifetime ) {
+	let ended = gpuBirths && positionMotionBirth.w >= actor.pivot.y;
+	if ( ( flags & RECORD_LIVE ) == 0u || age < 0.0 || age >= lifetime || ended ) {
 		instances[output].matrix = mat4x4f();
 		return;
 	}
@@ -206,6 +279,9 @@ fn face( palette: mat4x4f, instance: mat4x4f, mode: u32, velocity: vec3f, params
 	let recordMatrix = mat4x4f( records[base], records[base + 1u], records[base + 2u], records[base + 3u] );
 	var instance = turn( recordMatrix, records[base + 4u], fraction );
 	instance[3] = vec4f( recordMatrix[3].xyz + motionFlags.xyz * fraction, recordMatrix[3].w );
+	if ( gpuBirths && actor.pivot.z == 0.0 ) {
+		instance[3] = vec4f( instance[3].xyz + regionShift( actor.pivot.x, positionTick.x ), instance[3].w );
+	}
 	// followMatrix: turn about the holder's tick position, move, turn the frame.
 	let turn3 = mat3x3f( actor.follow[0].xyz, actor.follow[1].xyz, actor.follow[2].xyz );
 	if ( ( flags & LINK_TURN ) != 0u ) {

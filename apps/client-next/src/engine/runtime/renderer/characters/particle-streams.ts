@@ -14,6 +14,13 @@ crossing or a moving birth matrix) and fills the per-frame actor rows.
 Ticks stay native: program particles advance here exactly as before,
 only when drawn and only to their whole tick.
 
+A primitive's own emission with no program and no graph draws no random
+number and has no tick state: its births run on the GPU when the pass
+runs (gpuBirthPrimitive, particle-shader.ts gpuBirth). Its rows carry the
+actor's transform, region and emission end each frame; its records are
+written only when a row changes owner (every slot unborn, with its birth
+time), never per particle per frame.
+
 ===========================================================================
 */
 
@@ -32,6 +39,7 @@ import {
 	ACTOR_OPACITY,
 	ACTOR_PALETTE,
 	ACTOR_TIME,
+	RECORD_BIRTH,
 	emittedMatrixMatches,
 	hideRecord,
 	PARTICLE_ACTOR,
@@ -43,6 +51,9 @@ import {
 import { cameraAxes } from "@/engine/foundation/rendering/effect-billboard";
 import type { ParticlePresentation } from "../internal/gpu-contract";
 
+// particle-shader.ts Actor.pivot: for a GPU-birth row, the frame's region,
+// the emission end and the follow flag.
+const ACTOR_PIVOT = ACTOR_FOLLOW + 16;
 /*
 ================
 ParticleHistory
@@ -85,6 +96,9 @@ export interface ParticleRow {
 	// The pose an own-emission particle's palette starts from.
 	pose: { palette( primitive: CharacterPrimitive, out: Float32Array, offset: number ): void; } | undefined;
 	opacity: number;
+	// GPU births: the actor's placement this frame and the frame's region.
+	transform: Float32Array | undefined;
+	origin: number;
 }
 
 /*
@@ -93,7 +107,7 @@ createParticleRow
 ================
 */
 export function createParticleRow(): ParticleRow {
-	return { actor: undefined, history: undefined, pose: undefined, opacity: 1 };
+	return { actor: undefined, history: undefined, pose: undefined, opacity: 1, transform: undefined, origin: 0 };
 }
 
 /*
@@ -117,8 +131,11 @@ export interface ParticleStream extends ParticlePresentation {
 	readonly extents: Uint32Array;
 	readonly work: Float64Array;
 	readonly basis: Float64Array;
-	// Live particles the last frame drew (the frame probe's count).
+	// Live particles the last frame drew (the frame probe's count); a GPU
+	// birth row counts its slots.
 	live: number;
+	// The pass runs this stream's births (setBirthMode).
+	gpuBirths: boolean;
 }
 
 /*
@@ -168,8 +185,77 @@ export function createParticleStream( model: CharacterModel, index: number, rows
 		extents: new Uint32Array( rows ),
 		work: new Float64Array( ROTATION_WORK ),
 		basis: new Float64Array( 9 ),
-		live: 0
+		live: 0,
+		gpuBirths: false
 	};
+}
+
+/*
+================
+gpuBirthPrimitive
+
+Whether primitive's births can run on the GPU: its own emission, with no
+particle program (whose ticks draw from the shared random table) and no
+graph.
+================
+*/
+export function gpuBirthPrimitive( model: CharacterModel, primitive: CharacterPrimitive ): boolean {
+	return !!primitive.emission && !primitive.particleProgram && !model.particleGraph && !primitive.ribbon;
+}
+
+/*
+================
+setBirthMode
+
+The stream's births on the GPU (gpu) or the CPU, from this frame. A
+change rewrites every row, so no record of the other mode survives.
+================
+*/
+export function setBirthMode( stream: ParticleStream, gpu: boolean ): void {
+	if ( stream.gpuBirths === gpu ) return;
+	stream.gpuBirths = gpu;
+	stream.owners.fill( undefined );
+}
+
+/*
+================
+unbornRow
+
+Every slot of row index unborn, holding its birth time (or never, past
+the emission's births), for the pass to bear.
+================
+*/
+function unbornRow( stream: ParticleStream, index: number ): void {
+	const births = stream.primitive.emission!.births, first = index * stream.slots;
+	for ( let b = 0; b < stream.slots; b++ ) {
+		const at = (first + b) * PARTICLE_RECORD;
+		stream.records.fill( 0, at, at + PARTICLE_RECORD );
+		stream.records[at + RECORD_BIRTH] = births[b] ?? Infinity;
+	}
+	markDirty( stream, first, first + stream.slots );
+}
+
+/*
+================
+writeGpuBirthRow
+
+A GPU-birth row: the actor's clock, palette, transform, region, emission
+end and follow flag (particle-shader.ts Actor); its records only when the
+row changed owner.
+================
+*/
+function writeGpuBirthRow( stream: ParticleStream, index: number, row: ParticleRow ): void {
+	const actor = row.actor!, history = row.history!, at = index * PARTICLE_ACTOR, actors = stream.actors;
+	actors[at + ACTOR_FRACTION] = 0;
+	row.pose!.palette( stream.primitive, actors, at + ACTOR_PALETTE );
+	if ( row.transform ) actors.set( row.transform, at + ACTOR_FOLLOW );
+	actors[at + ACTOR_PIVOT] = row.origin;
+	actors[at + ACTOR_PIVOT + 1] = actor.emissionEnd ?? Infinity;
+	actors[at + ACTOR_PIVOT + 2] = stream.primitive.emission!.follow ? 1 : 0;
+	stream.live += stream.slots;
+	if ( stream.owners[index] === history ) return;
+	stream.owners[index] = history;
+	unbornRow( stream, index );
 }
 
 /*
@@ -221,6 +307,31 @@ function writeGraphRow( stream: ParticleStream, index: number, history: Particle
 
 /*
 ================
+advanceToTick
+
+A drawn program particle advanced to its whole tick at age, when that is
+a new tick: to the tick before, recorded, then the last step (the same
+sequential steps as one call). Whether it advanced.
+================
+*/
+function advanceToTick(
+	particle: ParticleInstance,
+	program: NonNullable<CharacterPrimitive["particleProgram"]>,
+	age: number,
+	random: ParticleRandom
+): boolean {
+	const tick = Math.floor( age * PARTICLE_TICKS_PER_SECOND );
+	if ( tick <= particle.frame ) return false;
+	if ( tick - 1 > particle.frame ) {
+		random.index = advanceParticle( particle, program, tick - 1, random.table, random.index );
+	}
+	snapshotParticleTick( particle );
+	random.index = advanceParticle( particle, program, tick, random.table, random.index );
+	return true;
+}
+
+/*
+================
 writeEmittedRow
 
 A primitive's own emission: births at fixed times, each drawn at its
@@ -256,20 +367,7 @@ function writeEmittedRow(
 		}
 		stream.live++;
 		const particle = programs[b];
-		let advanced = false;
-		if ( particle && program ) {
-			const tick = Math.floor( age * PARTICLE_TICKS_PER_SECOND );
-			if ( tick > particle.frame ) {
-				// Advance to the tick before, record it, then take the last
-				// step: the same sequential steps as one call.
-				if ( tick - 1 > particle.frame ) {
-					random.index = advanceParticle( particle, program, tick - 1, random.table, random.index );
-				}
-				snapshotParticleTick( particle );
-				random.index = advanceParticle( particle, program, tick, random.table, random.index );
-				advanced = true;
-			}
-		}
+		const advanced = !!particle && !!program && advanceToTick( particle, program, age, random );
 		if (
 			!fresh && !advanced && recordLive( records, slot ) && emittedMatrixMatches( records, slot, matrices, at )
 		) {
@@ -311,6 +409,10 @@ export function writeParticleRow(
 		return;
 	}
 	if ( !row.pose ) throw Error( "Emitted particle stream without its pose" );
+	if ( stream.gpuBirths ) {
+		writeGpuBirthRow( stream, index, row );
+		return;
+	}
 	actors[at + ACTOR_FRACTION] = 0;
 	row.pose.palette( stream.primitive, actors, at + ACTOR_PALETTE );
 	writeEmittedRow( stream, index, actor, history, random );
@@ -338,6 +440,10 @@ export function beginParticleFrame(
 		if ( !stream.owners[row] ) continue;
 		const first = row * stream.slots, end = first + stream.slots;
 		for ( let slot = first; slot < end; slot++ ) hideRecord( stream.records, slot );
+		// A retired GPU-birth row is never born again from its stale row.
+		for ( let slot = first; stream.gpuBirths && slot < end; slot++ ) {
+			stream.records[slot * PARTICLE_RECORD + RECORD_BIRTH] = Infinity;
+		}
 		stream.owners[row] = undefined;
 		markDirty( stream, first, end );
 	}

@@ -31,7 +31,7 @@ import { HOLDER_FOLLOW, holderFollow } from "@/engine/foundation/animation/parti
 import { particleRandomTable, initializeParticle } from "@/engine/foundation/animation/particle-program";
 import { PARTICLE_TICKS_PER_SECOND, ROTATION_WORK } from "@/engine/foundation/animation/particle-presentation";
 import type { createDeferredParticles } from "@/engine/foundation/animation/deferred-particles";
-import type { ParticleHistory, ParticleRandom } from "./particle-streams";
+import { gpuBirthPrimitive, type ParticleHistory, type ParticleRandom } from "./particle-streams";
 import type { ActorTransforms } from "./actor-transforms";
 import type { CharacterCulling } from "./character-culling";
 import type { CharacterModels } from "./character-models";
@@ -80,6 +80,8 @@ createCharacterEmitters
 export function createCharacterEmitters( ports: EmitterPorts ) {
 	const { models, transforms, culling, deferred } = ports;
 	const random: ParticleRandom = { table: particleRandomTable(), index: 0 };
+	// This frame's choice: program-less births run on the GPU (simulate).
+	let gpuBirths = false;
 	const births = new Map<number, EmitterHistory>();
 	// The clocks of emitters held by a model (an attachment, or a scenery
 	// placement): offset is the time spent hidden, last the source time
@@ -293,6 +295,8 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 		for ( let p = 0; p < model.primitives.length; p++ ) {
 			const primitive = model.primitives[p]!;
 			if ( !primitive.emission || !history.matrices[p] ) continue;
+			// The particle pass bears these on the GPU (particle-streams.ts).
+			if ( gpuBirths && gpuBirthPrimitive( model, primitive ) ) continue;
 			advanceBirths( actor, primitive, history, p, transform, shift );
 		}
 	}
@@ -420,6 +424,7 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 		================
 		*/
 		simulate( frame: PrepareFrame, simulated: readonly CharacterActor[] ) {
+			gpuBirths = !!frame.geometry.particleBirths?.();
 			for ( const actor of simulated ) advanceEmitter( frame, actor, models.get( actor.model )! );
 		},
 		/*

@@ -15,7 +15,14 @@ to front). Counts the bone bytes it uploads.
 import type { CharacterActor } from "@/engine/contracts/character";
 import { regionRelativeXZ } from "@/engine/foundation/world/world-space";
 import { identity } from "@/engine/foundation/rendering/world-math";
-import { beginParticleFrame, createParticleRow, endParticleFrame, writeParticleRow } from "./particle-streams";
+import {
+	beginParticleFrame,
+	createParticleRow,
+	endParticleFrame,
+	gpuBirthPrimitive,
+	setBirthMode,
+	writeParticleRow
+} from "./particle-streams";
 import type { GeometryDraw } from "../internal/gpu-contract";
 import type { BatchPlan } from "./batch-plan";
 import type { CharacterBatches } from "./character-batches";
@@ -196,9 +203,13 @@ export function createCharacterDraws( ports: DrawPorts ) {
 	*/
 	function drawParticles( frame: PrepareFrame, group: GroupFrame, p: number ): GeometryDraw {
 		const { rows, batch } = group, particles = batch.particles[p]!;
+		const births = gpuBirthPrimitive( group.model, group.model.primitives[p]! );
+		setBirthMode( particles, births && !!frame.geometry.particleBirths?.() );
 		beginParticleFrame( particles, frame.view, rows.length );
+		particleRow.origin = frame.origin;
 		for ( let i = 0; i < rows.length; i++ ) {
 			const actor = rows[i]!;
+			particleRow.transform = frame.transforms.get( actor.gid );
 			particleRow.actor = actor;
 			particleRow.history = emitters.history( actor.gid )!;
 			particleRow.pose = sockets.particlePose( actor, poses.current( actor.gid )!.pose );
