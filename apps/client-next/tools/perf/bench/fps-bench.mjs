@@ -88,6 +88,15 @@ main thread's frame and world-preparation time per frame. Options add:
   --cpu-budget MEAN,P95,P99  fail the run unless every row's main-thread
             CPU ms per frame meets these (core/frame-budget.mjs); the
             240 Hz definition of done is 3,3.5,4 on the bench bundle.
+  --frame-p99 MS  fail the run unless every row's frame-interval p99 is at
+            most MS.
+  --certify  the drag milestone, GOAL_FPS stable (owner, 2026-12-05): every
+            row must reach 500 fps, CPU ms per frame 1.44 / 1.68 / 1.92
+            (mean, p95, p99: 72%, 84%, 96% of the frame) and a frame-interval
+            p99 of one 500 fps frame (2 ms), uncapped. It runs the drag
+            scenario unless --only names others, and refuses profilers and
+            pacing, whose overhead or cadence would change the figures.
+            Each row reports its slow frames (intervals past 2 ms).
   --missed-budget SHARE  fail the run unless every row misses a
             presentation opportunity (an interval past 1.5 display
             periods) in at most this share of frames, such as 0.01;
@@ -155,6 +164,17 @@ import { processCosts } from "../core/trace.mjs";
 
 const REPO_ROOT = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), "../../../../.." );
 const GOAL_FPS = 500;
+// --certify: the drag milestone is GOAL_FPS itself (owner, 2026-12-05).
+// Its frame-interval p99 is one GOAL_FPS frame; its CPU budget (mean,
+// p95, p99 ms, as --cpu-budget) keeps the PM review's shares of the frame
+// (2.4, 2.8 and 3.2 ms of a 3.333 ms frame): 72%, 84% and 96%.
+const CERTIFY_FPS = GOAL_FPS;
+const CERTIFY_FRAME_P99_MS = 1000 / CERTIFY_FPS;
+const CERTIFY_CPU_SHARES = [ .72, .84, .96 ];
+const CERTIFY_CPU_BUDGET = CERTIFY_CPU_SHARES.map( share => String( share * CERTIFY_FRAME_P99_MS ) );
+const CERTIFY_SCENARIOS = [ "drag" ];
+// Options whose overhead or cadence a certification run must not carry.
+const CERTIFY_REFUSED = [ "cpu", "heap", "trace", "gpuProcess", "counts", "spans", "paced", "memory", "gpuTime" ];
 const CROSS_LIMIT_MS = 30000;
 const SCENARIOS = [ "still", "drag", "move", "skill", "cross", "combat" ];
 // A quiet Europe field with a measured region crossing, the water ghost
@@ -228,7 +248,8 @@ const LOCATIONS = [ {
 	crowd: true,
 	scenarios: [ "still", "drag" ]
 } ];
-const USAGE = "fps-bench.mjs [--seconds N] [--at a,b] [--only a,b] [--counts] [--spans] [--cpu] [--heap] [--out DIR] " +
+const USAGE =
+	"fps-bench.mjs [--certify] [--frame-p99 MS] [--seconds N] [--at a,b] [--only a,b] [--counts] [--spans] [--cpu] [--heap] [--out DIR] " +
 	"[--trace] [--screenshot] [--gpu-process] [--json FILE] [--paced] [--cpu-rate N] [--frame-limit 0|60|120|240] [--shadow-detail 0|1|2] " +
 	"[--combat codename:count:CHAMP|GIANT|NORMAL] [--vulnerable] [--crowd N] [--crowd-fixture FILE.json] " +
 	"[--crowd-host URL] [--act walk=SHARE,chat=SHARE,roam=SHARE,busy=SHARE] [--seed N] [--provisioning URL] " +
@@ -910,7 +931,10 @@ async function run( options ) {
 		await session( options, location, results );
 	}
 	if ( options.json ) await writeFile( options.json, JSON.stringify( results, null, 2 ) );
-	const budget = parseBudget( options.cpuBudget, options.missedBudget );
+	const budget = parseBudget( options.cpuBudget, options.missedBudget, {
+		frameP99: options.frameP99,
+		minFps: options.certify ? CERTIFY_FPS : 0
+	} );
 	if ( !results.length || results.some( result => !Number.isFinite( result.fps ) || result.fps <= 0 ) ) {
 		throw Error( "no valid frame-rate verdict: missing or invalid measurements" );
 	}
@@ -930,6 +954,23 @@ async function run( options ) {
 	const failures = budgetFailures( results, budget );
 	if ( failures.length ) throw Error( `CPU frame budget not met:\n  ${failures.join( "\n  " )}` );
 	console.log( `CPU frame budget met by every row (${results.length})` );
+}
+
+/*
+================
+applyCertification
+
+--certify: the milestone's budget and drag scenarios where the command
+line names none, refusing what would change the figures.
+================
+*/
+function applyCertification( options ) {
+	const refused = CERTIFY_REFUSED.filter( name => options[name] );
+	if ( options.frameLimit ) refused.push( "frameLimit" );
+	if ( refused.length ) throw Error( `--certify runs uncapped without profilers; drop ${refused.join( ", " )}` );
+	if ( !options.cpuBudget.length ) options.cpuBudget = CERTIFY_CPU_BUDGET;
+	if ( !options.frameP99 ) options.frameP99 = CERTIFY_FRAME_P99_MS;
+	if ( options.only === SCENARIOS ) options.only = CERTIFY_SCENARIOS;
 }
 
 const options = parseOptions( process.argv.slice( 2 ), {
@@ -975,6 +1016,10 @@ const options = parseOptions( process.argv.slice( 2 ), {
 	// The largest share of frames that may miss a presentation opportunity
 	// (0 for no limit).
 	missedBudget: 0,
+	// The frame-interval p99 (ms) every row must meet (0 for no limit).
+	frameP99: 0,
+	// The drag milestone's certification (CERTIFY_*).
+	certify: false,
 	// The commit the served bundle must name (build-identity.mjs verifyServedCommit).
 	expectCommit: "",
 	// The asset manifest hash the page must serve (verifyServedAssets).
@@ -982,6 +1027,7 @@ const options = parseOptions( process.argv.slice( 2 ), {
 	json: ""
 }, USAGE );
 if ( !frameLimits().includes( options.frameLimit ) ) throw Error( `unsupported frame limit ${options.frameLimit}` );
+if ( options.certify ) applyCertification( options );
 for ( const name of options.only ) if ( !SCENARIOS.includes( name ) ) throw Error( `unknown scenario ${name}` );
 if ( ![ 100, 75, 50 ].includes( options.renderScale ) ) throw Error( "--render-scale must be 100, 75 or 50" );
 for ( const name of options.hide ) if ( !(name in HIDE_MODES) ) throw Error( `unknown --hide ${name}` );
