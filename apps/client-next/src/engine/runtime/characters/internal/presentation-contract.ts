@@ -743,6 +743,8 @@ export interface ActorOwner {
 		duration( path: string, clip: string ): number;
 		/** True while the source waits out a failure's retry. */
 		failed( path: string ): boolean;
+		/** True once the source is absent or stale for this page: it never arrives. */
+		gone( path: string ): boolean;
 		plan( paths: readonly string[] ): boolean;
 		prioritize( paths: readonly string[] ): void;
 		ready( path: string ): boolean;

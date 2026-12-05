@@ -227,6 +227,7 @@ test("actor-motion drops outgoing live-body locomotion and active installations 
 			duration: () => 1,
 			animation: () => false,
 			failed: () => false,
+			gone: () => false,
 			plan: () => true,
 			prioritize: () => {},
 			ready: () => true

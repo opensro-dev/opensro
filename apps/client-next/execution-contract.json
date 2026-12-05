@@ -4985,10 +4985,10 @@
 		},
 		{
 			"file": "src/engine/runtime/characters/actor-appearance.ts",
-			"expression": "resources.failed",
+			"expression": "resources.gone",
 			"function": "resolve",
 			"kind": "callback",
-			"reason": "Port-only: a character seen for the first time waits unseen for its worn parts; the resource owner's failure query, read synchronously, ends the wait for a part that keeps failing."
+			"reason": "Port-only: a character seen for the first time waits unseen for its worn parts; the resource owner's gone query, read synchronously, ends the wait only for a part that can never arrive this page, so a transient failure keeps the wearer unseen (#4472)."
 		},
 		{
 			"file": "src/engine/runtime/characters/actor-appearance.ts",
