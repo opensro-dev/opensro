@@ -24,6 +24,7 @@ import {
 	type createCharacterPlanCaches
 } from "@/engine/foundation/animation/character-budget";
 import type { CharacterPoses } from "./character-poses";
+import type { GpuSockets, PaletteOut } from "./gpu-sockets";
 import type { CharacterPose, GroupFrame } from "./character-types";
 
 // The cloth solver's random draws: [0, CLOTH_RANDOM_RANGE).
@@ -38,10 +39,13 @@ createCharacterCloth
 export function createCharacterCloth(
 	poses: CharacterPoses,
 	planCaches: ReturnType<typeof createCharacterPlanCaches>,
-	random: PresentationRandom | undefined
+	random: PresentationRandom | undefined,
+	sockets: GpuSockets
 ) {
 	// One cloth row's CPU palette for its solver (clothPalette), reused.
 	let clothScratch = new Float32Array( 0 );
+	// Where clothPalette asks the socket owner to write, reused.
+	const clothOut: PaletteOut = { data: clothScratch, offset: 0, entries: undefined };
 	// A cloth restart's scratch: the inputs its row's pose holds now
 	// (keptClothPalette).
 	const clothPoseNow = createCharacterPoseInputs();
@@ -87,14 +91,17 @@ export function createCharacterCloth(
 	clothPalette
 
 	The CPU palette of a cloth batch's one row for primitive, for the
-	solver. The pose builds its skeleton on the CPU only now, whatever the
-	GPU sampled, and only what entries need (ClothPalettes current): the
-	other entries of the scratch keep an earlier request's words, which the
-	solver never reads.
+	solver: from the GPU bones read back when the GPU samples the pose and
+	they landed (gpu-sockets.ts), else the CPU skeleton, and only what
+	entries need (ClothPalettes current): the other entries of the scratch
+	keep an earlier request's words, which the solver never reads.
 	================
 	*/
 	function clothPalette( group: GroupFrame, primitive: CharacterPrimitive, entries?: Int32Array ): Float32Array {
 		const pose = rowPose( group ), palette = scratch( primitive );
+		clothOut.data = palette;
+		clothOut.entries = entries;
+		if ( sockets.palette( group.rows[0]!, pose, primitive, clothOut ) ) return palette;
 		pose.palette( primitive, palette, 0, entries );
 		return palette;
 	}

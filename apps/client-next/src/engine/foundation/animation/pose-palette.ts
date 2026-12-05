@@ -26,6 +26,15 @@ const RADIAL_WORDS = [ 4, 5, 6, 8, 9, 10 ] as const;
 const MATRIX_FLOATS = 16;
 
 type CachedPalette = { version: number; data: Float32Array; };
+/*
+================
+MatrixAt
+
+A 4x4 matrix's place: its array and first float. The caller keeps one
+and refills it, so a read-back palette allocates nothing.
+================
+*/
+export type MatrixAt = { data: Float32Array; at: number; };
 
 /*
 ================
@@ -75,6 +84,23 @@ export function createPosePalette( model: CharacterModel, globals: readonly Floa
 			matrix = radial;
 		}
 		multiply( matrix, view, out, at );
+	}
+
+	/*
+	================
+	entryFrom
+
+	entry with joint's global matrix read from bone instead of the
+	skeleton (a GPU bone read back, gpu-sockets.ts), into target.
+	================
+	*/
+	function entryFrom( joint: number, bone: MatrixAt, view: Float32Array, target: MatrixAt ) {
+		const factor = thickness[joint]!;
+		for ( let n = 0; n < MATRIX_FLOATS; n++ ) radial[n] = bone.data[bone.at + n]!;
+		if ( factor !== 1 ) {
+			for ( const n of RADIAL_WORDS ) radial[n]! *= factor;
+		}
+		multiply( radial, view, target.data, target.at );
 	}
 
 	/*
@@ -153,6 +179,17 @@ export function createPosePalette( model: CharacterModel, globals: readonly Floa
 		*/
 		writeWhole( bound: CharacterPrimitive, out: Float32Array, offset: number ) {
 			out.set( cached( bound ), offset );
+		},
+		/*
+		================
+		writeFrom
+
+		bound's entry i from the global matrix bone, into target (entryFrom);
+		the cache is left alone.
+		================
+		*/
+		writeFrom( bound: CharacterPrimitive, i: number, bone: MatrixAt, target: MatrixAt ) {
+			entryFrom( bound.joints[i]!, bone, views( bound )[i]!, target );
 		}
 	};
 }

@@ -27,6 +27,7 @@ import type { CharacterPoses } from "./character-poses";
 import type { CharacterRibbons } from "./character-ribbons";
 import { batchPoseKey, stableSlots, type CharacterRows } from "./character-rows";
 import type { GroupFrame, MaterialClocks, PrepareFrame, PrimitiveRows } from "./character-types";
+import type { GpuSockets } from "./gpu-sockets";
 import type { RenderHooks } from "./render-hooks";
 import { fillRowOpacities, fillRowPointLights, writeAppearance, type RowStreams } from "./row-streams";
 
@@ -68,6 +69,7 @@ export type DrawPorts = {
 	rowStreams: RowStreams;
 	materialClocks: MaterialClocks;
 	hooks: RenderHooks;
+	sockets: GpuSockets;
 };
 
 /*
@@ -77,7 +79,7 @@ createCharacterDraws
 */
 export function createCharacterDraws( ports: DrawPorts ) {
 	const { models, batches, plan, poses, rows: rowWriter, emitters, ribbons, cloth, modifiers } = ports;
-	const { rowStreams, materialClocks, hooks } = ports;
+	const { rowStreams, materialClocks, hooks, sockets } = ports;
 	// One actor's inputs to its particle streams, refilled per actor.
 	const particleRow = createParticleRow();
 	let boneUploadBytes = 0;
@@ -198,7 +200,7 @@ export function createCharacterDraws( ports: DrawPorts ) {
 			const actor = rows[i]!;
 			particleRow.actor = actor;
 			particleRow.history = emitters.history( actor.gid )!;
-			particleRow.pose = poses.current( actor.gid )!.pose;
+			particleRow.pose = sockets.particlePose( actor, poses.current( actor.gid )!.pose );
 			particleRow.opacity = group.fading ? frame.opacity( actor ) : 1;
 			writeParticleRow( particles, i, particleRow, emitters.random );
 		}

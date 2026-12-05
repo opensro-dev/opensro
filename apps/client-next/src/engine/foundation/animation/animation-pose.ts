@@ -46,7 +46,7 @@ import { createChannelSampler, type ChannelClocks } from "./pose-channels";
 import { createLocalPose } from "./pose-local";
 import { createLayerMixer } from "./pose-mixer";
 import { createBoneRotator, createPoseSkeleton } from "./pose-skeleton";
-import { createPosePalette } from "./pose-palette";
+import { createPosePalette, type MatrixAt } from "./pose-palette";
 import { createPoseSockets } from "./pose-sockets";
 
 // Floats in a rotation quaternion (the rotator's x y z w).
@@ -604,6 +604,25 @@ export function createCharacterPose( model: CharacterModel, nodeChannels: ClipNo
 			}
 			materialize( REASON_PALETTE );
 			palette.writeWhole( bound, out, offset );
+		},
+		/*
+		================
+		paletteJoints
+
+		The nodes primitive's palette entries read, in entry order.
+		================
+		*/
+		paletteJoints: ( primitive: CharacterPrimitive ): readonly number[] => palette.bind( primitive ).joints,
+		/*
+		================
+		paletteEntryFrom
+
+		primitive's palette entry i from the global matrix bone (a GPU bone
+		read back), into target: no CPU skeleton.
+		================
+		*/
+		paletteEntryFrom( primitive: CharacterPrimitive, i: number, bone: MatrixAt, target: MatrixAt ) {
+			palette.writeFrom( palette.bind( primitive ), i, bone, target );
 		},
 		/*
 		================
