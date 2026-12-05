@@ -693,6 +693,11 @@ export interface GeometryCommands {
 	// GPU visibility and compaction of an opaque character draw's rows
 	// (instance-cull.ts): every row stays drawn-eligible, the GPU counts.
 	cullInstances?( draw: GeometryDraw, radius: number ): boolean;
+	// A culled draw's rows' actor slots (NO_ACTOR_SLOT: placed from its own
+	// instances) at the batch's revision of them; true when the cull pass
+	// places every row from the actor table (instance-cull.ts actors), so
+	// the draw needs no placeInstances.
+	mapActors?( draw: GeometryDraw, slots: Int32Array, revision: number ): boolean;
 	instanceCullAvailable?(): boolean;
 	actorTable?(): GPUBuffer | null;
 	gpuAnimationStats?(): {

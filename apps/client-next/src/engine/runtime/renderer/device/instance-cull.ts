@@ -45,6 +45,16 @@ Order: the atomic packs survivors in any order. Only opaque draws are
 culled (adopt refuses a blended one), so the order changes no pixel.
 Shadows and picking keep reading the source table.
 
+Placement from the actor table: a culled draw whose rows map to actor
+slots (actors, written only when the batch's rows change) takes each
+row's world matrix from the persistent actor records (actor-table.ts,
+ACTOR_WORLD) inside this pass, into its source row (which shadows read)
+and its compact row. The character renderer then sends no per-draw
+placement (placement-pass.ts) for it: the actor's record, uploaded once
+for every system that reads it, is the one copy of its placement. A row
+whose actor has a socket job (ACTOR_JOB) keeps the matrix the socket
+pass scattered into it this frame.
+
 ===========================================================================
 */
 import type { GpuTimingFrame } from "../internal/gpu-contract";
@@ -55,6 +65,12 @@ import type { GeometryBindings } from "./geometry-bindings";
 import type { Binding, DrawRegistry } from "./geometry-types";
 import { destroyNow, type Retire } from "./retirement";
 import { INSTANCE_ROW_BYTES, ROW_STATE_FLOATS } from "@/engine/foundation/rendering/geometry-instances";
+import {
+	ACTOR_JOB,
+	ACTOR_RECORD_VEC4S,
+	ACTOR_WORLD,
+	NO_ACTOR_SLOT
+} from "@/engine/foundation/rendering/actor-scene-layout";
 
 // drawIndexedIndirect's five words.
 const ARG_WORDS = 5;
@@ -73,6 +89,10 @@ const JOB_COMPACT = 5;
 const JOB_SOURCE_STATES = 6;
 const JOB_COMPACT_STATES = 7;
 const JOB_SKIN = 8;
+// The first word of the draw's row-to-actor-slot table, and 1 when the
+// table holds this frame's rows (placement from the actor table).
+const JOB_ACTORS = 9;
+const JOB_PLACED = 10;
 const MIN_JOBS = 64;
 // Table offsets travel in vec4s.
 const VEC4_BYTES = 16;
@@ -81,6 +101,13 @@ const PLANES = 6;
 const VIEW_FLOATS = 13 * 4;
 const WORKGROUP = 64;
 const CULL_EPSILON = 1;
+// A row's matrix vec4s; a record's world vec4 and its job word's vec4
+// and lane; a slot word's bytes.
+const MATRIX_VEC4S = 4;
+const WORLD_VEC4 = ACTOR_WORLD / 4;
+const JOB_VEC4 = Math.floor( ACTOR_JOB / 4 );
+const JOB_LANE = ACTOR_JOB % 4;
+const SLOT_BYTES = 4;
 // A row's vec4s, and a row state's.
 const ROW_VEC4S = INSTANCE_ROW_BYTES / VEC4_BYTES;
 const STATE_VEC4S = ROW_STATE_FLOATS / 4;
@@ -93,6 +120,8 @@ const BIND_SOURCE = 3;
 const BIND_COMPACT = 4;
 const BIND_SOURCE_STATES = 5;
 const BIND_COMPACT_STATES = 6;
+const BIND_ACTORS = 7;
+const BIND_ROW_ACTORS = 8;
 // Placeholder row states for an arena without them: one read, one written.
 // A pass may not bind one buffer as both (a writable usage beside another).
 const DUMMY_BYTES = 256;
@@ -102,16 +131,29 @@ struct View { planes: array<vec4f, 12>, flags: vec4u }
 struct Job {
 	rows: u32, slot: u32, states: u32, radius: f32,
 	source: u32, compact: u32, sourceStates: u32, compactStates: u32,
-	skin: f32, reserved: array<u32, 7>,
+	skin: f32, actors: u32, placed: u32, reserved: array<u32, 5>,
 }
 @group(0) @binding(${BIND_VIEW}) var<uniform> view: View;
 @group(0) @binding(${BIND_ARGS}) var<storage, read_write> args: array<u32>;
 @group(0) @binding(${BIND_JOBS}) var<storage, read> jobs: array<Job>;
-@group(0) @binding(${BIND_SOURCE}) var<storage, read> source: array<vec4f>;
+@group(0) @binding(${BIND_SOURCE}) var<storage, read_write> source: array<vec4f>;
 @group(0) @binding(${BIND_COMPACT}) var<storage, read_write> compact: array<vec4f>;
 @group(0) @binding(${BIND_SOURCE_STATES}) var<storage, read> sourceStates: array<vec4f>;
 @group(0) @binding(${BIND_COMPACT_STATES}) var<storage, read_write> compactStates: array<vec4f>;
+@group(0) @binding(${BIND_ACTORS}) var<storage, read> actors: array<vec4f>;
+@group(0) @binding(${BIND_ROW_ACTORS}) var<storage, read> rowActors: array<u32>;
 var<workgroup> survivors: atomic<u32>;
+
+// The row's world from its actor's record (unless a socket job placed it).
+fn place(job: Job, row: u32) {
+	if (job.placed == 0u) { return; }
+	let slot = rowActors[job.actors + row];
+	if (slot == ${NO_ACTOR_SLOT >>> 0}u) { return; }
+	let record = slot * ${ACTOR_RECORD_VEC4S}u;
+	if (actors[record + ${JOB_VEC4}u][${JOB_LANE}] >= 0.0) { return; }
+	let at = job.source + row * ${ROW_VEC4S}u;
+	for (var k = 0u; k < ${MATRIX_VEC4S}u; k++) { source[at + k] = actors[record + ${WORLD_VEC4}u + k]; }
+}
 
 // As object-cull.ts: a sum against zero (Dawn's HLSL on AMD mis-evaluates
 // the negated form).
@@ -150,6 +192,7 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) la
 	if (lane == 0u) { atomicStore(&survivors, 0u); }
 	workgroupBarrier();
 	for (var row = lane; row < job.rows; row += ${WORKGROUP}u) {
+		place(job, row);
 		let sphere = rowSphere(job, row);
 		var visible = inside(0u, sphere);
 		if (!visible && view.flags.x != 0u) { visible = inside(${PLANES}u, sphere); }
@@ -165,7 +208,9 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) la
 Culled
 
 One culled draw: its slot, radius and palette stride, its compact
-ranges (their row capacity), and the source tables its job last named.
+ranges (their row capacity), the source tables its job last named, and
+its row-to-actor-slot table: the rows' slots as last written (mapped,
+the batch's revision of them), and whether every row has one (placed).
 ================
 */
 type Culled = {
@@ -178,6 +223,10 @@ type Culled = {
 	states: BufferSlice | null;
 	source: Binding | null;
 	sourceStates: Binding | null;
+	actors: BufferSlice | null;
+	mapped: Int32Array | null;
+	revision: number;
+	placed: boolean;
 };
 
 /*
@@ -219,6 +268,14 @@ export function createInstanceCull( ports: InstanceCullPorts ) {
 	const culled = new Map<DeviceDraw, Culled>(), freeSlots: number[] = [];
 	const compactSlabs = createBufferSlabs( device, "instance-cull-compact", GPUBufferUsage.STORAGE, retire );
 	const stateSlabs = createBufferSlabs( device, "instance-cull-states", GPUBufferUsage.STORAGE, retire );
+	const actorSlabs = createBufferSlabs(
+		device,
+		"instance-cull-actors",
+		GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+		retire
+	);
+	// The actor table the arenas were bound over (the device's, regrown).
+	let actorTable: GPUBuffer | null = null;
 	const bufferIds = new WeakMap<GPUBuffer, number>();
 	let capacity = 0, top = 0, args: GPUBuffer | null = null, argWords = new Uint32Array( 0 );
 	let jobs: GPUBuffer | null = null, jobCapacity = 0, jobWords = new Uint32Array( 0 );
@@ -284,9 +341,12 @@ export function createInstanceCull( ports: InstanceCullPorts ) {
 		if ( entry.compact && entry.capacity >= rows ) return;
 		if ( entry.compact ) retire( entry.compact );
 		if ( entry.states ) retire( entry.states );
+		if ( entry.actors ) retire( entry.actors );
 		entry.capacity = rows;
 		entry.compact = compactSlabs.allocate( rows * INSTANCE_ROW_BYTES );
 		entry.states = meta.rowStates ? stateSlabs.allocate( rows * STATE_BYTES ) : null;
+		entry.actors = actorSlabs.allocate( rows * SLOT_BYTES );
+		unmap( entry );
 		meta.compacted = { instances: entry.compact.binding, rowStates: entry.states?.binding };
 		DeviceDraw.rebind( meta.selection, bindings.drawBinding( meta, draw.pipeline ) );
 		arenasDirty = true;
@@ -359,7 +419,8 @@ export function createInstanceCull( ports: InstanceCullPorts ) {
 		entry.sourceStates = meta.rowStates ?? null;
 		const states = entry.states ? entry.sourceStates?.buffer : undefined;
 		return `${bufferId( entry.source.buffer )}:${bufferId( states )}:` +
-			`${bufferId( entry.compact!.binding.buffer )}:${bufferId( entry.states?.binding.buffer )}`;
+			`${bufferId( entry.compact!.binding.buffer )}:${bufferId( entry.states?.binding.buffer )}:` +
+			`${bufferId( entry.actors!.binding.buffer )}`;
 	}
 
 	/*
@@ -383,7 +444,9 @@ export function createInstanceCull( ports: InstanceCullPorts ) {
 				{ binding: BIND_SOURCE, resource: { buffer: first.source!.buffer } },
 				{ binding: BIND_COMPACT, resource: { buffer: first.compact!.binding.buffer } },
 				{ binding: BIND_SOURCE_STATES, resource: { buffer: sourceStates ?? dummy } },
-				{ binding: BIND_COMPACT_STATES, resource: { buffer: first.states?.binding.buffer ?? writtenDummy } }
+				{ binding: BIND_COMPACT_STATES, resource: { buffer: first.states?.binding.buffer ?? writtenDummy } },
+				{ binding: BIND_ACTORS, resource: { buffer: actorTable ?? dummy } },
+				{ binding: BIND_ROW_ACTORS, resource: { buffer: first.actors!.binding.buffer } }
 			]
 		} );
 	}
@@ -469,6 +532,40 @@ export function createInstanceCull( ports: InstanceCullPorts ) {
 		jobWords[at + JOB_SOURCE_STATES] = (entry.sourceStates?.offset ?? 0) / VEC4_BYTES;
 		jobWords[at + JOB_COMPACT_STATES] = (entry.states?.binding.offset ?? 0) / VEC4_BYTES;
 		jobFloats[at + JOB_SKIN] = entry.skin;
+		jobWords[at + JOB_ACTORS] = entry.actors!.binding.offset / SLOT_BYTES;
+		jobWords[at + JOB_PLACED] = entry.mapped && actorTable ? 1 : 0;
+	}
+
+	/*
+	================
+	unmap
+
+	entry's row-to-actor table holds nothing: its rows keep their source
+	matrices until the renderer maps them again.
+	================
+	*/
+	function unmap( entry: Culled ) {
+		entry.mapped = null;
+		entry.revision = -1;
+		entry.placed = false;
+		jobsDirty = true;
+	}
+
+	/*
+	================
+	writeActors
+
+	entry's rows' actor slots into its table, and whether every row has
+	one.
+	================
+	*/
+	function writeActors( entry: Culled, slots: Int32Array, revision: number ) {
+		const binding = entry.actors!.binding;
+		device.queue.writeBuffer( binding.buffer, binding.offset, slots.buffer, slots.byteOffset, slots.byteLength );
+		entry.mapped = slots;
+		entry.revision = revision;
+		entry.placed = slots.every( slot => slot !== NO_ACTOR_SLOT );
+		jobsDirty = true;
 	}
 
 	/*
@@ -517,7 +614,11 @@ export function createInstanceCull( ports: InstanceCullPorts ) {
 				compact: null,
 				states: null,
 				source: null,
-				sourceStates: null
+				sourceStates: null,
+				actors: null,
+				mapped: null,
+				revision: -1,
+				placed: false
 			};
 			culled.set( draw, entry );
 			compactTables( draw, entry );
@@ -542,6 +643,23 @@ export function createInstanceCull( ports: InstanceCullPorts ) {
 		culled: ( draw: DeviceDraw ) => culled.has( draw ),
 		/*
 		================
+		actors
+
+		The culled draw's rows' actor slots (NO_ACTOR_SLOT: a row placed
+		from its source table), at the batch's revision of them: written
+		only when the revision or the rows' storage changes. True when this
+		pass places every row from the actor table, so the renderer sends
+		no placement of its own.
+		================
+		*/
+		actors( draw: DeviceDraw, slots: Int32Array, revision: number ): boolean {
+			const entry = culled.get( draw );
+			if ( !entry || !entry.actors || slots.length > entry.capacity ) return false;
+			if ( entry.mapped !== slots || entry.revision !== revision ) writeActors( entry, slots, revision );
+			return entry.placed && !!actorTable;
+		},
+		/*
+		================
 		view
 
 		The frame's frustum and the water mirror's (or null).
@@ -559,12 +677,17 @@ export function createInstanceCull( ports: InstanceCullPorts ) {
 		encode
 
 		One dispatch an arena, one workgroup a culled draw, every frame: the
-		rows move on the GPU (placement and socket passes) as well as with
-		the view. Runs after those passes.
+		rows move on the GPU (placement and socket passes, and the actor
+		table's worlds, actors: the device's table this frame) as well as
+		with the view. Runs after those passes.
 		================
 		*/
-		encode( encoder: GPUCommandEncoder, timing?: GpuTimingFrame ) {
+		encode( encoder: GPUCommandEncoder, timing?: GpuTimingFrame, actors: GPUBuffer | null = null ) {
 			if ( disposed || !viewSet || !culled.size || !pipeline ) return;
+			if ( actors !== actorTable ) {
+				actorTable = actors;
+				arenasDirty = true;
+			}
 			viewBuffer ??= device.createBuffer( {
 				label: "instance-cull-view",
 				size: VIEW_FLOATS * 4,
@@ -599,6 +722,7 @@ export function createInstanceCull( ports: InstanceCullPorts ) {
 			culled.delete( draw );
 			if ( entry.compact ) retire( entry.compact );
 			if ( entry.states ) retire( entry.states );
+			if ( entry.actors ) retire( entry.actors );
 			const meta = registry.metadata.get( draw );
 			if ( meta ) meta.compacted = undefined;
 			freeSlots.push( entry.slot );
@@ -616,6 +740,8 @@ export function createInstanceCull( ports: InstanceCullPorts ) {
 			arenas = [];
 			compactSlabs.dispose();
 			stateSlabs.dispose();
+			actorSlabs.dispose();
+			actorTable = null;
 			for ( const buffer of [ args, jobs, viewBuffer, dummy, writtenDummy ] ) buffer?.destroy();
 			args =
 				jobs =

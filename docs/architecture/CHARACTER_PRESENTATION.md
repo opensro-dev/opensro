@@ -182,3 +182,27 @@ Both are continuous functions of time between transitions.
 
 Order of work: persistent batch membership, then actor descriptors for
 animation clocks, then movement interpolation, then retained draws.
+
+### Opaque placement from the actor table
+
+An opaque, GPU-culled character draw takes its rows' world matrices from
+the persistent actor records, not from a per-batch placement table:
+
+- Membership registers the mapping. Each batch keeps its rows' actor
+  slots (`character-draws.ts` `mapSlots`), a new array with a new
+  revision only when a row's actor or placement changes. Each culled
+  draw hands it to the cull pass (`mapActors`), which uploads it once a
+  revision (`instance-cull.ts` `actors`).
+- The cull pass places. Before it tests a row, it copies the row's
+  actor's `ACTOR_WORLD` into the source row, which shadows read, and
+  then into the compact row, which the main and mirror passes draw. A
+  row whose actor has a socket job (`ACTOR_JOB`) keeps the matrix the
+  socket pass scattered into it.
+- No placement is submitted. `placeRows` returns before
+  `placeInstances`, so the draw sends no per-draw parameter write, no
+  table upload and no dispatch. Blended, fading and portrait draws keep
+  the placement pass; their ordering is unchanged.
+
+Busy crowd, drag row, current branch, per frame: queue writes 338 -> 65,
+compute dispatches 349 -> 106, compute bind groups 348 -> 105, placement
+rows 243 -> 0 (240 placed from the actor table).

@@ -22,6 +22,11 @@ A table belongs to the batch's matrix array; the draws that copy from it
 hold it, and it retires with the last one (forget) or when the batch
 replaces its array.
 
+A GPU-culled draw whose rows map to actor slots does not come here: the
+cull pass places its rows from the actor table (instance-cull.ts), the
+one upload of each actor's placement. This pass serves the draws the
+cull does not take (blended, fading, a portrait).
+
 ===========================================================================
 */
 import type { GeometryDraw, GpuTimingFrame } from "../internal/gpu-contract";

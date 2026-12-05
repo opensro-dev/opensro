@@ -390,6 +390,16 @@ export function createGeometryResources(
 		================
 		*/
 		cullInstances: ( draw: GeometryDraw, radius: number ) => instanceCull.adopt( liveDeviceDraw( draw ), radius ),
+		/*
+		================
+		mapActors
+
+		A culled draw's rows' actor slots, so the cull pass places them from
+		the actor table (instance-cull.ts actors).
+		================
+		*/
+		mapActors: ( draw: GeometryDraw, slots: Int32Array, revision: number ) =>
+			instanceCull.actors( liveDeviceDraw( draw ), slots, revision ),
 		instanceCullAvailable: () => instanceCull.available(),
 		drawRevision: () => DeviceDraw.revision,
 		/*
@@ -615,7 +625,7 @@ export function createGeometryResources(
 			for ( const channel of socketChannels ) channel.encode( encoder, timing );
 			cloth.encode( encoder, timing );
 			particles?.encode( encoder, timing );
-			instanceCull.encode( encoder, timing );
+			instanceCull.encode( encoder, timing, actorTable?.buffer() ?? null );
 			shadows.encode( encoder, timing );
 		},
 		textureOptions( nextFiltered: boolean, nextDetail: number, nextAnisotropic?: boolean ) {

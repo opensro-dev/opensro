@@ -38,7 +38,7 @@ import type { CharacterRibbons } from "./character-ribbons";
 import { batchPoseKey, stableSlots, type CharacterRows } from "./character-rows";
 import { BODY_VOLUME_SCALE, gpuCullable } from "./character-culling";
 import type { ActorAnimation, ActorInstances, ActorScene } from "./actor-scene";
-import { ACTOR_VISIBLE_DRAWN } from "@/engine/foundation/rendering/actor-scene-layout";
+import { ACTOR_VISIBLE_DRAWN, NO_ACTOR_SLOT } from "@/engine/foundation/rendering/actor-scene-layout";
 import type { GroupFrame, MaterialClocks, PrepareFrame, PrimitiveRows } from "./character-types";
 import type { GpuSockets } from "./gpu-sockets";
 import type { RenderHooks } from "./render-hooks";
@@ -349,12 +349,73 @@ export function createCharacterDraws( ports: DrawPorts ) {
 	*/
 	function placeRows( frame: PrepareFrame, group: GroupFrame, draw: GeometryDraw ): boolean {
 		const rows = group.rows.length;
-		if ( draw.instanceCount !== rows || !frame.geometry.placeInstances ) return false;
+		if ( draw.instanceCount !== rows ) return false;
+		const probe = hooks.probe();
+		if ( mapRows( frame, group, draw ) ) {
+			probe?.characterCount( "actor-placed-rows", rows );
+			return true;
+		}
+		if ( !frame.geometry.placeInstances ) return false;
 		const first = Math.min( group.dirtyFirst, rows ), end = Math.min( group.dirtyEnd, rows );
 		if ( !frame.geometry.placeInstances( draw, group.batch.instances, first, end ) ) return false;
-		const probe = hooks.probe();
 		probe?.characterCount( "placed-rows", Math.max( 0, end - first ) );
 		return true;
+	}
+
+	/*
+	================
+	mapRows
+
+	Names draw's rows' actor slots to the cull pass (instance-cull.ts
+	actors), which then places every row from the actor table: true when
+	it does, and the draw needs no placement of its own. Every culled draw
+	maps its rows each frame it is prepared, whichever way its instances
+	were written, so no row is ever placed from another actor's record.
+	================
+	*/
+	function mapRows( frame: PrepareFrame, group: GroupFrame, draw: GeometryDraw ): boolean {
+		const slots = group.actorSlots;
+		if ( !slots || !frame.geometry.mapActors ) return false;
+		return frame.geometry.mapActors( draw, slots, group.batch.slotRevision );
+	}
+
+	/*
+	================
+	rowSlot
+
+	gid's actor slot when its placement is this frame's (actor-scene.ts
+	placed); NO_ACTOR_SLOT when the frame placed it nowhere (its row holds
+	zeros, writeRowMatrix).
+	================
+	*/
+	function rowSlot( frame: PrepareFrame, gid: number ): number {
+		return frame.transforms.has( gid ) ? scene.slotOf( gid, frame.transforms ) : NO_ACTOR_SLOT;
+	}
+
+	/*
+	================
+	mapSlots
+
+	The batch's rows' actor slots after writeBatchRows placed them, for a
+	GPU-culled batch: the same array while no row's actor or placement
+	changes, a new one with the next revision when one does. Membership,
+	not movement, changes it: a moving actor keeps its slot.
+	================
+	*/
+	function mapSlots( frame: PrepareFrame, group: GroupFrame ): Int32Array | undefined {
+		if ( !frame.geometry.mapActors || !gpuCulled( frame, group ) ) return undefined;
+		const { rows, batch } = group;
+		let changed = batch.mappedSlots.length !== rows.length;
+		for ( let i = 0; i < rows.length; i++ ) {
+			const slot = rowSlot( frame, rows[i]!.gid );
+			if ( batch.actorSlots[i] === slot ) continue;
+			batch.actorSlots[i] = slot;
+			changed = true;
+		}
+		if ( !changed ) return batch.mappedSlots;
+		batch.mappedSlots = batch.actorSlots.slice( 0, rows.length );
+		batch.slotRevision++;
+		return batch.mappedSlots;
 	}
 
 	/*
@@ -424,6 +485,7 @@ export function createCharacterDraws( ports: DrawPorts ) {
 		if ( command ) geometry.clothStep!( draw, gpu!.plan, command );
 		if ( frame.preview ) geometry.updateTransform( draw, frame.view! );
 		modifiers.updateModifiers( geometry, group, draw, p, true );
+		mapRows( frame, group, draw );
 		return draw;
 	}
 
@@ -466,6 +528,7 @@ export function createCharacterDraws( ports: DrawPorts ) {
 		}
 		if ( stream ) boneUploadBytes += geometry.updateBones( draw, stream.words, stream.revision ) ?? 0;
 		modifiers.updateModifiers( geometry, group, draw, p, true );
+		mapRows( frame, group, draw );
 		return draw;
 	}
 
@@ -560,6 +623,7 @@ export function createCharacterDraws( ports: DrawPorts ) {
 			batch,
 			capacity,
 			instancesChanged: countChanged,
+			actorSlots: undefined,
 			dirtyFirst: rows.length,
 			dirtyEnd: 0,
 			streamsPrepared: false,
@@ -640,6 +704,7 @@ export function createCharacterDraws( ports: DrawPorts ) {
 		}
 		batch.poseKey = poseKey;
 		rowWriter.writeBatchRows( frame, group );
+		group.actorSlots = mapSlots( frame, group );
 		for ( let p = 0; p < group.model.primitives.length; p++ ) output.push( drawPrimitive( frame, group, p ) );
 		countBatch( id, rows, output, outputStart );
 	}

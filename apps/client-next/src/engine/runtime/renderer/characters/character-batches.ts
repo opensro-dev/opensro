@@ -23,6 +23,7 @@ import { createPaletteStreams } from "./palette-streams";
 import { createParticleStream } from "./particle-streams";
 import type { CharacterBatch, ModelResource, PrepareFrame } from "./character-types";
 import type { RenderHooks } from "./render-hooks";
+import { NO_ACTOR_SLOT } from "@/engine/foundation/rendering/actor-scene-layout";
 
 // A variant batch key's separator after its model id (batchKey).
 const VARIANT_SEPARATOR = "\0";
@@ -65,6 +66,9 @@ function newBatch(
 		instances,
 		drawn: instances.subarray( 0, 0 ),
 		times: new Float64Array( capacity ).fill( NaN ),
+		actorSlots: new Int32Array( capacity ).fill( NO_ACTOR_SLOT ),
+		mappedSlots: new Int32Array( 0 ),
+		slotRevision: 0,
 		streams,
 		palettes: streams ?
 			streams.streams.map( s => s.data ) :

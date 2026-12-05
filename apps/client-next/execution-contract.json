@@ -958,7 +958,8 @@
 				"placeInstances",
 				"clothStep",
 				"release",
-				"cullInstances"
+				"cullInstances",
+				"mapActors"
 			]
 		},
 		{

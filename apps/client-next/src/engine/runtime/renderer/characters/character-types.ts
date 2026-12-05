@@ -102,6 +102,13 @@ export type CharacterBatch = {
 	// only when the row count changes (drawnInstances).
 	drawn: Float32Array;
 	times: Float64Array;
+	// Each row's actor slot (actor-scene.ts; NO_ACTOR_SLOT: none placed this
+	// frame), the view of the rows the draws map and its revision: changed
+	// only when a row's actor or placement does (character-draws.ts
+	// mapSlots), so a culled draw's mapping uploads once (instance-cull.ts).
+	actorSlots: Int32Array;
+	mappedSlots: Int32Array;
+	slotRevision: number;
 	palettes: Float32Array[];
 	streams?: ReturnType<typeof createPaletteStreams>;
 	// Emitted primitives' GPU presentation streams (particle-streams.ts).
@@ -182,6 +189,9 @@ export interface GroupFrame {
 	readonly batch: CharacterBatch;
 	readonly capacity: number;
 	instancesChanged: boolean;
+	// The rows' actor slots when the cull pass places them from the actor
+	// table (mapSlots); undefined when the batch is not GPU-culled.
+	actorSlots: Int32Array | undefined;
 	// The rows whose instance matrices writeBatchRows changed, one coalesced
 	// range [dirtyFirst, dirtyEnd); empty when first >= end.
 	dirtyFirst: number;
