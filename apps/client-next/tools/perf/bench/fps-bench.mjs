@@ -130,6 +130,8 @@ bench bundle is the release build with exactly those two kept:
 Every row records what it ran against (identity: dev server or bundle,
 origin, served entry URL, separate harness revision, replay capture state).
 Both boundaries are recorded; changed or unknown state invalidates the row.
+It also records the machine, browser, display (resolution, measured idle
+refresh rate) and WebGPU adapter it ran on (core/bench-environment.mjs).
 
 ===========================================================================
 */
@@ -157,6 +159,7 @@ import { assertDrawn, captureFrames, holdSnow, judgeFrames, RAIN_MODE, SNOW_MODE
 import { cleanupCombat } from "../core/combat-cleanup.mjs";
 import { recordResidue, serverMonsters } from "../core/combat-residue.mjs";
 import { processCosts } from "../core/trace.mjs";
+import { benchEnvironment } from "../core/bench-environment.mjs";
 
 const REPO_ROOT = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), "../../../../.." );
 const GOAL_FPS = 500;
@@ -598,6 +601,8 @@ async function session( options, location, results ) {
 			);
 			verifyServedCommit( identity, options.expectCommit );
 			verifyServedAssets( identity, options.expectAssets );
+			// P0.4: the machine, browser, display and GPU, read idle before the window.
+			const environment = await benchEnvironment( client.page );
 			const gpuCursor = options.gpuTime ? await gpuTimingCursor( client.page ) : null;
 			await captures.start();
 			capturing = true;
@@ -636,6 +641,7 @@ async function session( options, location, results ) {
 			result.cpuRate = options.cpuRate;
 			result.shadowDetail = options.shadowDetail;
 			result.identity = identity;
+			result.environment = environment;
 			result.v1696ui = options.v1696ui;
 			// The activity's evidence as the window ended: what ran, its seed and
 			// what the server answered, so a standing row never reads as a living one.
