@@ -384,7 +384,7 @@ export function createGpuSockets( poses: CharacterPoses ) {
 		const pose = streams && poses.resident( holderGids[i]!, holderModels[i]! );
 		const slot = pose ? streams!.gpuSlot( pose ) : -1;
 		if ( slot < 0 ) return false;
-		jobs.sources[i] = streams!.boneSource();
+		jobs.sources[i] = pose!;
 		jobs.slots[i] = slot;
 		return true;
 	}

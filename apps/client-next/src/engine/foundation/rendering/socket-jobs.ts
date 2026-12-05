@@ -55,8 +55,8 @@ const DIAGONAL = [ 0, 5, 10, 15 ] as const;
 ================
 SocketJobs
 
-One frame's jobs. sources[i] is the palette stream (palette-streams.ts
-data) whose GPU bone transforms hold job i's holder at slots[i], and
+One frame's jobs. sources[i] is job i's holder's skeletal sample (its
+pose, device/animation.ts skeleton), slots[i] its palette slot, and
 nodes[i] its node; a job without SOCKET_FLAG_BONE reads no bone. Targets
 name the instance rows (draw, row) a job's world is copied into.
 ================
@@ -64,7 +64,7 @@ name the instance rows (draw, row) a job's world is copied into.
 export type SocketJobs<D = unknown> = {
 	count: number;
 	records: Float32Array;
-	sources: (Float32Array | null)[];
+	sources: (object | null)[];
 	slots: Int32Array;
 	nodes: Int32Array;
 	levels: Uint8Array;

@@ -310,8 +310,9 @@ export function createSocketPass(
 	================
 	gatherBones
 
-	Copies each bone job's node of its holder's slot into gathered[i]. A
-	stream the GPU no longer animates leaves the job's bone as it was.
+	Copies each bone job's node of its holder's skeletal sample into
+	gathered[i]: the one evaluation every palette of the pose reads too. A
+	sample the GPU never evaluated leaves the job's bone as it was.
 	================
 	*/
 	function gatherBones( encoder: GPUCommandEncoder, jobs: SocketJobs ) {
@@ -319,9 +320,9 @@ export function createSocketPass(
 			const flags = jobs.records[i * SOCKET_JOB_FLOATS + SOCKET_JOB_FLAGS]!;
 			const source = jobs.sources[i];
 			if ( !(flags & SOCKET_FLAG_BONE) || !source ) continue;
-			const bones = animation.transforms( source );
+			const bones = animation.skeleton( source );
 			if ( !bones || jobs.nodes[i]! >= bones.nodes ) continue;
-			const at = (jobs.slots[i]! * bones.nodes + jobs.nodes[i]!) * MATRIX_BYTES;
+			const at = (bones.base + jobs.nodes[i]!) * MATRIX_BYTES;
 			encoder.copyBufferToBuffer( bones.buffer, at, gathered!, i * MATRIX_BYTES, MATRIX_BYTES );
 		}
 	}

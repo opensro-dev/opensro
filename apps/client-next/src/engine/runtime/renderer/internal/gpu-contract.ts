@@ -484,6 +484,27 @@ export interface DrawRelease {
 }
 /*
 ================
+GpuBonesRequest
+
+One palette stream's GPU sampling. source is the stream's palette words,
+a slot a pose; a null sample is a CPU-owned slot already written there.
+owners[i] names slot i's skeletal sample (its pose) and versions[i] that
+pose's revision: a sample is evaluated once a revision, however many
+streams, primitives or consumers read it (device/animation.ts).
+================
+*/
+export type GpuBonesRequest = {
+	source: Float32Array;
+	model: import("@/engine/contracts/character").CharacterModel;
+	primitive: import("@/engine/contracts/character").CharacterPrimitive;
+	samples: readonly (import("@/engine/contracts/character").CharacterGpuSample | null)[];
+	owners: readonly object[];
+	versions: ArrayLike<number>;
+	revision: number;
+};
+
+/*
+================
 GeometryCommands
 ================
 */
@@ -523,14 +544,8 @@ export interface GeometryCommands {
 	// (device/particle-shader.ts advanceTicks): its pipeline is built.
 	particleTicks?(): boolean;
 	clothStep?( draw: GeometryDraw, plan: ClothGpuPlan, command: ClothCommand ): boolean;
-	// Null samples are CPU-owned slots already materialized in source; GPU samples preserve their canonical indices.
-	prepareGpuBones?(
-		source: Float32Array,
-		model: import("@/engine/contracts/character").CharacterModel,
-		primitive: import("@/engine/contracts/character").CharacterPrimitive,
-		samples: readonly (import("@/engine/contracts/character").CharacterGpuSample | null)[],
-		revision: number
-	): boolean;
+	// Queues request's palette (GpuBonesRequest); false leaves it to the CPU.
+	prepareGpuBones?( request: GpuBonesRequest ): boolean;
 	gpuAnimationStats?(): {
 		enabled: boolean;
 		ready: boolean;

@@ -25,7 +25,6 @@ encode from prepare in a fixed order.
 
 ===========================================================================
 */
-import type { CharacterGpuSample, CharacterModel, CharacterPrimitive } from "@/engine/contracts/character";
 import type { Geometry } from "@/engine/contracts/geometry";
 import type { GpuWork } from "@/engine/foundation/rendering/gpu-work";
 import { INSTANCE_ROW_BYTES } from "@/engine/foundation/rendering/geometry-instances";
@@ -33,6 +32,7 @@ import type {
 	CharacterShadowRequest,
 	GeometryCommands,
 	GeometryDraw,
+	GpuBonesRequest,
 	GpuTimingFrame,
 	ImageDraw,
 	InstanceRows,
@@ -247,15 +247,7 @@ export function createGeometryResources(
 		return {
 			gpuAnimationStats: () => ({ ...skeletal.stats(), cpuUploadBytes: palettes.cpuUploadBytes() }),
 			socketChannel: () => socketChannel( skeletal ),
-			prepareGpuBones(
-				source: Float32Array,
-				model: CharacterModel,
-				primitive: CharacterPrimitive,
-				samples: readonly (CharacterGpuSample | null)[],
-				revision: number
-			) {
-				return palettes.prepareGpuBones( source, model, primitive, samples, revision );
-			}
+			prepareGpuBones: ( request: GpuBonesRequest ) => palettes.prepareGpuBones( request )
 		};
 	}
 

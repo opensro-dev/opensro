@@ -12,7 +12,8 @@ the slots it refused, so the two own disjoint canonical slots.
 
 ===========================================================================
 */
-import type { CharacterGpuSample, CharacterModel, CharacterPrimitive } from "@/engine/contracts/character";
+import type { CharacterGpuSample, CharacterPrimitive } from "@/engine/contracts/character";
+import type { GpuBonesRequest } from "../internal/gpu-contract";
 import type { createGpuAnimationResources } from "./animation";
 import type { Retire } from "./retirement";
 import type { GeometryStores } from "./geometry-stores";
@@ -154,19 +155,13 @@ export function createSharedPalettes( ports: PalettePorts ) {
 		batch declined. An unchanged revision is already in place.
 		================
 		*/
-		prepareGpuBones(
-			source: Float32Array,
-			model: CharacterModel,
-			primitive: CharacterPrimitive,
-			samples: readonly Sample[],
-			revision: number
-		): boolean {
+		prepareGpuBones( request: GpuBonesRequest ): boolean {
 			current();
-			const palette = acquire( source );
+			const palette = acquire( request.source ), revision = request.revision;
 			if ( !validRevision( revision, palette.revision ) ) throw Error( "Invalid GPU palette revision" );
 			if ( palette.revision === revision ) return true;
-			if ( !animation!.prepare( source, palette.buffer, model, primitive, samples ) ) return false;
-			writeRefused( palette, primitive, samples );
+			if ( !animation!.prepare( request, palette.buffer ) ) return false;
+			writeRefused( palette, request.primitive, request.samples );
 			palette.revision = revision;
 			return true;
 		},

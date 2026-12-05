@@ -112,7 +112,11 @@ const geometryParts = [
 const socketPass = runtime + "renderer/device/socket-pass.ts";
 const clothPass = runtime + "renderer/device/cloth-pass.ts";
 const placementPass = runtime + "renderer/device/placement-pass.ts";
-const characterPasses = [ socketPass, clothPass, placementPass ];
+// The skeletal samples: one evaluation a pose, into the shared bone arena,
+// on the animation owner's encoder (animation.ts).
+const skeletalSamples = runtime + "renderer/device/skeletal-samples.ts";
+const boneArena = runtime + "renderer/device/bone-arena.ts";
+const characterPasses = [ socketPass, clothPass, placementPass, skeletalSamples, boneArena ];
 // The particle pass's resident material frame tables (#4692).
 const particleMaterials = runtime + "renderer/device/particle-materials.ts";
 const geometryUploads = runtime + "renderer/device/geometry-uploads.ts";

@@ -11,7 +11,7 @@ the GPU sampling source, not the binding layout or retained buffer identity.
 import type { CharacterGpuSample, CharacterModel } from "@/engine/contracts/character";
 import type { createCharacterPose } from "@/engine/foundation/animation/animation-pose";
 import { paletteBindings } from "@/engine/foundation/animation/palette-bindings";
-import type { GeometryCommands } from "../internal/gpu-contract";
+import type { GeometryCommands, GpuBonesRequest } from "../internal/gpu-contract";
 // Floats in one palette matrix.
 const PALETTE_FLOATS = 16;
 // The diagonal words of a 4x4 matrix.
@@ -90,6 +90,11 @@ export function createPaletteStreams( model: CharacterModel, capacity: number ) 
 	// Why each pose of the last update drew without a palette: the GPU pass
 	// refused it (gpuRefusal) or declined its batch. Reused every update.
 	const refusals: string[] = [];
+	// Each distinct pose's revision, and the request handed to the GPU pass:
+	// both reused every update. A pose is its skeletal sample's owner, so
+	// every stream of every batch drawing it shares one evaluation.
+	const versions: number[] = [];
+	let request: GpuBonesRequest | undefined;
 	/*
 	================
 	collect
@@ -148,12 +153,40 @@ export function createPaletteStreams( model: CharacterModel, capacity: number ) 
 		// admitted) is its bind palette, just written: the pass has nothing
 		// to sample and would decline it (#5658).
 		if ( samples.every( sample => sample === null ) ) return;
-		if ( gpu( stream.data, source, stream.primitive, samples, stream.revision + 1 ) ) {
+		if ( gpu( bonesRequest( stream, samples, source ) ) ) {
 			for ( let i = 0; i < ordered.length; i++ ) stream.sampled[i] = samples[i] === null ? 0 : 1;
 			return;
 		}
 		refusals.push( "batch declined" );
 		writeIdentity( stream.data, 0, ordered.length * stream.primitive.joints.length );
+	}
+	/*
+	================
+	bonesRequest
+
+	The reused request for stream's GPU sampling at its next revision.
+	================
+	*/
+	function bonesRequest(
+		stream: Stream,
+		samples: readonly (CharacterGpuSample | null)[],
+		source: CharacterModel
+	): GpuBonesRequest {
+		request ??= {
+			source: stream.data,
+			model: source,
+			primitive: stream.primitive,
+			samples,
+			owners: ordered,
+			versions,
+			revision: 0
+		};
+		request.source = stream.data;
+		request.model = source;
+		request.primitive = stream.primitive;
+		request.samples = samples;
+		request.revision = stream.revision + 1;
+		return request;
 	}
 	/*
 	================
@@ -200,9 +233,10 @@ export function createPaletteStreams( model: CharacterModel, capacity: number ) 
 		================
 		gpuSlot
 
-		The slot of pose in the GPU bone transforms of boneSource, or -1 when
-		the GPU pass did not sample it (a CPU pose, a refused or declined
-		one, or a pose this batch does not hold).
+		The slot of pose in this batch's GPU palettes, or -1 when the GPU pass
+		did not sample it (a CPU pose, a refused or declined one, or a pose
+		this batch does not hold). A sampled pose's bones are its skeletal
+		sample's (device/animation.ts skeleton, keyed by the pose).
 		================
 		*/
 		gpuSlot( pose: Pose ): number {
@@ -210,14 +244,6 @@ export function createPaletteStreams( model: CharacterModel, capacity: number ) 
 			if ( slot === undefined || !boneStream || !boneStream.sampled[slot] ) return -1;
 			return boneStream.previous[slot] === pose ? slot : -1;
 		},
-		/*
-		================
-		boneSource
-
-		The palette source whose GPU bone transforms gpuSlot indexes.
-		================
-		*/
-		boneSource: (): Float32Array | null => boneStream?.data ?? null,
 		/*
 		================
 		update
@@ -236,6 +262,8 @@ export function createPaletteStreams( model: CharacterModel, capacity: number ) 
 			refusals.length = 0;
 			collect( poses );
 			const samples = gpu ? ordered.map( pose => pose.gpuSample() ) : [];
+			versions.length = ordered.length;
+			for ( let i = 0; i < ordered.length; i++ ) versions[i] = ordered[i]!.revision();
 			// A pose with no sample and no refusal is its model's bind pose
 			// (a model with no clips, animation-pose.ts gpuRefusal).
 			for ( let i = 0; i < samples.length; i++ ) {
