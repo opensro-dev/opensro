@@ -221,14 +221,20 @@ without changing skeleton storage, the selected layers or their revision.
 ================
 gpuRefusal / gpuSample
 
-The GPU skeleton pass's view of this pose (gpu-pose-layers.ts).
+The GPU skeleton pass's view of this pose (gpu-pose-layers.ts). A pose
+with no clip admitted (a guild flag's one-joint skin has none) has no
+pose but its bind pose, which is what a pose without a sample draws: it
+is no refusal. Refused as "no clip", it threw in the portrait viewer's
+development build and failed every asset build that drew a guild flag
+(#5658).
 ================
 	*/
 	function gpuRefusal(): string | null {
+		if ( clips.size === 0 ) return null;
 		return gpuPoseRefusal( resolved, clipRefusals );
 	}
 	function gpuSample(): CharacterGpuSample | null {
-		if ( gpuRefusal() ) return null;
+		if ( clips.size === 0 || gpuRefusal() ) return null;
 		sampleRequest.volume = volume;
 		sampleRequest.female = female;
 		sampleRequest.rotatedNode = rotatedNode;

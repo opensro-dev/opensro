@@ -199,8 +199,11 @@ export function createPaletteStreams( model: CharacterModel, capacity: number ) 
 			refusals.length = 0;
 			collect( poses );
 			const samples = gpu ? ordered.map( pose => pose.gpuSample() ) : [];
+			// A pose with no sample and no refusal is its model's bind pose
+			// (a model with no clips, animation-pose.ts gpuRefusal).
 			for ( let i = 0; i < samples.length; i++ ) {
-				if ( samples[i] === null ) refusals.push( ordered[i]!.gpuRefusal() ?? "unknown" );
+				const refusal = samples[i] === null ? ordered[i]!.gpuRefusal() : null;
+				if ( refusal ) refusals.push( refusal );
 			}
 			for ( const stream of canonical.values() ) {
 				const changed = changedSince( stream );
