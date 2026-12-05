@@ -16,7 +16,7 @@ import { createAttachmentBindPose } from "./equipment-sockets";
 
 // An attached equipment branch's node name pattern; the capture is its
 // marker (a string: shared module state is a literal, never a RegExp).
-const EQUIPMENT_MARKER = "^equipment:\d+:[^:]+:(.+)$";
+const EQUIPMENT_MARKER = "^equipment:\\d+:[^:]+:(.+)$";
 // A branch's own root, never a marker.
 const BRANCH_ROOT = "$root";
 // A 4x4 matrix's column stride and its rotation's size.

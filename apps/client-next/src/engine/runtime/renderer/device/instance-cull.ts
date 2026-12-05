@@ -73,7 +73,8 @@ const BIND_SOURCE_STATES = 6;
 const BIND_COMPACT_STATES = 7;
 // The material's first vec4s the pass reads: skin is the third.
 const MATERIAL_BYTES = 48;
-// A placeholder row-state pair for a draw without row states.
+// Placeholder row states for a draw without them: one read, one written.
+// A pass may not bind one buffer as both (a writable usage beside another).
 const DUMMY_BYTES = 256;
 
 const shader = /* wgsl */ `
@@ -180,7 +181,7 @@ export function createInstanceCull( ports: InstanceCullPorts ) {
 	const culled = new Map<DeviceDraw, Culled>(), freeSlots: number[] = [];
 	let capacity = 0, top = 0, args: GPUBuffer | null = null, jobs: GPUBuffer | null = null;
 	let argWords = new Uint32Array( 0 ), jobWords = new Uint32Array( 0 ), jobFloats = new Float32Array( 0 );
-	let viewBuffer: GPUBuffer | null = null, dummy: GPUBuffer | null = null;
+	let viewBuffer: GPUBuffer | null = null, dummy: GPUBuffer | null = null, writtenDummy: GPUBuffer | null = null;
 	const view = new Float32Array( VIEW_FLOATS ), viewWords = new Uint32Array( view.buffer );
 	let viewSet = false, dispatches = 0;
 	// As object-cull.ts: compiled inside the chain, so a device that cannot
@@ -313,6 +314,7 @@ export function createInstanceCull( ports: InstanceCullPorts ) {
 			entry.boundStates === (meta.rowStates ?? null) && entry.boundArgs === args;
 		if ( fresh ) return entry.binding!;
 		dummy ??= table( "instance-cull-dummy", DUMMY_BYTES );
+		writtenDummy ??= table( "instance-cull-written-dummy", DUMMY_BYTES );
 		entry.boundSource = meta.instances;
 		entry.boundStates = meta.rowStates ?? null;
 		entry.boundArgs = args;
@@ -327,7 +329,7 @@ export function createInstanceCull( ports: InstanceCullPorts ) {
 				{ binding: BIND_COMPACT, resource: { buffer: entry.compact } },
 				{ binding: BIND_MATERIAL, resource: { ...meta.material, size: MATERIAL_BYTES } },
 				{ binding: BIND_SOURCE_STATES, resource: meta.rowStates ?? { buffer: dummy } },
-				{ binding: BIND_COMPACT_STATES, resource: { buffer: entry.states ?? dummy } }
+				{ binding: BIND_COMPACT_STATES, resource: { buffer: entry.states ?? writtenDummy } }
 			]
 		} );
 		return entry.binding;
@@ -463,11 +465,12 @@ export function createInstanceCull( ports: InstanceCullPorts ) {
 				entry.states?.destroy();
 			}
 			culled.clear();
-			for ( const buffer of [ args, jobs, viewBuffer, dummy ] ) buffer?.destroy();
+			for ( const buffer of [ args, jobs, viewBuffer, dummy, writtenDummy ] ) buffer?.destroy();
 			args =
 				jobs =
 				viewBuffer =
 				dummy =
+				writtenDummy =
 					null;
 		}
 	};

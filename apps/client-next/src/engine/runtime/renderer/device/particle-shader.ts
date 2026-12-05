@@ -102,13 +102,15 @@ const REGION_SIZE = 1920.0;
 
 // regionOffsetXZ( current, captured ): zero when either is a dungeon.
 fn regionShift( current: f32, captured: f32 ) -> vec3f {
-	let from = u32( current );
-	let to = u32( captured );
-	if ( ( ( from | to ) & DUNGEON_REGION ) != 0u ) {
+	let currentRegion = u32( current );
+	let capturedRegion = u32( captured );
+	if ( ( ( currentRegion | capturedRegion ) & DUNGEON_REGION ) != 0u ) {
 		return vec3f( 0.0 );
 	}
-	let dx = f32( i32( to & SECTOR_X ) - i32( from & SECTOR_X ) );
-	let dz = f32( i32( ( to >> SECTOR_Y_SHIFT ) & SECTOR_Y ) - i32( ( from >> SECTOR_Y_SHIFT ) & SECTOR_Y ) );
+	let dx = f32( i32( capturedRegion & SECTOR_X ) - i32( currentRegion & SECTOR_X ) );
+	let capturedY = ( capturedRegion >> SECTOR_Y_SHIFT ) & SECTOR_Y;
+	let currentY = ( currentRegion >> SECTOR_Y_SHIFT ) & SECTOR_Y;
+	let dz = f32( i32( capturedY ) - i32( currentY ) );
 	return vec3f( dx, 0.0, dz ) * REGION_SIZE;
 }
 
@@ -183,8 +185,8 @@ fn attract( block: u32, flags: u32, n: u32, position: vec3f, velocity: vec3f ) -
 // from its tick to tick, the last tick's motion kept for presentation.
 fn advanceTicks( base: u32, tick: u32, block: u32 ) {
 	let state = records[base + 6u];
-	let from = u32( state.w );
-	if ( tick <= from ) {
+	let ticked = u32( state.w );
+	if ( tick <= ticked ) {
 		return;
 	}
 	let header = programAt( block, 0u );
@@ -202,7 +204,7 @@ fn advanceTicks( base: u32, tick: u32, block: u32 ) {
 	var rotation = mat4x4f( records[base + 10u], records[base + 11u], records[base + 12u], records[base + 13u] );
 	var previousPosition = position;
 	var previousScale = scale;
-	for ( var n = from; n < tick; n++ ) {
+	for ( var n = ticked; n < tick; n++ ) {
 		if ( n + 1u == tick ) {
 			previousPosition = position;
 			previousScale = scale;
