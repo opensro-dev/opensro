@@ -329,6 +329,8 @@ as natively; a good with no reference row never marks the page.
 	const rentRefs = new Set<number>();
 	const icons = new Map<number, string>();
 	const codenames = new Map<number, string>();
+	// codename -> refObjId, rebuilt from codenames when it grows (referenceByCodename).
+	const byCodename = new Map<string, number>();
 	const tooltipRefs = new Map<number, ItemTooltipReference>();
 	// Every reference row a delta taught this session (the commerce seed,
 	// ground drops, stalls, exchanges), held until a new login retires
@@ -1041,6 +1043,37 @@ A reference's name and icon by id, for rows that are no item (the forge).
 		*/
 		reference( refObjId: number ) {
 			return { name: names.get( refObjId ), icon: icons.get( refObjId ) };
+		},
+		/*
+================
+referenceByCodename
+
+A reference's display name and icon by codename, for rows that name an
+item the bag may never have held (the attendance rewards); undefined
+for a codename this client was never told about. The index is rebuilt
+when the reference tables grow.
+================
+		*/
+		referenceByCodename( codename: string ): { name: string; icon?: string; } | undefined {
+			if ( byCodename.size !== codenames.size ) {
+				byCodename.clear();
+				for ( const [refObjId, name] of codenames ) byCodename.set( name, refObjId );
+			}
+			const refObjId = byCodename.get( codename );
+			if ( refObjId === undefined ) return undefined;
+			const icon = icons.get( refObjId );
+			return { name: names.get( refObjId ) ?? "", ...(icon === undefined ? {} : { icon }) };
+		},
+		/*
+================
+referenceVersion
+
+Rises whenever a reference table grows, so a cached presentation built
+from referenceByCodename knows to rebuild.
+================
+		*/
+		referenceVersion(): number {
+			return codenames.size + icons.size + names.size;
 		},
 		/*
 ================

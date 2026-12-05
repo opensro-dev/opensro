@@ -657,3 +657,23 @@ developer tool.
 .sro-market-toggle[hidden] {
 	display: none;
 }
+/*
+The attendance calendar's button (port-only, #3255): the market button's
+gilding, with a red dot in its corner while today is not checked in.
+*/
+.sro-attendance-toggle {
+	position: relative;
+}
+.sro-attendance-toggle__dot {
+	position: absolute;
+	top: 1px;
+	right: 1px;
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: #ff4a3a;
+	box-shadow: 0 0 3px rgba(255, 74, 58, 0.8);
+}
+.sro-attendance-toggle__dot[hidden] {
+	display: none;
+}

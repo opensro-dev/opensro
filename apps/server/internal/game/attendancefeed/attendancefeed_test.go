@@ -8,11 +8,13 @@ attendancefeed_test.go - first sight, changed bytes only, the day turn
 package attendancefeed
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"testing"
 	"time"
 
+	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/platform/attendance"
 )
 
@@ -114,5 +116,35 @@ func TestTickTurnsTheDayAndForgets(t *testing.T) {
 	ledger.fail = false
 	if out := feed.Tick(4*pollIntervalMs, sessions); out["a"] == nil {
 		t.Fatal("a returning session got no first sight")
+	}
+}
+
+/*
+================
+TestSnapshotCarriesTheRewardTable
+
+The snapshot's tier lists are the ledger's tables: every tier's days,
+and each item with its count (the 16-day continuity tier pays three).
+================
+*/
+func TestSnapshotCarriesTheRewardTable(t *testing.T) {
+	at := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+	got := Snapshot(attendance.Month{}, at)
+	want := wire.EncodeAttendanceSnapshot(wire.AttendanceSnapshot{
+		MonthKey: 202612, Today: 5, DaysInMonth: 31,
+		ContinuityTiers:   attendanceTiers(attendance.ContinuityTiers[:]),
+		AccumulationTiers: attendanceTiers(attendance.AccumulationTiers[:]),
+		NextResetMs:       attendance.NextReset(at).UnixMilli(),
+		ServerNowMs:       at.UnixMilli(),
+	})
+	if !bytes.Equal(got, want) {
+		t.Fatalf("snapshot % x\nwant     % x", got, want)
+	}
+	tiers := attendanceTiers(attendance.ContinuityTiers[:])
+	if len(tiers) != 5 || tiers[2].Days != 16 || len(tiers[2].Rewards) != 1 {
+		t.Fatalf("continuity tiers %+v", tiers)
+	}
+	if reward := tiers[2].Rewards[0]; reward.Codename != "ITEM_MALL_HWAN" || reward.Count != 6 {
+		t.Fatalf("16-day item %+v, want 6 ITEM_MALL_HWAN", reward)
 	}
 }

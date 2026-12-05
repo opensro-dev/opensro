@@ -13,15 +13,18 @@ Snapshot body, little-endian (see the server wire,
 internal/game/item/wire/attendance.go): u32 monthKey (YYYYMM), u8 today
 (1..31), u8 daysInMonth, u32 checked (bit d-1 for day d), u8
 continuityClaimed, u8 accumulationClaimed (bit i for tier i), u8
-continuityTiers then that many (u8 days, u16 rewardLen, reward ASCII),
-u8 accumulationTiers then the same, u64 nextResetMs, u64 serverNowMs.
+continuityTiers then that many tiers, u8 accumulationTiers then the
+same, u64 nextResetMs, u64 serverNowMs. A tier is u8 days, u8 items,
+then that many (u16 count, u16 codenameLen, codename UTF-8): release
+protocol 29's attendance contract 1, where protocol 28 carried one
+codename per tier.
 
 Request body: empty or u8 0 checks in today; u8 1, u8 tier claims a
 continuity tier; u8 2, u8 tier claims an accumulation tier.
 
 ===========================================================================
 */
-import type { AttendanceFeed, AttendanceTier } from "@/engine/contracts/attendance";
+import type { AttendanceFeed, AttendanceReward, AttendanceTier } from "@/engine/contracts/attendance";
 import type { WireFrame } from "@/engine/contracts/network";
 import { viewOf } from "@/engine/foundation/binary/byte-view";
 
@@ -37,9 +40,53 @@ export const ATTENDANCE_MAX_TIERS = 8;
 // u32 monthKey, u8 today, u8 daysInMonth, u32 checked, two u8 claim masks.
 const HEAD_BYTES = 12;
 const CLOCK_BYTES = 16;
+// A tier's head: u8 days, u8 items.
+const TIER_HEAD_BYTES = 2;
+// An item's head: u16 count, u16 codenameLen.
+const ITEM_HEAD_BYTES = 4;
+// Between a reward's count and its name.
+const COUNT_MARK = "x ";
+// A reward hover id: the prefix, then column:tier (a tier's line) or
+// column:tier:item (one item).
+const REWARD_ID_PREFIX = "attendance-reward:";
+const TIER_ID_PARTS = 2;
+const ITEM_ID_PARTS = 3;
+// An item tooltip's second line, before the count; a tier tooltip's
+// heading, after the days.
+const COUNT_LINE = "Count: ";
+const DAYS_WORD = " days";
 
 export type AttendanceSnapshotFields = Omit<AttendanceFeed, "revision">;
 export type AttendanceColumn = "continuity" | "accumulation";
+
+/*
+================
+readRewards
+
+One tier's items at `at`; returns them and the offset past them. A
+truncated or non-UTF-8 item is a protocol error.
+================
+*/
+function readRewards( p: Uint8Array, at: number, count: number ): { rewards: AttendanceReward[]; next: number; } {
+	const v = viewOf( p );
+	const rewards: AttendanceReward[] = [];
+	for ( let i = 0; i < count; i++ ) {
+		if ( at + ITEM_HEAD_BYTES > p.length ) throw new Error( "Truncated attendance snapshot" );
+		const itemCount = v.getUint16( at, true );
+		const length = v.getUint16( at + 2, true );
+		at += ITEM_HEAD_BYTES;
+		if ( at + length > p.length ) throw new Error( "Truncated attendance snapshot" );
+		let codename: string;
+		try {
+			codename = new TextDecoder( "utf-8", { fatal: true } ).decode( p.subarray( at, at + length ) );
+		} catch {
+			throw new Error( "Invalid attendance reward" );
+		}
+		rewards.push( { codename, count: itemCount } );
+		at += length;
+	}
+	return { rewards, next: at };
+}
 
 /*
 ================
@@ -53,25 +100,97 @@ function readTiers( p: Uint8Array, at: number ): { tiers: AttendanceTier[]; next
 	if ( at + 1 > p.length ) throw new Error( "Truncated attendance snapshot" );
 	const count = p[at]!;
 	if ( count > ATTENDANCE_MAX_TIERS ) throw new Error( "Invalid attendance tier count" );
-	const v = viewOf( p );
 	const tiers: AttendanceTier[] = [];
 	at += 1;
 	for ( let i = 0; i < count; i++ ) {
-		if ( at + 3 > p.length ) throw new Error( "Truncated attendance snapshot" );
+		if ( at + TIER_HEAD_BYTES > p.length ) throw new Error( "Truncated attendance snapshot" );
 		const days = p[at]!;
-		const length = v.getUint16( at + 1, true );
-		at += 3;
-		if ( at + length > p.length ) throw new Error( "Truncated attendance snapshot" );
-		let reward: string;
-		try {
-			reward = new TextDecoder( "utf-8", { fatal: true } ).decode( p.subarray( at, at + length ) );
-		} catch {
-			throw new Error( "Invalid attendance reward" );
-		}
-		tiers.push( { days, reward } );
-		at += length;
+		const items = readRewards( p, at + TIER_HEAD_BYTES, p[at + 1]! );
+		tiers.push( { days, rewards: items.rewards } );
+		at = items.next;
 	}
 	return { tiers, next: at };
+}
+
+/*
+================
+AttendanceItemName
+
+Resolves a reward to its display name (the reference's English name
+the worker filled in); the codename where none is given.
+================
+*/
+export type AttendanceItemName = ( reward: AttendanceReward ) => string;
+
+/*
+================
+attendanceRewardLabel
+
+One item as a reward row shows it: "12x Pandora's Box" (the count first,
+so a cut-off line still says how many). Without a name resolver the
+codename stands in.
+================
+*/
+export function attendanceRewardLabel( reward: AttendanceReward, name?: AttendanceItemName ): string {
+	return reward.count + COUNT_MARK + (name ? name( reward ) : reward.codename);
+}
+
+/*
+================
+attendanceTierLabel
+
+A tier's items on one line, comma-separated, for a row with room for
+one line only.
+================
+*/
+export function attendanceTierLabel( tier: AttendanceTier, name?: AttendanceItemName ): string {
+	return tier.rewards.map( reward => attendanceRewardLabel( reward, name ) ).join( ", " );
+}
+
+/*
+================
+attendanceRewardId
+
+The hover id over one reward item (column:tier:item), or over a whole
+tier's line when itemIndex is left out (column:tier). Both skins
+register it; attendanceTooltip reads it back, so a name the row cuts
+short is whole in the tooltip.
+================
+*/
+export function attendanceRewardId( column: AttendanceColumn, tierIndex: number, itemIndex?: number ): string {
+	const tier = REWARD_ID_PREFIX + column + ":" + tierIndex;
+	return itemIndex === undefined ? tier : tier + ":" + itemIndex;
+}
+
+/*
+================
+attendanceTooltip
+
+The tooltip lines of a reward hover id in this feed: one item's name,
+then how many the tier pays; a whole tier's days, then each item's full
+label. Undefined for any other id or a tier or item the feed lacks.
+================
+*/
+export function attendanceTooltip(
+	feed: AttendanceFeed | null,
+	id: string,
+	name?: AttendanceItemName
+): string[] | undefined {
+	if ( !feed || !id.startsWith( REWARD_ID_PREFIX ) ) return undefined;
+	const parts = id.slice( REWARD_ID_PREFIX.length ).split( ":" );
+	const tiers = parts[0] === "continuity" ?
+		feed.continuityTiers :
+		parts[0] === "accumulation" ?
+		feed.accumulationTiers :
+		undefined;
+	const tier = tiers?.[Number( parts[1] )];
+	if ( !tier ) return undefined;
+	if ( parts.length === TIER_ID_PARTS ) {
+		return [ tier.days + DAYS_WORD, ...tier.rewards.map( reward => attendanceRewardLabel( reward, name ) ) ];
+	}
+	const reward = parts.length === ITEM_ID_PARTS ? tier.rewards[Number( parts[2] )] : undefined;
+	if ( !reward ) return undefined;
+	return [ name ? name( reward ) : reward.codename, COUNT_LINE + reward.count ];
 }
 
 /*

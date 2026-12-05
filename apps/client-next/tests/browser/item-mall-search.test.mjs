@@ -28,7 +28,7 @@ test( "Item Mall search field deletes with Backspace and Delete", { timeout: 120
 		);
 		await page.evaluate( async () => {
 			localStorage.setItem(
-				"sro:v1150:experimental-options:3",
+				"sro:v1150:experimental-options:4",
 				JSON.stringify( { mallCategories: true } )
 			);
 			const { runtime } = await import( "/src/bootstrap.ts" );
