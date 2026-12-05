@@ -23,6 +23,7 @@ import (
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/action"
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/loot"
 	"opensro.online/server/internal/game/progression"
 	"opensro.online/server/internal/game/quest"
@@ -424,6 +425,7 @@ func openAuthorityPlane(
 		BenchmarkFixtureControl: os.Getenv(agentapi.EnvBenchmarkFixtureControl) == "1",
 		LevelCap:                levelCap,
 		Skill:                   benchmarkSkills(textdata.Skills),
+		WeaponEquipper:          benchmarkWeapons(textdata.Items),
 		OldestProtocol:          shardOldestProtocol(),
 	}
 	config.CharacterInPlay = func(divisionID, characterName string) bool {
@@ -698,4 +700,57 @@ func shardOldestProtocol() int {
 		return releaseprotocol.ArenaProtocol
 	}
 	return releaseprotocol.Oldest
+}
+
+/*
+================
+benchmarkWeapons
+
+The fixture's loadout weapon (agentapi.WeaponEquipper): the item must be
+a weapon in itemdata and pass the game's own equip gate for the character
+(action.EquipRefusal: race, level, gender, mastery). Its row is a fresh
+item, as the creation roster grants one.
+================
+*/
+func benchmarkWeapons(items *enterworld.TextdataItems) agentapi.WeaponEquipper {
+	return func(character *domain.Character, codename string) (domain.InventoryRow, string) {
+		return benchmarkWeapon(items, character, codename)
+	}
+}
+
+/*
+================
+benchmarkWeapon
+================
+*/
+func benchmarkWeapon(items *enterworld.TextdataItems, character *domain.Character, codename string) (domain.InventoryRow, string) {
+	ref, ok := items.ItemRefByCodename(codename)
+	if !ok || ref == nil {
+		return domain.InventoryRow{}, "unknownItem"
+	}
+	typeFlags := ref.TypeFlags()
+	if socket, ok := inventory.EquipSocketForTypeFlags(typeFlags); !ok || socket != inventory.SocketWeapon {
+		return domain.InventoryRow{}, "notWeapon"
+	}
+	durability := enterworld.FreshItemDurability(ref)
+	item := inventory.Item{
+		Slot:       inventory.SocketWeapon,
+		RefObjID:   ref.RefObjID,
+		Codename:   ref.Codename,
+		TypeFlags:  typeFlags,
+		Durability: uint32(durability),
+		Quantity:   1,
+	}
+	if fault := action.EquipRefusal(items, character, item); fault != nil {
+		return domain.InventoryRow{}, fault.Reason
+	}
+	return domain.InventoryRow{
+		Slot:         int64(inventory.SocketWeapon),
+		RefObjID:     ref.RefObjID,
+		Codename:     ref.Codename,
+		TypeFlags:    typeFlags,
+		VarianceBits: "0",
+		Durability:   durability,
+		StackCount:   1,
+	}, ""
 }

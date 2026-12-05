@@ -5,7 +5,7 @@ benchmark_fixture.go - the development-only scenario reset
 
 POST /development/benchmark-fixture/reset puts one offline probe character
 into a known state: its spawn, movement mode and, optionally, a loadout
-(level, intellect, skills) a scenario needs. A loadout skill is taught only
+(level, intellect, skills, a wielded weapon) a scenario needs. A loadout skill is taught only
 when the character then qualifies for it as a player would: its masteries
 are raised to the skill's requirement, its prerequisites ride in the same
 loadout, and a skill the loadout's level or the character's race cannot
@@ -111,6 +111,9 @@ type benchmarkFixtureLoadout struct {
 	Intellect int64    `json:"intellect"`
 	Strength  int64    `json:"strength,omitempty"`
 	Skills    []uint32 `json:"skills"`
+	// Weapon is an item codename worn in the weapon slot, when the
+	// character qualifies (benchmark_fixture_weapon.go); "" leaves it.
+	Weapon string `json:"weapon,omitempty"`
 }
 
 /*
@@ -141,7 +144,8 @@ func (api *API) handleBenchmarkFixtureReset(w http.ResponseWriter, r *http.Reque
 	}
 	var request benchmarkFixtureResetRequest
 	if err := decodeJSONRequest(r.Body, &request); err != nil || !validBenchmarkFixtureReset(request, api.levelCap) ||
-		!api.reachableBenchmarkFixtureSkills(request.Loadout) {
+		!api.reachableBenchmarkFixtureSkills(request.Loadout) ||
+		(request.Loadout != nil && request.Loadout.Weapon != "" && api.weaponEquipper == nil) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "code": "BAD_REQUEST"})
 		return
 	}
@@ -160,7 +164,7 @@ func (api *API) handleBenchmarkFixtureReset(w http.ResponseWriter, r *http.Reque
 	}
 	defer releaseControl()
 
-	refusal := ""
+	refusal, refusalReason := "", ""
 	outcome := "reset"
 	changed := api.store.UpdateCharacter(character, "benchmark-fixture-reset "+strings.TrimSpace(request.FixtureID), func() bool {
 		if character.DeletePending {
@@ -173,12 +177,19 @@ func (api *API) handleBenchmarkFixtureReset(w http.ResponseWriter, r *http.Reque
 			refusal = "MASTERY_UNAVAILABLE"
 			return false
 		}
+		weapon, weaponRefusal, weaponReason := api.benchmarkFixtureWeapon(character, request.Loadout)
+		if weaponRefusal != "" {
+			refusal, refusalReason = weaponRefusal, weaponReason
+			return false
+		}
 		if !dead && benchmarkFixtureWorldMatches(character.World, request) &&
-			benchmarkFixtureLoadoutMatches(character, request.Loadout, api.skill) {
+			benchmarkFixtureLoadoutMatches(character, request.Loadout, api.skill) &&
+			benchmarkFixtureWeaponWorn(character, request.Loadout) {
 			outcome = "already-reset"
 			return false
 		}
 		applyBenchmarkFixtureLoadout(character, request.Loadout, api.skill)
+		wearBenchmarkFixtureWeapon(character, weapon)
 		if dead {
 			// Unset vitals are full at the derived maximum (charactervitals),
 			// the same reset the loadout applies.
@@ -202,7 +213,7 @@ func (api *API) handleBenchmarkFixtureReset(w http.ResponseWriter, r *http.Reque
 		return true
 	})
 	if !changed && refusal != "" {
-		writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "code": refusal})
+		writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "code": refusal, "reason": refusalReason})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -255,7 +266,7 @@ func validBenchmarkFixtureLoadout(loadout *benchmarkFixtureLoadout, levelCap int
 	if loadout.Level < 1 || loadout.Level > levelCap ||
 		loadout.Intellect < 1 || loadout.Intellect > benchmarkFixtureMaxIntellect ||
 		loadout.Strength < 0 || loadout.Strength > benchmarkFixtureMaxStrength ||
-		len(loadout.Skills) > benchmarkFixtureMaxSkills {
+		len(loadout.Skills) > benchmarkFixtureMaxSkills || !validBenchmarkFixtureWeapon(loadout.Weapon) {
 		return false
 	}
 	for _, id := range loadout.Skills {

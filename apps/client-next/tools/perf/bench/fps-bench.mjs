@@ -6,7 +6,7 @@ fps-bench.mjs - frame rate of the real client in the scenarios that matter
 Usage:
   node tools/perf/bench/fps-bench.mjs [--seconds N] [--at a,b] [--only a,b]
        [--counts] [--spans] [--cpu] [--heap] [--out DIR] [--trace] [--gpu-process] [--json FILE]
-       [--screenshot] [--snow] [--frames N] [--frame-ms MS] [--memory] [--gpu-time]
+       [--screenshot] [--clear] [--frames N] [--frame-ms MS] [--memory] [--gpu-time]
        [--hide ground,sky,objects,characters] [--render-scale 100|75|50]
        [--paced] [--cpu-rate N] [--frame-limit 0|60|120|240] [--shadow-detail 0|1|2]
        [--expect-commit SHA] [--v1696ui] [--cpu-budget MEAN,P95,P99] [--missed-budget SHARE]
@@ -32,10 +32,10 @@ field; a held crowd matches only at its own fixture, and --crowd-host URL
 names the host to ask (default core/crowd.mjs CROWD_HOST_URL). It measures what
 every drawn character costs (#3563); its rows record the crowd's size,
 where it came from and its activity.
---act walk=0.5,chat=0.2 [--seed N] makes the crowd live (core/crowd-activity.mjs):
+--act walk=0.5,chat=0.2 [--seed N] sets the crowd's life (core/crowd-activity.mjs):
 shares of it walk, chat, roam or stay busy (roam while changing clothes
-and recasting an imbue) from a seeded script; each row records the
-activity, its seed and the server's receipts. Without --act it stands.
+and recasting an imbue, the default busy=1; --act still stands it), each
+peer wielding the Seal of Sun sword (crowd-activity.mjs CROWD_LOADOUT).
 
 Each row reports frames per second, frame-interval percentiles, and the
 main thread's frame and world-preparation time per frame. Options add:
@@ -54,10 +54,10 @@ main thread's frame and world-preparation time per frame. Options add:
   --screenshot  the page as each timed window ends, OUT/<location>-<scenario>.png
             (taken after the window, so it never touches the timed numbers):
             the before/after picture a performance PR carries.
-  --snow    holds the client's weather at full snow for the whole run
-            (core/scene-evidence.mjs holdSnow; the observer must be a GM,
-            SRO_GM_CHARACTERS on the scratch stack).
-  --rain    holds full rain instead (weather mode 2), the same way.
+  every run holds the client's weather at full snow (owner, 2026-12-05;
+            core/scene-evidence.mjs holdSnow; the observer must be a GM,
+            SRO_GM_CHARACTERS on the scratch stack); --clear keeps the
+            server's weather, --rain holds full rain (weather mode 2).
   --frames N  after each timed window, a verify window of N frames (one
             every --frame-ms, default 500) with the scenario's input still
             running: OUT/<location>-<scenario>-NN.png beside a record of
@@ -65,7 +65,7 @@ main thread's frame and world-preparation time per frame. Options add:
             garment and imbue, weather, heap), and a verdict in the row
             that fails the run when the scene was not what it claims
             (the camera turned in a drag, the actors moved, dressed and
-            imbued in a busy crowd, it snowed with --snow).
+            imbued in a busy crowd, it snowed unless --clear or --rain).
   --memory  the JS heap's start, peak and end MB per timed window, and the
             MB collections freed in it (sampled every 250 ms); with --heap
             the sampled allocation profile names who allocated.
@@ -232,7 +232,7 @@ const USAGE = "fps-bench.mjs [--seconds N] [--at a,b] [--only a,b] [--counts] [-
 	"[--trace] [--screenshot] [--gpu-process] [--json FILE] [--paced] [--cpu-rate N] [--frame-limit 0|60|120|240] [--shadow-detail 0|1|2] " +
 	"[--combat codename:count:CHAMP|GIANT|NORMAL] [--vulnerable] [--crowd N] [--crowd-fixture FILE.json] " +
 	"[--crowd-host URL] [--act walk=SHARE,chat=SHARE,roam=SHARE,busy=SHARE] [--seed N] [--provisioning URL] " +
-	"[--token FILE] [--snow] [--rain] [--frames N] [--frame-ms MS] [--memory] [--gpu-time] [--expect-commit SHA] [--expect-assets HASH] [--v1696ui]";
+	"[--token FILE] [--clear] [--rain] [--frames N] [--frame-ms MS] [--memory] [--gpu-time] [--expect-commit SHA] [--expect-assets HASH] [--v1696ui]";
 // --gpu-process trace categories, the fewest that serve processCosts:
 // toplevel gives every thread's top-level tasks as complete events with
 // their thread time (tdur); blink.user_timing carries the window marks.
@@ -949,7 +949,9 @@ const options = parseOptions( process.argv.slice( 2 ), {
 	heap: false,
 	trace: false,
 	screenshot: false,
+	// Snow is held unless --clear or --rain (owner, 2026-12-05).
 	snow: false,
+	clear: false,
 	rain: false,
 	frames: 0,
 	frameMs: 500,
@@ -964,7 +966,7 @@ const options = parseOptions( process.argv.slice( 2 ), {
 	crowd: 32,
 	crowdFixture: "",
 	crowdHost: CROWD_HOST_URL,
-	act: "",
+	act: "busy=1",
 	seed: DEFAULT_ACTIVITY_SEED,
 	provisioning: "http://127.0.0.1:8789",
 	token: path.join( REPO_ROOT, "apps/server/.state/cluster/agent-provisioning-token" ),
@@ -992,5 +994,6 @@ if ( options.trace && options.gpuProcess ) {
 if ( ![ 0, 1, 2 ].includes( options.shadowDetail ) ) throw Error( `unsupported shadow detail ${options.shadowDetail}` );
 if ( !Number.isInteger( options.seed ) || options.seed < 0 ) throw Error( `--seed must be a whole number` );
 parseActivity( options.act );
+options.snow = !options.clear && !options.rain;
 if ( !Number.isInteger( options.frames ) || options.frames < 0 ) throw Error( "--frames must be a whole number" );
 await run( options );
