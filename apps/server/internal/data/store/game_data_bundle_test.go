@@ -17,18 +17,18 @@ import (
 	"strings"
 	"testing"
 
-	"opensro.online/server/internal/gamedata"
+	"opensro.online/server/internal/domain"
 )
 
 // The identities the bind moves between: the retail bundle the tests
 // open with, and a variant bundle over the same dataVersion whose
 // imports and digest say other data.
 var (
-	testBundleLoaded = gamedata.Identity{
+	testBundleLoaded = domain.GameDataBundleIdentity{
 		DataVersion:   "1.150-retail",
 		ContentDigest: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 	}
-	testBundleOther = gamedata.Identity{
+	testBundleOther = domain.GameDataBundleIdentity{
 		DataVersion:   "1.150-retail",
 		Imports:       []string{"variant-fortresses"},
 		ContentDigest: "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
@@ -109,7 +109,7 @@ Import order does not take part in the comparison.
 */
 func TestGameDataBundleSameDataRefreshesRootOnly(t *testing.T) {
 	s := openTest(t, t.TempDir(), newTestClock())
-	loaded := gamedata.Identity{
+	loaded := domain.GameDataBundleIdentity{
 		DataVersion:   "1.150-retail",
 		Imports:       []string{"alpha", "beta"},
 		ContentDigest: testBundleOther.ContentDigest,

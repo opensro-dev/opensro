@@ -7,7 +7,7 @@ The authority's rows are projections of one game-data bundle: a
 fortress row means nothing against another bundle's catalogue. The
 first GameWorld to open an authority therefore records the identity
 of the bundle it loaded (the manifest's dataVersion, imports and
-contentDigest, internal/gamedata) in the meta table, and every later
+contentDigest, domain.GameDataBundleIdentity) in the meta table, and every later
 boot binds against that record: the same data opens, anything else
 is refused with both bundles named, before a single stored row is
 read against the wrong catalogues.
@@ -34,7 +34,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"opensro.online/server/internal/gamedata"
+	"opensro.online/server/internal/domain"
 )
 
 // metaKeyGameDataBundle is the meta key the world's data record
@@ -63,8 +63,8 @@ Identity
 The record as a bundle identity, for comparison with a loaded one.
 ================
 */
-func (r GameDataBundleRecord) Identity() gamedata.Identity {
-	return gamedata.Identity{
+func (r GameDataBundleRecord) Identity() domain.GameDataBundleIdentity {
+	return domain.GameDataBundleIdentity{
 		DataVersion:   r.DataVersion,
 		Imports:       r.Imports,
 		ContentDigest: r.ContentDigest,
@@ -101,7 +101,7 @@ never read against a foreign catalogue (the fortress a bundle does
 not serve is the symptom this replaces).
 ================
 */
-func (s *Store) BindGameDataBundle(loaded gamedata.Identity, bundleRoot string) (GameDataBundleRecord, error) {
+func (s *Store) BindGameDataBundle(loaded domain.GameDataBundleIdentity, bundleRoot string) (GameDataBundleRecord, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	record, present, err := s.gameDataBundleLocked()
