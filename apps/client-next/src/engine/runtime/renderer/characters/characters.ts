@@ -437,6 +437,7 @@ export function createCharacters( random?: PresentationRandom ) {
 				actorRecordsCreated: publication.snapshots.stats().created,
 				residencyPasses: models.passes(),
 				gpuAnimation: gpuAnimation?.(),
+				actorScene: scene.stats(),
 				gpuSockets: owners.sockets.stats(),
 				liveOwnedCpuEvaluations: poseStats.liveOwnedCpuEvaluations,
 				cpuEvaluations: poseStats.cpuEvaluations,

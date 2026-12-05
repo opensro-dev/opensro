@@ -586,6 +586,11 @@ export interface GeometryCommands {
 		streamBytes: number;
 		dispatches: number;
 		poses: number;
+		// GPU-culled character draws and their cull dispatches so far
+		// (instance-cull.ts), and the actor table's slot capacity.
+		culledDraws?: number;
+		cullDispatches?: number;
+		actorSlots?: number;
 	};
 	updateMaterialColors( draw: GeometryDraw, rgb: Float32Array, flags: number ): void;
 	updateTextureFactor( draw: GeometryDraw, rgba: Float32Array ): void;

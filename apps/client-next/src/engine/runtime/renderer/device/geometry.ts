@@ -280,7 +280,13 @@ export function createGeometryResources(
 	*/
 	function gpuAnimationCommands( skeletal: Animation ) {
 		return {
-			gpuAnimationStats: () => ({ ...skeletal.stats(), cpuUploadBytes: palettes.cpuUploadBytes() }),
+			gpuAnimationStats: () => ({
+				...skeletal.stats(),
+				cpuUploadBytes: palettes.cpuUploadBytes(),
+				culledDraws: instanceCull.stats().draws,
+				cullDispatches: instanceCull.stats().dispatches,
+				actorSlots: actorTable?.capacity() ?? 0
+			}),
 			socketChannel: () => socketChannel( skeletal ),
 			prepareGpuBones: ( request: GpuBonesRequest ) => palettes.prepareGpuBones( request ),
 			publishActors: ( update: ActorSceneUpdate ) => actorTable?.update( update ),
