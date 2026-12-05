@@ -364,6 +364,20 @@ class Cap110MonstersTest(unittest.TestCase):
 		self.assertEqual(general_tomb, monsters.project_population(spawns, refs, tactics, hives, monsters.TOMB_WORLDS, strict=True))
 
 	# ================
+	# test_field_population_leaves_dungeon_nests_to_their_dungeon
+	#
+	# A world-1 hive inside a dungeon region (v1.188's Osiris in the
+	# temple's 0x8010) belongs to its dungeon's import, not the field
+	# (#5839); the outdoor nest beside it stays.
+	# ================
+	def test_field_population_leaves_dungeon_nests_to_their_dungeon(self):
+		outdoor = {"Codename": "MOB_SD_FIELD", "RegionID": 25000}
+		dungeon = {"Codename": "MOB_SD_OSIRIS_3", "RegionID": 0x8010}
+		population = {"Version": 2, "Rows": [outdoor, dungeon]}
+		self.assertEqual(monsters.outdoor_population(population), {"Version": 2, "Rows": [outdoor]})
+		self.assertEqual(population["Rows"], [outdoor, dungeon], "the source population was changed")
+
+	# ================
 	# test_family_switches_require_the_field_flag
 	# ================
 	def test_family_switches_require_the_field_flag(self):

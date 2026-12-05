@@ -82,6 +82,9 @@ SOURCE_BACKUP_SHA256 = "9b9179e598f303f3293df1771ed7a9339a5e9c9de0dd2401884db281
 TOMB_FLAG = "SRO_PHARAOH_TOMB"
 TOMB_FILE = "cap110-tomb.txt"
 FIELD_WORLD = 1
+# A region id with this bit set is a dungeon's (the tombs, the temple's
+# sanctums); the field families stand outdoors.
+DUNGEON_REGION_BIT = 0x8000
 # A source hive that caps its members' total or keeps a count per player
 # projects onto one server hive key (NestRow.HiveKey) per hive id.
 HIVE_KEY_PREFIX = "cap110-hive:"
@@ -446,7 +449,22 @@ def npcpos_placements(npcpos_raw, later):
 # species' floors, whose worlds are the database export's alone.
 # ================
 def client_claimed_codes(placements):
-	return {code for code, region, x, y, z in placements if not region & 0x8000}
+	return {code for code, region, x, y, z in placements if not region & DUNGEON_REGION_BIT}
+
+
+# ================
+# outdoor_population
+#
+# The population without its dungeon nests. The database's world 1 holds
+# a few hives inside dungeon regions (v1.188's MOB_SD_OSIRIS_3 in the
+# temple's 0x8010), which their dungeon's own import places; carried in
+# the field too, the nest stood twice and the server bundle refused the
+# region its outdoor catalog lacks (#5839). client_field_population keeps
+# the same rule for the client's placements.
+# ================
+def outdoor_population(population):
+	rows = [row for row in population["Rows"] if not row["RegionID"] & DUNGEON_REGION_BIT]
+	return {**population, "Rows": rows}
 
 
 # ================
@@ -462,7 +480,7 @@ def client_claimed_codes(placements):
 # are the enrichment, never a requirement.
 # ================
 def client_field_population(placements, refs):
-	ordered = sorted((p for p in placements if p[0] in refs and not p[1] & 0x8000),
+	ordered = sorted((p for p in placements if p[0] in refs and not p[1] & DUNGEON_REGION_BIT),
 		key=lambda p: (p[1], p[0], p[2], p[3], p[4]))
 	rows = []
 	for nest_id, (code, region, x, y, z) in enumerate(ordered, 1):
@@ -492,7 +510,7 @@ def client_outdoor_regions(vsro_root):
 		placements = npcpos_placements(source.file("npcpos.txt"), later)
 	admitted = select_references(later, {code: [FIELD_FAMILY] for code in client_claimed_codes(placements)})
 	return {(region & 255, region >> 8) for code, region, x, y, z in placements
-		if code in admitted and not region & 0x8000}
+		if code in admitted and not region & DUNGEON_REGION_BIT}
 
 
 # ================
@@ -822,7 +840,8 @@ def stage_monsters(variant, vsro_root, source_root, marker, prior):
 		else:
 			for family in enabled:
 				if family is FIELD_FAMILY:
-					populations[family["Name"]] = project_population(spawns, refs, tactics, hives, family["Worlds"])
+					populations[family["Name"]] = outdoor_population(
+						project_population(spawns, refs, tactics, hives, family["Worlds"]))
 				elif family is TOMB_FAMILY:
 					populations[family["Name"]] = project_population(spawns, refs, tactics, hives, family["Worlds"],
 						strict=True)
