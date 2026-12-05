@@ -130,7 +130,8 @@ export function createPlacementPass( device: GPUDevice, registry: DrawRegistry, 
 		if ( !table || table.capacity < matrices.byteLength ) {
 			if ( table ) retire( table.buffer );
 			const usage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST;
-			const buffer = device.createBuffer( { label: "character-placement-table", size: matrices.byteLength, usage } );
+			const size = matrices.byteLength;
+			const buffer = device.createBuffer( { label: "character-placement-table", size, usage } );
 			device.queue.writeBuffer( buffer, 0, matrices );
 			table = { buffer, capacity: matrices.byteLength, uploaded: frame, users: table?.users ?? new Set() };
 			tables.set( matrices, table );
