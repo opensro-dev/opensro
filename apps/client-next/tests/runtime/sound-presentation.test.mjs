@@ -191,7 +191,11 @@ test("published Jangan surface and player animation select authored movement sou
 		z: Math.floor( index / 96 ) * 20 + 1
 	} );
 	assert.equal( surface, "STONE" );
-	assert.equal( sampleSoundTerrain( [], {} ), undefined );
+	assert.equal( sampleSoundTerrain( [], {} ), "DIRT" );
+	// #5538: ground the loaded bundle does not classify (a dungeon floor
+	// carries no terrain tile grid) is unclassified ground, not silence.
+	assert.equal( sampleSoundTerrain( [], { regionId: 0x8005, x: 4072, z: 9925 } ), "DIRT" );
+	assert.equal( sampleSoundTerrain( terrain, { regionId: row.regionId, x: 96 * 20, z: 0 } ), "DIRT" );
 	const heard = [], sounds = createCharacterSounds( e => heard.push( e ), () => 0 );
 	sounds.catalog(
 		readPublishedAssetJsonSync( "/assets/audio/effectsound.json" ).rules
