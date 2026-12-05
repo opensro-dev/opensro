@@ -259,7 +259,11 @@ func isVersionMismatch(err error) bool {
 // owned title list beside the worn titleId, #3502): a character saved
 // earlier carries none and owns no title. The offline upgrade
 // preserves every existing record.
-const CurrentVersion = 69
+// Version 70 adds optional top-level achievements (the later client's
+// achievement progress and completions beside ownedTitles, #3502 slice
+// C): a character saved earlier carries none and has earned nothing.
+// The offline upgrade preserves every existing record.
+const CurrentVersion = 70
 
 /*
 ================
@@ -356,7 +360,8 @@ var storeSteps = map[int]storeStep{
 	66: {true, "optional top-level dailyCompletionDays (daily quest reset, #4933)", 19, 20},
 	67: {true, "optional top-level itemRefCooldowns (group-0 item cooldowns per item reference, #5326)", 20, 20},
 	68: {true, "optional guild introduce (About Guild text, #3917)", 20, 20},
-	69: {true, "optional top-level ownedTitles (owned title list beside titleId, #3502)", 5, 20},
+	69: {true, "optional top-level ownedTitles (owned title list beside titleId, #3502)", 20, 20},
+	70: {true, "optional top-level achievements (achievement progress and completions, #3502)", 5, 20},
 }
 
 /*

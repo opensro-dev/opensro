@@ -333,6 +333,7 @@ func cloneCharacterFilteredFrom(source *Character, rows cloneRows, previous *Cha
 	clone.InstanceGroupCooldowns = stagedChild(source.InstanceGroupCooldowns, previousChild.InstanceGroupCooldowns, cloneMapValue)
 	clone.CollectionBook = stagedChild(source.CollectionBook, previousChild.CollectionBook, cloneMapValue)
 	clone.OwnedTitles = stagedChild(source.OwnedTitles, previousChild.OwnedTitles, cloneOwnedTitleRows)
+	clone.Achievements = stagedChild(source.Achievements, previousChild.Achievements, cloneAchievementState)
 	clone.TimedSkillJobs = stagedChild(source.TimedSkillJobs, previousChild.TimedSkillJobs, cloneSlice)
 	if rows == rowsEquipment {
 		clone.AvatarInventory = nil
@@ -410,6 +411,25 @@ func cloneOwnedTitleRows(source *OwnedTitleRows) *OwnedTitleRows {
 	}
 	rows := OwnedTitleRows(cloneSlice(*source))
 	return &rows
+}
+
+/*
+================
+cloneAchievementState
+
+Detach the achievement progress behind its pointer, keeping absence
+absent: a character that never advanced a condition clones to the
+same nil.
+================
+*/
+func cloneAchievementState(source *AchievementState) *AchievementState {
+	if source == nil {
+		return nil
+	}
+	clone := *source
+	clone.Progress = cloneSlice(source.Progress)
+	clone.Completed = cloneSlice(source.Completed)
+	return &clone
 }
 
 /*

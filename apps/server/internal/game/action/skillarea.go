@@ -404,6 +404,7 @@ func (rt *Runtime) settleAreaFatalities(division string, c *enterworld.Character
 		// once the strike's door closes, #4883); dropping them here
 		// would credit nobody for a sharing party's area kill.
 		settlements.questShares = append(settlements.questShares, s.questShares...)
+		settlements.achievementKills = append(settlements.achievementKills, s.achievementKills...)
 		if len(s.drops) > 0 {
 			if drops == nil {
 				drops = make(map[uint32][]grounditem.Item)
@@ -452,6 +453,7 @@ progression and its drops its victim's drop set (#4883).
 ================
 */
 func (rt *Runtime) settleAreaQuestKillShares(division string, commit *areaCommit) {
+	rt.trackAchievementKills(division, &commit.settlements)
 	for _, job := range commit.settlements.questShares {
 		frames, drops := rt.runQuestKillShare(division, job)
 		commit.progression = append(commit.progression, frames...)
