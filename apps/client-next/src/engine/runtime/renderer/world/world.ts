@@ -8,6 +8,8 @@ their visible order. Each owner keeps its own state:
 
 - world-scenes.ts: the drawn, pending and retired scenes, their budget;
 - world-admission.ts: the pending scene's textures and bounded uploads;
+  world-admission-index.ts what it waits for, world-pick-warm.ts the
+  picking data built on upload, world-selection-demand.ts its decals;
 - world-images.ts: decoded textures, their GPU draws and pick masks;
 - world-camera.ts: the frame's camera, its collision and smoothing;
 - world-atmosphere.ts: environment, stars, weather and flares;
