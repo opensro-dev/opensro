@@ -140,8 +140,11 @@ type RetainedBatch = {
 	groups: number;
 	binding: GPUBindGroup | undefined;
 	bound: readonly GPUBuffer[];
-	// This frame's streams, collected by encode.
+	// This frame's streams, collected by encode, with their dispatch groups
+	// and frame floats so far.
 	next: Stream[];
+	nextGroups: number;
+	nextFloats: number;
 };
 
 /*
@@ -509,7 +512,9 @@ export function createParticleBatches( ports: BatchPorts ) {
 			groups: 0,
 			binding: undefined,
 			bound: [],
-			next: []
+			next: [],
+			nextGroups: 0,
+			nextFloats: 0
 		};
 		byStore.set( store, held );
 		return held;
@@ -667,6 +672,7 @@ export function createParticleBatches( ports: BatchPorts ) {
 			if ( held.streams[i]!.frameDirty ) writeRetainedFrame( held, i );
 		}
 		held.next = [];
+		held.nextGroups = held.nextFloats = 0;
 		ports.work?.noteUpload( held.store.upload() );
 		const tables = ports.materials.buffer( store );
 		stageRetained( held, encoder, target, tables );
@@ -691,12 +697,13 @@ export function createParticleBatches( ports: BatchPorts ) {
 	function retain( arena: Arena, stream: Stream ): boolean {
 		if ( !stream.retained ) return false;
 		const held = retainedBatch( arena, stream.table?.store );
-		const groups = held.next.reduce( ( sum, next ) => sum + groupsOf( next ), groupsOf( stream ) );
-		const floats = held.next.reduce( ( sum, next ) => sum + next.frame.length, stream.frame.length );
+		const groups = held.nextGroups + groupsOf( stream ), floats = held.nextFloats + stream.frame.length;
 		if ( groups > ports.groupLimit || (groups * GROUP_WORDS + floats) * WORD_BYTES > ports.storageLimit ) {
 			return false;
 		}
 		held.next.push( stream );
+		held.nextGroups = groups;
+		held.nextFloats = floats;
 		return true;
 	}
 
