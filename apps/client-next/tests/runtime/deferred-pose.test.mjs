@@ -230,6 +230,23 @@ test("models that share clips share one clip plan; a skeleton is per model", () 
 	assert.ok( a.data.length < clips.data.length + a.data.length, "skeleton holds no keyframes" );
 });
 
+test("a model with no clips draws its bind pose and refuses nothing (#5658)", () => {
+	// A guild flag: one joint, no animation.
+	const m = { ...model(), clips: [] }, pose = createCharacterPose( m ), bank = createPaletteStreams( m, 1 );
+	pose.evaluate( "", 0, true, undefined, true );
+	assert.equal( pose.gpuRefusal(), null );
+	assert.equal( pose.gpuSample(), null );
+	// The GPU pass declines a batch with nothing to sample; it is never asked.
+	let asked = 0;
+	const refusals = bank.update( [ pose ], () => {
+		asked++;
+		return false;
+	} );
+	assert.equal( asked, 0 );
+	assert.deepEqual( refusals, [] );
+	assert.deepEqual( bank.streams[0].words, BIND_PALETTE, "the stream draws the bind palette" );
+});
+
 test("one pose past the GPU layers draws the bind pose, named, beside GPU siblings", () => {
 	const m = model(), a = createCharacterPose( m ), b = createCharacterPose( m ), bank = createPaletteStreams( m, 2 );
 	a.evaluate( "move", .2, true, undefined, true );
