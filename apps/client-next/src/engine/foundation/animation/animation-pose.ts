@@ -616,6 +616,31 @@ export function createCharacterPose( model: CharacterModel, nodeChannels: ClipNo
 		builds only the marker's ancestor chain.
 		================
 		*/
+		/*
+		================
+		socketNode
+
+		The node socket name reads, if the model has it: no bones are built.
+		================
+		*/
+		socketNode: ( name: string ): number | undefined => sockets.node( name ),
+		/*
+		================
+		compoundRight
+
+		Node index's compound socket as a right factor (pose-sockets.ts).
+		================
+		*/
+		compoundRight: ( index: number ): Float32Array => sockets.compoundRight( index ),
+		/*
+		================
+		gpuOwned
+
+		Whether the GPU skeletal pass samples this pose's current inputs: it
+		has clips and nothing refuses them (gpuRefusal). Builds nothing.
+		================
+		*/
+		gpuOwned: (): boolean => clips.size() > 0 && !gpuRefusal(),
 		socket( name: string, compound = false ) {
 			const index = sockets.node( name );
 			if ( index === undefined ) return null;

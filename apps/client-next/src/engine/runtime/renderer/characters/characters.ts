@@ -44,6 +44,7 @@ import type { PortraitSource } from "@/engine/contracts/portrait";
 import type { GeometryCommands, GeometryDraw, ImageCommands } from "../internal/gpu-contract";
 import { createActorPublication } from "./actor-publication";
 import { createActorTransforms } from "./actor-transforms";
+import { createGpuSockets } from "./gpu-sockets";
 import { createBatchPlan } from "./batch-plan";
 import { createCharacterBatches } from "./character-batches";
 import { createCharacterCloth } from "./character-cloth";
@@ -105,7 +106,8 @@ function createOwners( random: PresentationRandom | undefined ) {
 	const batches = createCharacterBatches( hooks );
 	const models = createCharacterModels( { planCaches, batches, publication, materialClocks } );
 	const poses = createCharacterPoses( models, planCaches, hooks );
-	const transforms = createActorTransforms( poses );
+	const sockets = createGpuSockets( poses );
+	const transforms = createActorTransforms( poses, sockets );
 	const culling = createCharacterCulling( models, poses, transforms );
 	const emitters = createCharacterEmitters( { models, transforms, culling, deferred } );
 	const frameActors = createFrameActors( { publication, models, emitters, transforms, hierarchy, deferred } );
@@ -135,6 +137,7 @@ function createOwners( random: PresentationRandom | undefined ) {
 		batches,
 		models,
 		poses,
+		sockets,
 		transforms,
 		culling,
 		emitters,
@@ -209,6 +212,8 @@ export function createCharacters( random?: PresentationRandom ) {
 			materialClocks.step( publication.actors(), options.seconds, path => models.get( path )?.model );
 		}
 		const { byGid, chains } = hierarchy.update( list );
+		const transforms = new Map<number, Float32Array>();
+		owners.sockets.begin( geometry, transforms );
 		return {
 			geometry,
 			images,
@@ -220,7 +225,7 @@ export function createCharacters( random?: PresentationRandom ) {
 			cycles,
 			byGid,
 			chains,
-			transforms: new Map(),
+			transforms,
 			opacity: actorOpacity( byGid ),
 			output: []
 		};
@@ -424,6 +429,7 @@ export function createCharacters( random?: PresentationRandom ) {
 				actorRecordsCreated: publication.snapshots.stats().created,
 				residencyPasses: models.passes(),
 				gpuAnimation: gpuAnimation?.(),
+				gpuSockets: owners.sockets.stats(),
 				liveOwnedCpuEvaluations: poseStats.liveOwnedCpuEvaluations,
 				cpuEvaluations: poseStats.cpuEvaluations,
 				cpuReasons: poseStats.cpuReasons,
@@ -611,6 +617,7 @@ export function createCharacters( random?: PresentationRandom ) {
 			plan.countPlan( frame, visible, needed, particleNeeded );
 			poses.evaluateNeeded( frame.frameActors, needed );
 			for ( const [id, group] of draws.orderGroups( frame, grouped ) ) draws.prepareGroup( frame, id, group );
+			owners.sockets.queue( draws.prepared() );
 			const probe = hooks.probe();
 			probe?.characterMark( "character-upload" );
 			probe?.characterCount( "pose-evaluations", poses.evaluations() );
@@ -650,6 +657,7 @@ export function createCharacters( random?: PresentationRandom ) {
 			materialClocks.reset();
 			deferred.reset();
 			rows.dispose();
+			owners.sockets.dispose();
 			frameActors.dispose();
 			hierarchy.reset();
 			publication.reset();

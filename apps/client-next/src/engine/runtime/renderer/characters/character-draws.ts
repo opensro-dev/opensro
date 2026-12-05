@@ -81,6 +81,8 @@ export function createCharacterDraws( ports: DrawPorts ) {
 	// One actor's inputs to its particle streams, refilled per actor.
 	const particleRow = createParticleRow();
 	let boneUploadBytes = 0;
+	// The frame's prepared groups (prepared).
+	const prepared: GroupFrame[] = [];
 
 	/*
 	================
@@ -470,6 +472,7 @@ export function createCharacterDraws( ports: DrawPorts ) {
 		const { output } = frame, outputStart = output.length;
 		orderRows( frame, id, rows );
 		const group = groupFrame( frame, id, rows ), batch = group.batch;
+		prepared.push( group );
 		const poseKey = batchPoseKey( frame, group );
 		for ( let i = 0; i < rows.length; i++ ) batch.times[i] = rows[i]!.time;
 		if ( poseKey !== undefined && batch.poseKey === poseKey ) {
@@ -527,7 +530,17 @@ export function createCharacterDraws( ports: DrawPorts ) {
 		*/
 		beginFrame() {
 			boneUploadBytes = 0;
+			prepared.length = 0;
 		},
+		/*
+		================
+		prepared
+
+		The frame's prepared groups, in submission order (gpu-sockets.ts
+		targets their rows).
+		================
+		*/
+		prepared: (): readonly GroupFrame[] => prepared,
 		/*
 		================
 		orderGroups

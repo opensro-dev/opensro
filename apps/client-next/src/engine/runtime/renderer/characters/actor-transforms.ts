@@ -8,8 +8,10 @@ Owns the composition of an actor's world matrix: its own placement, or
 its owner's matrix times the holder's socket and the attachment's basis
 and offset (8D6880), then the producer's effect basis, rotation and scale.
 A frame caches each actor's matrix by gid; a chain longer than
-MAX_ATTACHMENT_DEPTH or a cycle throws. Socket lookups evaluate the
-holder's pose through the pose owner (character-poses.ts).
+MAX_ATTACHMENT_DEPTH or a cycle throws. Socket lookups go through the
+GPU socket owner (gpu-sockets.ts): a GPU-sampled holder answers from its
+read-back bones, and the frame's placements record the socket jobs that
+compose its attached actors on the GPU from this frame's bones.
 
 ===========================================================================
 */
@@ -19,7 +21,9 @@ import { multiply } from "@/engine/foundation/math/pose-math";
 import { hypot3 } from "@/engine/foundation/math/hypot";
 import { bsrParticleAttachment } from "@/engine/foundation/animation/bsr-particle-transform";
 import { identity, nativeModelOffset, placement } from "@/engine/foundation/rendering/world-math";
+import { SOCKET_FLAG_CLEAR, SOCKET_FLAG_DELTA, SOCKET_FLAG_NORMALIZE } from "@/engine/foundation/rendering/socket-jobs";
 import type { CharacterPoses } from "./character-poses";
+import { NO_SOCKET_NODE, type GpuSockets } from "./gpu-sockets";
 
 // The longest owner chain an actor may follow.
 const MAX_ATTACHMENT_DEPTH = 8;
@@ -35,9 +39,70 @@ const SADDLE_BONE = "saddle";
 // named socket's trailing Sz flips.
 const RY_PI_COLUMNS = [ 0, 2 ] as const;
 const SZ_COLUMNS = [ 2 ] as const;
+// The rider's saddle flip (its socket's X column).
+const SADDLE_COLUMNS = [ 0 ] as const;
+// The column flips and the uniform scale as right factors, for a GPU job.
+const RY_PI_FACTOR = columnFlip( RY_PI_COLUMNS );
+const SZ_FACTOR = columnFlip( SZ_COLUMNS );
+const SADDLE_FACTOR = columnFlip( SADDLE_COLUMNS );
+// A job that is not recorded.
+const NO_JOB = -1;
 
 type Attachment = NonNullable<CharacterActor["attachment"]>;
 type Rows = ReadonlyMap<number, CharacterActor>;
+
+/*
+================
+columnFlip
+
+The right factor that negates columns' basis words: matrix x columnFlip
+is negateColumns( matrix, columns ).
+================
+*/
+function columnFlip( columns: readonly number[] ): Float32Array {
+	const factor = identity();
+	for ( const c of columns ) factor[c * COLUMN + c] = -1;
+	return factor;
+}
+
+/*
+================
+scaleFactor
+
+The right factor of a uniform basis scale (translation kept), in out.
+================
+*/
+function scaleFactor( scale: number, out: Float32Array ): Float32Array {
+	out.fill( 0 );
+	for ( let c = 0; c < BASIS; c++ ) out[c * COLUMN + c] = scale;
+	out[MATRIX_FLOATS - 1] = 1;
+	return out;
+}
+
+/*
+================
+offsetFactor
+
+The right factor that moves a matrix along its own basis by offset, in
+out: matrix x offsetFactor is offsetAlongBasis( matrix, offset ).
+================
+*/
+function offsetFactor( offset: readonly number[], out: Float32Array ): Float32Array {
+	out.set( identity() );
+	for ( let n = 0; n < BASIS; n++ ) out[TRANSLATION + n] = offset[n]!;
+	return out;
+}
+
+/*
+================
+effectFactor
+
+The producer's single-axis effect rotation as a right factor.
+================
+*/
+function effectFactor( rotation: NonNullable<CharacterActor["effectRotation"]> ): Float32Array {
+	return rotatedEffect( identity(), rotation );
+}
 
 /*
 ================
@@ -215,13 +280,15 @@ function setBasis( matrix: Float32Array, basis: ArrayLike<number> ) {
 createActorTransforms
 ================
 */
-export function createActorTransforms( poses: CharacterPoses ) {
+export function createActorTransforms( poses: CharacterPoses, sockets: GpuSockets ) {
 	// One gid index per frame, not one per query: a frame's socket, matrix
 	// and localMatrix queries pass the same rows array (the orbs lane reuses
 	// one, footsteps share the frame's actors), so the index is rebuilt only
 	// when the array identity changes.
 	let indexedRows: readonly CharacterActor[] | null = null;
 	let indexedByGid: Map<number, CharacterActor> | null = null;
+	// Scratch right factors for a job; the job copies them.
+	const factor = new Float32Array( MATRIX_FLOATS );
 
 	/*
 	================
@@ -233,10 +300,98 @@ export function createActorTransforms( poses: CharacterPoses ) {
 	*/
 	function socketOf( actor: CharacterActor, holder: CharacterActor ): Float32Array | null {
 		if ( actor.attachment?.root ) return identity();
-		return poses.poseFor( holder )?.socket(
-			actor.attachment?.bone ?? SADDLE_BONE,
-			actor.attachment?.basis === "compound"
-		) ?? null;
+		return holderBone( holder, actor.attachment?.bone ?? SADDLE_BONE, actor.attachment?.basis === "compound" );
+	}
+
+	/*
+	================
+	holderBone
+
+	holder's socket name through the GPU socket owner, or null when its
+	pose or the bone is missing.
+	================
+	*/
+	function holderBone( holder: CharacterActor, name: string, compound: boolean ): Float32Array | null {
+		const pose = poses.poseFor( holder );
+		return pose ? sockets.socket( holder, pose, name, compound ) : null;
+	}
+
+	/*
+	================
+	recordJob
+
+	The GPU job of actor's composition parent x socket, or NO_JOB when
+	neither the socket's bone is GPU-sampled nor the holder is a job. A
+	root attachment's socket is the identity; a fixed facing replaces a
+	job holder's rotation, which the GPU does not do.
+	================
+	*/
+	function recordJob(
+		actor: CharacterActor,
+		holder: CharacterActor,
+		parent: Float32Array,
+		cache: Map<number, Float32Array>
+	): number {
+		const attachment = actor.attachment, pose = poses.poseFor( holder );
+		const name = attachment?.bone ?? SADDLE_BONE;
+		const node = attachment?.root || !pose ? NO_SOCKET_NODE : sockets.gpuNode( pose, name );
+		const compound = node !== NO_SOCKET_NODE && attachment?.basis === "compound";
+		const job = sockets.attach( {
+			actor,
+			holder,
+			node,
+			compound: compound ? pose!.compoundRight( node ) : null,
+			parent
+		}, cache );
+		if ( job === NO_JOB || !attachment?.root || attachment.facing === undefined ) return job;
+		sockets.drop( actor );
+		return NO_JOB;
+	}
+
+	/*
+	================
+	jobAttachment
+
+	The attachment's steps after the socket on job: a "bsr" basis builds
+	its matrix on the CPU (the job is dropped); native takes its column
+	flip, optional cleared rotation and holder-axis offset; any other
+	basis moves along its own basis.
+	================
+	*/
+	function jobAttachment( job: number, actor: CharacterActor, owner: CharacterActor, saddled: boolean ) {
+		if ( saddled ) sockets.right( job, SADDLE_FACTOR );
+		const attachment = actor.attachment;
+		if ( !attachment ) return;
+		if ( attachment.basis === "bsr" ) {
+			sockets.drop( actor );
+			return;
+		}
+		if ( attachment.basis !== "native" && attachment.basis !== "native-bsr" ) {
+			sockets.right( job, offsetFactor( attachment.offset, factor ) );
+			return;
+		}
+		sockets.right( job, attachment.root ? RY_PI_FACTOR : SZ_FACTOR );
+		if ( attachment.keepRotation === false && !attachment.root ) sockets.flag( job, SOCKET_FLAG_CLEAR );
+		const [x, y, z] = attachment.offset, scale = owner.scale;
+		sockets.flag( job, SOCKET_FLAG_DELTA );
+		sockets.delta( job, -x * scale, y * scale, -z * scale );
+	}
+
+	/*
+	================
+	jobPlacement
+
+	transformFor's steps after the composition on job: normalized basis,
+	the producer's basis, its effect rotation, the native-bsr flip and the
+	actor's scale, in that order.
+	================
+	*/
+	function jobPlacement( job: number, actor: CharacterActor ) {
+		if ( actor.absoluteEffectScale && actor.attachment ) sockets.flag( job, SOCKET_FLAG_NORMALIZE );
+		if ( actor.effectBasis ) sockets.basis( job, actor.effectBasis );
+		if ( actor.effectRotation ) sockets.post( job, effectFactor( actor.effectRotation ) );
+		if ( actor.attachment?.basis === "native-bsr" ) sockets.post( job, RY_PI_FACTOR );
+		sockets.post( job, scaleFactor( actor.scale, factor ) );
 	}
 
 	/*
@@ -260,7 +415,7 @@ export function createActorTransforms( poses: CharacterPoses ) {
 		const retry = !socket && actor.attachment && !actor.attachment.root && holder.mountedOn !== undefined;
 		const mount = retry ? rows.get( holder.mountedOn! ) : undefined;
 		const mountSocket = mount ?
-			poses.poseFor( mount )?.socket( actor.attachment!.bone, actor.attachment!.basis === "compound" ) ?? null :
+			holderBone( mount, actor.attachment!.bone, actor.attachment!.basis === "compound" ) :
 			null;
 		if ( mount && mountSocket ) return { holder: mount, socket: mountSocket };
 		return { holder, socket };
@@ -336,7 +491,9 @@ export function createActorTransforms( poses: CharacterPoses ) {
 		const parent = facing === undefined ? owned : facedMatrix( owned, facing );
 		const matrix = new Float32Array( MATRIX_FLOATS );
 		multiply( parent, socket, matrix );
-		if ( saddled ) negateColumns( matrix, [ 0 ] );
+		if ( saddled ) negateColumns( matrix, SADDLE_COLUMNS );
+		const job = recordJob( actor, holder, parent, cache );
+		if ( job !== NO_JOB ) jobAttachment( job, actor, owner, saddled );
 		return attachmentOffset( matrix, parent, socket, actor, owner );
 	}
 
@@ -409,12 +566,22 @@ export function createActorTransforms( poses: CharacterPoses ) {
 		// Ry(PI) model space: M = holder x rotation x Ry(PI).
 		if ( actor.attachment?.basis === "native-bsr" ) negateColumns( matrix, RY_PI_COLUMNS );
 		for ( let n = 0; n < TRANSLATION; n++ ) matrix[n]! *= actor.scale;
+		const job = follows ? sockets.jobOf( actor, cache ) : NO_JOB;
+		if ( job !== NO_JOB ) jobPlacement( job, actor );
 		cache.set( actor.gid, matrix );
 		return matrix;
 	}
 
 	return {
 		transformFor,
+		/*
+		================
+		bone
+
+		holder's socket name (no compound basis), or null (holderBone).
+		================
+		*/
+		bone: ( holder: CharacterActor, name: string ): Float32Array | null => holderBone( holder, name, false ),
 		/*
 		================
 		actorIndex

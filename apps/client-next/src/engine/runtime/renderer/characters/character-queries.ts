@@ -120,7 +120,7 @@ export function createCharacterQueries(
 			holder = mount;
 			const pose: CharacterPose | null = poses.poseFor( holder );
 			if ( !pose ) return null;
-			socket = pose.socket( name );
+			socket = transforms.bone( holder, name );
 		}
 		return { holder, socket };
 	}
@@ -140,7 +140,7 @@ export function createCharacterQueries(
 		const pose = poses.poseFor( actor );
 		if ( !pose ) return null;
 		if ( name === null ) return { holder: actor, socket: null };
-		const socket = pose.socket( name );
+		const socket = transforms.bone( actor, name );
 		if ( socket ) return { holder: actor, socket };
 		return fallback ? mountSocket( actor, byGid, name ) : null;
 	}
@@ -176,7 +176,7 @@ export function createCharacterQueries(
 		*/
 		localMatrix( rows: readonly CharacterActor[], gid: number, bone: string ) {
 			const actor = transforms.actorIndex( rows ).get( gid );
-			return actor ? poses.poseFor( actor )?.socket( bone ) ?? null : null;
+			return actor ? transforms.bone( actor, bone ) : null;
 		},
 		/*
 		================

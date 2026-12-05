@@ -21,6 +21,9 @@ const BRANCH_ROOT = "$root";
 // A 4x4 matrix's column stride and its rotation's size.
 const MATRIX_COLUMN = 4;
 const ROTATION_SIZE = 3;
+// A 4x4 matrix's floats, and its last word.
+const MATRIX_FLOATS = 16;
+const MATRIX_LAST = 15;
 
 /*
 ================
@@ -49,6 +52,8 @@ createPoseSockets
 export function createPoseSockets( model: CharacterModel ) {
 	const sockets = socketTable( model );
 	const attachmentBind = createAttachmentBindPose( model.nodes );
+	// Each node's compound right factor, made on first ask (compoundRight).
+	const rights = new Map<number, Float32Array>();
 	return {
 		/*
 		================
@@ -77,6 +82,28 @@ export function createPoseSockets( model: CharacterModel ) {
 				}
 			}
 			return result;
+		},
+		/*
+		================
+		compoundRight
+
+		Node index's compound socket as a right factor: compound( index, g )
+		is g x compoundRight( index ) for every global g, the bind rotation's
+		transpose with no translation. The GPU socket pass (socket-jobs.ts)
+		composes a compound socket from a GPU bone with it.
+		================
+		*/
+		compoundRight( index: number ): Float32Array {
+			let right = rights.get( index );
+			if ( right ) return right;
+			const rest = attachmentBind( index );
+			right = new Float32Array( MATRIX_FLOATS );
+			for ( let c = 0; c < ROTATION_SIZE; c++ ) {
+				for ( let k = 0; k < ROTATION_SIZE; k++ ) right[c * MATRIX_COLUMN + k] = rest[k * MATRIX_COLUMN + c]!;
+			}
+			right[MATRIX_LAST] = 1;
+			rights.set( index, right );
+			return right;
 		}
 	};
 }
