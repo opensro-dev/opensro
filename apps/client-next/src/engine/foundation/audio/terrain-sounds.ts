@@ -51,9 +51,6 @@ const TILE_SIZE = 20;
 // covers) takes the same answer, so a footstep cue always has a
 // surface to key on.
 const UNCLASSIFIED_SOUND_SURFACE = "DIRT";
-// Dungeon regions set the region id's top bit (no outdoor region is
-// above 0x7FFF); their rows are the build's dungeon floor grid.
-export const DUNGEON_REGION_FIRST = 0x8000;
 
 /*
 ================

@@ -11,7 +11,7 @@ glides to the native wheel distance (camera-zoom-ease.ts).
 */
 
 import { createZoomEase } from "@/engine/foundation/rendering/camera-zoom-ease";
-import { DUNGEON_REGION_FIRST, sampleSoundTerrain, type SoundTerrain } from "@/engine/foundation/audio/terrain-sounds";
+import { sampleSoundTerrain, type SoundTerrain } from "@/engine/foundation/audio/terrain-sounds";
 import { decodeNativeTexture } from "@/engine/foundation/assets/native-texture";
 import type { AssetOwner, AssetResult } from "@/engine/contracts/assets";
 import type { Renderer } from "@/engine/contracts/runtime";
@@ -29,7 +29,7 @@ import {
 	initialCameraYaw
 } from "@/engine/foundation/rendering/camera-options";
 import { featuresAt } from "@/engine/foundation/world/plane";
-import { sectorX, sectorY } from "@/engine/foundation/world/world-space";
+import { isDungeonRegion, sectorX, sectorY } from "@/engine/foundation/world/world-space";
 import { sampleCameraWaypoints } from "@/engine/foundation/ui/camera-waypoints";
 import {
 	createFreeCameraFades,
@@ -767,7 +767,7 @@ export function createWorldStream(
 			}
 		},
 		soundSurface: ( pose: Pose ) =>
-			sampleSoundTerrain( dungeonFootsteps || pose.regionId < DUNGEON_REGION_FIRST ? soundTerrain : [], pose ),
+			sampleSoundTerrain( dungeonFootsteps || !isDungeonRegion( pose.regionId ) ? soundTerrain : [], pose ),
 		dungeonFootsteps: ( value: boolean ) => {
 			dungeonFootsteps = value;
 		},
