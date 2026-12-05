@@ -276,6 +276,13 @@ var Settings = []Setting{
 	// coin store behind the same switch. Not a catalogue setting: the
 	// arena worlds register only while it is on. "off" is native.
 	{Env: "SRO_BATTLE_ARENA", NomadVar: "battle_arena", Default: "off"},
+	// Port-only, not native: the Cave of Discipline (#5726), the
+	// fortress holder's instance dungeon in world 61: the server
+	// registers the world and, with the later slices, runs the
+	// manager doors behind the same switch. Not a catalogue setting:
+	// the cave's monsters already ship in the hive caps. "off" is
+	// native.
+	{Env: "SRO_SIEGE_DUNGEON", NomadVar: "siege_dungeon", Default: "off"},
 	// Port-only, not native: AI caravan and thief agents on the Jangan -
 	// Donwhang - Hotan highway (#3650, epic #3704): server-owned
 	// Traders, Hunters and Thieves players meet, rob and hire, with the

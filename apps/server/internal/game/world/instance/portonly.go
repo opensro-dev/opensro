@@ -6,10 +6,9 @@ portonly.go - port-only world definitions, registered behind their switches
 The shipped catalogue (catalog.go) is the v1.150 table extract and never
 grows: optional port-only content (the Pharaoh Tombs, #1750; the temple
 bands, #1800 step 3; the Jupiter worlds, #3267; the Muhan wave worlds,
-#3273; the Styria Clash arena, #3648) registers its own world definitions here while its
-bands, #1800 step 3; the Jupiter worlds, #3267) registers its own world definitions here while its
-switch is on, so Lookup
-and the registry builders see one catalogue. Registration is idempotent
+#3273; the Styria Clash arena, #3648; the Cave of Discipline, #5726)
+registers its own world definitions here while its switch is on, so
+Lookup and the registry builders see one catalogue. Registration is idempotent
 for identical rows and refuses anything that collides with a shipped row
 or with a different row already registered under the same id.
 
@@ -26,6 +25,7 @@ import (
 	"opensro.online/server/internal/game/world/jupiter"
 	"opensro.online/server/internal/game/world/muhan"
 	"opensro.online/server/internal/game/world/pharaohtomb"
+	"opensro.online/server/internal/game/world/siegedungeon"
 	"opensro.online/server/internal/game/world/styria"
 	"opensro.online/server/internal/game/world/temple"
 )
@@ -212,6 +212,27 @@ func StyriaDefinitions() []Definition {
 		NativeType:  1,
 		LayerLimit:  1,
 		PlayerLimit: 0,
+	}}
+}
+
+/*
+================
+SiegeDungeonDefinitions
+
+The one port-only Cave of Discipline world (#5726). The later
+client's gameworlddata row 61 (INS_SIEGE_DUNGEON) is native type 1
+with eight layers and thirty residents a layer: one open cave per
+fortress, never opened at boot. It registers while
+SRO_SIEGE_DUNGEON is on; its rules are the siegedungeon leaf's.
+================
+*/
+func SiegeDungeonDefinitions() []Definition {
+	return []Definition{{
+		ID:          DefinitionID(siegedungeon.WorldID),
+		CodeName:    siegedungeon.WorldCodeName,
+		NativeType:  siegedungeon.NativeType,
+		LayerLimit:  siegedungeon.LayerLimit,
+		PlayerLimit: siegedungeon.PlayerLimit,
 	}}
 }
 
