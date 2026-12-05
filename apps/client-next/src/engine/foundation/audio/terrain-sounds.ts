@@ -21,7 +21,17 @@ interface TerrainSoundBundle {
 	navmesh?: { regions: { dx: number; dz: number; tileTextureIds?: string; }[]; };
 	terrainTextures: { tileCatalog: { referencedTiles: { textureId: number; flags?: number; }[]; }; };
 }
+// A sector's tile grid edge and tile size: 96 tiles of 20 world units.
+const TILES_PER_AXIS = 96;
+const TILE_SIZE = 20;
 const TILE_COUNT = 9216;
+// The native ground query answers every tile with its texture's surface
+// classification; a texture with no classification is surface 0 (DIRT),
+// the default decodeSoundTerrain already applies per tile. Ground the
+// loaded bundle does not classify at all (dungeon floors carry no
+// terrain tile grid) takes the same answer, so a footstep cue always
+// has a surface to key on.
+const UNCLASSIFIED_SOUND_SURFACE = "DIRT";
 
 /*
 ================
@@ -81,10 +91,17 @@ export function decodeSoundTerrain( bundle: TerrainSoundBundle ): readonly Sound
 /*
 ================
 sampleSoundTerrain
+
+The surface under a pose. A pose the loaded world does not classify
+(no row for its region, or off the sector's tile grid) is unclassified
+ground, not silence: the footstep selector keys on the surface, and an
+empty answer would mute every step there (dungeons, #5538).
 ================
 */
-export function sampleSoundTerrain( rows: readonly SoundTerrain[], pose: Pose ): string | undefined {
+export function sampleSoundTerrain( rows: readonly SoundTerrain[], pose: Pose ): string {
 	const row = rows.find( row => row.regionId === pose.regionId );
-	const x = Math.floor( pose.x / 20 ), z = Math.floor( pose.z / 20 );
-	return row && x >= 0 && x < 96 && z >= 0 && z < 96 ? terrainSoundName( row.types[z * 96 + x]! ) : undefined;
+	if ( !row ) return UNCLASSIFIED_SOUND_SURFACE;
+	const x = Math.floor( pose.x / TILE_SIZE ), z = Math.floor( pose.z / TILE_SIZE );
+	if ( x < 0 || x >= TILES_PER_AXIS || z < 0 || z >= TILES_PER_AXIS ) return UNCLASSIFIED_SOUND_SURFACE;
+	return terrainSoundName( row.types[z * TILES_PER_AXIS + x]! ) ?? UNCLASSIFIED_SOUND_SURFACE;
 }
