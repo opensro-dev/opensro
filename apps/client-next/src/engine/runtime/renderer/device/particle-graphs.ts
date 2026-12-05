@@ -80,6 +80,8 @@ import {
 	RR_VERTEX,
 	RR_VIEW
 } from "./particle-ribbon-shader";
+import { createGraphFrames } from "./particle-graph-frames";
+import type { GpuWork } from "@/engine/foundation/rendering/gpu-work";
 import type { Retire } from "./retirement";
 
 const WORD_BYTES = 4;
@@ -168,6 +170,7 @@ export type ParticleGraphPorts = {
 	device: GPUDevice;
 	retire: Retire;
 	storageLimit: number;
+	work?: GpuWork;
 };
 
 /*
@@ -196,6 +199,7 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 		instances = new Map<number, Instance>(),
 		plans = new Map<ParticleGraphImage, number>();
 	const copies: RibbonCopy[] = [];
+	const frames = createGraphFrames( ports );
 	let graphPipeline: GPUComputePipeline | undefined, ribbonPipeline: GPUComputePipeline | undefined;
 	let nextId = 1, planWords = new Uint32Array( PLAN_START_WORDS ), planUsed = 0, disposed = false;
 	let planBuffer = device.createBuffer( {
@@ -611,6 +615,7 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 			state[ST_INDEX] = cursor;
 			device.queue.writeBuffer( page.buffer, offset * WORD_BYTES, state );
 			instances.set( id, { page, offset, words, image, plan: planOffset( image ), step: -1, revision: 0 } );
+			frames.claim( id );
 			return id;
 		},
 		/*
@@ -637,7 +642,21 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 			if ( !instance ) return;
 			instances.delete( id );
 			instance.page.released.push( [ instance.offset, instance.words ] );
+			frames.release( id );
 		},
+		/*
+		================
+		publish / view / slot / generation
+
+		The graph frames (particle-graph-frames.ts): an instance's frame,
+		the frame's view axes, an instance's slot and its generation.
+		================
+		*/
+		publish: frames.publish,
+		view: frames.view,
+		slot: frames.slot,
+		generation: frames.generation,
+		framesBuffer: frames.buffer,
 		/*
 		================
 		ribbon
@@ -683,10 +702,12 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 		================
 		encode
 
-		This frame's steps, then its ribbons (which read the stepped state).
+		This frame's graph frames go up, then its steps, then its ribbons
+		(which read the stepped state).
 		================
 		*/
 		encode( encoder: GPUCommandEncoder, timing?: GpuTimingFrame ) {
+			ports.work?.noteUpload( frames.upload() );
 			if ( graphPipeline && ribbonPipeline ) {
 				encodeSteps( encoder, timing );
 				encodeRibbons( encoder, timing );
@@ -710,6 +731,7 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 			instances.clear();
 			planBuffer.destroy();
 			tableBuffer.destroy();
+			frames.dispose();
 			staging?.destroy();
 		}
 	};

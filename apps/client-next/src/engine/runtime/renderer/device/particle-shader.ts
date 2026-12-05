@@ -40,6 +40,14 @@ flag.
 ===========================================================================
 */
 import { REBASE_POINT_SHIFT, RECORD_REBASE } from "@/engine/foundation/animation/particle-records";
+import {
+	GRAPH_FRAME_FLOATS,
+	GRAPH_FRAME_FOLLOW,
+	GRAPH_VIEW_FLOATS,
+	GRAPH_VIEW_Y,
+	RETAINED_GRAPH,
+	VEC4_FLOATS
+} from "./particle-layout";
 
 export const particleShader = `
 struct Actor {
@@ -73,6 +81,8 @@ struct Instance {
 @group(0) @binding(4) var<storage, read_write> bones: array<mat4x4f>;
 // particle-program.ts particleRandomTable: the shared native random table.
 @group(0) @binding(5) var<storage, read> randomTable: array<f32>;
+// particle-graph-frames.ts: the view header, then each graph slot's frame.
+@group(0) @binding(6) var<storage, read> graphFrames: array<vec4f>;
 
 const RECORD_LIVE = 1u;
 const RECORD_PRESENTED = 2u;
@@ -90,6 +100,15 @@ const RECORD_ROW = 16u;
 // vec4s in one actor row (particle-records.ts PARTICLE_ACTOR / 4).
 const ACTOR_ROW = 10u;
 const VIEW_NONE = 0u;
+const VIEW_CAMERA = 1u;
+const VIEW_Y = 2u;
+// A retained graph row (particle-layout.ts RETAINED_GRAPH) names its graph
+// frame: the header's vec4s, a frame's, and where its follow starts.
+const RETAINED_GRAPH = ${RETAINED_GRAPH}u;
+const GRAPH_VIEW = ${GRAPH_VIEW_FLOATS / VEC4_FLOATS}u;
+const GRAPH_VIEW_Y = ${GRAPH_VIEW_Y / VEC4_FLOATS}u;
+const GRAPH_FRAME = ${GRAPH_FRAME_FLOATS / VEC4_FLOATS}u;
+const GRAPH_FOLLOW = ${GRAPH_FRAME_FOLLOW / VEC4_FLOATS}u;
 const VIEW_V = 3u;
 const TICKS_PER_SECOND = 20.0;
 const MIN_DETERMINANT = 1e-12;
@@ -382,12 +401,38 @@ fn face( palette: mat4x4f, instance: mat4x4f, mode: u32, velocity: vec3f, params
 	);
 }
 
+// A retained graph row (particle-streams.ts writeRetainedRow) holds its
+// graph slot, opacity and slot generation: its clock, follow and pivot are
+// its graph's frame, published once for all of the graph's streams, and
+// its view axes the frame's. False when the slot now holds another graph.
+fn retainedActor( actor: ptr<function, Actor>, params: ptr<function, Params> ) -> bool {
+	let at = GRAPH_VIEW + u32( (*actor).clock.x ) * GRAPH_FRAME;
+	let head = graphFrames[at];
+	if ( head.z != (*actor).clock.z ) {
+		return false;
+	}
+	(*actor).clock = vec4f( head.x, (*actor).clock.y, head.y, 0.0 );
+	let follow = at + GRAPH_FOLLOW;
+	(*actor).follow = mat4x4f( graphFrames[follow], graphFrames[follow + 1u], graphFrames[follow + 2u],
+		graphFrames[follow + 3u] );
+	(*actor).pivot = graphFrames[follow + 4u];
+	let view = (*params).shape.w;
+	if ( view != VIEW_CAMERA && view != VIEW_Y ) {
+		return true;
+	}
+	let axes = select( 0u, GRAPH_VIEW_Y, view == VIEW_Y );
+	(*params).axis0 = graphFrames[axes];
+	(*params).axis1 = graphFrames[axes + 1u];
+	(*params).axis2 = graphFrames[axes + 2u];
+	return true;
+}
+
 @compute @workgroup_size(64)
 fn main( @builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) local: u32 ) {
 	let descriptor = frame[group.x];
 	let slot = descriptor.w + local;
 	let at = descriptor.x;
-	let params = Params( frame[at], bitcast<vec4f>( frame[at + 1u] ), frame[at + 2u],
+	var params = Params( frame[at], bitcast<vec4f>( frame[at + 1u] ), frame[at + 2u],
 		bitcast<vec4f>( frame[at + 3u] ), bitcast<vec4f>( frame[at + 4u] ), bitcast<vec4f>( frame[at + 5u] ) );
 	if ( slot >= params.shape.y ) {
 		return;
@@ -395,11 +440,15 @@ fn main( @builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) l
 	let output = descriptor.z + slot;
 	let base = ( descriptor.y + slot ) * RECORD_ROW;
 	let row = at + 6u + ( slot / params.shape.x ) * ACTOR_ROW;
-	let actor = Actor( bitcast<vec4f>( frame[row] ), mat4x4f(
+	var actor = Actor( bitcast<vec4f>( frame[row] ), mat4x4f(
 		bitcast<vec4f>( frame[row + 1u] ), bitcast<vec4f>( frame[row + 2u] ),
 		bitcast<vec4f>( frame[row + 3u] ), bitcast<vec4f>( frame[row + 4u] ) ), mat4x4f(
 		bitcast<vec4f>( frame[row + 5u] ), bitcast<vec4f>( frame[row + 6u] ),
 		bitcast<vec4f>( frame[row + 7u] ), bitcast<vec4f>( frame[row + 8u] ) ), bitcast<vec4f>( frame[row + 9u] ) );
+	if ( params.sampling.z == RETAINED_GRAPH && !retainedActor( &actor, &params ) ) {
+		instances[output].matrix = mat4x4f();
+		return;
+	}
 	let lifetime = params.timing.x;
 	let gpuTicks = params.sampling.z == GPU_TICKS;
 	let birth = records[base + 7u].w;

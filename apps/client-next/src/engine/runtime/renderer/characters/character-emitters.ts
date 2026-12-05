@@ -30,6 +30,7 @@ import { graphStartTick } from "@/engine/foundation/animation/particle-graph-clo
 import { HOLDER_FOLLOW, holderFollow } from "@/engine/foundation/animation/particle-holder-link";
 import { particleRandomTable, initializeParticle } from "@/engine/foundation/animation/particle-program";
 import { scaleDraws } from "@/engine/foundation/animation/particle-gpu-program";
+import { particleGraphTime } from "@/engine/foundation/animation/particle-graph-clock";
 import { PARTICLE_TICKS_PER_SECOND } from "@/engine/foundation/animation/particle-presentation";
 import type { createDeferredParticles } from "@/engine/foundation/animation/deferred-particles";
 import type { ParticleGraphStep, ParticleGraphs } from "../internal/gpu-contract";
@@ -311,6 +312,15 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 		// B153A0 carries linked elements by the holder every draw: this
 		// frame's holder against the graph's last tick (particle-holder-link.ts).
 		holderFollow( clock.rootMatrix, clock.rootPosition, transform, history.follow! );
+		// Its frame for every stream drawing it (device/particle-graph-frames.ts):
+		// the graph clock and the tick fraction the CPU rows once carried.
+		const graphTime = particleGraphTime( clock, actor.time );
+		clock.graphs.publish(
+			clock.id,
+			graphTime,
+			graphTime * PARTICLE_TICKS_PER_SECOND - clock.frame,
+			history.follow!
+		);
 	}
 
 	/*
@@ -644,6 +654,7 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 			const ticks = !!frame.geometry.particleTicks?.();
 			if ( ticks !== gpuTicks ) clearHistories();
 			gpuTicks = ticks;
+			if ( frame.view ) frame.geometry.particleGraphs?.()?.view( frame.view );
 			for ( const actor of simulated ) advanceEmitter( frame, actor, models.get( actor.model )! );
 		},
 		/*

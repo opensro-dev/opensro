@@ -3836,6 +3836,16 @@
 			"functions": ["create", "step", "release"]
 		},
 		{
+			"consumer": "src/engine/runtime/renderer/characters/character-emitters.ts",
+			"provider": "src/engine/runtime/renderer/device/particle-graph-frames.ts",
+			"functions": ["publish", "view"]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/characters/particle-streams.ts",
+			"provider": "src/engine/runtime/renderer/device/particle-graph-frames.ts",
+			"functions": ["slot", "generation"]
+		},
+		{
 			"consumer": "src/engine/runtime/renderer/characters/character-cloth.ts",
 			"provider": "src/engine/runtime/renderer/device/geometry.ts",
 			"functions": ["clothAvailable"]
@@ -4796,7 +4806,7 @@
 		{
 			"file": "src/engine/runtime/renderer/characters/character-draws.ts",
 			"expression": "probe?.characterCount",
-			"function": "drawParticles",
+			"function": "presentParticleStream",
 			"kind": "callback",
 			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
 		},
@@ -7515,6 +7525,13 @@
 			"function": "encodeBatch",
 			"kind": "callback",
 			"reason": "Optional device-owned GpuTimingFrame callback for the skeletal compute pass."
+		},
+		{
+			"file": "src/engine/runtime/renderer/device/particle-batches.ts",
+			"expression": "timing?.pass",
+			"function": "encodeRetained",
+			"kind": "callback",
+			"reason": "Optional device-owned GpuTimingFrame callback for a retained batch's particle presentation pass."
 		},
 		{
 			"file": "src/engine/runtime/renderer/renderer.ts",

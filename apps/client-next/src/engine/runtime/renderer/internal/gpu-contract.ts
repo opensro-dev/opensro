@@ -481,6 +481,13 @@ export interface ParticlePresentation {
 	// A graph stream's rows: each row's graph instance (ParticleGraphs), or
 	// -1, whose records of emitter the pass copies on the GPU each frame.
 	readonly graphRows?: ParticleGraphRows;
+	// A graph stream whose rows name their graph frames instead of their
+	// clock and follow (particle-streams.ts writeRetainedRow): the device
+	// keeps its parameters and rows resident and takes them again only
+	// when rowsChanged says the owner rewrote a row since its last
+	// presentation.
+	readonly retained?: boolean;
+	rowsChanged?: boolean;
 }
 /*
 ================
@@ -527,6 +534,15 @@ export interface ParticleGraphs {
 	): number;
 	step( id: number, step: ParticleGraphStep ): void;
 	release( id: number ): void;
+	// The instance's frame this display frame: its graph time, tick fraction
+	// and holder follow (HOLDER_FOLLOW floats), which its retained streams'
+	// rows read (device/particle-graph-frames.ts).
+	publish( id: number, time: number, fraction: number, follow: Float32Array ): void;
+	// The display frame's view matrix, whose camera and y axes they face.
+	view( view: Float32Array ): void;
+	// The instance's frame slot (-1: none) and that slot's generation.
+	slot( id: number ): number;
+	generation( id: number ): number;
 }
 /*
 ================

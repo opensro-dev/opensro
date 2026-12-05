@@ -46,6 +46,7 @@ import {
 	PALETTE_BYTES,
 	PARAMS_FLOATS,
 	type ParticleBinding,
+	RETAINED_GRAPH,
 	type Stream,
 	VEC4_FLOATS,
 	WORD_BYTES,
@@ -133,8 +134,9 @@ function writeFrame( stream: Stream, particles: ParticlePresentation ) {
 	frame[FRAME_FPS] = frames?.fps ?? 0;
 	frame[FRAME_FRAMES] = frames ? frames.colors.length / FRAME_FLOATS : 0;
 	words[WORD_STEP_SAMPLING] = frames?.sampling === "step" ? 1 : 0;
-	// particle-shader.ts: the stream's ticks run on the GPU.
-	words[WORD_GPU_TICKS] = particles.gpuTicks ? 1 : 0;
+	// particle-shader.ts: the stream's ticks run on the GPU, or its rows name
+	// their graph frames.
+	words[WORD_GPU_TICKS] = stream.retained ? RETAINED_GRAPH : particles.gpuTicks ? 1 : 0;
 	const programAt = (PARAMS_FLOATS + particles.rows * PARTICLE_ACTOR) / VEC4_FLOATS;
 	words[WORD_PROGRAM] = particles.program ? programAt : 0;
 	frame.set( particles.axes, FRAME_AXES );
@@ -202,9 +204,15 @@ export function createParticlePresentation( device: GPUDevice, retire: Retire = 
 	);
 	const groupLimit = device.limits.maxComputeWorkgroupsPerDimension ?? DEFAULT_WORKGROUP_LIMIT;
 	const arenas = createParticleArenas( { device, retire, storageLimit, streams } );
-	const pages = createParticlePages( { device, retire, storageLimit, pipeline: () => pipeline! } );
+	const graphs = createParticleGraphs( { device, retire, storageLimit, work } );
+	const pages = createParticlePages( {
+		device,
+		retire,
+		storageLimit,
+		pipeline: () => pipeline!,
+		graphFrames: graphs.framesBuffer
+	} );
 	const materials = createParticleMaterials( device, storageLimit, retire, work );
-	const graphs = createParticleGraphs( { device, retire, storageLimit } );
 	const batches = createParticleBatches( {
 		device,
 		work,
@@ -214,7 +222,8 @@ export function createParticlePresentation( device: GPUDevice, retire: Retire = 
 		pages,
 		materials,
 		graphs,
-		pipeline: () => pipeline!
+		pipeline: () => pipeline!,
+		retire
 	} );
 	const built = Promise.resolve()
 		.then( () => {
@@ -278,6 +287,8 @@ export function createParticlePresentation( device: GPUDevice, retire: Retire = 
 			...arenas.allocate( count ),
 			bind: buffers.bind,
 			bound: !!pipeline,
+			retained: !!particles.retained && !!pipeline,
+			frameDirty: true,
 			initialized: false,
 			dirtyStart: 0,
 			dirtyEnd: count,
@@ -328,15 +339,18 @@ export function createParticlePresentation( device: GPUDevice, retire: Retire = 
 	queue
 
 	The stream draws this frame: its frame parameters are written, unless
-	it stays empty.
+	it stays empty. A retained stream's frame is written only when its rows
+	changed (or before its batch first took it): its clock and follow are
+	its graph frames'.
 	================
 	*/
 	function queue( stream: Stream, particles: ParticlePresentation ) {
 		stream.gpuRows = particles.gpuRows;
 		stream.graphRows = particles.graphRows;
+		if ( particles.rowsChanged ) stream.frameDirty = true;
 		if ( particles.live === 0 && stream.empty ) return;
 		stream.empty = particles.live === 0;
-		writeFrame( stream, particles );
+		if ( !stream.retained || stream.frameDirty ) writeFrame( stream, particles );
 		if ( particles.random ) pages.random( particles.random );
 		stream.arena.pending.add( stream );
 		pending.add( stream.arena );

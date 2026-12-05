@@ -28,7 +28,6 @@ visited per frame.
 
 import type { CharacterActor, CharacterModel, CharacterPrimitive } from "@/engine/contracts/character";
 import type { ParticleGraphImage } from "@/engine/foundation/animation/particle-graph-image";
-import { particleGraphTime } from "@/engine/foundation/animation/particle-graph-clock";
 import { advanceParticle, type ParticleInstance } from "@/engine/foundation/animation/particle-program";
 import { gpuProgramFits, particleGpuProgram } from "@/engine/foundation/animation/particle-gpu-program";
 import {
@@ -39,6 +38,8 @@ import {
 import {
 	ACTOR_FOLLOW,
 	ACTOR_FRACTION,
+	ACTOR_GRAPH_GENERATION,
+	ACTOR_GRAPH_SLOT,
 	ACTOR_OPACITY,
 	ACTOR_PALETTE,
 	ACTOR_TIME,
@@ -56,9 +57,6 @@ import {
 import { cameraAxes } from "@/engine/foundation/rendering/effect-billboard";
 import type { ParticleGraphs, ParticlePresentation } from "../internal/gpu-contract";
 
-// particle-shader.ts Actor.pivot: for a GPU-tick row, the frame's region,
-// the emission end and the follow flag.
-const ACTOR_PIVOT = ACTOR_FOLLOW + 16;
 // A birth transform's floats and its last one (finite once born); a
 // birth's region and random cursor (ParticleHistory born).
 const MATRIX_FLOATS = 16;
@@ -66,6 +64,9 @@ const MATRIX_LAST = 15;
 export const BORN_FLOATS = 2;
 export const BORN_REGION = 0;
 export const BORN_RANDOM = 1;
+// particle-shader.ts Actor.pivot: for a GPU-tick row, the frame's region,
+// the emission end and the follow flag.
+const ACTOR_PIVOT = ACTOR_FOLLOW + 16;
 // A row with no GPU follow or palette (ParticleGpuRows).
 const NO_GPU_ROW = -1;
 /*
@@ -188,6 +189,9 @@ export interface ParticleStream extends ParticlePresentation {
 	live: number;
 	// The pass runs this stream's ticks (setTickMode).
 	gpuTicks: boolean;
+	// Its rows were rewritten since the device last took them (retained
+	// graph streams, writeRetainedRow).
+	rowsChanged: boolean;
 	readonly program?: Float32Array;
 	// Births a row's slots cannot hold (past the emission's capacity): never
 	// drawn on either path, reported by the frame probe.
@@ -249,6 +253,8 @@ export function createParticleStream( model: CharacterModel, index: number, rows
 		basis: new Float64Array( 9 ),
 		live: 0,
 		gpuTicks: false,
+		retained: !!model.particleGraph,
+		rowsChanged: false,
 		program: primitive.particleProgram && gpuParticlePrimitive( model, primitive ) ?
 			particleGpuProgram( primitive.particleProgram ) :
 			undefined,
@@ -357,22 +363,6 @@ function markDirty( stream: ParticleStream, start: number, end: number ): void {
 
 /*
 ================
-writeGraphRow
-
-A graph row draws its instance's records: the GPU tick writes them into
-the instance's state, and the pass copies them into the row's slots each
-frame (device/particle-batches.ts copyGraphRows). The CPU names the
-instance; every slot counts as live, as the CPU no longer sees the state.
-================
-*/
-function writeGraphRow( stream: ParticleStream, index: number, history: ParticleHistory ): void {
-	stream.graphRows!.instances[index] = history.graph!.id;
-	stream.owners[index] = history;
-	stream.live += stream.slots;
-}
-
-/*
-================
 advanceToTick
 
 A drawn program particle advanced to its whole tick at age, when that is
@@ -460,23 +450,13 @@ export function writeParticleRow(
 ): void {
 	const actor = row.actor, history = row.history;
 	if ( !actor || !history ) throw Error( "Incomplete particle row" );
-	const at = index * PARTICLE_ACTOR, actors = stream.actors, graph = history.graph;
-	// A graph's follow is its holder's motion, not a placement: never the GPU's.
-	stream.gpuRows!.follows[index] = graph || stream.graphPalette ? NO_GPU_ROW : row.follow;
-	stream.gpuRows!.palettes[index] = stream.graphPalette ? NO_GPU_ROW : row.gpuPalette;
+	// A graph stream is retained (writeRetainedRow).
+	if ( stream.retained ) throw Error( "Retained particle stream takes retained rows" );
+	const at = index * PARTICLE_ACTOR, actors = stream.actors;
+	stream.gpuRows!.follows[index] = row.follow;
+	stream.gpuRows!.palettes[index] = row.gpuPalette;
 	actors[at + ACTOR_TIME] = actor.time;
 	actors[at + ACTOR_OPACITY] = row.opacity;
-	if ( stream.graphPalette ) {
-		if ( !graph ) throw Error( "Graph particle stream without its graph" );
-		// Graph records carry their births on the graph's own clock.
-		const graphTime = particleGraphTime( graph, actor.time );
-		actors[at + ACTOR_TIME] = graphTime;
-		actors[at + ACTOR_FRACTION] = graphTime * PARTICLE_TICKS_PER_SECOND - graph.frame;
-		actors.set( stream.graphPalette, at + ACTOR_PALETTE );
-		if ( history.follow ) actors.set( history.follow, at + ACTOR_FOLLOW );
-		writeGraphRow( stream, index, history );
-		return;
-	}
 	if ( !row.pose ) throw Error( "Emitted particle stream without its pose" );
 	if ( stream.gpuTicks ) {
 		stream.random = random.table;
@@ -486,6 +466,49 @@ export function writeParticleRow(
 	actors[at + ACTOR_FRACTION] = 0;
 	if ( row.gpuPalette === NO_GPU_ROW ) row.pose.palette( stream.primitive, actors, at + ACTOR_PALETTE );
 	writeEmittedRow( stream, index, actor, history, random );
+}
+
+/*
+================
+retainedRowChanged
+
+Whether retained row index no longer holds history at opacity: another
+history or graph instance took it, or its opacity moved. A tick changes
+nothing a row holds: its graph frame carries the clock and the follow.
+================
+*/
+export function retainedRowChanged(
+	stream: ParticleStream,
+	index: number,
+	history: ParticleHistory,
+	opacity: number
+): boolean {
+	if ( stream.owners[index] !== history || stream.graphRows!.instances[index] !== history.graph!.id ) return true;
+	return stream.actors[index * PARTICLE_ACTOR + ACTOR_OPACITY] !== Math.fround( opacity );
+}
+
+/*
+================
+writeRetainedRow
+
+Retained graph row index (particle-records.ts ACTOR_GRAPH_SLOT): its
+graph's frame slot and that slot's generation, its opacity and the graph
+palette. It stays until another history takes the row or the opacity
+moves.
+================
+*/
+export function writeRetainedRow( stream: ParticleStream, index: number, history: ParticleHistory, opacity: number ) {
+	const graph = history.graph!, actors = stream.actors, at = index * PARTICLE_ACTOR;
+	actors.fill( 0, at, at + PARTICLE_ACTOR );
+	actors[at + ACTOR_GRAPH_SLOT] = graph.graphs.slot( graph.id );
+	actors[at + ACTOR_OPACITY] = opacity;
+	actors[at + ACTOR_GRAPH_GENERATION] = graph.graphs.generation( graph.id );
+	actors.set( stream.graphPalette!, at + ACTOR_PALETTE );
+	stream.gpuRows!.follows[index] = NO_GPU_ROW;
+	stream.gpuRows!.palettes[index] = NO_GPU_ROW;
+	stream.graphRows!.instances[index] = graph.id;
+	stream.owners[index] = history;
+	stream.rowsChanged = true;
 }
 
 /*
@@ -501,6 +524,26 @@ export function beginParticleFrame(
 	view: Float32Array | undefined,
 	activeRows = stream.rows
 ): void {
+	hideRetiredRows( stream, activeRows );
+	stream.live = 0;
+	const mode = stream.primitive.billboard;
+	if ( mode !== "camera" && mode !== "y" ) return;
+	if ( !view ) throw Error( "Missing effect camera basis" );
+	cameraAxes( view, mode, stream.basis );
+	for ( let column = 0; column < 3; column++ ) {
+		for ( let row = 0; row < 3; row++ ) stream.axes[column * 4 + row] = stream.basis[column * 3 + row]!;
+	}
+}
+
+/*
+================
+hideRetiredRows
+
+The rows past activeRows lose their records: retained capacity must never
+keep a retired actor visible.
+================
+*/
+export function hideRetiredRows( stream: ParticleStream, activeRows: number ): void {
 	if ( !Number.isInteger( activeRows ) || activeRows < 0 || activeRows > stream.rows ) {
 		throw Error( "Particle rows outside retained capacity" );
 	}
@@ -513,14 +556,6 @@ export function beginParticleFrame(
 		stream.owners[row] = undefined;
 		if ( stream.graphRows ) stream.graphRows.instances[row] = NO_GPU_ROW;
 		markDirty( stream, first, end );
-	}
-	stream.live = 0;
-	const mode = stream.primitive.billboard;
-	if ( mode !== "camera" && mode !== "y" ) return;
-	if ( !view ) throw Error( "Missing effect camera basis" );
-	cameraAxes( view, mode, stream.basis );
-	for ( let column = 0; column < 3; column++ ) {
-		for ( let row = 0; row < 3; row++ ) stream.axes[column * 4 + row] = stream.basis[column * 3 + row]!;
 	}
 }
 

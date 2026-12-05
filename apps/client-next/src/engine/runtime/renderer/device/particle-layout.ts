@@ -55,6 +55,20 @@ export const INSTANCE_FLOATS = 40;
 export const PALETTE_FLOATS = 16;
 // Material frame colours and windows: four floats a frame.
 export const FRAME_FLOATS = 4;
+// WORD_GPU_TICKS of a retained graph stream (particle-batches.ts retained
+// batches): its rows name graph frames instead of holding their clock.
+export const RETAINED_GRAPH = 2;
+// The graph frames (particle-graph-frames.ts): a view header of the camera
+// and y view axes (three vec4s each), then a frame a graph slot: its time,
+// tick fraction and slot generation, then its holder follow
+// (HOLDER_FOLLOW floats: turn and move, then pivot).
+export const GRAPH_VIEW_FLOATS = 24;
+export const GRAPH_VIEW_Y = 12;
+export const GRAPH_FRAME_FLOATS = 24;
+export const GRAPH_FRAME_TIME = 0;
+export const GRAPH_FRAME_FRACTION = 1;
+export const GRAPH_FRAME_GENERATION = 2;
+export const GRAPH_FRAME_FOLLOW = 4;
 
 /*
 ================
@@ -154,6 +168,11 @@ export type Stream = {
 	// The draw reads the arena output (false under the CPU fallback, which
 	// writes the draw's own buffers).
 	bound: boolean;
+	// A graph stream whose rows name their graph frames, dispatched from its
+	// arena's retained batch (particle-batches.ts), and whether its frame
+	// changed since that batch last took it.
+	readonly retained: boolean;
+	frameDirty: boolean;
 	initialized: boolean;
 	dirtyStart: number;
 	dirtyEnd: number;
@@ -188,6 +207,7 @@ export type Page = {
 	binding: GPUBindGroup;
 	output: Output;
 	materials: GPUBuffer;
+	graphFrames: GPUBuffer;
 	readonly count: number;
 };
 

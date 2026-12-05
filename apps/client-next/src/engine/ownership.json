@@ -453,6 +453,8 @@
     "src/engine/runtime/renderer/device/particle-layout.ts": "src/engine/runtime/renderer/device/device.ts",
     "src/engine/runtime/renderer/device/particle-arenas.ts": "src/engine/runtime/renderer/device/device.ts",
     "src/engine/runtime/renderer/device/particle-pages.ts": "src/engine/runtime/renderer/device/device.ts",
+    "src/engine/runtime/renderer/device/particle-resident.ts": "src/engine/runtime/renderer/device/device.ts",
+    "src/engine/runtime/renderer/device/particle-graph-frames.ts": "src/engine/runtime/renderer/device/device.ts",
     "src/engine/runtime/renderer/device/particle-batches.ts": "src/engine/runtime/renderer/device/device.ts",
     "src/engine/runtime/renderer/device/particle-graph-records.ts": "src/engine/runtime/renderer/device/device.ts",
     "src/engine/runtime/renderer/device/particle-graph-shader.ts": "src/engine/runtime/renderer/device/device.ts",

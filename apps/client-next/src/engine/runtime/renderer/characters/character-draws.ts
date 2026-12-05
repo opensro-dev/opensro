@@ -20,8 +20,11 @@ import {
 	createParticleRow,
 	endParticleFrame,
 	gpuParticlePrimitive,
+	hideRetiredRows,
+	retainedRowChanged,
 	setTickMode,
-	writeParticleRow
+	writeParticleRow,
+	writeRetainedRow
 } from "./particle-streams";
 import type { GeometryDraw } from "../internal/gpu-contract";
 import type { BatchPlan } from "./batch-plan";
@@ -195,7 +198,9 @@ export function createCharacterDraws( ports: DrawPorts ) {
 		);
 		// An opaque world batch keeps every row; the GPU culls and compacts
 		// them (instance-cull.ts), so a turning camera rebuilds nothing.
-		if ( gpuCulled( frame, group ) ) frame.geometry.cullInstances?.( draw, group.resource.radius * BODY_VOLUME_SCALE );
+		if ( gpuCulled( frame, group ) ) {
+			frame.geometry.cullInstances?.( draw, group.resource.radius * BODY_VOLUME_SCALE );
+		}
 		const glow = primitive.equipmentGlow, clock = group.modifierClocks?.[p]?.glow;
 		if ( !rowStates || !glow || !clock ) return draw;
 		const enabled = glowEnabled( group );
@@ -225,6 +230,7 @@ export function createCharacterDraws( ports: DrawPorts ) {
 	*/
 	function drawParticles( frame: PrepareFrame, group: GroupFrame, p: number ): GeometryDraw {
 		const { rows, batch } = group, particles = batch.particles[p]!;
+		if ( particles.retained ) return drawRetainedParticles( frame, group, p );
 		const ticks = gpuParticlePrimitive( group.model, group.model.primitives[p]! );
 		setTickMode( particles, ticks && !!frame.geometry.particleTicks?.() );
 		beginParticleFrame( particles, frame.view, rows.length );
@@ -247,6 +253,48 @@ export function createCharacterDraws( ports: DrawPorts ) {
 			writeParticleRow( particles, i, particleRow, emitters.random );
 			scene.emitting( actor.gid, history.origin );
 		}
+		return presentParticleStream( frame, group, p );
+	}
+
+	/*
+	================
+	drawRetainedParticles
+
+	A graph primitive's retained stream (particle-streams.ts
+	writeRetainedRow): a row is written only when another history takes it
+	or its opacity moves. Its graph's time, tick fraction and holder
+	follow reach the pass through the graph frame the simulation publishes
+	(character-emitters.ts advanceGraphEmitter), so a steady frame writes
+	no row and the device uploads none.
+	================
+	*/
+	function drawRetainedParticles( frame: PrepareFrame, group: GroupFrame, p: number ): GeometryDraw {
+		const { rows, batch } = group, particles = batch.particles[p]!;
+		hideRetiredRows( particles, rows.length );
+		for ( let i = 0; i < rows.length; i++ ) {
+			const actor = rows[i]!, history = emitters.history( actor.gid )!;
+			const opacity = group.fading ? frame.opacity( actor ) : 1;
+			if ( retainedRowChanged( particles, i, history, opacity ) ) {
+				writeRetainedRow( particles, i, history, opacity );
+			}
+			scene.emitting( actor.gid, history.origin );
+		}
+		particles.live = rows.length * particles.slots;
+		const draw = presentParticleStream( frame, group, p );
+		particles.rowsChanged = false;
+		return draw;
+	}
+
+	/*
+	================
+	presentParticleStream
+
+	The primitive's draw, made at its first frame, presented with its
+	stream this frame, and the frame probe's counts.
+	================
+	*/
+	function presentParticleStream( frame: PrepareFrame, group: GroupFrame, p: number ): GeometryDraw {
+		const { rows, batch } = group, particles = batch.particles[p]!;
 		let draw = batch.draws[p];
 		if ( !draw ) {
 			const instances = new Float32Array( particles.rows * particles.slots * MATRIX_FLOATS );
@@ -432,9 +480,10 @@ export function createCharacterDraws( ports: DrawPorts ) {
 	*/
 	function prepareStreams( frame: PrepareFrame, group: GroupFrame ) {
 		if ( group.streamsPrepared ) return;
-		const lit = !frame.preview && group.rows.some( row =>
-			row.pointLight || row.dungeonBlock !== undefined && !!frame.dungeonLights?.[row.dungeonBlock]?.length
-		);
+		const lit = !frame.preview &&
+			group.rows.some( row =>
+				row.pointLight || row.dungeonBlock !== undefined && !!frame.dungeonLights?.[row.dungeonBlock]?.length
+			);
 		group.opacities = group.fading ? fillRowOpacities( rowStreams, group.rows, frame.opacity ) : undefined;
 		group.pointLights = lit ?
 			fillRowPointLights( rowStreams, group.rows, frame.origin, frame.dungeonLights ) :

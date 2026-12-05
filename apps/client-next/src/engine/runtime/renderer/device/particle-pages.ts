@@ -22,7 +22,7 @@ import type { Retire } from "./retirement";
 // A page's staging buffers: written, bound as storage, copied from.
 const PAGE_USAGE = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC;
 // Binding order (particle-shader.ts): resident records, frame, material
-// tables, instances, palettes, random table.
+// tables, instances, palettes, random table, graph frames.
 const BINDING_FRAME = 1;
 
 /*
@@ -35,6 +35,8 @@ export type PagePorts = {
 	retire: Retire;
 	storageLimit: number;
 	pipeline: () => GPUComputePipeline;
+	// The graph frames' current buffer (particle-graph-frames.ts).
+	graphFrames: () => GPUBuffer;
 };
 
 /*
@@ -65,8 +67,9 @@ export function createParticlePages( ports: PagePorts ) {
 	bind
 	================
 	*/
-	function bind( buffers: readonly GPUBuffer[], output: Output, tables: GPUBuffer ): GPUBindGroup {
-		const order = [ output.records, buffers[BINDING_FRAME]!, tables, output.instances, output.bones, randomTable ];
+	function bind( frame: GPUBuffer, output: Output, tables: GPUBuffer ): GPUBindGroup {
+		const graphFrames = ports.graphFrames();
+		const order = [ output.records, frame, tables, output.instances, output.bones, randomTable, graphFrames ];
 		return device.createBindGroup( {
 			layout: ports.pipeline().getBindGroupLayout( 0 ),
 			entries: order.map( ( buffer, binding ) => ({ binding, resource: { buffer } }) )
@@ -77,15 +80,17 @@ export function createParticlePages( ports: PagePorts ) {
 	================
 	reuse
 
-	A held page large enough for the pass, rebound when its output or
-	material store moved.
+	A held page large enough for the pass, rebound when its output,
+	material store or graph frames moved.
 	================
 	*/
 	function reuse( page: Page, output: Output, tables: GPUBuffer ): Page {
-		if ( page.output === output && page.materials === tables ) return page;
-		page.binding = bind( page.buffers, output, tables );
+		const graphFrames = ports.graphFrames();
+		if ( page.output === output && page.materials === tables && page.graphFrames === graphFrames ) return page;
+		page.binding = bind( page.buffers[BINDING_FRAME]!, output, tables );
 		page.output = output;
 		page.materials = tables;
+		page.graphFrames = graphFrames;
 		return page;
 	}
 
@@ -104,10 +109,11 @@ export function createParticlePages( ports: PagePorts ) {
 			for ( const size of [ records.byteLength, frame.byteLength ] ) {
 				buffers.push( device.createBuffer( { label: "particle-batch", size, usage: PAGE_USAGE } ) );
 			}
-			const binding = bind( buffers, output, tables );
+			const binding = bind( buffers[BINDING_FRAME]!, output, tables );
 			const words = new Uint32Array( frame.buffer );
 			const slots = records.length / PARTICLE_RECORD;
-			return { records, frame, words, buffers, binding, output, materials: tables, count: slots };
+			const graphFrames = ports.graphFrames();
+			return { records, frame, words, buffers, binding, output, materials: tables, graphFrames, count: slots };
 		} catch ( error ) {
 			for ( const buffer of buffers ) buffer.destroy();
 			throw error;
@@ -133,6 +139,14 @@ export function createParticlePages( ports: PagePorts ) {
 			for ( const buffer of previous?.buffers ?? [] ) ports.retire( buffer );
 			return page;
 		},
+		/*
+		================
+		bind
+
+		A pass's binding over another frame buffer (a retained batch's).
+		================
+		*/
+		bind,
 		/*
 		================
 		random

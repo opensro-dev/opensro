@@ -94,6 +94,12 @@ export const ACTOR_FOLLOW = 20;
 // ACTOR_FOLLOW + HOLDER_FOLLOW (particle-holder-link.ts); the shader's ACTOR_ROW
 // is this in vec4s.
 export const PARTICLE_ACTOR = 40;
+// A retained graph row (particle-streams.ts writeRetainedRow) names its
+// graph's frame (device/particle-graph-frames.ts) in place of the clock:
+// its slot in ACTOR_TIME's word and the slot's generation in
+// ACTOR_FRACTION's, beside its opacity and the palette.
+export const ACTOR_GRAPH_SLOT = 0;
+export const ACTOR_GRAPH_GENERATION = 2;
 
 // The EFP view modes (effect-billboard.ts) as the pass numbers them.
 export const PARTICLE_VIEW_NONE = 0;

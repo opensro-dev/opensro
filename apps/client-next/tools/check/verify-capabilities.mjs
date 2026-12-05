@@ -113,9 +113,10 @@ const portraitReadback = runtime + "renderer/device/portrait-readback.ts";
 const bundleEncoder = runtime + "renderer/device/bundle-encoder.ts";
 const particles = runtime + "renderer/device/particles.ts";
 // The particle pass's owners particles.ts composes: output arenas, input
-// pages, device-bounded batches, the CPU fallback and the GPU graph executor.
-const particleParts = [ "arenas", "pages", "batches", "cpu-fallback", "graphs" ].map( part =>
-	runtime + "renderer/device/particle-" + part + ".ts"
+// pages, device-bounded batches, the CPU fallback, the GPU graph executor
+// and its graph frames, and the resident input stores they keep.
+const particleParts = [ "arenas", "pages", "batches", "cpu-fallback", "graphs", "graph-frames", "resident" ].map(
+	part => runtime + "renderer/device/particle-" + part + ".ts"
 );
 const indexCull = runtime + "renderer/device/index-cull.ts";
 // The resident GPU weather drops (#4692).
