@@ -13,10 +13,15 @@ pass's CharacterGpuSample; animation-pose.ts owns the layers themselves.
 */
 import type { CharacterClip, CharacterGpuLayer, CharacterGpuSample } from "@/engine/contracts/character";
 
-// The layers the GPU skeleton pass mixes (CharacterGpuSample): a
-// crossfade's two, and an action layered over a crossfade or a second
-// event layer. More are refused (gpuPoseRefusal).
-export const MAX_GPU_LAYERS = 4;
+// The layers the GPU skeleton pass mixes (CharacterGpuSample). The mixer
+// has no cap of its own: actor-motion.ts stacks a base crossfade (two
+// timed), the current action, its wait and every outgoing action still
+// fading (action-schedule.ts actionLayers), a hit reaction and an idle
+// fidget, so a skill chain under a hit passed four and stopped a
+// development renderer. Eight holds all of those at once; each slot is one
+// vec4 of a sample record, and the pass loops only over the live ones.
+// More are refused (gpuPoseRefusal).
+export const MAX_GPU_LAYERS = 8;
 // The body volume index that scales no bone (body-shape.ts).
 export const DEFAULT_BODY_VOLUME = 2;
 

@@ -34,6 +34,7 @@ import {
 	createGpuClipPlan,
 	createGpuSkeletonPlan,
 	type GpuClipPlan,
+	type GpuClipPlanSource,
 	type GpuSkeletonPlan
 } from "@/engine/foundation/animation/gpu-animation-plan";
 import type { GpuTimingFrame } from "../internal/gpu-contract";
@@ -194,6 +195,10 @@ export function createGpuAnimationResources( device: GPUDevice, retire: Retire =
 	// entry records a clip set or skeleton the GPU must not run.
 	const clipPlans = new WeakMap<readonly CharacterClip[], GpuClipPlan | null>(),
 		skeletonPlans = new WeakMap<CharacterModel, GpuSkeletonPlan | null>();
+	// A body's latest clip plan, by its first clip: an admitted native clip
+	// makes a new array of the old clips plus it (characters.ts animation),
+	// and its plan extends this one instead of packing every clip again.
+	const latestClipPlans = new WeakMap<CharacterClip, GpuClipPlanSource>();
 	const ready = Promise.resolve()
 		.then( () =>
 			device.createComputePipelineAsync( {
@@ -219,10 +224,11 @@ export function createGpuAnimationResources( device: GPUDevice, retire: Retire =
 	*/
 	function clipPlanFor( clips: readonly CharacterClip[] ): GpuClipPlan | null {
 		let plan = clipPlans.get( clips );
-		if ( plan === undefined ) {
-			plan = createGpuClipPlan( clips );
-			clipPlans.set( clips, plan );
-		}
+		if ( plan !== undefined ) return plan;
+		const first = clips[0];
+		plan = createGpuClipPlan( clips, first ? latestClipPlans.get( first ) : undefined );
+		clipPlans.set( clips, plan );
+		if ( first && plan ) latestClipPlans.set( first, { clips, plan } );
 		return plan;
 	}
 

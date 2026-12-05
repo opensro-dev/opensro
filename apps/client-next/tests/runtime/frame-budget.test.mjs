@@ -76,10 +76,30 @@ test("a budget needs all three CPU figures, each positive; none given is no budg
 	assert.equal( parseBudget( [], 0 ), null );
 	assert.deepEqual( parseBudget( [], .01 ), {
 		missedShare: .01,
+		p99: Infinity,
+		minFps: 0,
 		cpuMean: Infinity,
 		cpuP95: Infinity,
 		cpuP99: Infinity
 	} );
 	assert.throws( () => parseBudget( [ "3", "3.5" ], 0 ), /mean,p95,p99/ );
 	assert.throws( () => parseBudget( [ "3", "x", "4" ], 0 ), /positive/ );
+});
+
+test("a row counts its slow frames, intervals past one 500 fps frame", () => {
+	// 97 frames at 1.9 ms, one exactly 2 ms (not slow), two past it.
+	const intervals = frames( 97, 1.9, [ 2, 2.1, 9 ] );
+	assert.equal( cpuFrameStats( frames( 100, 1 ), intervals ).slowFrames, 2 );
+});
+
+test("a budget can cap the frame-interval p99 and floor the frame rate", () => {
+	const budget = parseBudget( [], 0, { frameP99: 2, minFps: 500 } );
+	const met = { name: "field", fps: 510, p99: 1.9, missedShare: 0 };
+	const slow = { name: "crowd", fps: 420, p99: 3.4, missedShare: 0 };
+	assert.deepEqual( budgetFailures( [ met ], budget ), [] );
+	assert.deepEqual( budgetFailures( [ met, slow ], budget ), [ "crowd: fps 420.0 < 500", "crowd: p99 3.400 > 2" ] );
+	// Either limit alone is a budget; neither is none.
+	assert.ok( parseBudget( [], 0, { frameP99: 2 } ) );
+	assert.ok( parseBudget( [], 0, { minFps: 500 } ) );
+	assert.equal( parseBudget( [], 0, {} ), null );
 });

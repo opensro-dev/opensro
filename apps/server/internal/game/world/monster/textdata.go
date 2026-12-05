@@ -189,11 +189,11 @@ type MonsterRef struct {
 	Knockdown          uint32
 	KORecoverMs        uint32
 	DefaultSkillIDs    [10]uint32
-	// MonsterType is characterdata column 15, the static RefObjChar
-	// monster-type byte. v1.150 contains 5,967 normal (0) and 19 unique
-	// (3) rows. The v1.188 GameServer reads the homologous RefObj byte
+	// MonsterType is characterdata column 15, the static RefObjChar monster-type byte. v1.150 contains
+	// 5,967 normal (0) and 19 unique (3) rows. The v1.188 GameServer reads the homologous RefObj byte
 	// before applying per-instance Nest/Hive promotion.
-	MonsterType uint8
+	MonsterType           uint8
+	LevelClampAttackScale float32 // port-only (SRO_MOB_LEVEL_CLAMP, levelclamp.go): attack-range factor, zero is native; fills MonsterType's padding
 	// WalkSpeed / RunSpeed are the per-monster +0x24c/+0x250 sources.
 	// Columns 46/47 are identified by the v1.150 shipped rows (1933 =
 	// 8/22, immobile NPC 7495 = 0/0) and cross-checked against the labelled

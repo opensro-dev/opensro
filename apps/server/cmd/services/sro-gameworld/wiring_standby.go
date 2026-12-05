@@ -22,6 +22,7 @@ import (
 	log "github.com/sirupsen/logrus"
 	"opensro.online/server/internal/cluster/shard"
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/progression"
 	"opensro.online/server/internal/game/world/alexandria"
 	"opensro.online/server/internal/game/world/worldarea"
 	"opensro.online/server/internal/gamedata"
@@ -174,6 +175,13 @@ func loadSaveFreeInputs() (saveFreeInputs, error) {
 	)
 	devPaths.AuthoredAreas = authoredAreas
 	devPaths.StructureZones = filepath.Join(dataPaths.WorldAuthorityDir, "structure-zones.json")
+	// The population's level clamp (SRO_MOB_LEVEL_CLAMP, port-only) reads
+	// the cap; enterworld cannot import progression, so it is handed in.
+	levelCap, err := progression.LevelCapFromEnv()
+	if err != nil {
+		return saveFreeInputs{}, err
+	}
+	devPaths.MonsterSpawns.LevelCap = uint8(levelCap)
 	characterRoster, err := enterworld.LoadRoster(devPaths.RosterPath)
 	if err != nil {
 		return saveFreeInputs{}, fmt.Errorf("character roster: %w", err)

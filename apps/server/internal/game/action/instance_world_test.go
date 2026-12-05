@@ -205,6 +205,65 @@ func TestTransferCharacterToInstanceAndBack(t *testing.T) {
 
 /*
 ================
+TestSetCharacterWorldAnchorEndsAtReturnWorld
+
+The anchor survives the move into its layer and ends on the move back
+to the world it points at; any other write leaves it alone (#5678).
+================
+*/
+func TestSetCharacterWorldAnchorEndsAtReturnWorld(t *testing.T) {
+	c := instanceWorldTestCharacter(11, "AnchorRule")
+	anchor := domain.InstanceReturnAnchor{PackedInstance: domain.DefaultWorldInstance, RegionID: instanceWorldTestStart.RegionID}
+	c.World.InstanceReturn = &anchor
+	layer := instance.Pack(instanceWorldTestPartyDefinition, 1)
+	setCharacterWorld(c, layer)
+	if c.World.InstanceReturn == nil {
+		t.Fatal("entering the layer ended the anchor")
+	}
+	setCharacterWorld(c, instance.ID(domain.DefaultWorldInstance))
+	if c.World.InstanceReturn != nil {
+		t.Fatal("arriving at the anchor's world kept the anchor")
+	}
+}
+
+/*
+================
+TestInstanceExitOutsideTheLaneEndsMembership
+
+A layer left through a plain relocation (a return scroll's or warp's
+write, not the lane's return) ends the membership in the same commit:
+no programme may then refuse the character as already inside one
+(#5678, the Forgotten World / Survival Arena report).
+================
+*/
+func TestInstanceExitOutsideTheLaneEndsMembership(t *testing.T) {
+	c := instanceWorldTestCharacter(11, "ScrollExit")
+	rt, _ := newInstanceWorldRuntime(t, c)
+	admitInstanceWorldCharacter(t, rt, c, 1, instanceWorldTestStart)
+
+	lease := openInstanceWorldOrFail(t, rt, instanceWorldTestPartyDefinition, 0)
+	if status := rt.TransferCharacterToInstance(testDivision, c, lease, instanceWorldTestEntry); status != instance.Success {
+		t.Fatalf("transfer: status %d", status)
+	}
+	if !rt.relocateCharacter(testDivision, c, "test-scroll-exit", func() (travelPoint, bool) {
+		return travelPoint{spawn: instanceWorldTestStart, world: instance.ID(domain.DefaultWorldInstance)}, true
+	}) {
+		t.Fatal("relocation out of the layer failed")
+	}
+	if got := domain.CharacterWorldInstance(c); got != domain.DefaultWorldInstance {
+		t.Fatalf("world after scroll exit = %d, want the default world", got)
+	}
+	if c.World.InstanceReturn != nil {
+		t.Fatal("scroll exit stranded the return anchor")
+	}
+	next := openInstanceWorldOrFail(t, rt, instanceWorldTestSingleDefinition, 0)
+	if status := rt.TransferCharacterToInstance(testDivision, c, next, instanceWorldTestEntry); status != instance.Success {
+		t.Fatalf("transfer after scroll exit: status %d, want Success", status)
+	}
+}
+
+/*
+================
 TestInstanceTransferRefusals
 ================
 */

@@ -133,6 +133,12 @@ var Settings = []Setting{
 	// their level's degree at the native level-94 rare rate
 	// (loot/highlevelseals.go). Natively no rare row exists above 94.
 	{Env: "SRO_HIGH_LEVEL_SEALS", NomadVar: "high_level_seals", Default: "off", Catalogue: true},
+	// Port-only, not native (owner, 2026-12-04, #5681): while on, ordinary
+	// monsters above SRO_LEVEL_CAP stand one level below it, their stats
+	// taken down the typical level curve plus a small bonus
+	// (monster/levelclamp.go). "off" is native; the catalogue publishes
+	// the clamped levels, HP and drops.
+	{Env: "SRO_MOB_LEVEL_CLAMP", NomadVar: "mob_level_clamp", Default: "off", Catalogue: true},
 	// Port-only, not native: the level-100 slice of that population,
 	// admitted for hunting separately (#1741); switches on with the
 	// cap-110 catalogue (#1607).
@@ -397,6 +403,11 @@ var Settings = []Setting{
 	// (game/uniquehistory). Off, the request is ignored and no frame is
 	// sent. No respawn data is ever published.
 	{Env: "SRO_UNIQUE_HISTORY", NomadVar: "unique_history", Default: "off"},
+	// Port-only, not native (#4962): the Main Menu entries (Event
+	// Schedule, Achievements, Changelog) the client lists in its Main
+	// Menu window. Off, the world-entry bootstrap never names the
+	// menu and the entries stay absent whatever the client saved.
+	{Env: "SRO_MAIN_MENU", NomadVar: "main_menu", Default: "off"},
 	// Owner, 2026-10-15: a login inside a closed object (a tree trunk) is
 	// rescued to the nearest open ground.
 	{Env: "SRO_CLOSED_OBJECT_RESCUE", NomadVar: "closed_object_rescue", Default: "on"},

@@ -388,6 +388,23 @@ func monsterAttackPowerEnd(value float64, scale float32) float64 {
 
 /*
 ================
+levelClampedAttack
+
+Port-only, not native (SRO_MOB_LEVEL_CLAMP): one end of a clamped
+monster's stat-plus-skill range, taken down by its attack factor before
+the grade multiplier, so a champion or party copy scales from the
+clamped range as it does from an authored one. Zero is native.
+================
+*/
+func levelClampedAttack(value float64, factor float32) float64 {
+	if factor == 0 {
+		return value
+	}
+	return value * float64(factor)
+}
+
+/*
+================
 resolveLane
 ================
 */
@@ -413,8 +430,8 @@ func resolveLane(attacker, defender Stats, calculation AttackCalculation, lane l
 	// monster multiplier.
 	if !calculation.Player {
 		scale := MonsterAttackPowerScale(attacker.Rarity)
-		attackMin = monsterAttackPowerEnd(attackMin, scale)
-		attackMax = monsterAttackPowerEnd(attackMax, scale)
+		attackMin = monsterAttackPowerEnd(levelClampedAttack(attackMin, attacker.LevelClampAttackScale), scale)
+		attackMax = monsterAttackPowerEnd(levelClampedAttack(attackMax, attacker.LevelClampAttackScale), scale)
 	}
 
 	// Mastery enhancement: absent MAAT is zero; each absent mastery ID

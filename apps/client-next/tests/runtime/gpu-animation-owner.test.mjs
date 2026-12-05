@@ -13,9 +13,10 @@ import "../helpers/native-source-loader.mjs";
 import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-// A sample's input words (device/animation.ts): a header of three vec4
-// records, then four layer records of one vec4 each.
-const SAMPLE_WORDS = 28;
+// A sample's header words (device/animation.ts): three vec4 records.
+const SAMPLE_HEADER_WORDS = 12;
+// One layer record's words: one vec4.
+const LAYER_WORDS = 4;
 // The header word holding the sample's palette slot.
 const SLOT_WORD = 0;
 
@@ -50,7 +51,8 @@ const sampleRow = ( slot, time ) => [
 	...[ -1, 0, 0, 0 ],
 	...[ 0, 0, 0, 1 ],
 	...[ time, 0, 1, 0 ],
-	...Array( 12 ).fill( 0 )
+	// The unused layer records.
+	...Array( (MAX_GPU_LAYERS - 1) * LAYER_WORDS ).fill( 0 )
 ];
 
 /*
@@ -62,6 +64,9 @@ async function load( path ) {
 	return import( sourceFileUrl( path ).href );
 }
 const { createGpuAnimationResources } = { ...(await load( "src/engine/runtime/renderer/device/animation.ts" )) };
+const { MAX_GPU_LAYERS } = await load( "src/engine/foundation/animation/gpu-pose-layers.ts" );
+// A sample's input words: the header, then MAX_GPU_LAYERS layer records.
+const SAMPLE_WORDS = SAMPLE_HEADER_WORDS + MAX_GPU_LAYERS * LAYER_WORDS;
 globalThis.GPUBufferUsage = { UNIFORM: 1, COPY_DST: 2, STORAGE: 4 };
 // WebGPU's default minStorageBufferOffsetAlignment.
 const ALIGNMENT = 256;

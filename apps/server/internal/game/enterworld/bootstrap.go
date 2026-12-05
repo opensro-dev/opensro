@@ -394,6 +394,7 @@ func buildCharacterProjection(deps *Deps, divisionID string, character *Characte
 		JobWarGuide:             deps.JobWar,
 		Alexandria:              deps.Alexandria,
 		BattleArena:             deps.BattleArena,
+		MainMenu:                deps.MainMenu,
 		RaisedGoldCaps:          deps.RaisedGoldCaps,
 		StorageGoldDepositLimit: deps.StorageGoldDepositLimit,
 		WideTradeGold:           deps.WideTradeGold,

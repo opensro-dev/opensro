@@ -21,7 +21,7 @@ load
 async function load( path ) {
 	return import( sourceFileUrl( path ).href );
 }
-const { createCharacterPose, createPaletteStreams, createGpuClipPlan, createGpuSkeletonPlan } = {
+const { createCharacterPose, createPaletteStreams, createGpuClipPlan, createGpuSkeletonPlan, MAX_GPU_LAYERS } = {
 	...(await load( "src/engine/foundation/animation/animation-pose.ts" )),
 	...(await load( "src/engine/runtime/renderer/characters/palette-streams.ts" )),
 	...(await load( "src/engine/foundation/animation/gpu-animation-plan.ts" ))
@@ -60,9 +60,10 @@ function model() {
 }
 // A third layer: past the two the GPU skeleton pass mixes (MAX_GPU_LAYERS).
 const THIRD_LAYER = Object.freeze( { clip: "move", time: .6, weight: .25, lane: "timed", loop: true } );
-// Three more layers than THIRD_LAYER: with the two of a crossfade, five,
-// one past the four the GPU mixes (gpu-pose-layers.ts MAX_GPU_LAYERS).
-const PAST_GPU_LAYERS = Object.freeze( [ THIRD_LAYER, THIRD_LAYER, THIRD_LAYER ] );
+// With the two of a crossfade, one layer past the GPU's MAX_GPU_LAYERS.
+const PAST_GPU_LAYERS = Object.freeze( Array.from( { length: MAX_GPU_LAYERS - 1 }, () => THIRD_LAYER ) );
+// With the two of a crossfade, exactly MAX_GPU_LAYERS: still one GPU sample.
+const AT_GPU_LAYERS = PAST_GPU_LAYERS.slice( 1 );
 // The bind pose's palette: two identity joints, what a refused pose draws.
 const BIND_PALETTE = Float32Array.from( [ ...I(), ...I() ] );
 
@@ -101,8 +102,11 @@ test("deferred poses preserve seeks, long clocks, CPU sockets, layers and failed
 	// A third layer is still one GPU sample, in its lane's order.
 	b.evaluate( "", 0, false, [ ...layers, THIRD_LAYER ], true );
 	assert.equal( b.gpuSample().layers.length, 3 );
+	// Exactly MAX_GPU_LAYERS is one GPU sample, every layer in it.
+	b.evaluate( "", 0, false, [ ...layers, ...AT_GPU_LAYERS ], true );
+	assert.equal( b.gpuSample().layers.length, MAX_GPU_LAYERS );
 	// Past MAX_GPU_LAYERS the pose is refused and named.
-	const crowded = [ ...layers, THIRD_LAYER, THIRD_LAYER, THIRD_LAYER ];
+	const crowded = [ ...layers, ...PAST_GPU_LAYERS ];
 	a.evaluate( "", 0, false, crowded );
 	b.evaluate( "", 0, false, crowded, true );
 	assert.equal( b.gpuSample(), null );
