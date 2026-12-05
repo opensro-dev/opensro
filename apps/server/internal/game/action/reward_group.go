@@ -344,6 +344,11 @@ type monsterSettlement struct {
 	// deferred (#4883). The lane that held the door runs them
 	// (settleQuestKillShares) before it publishes the kill.
 	questShares []questKillShareJob
+	// achievementKills: this settlement's credited kills for the
+	// achievement tracker (#3502 slice C). The lane that held the
+	// door runs them (trackAchievementKills) beside the quest-kill
+	// shares.
+	achievementKills []achievementKill
 }
 
 /*
@@ -644,6 +649,14 @@ func (rt *Runtime) settleMonsterInsideDoorCounted(division string, actor *enterw
 	// The winter Snow Slave Hunting Event counts the kill
 	// (winter_missions.go).
 	rt.reportWinterKill(division, killer, impact.Instance, now)
+	// The achievement tracker (achievements.go, #3502 slice C) sees
+	// the same credited kill: a hunted monster only - the GM kill
+	// lane settles with the counting switch off, and a conjured
+	// monster is not hunted, the seal board's rule for the loot
+	// counted above.
+	if countSeals && killer != nil && !impact.Instance.GMSpawned {
+		out.achievementKills = append(out.achievementKills, achievementKill{killer: killer, monsterRefObjID: impact.Instance.Ref.RefObjID, nowMs: now})
+	}
 	rt.Monsters.ArmNestFromReward(division, impact.Instance.Gid, count)
 	// A linked god's death struck its body dead in the same killer's
 	// name (the impact carries the strike): the body settles here as
@@ -694,4 +707,5 @@ func (out *monsterSettlement) absorbLinked(body monsterSettlement) {
 	out.others = append(out.others, body.others...)
 	out.drops = append(out.drops, body.drops...)
 	out.questShares = append(out.questShares, body.questShares...)
+	out.achievementKills = append(out.achievementKills, body.achievementKills...)
 }

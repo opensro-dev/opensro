@@ -957,9 +957,12 @@ type Runtime struct {
 	// quest progress cannot tear across a crash.
 	UpdateQuestInventory func(character *enterworld.Character) ([]wire.Frame, bool)
 	AdvanceQuestMinute   func(character *enterworld.Character) []wire.Frame
-	AdvanceQuestItem     func(*enterworld.Character, int64) []wire.Frame
-	ForgetQuestItem      func(*enterworld.Character)
-	UseQuestItem         func(*enterworld.Character, string, simulation.Spawn, int64) ([]wire.Frame, bool)
+	// AdvanceQuestSecond is the quest lane's per-second timed-quest
+	// pulse (#5740); nil until the quest owner is wired.
+	AdvanceQuestSecond func(character *enterworld.Character) []wire.Frame
+	AdvanceQuestItem   func(*enterworld.Character, int64) []wire.Frame
+	ForgetQuestItem    func(*enterworld.Character)
+	UseQuestItem       func(*enterworld.Character, string, simulation.Spawn, int64) ([]wire.Frame, bool)
 	// HwanLevel answers a character's Blue Berserk level (the quest owner's
 	// derived value, quest/hwan_level.go); nil is level 0 (hwan.go).
 	HwanLevel func(*enterworld.Character) uint8
@@ -1013,6 +1016,11 @@ type Runtime struct {
 	// QuestMonsterDropsFor is QuestMonsterDrops restricted to the named
 	// quests: a shared kill's gather drops roll for the credited member.
 	QuestMonsterDropsFor func(*enterworld.Character, string, uint8, func() (uint32, error), map[uint32]bool) []inventory.ItemAmount
+	// QuestGatheringPickupRefused reports whether the character
+	// already holds the count of every gathering goal asking for the
+	// picked item, so the grant refuses the achieve-condition error
+	// instead of scooping past the count. Nil never refuses.
+	QuestGatheringPickupRefused func(character *enterworld.Character, itemCodename string) bool
 	// UpdateQuestTeleport reports a successful 0x7495 teleport use to
 	// the quest lane (the used-a-teleport event: the use kind and the
 	// gate's gid), raised once the move has landed, before the success

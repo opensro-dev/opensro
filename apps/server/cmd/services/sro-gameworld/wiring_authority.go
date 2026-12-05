@@ -21,6 +21,7 @@ import (
 	"opensro.online/server/internal/cluster/shard"
 	"opensro.online/server/internal/data/store"
 	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/achievement"
 	"opensro.online/server/internal/game/action"
 	"opensro.online/server/internal/game/combat"
 	"opensro.online/server/internal/game/enterworld"
@@ -184,6 +185,12 @@ func loadAuthorityTextdata(devPaths enterworld.DevPaths) (authorityTextdata, err
 		return authorityTextdata{}, err
 	}
 	auditTitleOptions(textdata.MagicOptions)
+	// Later-native (#3502 slice C): the achievement tables the kill
+	// tracker advances; a missing generated file leaves every
+	// achievement unknown and nothing advances (game/achievement).
+	if err := achievement.InitAchievements(textdataDir); err != nil {
+		return authorityTextdata{}, err
+	}
 	textdata.Items.ApplyAttackPetExpansion()
 	// Port-only, not native: raise configured stack caps before any owner
 	// reads a reference row. Unset keeps every itemdata cap.

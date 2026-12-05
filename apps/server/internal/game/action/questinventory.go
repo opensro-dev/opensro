@@ -41,6 +41,79 @@ func (rt *Runtime) PlanQuestInventory(c *enterworld.Character, consume, grant []
 
 /*
 ================
+QuestRewardRoom
+
+Whether grant fits once consume leaves the bag, as a finisher's
+talk tests it before saying 'done': the removals are planned on a
+detached copy, then every granted item needs its own empty places
+(its count over the item's stack size, rounded up) - never a merge
+into a partial stack. A removal the bag cannot cover, or a grant
+this build cannot size, answers true: the room is not provably
+what is missing, and the hand-in itself answers for those.
+================
+*/
+func (rt *Runtime) QuestRewardRoom(c *enterworld.Character, consume, grant []inventory.ItemAmount) bool {
+	_, inv, err := planQuestConsumption(c, consume)
+	if err != nil {
+		return true
+	}
+	free := freeBagPlaces(inv)
+	for _, request := range grant {
+		stacks, sized := rt.grantStacks(request)
+		if !sized {
+			return true
+		}
+		free -= stacks
+		if free < 0 {
+			return false
+		}
+	}
+	return true
+}
+
+/*
+================
+grantStacks
+
+How many fresh stacks one granted amount takes: its count over
+the item's stack size, rounded up. False when the amount is empty
+or the item cannot be resolved or sized here.
+================
+*/
+func (rt *Runtime) grantStacks(request inventory.ItemAmount) (int, bool) {
+	if request.Count == 0 || rt.deps.ItemReferences() == nil {
+		return 0, false
+	}
+	ref, ok := rt.deps.ItemReferences().ItemRefByCodename(request.Codename)
+	if !ok || ref == nil {
+		return 0, false
+	}
+	stack := rt.maxStackFor(ref.TypeFlags(), request.Codename)
+	if stack == 0 {
+		stack = 1
+	}
+	return int((request.Count + uint32(stack) - 1) / uint32(stack)), true
+}
+
+/*
+================
+freeBagPlaces
+
+How many places in the bag hold nothing.
+================
+*/
+func freeBagPlaces(inv *inventory.Inventory) int {
+	free := 0
+	for slot := inventory.EquipmentSlotEnd; slot < inv.BagEnd(); slot++ {
+		if _, ok := inv.At(slot); !ok {
+			free++
+		}
+	}
+	return free
+}
+
+/*
+================
 planQuestInventoryItems
 
 PlanQuestInventory for grants already prepared as items (a rolled

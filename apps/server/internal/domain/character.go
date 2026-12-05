@@ -424,6 +424,10 @@ type Character struct {
 	// The worn title (later-native, #3502, schema 49); character_title.go
 	// owns the title state.
 	TitleState
+	// The achievement progress (later-native, #3502 slice C, schema
+	// 70); character_achievement.go owns the achievement state. Behind
+	// a pointer so the record shell grows one word.
+	Achievements *AchievementState `json:"achievements,omitempty"`
 	// PublicHidden keeps the character off the community site's public read
 	// API (port-only, not native: the opensro.online privacy choice). Its
 	// kills read as "a hunter" there and its profile answers 404.

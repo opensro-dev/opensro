@@ -186,3 +186,53 @@ func TestRepeatOfferUsesPersistedCompletionAndStopsAtLimit(t *testing.T) {
 		t.Fatal("accepted beyond repeat limit")
 	}
 }
+
+/*
+================
+TestCompletionConsumptionTakesEveryHeldPiece
+
+The pay takes every held piece of what a gathering gathered and of
+a delivery's handed-back items, not the goal's count: a gathering's
+surplus across two stacks and a delivery's extra parcels all leave.
+A collect mission with no drop rule hands in a received item at its
+authored count only, so the surplus funds the next run. The
+resuscitation exchange is the other exception - it pays per
+complete group, so its multiplied count stands and the partial
+group stays held.
+================
+*/
+func TestCompletionConsumptionTakesEveryHeldPiece(t *testing.T) {
+	c := questCharacter()
+	collect := &Definition{QuestSpec: QuestSpec{Codename: "Q_COLLECT", Objective: ObjectiveCollect,
+		CollectItemCodename: "ITEM_GATHER", CollectCount: 10,
+		MonsterDrop: &MonsterDropRule{ItemCodename: "ITEM_GATHER", MonsterCodenames: []string{"MOB_GATHER"}, ChancePercent: 100}}}
+	c.MissionInventory = []enterworld.InventoryRow{
+		{Slot: 20, Codename: "ITEM_GATHER", StackCount: 20},
+		{Slot: 21, Codename: "ITEM_GATHER", StackCount: 5},
+		{Slot: 22, Codename: "ITEM_OTHER", StackCount: 3},
+	}
+	if got := completionConsumption(c, collect, 1); len(got) != 1 || got[0].Codename != "ITEM_GATHER" || got[0].Count != 25 {
+		t.Fatalf("collect pay = %+v, want every held ITEM_GATHER (25)", got)
+	}
+
+	handIn := &Definition{QuestSpec: QuestSpec{Codename: "Q_HAND_IN", Objective: ObjectiveCollect,
+		CollectItemCodename: "ITEM_TOKEN", CollectCount: 7}}
+	c.MissionInventory = []enterworld.InventoryRow{{Slot: 20, Codename: "ITEM_TOKEN", StackCount: 16}}
+	if got := completionConsumption(c, handIn, 1); len(got) != 1 || got[0].Codename != "ITEM_TOKEN" || got[0].Count != 7 {
+		t.Fatalf("hand-in pay = %+v, want the authored ITEM_TOKEN count (7 of 16)", got)
+	}
+
+	delivery := &Definition{QuestSpec: QuestSpec{Codename: "Q_DELIVER", Objective: ObjectiveDelivery,
+		DeliveryItems: []RewardItemLead{{ItemCodename: "ITEM_PARCEL", Count: 3}}}}
+	c.MissionInventory = []enterworld.InventoryRow{{Slot: 20, Codename: "ITEM_PARCEL", StackCount: 7}}
+	if got := completionConsumption(c, delivery, 1); len(got) != 1 || got[0].Codename != "ITEM_PARCEL" || got[0].Count != 7 {
+		t.Fatalf("delivery pay = %+v, want every held ITEM_PARCEL (7)", got)
+	}
+
+	exchange := &Definition{QuestSpec: QuestSpec{Codename: resuscitationQuest, Objective: ObjectiveCollect,
+		CollectItemCodename: "ITEM_HEART", CollectCount: 10}}
+	c.MissionInventory = []enterworld.InventoryRow{{Slot: 20, Codename: "ITEM_HEART", StackCount: 25}}
+	if got := completionConsumption(c, exchange, 2); len(got) != 1 || got[0].Count != 20 {
+		t.Fatalf("resuscitation pay = %+v, want the two paid groups (20)", got)
+	}
+}

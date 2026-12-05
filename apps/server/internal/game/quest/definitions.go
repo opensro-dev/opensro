@@ -142,7 +142,11 @@ Authored mechanics keyed by codename. Definition resolves media-owned fields.
 ================
 */
 type QuestSpec struct {
-	TimeLimitMinutes uint8
+	// TimeLimitSeconds is the quest's time limit in the questdata's own
+	// unit, seconds (#5740): the timed class's limit goes into the
+	// record's counter unchanged, so QNO_WC_SMITH_1 and
+	// QNO_KT_ACCESSORY_1 allow 120 seconds, not 120 minutes.
+	TimeLimitSeconds uint16
 	TimeoutSymbol    string
 	DayOrNight       uint8
 	PeriodStartLimit uint32
@@ -640,7 +644,7 @@ func LoadDefinitions(catalog *Catalog, items enterworld.ItemRefSource) (*Definit
 		if spec.DayOrNight > 2 || spec.PeriodStartLimit > 0 && spec.DayOrNight == 0 || spec.DayOrNight > 0 && len(spec.Stages) > 0 {
 			return nil, fmt.Errorf("quest %s has unsupported calendar conditions", spec.Codename)
 		}
-		if spec.TimeLimitMinutes > 0 && (spec.TimeoutSymbol == "" || len(spec.Stages) > 0) {
+		if spec.TimeLimitSeconds > 0 && (spec.TimeoutSymbol == "" || len(spec.Stages) > 0) {
 			return nil, fmt.Errorf("quest %s timed lifecycle lacks an authored abort contract", spec.Codename)
 		}
 		if spec.MaxCompletions > 15 {
