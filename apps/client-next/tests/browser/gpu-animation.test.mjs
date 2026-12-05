@@ -121,6 +121,16 @@ test( "shipping GPU pose owner matches CPU palettes across clocks, bindings, rel
 								[ other, .3, .3, "timed" ],
 								[ step, .5, .9, "event" ],
 								[ m.clips[0], .8, .2, "timed" ]
+							],
+							// Past four: a skill chain's outgoing actions under a
+							// hit, over a base crossfade (gpu-pose-layers.ts).
+							[
+								[ m.clips[0], .3, .6, "timed" ],
+								[ other, .7, .4, "timed" ],
+								[ step, .2, .9, "event" ],
+								[ m.clips[0], .5, .6, "event" ],
+								[ other, .1, .3, "event" ],
+								[ step, .8, .2, "event" ]
 							]
 						]
 					) {
