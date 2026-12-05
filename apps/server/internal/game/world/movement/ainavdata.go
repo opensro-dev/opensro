@@ -43,6 +43,18 @@ with a 187-cell mesh's cell would read past the table. The arena keeps
 the port's portal route, and the boot log records the decision at info
 level; any other refusal stays a warning.
 
+Three later-world files are refused the same way (#5423): Flame
+Mountain (0x8012), the Jupiter piety boss room Di (0x8013) and the
+Jupiter hideout (0x8016), all from the later client's Data archive.
+Their route bytes, dungeon files and room meshes are the archive's own
+(the surfaces and mesh payloads served here are byte-identical to it),
+yet the files count fewer cells and points than those rooms (Flame
+Mountain block 0: 488 route cells, the room has 1380; the hideout's
+corridors agree exactly and only its rooms differ), and their Jupiter
+siblings 0x8014/0x8015 match their rooms exactly. The later client
+shipped these three tables for room meshes it never shipped, as the
+v1.150 client did for 0x8009; each keeps the port's portal route.
+
 ===========================================================================
 */
 package movement
@@ -70,10 +82,14 @@ const (
 // mesh's: the file was built for another mesh.
 var errAINavCellMismatch = errors.New("route cells do not match the mesh")
 
-// aiNavKnownMismatches are the route files the v1.150 Data.pk2 ships for
-// meshes it does not ship (#1979): their cell-count refusal is expected.
+// aiNavKnownMismatches are the route files a client archive ships for
+// meshes it does not ship (#1979, #5423): their cell-count refusal is
+// the recorded decision, not a fault.
 var aiNavKnownMismatches = map[uint16]string{
-	0x8009: "the Capture the Flag arena's file gives its two rooms 57 cells; the v1.150 room meshes have 185-187",
+	0x8009: "the Capture the Flag arena's file gives its two rooms 57 cells; the v1.150 room meshes have 185-187 (#1979)",
+	0x8012: "Flame Mountain's file gives block 0 488 cells; the room the later client ships has 1380 (#5423)",
+	0x8013: "the Jupiter piety boss room Di's file gives its room 28 cells; the room the later client ships has 96 (#5423)",
+	0x8016: "the Jupiter hideout's file gives block 0 66 cells; the room the later client ships has 88 (#5423)",
 }
 
 // caveRouteTable is one dungeon's parsed route file.
@@ -435,7 +451,7 @@ func (v *WaterValidator) loadAINavData(surfaces map[uint16]*dungeonSpawnSurface)
 		table, err := decodeAINavFile(file.RegionID, file.ByteLength, file.RawBase64, surfaces[file.RegionID])
 		if err != nil {
 			if reason, known := aiNavKnownRefusal(file.RegionID, err); known {
-				log.Infof("movement: %s not used (%s, #1979); 0x%04X keeps the port's portal route", file.SourcePath, reason, file.RegionID)
+				log.Infof("movement: %s not used (%s); 0x%04X keeps the port's portal route", file.SourcePath, reason, file.RegionID)
 				continue
 			}
 			log.Warnf("movement: %s refused (%v); 0x%04X keeps the port's portal route", file.SourcePath, err, file.RegionID)

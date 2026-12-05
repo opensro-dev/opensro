@@ -4,8 +4,9 @@
 contributor-titles.test.mjs - the Contributor title: roster, nameplate, chat
 
 Port-only, not native (#3358): under SRO_CONTRIBUTOR_TITLES the server
-pushes the shown roster (0x3FC1); a rostered player carries a yellow
-Contributor row over the nameplate and a gold-orange tag in chat. No
+pushes the shown roster (0x3FC1); a rostered player's name prints
+through the Contributor title format on the name line (#3502 slice E)
+and chat tags the sender gold-orange. No
 roster (the flag off) draws exactly the native stack and plain lines.
 
 ===========================================================================
@@ -18,7 +19,15 @@ import { readPublishedAssetJsonSync } from "../../../../scripts/lib/publishedAss
 const { createContributorTitles, OP_CONTRIBUTOR_TITLES, OP_CONTRIBUTOR_PROMPT } = await import(
 	"../../src/engine/runtime/simulation/worker/session/world/gameplay/contributor-titles/contributor-titles.ts"
 );
-const { overheadLayout, titledNameRow, TITLE_NAME_GAP, withoutBoardPass } = await import(
+const {
+	overheadLayout,
+	titledNameRow,
+	titledDisplayName,
+	nameLineTitleFormat,
+	CONTRIBUTOR_TITLE_FORMAT,
+	TITLE_NAME_GAP,
+	withoutBoardPass
+} = await import(
 	"../../src/engine/foundation/ui/overhead-layout.ts"
 );
 const { chatLayout } = await import( "../../src/engine/foundation/ui/chat-layout.ts" );
@@ -109,20 +118,46 @@ function layoutFor( entity, game ) {
 	return overheadLayout( entity, local, /** @type {any} */ (game), options );
 }
 
-test("a rostered player carries the yellow title on the name board, adding no row", () => {
+test("a rostered player's name line takes the Contributor title format, adding no row", () => {
 	const game = { localGid: 1, social: emptySocial( "Me" ), vitals: [], contributorTitles: [ "Hero" ] };
+	// The title prints through the name, like a worn title: no board
+	// segment, no extra row - the rows above the name stand exactly
+	// where an untitled player's do.
+	assert.equal( CONTRIBUTOR_TITLE_FORMAT, "<Contributor> %s" );
+	const format = nameLineTitleFormat( hero, game.contributorTitles, game.localGid, options );
+	assert.equal( format, CONTRIBUTOR_TITLE_FORMAT );
+	assert.equal( titledDisplayName( "Hero", format ), "<Contributor> Hero" );
 	const layout = layoutFor( hero, game );
-	assert.equal( layout.contributorText, "Contributor" );
-	assert.deepEqual( layout.contributorColor, [ 1, 1, 0, 1 ] );
-	// The title rides the name's own line (titledNameRow), so the rows
-	// above the name stand exactly where an untitled player's do.
 	const plain = layoutFor( hero, { ...game, contributorTitles: [] } );
 	assert.equal( layout.guildY, plain.guildY );
 	assert.equal( layout.statusY, plain.statusY );
 	assert.equal( layout.speechY, plain.speechY );
 	// The local player's own title shows too.
-	const own = layoutFor( local, { ...game, contributorTitles: [ "Me" ] } );
-	assert.equal( own.contributorText, "Contributor" );
+	assert.equal(
+		nameLineTitleFormat( local, [ "Me" ], game.localGid, options ),
+		CONTRIBUTOR_TITLE_FORMAT
+	);
+});
+
+test("the worn title wins the name line; the title options gate the Contributor title too", () => {
+	const titled = { ...hero, characterTitleFormat: "<Snake Slayer> %s" };
+	assert.equal(
+		nameLineTitleFormat( titled, [ "Hero" ], 1, options ),
+		"<Snake Slayer> %s",
+		"a worn title fills the line first"
+	);
+	// Hiding other players' titles hides the Contributor title with
+	// them, and a hidden worn title does not yield its line to it.
+	const noOthers = { ...options, otherTitles: false };
+	assert.equal( nameLineTitleFormat( hero, [ "Hero" ], 1, noOthers ), undefined );
+	assert.equal( nameLineTitleFormat( titled, [ "Hero" ], 1, noOthers ), undefined );
+	// The player's own title answers to the own-title option.
+	const noOwn = { ...options, ownTitle: false };
+	assert.equal( nameLineTitleFormat( local, [ "Me" ], 1, noOwn ), undefined );
+	assert.equal(
+		nameLineTitleFormat( local, [ "Me" ], 1, options ),
+		CONTRIBUTOR_TITLE_FORMAT
+	);
 });
 
 test("the title sits left of the name, the pair centred as one board", () => {
@@ -140,20 +175,15 @@ test("the title sits left of the name, the pair centred as one board", () => {
 test("no roster, no title: the native stack is untouched", () => {
 	const bare = { localGid: 1, social: emptySocial( "Me" ), vitals: [] };
 	for ( const game of [ bare, { ...bare, contributorTitles: [] }, { ...bare, contributorTitles: [ "Sage" ] } ] ) {
-		const layout = layoutFor( hero, game );
-		assert.equal( layout.contributorText, "" );
-		assert.equal( layout.guildY, -20 );
+		assert.equal( nameLineTitleFormat( hero, game.contributorTitles, 1, options ), undefined );
+		assert.equal( layoutFor( hero, game ).guildY, -20 );
 	}
 	// Only a player carries the title, whatever the roster names.
 	const monster = { ...hero, kind: "monster" };
-	assert.equal(
-		layoutFor( monster, { ...bare, contributorTitles: [ "Hero" ] } ).contributorText,
-		""
-	);
-	// The /id-off pass hides it with the rest of the kind-4 rows.
-	const layout = layoutFor( hero, { ...bare, contributorTitles: [ "Hero" ] } );
-	const stripped = withoutBoardPass( layout );
-	assert.equal( stripped.contributorText, "" );
+	assert.equal( nameLineTitleFormat( monster, [ "Hero" ], 1, options ), undefined );
+	// The /id-off pass still strips the board's rows wholesale.
+	const stripped = withoutBoardPass( layoutFor( hero, { ...bare, contributorTitles: [ "Hero" ] } ) );
+	assert.equal( stripped.guildText, "" );
 });
 
 const chatFixtureLayout = decodeAuthoredLayout(

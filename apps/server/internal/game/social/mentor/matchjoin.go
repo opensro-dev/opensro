@@ -129,13 +129,15 @@ func (r *InviteRuntime) CommitMatchJoin(joinerSession *transport.Session, divisi
 	admission, ok := r.deps.TrainingCampAuthority().AdmitStudent(
 		divisionID,
 		enterworld.TrainingCampAdmission{
-			MasterCharID:    master.ID,
-			StudentCharID:   joiner.ID,
-			ExpectedCampID:  campID,
-			MasterMinLevel:  MasterMinLevel,
-			StudentMaxLevel: StudentMaxLevel,
-			StudentLimit:    CampStudentCap,
-			NowMs:           r.Now().UnixMilli(),
+			MasterCharID:   master.ID,
+			StudentCharID:  joiner.ID,
+			ExpectedCampID: campID,
+			MasterMinLevel: MasterMinLevel,
+			MemberKind:     MemberKindStudent,
+			MemberMinLevel: 1,
+			MemberMaxLevel: int64(StudentMaxLevel),
+			MemberLimit:    CampStudentCap,
+			NowMs:          r.Now().UnixMilli(),
 		},
 	)
 	if !ok {

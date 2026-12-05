@@ -9,6 +9,11 @@ claims 5 and 6):
 	0x300C {u16 0x0C1C, u8 window, string UIIT key}
 	    window 1 is the notify window (the centre notice); window 2 is a
 	    system line in the chat log.
+	0x300C {u16 0x0C1A, u8 minutes}
+	    the layer-close alert: the minutes left before an instanced
+	    layer ends and its residents return (#5284). The native line's
+	    key has no row in the v1.150 copy this client ships, so the
+	    line is the port's own copy (runtime/ui) under a UIIT_PORT_ key.
 	0x351E {u32 gid, u8 kind, u8 flag}
 	    kind 0x10 is an OBJECT event zone; flag 1 opens it and 0 closes it.
 
@@ -22,6 +27,11 @@ import { GOD_TRIGGER_NOTICE_OPCODE, EVENT_ZONE_STATE_OPCODE } from "@/engine/con
 import { viewOf } from "@/engine/foundation/binary/byte-view";
 
 const GOD_TRIGGER_SUBCODE = 0x0c1c;
+const INSTANCE_CLOSE_SUBCODE = 0x0c1a;
+// The port's own copy key for the layer-close alert (#5284): the native
+// key (UIIT_MSG_INSTANCEDUNGEON_ALERT_MSG_01) has no row in the shipped
+// v1.150 copy.
+const INSTANCE_CLOSE_KEY = "UIIT_PORT_INSTANCE_CLOSE_ALERT";
 const WINDOW_NOTIFY = 1;
 const WINDOW_SYSTEM = 2;
 const EVENT_ZONE_KIND_OBJECT = 0x10;
@@ -59,9 +69,12 @@ lacks renders empty and prints nothing.
 */
 export function godTriggerNotice( opcode: number, payload: Uint8Array ): SystemNotice | null {
 	if ( opcode !== GOD_TRIGGER_NOTICE_OPCODE ) return null;
+	if ( payload.length < 2 ) return null;
+	const subcode = viewOf( payload ).getUint16( 0, true );
+	if ( subcode === INSTANCE_CLOSE_SUBCODE ) return instanceCloseNotice( payload );
 	// Another 0x300C sub-code is a notice family this port does not decode.
 	// Only the trigger's own sub-code is ours to judge.
-	if ( payload.length < 2 || viewOf( payload ).getUint16( 0, true ) !== GOD_TRIGGER_SUBCODE ) return null;
+	if ( subcode !== GOD_TRIGGER_SUBCODE ) return null;
 	if ( payload.length < 5 ) throw Error( "Truncated trigger notice" );
 	const view = viewOf( payload );
 	const window = payload[2]!, length = view.getUint16( 3, true );
@@ -70,6 +83,19 @@ export function godTriggerNotice( opcode: number, payload: Uint8Array ): SystemN
 	if ( window === WINDOW_NOTIFY ) return { key, value: 0, nativeType: 0, banner: true, bannerOnly: true };
 	if ( window === WINDOW_SYSTEM ) return { key, value: 0, nativeType: 5 };
 	return null;
+}
+
+/*
+================
+instanceCloseNotice
+
+One 0x300C 0x0C1A layer-close alert: the minutes left before the layer
+ends, on the centre banner, as the Roc countdowns show theirs (#5284).
+================
+*/
+function instanceCloseNotice( payload: Uint8Array ): SystemNotice {
+	if ( payload.length !== 3 ) throw Error( "Invalid instance close alert" );
+	return { key: INSTANCE_CLOSE_KEY, value: payload[2]!, nativeType: 0, banner: true };
 }
 
 export { EVENT_ZONE_STATE_OPCODE };

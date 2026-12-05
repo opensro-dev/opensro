@@ -81,7 +81,7 @@ type Runtime struct {
 	hwanRosterSent          map[uint32]uint8 // hwan.go: the levels the last roster push named
 	// instanceWorlds tracks the instanced layers opened on demand
 	// (instance_world.go): the owning lease and deadline per layer.
-	instanceWorlds sync.Map // instanceWorldKey -> trackedInstanceWorld
+	instanceWorlds sync.Map // instanceWorldKey -> *trackedInstanceWorld
 	// questGates holds the quest instances' standing exit gates
 	// (questgate.go).
 	questGates questGateBook
@@ -1196,6 +1196,12 @@ type Runtime struct {
 	// RecordCrestChange journals each committed crest change or
 	// staff removal (crestregister.go), beside RecordSilkGrant.
 	RecordCrestChange func(CrestChange)
+	// RecordCharacterDeath journals each settled player death: the
+	// victim, its settled death kind and the killer's name (a player's
+	// name, a monster's codename, "" when nothing dealt the blow). It
+	// runs inside the character door (playerdeath.go), so it must only
+	// enqueue, like RecordUniqueKill.
+	RecordCharacterDeath func(division string, victim *enterworld.Character, deathKind uint8, killerName string)
 	// RecordUniqueKill queues each announced unique kill for the community
 	// site's record (port-only). It runs inside the character door, so it
 	// must only enqueue: the store write happens on its own goroutine.

@@ -503,6 +503,9 @@ func newGameWorldApplication(
 	// the marks directory, and one audit event per committed change.
 	gameplay.items.Crests = authority.crests
 	gameplay.items.RecordCrestChange = func(change action.CrestChange) { journal.Record(crestChangeEvent(change)) }
+	// The character game log (#5750): character lifecycle facts as
+	// operator history events (wiring_character_history.go).
+	wireCharacterHistory(gameplay, authority.store, journal, ownedShard.ID)
 	// The consignment market's in-game window (#3529; port-only, not
 	// native, SRO_CONSIGNMENT): the desk the website's routes use.
 	wireGameMarket(gameplay, ts.Hub, authority.store, ownedShard.ID)
