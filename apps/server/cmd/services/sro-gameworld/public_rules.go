@@ -742,7 +742,7 @@ func publicRules(items *action.Runtime) publicstats.RulesResponse {
 				Why:    "Owner-approved (2026-12-03): the later interface's party, guild and community actions, behind one setting."},
 			{Flag: action.EnvAttendance, On: action.AttendanceFromEnv(),
 				Native: "There is no attendance calendar; logging in on consecutive days earns nothing.",
-				Now:    "Each character keeps a monthly attendance calendar. A day runs from 04:00 to 04:00 server time, and a new month starts empty.",
+				Now:    "Each account keeps one monthly attendance calendar, shared by all its characters. A day runs from 04:00 to 04:00 server time, and a new month starts empty. Each reward tier pays its listed items once per month per account.",
 				Why:    "Owner ask (#3255), so regular play has a monthly goal of its own."},
 			{Flag: action.EnvAnnouncePlus, On: action.AnnouncementsFromEnv().Plus,
 				Native: "Reinforcement results are private.",

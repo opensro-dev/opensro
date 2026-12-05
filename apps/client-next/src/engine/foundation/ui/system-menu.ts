@@ -7,7 +7,7 @@ Native 5D1920 removes customer support and compacts four controls. The
 approved Experimental entry adds one row below Options using the same art.
 Port-only entries (the Event Calendar's, #3532; the Unique Status window's,
 #3531; the Consignment Market's, #3529; the Job Honor Rank window's, #3530;
-the Attendance Calendar's, #3255; the Main Menu's, #4961 - shown while any
+the Main Menu's, #4961 - shown while any
 Main Menu child's Experimental row is on) add their rows below that while their Experimental rows are on, in the same
 art; with none on, the menu is exactly the native-plus-Experimental one.
 The Collection Book's row (#4898, a v1.188 port, not a port-only feature)
@@ -27,7 +27,8 @@ export const EVENT_CALENDAR_MENU_ID = 16;
 export const UNIQUE_STATUS_MENU_ID = 17;
 export const MARKET_MENU_ID = 18;
 export const JOB_HONOR_MENU_ID = 19;
-export const ATTENDANCE_CALENDAR_MENU_ID = 20;
+// 20 was the Attendance Calendar's row (#3255): retired, the calendar
+// opens only from its button beside the minimap (attendance-button.ts).
 export const COLLECTION_BOOK_MENU_ID = 21;
 export const MAIN_MENU_MENU_ID = 22;
 export const TITLE_MENU_ID = 23;

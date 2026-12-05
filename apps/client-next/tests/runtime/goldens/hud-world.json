@@ -3,6 +3,7 @@
  "height": 900,
  "damageText": true,
  "semantics": {
+  "attendanceButton": "done",
   "hudCorner": [
    1471,
    0,

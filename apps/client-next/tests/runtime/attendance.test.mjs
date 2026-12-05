@@ -31,7 +31,10 @@ const {
 	encodeAttendanceClaimContinuity,
 	encodeAttendanceClaimAccumulation,
 	dayChecked,
-	tierClaimed
+	tierClaimed,
+	attendanceRewardId,
+	attendanceTierLabel,
+	attendanceTooltip
 } = codec;
 const { createAttendance } = await load(
 	"runtime/simulation/worker/session/world/gameplay/attendance/attendance.ts"
@@ -48,15 +51,36 @@ const SERVER_LAYOUT = Uint8Array.from( [
 	...[ 26, 30 ],
 	...[ 0x01, 0x00, 0x00, 0x03 ],
 	...[ 0b01, 0b10 ],
-	...[ 2, 3, 1, 0, 65, 8, 0, 0 ],
-	...[ 2, 5, 2, 0, 66, 67, 0xff, 0, 0 ],
+	...[ 2, 3, 2, 3, 0, 1, 0, 65, 0xff, 0xff, 1, 0, 68, 8, 0 ],
+	...[ 2, 5, 1, 12, 0, 2, 0, 66, 67, 0xff, 0 ],
 	...[ 0x02, 0x01, 0, 0, 0, 0, 0, 0 ],
 	...[ 0x0b, 0x0a, 0, 0, 0, 0, 0, 0 ]
 ] );
 
-const REWARD = "ITEM_CH_TBLADE_09_C_RARE";
-const CONTINUITY = [ 3, 8, 16, 23, 30 ];
-const ACCUMULATION = [ 5, 10, 15, 21, 27 ];
+// The owner's reward tables (platform/attendance, 2026-12-05).
+const CONTINUITY_TIERS = [
+	{ days: 3, rewards: [ { codename: "ITEM_ETC_E060517_SUMMON_PARTY_SCROLL", count: 3 } ] },
+	{ days: 8, rewards: [ { codename: "ITEM_ETC_E060517_MON_GENERATION_BOX", count: 5 } ] },
+	{
+		days: 16,
+		rewards: [
+			{ codename: "ITEM_ETC_E051123_HIT_SCROLL", count: 12 },
+			{ codename: "ITEM_ETC_E051123_EVATION_SCROLL", count: 12 },
+			{ codename: "ITEM_ETC_E051123_AGILITY_SCROLL", count: 12 }
+		]
+	},
+	{ days: 23, rewards: [ { codename: "ITEM_COS_P_EXTENSION", count: 1 } ] },
+	{ days: 30, rewards: [ { codename: "ITEM_ETC_E060517_MON_GENERATION_BOX", count: 12 } ] }
+];
+const ACCUMULATION_TIERS = [
+	{ days: 5, rewards: [ { codename: "ITEM_ETC_SCROLL_RETURN_03", count: 10 } ] },
+	{ days: 10, rewards: [ { codename: "ITEM_MALL_REVERSE_RETURN_SCROLL", count: 11 } ] },
+	{ days: 15, rewards: [ { codename: "ITEM_ETC_E060517_SUMMON_PARTY_SCROLL", count: 5 } ] },
+	{ days: 21, rewards: [ { codename: "ITEM_ETC_E060517_MON_GENERATION_BOX", count: 5 } ] },
+	{ days: 27, rewards: [ { codename: "ITEM_COS_P_EXTENSION", count: 1 } ] }
+];
+const CONTINUITY = CONTINUITY_TIERS.map( tier => tier.days );
+const ACCUMULATION = ACCUMULATION_TIERS.map( tier => tier.days );
 
 // A snapshot body, built the way the server wire writes it.
 function snapshotBytes( {
@@ -84,10 +108,15 @@ function snapshotBytes( {
 	};
 	const tiers = list => {
 		u8( list.length );
-		for ( const days of list ) {
-			u8( days );
-			u16( REWARD.length );
-			bytes.push( ...new TextEncoder().encode( REWARD ) );
+		for ( const tier of list ) {
+			u8( tier.days );
+			u8( tier.rewards.length );
+			for ( const reward of tier.rewards ) {
+				const codename = new TextEncoder().encode( reward.codename );
+				u16( reward.count );
+				u16( codename.length );
+				bytes.push( ...codename );
+			}
 		}
 	};
 	u32( monthKey );
@@ -96,8 +125,8 @@ function snapshotBytes( {
 	u32( checked );
 	u8( continuityClaimed );
 	u8( accumulationClaimed );
-	tiers( CONTINUITY );
-	tiers( ACCUMULATION );
+	tiers( CONTINUITY_TIERS );
+	tiers( ACCUMULATION_TIERS );
 	u64( nextResetMs );
 	u64( serverNowMs );
 	return Uint8Array.from( bytes );
@@ -143,8 +172,11 @@ test("the codec decodes the server's layout byte for byte", () => {
 		checked: 0x0300_0001,
 		continuityClaimed: 0b01,
 		accumulationClaimed: 0b10,
-		continuityTiers: [ { days: 3, reward: "A" }, { days: 8, reward: "" } ],
-		accumulationTiers: [ { days: 5, reward: "BC" }, { days: 255, reward: "" } ],
+		continuityTiers: [
+			{ days: 3, rewards: [ { codename: "A", count: 3 }, { codename: "D", count: 0xffff } ] },
+			{ days: 8, rewards: [] }
+		],
+		accumulationTiers: [ { days: 5, rewards: [ { codename: "BC", count: 12 } ] }, { days: 255, rewards: [] } ],
 		nextResetMs: 0x0102,
 		serverNowMs: 0x0a0b
 	} );
@@ -160,12 +192,15 @@ test("the codec decodes the server's layout byte for byte", () => {
 	assert.equal( tierClaimed( fields.accumulationClaimed, 1 ), true );
 });
 
-test("a full month snapshot carries the placeholder tiers", () => {
+test("a full month snapshot carries every tier's items with their counts", () => {
 	const fields = decodeAttendanceSnapshot( snapshotBytes( { checked: 0xffff_ffff, serverNowMs: 123 } ) );
 	assert.equal( fields.checked, 0xffff_ffff );
-	assert.deepEqual( fields.continuityTiers.map( tier => tier.days ), CONTINUITY );
-	assert.deepEqual( fields.accumulationTiers.map( tier => tier.days ), ACCUMULATION );
-	assert.ok( [ ...fields.continuityTiers, ...fields.accumulationTiers ].every( tier => tier.reward === REWARD ) );
+	assert.deepEqual( fields.continuityTiers, CONTINUITY_TIERS );
+	assert.deepEqual( fields.accumulationTiers, ACCUMULATION_TIERS );
+	assert.equal(
+		attendanceTierLabel( fields.continuityTiers[2] ),
+		"12x ITEM_ETC_E051123_HIT_SCROLL, 12x ITEM_ETC_E051123_EVATION_SCROLL, 12x ITEM_ETC_E051123_AGILITY_SCROLL"
+	);
 	assert.equal( fields.serverNowMs, 123, "the server clock rides last" );
 	assert.equal( dayChecked( fields.checked, 31 ), true );
 });
@@ -183,7 +218,7 @@ test("a truncated or malformed snapshot throws", () => {
 	noDays[5] = 32;
 	assert.throws( () => decodeAttendanceSnapshot( noDays ), /attendance month/ );
 	const badReward = SERVER_LAYOUT.slice();
-	badReward[16] = 0xff;
+	badReward[19] = 0xff;
 	assert.throws( () => decodeAttendanceSnapshot( badReward ), /attendance reward/ );
 });
 
@@ -226,10 +261,12 @@ test("a malformed snapshot is refused whole and leaves the last feed", () => {
 	assert.equal( lane.view().checked, CHECKED );
 });
 
-test("the Experimental row is off unless turned on", () => {
-	assert.equal( experimentalOptions().attendanceCalendar, false );
+test("the Experimental row is on unless turned off", () => {
+	// On by default (owner, 2026-12-05); only an explicit false turns it off.
+	assert.equal( experimentalOptions().attendanceCalendar, true );
 	assert.equal( experimentalOptions( { attendanceCalendar: true } ).attendanceCalendar, true );
-	assert.equal( experimentalOptions( { attendanceCalendar: 1 } ).attendanceCalendar, false );
+	assert.equal( experimentalOptions( { attendanceCalendar: 1 } ).attendanceCalendar, true );
+	assert.equal( experimentalOptions( { attendanceCalendar: false } ).attendanceCalendar, false );
 });
 
 test("the hud state drops the feed while the Experimental row is off", () => {
@@ -332,8 +369,23 @@ test("the rewards tab lists both columns with Receive gated by earned and claime
 	} );
 	const lines = texts( ops );
 	assert.ok( lines.includes( "Continuity" ) && lines.includes( "Accumulation" ) );
+	assert.ok( lines.includes( "(days in a row, resets if you miss a day)" ), "continuity says it resets" );
+	assert.ok( lines.includes( "(total days)" ) );
 	for ( const days of [ ...CONTINUITY, ...ACCUMULATION ] ) assert.ok( lines.includes( days + " days" ) );
-	assert.equal( lines.filter( line => line === REWARD ).length, 10 );
+	const itemLines = [ ...CONTINUITY_TIERS, ...ACCUMULATION_TIERS ].flatMap( tier =>
+		tier.rewards.map( reward => reward.count + "x " + reward.codename )
+	);
+	assert.equal( itemLines.length, 12, "the 16-day tier pays three items" );
+	for ( const line of itemLines ) assert.ok( lines.includes( line ), line );
+	const sixteen = ops.filter( op => op.kind === "text" && op.value.startsWith( "12x ITEM_ETC_E051123_" ) );
+	assert.equal( new Set( sixteen.map( op => op.rect[1] ) ).size, 3, "one line per item" );
+	// Every item line is a hover area too, clear of Receive, so a cut name reads whole.
+	const hovers = ops.filter( op => op.kind === "hover" );
+	assert.equal( hovers.length, 12 );
+	const receive = buttons( ops ).find( op => op.id === "attendance-claim:continuity:2" );
+	const scroll = hovers.find( op => op.id === "attendance-reward:continuity:2:1" );
+	assert.equal( scroll.label, "12x ITEM_ETC_E051123_EVATION_SCROLL" );
+	assert.ok( scroll.rect[0] + scroll.rect[2] <= receive.rect[0] );
 	const claims = Object.fromEntries(
 		buttons( ops ).filter( op => op.id.startsWith( "attendance-claim:" ) ).map( op => [ op.id, op ] )
 	);
@@ -360,4 +412,95 @@ test("the countdown reads the clock the state runs", () => {
 	assert.equal( attendanceCountdownText( current, current.nextResetMs ), "0:00" );
 	assert.equal( attendanceCountdownText( current, current.nextResetMs + 1000 ), "0:00", "never negative" );
 	assert.equal( attendanceCountdownText( current, current.nextResetMs - 3 * 3_600_000 - 5 * 60_000 ), "3:05" );
+});
+
+// A reference table as the worker inventory serves it: the Pandora's Box
+// and the 16-day hit scroll are known, the rest not yet.
+function references( version = 1 ) {
+	const known = {
+		ITEM_ETC_E060517_MON_GENERATION_BOX: { name: "Pandora's Box", icon: "item\etc\pandora.ddj" },
+		ITEM_ETC_E051123_HIT_SCROLL: { name: "Hit Scroll", icon: "item\etc\hit_scroll.ddj" },
+		// A reference whose row has no name: the codename still shows.
+		ITEM_COS_P_EXTENSION: { name: "", icon: "item\cos\clock.ddj" }
+	};
+	return { byCodename: codename => known[codename], version: () => version };
+}
+
+test("the lane presents each reward with its reference's name and icon", () => {
+	const lane = createAttendance();
+	assert.equal( lane.present( references() ), null, "no feed yet" );
+	lane.receive( frame() );
+	const presented = lane.present( references() );
+	const box = presented.continuityTiers[1].rewards[0];
+	assert.deepEqual( box, {
+		codename: "ITEM_ETC_E060517_MON_GENERATION_BOX",
+		count: 5,
+		name: "Pandora's Box",
+		icon: "item\etc\pandora.ddj"
+	} );
+	assert.deepEqual( presented.continuityTiers[0].rewards[0], CONTINUITY_TIERS[0].rewards[0], "unknown stays bare" );
+	assert.equal( lane.present( references() ), presented, "unchanged feed and references keep the object" );
+	assert.notEqual( lane.present( references( 2 ) ), presented, "grown references rebuild it" );
+	assert.equal( lane.view().continuityTiers[1].rewards[0].icon, undefined, "the decoded feed is untouched" );
+});
+
+test("the rewards tab draws each item's icon, count and English name", () => {
+	const lane = createAttendance();
+	lane.receive( frame( { checked: CHECKED } ) );
+	const ops = attendanceView( {
+		origin: [ 100, 50 ],
+		tile: "",
+		state: { feed: lane.present( references() ), tab: "rewards", selectedDay: 0, serverNowMs: 0 },
+		itemName: reward => reward.name || reward.codename
+	} );
+	const lines = texts( ops );
+	assert.ok( lines.includes( "5x Pandora's Box" ) && lines.includes( "12x Pandora's Box" ) );
+	assert.ok( lines.includes( "12x Hit Scroll" ) );
+	assert.ok( lines.includes( "3x ITEM_ETC_E060517_SUMMON_PARTY_SCROLL" ), "an unknown reference keeps its codename" );
+	assert.ok( lines.includes( "1x ITEM_COS_P_EXTENSION" ), "a reference with no name keeps its codename" );
+	const images = ops.filter( op => op.kind === "image" );
+	// Pandora's Box: continuity 8 and 30, accumulation 21; the hit scroll
+	// once; the clock at continuity 23 and accumulation 27.
+	assert.equal( images.length, 6 );
+	assert.ok( images.every( op => op.rect[2] === 16 && op.rect[3] === 16 ) );
+	const pictures = attendancePictures( ops );
+	assert.ok( pictures.some( path => path.endsWith( "item/etc/pandora.ddj" ) || path.includes( "pandora" ) ) );
+	const box = ops.find( op => op.kind === "text" && op.value === "5x Pandora's Box" );
+	const icon = images.find( op => op.path.includes( "pandora" ) && op.rect[1] + 2 === box.rect[1] );
+	assert.ok( icon && icon.rect[0] < box.rect[0], "the icon sits left of its line" );
+	const hover = ops.find( op => op.kind === "hover" && op.id === "attendance-reward:continuity:1:0" );
+	assert.equal( hover.label, "5x Pandora's Box" );
+	assert.ok(
+		hover.rect[0] <= icon.rect[0] && hover.rect[0] + hover.rect[2] >= box.rect[0] + box.rect[2],
+		"icon and words"
+	);
+});
+
+test("a reward's hover id gives its whole name in the tooltip", () => {
+	const lane = createAttendance();
+	lane.receive( frame() );
+	const feed = lane.present( references() );
+	const name = reward => reward.name || reward.codename;
+	const id = attendanceRewardId( "continuity", 1, 0 );
+	assert.equal( id, "attendance-reward:continuity:1:0" );
+	assert.deepEqual( attendanceTooltip( feed, id, name ), [ "Pandora's Box", "Count: 5" ] );
+	assert.deepEqual( attendanceTooltip( feed, id ), [ "ITEM_ETC_E060517_MON_GENERATION_BOX", "Count: 5" ] );
+	assert.equal( attendanceRewardId( "continuity", 2 ), "attendance-reward:continuity:2" );
+	assert.deepEqual( attendanceTooltip( feed, attendanceRewardId( "continuity", 2 ), name ), [
+		"16 days",
+		"12x Hit Scroll",
+		"12x " + name( feed.continuityTiers[2].rewards[1] ),
+		"12x " + name( feed.continuityTiers[2].rewards[2] )
+	] );
+	for (
+		const other of [
+			"attendance-reward:continuity:2:3",
+			"attendance-reward:continuity:9",
+			"attendance-reward:other:0:0",
+			"attendance-claim:continuity:0"
+		]
+	) {
+		assert.equal( attendanceTooltip( feed, other, name ), undefined, other );
+	}
+	assert.equal( attendanceTooltip( null, id, name ), undefined );
 });

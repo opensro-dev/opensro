@@ -44,6 +44,7 @@ import {
 	EXPERIMENTAL_STORAGE_KEY,
 	FIRST_EXPERIMENTAL_STORAGE_KEY,
 	PREVIOUS_EXPERIMENTAL_STORAGE_KEY,
+	SECOND_EXPERIMENTAL_STORAGE_KEY,
 	experimentalOptions,
 	previewInterfaceOption,
 	storedExperimentalOptions,
@@ -60,6 +61,7 @@ import { windowPositions, type WindowPositions } from "@/engine/foundation/ui/wi
 import { createUiBridge } from "./ui/ui";
 import { createTelemetry } from "./telemetry";
 import { createMarketButton } from "./market-button";
+import { ATTENDANCE_TOGGLE_ID, createAttendanceButton, presentAttendanceButton } from "./attendance-button";
 import { createKeepAwake } from "./keep-awake";
 import { createCursor } from "./ui/cursor";
 import type { UiEvent, UiSemantics } from "@/engine/contracts/ui";
@@ -566,6 +568,7 @@ export function createPlatform(
 	// everywhere else.
 	const titleCredit = document.getElementById( "title-credit" );
 	const marketButton = createMarketButton( fpsChip );
+	const attendanceButton = createAttendanceButton( fpsChip );
 	const keepAwake = createKeepAwake();
 	const telemetry = createTelemetry( {
 		enabled: experimental.developerDiagnostics,
@@ -584,6 +587,7 @@ export function createPlatform(
 		try {
 			localStorage.setItem( experimentalKey, JSON.stringify( experimental ) );
 			localStorage.removeItem( PREVIOUS_EXPERIMENTAL_STORAGE_KEY );
+			localStorage.removeItem( SECOND_EXPERIMENTAL_STORAGE_KEY );
 			localStorage.removeItem( FIRST_EXPERIMENTAL_STORAGE_KEY );
 			localStorage.removeItem( "sro.developerDiagnostics" );
 		} catch ( error ) {
@@ -601,6 +605,10 @@ export function createPlatform(
 	window.addEventListener( "pagehide", onClose, { signal: lifetime.signal } );
 	// The market button beside FPS toggles the window (market-button.ts).
 	marketButton.addEventListener( "click", () => onUi( { kind: "activate", id: "market-toggle" } ), {
+		signal: lifetime.signal
+	} );
+	// The calendar button beside it toggles the Attendance Calendar (attendance-button.ts).
+	attendanceButton.addEventListener( "click", () => onUi( { kind: "activate", id: ATTENDANCE_TOGGLE_ID } ), {
 		signal: lifetime.signal
 	} );
 	const bridge = createUiBridge(
@@ -1195,6 +1203,7 @@ export function createPlatform(
 			if ( marketButton.ariaPressed !== String( !!state.marketOpen ) ) {
 				marketButton.ariaPressed = String( !!state.marketOpen );
 			}
+			presentAttendanceButton( attendanceButton, state.attendanceButton );
 			if ( fpsChip ) {
 				const scale = displayScale(),
 					right = state.hudCorner ? Math.max( 4, canvasSize().width - state.hudCorner[0] * scale + 6 ) : 8,

@@ -14,9 +14,16 @@ the month's name.
 ===========================================================================
 */
 import type { UiRect } from "@/engine/contracts/ui";
-import { dayChecked, tierClaimed, tierEarned } from "@/engine/foundation/gameplay/attendance";
-import type { AttendanceColumn } from "@/engine/foundation/gameplay/attendance";
-import type { AttendanceFeed } from "@/engine/contracts/attendance";
+import {
+	attendanceRewardId,
+	attendanceTierLabel,
+	dayChecked,
+	tierClaimed,
+	tierEarned
+} from "@/engine/foundation/gameplay/attendance";
+import type { AttendanceColumn, AttendanceItemName } from "@/engine/foundation/gameplay/attendance";
+import { iconPath } from "@/engine/foundation/ui/icon";
+import type { AttendanceFeed, AttendanceTier } from "@/engine/contracts/attendance";
 import { panelCloseId } from "@/engine/foundation/ui/panels";
 import type { UiFrame } from "../frame/frame-contract";
 import type { ResLayoutWindow } from "../res-layout/res-layout";
@@ -47,7 +54,7 @@ const REWARD_ROWS: Readonly<Record<AttendanceColumn, readonly string[]>> = {
 	continuity: [ "2/1101", "2/1102", "2/1103", "2/1104", "2/1105" ],
 	accumulation: [ "2/2101", "2/2102", "2/2103", "2/2104", "2/2105" ]
 };
-const REWARD_DAYS = "265", REWARD_GET = "283";
+const REWARD_DAYS = "265", REWARD_SLOT = "266", REWARD_GET = "283";
 // The v1.150 view's day word on a reward row.
 const REWARD_DAYS_WORD = " days";
 // The v1.150 view's received marking; the later table has no such key.
@@ -92,6 +99,8 @@ export interface V1696AttendanceInput {
 	readonly windows: V1696Windows;
 	readonly copy: ( key: string ) => string;
 	readonly state: AttendanceViewState;
+	// The reward items' display names (the codename where absent).
+	readonly itemName?: AttendanceItemName;
 }
 
 /*
@@ -370,12 +379,32 @@ function calendarContent( view: AttendanceView ) {
 			selected: state.selectedDay === cellDay
 		} );
 	}
-	const todayChecked = dayChecked( feed.checked, feed.today );
 	const checkIn = win.control( CHECK_IN )!;
-	interaction( view, CHECK_IN, "attendance-check-in", view.input.copy( checkIn.textKey ), {
-		disabled: todayChecked
+	const label = view.input.copy( checkIn.textKey );
+	interaction( view, CHECK_IN, "attendance-check-in", label, { disabled: dayChecked( feed.checked, feed.today ) } );
+	caption( view, CHECK_IN, label );
+}
+
+/*
+================
+rewardSlotIcon
+
+The tier's first item's icon in the row's item slot 266, once the
+item's reference has arrived; the slot stays empty until then.
+================
+*/
+function rewardSlotIcon( view: AttendanceView, row: string, tier: AttendanceTier ) {
+	const icon = iconPath( tier.rewards[0]?.icon );
+	if ( !icon || !view.window.control( row + "/" + REWARD_SLOT ) ) return;
+	view.frame.paths.push( icon );
+	if ( !view.frame.resources.has( icon ) ) return;
+	view.frame.quads.push( {
+		rect: placedRect( view, row + "/" + REWARD_SLOT ),
+		texture: icon,
+		uv: [ 0, 0, 1, 1 ],
+		color: view.frame.white,
+		clip: view.frame.full
 	} );
-	caption( view, CHECK_IN, view.input.copy( checkIn.textKey ) );
 }
 
 /*
@@ -383,8 +412,12 @@ function calendarContent( view: AttendanceView ) {
 rewardRowContent
 
 One reward row's words: the Get caption (the port's Received marking for
-a claimed tier) and the tier's reward name in the empty item slot's
-spot, so the row still says what it pays.
+a claimed tier), the first item's icon in the row's item slot 266, and
+the tier's items with their counts and names on one line under the days
+(cut with an ellipsis where the row ends), so the row says everything it
+pays though the slot holds one icon. Hovering the slot names its item;
+hovering the line lists every item whole, so a name the ellipsis cut is
+readable.
 ================
 */
 function rewardRowContent(
@@ -392,7 +425,7 @@ function rewardRowContent(
 	row: string,
 	column: AttendanceColumn,
 	index: number,
-	tier: { readonly days: number; readonly reward: string; },
+	tier: AttendanceTier,
 	received: boolean,
 	earned: boolean
 ) {
@@ -403,11 +436,29 @@ function rewardRowContent(
 		disabled: received || !earned
 	} );
 	caption( view, row + "/" + REWARD_GET, label );
+	rewardSlotIcon( view, row, tier );
+	const first = tier.rewards[0];
+	if ( first && win.control( row + "/" + REWARD_SLOT ) ) {
+		view.frame.controls.push( {
+			id: attendanceRewardId( column, index, 0 ),
+			label: view.input.itemName ? view.input.itemName( first ) : first.codename,
+			rect: placedRect( view, row + "/" + REWARD_SLOT ),
+			kind: "region"
+		} );
+	}
 	const days = placedRect( view, row + "/" + REWARD_DAYS );
+	const tierLabel = attendanceTierLabel( tier, view.input.itemName );
+	const line: UiRect = [ days[0], days[1] + days[3] + 1, get[0] - 4 - days[0], 12 ];
+	view.frame.controls.push( {
+		id: attendanceRewardId( column, index ),
+		label: tierLabel,
+		rect: line,
+		kind: "region"
+	} );
 	view.frame.quads.push(
 		...view.frame.text.quads(
-			tier.reward,
-			[ days[0], days[1] + days[3] + 1, get[0] - 4 - days[0], 12 ],
+			tierLabel,
+			line,
 			view.frame.full,
 			view.frame.white,
 			{

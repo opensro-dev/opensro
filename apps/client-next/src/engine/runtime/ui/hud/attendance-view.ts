@@ -9,15 +9,25 @@ renderer (ui.ts) paints them with its ordinary primitives and owns
 nothing else of the window. The Calendar tab is the month's grid (the
 checked days marked, today highlighted, END on the last day) over the
 Check Attendance button; the Rewards tab lists the Continuity and
-Accumulation tiers with a Receive button each. All times are the feed's
-server time; the day turns at 04:00 UTC.
+Accumulation tiers with a Receive button each, every item of a tier on
+its own line: its icon (once the item's reference is known), its count
+and its name, with a hover area whose tooltip gives the whole name where
+the line cuts it short. All times are the feed's server time; the day turns at 04:00 UTC.
 
 ===========================================================================
 */
 
 import type { AttendanceFeed } from "@/engine/contracts/attendance";
 import type { UiRect } from "@/engine/contracts/ui";
-import { dayChecked, tierClaimed, tierEarned } from "@/engine/foundation/gameplay/attendance";
+import {
+	type AttendanceItemName,
+	attendanceRewardId,
+	attendanceRewardLabel,
+	dayChecked,
+	tierClaimed,
+	tierEarned
+} from "@/engine/foundation/gameplay/attendance";
+import { iconPath } from "@/engine/foundation/ui/icon";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 
 type Color = readonly [number, number, number, number];
@@ -28,6 +38,18 @@ const ROW_SKIN = nativeImage( "Media/interface/option/opt_key02.ddj" );
 const GRID_COLUMNS = 7;
 const CELL_W = 70;
 const CELL_H = 44;
+// A reward row: the days line, then one line per item (icon, then the
+// count and name beside it), then a gap.
+const REWARD_ROW_HEAD = 22;
+const REWARD_ITEM_LINE = 18;
+const REWARD_ICON = 16;
+const REWARD_ICON_GAP = 4;
+const REWARD_ROW_PAD = 4;
+const REWARD_ROW_GAP = 4;
+// Where an item's words end: the Receive button's left edge, less a gap.
+const REWARD_TEXT_RIGHT = 160;
+const RECEIVE_X = 166;
+const RECEIVE_W = 64;
 
 const WHITE: Color = [ 1, 1, 1, 1 ];
 const GOLD: Color = [ 1, .85, .5, 1 ];
@@ -40,7 +62,9 @@ const TODAY_WASH: Color = [ 1, .85, .5, .35 ];
 AttendanceOp
 
 One draw operation, in screen pixels. "tile" repeats its picture over
-rect; "rect" is a flat wash; "button" is a hit area whose pixels are its
+rect; "image" draws its picture once into rect (an item icon); "rect"
+is a flat wash; "hover" is a hit area with no pixels whose id the
+tooltip reads (a reward line); "button" is a hit area whose pixels are its
 own skinned rect (ui.ts admits the texture and draws it while the
 resource lasts). Same shapes as the Job Honor window's, with disabled
 buttons.
@@ -48,7 +72,9 @@ buttons.
 */
 export type AttendanceOp =
 	| { readonly kind: "tile"; readonly path: string; readonly rect: UiRect; }
+	| { readonly kind: "image"; readonly path: string; readonly rect: UiRect; }
 	| { readonly kind: "rect"; readonly rect: UiRect; readonly color: Color; }
+	| { readonly kind: "hover"; readonly id: string; readonly label: string; readonly rect: UiRect; }
 	| {
 		readonly kind: "text";
 		readonly value: string;
@@ -89,13 +115,15 @@ export interface AttendanceViewState {
 AttendanceViewInput
 
 Everything the window reads, in one struct: the screen origin, the option
-tile's texture ("" draws no plates) and the window's state.
+tile's texture ("" draws no plates), the window's state and the reward
+items' display names (the codename where absent).
 ================
 */
 export interface AttendanceViewInput {
 	readonly origin: readonly [number, number];
 	readonly tile: string;
 	readonly state: AttendanceViewState;
+	readonly itemName?: AttendanceItemName;
 }
 
 /*
@@ -235,12 +263,14 @@ export function attendanceView( input: AttendanceViewInput ): AttendanceOp[] {
 			{
 				id: "continuity" as const,
 				title: "Continuity",
+				rule: "(days in a row, resets if you miss a day)",
 				tiers: feed.continuityTiers,
 				claimed: feed.continuityClaimed
 			},
 			{
 				id: "accumulation" as const,
 				title: "Accumulation",
+				rule: "(total days)",
 				tiers: feed.accumulationTiers,
 				claimed: feed.accumulationClaimed
 			}
@@ -248,19 +278,37 @@ export function attendanceView( input: AttendanceViewInput ): AttendanceOp[] {
 		columns.forEach( ( column, index ) => {
 			const x = ox + 28 + index * 252;
 			text( column.title, [ x, oy + 140, 236, 14 ], GOLD );
+			text( column.rule, [ x, oy + 155, 236, 13 ], DIM );
+			let y = oy + 174;
 			column.tiers.forEach( ( tier, i ) => {
-				const y = oy + 164 + i * 50;
 				const received = tierClaimed( column.claimed, i );
-				ops.push( { kind: "rect", rect: [ x, y, 236, 44 ], color: [ 0, 0, 0, .25 ] } );
+				const height = REWARD_ROW_HEAD + tier.rewards.length * REWARD_ITEM_LINE + REWARD_ROW_PAD;
+				ops.push( { kind: "rect", rect: [ x, y, 236, height ], color: [ 0, 0, 0, .25 ] } );
 				text( tier.days + " days", [ x + 8, y + 4, 90, 13 ], WHITE );
-				text( tier.reward, [ x + 8, y + 24, 140, 13 ], DIM );
+				tier.rewards.forEach( ( reward, line ) => {
+					const ly = y + REWARD_ROW_HEAD + line * REWARD_ITEM_LINE;
+					const icon = iconPath( reward.icon );
+					if ( icon ) {
+						ops.push( { kind: "image", path: icon, rect: [ x + 8, ly, REWARD_ICON, REWARD_ICON ] } );
+					}
+					const tx = x + 8 + REWARD_ICON + REWARD_ICON_GAP;
+					const label = attendanceRewardLabel( reward, input.itemName );
+					text( label, [ tx, ly + 2, REWARD_TEXT_RIGHT - (tx - x), 13 ], DIM );
+					ops.push( {
+						kind: "hover",
+						id: attendanceRewardId( column.id, i, line ),
+						label,
+						rect: [ x + 8, ly, REWARD_TEXT_RIGHT - 8, REWARD_ITEM_LINE ]
+					} );
+				} );
 				button(
 					"attendance-claim:" + column.id + ":" + i,
 					received ? "Received" : "Receive",
-					[ x + 150, y + 10, 78, 24 ],
+					[ x + RECEIVE_X, y + 10, RECEIVE_W, 24 ],
 					false,
 					received || !tierEarned( feed, column.id, i )
 				);
+				y += height + REWARD_ROW_GAP;
 			} );
 		} );
 	}
@@ -272,13 +320,13 @@ export function attendanceView( input: AttendanceViewInput ): AttendanceOp[] {
 attendancePictures
 
 Every picture the window may draw this frame, for the window's resource
-admission: the plates and the buttons' skin.
+admission: the plates, the reward icons and the buttons' skin.
 ================
 */
 export function attendancePictures( ops: readonly AttendanceOp[] ): string[] {
 	const out = new Set<string>();
 	for ( const op of ops ) {
-		if ( op.kind === "tile" ) out.add( op.path );
+		if ( op.kind === "tile" || op.kind === "image" ) out.add( op.path );
 		else if ( op.kind === "button" && op.texture ) out.add( op.texture );
 	}
 	return [ ...out ];

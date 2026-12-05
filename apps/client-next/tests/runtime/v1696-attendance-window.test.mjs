@@ -62,8 +62,8 @@ const FEED = {
 	checked: 7,
 	continuityClaimed: 0,
 	accumulationClaimed: 0,
-	continuityTiers: [ { days: 3, reward: "Reward" } ],
-	accumulationTiers: [ { days: 5, reward: "Reward" } ],
+	continuityTiers: [ { days: 3, rewards: [ { codename: "Reward", count: 1 } ] } ],
+	accumulationTiers: [ { days: 5, rewards: [ { codename: "Reward", count: 2 } ] } ],
 	nextResetMs: 5000000,
 	serverNowMs: 1000000,
 	revision: 1
@@ -102,6 +102,46 @@ test("on: the calendar cells and reward routes use the later layout", t => {
 	out = step( o => o.controls.some( c => c.id === "attendance-claim:continuity:0" ) );
 	assert.equal( control( out, "attendance-claim:continuity:0" ).disabled, false );
 	assert.equal( control( out, "attendance-claim:accumulation:0" ).disabled, true );
+	// Slot 266's icon hovers its item; the tier's line hovers every item whole.
+	const reward = control( out, "attendance-reward:accumulation:0:0" );
+	assert.equal( reward.label, "Reward" );
+	assert.ok( reward.rect[0] + reward.rect[2] <= control( out, "attendance-claim:accumulation:0" ).rect[0] );
+	const line = control( out, "attendance-reward:accumulation:0" );
+	assert.equal( line.label, "2x Reward" );
+	assert.ok( line.rect[0] + line.rect[2] <= control( out, "attendance-claim:accumulation:0" ).rect[0] );
 	f.ui.event( { kind: "activate", id: "attendance-claim:continuity:0" } );
 	assert.ok( sent.some( message => message.command?.kind === "attendance" && message.command.operation === 1 ) );
+});
+
+test("the calendar button beside the minimap follows the row, dots a due day and opens the window", t => {
+	const { f, step } = open( t, false, attendance );
+	// Day 4 of FEED is not checked: the button stands with its dot.
+	let out = step( o => o.attendanceButton === "due" );
+	assert.equal( out.attendanceButton, "due" );
+	f.ui.event( { kind: "activate", id: "toggle-window:Attendance Calendar" } );
+	out = step( o => o.controls.some( c => c.id === "attendance-check-in" ) );
+	control( out, "attendance-tab:rewards" );
+
+	f.state.gameplay.attendance = { ...FEED, checked: FEED.checked | 8, revision: 2 };
+	out = step( o => o.attendanceButton === "done" );
+	assert.equal( out.attendanceButton, "done", "today checked: no dot" );
+
+	f.ui.event(
+		/** @type {any} */ ({
+			kind: "experimental-preferences",
+			value: { v1696Interface: false, attendanceCalendar: false }
+		})
+	);
+	out = step( o => o.attendanceButton === undefined );
+	assert.equal( out.attendanceButton, undefined, "the row off hides it" );
+});
+
+test("the System menu has no calendar row: the minimap button is the only way in", t => {
+	const { f, step } = open( t, false, attendance );
+	assert.equal( step( o => o.attendanceButton === "due" ).attendanceButton, "due", "the row is on" );
+	f.ui.event( { kind: "key", code: "Escape" } );
+	const out = step( o => o.controls.some( c => c.id === "open-window:Experimental" ) );
+	control( out, "open-window:Experimental" );
+	assert.ok( !out.controls.some( c => c.label === "Attendance Calendar" ) );
+	assert.ok( !out.controls.some( c => c.id === "open-window:Attendance Calendar" ) );
 });

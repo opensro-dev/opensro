@@ -381,6 +381,8 @@ import { createEventCalendarHud } from "./hud/event-calendar-hud";
 // Port-only, not native (#4962): the Changelog window's catalogue state.
 import { createChangelogHud } from "./hud/changelog-hud";
 import { createMaintenanceNoticeHud } from "./hud/maintenance-notice-hud";
+import type { AttendanceReward } from "@/engine/contracts/attendance";
+import { attendanceTooltip, dayChecked } from "@/engine/foundation/gameplay/attendance";
 import { createAttendanceHud } from "./hud/attendance-hud";
 import { ATTENDANCE_HEIGHT, ATTENDANCE_WIDTH, attendancePictures, attendanceView } from "./hud/attendance-view";
 import { drawV1696Attendance } from "./hud/v1696-attendance-window";
@@ -1228,7 +1230,6 @@ import {
 	MARKET_MENU_ID,
 	UNIQUE_STATUS_MENU_ID,
 	JOB_HONOR_MENU_ID,
-	ATTENDANCE_CALENDAR_MENU_ID,
 	COLLECTION_BOOK_MENU_ID,
 	MAIN_MENU_MENU_ID,
 	TITLE_MENU_ID
@@ -1805,7 +1806,6 @@ export function createUi( ports: UiPorts ) {
 		[UNIQUE_STATUS_MENU_ID]: { label: "Unique Status", action: "open-window:Unique Status" },
 		[MARKET_MENU_ID]: { label: "Consignment Market", action: "system-menu-market" },
 		[JOB_HONOR_MENU_ID]: { label: "Job Honor Rank", action: "open-window:Job Honor Rank" },
-		[ATTENDANCE_CALENDAR_MENU_ID]: { label: "Attendance Calendar", action: "open-window:Attendance Calendar" },
 		// Port-only (#4961): the Main Menu shell (#3256); its entries
 		// live in main-menu-view.ts, one per child feature's row.
 		[MAIN_MENU_MENU_ID]: { label: "Main Menu", action: "open-window:Main Menu" },
@@ -1823,6 +1823,24 @@ export function createUi( ports: UiPorts ) {
 
 	/*
 	================
+	attendanceButtonState
+
+	Port-only, not native (#3255): the page shell's calendar button
+	beside the minimap is the calendar's only way in (no System menu
+	row, owner 2026-12-05). It stands on the Experimental attendance
+	row while the world is up, and reads "due"
+	until today is checked in. Before the shard's first snapshot nothing
+	is known to be due.
+	================
+	*/
+	function attendanceButtonState( world: boolean ): "due" | "done" | undefined {
+		if ( !world || !experimental.state().saved.attendanceCalendar ) return undefined;
+		const feed = attendance.state( Date.now() ).feed;
+		return feed && !dayChecked( feed.checked, feed.today ) ? "due" : "done";
+	}
+
+	/*
+	================
 	systemMenuExtras
 	================
 	*/
@@ -1832,7 +1850,6 @@ export function createUi( ports: UiPorts ) {
 		if ( experimental.state().saved.uniqueStatus ) extras.push( UNIQUE_STATUS_MENU_ID );
 		if ( experimental.state().saved.consignmentMarket ) extras.push( MARKET_MENU_ID );
 		if ( experimental.state().saved.jobHonor ) extras.push( JOB_HONOR_MENU_ID );
-		if ( experimental.state().saved.attendanceCalendar ) extras.push( ATTENDANCE_CALENDAR_MENU_ID );
 		// The Main Menu stands while any of its children's rows is on
 		// (Unique History's, #4961; the Main Menu entries', #4962; Grant
 		// Name's, #4959 - those list only while the shard also runs them;
@@ -2648,6 +2665,10 @@ export function createUi( ports: UiPorts ) {
 		return (carried.avatar ? game?.avatarInventory : game?.inventory)?.find( row => row.slot === carried.slot );
 	}
 	const localization = createLocalization( assets, base );
+	// Port-only (#3255): an attendance reward's English name, the one its
+	// reference row carries (the server resolves it, as for the bag); the
+	// codename until the reference arrives.
+	const attendanceItemName = ( reward: AttendanceReward ) => reward.name || reward.codename;
 	let titleNotice: {
 			status?: number;
 			argument?: number;
@@ -15228,7 +15249,8 @@ export function createUi( ports: UiPorts ) {
 						const drawn = drawV1696Attendance( drawFrame, {
 							windows: v1696Windows,
 							copy: v1696Copy,
-							state: attendance.state( Date.now() )
+							state: attendance.state( Date.now() ),
+							itemName: attendanceItemName
 						} );
 						if ( !drawn ) {
 							// Nothing drew: drop the admitted common paths before v1.150 admits its own.
@@ -15254,18 +15276,24 @@ export function createUi( ports: UiPorts ) {
 						const ops = attendanceView( {
 							origin: [ px, py ],
 							tile: hudData.windows.ifoption!.GDR_OPTION_BGTILE!.texture,
-							state: attendance.state( Date.now() )
+							state: attendance.state( Date.now() ),
+							itemName: attendanceItemName
 						} );
 						paths.push( ...attendancePictures( ops ) );
 						for ( const op of ops ) {
 							if ( op.kind === "tile" ) {
 								quads.push( ...normalTile( op.rect, op.path, resources.size( op.path ), full ) );
+							} else if ( op.kind === "image" ) {
+								if ( resources.has( op.path ) ) rect( op.rect, white, op.path );
 							} else if ( op.kind === "rect" ) {
 								rect( op.rect, op.color );
+							} else if ( op.kind === "hover" ) {
+								controls.push( { id: op.id, label: op.label, rect: op.rect, kind: "region" } );
 							} else if ( op.kind === "text" ) {
 								quads.push( ...text.quads( op.value, op.rect, full, op.color, {
 									hAlign: op.hAlign,
-									vAlign: op.vAlign
+									vAlign: op.vAlign,
+									overflow: "ellipsis"
 								} ) );
 							} else {
 								if ( op.texture && resources.has( op.texture ) ) rect( op.rect, op.color, op.texture );
@@ -33245,6 +33273,20 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							];
 						}
 					}
+					// Port-only (#3255): a hovered attendance reward names its
+					// item whole (the row may cut it), with the count the tier pays.
+					const attendanceLines = attendanceTooltip(
+						attendance.state( Date.now() ).feed,
+						id,
+						attendanceItemName
+					);
+					if ( attendanceLines ) {
+						tooltip = attendanceLines.map( ( value, line ) => ({
+							value,
+							color: 0xffffffff,
+							heading: line === 0
+						}) );
+					}
 					if ( control.helpSource ) {
 						tooltip = buffTooltip(
 							control.helpSource,
@@ -33641,6 +33683,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				titleCredit: next.frontend?.phase === "login" && !loading,
 				marketButton: next.session?.phase === "world" && next.gameplay?.consignment === true && !loading,
 				marketOpen: marketHud.isOpen(),
+				attendanceButton: attendanceButtonState( next.session?.phase === "world" && !loading ),
 				// The DOM tools keep their own row beside the map, below combat chrome.
 				hudCorner: compact ?
 					[ w, itemMall.isOpen() ? 52 : compactTelemetryTop, 0, 0 ] as UiRect :

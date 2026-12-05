@@ -593,7 +593,7 @@ export async function openClient(
 		// keeps its default.
 		if ( experimental ) {
 			await page.addInitScript( record => {
-				localStorage.setItem( "sro:v1150:experimental-options:3", JSON.stringify( record ) );
+				localStorage.setItem( "sro:v1150:experimental-options:4", JSON.stringify( record ) );
 			}, experimental );
 		}
 		await page.addInitScript( instrument, { counts, spans } );
