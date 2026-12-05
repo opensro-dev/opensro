@@ -386,3 +386,60 @@ func TestInstanceDeathAndPartyChangeReachTheRegistry(t *testing.T) {
 	}
 	_ = result
 }
+
+/*
+================
+TestInstanceInviteSkipsAMemberInFreeBattle
+
+A member in free battle (a worn free-battle cape) is not recalled
+into an instance (#5721): the invitation is never put up for them,
+and the rest of the party is prompted as usual. The attendant recall
+answers the same state with its battle line; this lane's answer is
+the skip.
+================
+*/
+func TestInstanceInviteSkipsAMemberInFreeBattle(t *testing.T) {
+	f := newInstanceInviteFixture(t, instanceInviteShareOptions)
+	dressTestCape(t, f.rt, f.members[0], 0, 1)
+	if !f.rt.inFreeBattle(f.members[0]) {
+		t.Fatal("fixture: MemberA is not in free battle")
+	}
+	result := f.invite(t)
+	if len(result.Prompted) != 2 || len(result.Skipped) != 1 || result.Skipped[0] != "MemberA" {
+		t.Fatalf("prompted %v skipped %v, want MemberA skipped alone", result.Prompted, result.Skipped)
+	}
+	if len(f.prompts["MemberA"]) != 0 {
+		t.Fatalf("MemberA frames = %v, want no prompt", f.prompts["MemberA"])
+	}
+	f.rt.InstanceInviteConsent().ApplyConsent(nil, testDivision, f.members[0], 1, 1)
+	if f.inside(f.members[0]) {
+		t.Fatal("MemberA entered an instance out of free battle")
+	}
+}
+
+/*
+================
+TestInstanceAcceptRefusesAMemberWhoEnteredFreeBattle
+
+The prompt went up while the member stood clear; the battle state
+can arrive inside the 30-second window, so the accept re-checks it:
+an answer from a member now in free battle does not move them, and
+the lane still serves the rest of the party.
+================
+*/
+func TestInstanceAcceptRefusesAMemberWhoEnteredFreeBattle(t *testing.T) {
+	f := newInstanceInviteFixture(t, instanceInviteShareOptions)
+	if result := f.invite(t); len(result.Prompted) != 3 {
+		t.Fatalf("invite = %+v, want all three members prompted", result)
+	}
+	dressTestCape(t, f.rt, f.members[0], 0, 1)
+	consent := f.rt.InstanceInviteConsent()
+	consent.ApplyConsent(nil, testDivision, f.members[0], 1, 1)
+	if f.inside(f.members[0]) {
+		t.Fatal("MemberA entered an instance out of free battle")
+	}
+	consent.ApplyConsent(nil, testDivision, f.members[1], 1, 1)
+	if !f.inside(f.members[1]) {
+		t.Fatal("MemberB did not enter after a clean accept")
+	}
+}

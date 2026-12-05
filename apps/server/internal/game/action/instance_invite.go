@@ -17,8 +17,9 @@ deciding on closes again instead of idling to its deadline.
 Eligibility is the port's reading of the native shape: the initiator
 leads the party, the party runs the shared modes (experience and item
 share - the only parties the instance quests admit), the member stands
-in the leader's world, is not already inside a programme, holds no
-other lane's unanswered prompt (the one-transaction rule), has no
+in the leader's world, is not in free battle (the battle state the
+attendant recall refuses), is not already inside a programme, holds
+no other lane's unanswered prompt (the one-transaction rule), has no
 trade transport out, and passes the programme's own predicate. The
 option-bit and transport gates are INFERENCE: no native admission
 table for the invitation itself was read; the quest programme's own
@@ -412,6 +413,9 @@ func (rt *Runtime) instanceInviteEligible(req InstanceInviteRequest, member *ent
 	if rt.transportSummoned(member) {
 		return false
 	}
+	if rt.inFreeBattle(member) {
+		return false
+	}
 	if rt.instanceInvites.pending(req.Division, member.Name, nowMs) ||
 		rt.templeRecalls.pending(req.Division, member.Name, nowMs) {
 		return false
@@ -594,16 +598,16 @@ func (c *InstanceInviteConsent) ApplyConsent(_ *transport.Session, divisionID st
 ================
 instanceAcceptEligible
 
-The party and world parts of the invitation-time gates, re-run at
-consent (the prompt has been up for as long as 30 s): the member
-still stands in the world the party was invited from, has not
-entered another programme meanwhile, and still belongs to the
-inviting leader's party. The caller holds the division lock. The
-remaining invitation-time gates (delete-pending, trade transport,
-competing proposals, the programme predicate) are not re-run - the
-issue's scope is the two parts the answer window can silently
-invalidate - and the transfer's own gates still run inside
-transferCharacterToInstance.
+The party, world and battle-state parts of the invitation-time
+gates, re-run at consent (the prompt has been up for as long as
+30 s): the member still stands in the world the party was invited
+from, has not entered another programme meanwhile, has not entered
+free battle, and still belongs to the inviting leader's party. The
+caller holds the division lock. The remaining invitation-time
+gates (delete-pending, trade transport, competing proposals, the
+programme predicate) are not re-run - they are not parts the
+answer window can silently invalidate - and the transfer's own
+gates still run inside transferCharacterToInstance.
 ================
 */
 func (rt *Runtime) instanceAcceptEligible(divisionID string, member *enterworld.Character, invite instanceInvite) bool {
@@ -612,6 +616,9 @@ func (rt *Runtime) instanceAcceptEligible(divisionID string, member *enterworld.
 	}
 	if instance.ID(domain.CharacterWorldInstance(member)) != invite.originWorld {
 		return false // no longer standing in the inviting world
+	}
+	if rt.inFreeBattle(member) {
+		return false // entered free battle while the prompt was up
 	}
 	party := rt.rewardPartyOf(divisionID, enterworld.ObjectIDForCharacter(member))
 	return party != nil && party.LeaderID == invite.leaderGid
