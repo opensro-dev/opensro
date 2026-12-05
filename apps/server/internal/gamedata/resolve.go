@@ -62,9 +62,14 @@ The verified identity shared by authority and gameplay loaders.
 ================
 */
 type Paths struct {
-	RuntimeRoot           string
-	BundleRoot            string
-	ManifestDigest        string
+	RuntimeRoot    string
+	BundleRoot     string
+	ManifestDigest string
+	// The bundle identity the manifest declares (identity.go): which
+	// data this projection holds, for worlds that record it.
+	DataVersion           string
+	Imports               []string
+	ContentDigest         string
 	CharacterAuthorityDir string
 	TextdataDir           string
 	WorldAuthorityDir     string
@@ -187,6 +192,9 @@ func resolveUncached(runtimeRoot, expectedManifestDigest string) (Paths, error) 
 		RuntimeRoot:           filepath.Clean(runtimeRoot),
 		BundleRoot:            bundle.Root,
 		ManifestDigest:        bundle.ManifestDigest,
+		DataVersion:           bundle.Manifest.DataVersion,
+		Imports:               bundle.Manifest.Imports,
+		ContentDigest:         bundle.Manifest.ContentDigest,
 		CharacterAuthorityDir: bundle.CharacterAuthorityDir,
 		TextdataDir:           bundle.TextdataDir,
 		WorldAuthorityDir:     bundle.WorldAuthorityDir,

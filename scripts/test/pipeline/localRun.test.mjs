@@ -25,6 +25,10 @@ import test from "node:test";
 import {
 	authorityDirFor,
 	authorityIsCurrent,
+	bundleIdentityAt,
+	readWorldGameDataRecord,
+	recordedGameDataRoot,
+	sameGameData,
 	unpublishedStartupAssets,
 	upgradeLocalAuthority
 } from "../../local/preboot.mjs";
@@ -509,4 +513,142 @@ test("the Agent admits the client's port only when it moved, and a named list wi
 			SRO_AGENT_ALLOWED_ORIGINS: "https://example.test"
 		} );
 	} );
+});
+
+// The bundle identities the world-record fixtures move between: the
+// default tree's, and a variant's over other data.
+const retailBundle = { dataVersion: "1.150-retail", imports: [], contentDigest: `sha256:${"a".repeat( 64 )}` };
+const variantBundle = {
+	dataVersion: "1.150-variant",
+	imports: [ "variant-fortresses" ],
+	contentDigest: `sha256:${"b".repeat( 64 )}`
+};
+
+// An authority over a fixture state.db holding the server's meta
+// table; record (the gameDataBundle JSON) rides it, or none.
+async function fixtureWorld( t, record ) {
+	const root = mkdtempSync( path.join( os.tmpdir(), "sro-world-bundle-" ) );
+	t.after( () => rmSync( root, { recursive: true, force: true } ) );
+	const authorityDir = path.join( root, "authority" );
+	mkdirSync( authorityDir, { recursive: true } );
+	if ( record !== undefined ) {
+		const { DatabaseSync } = await import( "node:sqlite" );
+		const store = new DatabaseSync( path.join( authorityDir, "state.db" ) );
+		store.exec( "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID" );
+		if ( record !== null ) {
+			store.prepare( "INSERT INTO meta (key, value) VALUES ('gameDataBundle', ?)" ).run(
+				JSON.stringify( record )
+			);
+		}
+		store.close();
+	}
+	return { root, authorityDir };
+}
+
+// A fixture bundle tree: a manifest naming identity, nothing else.
+function fixtureBundle( t, root, name, identity ) {
+	const dir = path.join( root, name );
+	mkdirSync( dir, { recursive: true } );
+	writeFileSync( path.join( dir, "manifest.json" ), JSON.stringify( identity ) );
+	return dir;
+}
+
+// The runner's settings over a fixture authority (localSettings in
+// this file builds the run shapes; these name the authority directly,
+// as a settings file naming SRO_AUTHORITY_STATE_DIR does).
+function bundleSettings( authorityDir, extra = [] ) {
+	return { local: new Map(), env: new Map( [ [ "SRO_AUTHORITY_STATE_DIR", authorityDir ], ...extra ] ) };
+}
+
+/*
+================
+TestWorldGameDataRecord
+
+The world's record is read out of its own store: absent store,
+absent key and unreadable bytes all answer null (never a guess),
+and a recorded bundle round-trips.
+================
+*/
+test("the world game-data record is read, and never guessed", async t => {
+	const bare = await fixtureWorld( t, undefined );
+	assert.equal( await readWorldGameDataRecord( bare.authorityDir ), null );
+	const keyless = await fixtureWorld( t, null );
+	assert.equal( await readWorldGameDataRecord( keyless.authorityDir ), null );
+
+	const unreadable = path.join( keyless.root, "unreadable" );
+	mkdirSync( unreadable );
+	writeFileSync( path.join( unreadable, "state.db" ), "not a database" );
+	assert.equal( await readWorldGameDataRecord( unreadable ), null );
+
+	const { authorityDir } = await fixtureWorld( t, { ...variantBundle, bundleRoot: "/data/variant" } );
+	const record = await readWorldGameDataRecord( authorityDir );
+	assert.equal( record.dataVersion, variantBundle.dataVersion );
+	assert.deepEqual( record.imports, variantBundle.imports );
+	assert.equal( record.bundleRoot, "/data/variant" );
+});
+
+/*
+================
+TestRecordedGameDataRoot
+
+The resolution the GameWorld's root comes from: nothing recorded,
+nothing chosen (null); the recorded tree wins over an equally
+matching default; a moved tree falls back to the default; a bundle
+that is gone refuses by name; an operator's named root always wins.
+================
+*/
+test("the recorded bundle chooses the data root, the default only stands by", async t => {
+	const fresh = await fixtureWorld( t, undefined );
+	assert.equal( await recordedGameDataRoot( bundleSettings( fresh.authorityDir ), "shard" ), null );
+
+	const { root, authorityDir } = await fixtureWorld( t, null );
+	const recorded = fixtureBundle( t, root, "recorded", variantBundle );
+	const fallback = fixtureBundle( t, root, "fallback", variantBundle );
+	const record = { ...variantBundle, bundleRoot: recorded };
+	const { DatabaseSync } = await import( "node:sqlite" );
+	const store = new DatabaseSync( path.join( authorityDir, "state.db" ) );
+	store.prepare( "INSERT INTO meta (key, value) VALUES ('gameDataBundle', ?)" ).run( JSON.stringify( record ) );
+	store.close();
+
+	const settings = bundleSettings( authorityDir );
+	assert.equal( await recordedGameDataRoot( settings, "shard", { env: {}, defaultRoot: fallback } ), recorded );
+
+	// The recorded tree is gone; the default carries the same data.
+	record.bundleRoot = path.join( root, "gone" );
+	const moved = new DatabaseSync( path.join( authorityDir, "state.db" ) );
+	moved.prepare( "UPDATE meta SET value = ? WHERE key = 'gameDataBundle'" ).run( JSON.stringify( record ) );
+	moved.close();
+	assert.equal( await recordedGameDataRoot( settings, "shard", { env: {}, defaultRoot: fallback } ), fallback );
+
+	// Nowhere carries the recorded data: a refusal names the bundle.
+	writeFileSync( path.join( fallback, "manifest.json" ), JSON.stringify( retailBundle ) );
+	await assert.rejects(
+		recordedGameDataRoot( settings, "shard", { env: {}, defaultRoot: fallback } ),
+		error =>
+			error.message.includes( variantBundle.dataVersion ) &&
+			error.message.includes( "variant-fortresses" ) &&
+			error.message.includes( "sha256:bbbbbbbbbbbb..." ) &&
+			error.message.includes( authorityDir )
+	);
+
+	// An operator's named root resolves nothing here: it wins, and
+	// the GameWorld's own bind is the backstop.
+	const named = bundleSettings( authorityDir, [ [ "SRO_SERVER_GAME_DATA_ROOT", fallback ] ] );
+	assert.equal( await recordedGameDataRoot( named, "shard", { defaultRoot: recorded } ), null );
+});
+
+/*
+================
+TestSameGameData
+
+Identity comparison: the import list is a set, and any real change
+(a moved digest) is other data.
+================
+*/
+test("bundle identities compare as the server compares them", () => {
+	const left = { dataVersion: "v", imports: [ "a", "b" ], contentDigest: "sha256:x" };
+	assert.equal( sameGameData( left, { dataVersion: "v", imports: [ "b", "a" ], contentDigest: "sha256:x" } ), true );
+	assert.equal( sameGameData( left, { dataVersion: "v", imports: [ "a" ], contentDigest: "sha256:x" } ), false );
+	assert.equal( sameGameData( left, { dataVersion: "v", imports: [ "a", "b" ], contentDigest: "sha256:y" } ), false );
+	assert.equal( bundleIdentityAt( os.tmpdir() ), null );
 });
