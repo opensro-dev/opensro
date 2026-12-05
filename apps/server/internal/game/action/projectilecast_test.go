@@ -10,6 +10,7 @@ Exercise the production action owner and its native packet lifecycle.
 package action
 
 import (
+	"bytes"
 	"encoding/binary"
 	"testing"
 
@@ -116,6 +117,67 @@ func TestCriticalArrowReleaseChargesOnceAndCarriesRealCritical(t *testing.T) {
 	closes := rt.drainSkillFinalizes(now + 2000)
 	if len(closes) != 1 || len(closes[0].Frames) != 1 || binary.LittleEndian.Uint32(closes[0].Frames[0].Payload[2:]) != token {
 		t.Fatalf("one close required: %+v", closes)
+	}
+}
+
+/*
+================
+TestWaitingProjectileCastRefusedWhenTargetDies
+
+#5679: a cast already waiting on its release when its target dies is
+refused at the next tick's re-judgement: the caster gets the ordinary
+cast-close, nothing is struck and nothing is paid. The reference
+server re-judges a waiting cast the same way (the investigation on
+the issue); this pins ours to it.
+================
+*/
+func TestWaitingProjectileCastRefusedWhenTargetDies(t *testing.T) {
+	rt, c, target, skill, now := arrowFixture(t)
+	cast := wire.SkillAction{ActionId: skill.ID, HasTarget: true, TargetGid: target}
+	start, decision := rt.acceptSkillCastAt(testDivision, c, rt.characterSnapshot(testDivision, c), cast, now, rt.handlerDoors())
+	if decision != skillCastAccepted || len(start.Frames) != 1 {
+		t.Fatalf("cast did not prepare: %+v (%v)", start, decision)
+	}
+	token := binary.LittleEndian.Uint32(start.Frames[0].Payload[10:])
+	// A wait tick with the target standing produces nothing.
+	if got := rt.advanceProjectileCasts(now + 300); len(got) != 0 {
+		t.Fatalf("wait tick produced frames: %+v", got)
+	}
+	// The target dies mid-cast, to someone else's damage.
+	live, _ := rt.Monsters.Get(testDivision, target)
+	if hit, ok := rt.Monsters.ApplyDamage(testDivision, target, live.CurrentHP); !ok || !hit.Fatal {
+		t.Fatalf("fixture kill failed: %+v %v", hit, ok)
+	}
+	// The next tick refuses the cast: its close and nothing else.
+	frames := rt.advanceProjectileCasts(now + 600)
+	close := wire.SkillCastFinalizeFrame(token)
+	foundClose := false
+	for _, burst := range frames {
+		for _, frame := range burst.Frames {
+			// The close itself rides this opcode at mode 2; only a
+			// mode-1 frame would be a release striking the target.
+			if frame.Opcode == wire.OpSkillEffectControl && len(frame.Payload) > 0 && frame.Payload[0] == 1 {
+				t.Fatalf("refused cast released an effect: %+v", frames)
+			}
+			if frame.Opcode == close.Opcode && bytes.Equal(frame.Payload, close.Payload) {
+				foundClose = true
+			}
+		}
+	}
+	if !foundClose {
+		t.Fatalf("refused cast did not close: %+v", frames)
+	}
+	if len(rt.pendingProjectileCasts) != 0 {
+		t.Fatal("refused cast stayed pending")
+	}
+	if enterworld.CurrentMP(c) != 100 || c.MissionInventory[1].StackCount != 2 {
+		t.Fatal("refused cast charged MP or ammunition")
+	}
+	if got := rt.advanceProjectileCasts(now + 5000); len(got) != 0 {
+		t.Fatalf("refused cast replayed: %+v", got)
+	}
+	if closes := rt.drainSkillFinalizes(now + 5000); len(closes) != 0 {
+		t.Fatalf("refused cast closed twice: %+v", closes)
 	}
 }
 
