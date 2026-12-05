@@ -52,6 +52,11 @@ const POSITION_WORDS = 3;
 const VIEW_KEY = -1;
 // The terrain choice key before any choice.
 const NO_KEY = -2;
+// G6B: a terrain layer member's walk row holds no view stamp (stamps are
+// never negative) but its choice epoch, encoded below this base: its
+// candidates are the whole LOD band, so only the eye cell and the detail
+// inputs (invalidate, rechoose) choose again, never a view.
+const LAYERED_VIEW_BASE = -1;
 
 /*
 ================
@@ -189,6 +194,8 @@ export function createWorldTerrain( ports: TerrainPorts ) {
 	// every view, with a water mirror).
 	const envelope = createCullEnvelope();
 	let stamp = 0, key = NO_KEY, planes: Float64Array | null = null, slack = 0;
+	// Bumped when every choice must be made again (invalidate, rechoose).
+	let epoch = 1;
 	let frame: TerrainFrame | null = null;
 
 	/*
@@ -407,6 +414,15 @@ export function createWorldTerrain( ports: TerrainPorts ) {
 		stamp: () => stamp,
 		/*
 		================
+		held
+
+		Whether a walk row's terrain choice still holds for this frame's
+		view: chosen at this view stamp, or a layer member's at this epoch.
+		================
+		*/
+		held: ( view: number ): boolean => view === stamp || view === LAYERED_VIEW_BASE - epoch,
+		/*
+		================
 		view
 
 		The frame's terrain cull: with a mirror the exact view, chosen per
@@ -450,8 +466,9 @@ export function createWorldTerrain( ports: TerrainPorts ) {
 			const f = frame!, cache = terrainSelection( selections, group ), layered = layers.member( group );
 			const cellChanged = cache.cellX !== f.eyeCellX || cache.cellZ !== f.eyeCellZ ||
 				!layered && cache.viewStamp !== stamp;
-			// A layer member's choice outlives the view: the table's fast path takes it next.
-			walk.terrainView[walked] = stamp;
+			// A layer member's choice outlives the view: the table's fast path
+			// (held) takes it until the eye cell or the epoch moves.
+			walk.terrainView[walked] = layered ? LAYERED_VIEW_BASE - epoch : stamp;
 			if ( cache.chosen && !cellChanged ) return cache.indexCount ?? 0;
 			const count = choose( group, cache, layered );
 			walk.count[walked] = count;
@@ -469,6 +486,7 @@ export function createWorldTerrain( ports: TerrainPorts ) {
 		invalidate() {
 			envelope.invalidate();
 			key = NO_KEY;
+			epoch++;
 		},
 		/*
 		================
@@ -479,6 +497,7 @@ export function createWorldTerrain( ports: TerrainPorts ) {
 		*/
 		rechoose() {
 			key = NO_KEY;
+			epoch++;
 		}
 	};
 }

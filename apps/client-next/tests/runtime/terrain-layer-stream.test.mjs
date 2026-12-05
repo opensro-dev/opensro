@@ -54,6 +54,22 @@ function geometryOwner() {
 		createBindGroup( { entries } ) {
 			return entries;
 		},
+		// The geometry owner's compute passes (cloth, culls) compile at start.
+		createBindGroupLayout() {
+			return {};
+		},
+		createPipelineLayout() {
+			return {};
+		},
+		createShaderModule() {
+			return {};
+		},
+		createComputePipelineAsync() {
+			return Promise.resolve( { getBindGroupLayout: () => ({}) } );
+		},
+		createComputePipeline() {
+			return { getBindGroupLayout: () => ({}) };
+		},
 		pushErrorScope() {},
 		popErrorScope: async () => null,
 		queue: {

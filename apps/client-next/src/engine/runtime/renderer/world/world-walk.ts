@@ -371,7 +371,7 @@ export function createWorldWalk( ports: WalkPorts ) {
 	function terrainHeld( walked: number, eyeCellX: number, eyeCellZ: number ): boolean {
 		const walk = table.walk;
 		return walk.cell[walked * 2] === eyeCellX && walk.cell[walked * 2 + 1] === eyeCellZ &&
-			walk.terrainView[walked] === ports.terrain.stamp();
+			ports.terrain.held( walk.terrainView[walked]! );
 	}
 
 	/*
