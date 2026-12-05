@@ -105,12 +105,13 @@ test("deferred poses preserve seeks, long clocks, CPU sockets, layers and failed
 	// Exactly MAX_GPU_LAYERS is one GPU sample, every layer in it.
 	b.evaluate( "", 0, false, [ ...layers, ...AT_GPU_LAYERS ], true );
 	assert.equal( b.gpuSample().layers.length, MAX_GPU_LAYERS );
-	// Past MAX_GPU_LAYERS the pose is refused and named.
+	// Past MAX_GPU_LAYERS the pose is still sampled, from its heaviest
+	// layers; it is never refused (a refused pose drew its bind pose).
 	const crowded = [ ...layers, ...PAST_GPU_LAYERS ];
 	a.evaluate( "", 0, false, crowded );
 	b.evaluate( "", 0, false, crowded, true );
-	assert.equal( b.gpuSample(), null );
-	assert.equal( b.gpuRefusal(), "layers" );
+	assert.equal( b.gpuSample().layers.length, MAX_GPU_LAYERS );
+	assert.equal( b.gpuRefusal(), null );
 	assert.deepEqual( b.socket( "socket" ), a.socket( "socket" ) );
 	const revision = b.revision();
 	// A rejected request (an invalid layer weight) must not poison the
@@ -285,10 +286,11 @@ test("a pose deferred to its consumers builds no skeleton until one asks, then t
 		lane: "timed",
 		loop: true
 	} ];
-	// More layers than the GPU mixes: deferral true builds at once.
+	// More layers than the GPU mixes still defer: the GPU samples the
+	// heaviest, so nothing builds on the CPU until a consumer asks.
 	const hybrid = createCharacterPose( m );
 	hybrid.evaluate( "", 0, true, [ ...layers, ...PAST_GPU_LAYERS ], true );
-	assert.equal( hybrid.cpuEvaluations(), 1 );
+	assert.equal( hybrid.cpuEvaluations(), 0 );
 	const out = new Float32Array( 32 ), expected = new Float32Array( 32 );
 	for ( const time of [ .1, .4, .9 ] ) {
 		const request = layers.map( layer => ({ ...layer, time: layer.time + time }) );
