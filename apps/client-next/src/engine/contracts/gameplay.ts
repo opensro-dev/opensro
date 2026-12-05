@@ -600,6 +600,12 @@ export type GameplayCommand =
 	// window opened, picked a board, or is re-asking while open; the
 	// worker sends 0x7FDC and the answer is that board's top fifty.
 	| { readonly kind: "dynamic-ranking"; readonly board: import("./dynamic-ranking").DynamicRankingBoard; }
+	// The Title window's ask (#3502, title-window.ts): the window
+	// opened; the worker sends 0x7FDB and the answer is the owned set.
+	| { readonly kind: "title-window"; }
+	// The Title window's choice (#3502): wear this owned title id
+	// (0x7FDD), 0 to untitle; the wearer's own 0x3FC3 echo answers.
+	| { readonly kind: "title-choose"; readonly id: number; }
 	| { readonly kind: "arena-decision"; readonly operation: 0 | 1 | 2 | 5; readonly id: string; }
 	| {
 		readonly kind: "arena-decision";
@@ -992,6 +998,9 @@ export interface GameplayState extends MoverPublication {
 	// Port-only (#4960): the Dynamic Ranking answer (dynamic-ranking.ts),
 	// under SRO_DYNAMIC_RANKING.
 	readonly dynamicRanking?: import("./dynamic-ranking").DynamicRankingFeed | null;
+	// The owned titles and the one worn (title-window.ts, #3502),
+	// answered on the Title window's ask.
+	readonly titleWindow?: import("./title-window").TitleWindowFeed | null;
 	// Port-only most-wanted state of the local player (most-wanted.ts).
 	readonly mostWanted?: import("./most-wanted").MostWantedState;
 	// Port-only Blue Berserk level of the local player (hwan-level.ts); absent at 0.

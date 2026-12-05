@@ -21,6 +21,7 @@ import { textLines } from "./text-lines";
 import { CHAT_TAB_LINES, chatTabShows } from "@/engine/foundation/gameplay/chat-tabs";
 import { type NoticeRowLink, noticeWrappedLinks, projectSpans } from "@/engine/foundation/gameplay/notice-links";
 import { CHAT_LINK_MARKER, chatLinkSpans, replaceChatMarkers } from "@/engine/foundation/gameplay/chat-item-links";
+import { titleLabel } from "@/engine/foundation/gameplay/title-format";
 import {
 	isSunDropNoticeText,
 	SEAL_NOTICE_COLOR_MOON,
@@ -60,6 +61,10 @@ apart from the line's own text.
 export const CONTRIBUTOR_TAG = "[Contributor] ";
 export const CONTRIBUTOR_TAG_COLOR = 0xffb000;
 const CONTRIBUTOR_TAG_STYLE = { fontStyle: 2 } as const;
+// A titled sender's chat label (the later client's
+// CIFChatViewer_FormatLinePrefix, #3502): the title prints in
+// yellow (native 0xFFFFFF00) directly against the name, no space.
+export const TITLE_CHAT_COLOR = 0xffff00;
 
 /*
 ================
@@ -115,6 +120,24 @@ export function chatLeadSpans(
 	if ( contributor ) spans.push( { text: CONTRIBUTOR_TAG, color: CONTRIBUTOR_TAG_COLOR } );
 	if ( staff?.tag ) spans.push( { text: chatTagText( staff.tag ), color: CONTRIBUTOR_TAG_COLOR } );
 	return spans;
+}
+
+/*
+================
+titleLeadSpan
+
+A titled sender's lead span (#3502): the format's bracketed label
+("<Big Spender>") in the native yellow, riding closest to the name
+after the port-only tags - the later client prints "<Title>Name"
+(CIFChatViewer_FormatLinePrefix), no space. Notice lines carry no
+sender and are never titled; a sender the caller does not know,
+or a format with no label in it, prints the plain name.
+================
+*/
+function titleLeadSpan( state: ChatLayoutInput, line: ChatLine ): readonly ChatLeadSpan[] {
+	if ( line.channel === 7 || !line.name ) return noLeadSpans;
+	const label = titleLabel( state.titleFormats?.get( line.name ) ?? "" );
+	return label ? [ { text: label, color: TITLE_CHAT_COLOR } ] : noLeadSpans;
 }
 
 /*
@@ -203,6 +226,11 @@ export interface ChatLayoutInput {
 	// Port-only (staff-roster.ts): a rostered sender's public lines carry
 	// its role tag and chat colour. Omitted or empty keeps every line native.
 	staffRoster?: readonly StaffRosterEntry[];
+	// The shown title format by sender name (#3502): a titled sender's
+	// line leads with its bracketed label. The caller has already
+	// applied the own/other title options; a sender it does not know
+	// (not in view) prints the plain name, as natively.
+	titleFormats?: ReadonlyMap<string, string>;
 	chatTimestamps?: boolean;
 	// Port-only: link a drop/plus notice's player and item (Experimental
 	// "Links in notices"); omitted or false keeps every line plain.
@@ -473,10 +501,13 @@ button
 							// Port-only, not native (#4415): a staff sender's role tag
 							// is a lead span too, drawn exactly as [Contributor] is
 							// (chatLeadSpans).
-							lead = chatLeadSpans(
-								l.channel !== 7 && l.name !== "" && !!state.contributorTitles?.includes( l.name ),
-								staff && l.name ? staff : undefined
-							),
+							lead = [
+								...chatLeadSpans(
+									l.channel !== 7 && l.name !== "" && !!state.contributorTitles?.includes( l.name ),
+									staff && l.name ? staff : undefined
+								),
+								...titleLeadSpan( state, l )
+							],
 							tag = lead.map( span => span.text ).join( "" ),
 							// Port-only item links: each marker shows its item's label. A line
 							// without a marker takes none of this path (the per-frame budget).

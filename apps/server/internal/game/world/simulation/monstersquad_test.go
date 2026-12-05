@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
 )
 
@@ -105,6 +106,59 @@ func TestSightAcquisitionRespectsTheSquadLimit(t *testing.T) {
 	ops.Monsters.CommitMover(monsterTestDivision, actors[0].Gid, mover)
 	if _, ok := ops.acquireSightTarget(monsterTestDivision, &last, from, []playerPose{target}, tactics); !ok {
 		t.Fatal("a freed place did not admit the seventh")
+	}
+}
+
+/*
+================
+TestSightAcquisitionUsesTheForgottenWorldSquadLimit
+
+Inside a Forgotten World band layer the squad holds thirty, not six:
+a seventh actor still takes the target the field would refuse, and
+the thirty-first finds the squad full.
+================
+*/
+func TestSightAcquisitionUsesTheForgottenWorldSquadLimit(t *testing.T) {
+	if err := instance.RegisterPortOnly(instance.TempleDefinitions()); err != nil {
+		t.Fatal(err)
+	}
+	band := instance.TempleDefinitions()[0]
+	refs := map[uint32]monster.MonsterRef{
+		1933: {RefObjID: 1933, TidWord: 0x00C6, Codename: "MOB_CH_MANGNYANG", WalkSpeed: 8, RunSpeed: 22, ScaleDenom: 100, BodyRadius: 6, MaxHP: 54},
+	}
+	var nests []monster.NestRow
+	for i := 0; i < monster.ForgottenWorldSquadMemberLimit+1; i++ {
+		nests = append(nests, monster.NestRow{SpawnPoint: monster.SpawnPoint{RefObjID: 1933, RegionID: monsterTestRegion, X: 1000 + float64(i), Y: 20, Z: 1000}, WorldCode: band.CodeName})
+	}
+	registry := NewMonsterState(monster.TemplateFromParts(refs, nests))
+	registry.StartDivision(monsterTestDivision)
+	lease, opened := registry.OpenInstanceLayer(monsterTestDivision, band.ID)
+	if !opened {
+		t.Fatalf("band world %s did not open a layer", band.CodeName)
+	}
+	registry.AdvancePopulation(time.Now().UnixMilli())
+	actors := registry.PopulationInstances(monsterTestDivision, lease, []uint16{monsterTestRegion})
+	if len(actors) != monster.ForgottenWorldSquadMemberLimit+1 {
+		t.Fatalf("fixture spawned %d monsters", len(actors))
+	}
+	ops := &MonsterMoverOps{Monsters: registry, TacticsFor: fixedTactics(aggressiveTactics()), Rand: func() float64 { return 0.5 }}
+	target := playerPose{Gid: squadTestTarget, Pose: Spawn{RegionID: monsterTestRegion, X: 1010, Y: 20, Z: 1000}, BodyRadius: 4}
+	for _, actor := range actors[:monster.SquadMemberLimit] {
+		squadEngage(t, ops, actor.Gid, target.Gid)
+	}
+	seventh := actors[monster.SquadMemberLimit]
+	from := monster.Pose{RegionID: seventh.Spawn.RegionID, X: seventh.Spawn.X, Y: seventh.Spawn.Y, Z: seventh.Spawn.Z}
+	if _, ok := ops.acquireSightTarget(monsterTestDivision, &seventh, from, []playerPose{target}, aggressiveTactics()); !ok {
+		t.Fatal("the seventh actor was refused inside a Forgotten World")
+	}
+	squadEngage(t, ops, seventh.Gid, target.Gid)
+	for _, actor := range actors[monster.SquadMemberLimit+1 : monster.ForgottenWorldSquadMemberLimit] {
+		squadEngage(t, ops, actor.Gid, target.Gid)
+	}
+	last := actors[monster.ForgottenWorldSquadMemberLimit]
+	from = monster.Pose{RegionID: last.Spawn.RegionID, X: last.Spawn.X, Y: last.Spawn.Y, Z: last.Spawn.Z}
+	if _, ok := ops.acquireSightTarget(monsterTestDivision, &last, from, []playerPose{target}, aggressiveTactics()); ok {
+		t.Fatal("a thirty-first actor joined a full Forgotten World squad")
 	}
 }
 

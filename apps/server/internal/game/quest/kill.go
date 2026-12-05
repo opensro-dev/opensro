@@ -72,6 +72,10 @@ The mission loop of one kill event for a single character: every active
 kill quest refreshes (or, when only names some, just those RefIDs). A
 shared kill (the native DivideType fan-out) credits members by RefID
 through this entry; the solo killer passes nil and takes all of his.
+A party quest (DivideType 1) refreshes only while its holder stands
+in a party sharing experience and items: in the fan-out every
+credited member does by construction, so the gate bites exactly on
+the solo lane and on a holder whose party is gone or not sharing.
 
 The exchange is not part of the restriction: it runs for every quest
 the event reaches, matching or not, exactly as the solo loop runs it -
@@ -89,7 +93,7 @@ func (rt *Runtime) CreditKillQuests(character *enterworld.Character, codename st
 		if !ok || def.TimeLimitMinutes > 0 && record.RemainingMinutes == 0 || (def.Objective != ObjectiveKill && def.Objective != ObjectiveParallel) {
 			continue
 		}
-		if only == nil || only[record.RefID] {
+		if (only == nil || only[record.RefID]) && (!def.StartParty() || rt.inSharingParty(character)) {
 			updated, changed := refreshMissions(character, def, record, codename, rarity)
 			if changed {
 				character.ActiveQuests[i] = updated
