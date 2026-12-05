@@ -254,6 +254,10 @@ type Runtime struct {
 	// request (wire.OpUniqueHistoryRequest); nil when
 	// SRO_UNIQUE_HISTORY is off.
 	UniqueHistoryRequest UniqueHistoryRequestFunc
+	// DynamicRankingRequest answers the port-only Dynamic Ranking
+	// request (wire.OpDynamicRankingRequest); nil when
+	// SRO_DYNAMIC_RANKING is off.
+	DynamicRankingRequest DynamicRankingRequestFunc
 	// CaravanHireLabel names the caravan hire row an NPC offers this
 	// character ("" for none); select sends it as OpCaravanHireNpc so the
 	// client lists it first in the NPC's menu.

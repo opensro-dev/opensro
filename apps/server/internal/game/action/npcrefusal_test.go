@@ -38,6 +38,23 @@ func assertNpcFunctionRefusal(t *testing.T, frames []wire.Frame, refusal string,
 
 /*
 ================
+merchantRefusalFixture
+
+The merchant fixture with its window closed again: re-selecting the
+merchant ends the function the fixture opened, so a refusal case runs
+against the branch it names instead of the busy byte. The busy byte
+itself has TestNpcTalkWhileBusyIsRefused.
+================
+*/
+func merchantRefusalFixture(t *testing.T) (*Runtime, *enterworld.Character) {
+	t.Helper()
+	rt, c := merchantFixture(t)
+	rt.Selected.Set(testDivision, c.Name, 17)
+	return rt, c
+}
+
+/*
+================
 TestNpcFunctionForUnboundObjectIsRefused
 
 The request names an NPC that is not the bound selection: the native
@@ -45,7 +62,7 @@ no-object answer (code 3) retires it.
 ================
 */
 func TestNpcFunctionForUnboundObjectIsRefused(t *testing.T) {
-	rt, c := merchantFixture(t)
+	rt, c := merchantRefusalFixture(t)
 	rt.Selected.Set(testDivision, c.Name, 18)
 	frames, refusal := rt.HandleNpcAction(testDivision, c, npcActionBody(17, simulation.NpcTalkFlagShop))
 	assertNpcFunctionRefusal(t, frames, refusal, selectObjectNotFound)
@@ -59,7 +76,7 @@ The bound NPC is not live in the viewer's scope: code 3 again.
 ================
 */
 func TestNpcFunctionForOutOfScopeNpcIsRefused(t *testing.T) {
-	rt, c := merchantFixture(t)
+	rt, c := merchantRefusalFixture(t)
 	rt.NpcRoster = nil
 	frames, refusal := rt.HandleNpcAction(testDivision, c, npcActionBody(17, simulation.NpcTalkFlagShop))
 	assertNpcFunctionRefusal(t, frames, refusal, selectObjectNotFound)
@@ -74,7 +91,7 @@ to no dialog, so code 3 retires the request.
 ================
 */
 func TestNpcTalkWithoutSpeechIsRefused(t *testing.T) {
-	rt, c := merchantFixture(t)
+	rt, c := merchantRefusalFixture(t)
 	rt.NpcRoster[0].TalkFlags = simulation.NpcTalkFlagTalk
 	frames, refusal := rt.HandleNpcAction(testDivision, c, npcActionBody(17, simulation.NpcTalkFlagTalk))
 	assertNpcFunctionRefusal(t, frames, refusal, selectObjectNotFound)
@@ -89,7 +106,7 @@ the generic invalid-request code retires the request.
 ================
 */
 func TestNpcTalkWithBrokenQuestRowIsRefused(t *testing.T) {
-	rt, c := merchantFixture(t)
+	rt, c := merchantRefusalFixture(t)
 	rt.NpcRoster[0].TalkFlags = simulation.NpcTalkFlagTalk
 	rt.NpcRoster[0].BaseSpeechSymbol = "NPC_BS"
 	rt.NpcQuests = NpcQuestHooks{
@@ -105,27 +122,36 @@ func TestNpcTalkWithBrokenQuestRowIsRefused(t *testing.T) {
 ================
 TestNpcTalkWhileBusyIsRefused
 
-While an exchange is open, a stall is kept, a stall is being visited, or
-the player's motion is locked by an open cast, the talk refuses IM_BUSY
+While an exchange is open, a stall is kept, a stall is being visited, an
+NPC function window is already open, an alchemy batch is running, or the
+player's motion is locked by an open cast, the talk refuses IM_BUSY
 before anything else; a pending exchange request alone does not make the
-player busy.
+player busy. The merchant fixture stands with its shop window open, so
+each case first re-selects the merchant - the selection closes the
+window - and only the window case opens it again.
 ================
 */
 func TestNpcTalkWhileBusyIsRefused(t *testing.T) {
 	shop := npcActionBody(17, simulation.NpcTalkFlagShop)
+	talk := npcActionBody(17, simulation.NpcTalkFlagTalk)
 	busy := []struct {
 		name string
+		// body is the request the case sends; the exchange, stall and
+		// motion arms refuse every function, while the window and
+		// alchemy arms refuse the talk request (a function opening
+		// replaces the byte instead).
+		body []byte
 		open func(t *testing.T, rt *Runtime, c *enterworld.Character)
 	}{
-		{"exchange open", func(t *testing.T, rt *Runtime, c *enterworld.Character) {
+		{"exchange open", shop, func(t *testing.T, rt *Runtime, c *enterworld.Character) {
 			rt.Exchanges.Open(testDivision, c.Name, "partner")
 		}},
-		{"stall kept", func(t *testing.T, rt *Runtime, c *enterworld.Character) {
+		{"stall kept", shop, func(t *testing.T, rt *Runtime, c *enterworld.Character) {
 			if err := rt.Stalls.Open(testDivision, c.Name, "wares", 0); err != nil {
 				t.Fatal(err)
 			}
 		}},
-		{"stall visited", func(t *testing.T, rt *Runtime, c *enterworld.Character) {
+		{"stall visited", shop, func(t *testing.T, rt *Runtime, c *enterworld.Character) {
 			if err := rt.Stalls.Open(testDivision, "keeper", "wares", 0); err != nil {
 				t.Fatal(err)
 			}
@@ -133,15 +159,23 @@ func TestNpcTalkWhileBusyIsRefused(t *testing.T) {
 				t.Fatal(err)
 			}
 		}},
+		// The interaction byte's window values: a shop window already open.
+		{"NPC window open", talk, func(t *testing.T, rt *Runtime, c *enterworld.Character) {
+			rt.Selected.OpenFunction(testDivision, c.Name, 17)
+		}},
+		// The byte's alchemy arm: a compound batch still executing.
+		{"alchemy batch running", talk, func(t *testing.T, rt *Runtime, c *enterworld.Character) {
+			rt.storeCompoundJob(compoundKey{testDivision, c.Name}, compoundJob{character: c})
+		}},
 		// The motion-change lock: a skill cast still open.
-		{"mid-cast", func(t *testing.T, rt *Runtime, c *enterworld.Character) {
+		{"mid-cast", shop, func(t *testing.T, rt *Runtime, c *enterworld.Character) {
 			rt.pendingSkillFinalizes = append(rt.pendingSkillFinalizes, newPendingSkillFinalize(testDivision, c.Name))
 		}},
 	}
 	for _, tc := range busy {
-		rt, c := merchantFixture(t)
+		rt, c := merchantRefusalFixture(t)
 		tc.open(t, rt, c)
-		frames, refusal := rt.HandleNpcAction(testDivision, c, shop)
+		frames, refusal := rt.HandleNpcAction(testDivision, c, tc.body)
 		if refusal == "" || len(frames) != 1 ||
 			string(frames[0].Payload) != string(wire.EncodeNpcInteractionRefusal(errCodeKeeperBusy)) {
 			t.Fatalf("%s: frames %+v refusal %q, want the IM_BUSY refusal", tc.name, frames, refusal)
@@ -149,11 +183,11 @@ func TestNpcTalkWhileBusyIsRefused(t *testing.T) {
 	}
 
 	// Idle, and with only a pending exchange request, the talk is admitted.
-	rt, c := merchantFixture(t)
+	rt, c := merchantRefusalFixture(t)
 	if _, refusal := rt.HandleNpcAction(testDivision, c, shop); refusal != "" {
 		t.Fatalf("idle talk refused: %q", refusal)
 	}
-	rt, c = merchantFixture(t)
+	rt, c = merchantRefusalFixture(t)
 	rt.Exchanges.Propose(testDivision, c.Name, "partner", rt.Now().UnixMilli())
 	if _, refusal := rt.HandleNpcAction(testDivision, c, shop); refusal != "" {
 		t.Fatalf("pending-request talk refused: %q", refusal)
@@ -169,7 +203,7 @@ generic invalid-request code retires the request.
 ================
 */
 func TestNpcStorageWithoutAuthorityIsRefused(t *testing.T) {
-	rt, c := merchantFixture(t)
+	rt, c := merchantRefusalFixture(t)
 	rt.NpcRoster[0].TalkFlags = simulation.NpcTalkFlagStorage
 	frames, refusal := rt.HandleNpcAction(testDivision, c, npcActionBody(17, simulation.NpcTalkFlagStorage))
 	assertNpcFunctionRefusal(t, frames, refusal, wire.ErrCodeInvalidRequest)
@@ -184,7 +218,7 @@ configured: the generic invalid-request code retires the request.
 ================
 */
 func TestNpcMagicOptionWithoutAlchemyIsRefused(t *testing.T) {
-	rt, c := merchantFixture(t)
+	rt, c := merchantRefusalFixture(t)
 	rt.NpcRoster[0].TalkFlags = simulation.NpcTalkFlagMagicOption
 	frames, refusal := rt.HandleNpcAction(testDivision, c, npcActionBody(17, simulation.NpcTalkFlagMagicOption))
 	assertNpcFunctionRefusal(t, frames, refusal, wire.ErrCodeInvalidRequest)
@@ -199,7 +233,7 @@ generic invalid-request code retires the request.
 ================
 */
 func TestNpcWithdrawalWithoutServiceIsRefused(t *testing.T) {
-	rt, c := merchantFixture(t)
+	rt, c := merchantRefusalFixture(t)
 	rt.NpcRoster[0].TalkFlags = simulation.NpcTalkFlagWithdrawSkill
 	frames, refusal := rt.HandleNpcAction(testDivision, c, npcActionBody(17, simulation.NpcTalkFlagWithdrawSkill))
 	assertNpcFunctionRefusal(t, frames, refusal, wire.ErrCodeInvalidRequest)
@@ -214,7 +248,7 @@ generic invalid-request code retires the request.
 ================
 */
 func TestNpcWithdrawalRefusedByOwnerIsRefused(t *testing.T) {
-	rt, c := merchantFixture(t)
+	rt, c := merchantRefusalFixture(t)
 	rt.NpcRoster[0].TalkFlags = simulation.NpcTalkFlagWithdrawSkill
 	rt.NpcQuests = NpcQuestHooks{
 		OpenResuscitation: func(*enterworld.Character, string) ([]wire.Frame, error) {
@@ -234,7 +268,7 @@ its frames unchanged: the native 0x3230 open.
 ================
 */
 func TestNpcWithdrawalOpensThroughTheQuestOwner(t *testing.T) {
-	rt, c := merchantFixture(t)
+	rt, c := merchantRefusalFixture(t)
 	rt.NpcRoster[0].TalkFlags = simulation.NpcTalkFlagWithdrawSkill
 	opened := ""
 	rt.NpcQuests = NpcQuestHooks{
@@ -259,7 +293,7 @@ retires the request rather than leaving it pending.
 */
 func TestNpcFunctionWithNoOwnerIsRefused(t *testing.T) {
 	const unownedMask uint32 = 0x40000000
-	rt, c := merchantFixture(t)
+	rt, c := merchantRefusalFixture(t)
 	rt.NpcRoster[0].TalkFlags = unownedMask
 	frames, refusal := rt.HandleNpcAction(testDivision, c, npcActionBody(17, unownedMask))
 	assertNpcFunctionRefusal(t, frames, refusal, npcFunctionNotOffered)
@@ -275,7 +309,7 @@ function request hanging on silence.
 ================
 */
 func TestGachaRequestWithoutCatalogueIsRefused(t *testing.T) {
-	rt, c := merchantFixture(t)
+	rt, c := merchantRefusalFixture(t)
 	rt.GachaCatalog = nil
 	frames, refusal := rt.routeNpcAction(testDivision, c, gacha.InteractionFlagGacha, npcActionBody(17, gacha.InteractionFlagGacha))
 	assertNpcFunctionRefusal(t, frames, refusal, wire.ErrCodeInvalidRequest)

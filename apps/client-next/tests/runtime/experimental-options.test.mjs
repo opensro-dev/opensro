@@ -27,8 +27,11 @@ const {
 	sceneRenderScale,
 	uiScaleFactor
 } = experimentalModule;
-const { createExperimentalHud, experimentalRows, experimentalTabs, EXPERIMENTAL_TABS } = await import(
+const { createExperimentalHud, experimentalTabs } = await import(
 	"../../src/engine/runtime/ui/hud/experimental-hud.ts"
+);
+const { experimentalRows, EXPERIMENTAL_TABS } = await import(
+	"../../src/engine/foundation/ui/experimental-tabs.ts"
 );
 
 import { OFF } from "../helpers/experimental-off.mjs";

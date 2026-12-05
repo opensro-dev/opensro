@@ -155,9 +155,10 @@ func HandleKick(deps Dependencies, divisionID string, actor *enterworld.Characte
 // MemberNames - the PRE-REMOVAL member list, so the leaver is included
 // (their client's jid==me arm performs the full guild reset; the ack
 // alone does not wipe the guild block). Refusals stay silent except the
-// two the reference server words on this lane: the running vote's 0x38
-// and the warehouse holder's 0x48. The leader-refuse 0x36 and no-guild
-// 0x1E codes have no pinned leave trigger pair, so they stay silent.
+// three the reference server words on this lane: the fortress war's
+// 0x72, the running vote's 0x38 and the warehouse holder's 0x48. The
+// leader-refuse 0x36 and no-guild 0x1E codes have no pinned leave
+// trigger pair, so they stay silent.
 type LeaveOutcome struct {
 	AckPayload        []byte
 	PushPayload       []byte
@@ -192,7 +193,7 @@ func refusedLeave(reason string) LeaveOutcome {
 HandleLeave
 ================
 */
-func HandleLeave(deps Dependencies, divisionID string, actor *enterworld.Character, payload []byte, storageHolder string) LeaveOutcome {
+func HandleLeave(deps Dependencies, divisionID string, actor *enterworld.Character, payload []byte, storageHolder string, wars WarStatus) LeaveOutcome {
 	if actor == nil {
 		return refusedLeave("characterNotFound")
 	}
@@ -209,6 +210,13 @@ func HandleLeave(deps Dependencies, divisionID string, actor *enterworld.Charact
 	request, err := DecodeLeaveRequest(payload)
 	if err != nil {
 		return refusedLeave(err.Error())
+	}
+	// The reference server's leave handler tests the war first, ahead
+	// of the holder and vote arms: while a siege war runs, a member of
+	// a guild still in it cannot walk out (the kick lane's same lock,
+	// answered with the band's shared word 0x72).
+	if wars != nil && wars.GuildInWar(divisionID, characterGuild(actor)) {
+		return LeaveOutcome{AckPayload: EncodeGuildErrorResult(GuildErrFortressLeaveWar), Refusal: "guild fights a fortress war"}
 	}
 	if storageHolder != "" && storageHolder == actor.Name {
 		return LeaveOutcome{AckPayload: EncodeGuildErrorResult(GuildErrStorageHeld), Refusal: "member holds the guild storage"}

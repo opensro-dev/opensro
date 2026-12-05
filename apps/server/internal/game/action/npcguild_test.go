@@ -96,6 +96,14 @@ func TestGuildMasterHandsTheGuildToAMember(t *testing.T) {
 		CharID: heir.ID, JID: 2, Name: heir.Name, Grade: guild.JoinerGrade, FortressRole: guild.FortressRoleGuard}); refusal.Refused() {
 		t.Fatalf("fixture join %v", refusal)
 	}
+	// The seat the delegation hands back to the old master.
+	_, seated, _ := guilds.Guild(testDivision, guildID)
+	var heirSeat enterworld.GuildMemberRecord
+	for _, member := range seated {
+		if member.JID == 2 {
+			heirSeat = member
+		}
+	}
 	leave := func(target uint32) OpResult {
 		return d.rt.HandleGuildMasterLeave(testDivision, c, wire.NewWriter(8).U32(guildManagerGid).U32(target).Payload())
 	}
@@ -119,9 +127,9 @@ func TestGuildMasterHandsTheGuildToAMember(t *testing.T) {
 	out := leave(2)
 	assertOpcodes(t, out.Frames, opGuildMasterLeaveDone, guild.OpGuildUpdatePush, guild.OpGuildUpdatePush, guild.OpGuildUpdatePush, guild.OpGuildUpdatePush)
 	want := [][]byte{
-		guild.EncodeMemberGrade3B29(1, guild.JoinerGrade, guild.JoinerPermMask),
+		guild.EncodeMemberGrade3B29(1, heirSeat.Grade, guild.JoinerPermMask),
 		guild.EncodeMemberGrade3B29(2, guild.LeaderGrade, guild.LeaderPermMask),
-		guild.EncodeMemberFortressRole3B29(1, 0),
+		guild.EncodeMemberFortressRole3B29(1, heirSeat.FortressRole),
 		guild.EncodeMemberFortressRole3B29(2, guild.FortressRoleCommander),
 	}
 	if len(peerFrames) != len(want) {
@@ -134,15 +142,57 @@ func TestGuildMasterHandsTheGuildToAMember(t *testing.T) {
 	}
 	_, members, _ := guilds.Guild(testDivision, guildID)
 	for _, member := range members {
-		if member.JID == 2 && member.Grade != 0 || member.JID == 1 && member.Grade != guild.JoinerGrade {
-			t.Fatalf("members after the hand-over %+v", members)
+		if member.JID == 2 && (member.Grade != 0 || member.FortressRole != guild.FortressRoleCommander) {
+			t.Fatalf("the successor's seat after the hand-over %+v", members)
 		}
-		if member.JID == 2 && member.FortressRole != guild.FortressRoleCommander || member.JID == 1 && member.FortressRole != 0 {
-			t.Fatalf("roles after the hand-over %+v", members)
+		if member.JID == 1 && (member.Grade != heirSeat.Grade || member.FortressRole != heirSeat.FortressRole || member.PermMask != guild.JoinerPermMask) {
+			t.Fatalf("the old master's seat after the hand-over %+v", members)
 		}
 	}
 	if out := leave(1); !bytes.Equal(out.Frames[0].Payload, []byte{2, guildNpcRefused}) {
 		t.Fatalf("a former master answered %x", out.Frames[0].Payload)
+	}
+}
+
+/*
+================
+TestGuildMasterLeaveRefusedWhileAVoteRuns
+
+0x77D4 while a master-release vote is open: the reference server refuses
+the hand-over (category 0x10 code 0x1E, the same word as a caller who is
+not the master), and no seat moves.
+================
+*/
+func TestGuildMasterLeaveRefusedWhileAVoteRuns(t *testing.T) {
+	d := guildManagerFixture(t)
+	c := d.character
+	heir := testCharacter()
+	heir.Name = "Heir"
+	if err := d.authority.CreateCharacter(testDivision, "heir-account", heir); err != nil {
+		t.Fatal(err)
+	}
+	guilds := d.authority.Guilds()
+	guildID, _ := guilds.GuildOfCharacter(testDivision, c.ID)
+	if _, refusal := guilds.AddGuildMemberAs(testDivision, guildID, c.ID, 0, enterworld.GuildMemberRecord{
+		CharID: heir.ID, JID: 2, Name: heir.Name, Grade: guild.JoinerGrade}); refusal.Refused() {
+		t.Fatalf("fixture join %v", refusal)
+	}
+	if _, refusal := guilds.UpdateGuildAs(testDivision, c.ID, "fixture-vote", enterworld.GuildAuthorization{},
+		func(g enterworld.GuildRecord, m []enterworld.GuildMemberRecord) (enterworld.GuildRecord, []enterworld.GuildMemberRecord, bool) {
+			g.Vote = &enterworld.GuildVote{ID: 1}
+			return g, m, true
+		}); refusal.Refused() {
+		t.Fatalf("fixture vote %v", refusal)
+	}
+	out := d.rt.HandleGuildMasterLeave(testDivision, c, wire.NewWriter(8).U32(guildManagerGid).U32(2).Payload())
+	if !bytes.Equal(out.Frames[0].Payload, []byte{2, guild.GuildErrPermissionDenied}) {
+		t.Fatalf("a hand-over during a vote answered %x", out.Frames[0].Payload)
+	}
+	_, members, _ := guilds.Guild(testDivision, guildID)
+	for _, member := range members {
+		if member.JID == 1 && member.Grade != 0 || member.JID == 2 && member.Grade != guild.JoinerGrade {
+			t.Fatalf("seats moved during a vote: %+v", members)
+		}
 	}
 }
 

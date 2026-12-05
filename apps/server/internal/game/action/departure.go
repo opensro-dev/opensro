@@ -224,6 +224,26 @@ func (rt *Runtime) cancelDeparture(s *transport.Session, _ uint16, p []byte) {
 
 /*
 ================
+departureCountdownPending
+
+Whether a logout or restart countdown is running for the character:
+the native expendable door's interaction state is not the ordinary one
+while it runs, so a vehicle summon is refused (vehiclesummon.go).
+================
+*/
+func (rt *Runtime) departureCountdownPending(division, name string) bool {
+	rt.departureMu.Lock()
+	defer rt.departureMu.Unlock()
+	for _, job := range rt.departures {
+		if job.division == division && job.character == name {
+			return true
+		}
+	}
+	return false
+}
+
+/*
+================
 clearPendingDepartureInDivision
 ================
 */

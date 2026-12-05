@@ -65,6 +65,8 @@ func (rt *Runtime) Register(hub *transport.Hub) {
 	// later-native titles on port-carried frames, game/title).
 	hub.Handle(title.OpTitleWindowRequest, rt.hubHandler(hub, rt.HandleTitleWindowRequest))
 	hub.Handle(title.OpTitleChoose, rt.hubHandler(hub, rt.HandleTitleChoose))
+	// 0x7FDC Dynamic Ranking (dynamicranking.go; port-only, silent while off).
+	hub.Handle(wire.OpDynamicRankingRequest, rt.hubHandler(hub, rt.HandleDynamicRankingRequest))
 	// 0x7554 SRO Macro settings (macro.go; port-only, silent while off).
 	hub.Handle(macro.OpRequest, rt.hubHandler(hub, rt.HandleMacroRequest))
 	rt.registerDeparture(hub)

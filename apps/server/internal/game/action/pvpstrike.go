@@ -425,6 +425,7 @@ func (rt *Runtime) strikePlayerTarget(st offensiveStage, target combatTarget, ca
 	var battle []wire.Frame
 	var tuning, stolen wire.Frame
 	var refusal uint16
+	deferred := rt.beginPlayerDeferred(division, character, skill, now)
 	if !st.doors.updateMany([]*enterworld.Character{character, target.player}, "player-strike-player", func() bool {
 		var cost skillCharge
 		if st.advanced {
@@ -474,6 +475,9 @@ func (rt *Runtime) strikePlayerTarget(st offensiveStage, target combatTarget, ca
 		if skill.PositionEffect.Charge {
 			rt.commitSkillTravel(simulation.WorldKey(division, character.Name), character, travel)
 		}
+		// The swing has landed: a caster that queued a deferred vital
+		// instruction at engage takes it now (playerdeferred.go).
+		deferred.applyInDoor(character)
 		return true
 	}) {
 		if refusal != 0 {
@@ -481,6 +485,7 @@ func (rt *Runtime) strikePlayerTarget(st offensiveStage, target combatTarget, ca
 		}
 		return OpResult{}, skillCastRefused
 	}
+	deferred.commitLatch()
 	if skill.PositionEffect.Charge {
 		rt.bindResidentRegion(simulation.WorldKey(division, character.Name), now)
 	}
@@ -521,6 +526,11 @@ func (rt *Runtime) strikePlayerTarget(st offensiveStage, target combatTarget, ca
 		actor = append(actor, ammunitionFrames(ammo)...)
 		private = append(private, ammunitionFrames(ammo)...)
 	}
+	deferredPublic, deferredPrivate := deferred.frames()
+	actor = append(actor, deferredPublic...)
+	public = append(public, deferredPublic...)
+	actor = append(actor, deferredPrivate...)
+	private = append(private, deferredPrivate...)
 	// Reference server: the attacker's unblocked attempts wear its weapon.
 	var tally wearTally
 	for _, formula := range hit.strike.formulas {

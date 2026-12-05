@@ -106,14 +106,14 @@ func TestStorageHolderCannotLeave(t *testing.T) {
 	t.Parallel()
 	deps, _, _, berk, _ := newTwoMemberGuildFixture(t)
 
-	outcome := guild.HandleLeave(deps, mutatorDivision, berk, mutatorLeavePayload(0), "Berk")
+	outcome := guild.HandleLeave(deps, mutatorDivision, berk, mutatorLeavePayload(0), "Berk", nil)
 	if outcome.Refusal == "" || !bytes.Equal(outcome.AckPayload, []byte{2, guild.GuildErrStorageHeld}) {
 		t.Fatalf("the holder's leave answered %+v", outcome)
 	}
 	if _, member := deps.Guilds.GuildOfCharacter(mutatorDivision, berk.ID); !member {
 		t.Fatal("the holder left")
 	}
-	outcome = guild.HandleLeave(deps, mutatorDivision, berk, mutatorLeavePayload(0), "Alfa")
+	outcome = guild.HandleLeave(deps, mutatorDivision, berk, mutatorLeavePayload(0), "Alfa", nil)
 	if outcome.Refusal != "" {
 		t.Fatalf("a non-holder's leave refused: %s", outcome.Refusal)
 	}
