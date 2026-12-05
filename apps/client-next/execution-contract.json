@@ -805,12 +805,37 @@
 			"functions": [
 				"setWorld",
 				"cancelWorldUpdate",
-				"setWorldCamera",
-				"setWorldCameraCollision",
 				"setWorldTexture",
 				"worldStats",
 				"neededWorldTextures",
 				"adoptWorld"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/world/future-scene.ts",
+			"provider": "src/engine/runtime/assets/assets.ts",
+			"functions": [
+				"request",
+				"take",
+				"cancel",
+				"available"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/world/future-scene.ts",
+			"provider": "src/engine/runtime/world/terrain-parts.ts",
+			"functions": [
+				"anchorFor",
+				"request",
+				"neighbourhood"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/world/world-camera.ts",
+			"provider": "src/engine/runtime/renderer/renderer.ts",
+			"functions": [
+				"setWorldCamera",
+				"setWorldCameraCollision"
 			]
 		},
 		{

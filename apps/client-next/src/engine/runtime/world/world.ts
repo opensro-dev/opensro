@@ -3,61 +3,65 @@
 
 world.ts - region admission and the follow camera presentation
 
-Owns the world asset transaction: which region bundle is loading, the
-camera it draws from, and the scripted cameras. The drawn zoom distance
-glides to the native wheel distance (camera-zoom-ease.ts).
+Owns the world asset transaction: which region scene is loading, its asset
+jobs, the scene's admission into the renderer, its failure and recovery,
+and whether a loading screen is due. The rest has its own owner:
+
+- world-camera.ts: the camera it draws from (follow, free-fly and track
+  playback, the scripted cameras, the zoom ease);
+- region-catalog.ts: which published bundle draws a region;
+- future-scene.ts: the one predicted neighbouring scene;
+- terrain-parts.ts: the region terrain outdoor scenes compose.
 
 ===========================================================================
 */
 
-import { createZoomEase } from "@/engine/foundation/rendering/camera-zoom-ease";
 import { sampleSoundTerrain, type SoundTerrain } from "@/engine/foundation/audio/terrain-sounds";
 import { decodeNativeTexture } from "@/engine/foundation/assets/native-texture";
 import type { AssetOwner, AssetResult } from "@/engine/contracts/assets";
 import type { Renderer } from "@/engine/contracts/runtime";
 import type { Pose } from "@/engine/contracts/gameplay";
 import type { CameraInput } from "@/engine/contracts/input";
-import { createCameraScripts } from "./camera/camera";
-import { createTerrainParts } from "./terrain-parts";
+import type { FollowCameraTarget } from "@/engine/contracts/scene";
 import type { PresentationRandom } from "@/engine/contracts/presentation-random";
 import type { CameraScript } from "@/engine/contracts/camera-script";
+import type { CameraWaypoint } from "@/engine/foundation/ui/camera-waypoints";
+import type { FreeCameraKeys } from "@/engine/foundation/rendering/free-camera";
 import { assetFailure, assetFailurePath, createAssetRecovery } from "@/engine/foundation/assets/asset-recovery";
-import {
-	cameraFieldOfViewRadians,
-	initialCameraFieldOfView,
-	initialCameraPitch,
-	initialCameraYaw
-} from "@/engine/foundation/rendering/camera-options";
 import { featuresAt } from "@/engine/foundation/world/plane";
 import { sectorX, sectorY } from "@/engine/foundation/world/world-space";
-import { sampleCameraWaypoints } from "@/engine/foundation/ui/camera-waypoints";
+import { createTerrainParts } from "./terrain-parts";
+import { type CameraStep, createWorldCamera } from "./world-camera";
 import {
-	createFreeCameraFades,
-	FREE_CAMERA_DEFAULT_SPEED,
-	freeCameraEye,
-	seedFreeCamera,
-	stepFreeCamera,
-	type FreeCameraKeys,
-	type FreeCameraRig
-} from "@/engine/foundation/rendering/free-camera";
+	createRegionCatalog,
+	dungeonPath,
+	isPublished,
+	MAX_WORLD_BYTES,
+	objectsPath,
+	REGION_CATALOG_PATH
+} from "./region-catalog";
+import { createFutureScene, type Outdoor } from "./future-scene";
+
+// The largest texture an asset request may return.
+const MAX_TEXTURE_BYTES = 16 << 20;
+// Texture requests the stream keeps in flight at most.
+const TEXTURE_JOBS = 3;
+// A native .texture arrives as bytes; a .dds or a .png is decoded by the
+// asset worker.
+const NATIVE_TEXTURE_SUFFIX = ".texture";
+const DDS_SUFFIX = ".dds";
+// progress: requested (its objects in flight), then admitted, the rest
+// shared by the resident groups.
+const PROGRESS_REQUESTED = 0.25;
+const PROGRESS_ADMITTED = 0.5;
 
 type Transaction =
 	| { phase: "idle"; }
 	| { phase: "catalog" | "loading" | "ready"; region: number; }
 	| { phase: "failed"; region: number; error: string; };
-// An outdoor scene: its centre and the regions whose terrain it composes.
-type Outdoor = { readonly region: number; readonly regions: readonly number[]; };
 type Job = { kind: "catalog" | "world" | "texture"; path: string; outdoor?: Outdoor; };
 type WorldResult = Extract<AssetResult, { kind: "world"; }>;
-
-/*
-================
-regionKey
-================
-*/
-function regionKey( region: number ): string {
-	return `0x${region.toString( 16 ).padStart( 4, "0" )}`;
-}
+type Failure = { error: string; path?: string; };
 
 /*
 ================
@@ -77,6 +81,28 @@ function continuous( a: number, b: number ): boolean {
 
 /*
 ================
+textureFormat
+
+The asset worker's decode for a texture path: none for a native
+.texture (decoded here), else DDS or PNG.
+================
+*/
+function textureFormat( path: string ): "dds" | "png" | undefined {
+	if ( path.endsWith( NATIVE_TEXTURE_SUFFIX ) ) return undefined;
+	return path.toLowerCase().endsWith( DDS_SUFFIX ) ? "dds" : "png";
+}
+
+/*
+================
+closeImages
+================
+*/
+function closeImages( result: WorldResult ) {
+	for ( const row of result.images ?? [] ) row.image.close();
+}
+
+/*
+================
 createWorldStream
 ================
 */
@@ -86,95 +112,36 @@ export function createWorldStream(
 	origin: string,
 	random: PresentationRandom
 ) {
-	const scripts = createCameraScripts( random );
+	const camera = createWorldCamera( renderer, random );
 	const recovery = createAssetRecovery();
+	const catalog = createRegionCatalog();
 	// The latest failure's facts for the incident its terminal state
 	// files (#2337): the error text and the asset it was loading.
 	// terminalFailure hands each terminal episode out exactly once.
-	let lastFailure: { error: string; path?: string; } | undefined;
-	let reportedFailure: { error: string; path?: string; } | undefined;
-	// Native UI construction resets App+0x38C (818790 via vtable+0x24).
-	// Asset resets reuse this runtime's UI and keep its committed projection.
-	let fieldOfView = initialCameraFieldOfView();
-	// The interface's free-camera byte (CGInterface +0x3CE): while it
-	// stands, ApplyCameraOrbit (68FAD0) and UpdateCameraOrbitTarget
-	// (68F830) return early and the free-fly arm (690146) flies the
-	// camera from the keyboard (free-camera.ts, #1787). The rig is
-	// seeded from the last applied camera on the first free step; the
-	// fades live on the interface natively and persist across toggles.
-	// keys is null while a text field owns the keyboard: the arm then
-	// returns before it reads a key or steps a fade.
-	let freeCamera = false;
-	let freeRig: FreeCameraRig | null = null;
-	const freeFades = createFreeCameraFades();
-	let freeSpeed = FREE_CAMERA_DEFAULT_SPEED;
-	let freeKeys: FreeCameraKeys | null = null;
-	let freeLastStepMs: number | null = null;
-	// The interface track's port copy (CGInterface +0x3FC) and its play
-	// byte (+0x3CD): the console owns the store and forwards both; the
-	// stepper below owns the track clock (+0xE8) it advances while the
-	// play byte stands, and the last step's timestamp it diffs against.
-	let waypointKeyframes: readonly import("@/engine/foundation/ui/camera-waypoints").CameraWaypoint[] = [];
-	let waypointPlaying = false;
-	let waypointClockSeconds = 0;
-	let waypointLastStepMs: number | null = null;
-	let lastCamera: import("@/engine/contracts/scene").WorldCamera | null = null;
-	let catalog: Record<string, { area?: string; source?: string; bundlePublicPath: string; }[]> | null = null;
-	/*
-	================
-	missionRegion
-	================
-	*/
-	function missionRegion( region: number ) {
-		const rows = catalog?.[regionKey( region )];
-		// Title/create routes overlap mission sectors. Catalog order is not a
-		// scene-purpose contract; never admit a frontend route into gameplay.
-		return rows?.find( row => row.source === "mission-outdoor-global" ) ??
-			rows?.find( row => row.area === "outdoor" ) ?? rows?.find( row => !row.area && !row.source );
-	}
-	let dungeonBlock: number | undefined;
+	let lastFailure: Failure | undefined, reportedFailure: Failure | undefined;
 	let displayedRegion: number | null = null;
 	// A discontinuous region change the displayed scene has not caught
 	// up with. Walking keeps the scene; only a jump asks for a screen.
 	let jumped = false;
 	let soundTerrain: readonly SoundTerrain[] = [];
 	let transaction: Transaction = { phase: "idle" }, disposed = false;
-	// One predicted neighbouring scene, derived from movement near a sector edge.
-	// It never mutates the renderer until that region becomes authoritative.
-	let future:
-		| {
-			region: number;
-			path: string;
-			job: number;
-			anchor: number;
-			outdoor: Outdoor;
-			result?: WorldResult;
-		}
-		| null = null;
 	// Region terrain composed into outdoor scenes (terrain-parts.ts). The
 	// worker resolves a neighbour only when it has an outdoor bundle.
 	const terrain = createTerrainParts(
 		assets,
 		origin,
-		region => missionRegion( region )?.bundlePublicPath,
-		region => !!catalog?.[regionKey( region )]?.some( row => row.area === "outdoor" )
+		region => catalog.missionRegion( region )?.bundlePublicPath,
+		region => catalog.hasOutdoor( region )
 	);
+	const future = createFutureScene( { assets, terrain, catalog, origin } );
 	// The outdoor scene loading now, and its objects once decoded: it is
 	// admitted when every region of its terrain is resident.
 	let outdoor: Outdoor | null = null, waiting: WorldResult | null = null;
-	let previous: Pose | null = null, failedFuture: number | null = null;
-	/*
-	================
-	clearFuture
-	================
-	*/
-	function clearFuture() {
-		if ( !future ) return;
-		if ( future.result ) { for ( const row of future.result.images ?? [] ) row.image.close(); }
-		else assets.cancel( future.job );
-		future = null;
-	}
+	let previous: Pose | null = null;
 	const jobs = new Map<number, Job>();
+	// The camera's step, refilled every step rather than allocated.
+	const cameraStep: CameraStep = { pose: null, nowMs: 0, events: [] };
+
 	/*
 	================
 	cancelTransaction
@@ -183,14 +150,18 @@ export function createWorldStream(
 	function cancelTransaction() {
 		for ( const id of jobs.keys() ) assets.cancel( id );
 		jobs.clear();
-		if ( waiting ) { for ( const row of waiting.images ?? [] ) row.image.close(); }
+		if ( waiting ) closeImages( waiting );
 		waiting = null;
 		outdoor = null;
 		renderer.cancelWorldUpdate();
 	}
+
 	/*
 	================
 	admit
+
+	A decoded scene into the renderer, its images handed over; the images
+	not handed over when it throws are closed.
 	================
 	*/
 	function admit( result: WorldResult, scene?: Outdoor ) {
@@ -208,39 +179,27 @@ export function createWorldStream(
 			throw error;
 		}
 	}
+
 	/*
 	================
 	load
+
+	One asset job. The worker returns a DDS texture's picking mask with it
+	(pick-alpha.ts).
 	================
 	*/
 	function load( path: string, kind: Job["kind"], scene?: Outdoor ) {
-		if ( !path.startsWith( "/assets/" ) || path.includes( ".." ) || path.includes( "\\" ) ) {
-			throw new Error( "World asset path is not published" );
-		}
+		if ( !isPublished( path ) ) throw new Error( "World asset path is not published" );
+		const texture = kind === "texture";
 		const id = assets.request(
 			new URL( path, origin ).href,
-			kind === "world" ? 128 << 20 : 16 << 20,
-			kind === "world" ?
-				"world" :
-				kind === "texture" ?
-				(path.endsWith( ".texture" ) ? undefined : path.toLowerCase().endsWith( ".dds" ) ? "dds" : "png") :
-				undefined,
-			// The worker returns a DDS texture's picking mask with it (pick-alpha.ts).
-			kind === "texture" ? { pickAlpha: true } : undefined
+			kind === "world" ? MAX_WORLD_BYTES : MAX_TEXTURE_BYTES,
+			kind === "world" ? "world" : texture ? textureFormat( path ) : undefined,
+			texture ? { pickAlpha: true } : undefined
 		);
 		jobs.set( id, { kind, path, ...(scene ? { outdoor: scene } : {}) } );
 	}
-	/*
-	================
-	objectsPath
 
-	An outdoor scene's objects in the anchor's coordinates; its terrain
-	arrives as region parts.
-	================
-	*/
-	function objectsPath( bundle: string, anchor: number ): string {
-		return `${bundle}#anchor=${anchor.toString( 16 ).padStart( 4, "0" )}&part=objects`;
-	}
 	/*
 	================
 	startOutdoor
@@ -252,606 +211,435 @@ export function createWorldStream(
 		load( objectsPath( bundle, anchor ), "world", outdoor );
 		terrain.request( outdoor.regions );
 	}
-	const zoomEase = createZoomEase();
+
 	/*
 	================
-	rotateWaypointVector
+	settleFailure
 
-	A sampled orientation applied to a basis vector (v + 2 * q x (q x v +
-	w * v) for the quaternion's vector part q): the aim the keyframe's
-	quaternion describes, in the engine's basis where identity looks
-	along -Z (the follow camera at yaw 0 sits at +Z behind its target).
+	A failed transaction is forgotten when the pose leaves its region or
+	its recovery is due. Teleports and rapid crossings must not wait for
+	obsolete transactions.
 	================
 	*/
-	function rotateWaypointVector(
-		orientation: { readonly x: number; readonly y: number; readonly z: number; readonly w: number; },
-		vector: readonly [number, number, number]
-	): [number, number, number] {
-		const qx = orientation.x, qy = orientation.y, qz = orientation.z, qw = orientation.w;
-		const vx = vector[0], vy = vector[1], vz = vector[2];
-		// Inner cross q x v, then the full turn v + 2 * q x (inner + w * v).
-		const ix = qy * vz - qz * vy, iy = qz * vx - qx * vz, iz = qx * vy - qy * vx;
-		const tx = ix + qw * vx, ty = iy + qw * vy, tz = iz + qw * vz;
-		return [
-			vx + 2 * (qy * tz - qz * ty),
-			vy + 2 * (qz * tx - qx * tz),
-			vz + 2 * (qx * ty - qy * tx)
-		];
+	function settleFailure( pose: Pose, nowMs: number ) {
+		if ( transaction.phase === "failed" && transaction.region !== pose.regionId ) {
+			recovery.reset();
+			transaction = { phase: "idle" };
+		}
+		if ( transaction.phase === "failed" && recovery.due( nowMs ) ) transaction = { phase: "idle" };
+		if ( transaction.phase !== "loading" || transaction.region === pose.regionId ) return;
+		cancelTransaction();
+		recovery.reset();
+		transaction = { phase: "idle" };
 	}
+
 	/*
 	================
-	stepWaypointCamera
+	receiveTexture
 
-	While the play byte (+0x3CD) stands, CGInterface_UpdatePointerTracking
-	(68FE50) advances the track clock by the frame delta and applies the
-	sampled pose, and CGInterface_UpdateCameraOrbitTarget (68F830)
-	returns at once, so the follow stays frozen: this step does the same
-	instead of updateCamera and reports that it drove the camera.
-	TimedValue_Advance clamps the clock to the last record's time and
-	the 6900F8 tail clears the play byte once the clock reaches it, the
-	final pose staying applied (lastCamera holds it for the free-camera
-	hold, as the tail copies the camera back to +0x42C). The native
-	delta is a smoothed frame delta times a rate the trimmed binary
-	does not resolve to a constant; the port steps by the step's own
-	timestamp delta, never backwards. An empty track cannot be playing
-	through the console gates; if it happens the byte just clears.
+	A texture job's result: a native .texture's bytes decoded here, or the
+	worker's image.
 	================
 	*/
-	function stepWaypointCamera( pose: Pose, nowMs: number ): boolean {
-		if ( !waypointPlaying ) return false;
-		if ( !waypointKeyframes.length ) {
-			waypointPlaying = false;
-			waypointLastStepMs = null;
-			return false;
+	function receiveTexture( job: Job, result: AssetResult ): boolean {
+		if ( result.kind === "bytes" && job.path.endsWith( NATIVE_TEXTURE_SUFFIX ) ) {
+			renderer.setWorldTexture( job.path, decodeNativeTexture( new Uint8Array( result.buffer ) ) );
+			return true;
 		}
-		const endSeconds = waypointKeyframes[waypointKeyframes.length - 1]!.timeSeconds;
-		if ( waypointLastStepMs !== null ) {
-			const deltaSeconds = Math.max( 0, (nowMs - waypointLastStepMs) / 1000 );
-			waypointClockSeconds = Math.min( endSeconds, waypointClockSeconds + deltaSeconds );
-		}
-		waypointLastStepMs = nowMs;
-		const sample = sampleCameraWaypoints( waypointKeyframes, waypointClockSeconds );
-		if ( !sample ) return false;
-		const forward = rotateWaypointVector( sample.orientation, [ 0, 0, -1 ] );
-		const spec: import("@/engine/contracts/scene").WorldCamera = {
-			dungeonBlock,
-			originRegion: pose.regionId,
-			eye: [ sample.position.x, sample.position.y, sample.position.z ],
-			target: [
-				sample.position.x + forward[0],
-				sample.position.y + forward[1],
-				sample.position.z + forward[2]
-			],
-			up: rotateWaypointVector( sample.orientation, [ 0, 1, 0 ] ),
-			fov: fieldOfView,
-			near: 1,
-			far: 3500
-		};
-		lastCamera = spec;
-		renderer.setWorldCamera( spec );
-		if ( waypointClockSeconds >= endSeconds ) {
-			waypointPlaying = false;
-			waypointLastStepMs = null;
-		}
+		if ( result.kind !== "image" ) return false;
+		renderer.setWorldTexture( job.path, result.image, result.alpha );
 		return true;
 	}
+
 	/*
 	================
-	updateCamera
+	receive
 
-	Camera presentation is independent of asset transaction success.
+	One finished job's result: the catalog, a scene (an outdoor one waits
+	for its terrain), or a texture. A failure or a result of the wrong
+	kind throws.
 	================
 	*/
-	function updateCamera(
-		pose: Pose,
-		camera: CameraInput | undefined,
-		target: import("@/engine/contracts/scene").FollowCameraTarget | undefined,
-		offset: readonly [number, number],
-		nowMs: number
-	) {
-		const yaw = camera?.yaw ?? initialCameraYaw(), pitch = camera?.pitch ?? initialCameraPitch();
-		const distance = camera?.distance ?? 80;
-		const spec: import("@/engine/contracts/scene").WorldCamera = {
-			dungeonBlock,
-			originRegion: pose.regionId,
-			follow: { yaw, pitch, distance, height: target?.height, mounted: target?.mounted, offset },
-			eye: [
-				pose.x + Math.sin( yaw ) * Math.cos( pitch ) * distance,
-				pose.y + 20 + Math.sin( pitch ) * distance,
-				pose.z + Math.cos( yaw ) * Math.cos( pitch ) * distance
-			],
-			target: [ pose.x, pose.y, pose.z ],
-			fov: fieldOfView,
-			near: 1,
-			far: 3500
-		};
-		if ( freeCamera ) {
-			stepFreeFly( pose, spec, nowMs );
+	function receive( job: Job, result: AssetResult ) {
+		if ( result.kind === "error" ) throw assetFailure( `${job.path}: ${result.error}`, result.transient, job.path );
+		if ( job.kind === "catalog" && result.kind === "bytes" ) {
+			catalog.adopt( result.buffer );
+			transaction = { phase: "idle" };
 			return;
 		}
-		lastCamera = spec;
-		renderer.setWorldCamera( spec );
+		if ( job.kind === "world" && result.kind === "world" ) {
+			if ( job.outdoor ) waiting = result;
+			else admit( result );
+			return;
+		}
+		if ( job.kind === "texture" && receiveTexture( job, result ) ) return;
+		if ( result.kind === "image" ) result.image.close();
+		throw new Error( "World asset result type mismatch" );
 	}
+
 	/*
 	================
-	stepFreeFly
-
-	68FAD0 and 68F830 apply nothing while +0x3CE stands, so the player can
-	walk away from the camera; the free-fly arm (690146) moves it instead.
-	Until a key first moves the rig the last applied camera is re-applied
-	as it was, follow and all, so the renderer keeps resolving it the
-	way it drew it. Once the rig moves the camera is the rig's own,
-	without the follow: native skips the clamp while the byte stands.
-	A camera the clamp had pulled in therefore springs to the eye the
-	follow requested on that first move, since the port's clamp lives in
-	the renderer; native baked the clamped distance into +0x37C before
-	the byte stood.
+	receiveJobs
 	================
 	*/
-	function stepFreeFly(
-		pose: Pose,
-		live: import("@/engine/contracts/scene").WorldCamera,
-		nowMs: number
-	) {
-		// The byte can stand before any camera was applied (the first
-		// frame): the live follow becomes the held camera then.
-		if ( !lastCamera ) lastCamera = live;
-		const seed = lastCamera;
-		if ( !freeRig ) freeRig = seedFreeCamera( seed );
-		const dtSeconds = freeLastStepMs === null ? 0 : Math.max( 0, (nowMs - freeLastStepMs) / 1000 );
-		freeLastStepMs = nowMs;
-		if ( freeKeys ) stepFreeCamera( freeRig, freeFades, freeKeys, freeSpeed, dtSeconds );
-		if ( !freeRig.moved ) {
-			renderer.setWorldCamera( seed );
+	function receiveJobs() {
+		for ( const [id, job] of jobs ) {
+			const result = assets.take( id );
+			if ( !result ) continue;
+			jobs.delete( id );
+			receive( job, result );
+		}
+	}
+
+	/*
+	================
+	stepOutdoor
+
+	The loading outdoor scene, admitted once its terrain is resident. No
+	pose means the player has left this scene (the dock, the title): the
+	retained scene takes what already landed but issues no new work. The
+	incoming scene's stage may only ask for an asset slot at its own step,
+	ahead of this one in the frame, and a stream that refills behind it
+	every frame leaves it none until the whole queue drains (#1975). The
+	stream resumes with the next world pose.
+	================
+	*/
+	function stepOutdoor( pose: Pose | null ) {
+		if ( !outdoor || transaction.phase !== "loading" ) return;
+		if ( pose ) terrain.request( outdoor.regions );
+		if ( !waiting || !terrain.ready( outdoor.regions ) ) return;
+		const result = waiting;
+		waiting = null;
+		admit( result, outdoor );
+	}
+
+	/*
+	================
+	requestTextures
+
+	The textures the renderer needs, at most TEXTURE_JOBS in flight.
+	================
+	*/
+	function requestTextures( needed: readonly string[] ) {
+		for ( const path of needed ) {
+			if ( jobs.size >= TEXTURE_JOBS || assets.available() === 0 ) break;
+			if ( ![ ...jobs.values() ].some( job => job.path === path ) ) load( path, "texture" );
+		}
+	}
+
+	/*
+	================
+	settleScene
+
+	A loading or ready scene's textures requested (with a pose), and the
+	transaction ready once nothing is left to load or admit.
+	================
+	*/
+	function settleScene( pose: Pose | null ) {
+		if ( transaction.phase !== "loading" && transaction.phase !== "ready" ) return;
+		const needed = renderer.neededWorldTextures();
+		if ( pose ) requestTextures( needed );
+		const stats = renderer.worldStats();
+		if ( jobs.size || waiting || needed.length || stats.pendingTextures !== 0 || stats.pendingGroups !== 0 ) return;
+		displayedRegion = transaction.region;
+		transaction = { phase: "ready", region: transaction.region };
+	}
+
+	/*
+	================
+	trackPose
+
+	The pose followed: a discontinuous region change marks a jump, and a
+	pose back within the displayed scene's reach clears it. Returns the
+	prior pose.
+	================
+	*/
+	function trackPose( pose: Pose ): Pose | null {
+		const prior = previous;
+		previous = { ...pose };
+		const from = prior?.regionId ?? displayedRegion;
+		if ( from !== null && from !== pose.regionId && !continuous( from, pose.regionId ) ) jumped = true;
+		if ( displayedRegion !== null && continuous( displayedRegion, pose.regionId ) ) jumped = false;
+		return prior;
+	}
+
+	/*
+	================
+	reuseDisplayed
+
+	A failed neighbour transaction leaves the displayed scene intact:
+	returning to its region needs no duplicate admission. Weather or
+	selection textures can be demanded after scene admission; reusing the
+	scene must not renew a failed texture's recovery budget.
+	================
+	*/
+	function reuseDisplayed( region: number ) {
+		const stats = renderer.worldStats();
+		const loading = stats.pendingTextures || stats.pendingGroups || renderer.neededWorldTextures().length;
+		transaction = { phase: loading ? "loading" : "ready", region };
+	}
+
+	/*
+	================
+	adoptFuture
+
+	The predicted scene becomes the transaction, when one was prepared for
+	region.
+	================
+	*/
+	function adoptFuture( region: number ): boolean {
+		const prepared = future.take( region );
+		if ( !prepared ) return false;
+		transaction = { phase: "loading", region };
+		terrain.begin( region );
+		outdoor = prepared.outdoor;
+		if ( prepared.result ) waiting = prepared.result;
+		else jobs.set( prepared.job, { kind: "world", path: prepared.path, outdoor } );
+		terrain.request( outdoor.regions );
+		return true;
+	}
+
+	/*
+	================
+	loadRegion
+
+	A new transaction for region: a dungeon's own scene (outdoor terrain is
+	not kept meanwhile), the catalog first, or the region's outdoor scene.
+	================
+	*/
+	function loadRegion( region: number ) {
+		if ( !featuresAt( region ).regionCatalog ) {
+			transaction = { phase: "loading", region };
+			terrain.clear();
+			load( dungeonPath( region ), "world" );
 			return;
 		}
-		const { eye, up } = freeCameraEye( freeRig );
-		const spec: import("@/engine/contracts/scene").WorldCamera = {
-			dungeonBlock,
-			originRegion: seed.originRegion ?? pose.regionId,
-			eye,
-			target: freeRig.target,
-			up,
-			fov: fieldOfView,
-			near: 1,
-			far: 3500
-		};
-		lastCamera = spec;
-		renderer.setWorldCamera( spec );
+		if ( !catalog.loaded() ) {
+			transaction = { phase: "catalog", region };
+			load( REGION_CATALOG_PATH, "catalog" );
+			return;
+		}
+		transaction = { phase: "loading", region };
+		const entry = catalog.missionRegion( region );
+		if ( !entry ) throw new Error( `No published region ${region}` );
+		startOutdoor( region, entry.bundlePublicPath );
 	}
+
+	/*
+	================
+	begin
+
+	The transaction for the pose's region, when none runs: the displayed
+	scene reused, the prediction adopted, or the region loaded.
+	================
+	*/
+	function begin( pose: Pose ) {
+		const busy = transaction.phase !== "idle";
+		if ( busy && !(transaction.phase === "ready" && transaction.region !== pose.regionId) ) return;
+		if ( displayedRegion === pose.regionId ) {
+			reuseDisplayed( pose.regionId );
+			return;
+		}
+		if ( adoptFuture( pose.regionId ) ) return;
+		future.dropOther( pose.regionId );
+		if ( assets.available() === 0 ) return;
+		loadRegion( pose.regionId );
+	}
+
 	/*
 	================
 	advance
 	================
 	*/
 	function advance( pose: Pose | null, nowMs: number ) {
-		if ( pose && transaction.phase === "failed" && transaction.region !== pose.regionId ) {
-			recovery.reset();
-			transaction = { phase: "idle" };
-		}
-		if ( pose && transaction.phase === "failed" && recovery.due( nowMs ) ) {
-			transaction = { phase: "idle" };
-		}
-		// Teleports and rapid crossings must not wait for obsolete transactions.
-		if ( pose && transaction.phase === "loading" && transaction.region !== pose.regionId ) {
-			cancelTransaction();
-			recovery.reset();
-			transaction = { phase: "idle" };
-		}
-		if ( future && !future.result ) {
-			const result = assets.take( future.job );
-			if ( result ) {
-				if ( result.kind === "world" ) future.result = result;
-				else {
-					if ( result.kind === "image" ) result.image.close();
-					failedFuture = future.region;
-					future = null;
-				}
-			}
-		}
-
-		for ( const [id, job] of jobs ) {
-			const result = assets.take( id );
-			if ( !result ) continue;
-			jobs.delete( id );
-			if ( result.kind === "error" ) {
-				throw assetFailure( `${job.path}: ${result.error}`, result.transient, job.path );
-			}
-			if ( job.kind === "catalog" && result.kind === "bytes" ) {
-				const value = JSON.parse( new TextDecoder( "utf-8", { fatal: true } ).decode( result.buffer ) );
-				if (
-					!value?.regionsById || typeof value.regionsById !== "object" || Array.isArray( value.regionsById )
-				) {
-					throw new Error( "Invalid region catalog" );
-				}
-				catalog = value.regionsById;
-				transaction = { phase: "idle" };
-			} else if ( job.kind === "world" && result.kind === "world" ) {
-				if ( job.outdoor ) waiting = result;
-				else admit( result );
-			} else if ( job.kind === "texture" && result.kind === "bytes" && job.path.endsWith( ".texture" ) ) {
-				renderer.setWorldTexture( job.path, decodeNativeTexture( new Uint8Array( result.buffer ) ) );
-			} else if ( job.kind === "texture" && result.kind === "image" ) {
-				renderer.setWorldTexture( job.path, result.image, result.alpha );
-			} else {
-				if ( result.kind === "image" ) result.image.close();
-				throw new Error( "World asset result type mismatch" );
-			}
-		}
+		if ( pose ) settleFailure( pose, nowMs );
+		future.poll();
+		receiveJobs();
 		terrain.poll();
-		if ( outdoor && transaction.phase === "loading" ) {
-			// No pose means the player has left this scene (the dock, the
-			// title): the retained scene takes what already landed but
-			// issues no new work. The incoming scene's stage may only ask
-			// for an asset slot at its own step, ahead of this one in the
-			// frame, and a stream that refills behind it every frame
-			// leaves it none until the whole queue drains (#1975). The
-			// stream resumes with the next world pose.
-			if ( pose ) terrain.request( outdoor.regions );
-			if ( waiting && terrain.ready( outdoor.regions ) ) {
-				const result = waiting;
-				waiting = null;
-				admit( result, outdoor );
-			}
-		}
-		if ( future && !failedFuture && future.anchor === terrain.anchorFor( future.region ) ) {
-			if ( pose ) terrain.request( future.outdoor.regions, 1 );
-		}
-		if ( transaction.phase === "loading" || transaction.phase === "ready" ) {
-			const neededTextures = renderer.neededWorldTextures();
-			if ( pose ) {
-				for ( const path of neededTextures ) {
-					if ( jobs.size >= 3 || assets.available() === 0 ) break;
-					if ( ![ ...jobs.values() ].some( job => job.path === path ) ) load( path, "texture" );
-				}
-			}
-			const stats = renderer.worldStats();
-			if (
-				!jobs.size && !waiting && !neededTextures.length && stats.pendingTextures === 0 &&
-				stats.pendingGroups === 0
-			) {
-				displayedRegion = transaction.region;
-				transaction = { phase: "ready", region: transaction.region };
-			}
-		}
+		stepOutdoor( pose );
+		if ( pose ) future.requestTerrain();
+		settleScene( pose );
 		if ( !pose ) {
-			clearFuture();
+			future.forget();
 			previous = null;
-			failedFuture = null;
 			return;
 		}
-		const prior = previous;
-		previous = { ...pose };
-		const from = prior?.regionId ?? displayedRegion;
-		if ( from !== null && from !== pose.regionId && !continuous( from, pose.regionId ) ) jumped = true;
-		// Back within the displayed scene's reach: nothing is left to catch up with.
-		if ( displayedRegion !== null && continuous( displayedRegion, pose.regionId ) ) jumped = false;
-		if (
-			transaction.phase === "ready" && transaction.region === pose.regionId && catalog &&
-			featuresAt( pose.regionId ).sectorFrames
-		) {
-			const dx = prior?.regionId === pose.regionId ? pose.x - prior.x : 0,
-				dz = prior?.regionId === pose.regionId ? pose.z - prior.z : 0;
-			let sx = 0, sz = 0;
-			if ( pose.x > 1440 && dx > 0 ) sx = 1;
-			else if ( pose.x < 480 && dx < 0 ) sx = -1;
-			if ( pose.z > 1440 && dz > 0 ) sz = 1;
-			else if ( pose.z < 480 && dz < 0 ) sz = -1;
-			const x = sectorX( pose.regionId ) + sx, z = sectorY( pose.regionId ) + sz, candidate = (z << 8) | x;
-			const entry = (sx || sz) && x >= 0 && x < 256 && z >= 0 && z < 128 ? missionRegion( candidate ) : null;
-			if ( entry && future?.region !== candidate && failedFuture !== candidate ) {
-				failedFuture = null;
-				clearFuture();
-				if ( assets.available() > 1 ) {
-					const path = entry.bundlePublicPath;
-					if ( !path.startsWith( "/assets/" ) || path.includes( ".." ) || path.includes( "\\" ) ) {
-						throw Error( "Invalid future region path" );
-					}
-					const anchor = terrain.anchorFor( candidate ), objects = objectsPath( path, anchor );
-					future = {
-						region: candidate,
-						path: objects,
-						anchor,
-						outdoor: { region: candidate, regions: terrain.neighbourhood( candidate ) },
-						job: assets.request( new URL( objects, origin ).href, 128 << 20, "world" )
-					};
-				}
-			} else if ( !entry && (dx !== 0 || dz !== 0) ) {
-				clearFuture();
-				failedFuture = null;
-			}
-		}
+		const prior = trackPose( pose );
+		const displayed = transaction.phase === "ready" && transaction.region === pose.regionId;
+		if ( displayed && catalog.loaded() ) future.predict( pose, prior );
+		begin( pose );
+	}
 
-		if (
-			transaction.phase !== "idle" && !(transaction.phase === "ready" && transaction.region !== pose.regionId)
-		) return;
-		// A failed neighbor transaction leaves the displayed scene intact.
-		// Returning to that region does not require a duplicate scene admission.
-		if ( displayedRegion === pose.regionId ) {
-			// Weather or selection textures can be demanded after scene admission.
-			// Reusing the scene must not renew a failed texture's recovery budget.
-			const stats = renderer.worldStats();
-			transaction = {
-				phase: stats.pendingTextures || stats.pendingGroups || renderer.neededWorldTextures().length ?
-					"loading" :
-					"ready",
-				region: pose.regionId
-			};
-			return;
-		}
-		if ( future && future.region === pose.regionId && future.anchor === terrain.anchorFor( pose.regionId ) ) {
-			const prepared = future;
-			future = null;
-			transaction = { phase: "loading", region: pose.regionId };
-			terrain.begin( pose.regionId );
-			outdoor = prepared.outdoor;
-			if ( prepared.result ) waiting = prepared.result;
-			else jobs.set( prepared.job, { kind: "world", path: prepared.path, outdoor } );
-			terrain.request( outdoor.regions );
-			return;
-		}
-		if ( future && future.region !== pose.regionId ) clearFuture();
-		if ( assets.available() === 0 ) return;
-		if ( !featuresAt( pose.regionId ).regionCatalog ) {
-			transaction = { phase: "loading", region: pose.regionId };
-			// A dungeon has its own coordinates; outdoor terrain is not kept meanwhile.
-			terrain.clear();
-			load( `/assets/world/dungeon/regions/0x${pose.regionId.toString( 16 ).padStart( 4, "0" )}.json`, "world" );
-		} else if ( !catalog ) {
-			transaction = { phase: "catalog", region: pose.regionId };
-			load( "/assets/world/world-region-catalog.json", "catalog" );
-		} else {
-			transaction = { phase: "loading", region: pose.regionId };
-			const entry = missionRegion( pose.regionId );
-			if ( !entry ) throw new Error( `No published region ${pose.regionId}` );
-			startOutdoor( pose.regionId, entry.bundlePublicPath );
+	/*
+	================
+	fail
+
+	A step's failure: the transaction and every load stop, and the failure
+	is recorded for its recovery and its incident.
+	================
+	*/
+	function fail( pose: Pose | null, error: unknown, nowMs: number ) {
+		const region = transaction.phase === "idle" ? pose?.regionId ?? 0 : transaction.region;
+		cancelTransaction();
+		future.clear();
+		terrain.cancelPending();
+		transaction = { phase: "failed", region, error: String( error ) };
+		lastFailure = { error: String( error ), path: assetFailurePath( error ) };
+		recovery.failed( error, nowMs );
+	}
+
+	/*
+	================
+	forgetScene
+
+	Every load, the terrain and the followed pose dropped.
+	================
+	*/
+	function forgetScene() {
+		recovery.reset();
+		cancelTransaction();
+		future.forget();
+		terrain.clear();
+		previous = null;
+		soundTerrain = [];
+		displayedRegion = null;
+		jumped = false;
+	}
+
+	/*
+	================
+	step
+	================
+	*/
+	function step(
+		pose: Pose | null,
+		input?: CameraInput,
+		target?: FollowCameraTarget | null,
+		block?: number,
+		nowMs = 0,
+		events: readonly CameraScript[] = []
+	) {
+		if ( disposed ) return;
+		cameraStep.pose = pose;
+		cameraStep.camera = input;
+		cameraStep.target = target;
+		cameraStep.block = block;
+		cameraStep.nowMs = nowMs;
+		cameraStep.events = events;
+		camera.step( cameraStep );
+		try {
+			advance( pose, nowMs );
+			if ( transaction.phase === "ready" ) recovery.reset();
+		} catch ( error ) {
+			fail( pose, error, nowMs );
 		}
 	}
+
+	/*
+	================
+	progress
+	================
+	*/
+	function progress(): number {
+		if ( transaction.phase !== "loading" && transaction.phase !== "ready" ) return 0;
+		if ( waiting || [ ...jobs.values() ].some( job => job.kind === "world" ) ) return PROGRESS_REQUESTED;
+		const stats = renderer.worldStats();
+		const total = Math.max( 1, stats.residentGroups + stats.pendingGroups + stats.pendingTextures );
+		return PROGRESS_ADMITTED + (1 - PROGRESS_ADMITTED) * stats.residentGroups / total;
+	}
+
+	/*
+	================
+	loadingRegion
+
+	Only a discontinuous pose asks for a loading screen: native 0x7292E0
+	builds it for world entry and the server's region reset alone (a
+	teleport already brings its own screen through travel). A walk crosses
+	one border at a time, so a stream that lags behind keeps the displayed
+	scene until the region it needs is admitted.
+	================
+	*/
+	function loadingRegion(): number | undefined {
+		if ( !jumped || !previous || displayedRegion === null || displayedRegion === previous.regionId ) {
+			return undefined;
+		}
+		if ( transaction.phase === "ready" || transaction.phase === "failed" ) return undefined;
+		return continuous( displayedRegion, previous.regionId ) ? undefined : previous.regionId;
+	}
+
+	/*
+	================
+	terminalFailure
+
+	The failure that ended this stream's retries, once per episode: a
+	permanent failure at once, a transient one only when its automatic
+	retries are used up. The runtime files it as a client incident
+	(#2337); a later failure is a new episode and reports again under its
+	own facts.
+	================
+	*/
+	function terminalFailure() {
+		if ( transaction.phase !== "failed" || recovery.reconnecting() ) return undefined;
+		const failure = lastFailure;
+		if ( !failure || failure === reportedFailure ) return undefined;
+		reportedFailure = failure;
+		return {
+			error: failure.error,
+			path: failure.path,
+			transient: recovery.transient(),
+			attempts: recovery.attempts()
+		};
+	}
+
+	/*
+	================
+	retry
+
+	A failed transaction starts over, when transientOnly allows it.
+	================
+	*/
+	function retry( transientOnly: boolean ) {
+		if ( disposed || transaction.phase !== "failed" ) return;
+		if ( transientOnly && !recovery.transient() ) return;
+		recovery.reset();
+		transaction = { phase: "idle" };
+	}
+
 	return {
-		/*
-		================
-		setFieldOfView
-
-		The GM console supplies the native command's bounded degree value.
-		The world camera owns its projection; no setting is sent to the server.
-		================
-		*/
 		setFieldOfView( degrees: number ) {
-			if ( !disposed ) fieldOfView = cameraFieldOfViewRadians( degrees );
+			if ( !disposed ) camera.setFieldOfView( degrees );
 		},
-		/*
-		================
-		setFreeCamera
-
-		690C40 case 0x14 (/camera): while the byte stands the camera stays
-		where it was; clearing it re-aims (UpdateCameraOrbitTarget), which
-		the next step's live follow spec does on its own. The native off
-		path also zeroes App+0x378; the port recomputes its eye and target
-		every step, so no such residue exists to clear.
-		================
-		*/
 		setFreeCamera( free: boolean ) {
-			if ( disposed ) return;
-			freeCamera = free;
-			// Each entry starts from the follow's latest camera (68F830
-			// rewrites +0x42C every frame the byte is clear).
-			freeRig = null;
-			freeLastStepMs = null;
+			if ( !disposed ) camera.setFree( free );
 		},
-		/*
-		================
-		setFreeCameraSpeed
-
-		690C40 case 136 (/cs) writes +0x7B0, clamped 1..500 by the console:
-		the free-fly arm's translation speed (6902AD, 69040B).
-		================
-		*/
 		setFreeCameraSpeed( speed: number ) {
-			if ( !disposed ) freeSpeed = speed;
+			if ( !disposed ) camera.setFreeSpeed( speed );
 		},
-		/*
-		================
-		setFreeCameraKeys
-
-		The keys the free-fly arm reads this frame, or null while a text
-		field owns the keyboard (690146 returns before reading them).
-		================
-		*/
 		setFreeCameraKeys( keys: FreeCameraKeys | null ) {
-			if ( !disposed ) freeKeys = keys;
+			if ( !disposed ) camera.setFreeKeys( keys );
 		},
-		/*
-		================
-		setCameraWaypoints
-
-		The console's waypoint store forwarded whole (load and /cwclear):
-		the port copy of the track the playback stepper samples (#1716).
-		================
-		*/
-		setCameraWaypoints(
-			keyframes: readonly import("@/engine/foundation/ui/camera-waypoints").CameraWaypoint[]
-		) {
-			if ( disposed ) return;
-			waypointKeyframes = keyframes;
-			// /cwclear empties the track whose reset also wipes the clock.
-			if ( !keyframes.length ) {
-				waypointPlaying = false;
-				waypointClockSeconds = 0;
-				waypointLastStepMs = null;
-			}
+		setCameraWaypoints( keyframes: readonly CameraWaypoint[] ) {
+			if ( !disposed ) camera.setWaypoints( keyframes );
 		},
-		/*
-		================
-		setCameraPlaying
-
-		690C40 ids 131-133 write the play byte (+0x3CD): while it stands
-		the stepper drives the camera from the track (#1716 PR2); the
-		follow stays frozen either way while the free-camera byte stands.
-		================
-		*/
 		setCameraPlaying( playing: boolean ) {
-			if ( disposed ) return;
-			waypointPlaying = playing;
-			// /cwgo zeroes the track clock (+0xE8) as it writes the byte;
-			// either write drops the last step's timestamp, so the next
-			// playing step starts from a zero delta again.
-			waypointClockSeconds = 0;
-			waypointLastStepMs = null;
+			if ( !disposed ) camera.setPlaying( playing );
 		},
-		/*
-		================
-		setCameraCollision
-
-		690C40 ids 118/119 (/colon, /coloff) write the interface byte
-		+0x3CC. Only the clamp consults it (68FAD0): set, the
-		eye-to-target segment is cast and a hit pulls the camera in;
-		clear, the clamp takes its no-hit arm. The follow (68F830)
-		never reads the byte, so this only forwards to the renderer,
-		which owns the clamp.
-		================
-		*/
 		setCameraCollision( collision: boolean ) {
-			if ( !disposed ) renderer.setWorldCameraCollision( collision );
+			if ( !disposed ) camera.setCollision( collision );
 		},
-		/*
-		================
-		pumpCameraScripts
-
-		A0F567 pumps state timers before the process update (+2C), hence
-		before action callbacks can consume projectile/particle random draws.
-		================
-		*/
 		pumpCameraScripts( nowMs: number ) {
-			if ( !disposed ) scripts.step( nowMs, [] );
+			if ( !disposed ) camera.pumpScripts( nowMs );
 		},
-		step(
-			pose: Pose | null,
-			camera?: CameraInput,
-			target?: import("@/engine/contracts/scene").FollowCameraTarget | null,
-			block?: number,
-			nowMs = 0,
-			events: readonly CameraScript[] = []
-		) {
-			dungeonBlock = block;
-			if ( disposed ) return;
-			const offset = scripts.step( nowMs, events );
-			// The drawn distance glides to the native wheel distance (camera-zoom-ease.ts).
-			const drawn = camera ? { ...camera, distance: zoomEase.step( camera.distance, nowMs ) } : camera;
-			// While the play byte stands the stepper drives the camera and
-			// the follow stays frozen (68F830 returns at once); the end
-			// clear inside it hands the next step back to the follow.
-			const played = pose ? stepWaypointCamera( pose, nowMs ) : false;
-			if ( pose && target !== null && !played ) {
-				updateCamera( target?.pose ?? pose, drawn, target, offset, nowMs );
-			}
-			// Playback writes the app camera itself (6900F8 copies it back
-			// to +0x42C), so the free arm resumes from the played pose.
-			if ( played ) {
-				freeRig = null;
-				freeLastStepMs = null;
-			}
-			try {
-				advance( pose, nowMs );
-				if ( transaction.phase === "ready" ) recovery.reset();
-			} catch ( error ) {
-				const region = transaction.phase === "idle" ? pose?.regionId ?? 0 : transaction.region;
-				cancelTransaction();
-				clearFuture();
-				terrain.cancelPending();
-				transaction = { phase: "failed", region, error: String( error ) };
-				lastFailure = { error: String( error ), path: assetFailurePath( error ) };
-				recovery.failed( error, nowMs );
-			}
-		},
+		step,
 		soundSurface: ( pose: Pose ) => sampleSoundTerrain( soundTerrain, pose ),
 		ready: () => transaction.phase === "ready" && previous?.regionId === transaction.region,
-		/*
-		================
-		progress
-		================
-		*/
-		progress() {
-			const stats = renderer.worldStats();
-			const admitted = transaction.phase === "loading" || transaction.phase === "ready";
-			const pendingWorld = !!waiting || [ ...jobs.values() ].some( job => job.kind === "world" );
-			return !admitted ?
-				0 :
-				pendingWorld ?
-				0.25 :
-				0.5 +
-				0.5 * stats.residentGroups /
-					Math.max( 1, stats.residentGroups + stats.pendingGroups + stats.pendingTextures );
-		},
-		/*
-		================
-		loadingRegion
-
-		Only a discontinuous pose asks for a loading screen: native
-		0x7292E0 builds it for world entry and the server's region reset
-		alone (a teleport already brings its own screen through travel).
-		A walk crosses one border at a time, so a stream that lags behind
-		keeps the displayed scene until the region it needs is admitted.
-		================
-		*/
-		loadingRegion() {
-			if (
-				!jumped || !previous || displayedRegion === null || displayedRegion === previous.regionId ||
-				transaction.phase === "ready" || transaction.phase === "failed"
-			) return undefined;
-			return continuous( displayedRegion, previous.regionId ) ? undefined : previous.regionId;
-		},
+		progress,
+		loadingRegion,
 		error: () => transaction.phase === "failed" ? transaction.error : null,
-		/*
-		================
-		reconnecting
-		================
-		*/
 		reconnecting: () => transaction.phase === "failed" && recovery.reconnecting(),
-		/*
-		================
-		terminalFailure
-
-		The failure that ended this stream's retries, once per episode:
-		a permanent failure at once, a transient one only when its
-		automatic retries are used up. The runtime files it as a client
-		incident (#2337); a later failure is a new episode and reports
-		again under its own facts.
-		================
-		*/
-		terminalFailure() {
-			if ( transaction.phase !== "failed" || recovery.reconnecting() ) return undefined;
-			const failure = lastFailure;
-			if ( !failure || failure === reportedFailure ) return undefined;
-			reportedFailure = failure;
-			return {
-				error: failure.error,
-				path: failure.path,
-				transient: recovery.transient(),
-				attempts: recovery.attempts()
-			};
-		},
-		/*
-		================
-		retryTransient
-		================
-		*/
-		retryTransient() {
-			if ( !disposed && transaction.phase === "failed" && recovery.transient() ) {
-				recovery.reset();
-				transaction = { phase: "idle" };
-			}
-		},
-		/*
-		================
-		retry
-		================
-		*/
-		retry() {
-			if ( !disposed && transaction.phase === "failed" ) {
-				recovery.reset();
-				transaction = { phase: "idle" };
-			}
-		},
+		terminalFailure,
+		retryTransient: () => retry( true ),
+		retry: () => retry( false ),
 		/*
 		================
 		reset
@@ -859,17 +647,8 @@ export function createWorldStream(
 		*/
 		reset() {
 			if ( disposed ) return;
-			scripts.reset();
-			recovery.reset();
-			zoomEase.reset();
-			cancelTransaction();
-			clearFuture();
-			terrain.clear();
-			previous = null;
-			failedFuture = null;
-			soundTerrain = [];
-			displayedRegion = null;
-			jumped = false;
+			camera.reset();
+			forgetScene();
 			transaction = { phase: "idle" };
 			renderer.setWorld( null );
 		},
@@ -881,18 +660,9 @@ export function createWorldStream(
 		dispose() {
 			if ( disposed ) return;
 			disposed = true;
-			scripts.dispose();
-			recovery.reset();
-			cancelTransaction();
-			clearFuture();
-			terrain.clear();
-			previous = null;
-			failedFuture = null;
-			soundTerrain = [];
-			displayedRegion = null;
-			jumped = false;
-			soundTerrain = [];
-			catalog = null;
+			camera.dispose();
+			forgetScene();
+			catalog.clear();
 		}
 	};
 }
