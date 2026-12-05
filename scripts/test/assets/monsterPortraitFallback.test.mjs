@@ -100,13 +100,28 @@ test("a draw failure after a drawn still stays fatal", async () => {
 	const failure = Error( "Monster portrait 1934 failed: asset-load" );
 	const p = ports( {
 		draw( call ) {
-			if ( call === 2 ) throw failure;
+			if ( call >= 2 ) throw failure;
 			return PNG;
 		},
 		publishedBytes: () => PNG
 	} );
 	await assert.rejects( () => collectPortraitRows( [ row( 1933 ), row( 1934 ) ], p ), error => error === failure );
+	assert.equal( p.calls.draw, 3, "the failed row was drawn once more before the build failed" );
 	assert.equal( p.calls.publishedBytes, 0, "a working viewer never falls back" );
+});
+
+test("a draw that fails once after a drawn still is drawn again (#5658)", async () => {
+	const p = ports( {
+		draw( call ) {
+			if ( call === 2 ) throw Error( "Monster portrait 1934 failed: render" );
+			return PNG;
+		},
+		publishedBytes: () => PNG
+	} );
+	const got = await collectPortraitRows( [ row( 1933 ), row( 1934 ) ], p );
+	assert.deepEqual( got.outcomes.map( outcome => outcome.source ), [ "drawn", "drawn" ] );
+	assert.equal( got.drawn, 2 );
+	assert.equal( p.calls.publishedBytes, 0 );
 });
 
 test("lanes draw at once and keep the references' order", async () => {

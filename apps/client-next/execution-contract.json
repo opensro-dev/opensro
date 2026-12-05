@@ -245,7 +245,8 @@
 				"setViewerLight",
 				"setUi",
 				"frame",
-				"readDoll"
+				"readDoll",
+				"error"
 			]
 		},
 		{
