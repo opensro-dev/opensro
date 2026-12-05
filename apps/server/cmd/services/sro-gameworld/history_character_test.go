@@ -1,0 +1,77 @@
+/*
+===========================================================================
+
+history_character_test.go - the character game log's history events
+
+The character family's events (#5750): a record created and deleted
+(the authority store's lifecycle facts), a level change, and a settled
+death, each as one operator history event.
+
+===========================================================================
+*/
+package main
+
+import (
+	"testing"
+
+	"opensro.online/server/internal/data/store"
+	"opensro.online/server/internal/game/enterworld"
+)
+
+/*
+================
+TestCharacterLifecycleEventCarriesTheStoreFact
+================
+*/
+func TestCharacterLifecycleEventCarriesTheStoreFact(t *testing.T) {
+	created := characterLifecycleEvent(store.CharacterEvent{Kind: store.CharacterEventCreated, Division: "global-official",
+		Account: "account-7", Name: "Tester", Level: 1})
+	if created.Kind != "character_created" || created.Category != "expected" || created.Code != "created" ||
+		created.Shard != "global-official" || created.Account != "account-7" || created.Character != "Tester" ||
+		created.Fields["level"] != "1" {
+		t.Fatalf("created event %+v", created)
+	}
+	deleted := characterLifecycleEvent(store.CharacterEvent{Kind: store.CharacterEventDeleted, Division: "global-official",
+		Account: "account-7", Name: "Tester", Level: 44})
+	if deleted.Kind != "character_deleted" || deleted.Code != "deleted" || deleted.Fields["level"] != "44" {
+		t.Fatalf("deleted event %+v", deleted)
+	}
+}
+
+/*
+================
+TestCharacterLevelEventNamesTheNewLevel
+================
+*/
+func TestCharacterLevelEventNamesTheNewLevel(t *testing.T) {
+	level := int64(40)
+	character := &enterworld.Character{Name: "Tester", Level: &level}
+	character.AccountID = "account-7"
+	e := characterLevelEvent("global-official", character)
+	if e.Kind != "character_level" || e.Code != "level" || e.Shard != "global-official" ||
+		e.Character != "Tester" || e.Account != "account-7" || e.Fields["level"] != "40" {
+		t.Fatalf("level event %+v", e)
+	}
+}
+
+/*
+================
+TestCharacterDeathEventNamesVictimKindAndKiller
+================
+*/
+func TestCharacterDeathEventNamesVictimKindAndKiller(t *testing.T) {
+	level := int64(23)
+	victim := &enterworld.Character{Name: "Victim", Level: &level}
+	victim.AccountID = "account-9"
+	e := characterDeathEvent("global-official", victim, 2, "Killer")
+	if e.Kind != "character_death" || e.Code != "death" || e.Shard != "global-official" ||
+		e.Character != "Victim" || e.Account != "account-9" ||
+		e.Fields["deathKind"] != "2" || e.Fields["killer"] != "Killer" || e.Fields["level"] != "23" {
+		t.Fatalf("death event %+v", e)
+	}
+	// No killer dealt the blow: the field stays out rather than blank.
+	unwitnessed := characterDeathEvent("global-official", victim, 0, "")
+	if _, named := unwitnessed.Fields["killer"]; named {
+		t.Fatalf("killerless death event %+v", unwitnessed)
+	}
+}
