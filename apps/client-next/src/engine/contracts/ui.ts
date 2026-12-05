@@ -263,6 +263,12 @@ export interface UiSemantics {
 	readonly marketButton?: boolean;
 	/** The consignment market window is open (its button reads pressed). */
 	readonly marketOpen?: boolean;
+	/**
+	 * Port-only, not native (#3255): the world is up with the Experimental attendance
+	 * row on, so the page shell shows the calendar button beside the minimap; "due"
+	 * while today is not checked in (the button wears a dot). Absent: hidden.
+	 */
+	readonly attendanceButton?: "due" | "done";
 	readonly hudCorner?: UiRect;
 	/** Top of the port-only tool row, clear of native player, target and companion chrome. */
 	readonly hudToolsTop?: number;

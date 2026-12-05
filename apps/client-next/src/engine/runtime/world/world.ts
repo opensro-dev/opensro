@@ -16,7 +16,7 @@ and whether a loading screen is due. The rest has its own owner:
 ===========================================================================
 */
 
-import { sampleSoundTerrain, type SoundTerrain } from "@/engine/foundation/audio/terrain-sounds";
+import { sampleFootstepSurface, type SoundTerrain } from "@/engine/foundation/audio/terrain-sounds";
 import { decodeNativeTexture } from "@/engine/foundation/assets/native-texture";
 import type { AssetOwner, AssetResult } from "@/engine/contracts/assets";
 import type { Renderer } from "@/engine/contracts/runtime";
@@ -124,6 +124,9 @@ export function createWorldStream(
 	// up with. Walking keeps the scene; only a jump asks for a screen.
 	let jumped = false;
 	let soundTerrain: readonly SoundTerrain[] = [];
+	// Port-only, not native (#5802): the dungeon floor grid is sampled
+	// only while the Experimental row is on.
+	let dungeonFootsteps = false;
 	let transaction: Transaction = { phase: "idle" }, disposed = false;
 	// Region terrain composed into outdoor scenes (terrain-parts.ts). The
 	// worker resolves a neighbour only when it has an outdoor bundle.
@@ -631,7 +634,10 @@ export function createWorldStream(
 			if ( !disposed ) camera.pumpScripts( nowMs );
 		},
 		step,
-		soundSurface: ( pose: Pose ) => sampleSoundTerrain( soundTerrain, pose ),
+		soundSurface: ( pose: Pose ) => sampleFootstepSurface( soundTerrain, pose, dungeonFootsteps ),
+		dungeonFootsteps: ( value: boolean ) => {
+			dungeonFootsteps = value;
+		},
 		ready: () => transaction.phase === "ready" && previous?.regionId === transaction.region,
 		progress,
 		loadingRegion,

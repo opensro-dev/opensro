@@ -157,6 +157,7 @@ export function sameUiSemantics( a: UiSemantics, b: UiSemantics ): boolean {
 		a.loadingVisible !== b.loadingVisible || a.loadingStatus !== b.loadingStatus ||
 		a.loadingProgress !== b.loadingProgress || a.loadingError !== b.loadingError ||
 		a.titleCredit !== b.titleCredit || a.marketButton !== b.marketButton || a.marketOpen !== b.marketOpen ||
+		a.attendanceButton !== b.attendanceButton ||
 		!tuple( a.hudCorner, b.hudCorner ) || a.hudToolsTop !== b.hudToolsTop ||
 		a.controls.length !== b.controls.length
 	) return false;

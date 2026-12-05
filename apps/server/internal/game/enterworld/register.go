@@ -749,6 +749,7 @@ func Register(hub *transport.Hub, deps *Deps) {
 	RegisterResetClientAck(hub)
 	RegisterQuickSlotBindings(hub, deps)
 	RegisterEventGuideAck(hub, deps)
+	RegisterBubbleGuideAck(hub, deps)
 	RegisterStallNetworkLeave(hub, deps)
 }
 

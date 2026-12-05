@@ -957,6 +957,13 @@ sendFrame
 ================
 	*/
 	// The arrow keys' walk and turn (#1574).
+	// Port-only (#3255): the attendance rewards' names and icons come from
+	// the bag's reference tables (the server publishes every reward's
+	// reference while SRO_ATTENDANCE is on).
+	const attendanceReferences = {
+		byCodename: ( codename: string ) => inventory.referenceByCodename( codename ),
+		version: () => inventory.referenceVersion()
+	};
 	const arrowKeys = createArrowKeys( frame => sendFrame( frame ) );
 	/*
 	================
@@ -8071,7 +8078,7 @@ The published plane when something changed since the last take, else null.
 				jobHonor: jobHonor.current(),
 				// Port-only (#3255): the attendance month and tiers
 				// (attendance.ts), under SRO_ATTENDANCE.
-				attendance: attendance.view(),
+				attendance: attendance.present( attendanceReferences ),
 				// Port-only (#3648): the Styria Clash standing and its
 				// latched result (styria.ts), under SRO_STYRIA_CLASH.
 				styria: styria.current(),

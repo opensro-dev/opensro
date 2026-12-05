@@ -3,6 +3,7 @@
  "height": 900,
  "damageText": true,
  "semantics": {
+  "attendanceButton": "done",
   "focusRequest": {
    "caret": 0,
    "id": "guild-manager-text",

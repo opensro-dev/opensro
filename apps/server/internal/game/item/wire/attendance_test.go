@@ -1,3 +1,10 @@
+/*
+===========================================================================
+
+attendance_test.go - the attendance snapshot body, byte for byte
+
+===========================================================================
+*/
 package wire
 
 import (
@@ -9,7 +16,8 @@ import (
 ================
 TestEncodeAttendanceSnapshotLayout
 
-The body byte for byte, the server clock last, rewards after each tier.
+The body byte for byte, the server clock last, each tier's items with
+their counts after its days; a count past the u16 clamps.
 ================
 */
 func TestEncodeAttendanceSnapshotLayout(t *testing.T) {
@@ -20,18 +28,21 @@ func TestEncodeAttendanceSnapshotLayout(t *testing.T) {
 		Checked:             0x0300_0001,
 		ContinuityClaimed:   0b01,
 		AccumulationClaimed: 0b10,
-		ContinuityTiers:     []AttendanceTier{{Days: 3, Reward: "A"}, {Days: 8, Reward: ""}},
-		AccumulationTiers:   []AttendanceTier{{Days: 5, Reward: "BC"}, {Days: 300, Reward: ""}},
-		NextResetMs:         0x0102,
-		ServerNowMs:         0x0a0b,
+		ContinuityTiers: []AttendanceTier{
+			{Days: 3, Rewards: []AttendanceReward{{Codename: "A", Count: 3}, {Codename: "D", Count: 70000}}},
+			{Days: 8},
+		},
+		AccumulationTiers: []AttendanceTier{{Days: 5, Rewards: []AttendanceReward{{Codename: "BC", Count: 12}}}, {Days: 300}},
+		NextResetMs:       0x0102,
+		ServerNowMs:       0x0a0b,
 	})
 	want := []byte{
 		0x73, 0x17, 0x03, 0x00, // 202611
 		26, 30,
 		0x01, 0x00, 0x00, 0x03,
 		0b01, 0b10,
-		2, 3, 1, 0, 'A', 8, 0, 0,
-		2, 5, 2, 0, 'B', 'C', 0xff, 0, 0,
+		2, 3, 2, 3, 0, 1, 0, 'A', 0xff, 0xff, 1, 0, 'D', 8, 0,
+		2, 5, 1, 12, 0, 2, 0, 'B', 'C', 0xff, 0,
 		0x02, 0x01, 0, 0, 0, 0, 0, 0,
 		0x0b, 0x0a, 0, 0, 0, 0, 0, 0,
 	}

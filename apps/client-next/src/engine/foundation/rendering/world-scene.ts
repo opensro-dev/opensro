@@ -129,7 +129,10 @@ export function worldSceneBytes( scene: WorldScene | null ): number {
 	for ( const row of scene.soundTerrain ?? [] ) {
 		if (
 			!Number.isInteger( row.regionId ) || row.regionId < 0 || row.regionId > 65535 ||
-			!(row.types instanceof Uint8Array) || row.types.length !== 9216 || row.types.some( n => n > 13 )
+			!(row.types instanceof Uint8Array) ||
+			![ row.originX, row.originZ ].every( Number.isFinite ) ||
+			![ row.tilesX, row.tilesZ ].every( n => Number.isInteger( n ) && n >= 1 ) ||
+			row.types.length !== row.tilesX * row.tilesZ || row.types.some( n => n > 13 )
 		) throw Error( "Invalid sound terrain" );
 		bytes += row.types.byteLength + 32;
 	}

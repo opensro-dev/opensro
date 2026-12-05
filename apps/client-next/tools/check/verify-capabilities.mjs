@@ -197,6 +197,7 @@ export const rules = {
 	createElement: [
 		runtime + "platform/telemetry.ts",
 		runtime + "platform/market-button.ts",
+		runtime + "platform/attendance-button.ts",
 		uiBridge,
 		runtime + "platform/ui/cursor.ts",
 		runtime + "platform/ui/drag-shield.ts",

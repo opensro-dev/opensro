@@ -139,6 +139,9 @@ export const OFF = Object.freeze( {
 	// On by default (owner 2026-11-15): port-only carols during the
 	// Christmas event's snowfalls; no v1.150 code sets the native carol mode.
 	christmasCarols: true,
+	// Off by default (#5802): port-only dungeon floor footsteps; the
+	// original's dungeon ground-query surface is not traced yet.
+	dungeonFootsteps: false,
 	// On by default (owner 2026-11-28): staff name boards wear the animated layers.
 	staffNameplateFx: true,
 	// Off by default (#2496): the seal line under the item name instead of
@@ -165,7 +168,9 @@ export const OFF = Object.freeze( {
 	jobHonor: false,
 	// Off by default (#3255): the Attendance Calendar is port-only; off,
 	// the System menu has no attendance entry.
-	attendanceCalendar: false,
+	// On by default (owner 2026-12-05, #3255): the Attendance Calendar;
+	// an explicit false hides its window, menu entry and minimap button.
+	attendanceCalendar: true,
 	// Off by default (#3925): the login maintenance notice is port-only;
 	// off, the title never reads the schedule feed.
 	maintenanceNotice: false,

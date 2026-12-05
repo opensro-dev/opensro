@@ -281,17 +281,18 @@ type BootstrapResult struct {
 	// the client, whose blob views name their fields.
 	cause string
 
-	DivisionID          string
-	Character           *Character
-	AcademyMember       bool
-	EventGuideStateMask uint32
-	RefObjSnapshot      []RefObjRow
-	RefSkillSnapshot    []SpawnSkillRow
-	SpiritSkills        []uint32
-	SkillCooldowns      []EntrySkillCooldown
-	ItemCooldowns       []EntryItemCooldown
-	RefItemSnapshot     []RefItemRow
-	MagicOptionSnapshot []MagicOptionRow
+	DivisionID           string
+	Character            *Character
+	AcademyMember        bool
+	EventGuideStateMask  uint32
+	BubbleGuideStateMask uint64
+	RefObjSnapshot       []RefObjRow
+	RefSkillSnapshot     []SpawnSkillRow
+	SpiritSkills         []uint32
+	SkillCooldowns       []EntrySkillCooldown
+	ItemCooldowns        []EntryItemCooldown
+	RefItemSnapshot      []RefItemRow
+	MagicOptionSnapshot  []MagicOptionRow
 	// SessionConstants is the digest the bootstrap's constant sections
 	// travel under (#4421), named in every browser answer so the client
 	// can state it on re-entry. OmitSessionConstants is Build's verdict
@@ -431,6 +432,7 @@ type bootstrapSuccessView struct {
 	BootstrapMode             string                 `json:"bootstrapMode"`
 	AcademyMember             bool                   `json:"academyMember"`
 	EventGuideStateMask       uint32                 `json:"eventGuideStateMask"`
+	BubbleGuideStateMask      uint64                 `json:"bubbleGuideStateMask"`
 	RefObjSnapshot            []RefObjRow            `json:"refObjSnapshot"`
 	RefSkillSnapshot          []SpawnSkillRow        `json:"refSkillSnapshot"`
 	// SpiritSkills are the skills a worn, awake Devil's Spirit grants
@@ -540,6 +542,7 @@ type bootstrapBlobSuccessView struct {
 	BootstrapMode             string                `json:"bootstrapMode"`
 	AcademyMember             bool                  `json:"academyMember"`
 	EventGuideStateMask       uint32                `json:"eventGuideStateMask"`
+	BubbleGuideStateMask      uint64                `json:"bubbleGuideStateMask"`
 	RefObjSnapshot            []RefObjRow           `json:"refObjSnapshot"`
 	RefSkillSnapshot          []SpawnSkillRow       `json:"refSkillSnapshot"`
 	// SpiritSkills are the skills a worn, awake Devil's Spirit grants
@@ -607,6 +610,7 @@ type bootstrapReferenceBlobSuccessView struct {
 	BootstrapMode             string                `json:"bootstrapMode"`
 	AcademyMember             bool                  `json:"academyMember"`
 	EventGuideStateMask       uint32                `json:"eventGuideStateMask"`
+	BubbleGuideStateMask      uint64                `json:"bubbleGuideStateMask"`
 	RefObjSnapshot            []RefObjRow           `json:"refObjSnapshot"`
 	// SpiritSkills: as bootstrapSuccessView's (#4384).
 	SpiritSkills        []uint32             `json:"spiritSkills,omitempty"`
@@ -703,6 +707,7 @@ func (r *BootstrapResult) blobView() any {
 		BootstrapMode:             BootstrapMode,
 		AcademyMember:             r.AcademyMember,
 		EventGuideStateMask:       r.EventGuideStateMask,
+		BubbleGuideStateMask:      r.BubbleGuideStateMask,
 		RefObjSnapshot:            r.RefObjSnapshot,
 		RefSkillSnapshot:          r.RefSkillSnapshot,
 		SpiritSkills:              r.SpiritSkills,
@@ -786,6 +791,7 @@ func (r *BootstrapResult) referenceBlobView() any {
 		BootstrapMode:             BootstrapMode,
 		AcademyMember:             r.AcademyMember,
 		EventGuideStateMask:       r.EventGuideStateMask,
+		BubbleGuideStateMask:      r.BubbleGuideStateMask,
 		RefObjSnapshot:            r.RefObjSnapshot,
 		SpiritSkills:              r.SpiritSkills,
 		SkillCooldowns:            cooldowns,
@@ -880,6 +886,7 @@ func (r *BootstrapResult) MarshalJSON() ([]byte, error) {
 		BootstrapMode:             BootstrapMode,
 		AcademyMember:             r.AcademyMember,
 		EventGuideStateMask:       r.EventGuideStateMask,
+		BubbleGuideStateMask:      r.BubbleGuideStateMask,
 		RefObjSnapshot:            r.RefObjSnapshot,
 		RefSkillSnapshot:          r.RefSkillSnapshot,
 		SpiritSkills:              r.SpiritSkills,

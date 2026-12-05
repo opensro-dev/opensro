@@ -330,6 +330,12 @@ export interface ExperimentalOptions {
 	// SetMusicMode (8FC550, vtable slot 0x58), which no v1.150 code calls,
 	// so the native event plays the region music. Off unless turned on.
 	readonly christmasCarols: boolean;
+	// Port-only, not native (#5802): dungeon footsteps sound the floor's
+	// texture (stone, wood, water) from the build's dungeon tile grid
+	// (dungeonSoundTiles.mjs). The original's dungeon ground-query surface
+	// is not traced yet, so off by default; off is every dungeon floor
+	// unclassified (DIRT), as #5538 left it.
+	readonly dungeonFootsteps: boolean;
 	// Port-only, not native (owner 2026-11-28): a rostered staff member's
 	// name board (a name that only starts with [GM] does not count) wears
 	// a pulsing gold halo and rising sparks; the name itself is unchanged
@@ -383,7 +389,8 @@ export interface ExperimentalOptions {
 	// SRO_JOB_HONOR; with that off nothing is ever sent.
 	readonly jobHonor: boolean;
 	// Port-only, not native (#3255): the Attendance Calendar window over
-	// the attendance feed. Off unless turned on; off, the System menu has
+	// the attendance feed. On by default (owner, 2026-12-05); off by the
+	// player's choice, the System menu has
 	// no attendance entry, the window never opens and no 0x7FD2 is ever
 	// sent. The server sides it with SRO_ATTENDANCE; with that off no
 	// 0x3FD2 arrives and the window only waits.
@@ -558,7 +565,7 @@ Only an explicit true enables a toggle, except smoothCamera, enchantSparks,
 compressedTextures, jobKillNotices, dropPlusNotices,
 breakNotices, highlightEventNotices, exchangeClickShortcuts, noticeLinks, chatItemLinks, shortNotices,
 petClickOpensWindow, touchInspect, uniqueSpawnPoints, phoneRenderCap, webTransport, eventChatTab, transportAutoPotion,
-christmasCarols, staffNameplateFx and sroMacro (owners, 2026-11-15, 2026-11-28 and 2026-11-21: on by default, off by the player's choice), which only an explicit false turns off.
+christmasCarols, staffNameplateFx and sroMacro (owners, 2026-11-15, 2026-11-28 and 2026-11-21: on by default, off by the player's choice), and attendanceCalendar (owner, 2026-12-05, #3255), which only an explicit false turns off.
 The pickup filter's kinds (petFilterGold and its siblings) also only turn off
 explicitly, and are read only while petPickupFilter is on.
 Missing or invalid render scales restore full resolution, missing or
@@ -643,6 +650,7 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		sunDropMarker: enabled( "sunDropMarker" ),
 		warpArrivalSound: enabled( "warpArrivalSound" ),
 		christmasCarols: record.christmasCarols !== false,
+		dungeonFootsteps: enabled( "dungeonFootsteps" ),
 		staffNameplateFx: record.staffNameplateFx !== false,
 		sealUnderHeading: enabled( "sealUnderHeading" ),
 		setBonusTooltip: enabled( "setBonusTooltip" ),
@@ -653,7 +661,7 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		mainMenu: enabled( "mainMenu" ),
 		grantName: enabled( "grantName" ),
 		jobHonor: enabled( "jobHonor" ),
-		attendanceCalendar: enabled( "attendanceCalendar" ),
+		attendanceCalendar: record.attendanceCalendar !== false,
 		maintenanceNotice: enabled( "maintenanceNotice" ),
 		v1696Interface: enabled( "v1696Interface" ),
 		guildGpHistory: enabled( "guildGpHistory" )
@@ -667,10 +675,13 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 // and the new default reaches every saved profile. It bumped again with
 // the SRO Macro default flip (owner, 2026-11-21): a record saved under
 // the :2 key migrates without its sroMacro value, and one under the
-// oldest (:1) key without its webTransport and sroMacro values. A
-// choice stored under the current key is kept as written.
-export const EXPERIMENTAL_STORAGE_KEY = "sro:v1150:experimental-options:3";
-export const PREVIOUS_EXPERIMENTAL_STORAGE_KEY = "sro:v1150:experimental-options:2";
+// oldest (:1) key without its webTransport and sroMacro values. It
+// bumped again with the Attendance Calendar default flip (owner,
+// 2026-12-05, #3255): every older key also drops its attendanceCalendar
+// value. A choice stored under the current key is kept as written.
+export const EXPERIMENTAL_STORAGE_KEY = "sro:v1150:experimental-options:4";
+export const PREVIOUS_EXPERIMENTAL_STORAGE_KEY = "sro:v1150:experimental-options:3";
+export const SECOND_EXPERIMENTAL_STORAGE_KEY = "sro:v1150:experimental-options:2";
 export const FIRST_EXPERIMENTAL_STORAGE_KEY = "sro:v1150:experimental-options:1";
 
 /*
@@ -725,14 +736,24 @@ export function storedExperimentalOptions( storage: Pick<Storage, "getItem"> | u
 		const raw: unknown = JSON.parse( stored );
 		return { options: experimentalOptions( raw ), raw };
 	}
-	const previous = migratedExperimentalOptions( storage, PREVIOUS_EXPERIMENTAL_STORAGE_KEY, [ "sroMacro" ] );
+	const previous = migratedExperimentalOptions( storage, PREVIOUS_EXPERIMENTAL_STORAGE_KEY, [
+		"attendanceCalendar"
+	] );
 	if ( previous !== undefined ) {
 		return previous;
+	}
+	const second = migratedExperimentalOptions(
+		storage,
+		SECOND_EXPERIMENTAL_STORAGE_KEY,
+		[ "sroMacro", "attendanceCalendar" ]
+	);
+	if ( second !== undefined ) {
+		return second;
 	}
 	const first = migratedExperimentalOptions(
 		storage,
 		FIRST_EXPERIMENTAL_STORAGE_KEY,
-		[ "webTransport", "sroMacro" ]
+		[ "webTransport", "sroMacro", "attendanceCalendar" ]
 	);
 	if ( first !== undefined ) {
 		return first;

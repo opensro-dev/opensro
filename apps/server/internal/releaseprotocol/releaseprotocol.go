@@ -57,6 +57,7 @@ type Contracts struct {
 	World      int // the seasonal layer a region bundle's placement carries
 	Market     int // the port-only opcode-20 consignment market control frame
 	Arena      int // the Battle Arena manager word on the NPC select grant
+	Attendance int // the port-only 0x3FD2 attendance snapshot's tier rows
 }
 
 // Current is the release protocol this build speaks, and the contract
@@ -112,7 +113,9 @@ const (
 	// drops it and keeps the native column head.
 	// Protocol 28 reads asset schema 6: every archive image is its NTX
 	// container (.texture), not a PNG (#5301, #5302).
-	Current = 28
+	// Protocol 29 (AttendanceContract 1) gives each attendance tier on
+	// 0x3FD2 a list of items with counts (SRO_ATTENDANCE, #3255).
+	Current = 29
 	// Oldest is the oldest protocol this server still serves. A bump
 	// whose change an older client cannot survive in ordinary play moves
 	// Oldest with Current; a bump whose change only a new, opt-in action
@@ -145,6 +148,11 @@ const (
 	// 28 serves only 28: a 27 tab asks for the .png images asset schema
 	// 6 no longer publishes, in ordinary play (every icon and window),
 	// so it is refused with the 426 that reloads it.
+	// 29 keeps 28 served, except on a shard with SRO_ATTENDANCE on (an
+	// opt-in feature, off by default): there every entered session gets
+	// the attendance snapshot on first sight, ordinary play, and a 28
+	// tab ends its session on the contract-1 tier rows, so that shard
+	// serves only 29 (RequireFrom, wired by sro-gameworld).
 	Oldest = 28
 	// The arena contract: 1 appends the Battle Arena manager's u16 state
 	// word (applied, or the open window's mode and rule mask) to the
@@ -156,6 +164,17 @@ const (
 	// ArenaProtocol is the first protocol carrying ArenaContract 1: the
 	// oldest a shard with SRO_BATTLE_ARENA on serves (RequireFrom).
 	ArenaProtocol = 27
+	// The attendance contract: 1 writes each tier of the port-only
+	// 0x3FD2 snapshot as its days and a list of (u16 count, codename)
+	// items (item/wire attendance.go), where contract 0 wrote one
+	// codename. A protocol-28 client's decoder reads the new rows as a
+	// malformed body and the throw ends its session, so a tab on a shard
+	// that sends the snapshot must be one that reads the rows.
+	AttendanceContract = 1
+	// AttendanceProtocol is the first protocol carrying
+	// AttendanceContract 1: the oldest a shard with SRO_ATTENDANCE on
+	// serves (RequireFrom).
+	AttendanceProtocol = 29
 	// The market contract: 1 carries the port-only consignment market
 	// (SRO_CONSIGNMENT) on control opcode 20 both ways, and the server
 	// pushes it unasked: a sale's proceeds and notice to an online
@@ -273,9 +292,10 @@ var history = map[int]Contracts{
 	24: {Bootstrap: 3, Roster: 2, References: 3, Companions: 3, Effects: 1, Friends: 1, Notices: 1, Movement: 1, Wanted: 2, Chat: 2, World: 1, Market: 1},
 	25: {Bootstrap: 3, Roster: 2, References: 4, Companions: 3, Effects: 1, Friends: 1, Notices: 1, Movement: 1, Wanted: 2, Chat: 2, World: 1, Market: 1},
 	26: {Bootstrap: 3, Roster: 2, References: 4, Companions: 4, Effects: 1, Friends: 1, Notices: 1, Movement: 1, Wanted: 2, Chat: 2, World: 1, Market: 1},
+	28: {Bootstrap: 3, Roster: 2, References: 4, Companions: 4, Effects: 1, Friends: 1, Notices: 1, Movement: 1, Wanted: 2, Chat: 2, World: 1, Market: 1, Arena: 1},
 	Current: {Bootstrap: BootstrapContract, Roster: RosterContract, References: ReferencesContract, Companions: CompanionsContract,
 		Effects: EffectsContract, Friends: FriendsContract, Notices: NoticesContract, Movement: MovementContract, Wanted: WantedContract,
-		Chat: ChatContract, World: WorldContract, Market: MarketContract, Arena: ArenaContract},
+		Chat: ChatContract, World: WorldContract, Market: MarketContract, Arena: ArenaContract, Attendance: AttendanceContract},
 }
 
 /*

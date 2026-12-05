@@ -71,6 +71,7 @@ export type UiEventPorts = {
 	rendererExperimental( value: ExperimentalVideo ): void;
 	hdTextures( enabled: boolean ): void;
 	zoomRail( capped: boolean ): void;
+	dungeonFootsteps( enabled: boolean ): void;
 	wholeGameInstall( enabled: boolean ): void;
 	otherPlayerEffects( value: ExperimentalOptions["otherPlayerEffects"] ): void;
 	audioOptions( value: AudioOptions ): void;
@@ -124,6 +125,8 @@ export function createUiEvents( ports: UiEventPorts ) {
 		ports.rendererExperimental( experimentalVideo( value ) );
 		ports.hdTextures( value.hdTextures );
 		ports.zoomRail( !value.unlimitedZoom );
+		// Port-only, not native (#5802): off keeps DIRT on dungeon floors.
+		ports.dungeonFootsteps( value.dungeonFootsteps );
 		ports.wholeGameInstall( value.wholeGameInstall );
 		ports.otherPlayerEffects( value.otherPlayerEffects );
 		ports.session( { kind: "experimental-gameplay", value: experimentalGameplay( value ) } );

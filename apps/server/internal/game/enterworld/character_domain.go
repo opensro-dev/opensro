@@ -60,6 +60,10 @@ func ResolveEventGuideStateMask(c *Character) uint32 {
 	return domain.ResolveEventGuideStateMask(c)
 }
 
+func ResolveBubbleGuideStateMask(c *Character) uint64 {
+	return domain.ResolveBubbleGuideStateMask(c)
+}
+
 func ResolveVisualFlags(c *Character) uint8 {
 	return domain.ResolveVisualFlags(c)
 }

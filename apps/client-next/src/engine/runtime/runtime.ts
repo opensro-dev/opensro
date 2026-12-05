@@ -333,6 +333,7 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 		rendererExperimental: value => renderer.experimentalVideo( value ),
 		hdTextures: enabled => assets.hdTextures( enabled ),
 		zoomRail: capped => input.zoomRail( capped ),
+		dungeonFootsteps: enabled => world.dungeonFootsteps( enabled ),
 		wholeGameInstall: enabled => assets.wholeGameInstall( enabled ),
 		otherPlayerEffects: value => characters.otherPlayerEffects( value ),
 		audioOptions: value => audio.options( value ),
