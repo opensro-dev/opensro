@@ -108,6 +108,10 @@ QINSHI_FILE = "cap110-qinshi.txt"
 # CarrySpawnType: a family whose nests use the database's second spawn kind
 # carries it on the row instead of refusing it; the families here are all
 # kind 0 and keep refusing any other.
+# The Roc mountain's quest kinds share the Qin-Shi prefix (MOB_QT_RM_*), but
+# roc_import stages them with the arena's (SRO_ROC); claiming them here staged
+# them first and the Roc import refused them as already standing (#5829).
+ROC_QUEST_PREFIXES = ("MOB_QT_RM_",)
 FIELD_FAMILY = {"Name": "field", "Flag": FLAG, "File": POPULATION_FILE, "Prefixes": ("MOB_SD_",),
 	"Worlds": (FIELD_WORLD,), "MinLevel": 100, "MaxLevel": MAX_LEVEL, "Grades": (0,),
 	"NamedGrades": {APIS_CODENAME: APIS_SOURCE_GRADE}, "CarrySpawnType": False}
@@ -115,6 +119,7 @@ TOMB_FAMILY = {"Name": "pharaoh", "Flag": TOMB_FLAG, "File": TOMB_FILE, "Prefixe
 	"Worlds": TOMB_WORLDS, "MinLevel": 100, "MaxLevel": MAX_LEVEL, "Grades": (0,) + TOMB_EXTRA_GRADES,
 	"NamedGrades": {}, "CarrySpawnType": False}
 QINSHI_FAMILY = {"Name": "qinshi", "Flag": QINSHI_FLAG, "File": QINSHI_FILE, "Prefixes": ("MOB_TQ_", "MOB_QT_"),
+	"Excludes": ROC_QUEST_PREFIXES,
 	"Worlds": (FIELD_WORLD,), "MinLevel": 81, "MaxLevel": MAX_LEVEL, "Grades": (0, 3, 6, 8),
 	"NamedGrades": {}, "CarrySpawnType": False}
 FAMILIES = (FIELD_FAMILY, TOMB_FAMILY, QINSHI_FAMILY)
@@ -246,7 +251,8 @@ def monster_codes(spawns, worlds, prefixes=("MOB_SD_",)):
 # family_codes
 # ================
 def family_codes(spawns, family):
-	return monster_codes(spawns, family["Worlds"], family["Prefixes"])
+	codes = monster_codes(spawns, family["Worlds"], family["Prefixes"])
+	return {code for code in codes if not code.startswith(family.get("Excludes", ()))}
 
 
 # ================
