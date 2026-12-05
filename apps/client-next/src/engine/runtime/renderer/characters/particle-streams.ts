@@ -27,7 +27,7 @@ visited per frame.
 */
 
 import type { CharacterActor, CharacterModel, CharacterPrimitive } from "@/engine/contracts/character";
-import { SLOT_ALIVE, type ParticleGraphState } from "@/engine/foundation/animation/particle-graph-slots";
+import type { ParticleGraphImage } from "@/engine/foundation/animation/particle-graph-image";
 import { particleGraphTime } from "@/engine/foundation/animation/particle-graph-clock";
 import { advanceParticle, type ParticleInstance } from "@/engine/foundation/animation/particle-program";
 import { gpuProgramFits, particleGpuProgram } from "@/engine/foundation/animation/particle-gpu-program";
@@ -54,7 +54,7 @@ import {
 	writeRebaseTerms
 } from "@/engine/foundation/animation/particle-records";
 import { cameraAxes } from "@/engine/foundation/rendering/effect-billboard";
-import type { ParticlePresentation } from "../internal/gpu-contract";
+import type { ParticleGraphs, ParticlePresentation } from "../internal/gpu-contract";
 
 // particle-shader.ts Actor.pivot: for a GPU-tick row, the frame's region,
 // the emission end and the follow flag.
@@ -70,6 +70,28 @@ export const BORN_RANDOM = 1;
 const NO_GPU_ROW = -1;
 /*
 ================
+GraphClock
+
+The CPU's side of an actor's GPU particle graph instance
+(device/particle-graphs.ts): its id on the executor that holds it, its
+model's image, its clock (graphStartTick's start and the last tick it was
+stepped to) and the holder at that tick, which the holder follow is
+measured from (particle-holder-link.ts holderFollow). The instance's
+state itself never leaves the GPU.
+================
+*/
+export interface GraphClock {
+	readonly id: number;
+	readonly graphs: ParticleGraphs;
+	readonly image: ParticleGraphImage;
+	startTick: number;
+	frame: number;
+	readonly rootMatrix: Float32Array;
+	readonly rootPosition: Float64Array;
+}
+
+/*
+================
 ParticleHistory
 
 An actor's particle simulation (characters.ts owns it for the actor's
@@ -77,7 +99,7 @@ lifetime): its graph, or its primitives' birth matrices and programs.
 ================
 */
 export interface ParticleHistory {
-	readonly graph?: ParticleGraphState;
+	readonly graph?: GraphClock;
 	// The graph's holder follow this frame (particle-holder-link.ts).
 	readonly follow?: Float32Array;
 	readonly matrices: readonly (Float32Array | undefined)[];
@@ -148,9 +170,9 @@ export function createParticleRow(): ParticleRow {
 ParticleStream
 
 A batch primitive's presentation input, with what its records were last
-written from: per actor, its history and, for a graph, the revision of
-the graph's records. A row whose actor changes (new batch membership) has
-a new history and is rewritten.
+written from: per actor, its history. A row whose actor changes (new batch
+membership) has a new history and is rewritten. A graph stream's records
+are its rows' graph instances' (graphRows), copied on the GPU.
 ================
 */
 export interface ParticleStream extends ParticlePresentation {
@@ -159,9 +181,6 @@ export interface ParticleStream extends ParticlePresentation {
 	// Graph particles start from the model's bind scale.
 	readonly graphPalette?: Float32Array;
 	readonly owners: (ParticleHistory | undefined)[];
-	readonly revisions: Float64Array;
-	readonly liveCounts: Uint32Array;
-	readonly extents: Uint32Array;
 	readonly work: Float64Array;
 	readonly basis: Float64Array;
 	// Live particles the last frame drew (the frame probe's count); a GPU
@@ -223,9 +242,9 @@ export function createParticleStream( model: CharacterModel, index: number, rows
 			channel: null,
 			palette: null
 		},
-		revisions: new Float64Array( rows ).fill( NaN ),
-		liveCounts: new Uint32Array( rows ),
-		extents: new Uint32Array( rows ),
+		graphRows: model.particleGraph ?
+			{ emitter: primitive.particleEmitter!, instances: new Int32Array( rows ).fill( NO_GPU_ROW ) } :
+			undefined,
 		work: new Float64Array( ROTATION_WORK ),
 		basis: new Float64Array( 9 ),
 		live: 0,
@@ -340,37 +359,16 @@ function markDirty( stream: ParticleStream, start: number, end: number ): void {
 ================
 writeGraphRow
 
-A graph's tick writes its drawn emitters' records into the graph's own
-storage (particle-graph.ts) whenever it ticks or shifts with a region
-crossing; the actor's records are copied from there as a block when they
-changed, and otherwise left alone. Slots past the graph's in the previous
-owner's extent are copied too: the graph holds them empty.
+A graph row draws its instance's records: the GPU tick writes them into
+the instance's state, and the pass copies them into the row's slots each
+frame (device/particle-batches.ts copyGraphRows). The CPU names the
+instance; every slot counts as live, as the CPU no longer sees the state.
 ================
 */
 function writeGraphRow( stream: ParticleStream, index: number, history: ParticleHistory ): void {
-	const graph = history.graph!, n = stream.primitive.particleEmitter!, plan = graph.plan;
-	const count = graph.counts[n]!, first = plan.records[n]!;
-	if ( count > stream.slots ) throw Error( "Particle graph outside its emission capacity" );
-	if ( first < 0 ) throw Error( "Particle graph emitter without its records" );
-	if ( stream.owners[index] === history && stream.revisions[index] === graph.revision ) {
-		stream.live += stream.liveCounts[index]!;
-		return;
-	}
-	const extent = Math.max( count, stream.extents[index]! ), base = index * stream.slots;
-	if ( extent ) {
-		stream.records.set(
-			graph.records.subarray( first * PARTICLE_RECORD, (first + extent) * PARTICLE_RECORD ),
-			base * PARTICLE_RECORD
-		);
-		markDirty( stream, base, base + extent );
-	}
-	let live = 0;
-	for ( let b = 0, s = plan.base[n]!; b < count; b++, s++ ) if ( graph.flags[s]! & SLOT_ALIVE ) live++;
-	stream.live += live;
-	stream.liveCounts[index] = live;
-	stream.extents[index] = count;
+	stream.graphRows!.instances[index] = history.graph!.id;
 	stream.owners[index] = history;
-	stream.revisions[index] = graph.revision;
+	stream.live += stream.slots;
 }
 
 /*
@@ -513,6 +511,7 @@ export function beginParticleFrame(
 		const first = row * stream.slots, end = first + stream.slots;
 		for ( let slot = first; slot < end; slot++ ) hideRecord( stream.records, slot );
 		stream.owners[row] = undefined;
+		if ( stream.graphRows ) stream.graphRows.instances[row] = NO_GPU_ROW;
 		markDirty( stream, first, end );
 	}
 	stream.live = 0;

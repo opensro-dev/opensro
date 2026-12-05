@@ -147,7 +147,7 @@ export interface CharacterModel {
 		string,
 		readonly import("@/engine/foundation/rendering/equipment-glow").EquipmentGlow[]
 	>;
-	readonly particleGraph?: readonly import("@/engine/foundation/animation/particle-graph").ParticleEmitter[];
+	readonly particleGraph?: readonly import("@/engine/foundation/animation/particle-graph-plan").ParticleEmitter[];
 	readonly nodes: readonly CharacterNode[];
 	readonly primitives: readonly CharacterPrimitive[];
 	readonly clips: readonly CharacterClip[];

@@ -5,10 +5,16 @@ character-emitters.ts - particle emitters' simulation and their held
 clocks
 
 Owns each emitting actor's emission history (birth transforms, particle
-programs, the particle graph and its holder link), the shared particle
-random table, and the clocks of emitters held by a model. Birth transforms
-belong to the actor lifetime, not GPU batches: they are kept across
-culling, batch membership changes and device recreation.
+programs, its particle graph instance's clock and holder link), the shared
+particle random table, and the clocks of emitters held by a model. Birth
+transforms belong to the actor lifetime, not GPU batches: they are kept
+across culling and batch membership changes.
+
+A particle graph runs on the GPU (device/particle-graphs.ts): this module
+publishes its lifecycle only, an instance at a fresh history, a step a
+frame (the clock's target tick, the holder transform, the emission stop
+and a region shift) and its release with the history. A history whose
+instance belongs to another device's executor starts over.
 
 The original ticks an object attached to a compound only on a frame the
 compound is in view, by that frame's time (A9EFB0 -> A956F0), so an
@@ -20,22 +26,18 @@ query clock.
 */
 import type { CharacterActor, CharacterModel, CharacterPrimitive } from "@/engine/contracts/character";
 import { regionOffsetXZ } from "@/engine/foundation/world/world-space";
-import { advanceParticleGraph } from "@/engine/foundation/animation/particle-graph";
-import {
-	createParticleGraph,
-	ribbonElementFrames,
-	type ParticleGraphState
-} from "@/engine/foundation/animation/particle-graph-slots";
-import { particleGraphTime } from "@/engine/foundation/animation/particle-graph-clock";
+import { graphStartTick } from "@/engine/foundation/animation/particle-graph-clock";
 import { HOLDER_FOLLOW, holderFollow } from "@/engine/foundation/animation/particle-holder-link";
 import { particleRandomTable, initializeParticle } from "@/engine/foundation/animation/particle-program";
 import { scaleDraws } from "@/engine/foundation/animation/particle-gpu-program";
-import { PARTICLE_TICKS_PER_SECOND, ROTATION_WORK } from "@/engine/foundation/animation/particle-presentation";
+import { PARTICLE_TICKS_PER_SECOND } from "@/engine/foundation/animation/particle-presentation";
 import type { createDeferredParticles } from "@/engine/foundation/animation/deferred-particles";
+import type { ParticleGraphStep, ParticleGraphs } from "../internal/gpu-contract";
 import {
 	BORN_FLOATS,
 	BORN_RANDOM,
 	BORN_REGION,
+	type GraphClock,
 	gpuParticlePrimitive,
 	type ParticleHistory,
 	type ParticleRandom
@@ -53,6 +55,15 @@ const MATRIX_LAST = 15;
 // The basis size the program header scale applies to, and a column's stride.
 const BASIS = 3;
 const COLUMN = 4;
+// A graph clock before its first step, and the slack an actor time takes
+// before it reaches a whole tick (advanceParticleGraph's 1e-6).
+const NO_TICK = -1;
+const TICK_SLACK = 1e-6;
+// How far the shared random cursor moves at each graph instance's
+// creation. INFERENCE: the native cursor is one for every effect, and each
+// instance now draws from its own cursor (particle-graph-shader.ts), so
+// instances made together start apart instead of repeating one stream.
+const GRAPH_CURSOR_STRIDE = 97;
 
 type DeferredParticles = ReturnType<typeof createDeferredParticles>;
 export type EmitterHistory = ParticleHistory & {
@@ -61,7 +72,7 @@ export type EmitterHistory = ParticleHistory & {
 	cycle: number;
 	origin: number;
 	bytes: number;
-	graph?: ParticleGraphState;
+	graph?: GraphClock;
 };
 type Shift = readonly [number, number];
 
@@ -100,11 +111,20 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 	// placement): offset is the time spent hidden, last the source time
 	// last seen, hidden this frame's view test.
 	const viewClocks = new Map<number, { offset: number; last: number; hidden: boolean; }>();
-	// Scratch for the ribbon element frames' rotation (ribbonElementFrames).
-	const rotationWork = new Float64Array( ROTATION_WORK );
 	// graphHolderTransform's result, consumed by advanceGraphEmitter before
-	// the next emitter asks for it.
+	// the next emitter asks for it, and the step it publishes.
 	const graphHolder = new Float32Array( MATRIX_FLOATS );
+	const graphStep: ParticleGraphStep = {
+		last: NO_TICK,
+		target: NO_TICK,
+		start: 0,
+		stop: Infinity,
+		keepRoots: false,
+		shiftX: 0,
+		shiftZ: 0,
+		unit: 1,
+		transform: graphHolder
+	};
 
 	/*
 	================
@@ -134,6 +154,41 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 
 	/*
 	================
+	newGraph
+
+	A GPU instance of the model's graph, its clock not yet started; none
+	before the executor is built.
+	================
+	*/
+	function newGraph( graphs: ParticleGraphs | undefined, plan: ModelResource["plan"] ): GraphClock | undefined {
+		const image = plan.particleGraph;
+		if ( !graphs || !image ) return undefined;
+		const id = graphs.create( image, random.index );
+		random.index = (random.index + GRAPH_CURSOR_STRIDE) % random.table.length;
+		return {
+			id,
+			graphs,
+			image,
+			startTick: 0,
+			frame: NO_TICK,
+			rootMatrix: new Float32Array( MATRIX_FLOATS ),
+			rootPosition: new Float64Array( BASIS )
+		};
+	}
+
+	/*
+	================
+	forget
+
+	A history leaves: its graph instance is released.
+	================
+	*/
+	function forget( history: EmitterHistory | undefined ) {
+		if ( history?.graph ) history.graph.graphs.release( history.graph.id );
+	}
+
+	/*
+	================
 	newHistory
 
 	A fresh emission history for actor at the frame's origin and cycle.
@@ -145,15 +200,7 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 		model: CharacterModel,
 		plan: ModelResource["plan"]
 	): EmitterHistory {
-		const graph = model.particleGraph ?
-			createParticleGraph(
-				model.particleGraph,
-				random.index,
-				plan.particleGraph,
-				// The program header scale (graphHolderTransform) as its length unit.
-				model.nodes[0]!.scale[0]!
-			) :
-			undefined;
+		const graph = model.particleGraph ? newGraph( frame.geometry.particleGraphs?.(), plan ) : undefined;
 		return {
 			model: actor.model,
 			time: actor.time,
@@ -194,8 +241,10 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 	): EmitterHistory {
 		const history = births.get( actor.gid );
 		const current = history && history.model === actor.model && actor.time >= history.time &&
-			history.cycle === (frame.cycles.get( actor.gid ) ?? 0);
+			history.cycle === (frame.cycles.get( actor.gid ) ?? 0) &&
+			(!model.particleGraph || history.graph?.graphs === frame.geometry.particleGraphs?.());
 		if ( current ) return history;
+		forget( history );
 		const fresh = newHistory( frame, actor, model, plan );
 		births.set( actor.gid, fresh );
 		return fresh;
@@ -203,10 +252,39 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 
 	/*
 	================
+	stepGraph
+
+	The graph's step this frame: its ticks up to target at the holder
+	transform, and the region shift since the last step.
+	================
+	*/
+	function stepGraph(
+		actor: CharacterActor,
+		model: CharacterModel,
+		clock: GraphClock,
+		target: number,
+		shift: Shift
+	) {
+		graphStep.last = clock.frame;
+		graphStep.target = Math.max( target, clock.frame );
+		graphStep.start = clock.startTick;
+		graphStep.stop = actor.emissionEnd ?? Infinity;
+		graphStep.keepRoots = !!actor.loop;
+		graphStep.shiftX = shift[0];
+		graphStep.shiftZ = shift[1];
+		// The program header scale (graphHolderTransform) as its length unit.
+		graphStep.unit = model.nodes[0]!.scale[0]!;
+		clock.graphs.step( clock.id, graphStep );
+	}
+
+	/*
+	================
 	advanceGraphEmitter
 
-	Advance a particle-graph emitter to the actor's time and rebuild its
-	ribbon primitives' element frames.
+	Step a particle-graph emitter's GPU instance to the actor's time: a
+	fresh clock starts at graphStartTick, a step runs only when a tick is
+	due or the region shifted, and the holder the ticks ran at is kept for
+	this frame's holder follow.
 	================
 	*/
 	function advanceGraphEmitter(
@@ -216,34 +294,23 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 		transform: Float32Array,
 		shift: Shift
 	) {
-		const graph = history.graph!;
-		advanceParticleGraph(
-			graph,
-			model.particleGraph!,
-			actor.time,
-			transform,
-			random.table,
-			actor.emissionEnd,
-			shift[0],
-			shift[1],
-			actor.loop
-		);
-		random.index = graph.index;
-		// B153A0 carries linked elements by the holder every draw: this
-		// frame's holder against the graph's last tick (particle-holder-link.ts),
-		// whose frame and position are the root slot's (0).
-		const follow = history.follow!;
-		holderFollow( graph.matrix, graph.position, transform, follow );
-		// Graph ribbons are strips through their elements' drawn frames;
-		// other graph primitives are drawn from their tick records by the
-		// GPU pass (particle-streams.ts).
-		const fraction = particleGraphTime( graph, actor.time ) * PARTICLE_TICKS_PER_SECOND - graph.frame;
-		for ( let p = 0; p < model.primitives.length; p++ ) {
-			const emitter = model.primitives[p]!.particleEmitter, matrices = history.matrices[p];
-			if ( emitter === undefined || !matrices || !model.primitives[p]!.ribbon ) continue;
-			matrices.fill( NaN );
-			ribbonElementFrames( graph, emitter, fraction, follow, matrices, rotationWork );
+		const clock = history.graph!, image = clock.image;
+		const actorTick = Math.floor( actor.time * PARTICLE_TICKS_PER_SECOND + TICK_SLACK );
+		if ( clock.frame < 0 ) clock.startTick = graphStartTick( model.particleGraph!, actorTick, !!actor.loop );
+		const target = Math.min( actorTick - clock.startTick, image.horizon );
+		const shifted = shift[0] !== 0 || shift[1] !== 0;
+		if ( transform !== graphHolder ) graphHolder.set( transform );
+		if ( target > clock.frame || shifted ) stepGraph( actor, model, clock, target, shift );
+		clock.rootPosition[0]! += shift[0];
+		clock.rootPosition[2]! += shift[1];
+		if ( target > clock.frame ) {
+			clock.rootMatrix.set( transform );
+			for ( let axis = 0; axis < BASIS; axis++ ) clock.rootPosition[axis] = transform[TRANSLATION_X + axis]!;
+			clock.frame = target;
 		}
+		// B153A0 carries linked elements by the holder every draw: this
+		// frame's holder against the graph's last tick (particle-holder-link.ts).
+		holderFollow( clock.rootMatrix, clock.rootPosition, transform, history.follow! );
 	}
 
 	/*
@@ -449,7 +516,7 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 		history.origin = origin;
 		if ( history.graph && model.particleGraph ) {
 			advanceGraphEmitter( actor, model, history, graphHolderTransform( model, transform ), shift );
-		} else {
+		} else if ( !model.particleGraph ) {
 			advanceBirthEmitter( actor, model, history, transform, shift );
 		}
 		history.time = actor.time;
@@ -474,6 +541,16 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 
 	/*
 	================
+	clearHistories
+	================
+	*/
+	function clearHistories() {
+		for ( const history of births.values() ) forget( history );
+		births.clear();
+	}
+
+	/*
+	================
 	advanceClock
 
 	A known held clock's step to time: it starts over when the source
@@ -489,7 +566,15 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 	return {
 		random,
 		history: ( gid: number ) => births.get( gid ),
-		drop: ( gid: number ) => births.delete( gid ),
+		/*
+		================
+		drop
+		================
+		*/
+		drop( gid: number ) {
+			forget( births.get( gid ) );
+			return births.delete( gid );
+		},
 		histories: () => births.entries(),
 		cycleOf: ( gid: number ) => births.get( gid )?.cycle,
 		/*
@@ -557,7 +642,7 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 		*/
 		simulate( frame: PrepareFrame, simulated: readonly CharacterActor[] ) {
 			const ticks = !!frame.geometry.particleTicks?.();
-			if ( ticks !== gpuTicks ) births.clear();
+			if ( ticks !== gpuTicks ) clearHistories();
 			gpuTicks = ticks;
 			for ( const actor of simulated ) advanceEmitter( frame, actor, models.get( actor.model )! );
 		},
@@ -567,7 +652,7 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 		================
 		*/
 		dispose() {
-			births.clear();
+			clearHistories();
 			viewClocks.clear();
 		}
 	};

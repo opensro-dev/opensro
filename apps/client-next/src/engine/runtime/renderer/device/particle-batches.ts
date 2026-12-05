@@ -9,7 +9,9 @@ Each batch stages its streams' changed records and frame parameters on a
 fresh input page, copies them into the resident records, overwrites the
 actor rows the GPU transforms give this frame, and dispatches once over
 the arena output. CPU tick records retain their dirty-range contract:
-ordered staging copies update resident records before each dispatch.
+ordered staging copies update resident records before each dispatch. A
+graph stream's rows take their records from their graph instances'
+state (particle-graphs.ts), copied on the GPU after the staged ones.
 
 ===========================================================================
 */
@@ -22,6 +24,7 @@ import {
 import type { GpuWork } from "@/engine/foundation/rendering/gpu-work";
 import type { GpuTimingFrame, SocketChannel } from "../internal/gpu-contract";
 import type { ParticleArenas } from "./particle-arenas";
+import type { ParticleGraphDevice, RecordCopy } from "./particle-graphs";
 import {
 	type Arena,
 	GROUP_BYTES,
@@ -82,6 +85,7 @@ export type BatchPorts = {
 	arenas: ParticleArenas;
 	pages: ParticlePages;
 	materials: ReturnType<typeof createParticleMaterials>;
+	graphs: ParticleGraphDevice;
 	pipeline: () => GPUComputePipeline;
 };
 
@@ -119,6 +123,7 @@ export function createParticleBatches( ports: BatchPorts ) {
 	const device = ports.device, batch: Stream[] = [];
 	let sources: ParticleSources | undefined, dispatches = 0, slots = 0;
 	const gpuTarget: MatrixTarget = { encoder: undefined!, buffer: undefined!, offset: 0 };
+	const recordCopy: RecordCopy = { id: 0, emitter: 0, slots: 0, target: undefined!, offset: 0 };
 	const staged: BatchFrame = {
 		encoder: undefined!,
 		page: undefined!,
@@ -207,6 +212,28 @@ export function createParticleBatches( ports: BatchPorts ) {
 
 	/*
 	================
+	copyGraphRows
+
+	Each graph row's records from its instance's state into the stream's
+	resident records, after the staged CPU records.
+	================
+	*/
+	function copyGraphRows( stream: Stream ) {
+		const rows = stream.graphRows;
+		if ( !rows ) return;
+		recordCopy.emitter = rows.emitter;
+		recordCopy.slots = stream.slots;
+		recordCopy.target = staged.target.records;
+		for ( let r = 0; r < stream.rows; r++ ) {
+			recordCopy.id = rows.instances[r]!;
+			if ( recordCopy.id < 0 ) continue;
+			recordCopy.offset = (stream.outputStart + r * stream.slots) * RECORD_BYTES;
+			ports.graphs.copyRecords( staged.encoder, recordCopy );
+		}
+	}
+
+	/*
+	================
 	initialize
 
 	One initial copy preserves the draw's untouched hidden fields; nothing
@@ -243,6 +270,7 @@ export function createParticleBatches( ports: BatchPorts ) {
 	function stage( stream: Stream ) {
 		const page = staged.page, size = streamSize( stream );
 		uploadChanged( stream );
+		copyGraphRows( stream );
 		page.frame.set( stream.frame, staged.at );
 		copyGpuRows( stream );
 		// Read here, not at presentation: a pack moves a table (beginFrame).

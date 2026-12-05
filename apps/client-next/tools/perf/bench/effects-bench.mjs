@@ -65,6 +65,9 @@ async function admitEffects( { count, match, holders, width, height, counts, gpu
 	document.body.append( canvas );
 	const renderer = createRenderer( canvas, undefined, undefined, { gpuTiming: gpu } ), assets = createAssets();
 	const resources = createCharacterResources( assets, renderer, location.origin );
+	// The served texture variant, as runtime.ts sends it: the worker holds
+	// every native texture read until it knows (texture-variants.ts).
+	void renderer.textureFeatures().then( features => assets.textureFeatures( features ) );
 	const { EFFECT_PROGRAM_INDEX, effectProgramModel } = await import(
 		"/src/engine/foundation/assets/effect-programs.ts"
 	);

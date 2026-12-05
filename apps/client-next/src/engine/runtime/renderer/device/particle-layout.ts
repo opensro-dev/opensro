@@ -11,7 +11,7 @@ and the records each keeps per stream, arena output and input page.
 
 ===========================================================================
 */
-import type { ParticleGpuRows, ParticlePresentation } from "../internal/gpu-contract";
+import type { ParticleGpuRows, ParticleGraphRows, ParticlePresentation } from "../internal/gpu-contract";
 import type { BufferSlice } from "./buffer-slabs";
 import type { MaterialTable } from "./particle-materials";
 
@@ -146,6 +146,8 @@ export type Stream = {
 	readonly changed: Uint8Array;
 	// The rows whose follow and palette this frame's GPU transforms give.
 	gpuRows: ParticleGpuRows | undefined;
+	// The rows whose records a graph instance writes (particle-graphs.ts).
+	graphRows: ParticleGraphRows | undefined;
 	empty: boolean;
 };
 

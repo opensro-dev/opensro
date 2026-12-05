@@ -22,6 +22,7 @@ import {
 } from "./character-budget";
 import { meshArrays, sameMesh } from "@/engine/foundation/rendering/geometry-vertices";
 import { createParticleGraphPlan } from "@/engine/foundation/animation/particle-graph-plan";
+import { createParticleGraphImage } from "@/engine/foundation/animation/particle-graph-image";
 /*
 ================
 isCharacterAnimationExtension
@@ -116,9 +117,9 @@ export function createCharacterRenderPlan( model: CharacterModel, caches?: Chara
 		blended: model.primitives.some( p => !!p.geometry.material?.blend ),
 		billboard: model.primitives.some( p => p.billboard || p.ribbon ),
 		continuousGraph: model.particleGraph?.some( e => e.loop || e.emission ) ?? false,
-		// The tables every tick of the model's particle graphs reads.
+		// The words every GPU tick of the model's particle graphs reads.
 		particleGraph: model.particleGraph ?
-			createParticleGraphPlan( model.particleGraph, model.primitives ) :
+			createParticleGraphImage( createParticleGraphPlan( model.particleGraph, model.primitives ) ) :
 			undefined,
 		sharedPalette: characterSharedPalette( model ),
 		// A primitive whose glow rides the row states once a batch holds more

@@ -366,10 +366,10 @@ What has paid off so far, in order of size:
   typed arrays (`renderer/world/walk-table.ts`).
 - **Let the GPU do what it does for free.** Clipping off-screen triangles
   costs it almost nothing; re-uploading index and instance lists from the
-  CPU every frame does not. Emitted particles tick at 20 Hz on the CPU,
-  which writes a slot's record only at its tick; a compute pass draws
-  every frame from the records (`device/particle-shader.ts`, held to a
-  JavaScript reference by `tests/browser/particle-presentation.test.mjs`).
+  CPU every frame does not. Particle graphs tick at 20 Hz on the GPU
+  (`device/particle-graph-shader.ts`), which writes a slot's record only at
+  its tick; a compute pass draws every frame from the records
+  (`device/particle-shader.ts`).
 - **Batch queue writes.** Each `writeBuffer` call has a fixed cost: a
   hundred small writes a frame cost more than one large one. The particle
   pass packs every stream's frame data into one arena (`device/particles.ts`).

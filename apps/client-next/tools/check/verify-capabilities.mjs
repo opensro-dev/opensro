@@ -113,8 +113,8 @@ const portraitReadback = runtime + "renderer/device/portrait-readback.ts";
 const bundleEncoder = runtime + "renderer/device/bundle-encoder.ts";
 const particles = runtime + "renderer/device/particles.ts";
 // The particle pass's owners particles.ts composes: output arenas, input
-// pages, device-bounded batches and the CPU fallback.
-const particleParts = [ "arenas", "pages", "batches", "cpu-fallback" ].map( part =>
+// pages, device-bounded batches, the CPU fallback and the GPU graph executor.
+const particleParts = [ "arenas", "pages", "batches", "cpu-fallback", "graphs" ].map( part =>
 	runtime + "renderer/device/particle-" + part + ".ts"
 );
 const indexCull = runtime + "renderer/device/index-cull.ts";

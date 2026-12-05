@@ -8,7 +8,7 @@ turn and move since its last draw, inverse(previous) x current, and runs
 CEFEffect_UpdateElementMatrices (AF13D0) over the element tree on every
 draw: an element linked to its holder (follow +0x68, position, matrix
 +0x6C) moves with it at the frame rate, not only on the 50 ms effect tick.
-The particle graph ticks at 20 Hz (particle-graph.ts), so presentation
+The particle graph ticks at 20 Hz (particle-graph-shader.ts), so presentation
 applies the holder's motion since the graph's last tick to the elements
 whose links reach the holder. Drawing them by their last tick velocity
 instead, which carried the holder's irregular per-tick steps, made auras
@@ -124,36 +124,6 @@ export function holderFollow(
 	out[offset + 3] = out[offset + 7] = out[offset + 11] = 0;
 	out[offset + 15] = 1;
 	out[offset + FOLLOW_PIVOT + 3] = 0;
-}
-
-/*
-================
-rootTickShift
-
-The part of an element's last tick motion its holder links caused: the
-holder's last tick turn (delta about origin) and move (origin to
-position) applied to the element's start-of-tick position, less that
-position. The follow carries the holder from the tick on, so the drawn
-extrapolation keeps only the element's own motion.
-================
-*/
-export function rootTickShift(
-	flags: number,
-	previous: ArrayLike<number>,
-	delta: ArrayLike<number>,
-	origin: ArrayLike<number>,
-	position: ArrayLike<number>,
-	out: Float64Array | number[]
-): void {
-	const x = previous[0]! - origin[0]!, y = previous[1]! - origin[1]!, z = previous[2]! - origin[2]!;
-	for ( let axis = 0; axis < 3; axis++ ) {
-		let shift = 0;
-		if ( flags & LINK_TURN ) {
-			shift += delta[axis]! * x + delta[4 + axis]! * y + delta[8 + axis]! * z + origin[axis]! - previous[axis]!;
-		}
-		if ( flags & LINK_TRANSLATE ) shift += position[axis]! - origin[axis]!;
-		out[axis] = shift;
-	}
 }
 
 /*

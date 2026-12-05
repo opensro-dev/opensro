@@ -9,7 +9,9 @@ Composes the particle pass's owners and admits streams to it:
 - particle-pages.ts: per-pass input pages and the shared random table;
 - particle-batches.ts: device-bounded dispatches over an arena;
 - particle-materials.ts: resident material frames;
-- particle-cpu-fallback.ts: the CPU path when the pipeline is rejected.
+- particle-cpu-fallback.ts: the CPU path when the pipeline is rejected;
+- particle-graphs.ts: the GPU particle graph executor, whose records the
+  graph streams copy and whose ribbons it strips, before the pass.
 
 A stream's draw reads its computed instances and palettes in place, from
 its slice of the arena output (ParticleBinding): one initial copy
@@ -28,6 +30,7 @@ import type { GpuWork } from "@/engine/foundation/rendering/gpu-work";
 import type { GeometryDraw, GpuTimingFrame, ParticlePresentation } from "../internal/gpu-contract";
 import { createParticleArenas } from "./particle-arenas";
 import { createParticleBatches, type ParticleSources } from "./particle-batches";
+import { createParticleGraphs } from "./particle-graphs";
 import { evaluateCpuStream } from "./particle-cpu-fallback";
 import {
 	type Arena,
@@ -201,6 +204,7 @@ export function createParticlePresentation( device: GPUDevice, retire: Retire = 
 	const arenas = createParticleArenas( { device, retire, storageLimit, streams } );
 	const pages = createParticlePages( { device, retire, storageLimit, pipeline: () => pipeline! } );
 	const materials = createParticleMaterials( device, storageLimit, retire, work );
+	const graphs = createParticleGraphs( { device, retire, storageLimit } );
 	const batches = createParticleBatches( {
 		device,
 		work,
@@ -209,9 +213,10 @@ export function createParticlePresentation( device: GPUDevice, retire: Retire = 
 		arenas,
 		pages,
 		materials,
+		graphs,
 		pipeline: () => pipeline!
 	} );
-	const ready = Promise.resolve()
+	const built = Promise.resolve()
 		.then( () => {
 			const module = device.createShaderModule( { label: "particle-presentation", code: particleShader } );
 			const compute = { module, entryPoint: "main" };
@@ -223,6 +228,7 @@ export function createParticlePresentation( device: GPUDevice, retire: Retire = 
 		.catch( error => {
 			if ( !disposed ) failure = String( error );
 		} );
+	const ready = Promise.all( [ built, graphs.ready ] ).then( () => undefined );
 
 	/*
 	================
@@ -277,6 +283,7 @@ export function createParticlePresentation( device: GPUDevice, retire: Retire = 
 			dirtyEnd: count,
 			changed: new Uint8Array( count ),
 			gpuRows: undefined,
+			graphRows: undefined,
 			empty: false
 		};
 		streams.set( draw, stream );
@@ -325,6 +332,7 @@ export function createParticlePresentation( device: GPUDevice, retire: Retire = 
 	*/
 	function queue( stream: Stream, particles: ParticlePresentation ) {
 		stream.gpuRows = particles.gpuRows;
+		stream.graphRows = particles.graphRows;
 		if ( particles.live === 0 && stream.empty ) return;
 		stream.empty = particles.live === 0;
 		writeFrame( stream, particles );
@@ -336,6 +344,15 @@ export function createParticlePresentation( device: GPUDevice, retire: Retire = 
 	return {
 		connect: ( next: ParticleSources ) => batches.connect( next ),
 		ready,
+		/*
+		================
+		graphs
+
+		The GPU particle graph executor, once its passes and the particle
+		pass are built.
+		================
+		*/
+		graphs: () => pipeline && graphs.available() ? graphs : undefined,
 		/*
 		================
 		available
@@ -389,6 +406,7 @@ export function createParticlePresentation( device: GPUDevice, retire: Retire = 
 		*/
 		encode( encoder: GPUCommandEncoder, timing?: GpuTimingFrame ) {
 			if ( !pipeline ) return encodeCpu();
+			graphs.encode( encoder, timing );
 			for ( const arena of pending ) {
 				batches.encode( encoder, timing, arena );
 				arena.pending = new Set();
@@ -401,7 +419,8 @@ export function createParticlePresentation( device: GPUDevice, retire: Retire = 
 			dispatches: batches.dispatches() + cpuDispatches,
 			slots: batches.slots() + cpuSlots,
 			arenaBytes: pages.bytes(),
-			materials: materials.stats()
+			materials: materials.stats(),
+			graphs: graphs.stats()
 		}),
 		/*
 		================
@@ -415,6 +434,7 @@ export function createParticlePresentation( device: GPUDevice, retire: Retire = 
 			pending.clear();
 			pages.dispose();
 			materials.dispose();
+			graphs.dispose();
 			arenas.dispose();
 			batches.dispose();
 			pipeline = undefined;

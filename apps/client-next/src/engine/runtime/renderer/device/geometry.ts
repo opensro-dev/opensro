@@ -34,6 +34,7 @@ import type {
 	GeometryDraw,
 	GpuBonesRequest,
 	GpuTimingFrame,
+	GraphRibbonRequest,
 	ImageDraw,
 	InstanceRows,
 	ParticlePresentation,
@@ -65,7 +66,7 @@ import { createSharedPalettes } from "./geometry-palettes";
 import { createGeometryShadows, type SceneState } from "./geometry-shadows";
 import { createGeometryStores } from "./geometry-stores";
 import { createGeometryStreams, type PositionUpdate } from "./geometry-streams";
-import { MATRIX_BYTES, type DrawRegistry } from "./geometry-types";
+import { MATRIX_BYTES, type DrawRegistry, VERTEX_BYTES, VERTEX_FLOATS } from "./geometry-types";
 
 export { geometryPipelineState } from "./geometry-material";
 
@@ -73,6 +74,8 @@ type Animation = ReturnType<typeof createGpuAnimationResources>;
 type Sampling = ( filtered: boolean, detail: number, anisotropic: boolean ) => GPUSampler;
 // An empty matrix stream: the scratch updates' value between calls.
 const NO_FLOATS = new Float32Array( 0 );
+// A ribbon point's vertices: the strip's two sides.
+const RIBBON_POINT_VERTICES = 2;
 
 /*
 ================
@@ -211,12 +214,14 @@ export function createGeometryResources(
 	const placement = createPlacementPass( created, registry, retire );
 	// The persistent actor records' GPU mirror (actor-table.ts): one for the
 	// device, its skeleton words resolved through the skeletal pass.
-	const actorTable = animation ? createActorTable( {
-		device: created,
-		retire,
-		view: owner => animation.skeleton( owner ),
-		moved: () => animation.skeletonMoves()
-	} ) : null;
+	const actorTable = animation ?
+		createActorTable( {
+			device: created,
+			retire,
+			view: owner => animation.skeleton( owner ),
+			moved: () => animation.skeletonMoves()
+		} ) :
+		null;
 	// The scratch calls of the two positional commands with most streams,
 	// refilled on every call: a ribbon or a batch updates every frame.
 	const positionUpdate: PositionUpdate = { positions: NO_FLOATS };
@@ -508,6 +513,25 @@ export function createGeometryResources(
 		},
 		particleTicks() {
 			return !!particles?.available();
+		},
+		particleGraphs() {
+			return particles?.graphs();
+		},
+		/*
+		================
+		graphRibbon
+
+		A graph ribbon draw's strips this frame, written by the GPU into its
+		vertices (particle-graphs.ts ribbon).
+		================
+		*/
+		graphRibbon( draw: GeometryDraw, request: GraphRibbonRequest ) {
+			const meta = registry.metadata.get( draw ), graphs = particles?.graphs();
+			if ( !meta || !graphs ) return;
+			if ( request.rows * request.points * RIBBON_POINT_VERTICES > meta.vertexFloats / VERTEX_FLOATS ) {
+				throw Error( "Graph ribbon outside its draw" );
+			}
+			graphs.ribbon( request, draw.vertices, (draw.baseVertex ?? 0) * VERTEX_BYTES );
 		},
 		clothStep( draw: GeometryDraw, plan: ClothGpuPlan, command: ClothCommand ) {
 			return cloth.queue( draw, plan, command );

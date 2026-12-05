@@ -968,7 +968,8 @@
 				"upload",
 				"updateTransform",
 				"updatePositions",
-				"updateIndices"
+				"updateIndices",
+				"graphRibbon"
 			]
 		},
 		{
@@ -3827,7 +3828,12 @@
 		{
 			"consumer": "src/engine/runtime/renderer/characters/character-emitters.ts",
 			"provider": "src/engine/runtime/renderer/device/geometry.ts",
-			"functions": ["particleTicks"]
+			"functions": ["particleTicks", "particleGraphs"]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/characters/character-emitters.ts",
+			"provider": "src/engine/runtime/renderer/device/particle-graphs.ts",
+			"functions": ["create", "step", "release"]
 		},
 		{
 			"consumer": "src/engine/runtime/renderer/characters/character-cloth.ts",
@@ -4765,6 +4771,27 @@
 			"function": "drawRibbon",
 			"kind": "callback",
 			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
+		},
+		{
+			"file": "src/engine/runtime/renderer/characters/character-ribbons.ts",
+			"expression": "probe?.characterCount",
+			"function": "drawGraphRibbon",
+			"kind": "callback",
+			"reason": "Optional synchronous frame-owner observer; records render stages and pose counts without changing the frame. Replaces source rewriting."
+		},
+		{
+			"file": "src/engine/runtime/renderer/device/particle-graphs.ts",
+			"expression": "timing?.pass",
+			"function": "encodeSteps",
+			"kind": "callback",
+			"reason": "Optional device-owned GpuTimingFrame callback for the particle graph tick pass."
+		},
+		{
+			"file": "src/engine/runtime/renderer/device/particle-graphs.ts",
+			"expression": "timing?.pass",
+			"function": "encodeRibbons",
+			"kind": "callback",
+			"reason": "Optional device-owned GpuTimingFrame callback for the particle graph ribbon pass."
 		},
 		{
 			"file": "src/engine/runtime/renderer/characters/character-draws.ts",

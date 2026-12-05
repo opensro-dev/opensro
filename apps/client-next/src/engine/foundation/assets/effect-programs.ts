@@ -71,7 +71,7 @@ Whether an effect key names Devil's Spirit (SRO_NASRUN) content: the later
 client's transformation sets, imported from its system/avatar_nasrun tree
 (scripts/content/nasrun_import.py's TRANSFORM_EFFECT_PATH). Their EFP data
 is the v1.150 format byte for byte; only the later engine's treatment of
-born instances differs (particle-graph.ts worldSpace).
+born instances differs (particle-graph-plan.ts ParticleEmitter worldSpace).
 ================
 */
 export function isNasrunEffect( key: string ): boolean {

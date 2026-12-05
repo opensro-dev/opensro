@@ -16,10 +16,11 @@ for position and scale, by turnByStep for rotation (as
 ribbonElementFrames does on the CPU). Rotation motion is a step (axis
 and angle, tickRotationStep), found once a tick.
 
-A particle graph's records are written by its tick (particle-graph.ts),
-once per tick, into the graph's own storage (particle-graph-slots.ts); a
-stream copies them as a block. The ribbon tick frames beside them are the
-same tick values in doubles, for the CPU ribbon strips.
+A particle graph's records are written by its tick on the GPU
+(runtime/renderer/device/particle-graph-shader.ts), once per tick, into
+the instance's state; a stream copies them there as a block. The ribbon
+tick frames beside them are the same tick values, which the GPU ribbon
+pass continues (particle-ribbon-shader.ts).
 
 The layout is the WGSL Record struct: vec3 members are followed by one
 scalar, so every group fills 16 bytes.
@@ -27,11 +28,8 @@ scalar, so every group fills 16 bytes.
 ===========================================================================
 */
 
-import type { ParticleGraphState } from "@/engine/foundation/animation/particle-graph-slots";
-import { LINK_MATRIX, rootTickShift } from "@/engine/foundation/animation/particle-holder-link";
-import { multiplyAt } from "@/engine/foundation/math/pose-math";
 import type { ParticleInstance } from "@/engine/foundation/animation/particle-program";
-import { PARTICLE_TICKS_PER_SECOND, tickRotationStep } from "@/engine/foundation/animation/particle-presentation";
+import { tickRotationStep } from "@/engine/foundation/animation/particle-presentation";
 
 // Floats in one slot's record.
 export const PARTICLE_RECORD = 64;
@@ -59,13 +57,12 @@ export const RECORD_VELOCITY = 60;
 export const RECORD_RANDOM = 35;
 export const RECORD_REGION = 63;
 
-// Floats of one ribbon tick frame (a ribbon's CPU strip, graph-owned
-// beside the records): the element frame's last tick rotation step (axis
-// xyz, angle), its own last tick motion, 1 while its element is live.
+// Floats of one ribbon tick frame (beside a graph's records): the element
+// frame's last tick rotation step (axis xyz, angle), its own last tick
+// motion, 1 while its element is live (word 7).
 export const RIBBON_TICK = 8;
 export const RIBBON_STEP = 0;
 export const RIBBON_MOTION = 4;
-const RIBBON_LIVE = 7;
 
 // RECORD_FLAGS bits. LIVE: the slot holds a particle. PRESENTED: it has a
 // program pose (a plain emitted mesh has none and keeps its palette). The
@@ -125,7 +122,7 @@ writeTickPose
 
 The program pose part of a record: the state at its latest tick and the
 motion of that tick (none before the first tick), of an emitted
-particle (writeGraphRecord writes a graph element's from its slot).
+particle (the GPU graph tick writes a graph element's).
 ================
 */
 function writeTickPose( records: Float32Array, at: number, state: ParticleInstance, work: Float64Array ): void {
@@ -142,169 +139,6 @@ function writeTickPose( records: Float32Array, at: number, state: ParticleInstan
 	records.set( state.rotation, at + RECORD_ROTATION );
 	if ( previous ) tickRotationStep( previous.rotation, state.rotation, records, at + RECORD_ROTATION_STEP, work );
 	else records.fill( 0, at + RECORD_ROTATION_STEP, at + RECORD_ROTATION_STEP + 4 );
-}
-
-/*
-================
-copyMatrix
-
-16 floats of from at fromAt into to.
-================
-*/
-function copyMatrix( from: Float32Array, fromAt: number, to: Float32Array ): void {
-	for ( let i = 0; i < 16; i++ ) to[i] = from[fromAt + i]!;
-}
-
-/*
-================
-graphTickShift
-
-The part of slot s's last tick motion its holder links caused
-(rootTickShift), into graph.scratch.shift: zero without links. The holder
-is the graph's root slot 0.
-================
-*/
-function graphTickShift( graph: ParticleGraphState, s: number, flags: number ): Float64Array {
-	const shift = graph.scratch.shift;
-	if ( !flags ) {
-		shift.fill( 0 );
-		return shift;
-	}
-	const previous = graph.scratch.vector, at = s * 3;
-	for ( let axis = 0; axis < 3; axis++ ) previous[axis] = graph.previousPosition[at + axis]!;
-	rootTickShift( flags, previous, graph.delta, graph.origin, graph.position, shift );
-	return shift;
-}
-
-/*
-================
-graphRotationStep
-
-The element frame's last tick rotation step of slot s (tickRotationStep),
-written at out[at..at+3]: from its snapshot entry's frame, turned by the
-holder's last tick turn when it rides the holder's turn (LINK_MATRIX), to
-its frame. Zero without a snapshot (snapshot -1).
-================
-*/
-function graphRotationStep(
-	graph: ParticleGraphState,
-	s: number,
-	snapshot: number,
-	flags: number,
-	out: Float32Array | Float64Array,
-	at: number
-): void {
-	if ( snapshot < 0 ) {
-		out.fill( 0, at, at + 4 );
-		return;
-	}
-	const scratch = graph.scratch, from = scratch.turned;
-	if ( flags & LINK_MATRIX ) multiplyAt( graph.delta, 0, graph.previousMatrix, snapshot * 16, from, 0 );
-	else copyMatrix( graph.previousMatrix, snapshot * 16, from );
-	copyMatrix( graph.matrix, s * 16, scratch.matrix );
-	tickRotationStep( from, scratch.matrix, out, at, scratch.work );
-}
-
-/*
-================
-writeGraphRecord
-
-A live particle graph element, slot s with its tick pose at snapshot
-entry snapshot (-1 before its first tick): its instance matrix continues
-the element frame's last tick rotation and moves its position by its last
-tick motion (ribbonElementFrames). An element that rides its holder
-(flags, its holder links) records only its own motion and its links in
-the flags; the pass carries it by the actor's holder follow. Graph
-streams draw no program position, so RECORD_POSITION and
-RECORD_POSITION_MOTION are left as they are.
-================
-*/
-export function writeGraphRecord(
-	records: Float32Array,
-	slot: number,
-	graph: ParticleGraphState,
-	s: number,
-	snapshot: number,
-	flags: number
-): void {
-	const at = slot * PARTICLE_RECORD, shift = graphTickShift( graph, s, flags );
-	for ( let i = 0; i < 16; i++ ) records[at + RECORD_MATRIX + i] = graph.matrix[s * 16 + i]!;
-	for ( let axis = 0; axis < 3; axis++ ) {
-		const position = graph.position[s * 3 + axis]!;
-		records[at + RECORD_MATRIX + 12 + axis] = position;
-		records[at + RECORD_MOTION + axis] = position - graph.previousPosition[s * 3 + axis]! - shift[axis]!;
-	}
-	graphRotationStep( graph, s, snapshot, flags, records, at + RECORD_MATRIX_STEP );
-	for ( let axis = 0; axis < 3; axis++ ) {
-		const scale = graph.scale[s * 3 + axis]!;
-		records[at + RECORD_SCALE + axis] = scale;
-		records[at + RECORD_SCALE_MOTION + axis] = snapshot < 0 ? 0 : scale - graph.previousScale[snapshot * 3 + axis]!;
-		records[at + RECORD_VELOCITY + axis] = graph.velocity[s * 3 + axis]!;
-	}
-	records[at + RECORD_TICK] = graph.frames[s]!;
-	for ( let i = 0; i < 16; i++ ) records[at + RECORD_ROTATION + i] = graph.rotation[s * 16 + i]!;
-	if ( snapshot < 0 ) records.fill( 0, at + RECORD_ROTATION_STEP, at + RECORD_ROTATION_STEP + 4 );
-	else {
-		const scratch = graph.scratch;
-		copyMatrix( graph.previousRotation, snapshot * 16, scratch.turned );
-		copyMatrix( graph.rotation, s * 16, scratch.matrix );
-		tickRotationStep( scratch.turned, scratch.matrix, records, at + RECORD_ROTATION_STEP, scratch.work );
-	}
-	records[at + RECORD_BIRTH] = graph.clockBirth[s]! / PARTICLE_TICKS_PER_SECOND;
-	records[at + RECORD_FLAGS] = RECORD_LIVE | RECORD_PRESENTED | flags;
-}
-
-/*
-================
-writeRibbonTick
-
-A live element a ribbon draws, slot s (snapshot and flags as
-writeGraphRecord): its ribbon tick frame at entry, in doubles, as the
-CPU strip continues it every frame (ribbonElementFrames).
-================
-*/
-export function writeRibbonTick(
-	ticks: Float64Array,
-	entry: number,
-	graph: ParticleGraphState,
-	s: number,
-	snapshot: number,
-	flags: number
-): void {
-	const at = entry * RIBBON_TICK, shift = graphTickShift( graph, s, flags );
-	graphRotationStep( graph, s, snapshot, flags, ticks, at + RIBBON_STEP );
-	for ( let axis = 0; axis < 3; axis++ ) {
-		ticks[at + RIBBON_MOTION + axis] = graph.position[s * 3 + axis]! - graph.previousPosition[s * 3 + axis]! -
-			shift[axis]!;
-	}
-	ticks[at + RIBBON_LIVE] = 1;
-}
-
-/*
-================
-hideRibbonTick
-
-An entry whose element is not live: cleared once, so a graph's state does
-not depend on when it was last drawn.
-================
-*/
-export function hideRibbonTick( ticks: Float64Array, entry: number ): void {
-	const at = entry * RIBBON_TICK;
-	if ( ticks[at + RIBBON_LIVE] !== 0 ) ticks.fill( 0, at, at + RIBBON_TICK );
-}
-
-/*
-================
-clearRecord
-
-A graph record whose element is not live: cleared once (hideRecord
-clears only its flags), so a graph's state does not depend on when it was
-last drawn.
-================
-*/
-export function clearRecord( records: Float32Array, slot: number ): void {
-	const at = slot * PARTICLE_RECORD;
-	if ( records[at + RECORD_FLAGS] !== 0 ) records.fill( 0, at, at + PARTICLE_RECORD );
 }
 
 /*

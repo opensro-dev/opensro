@@ -408,7 +408,7 @@ export function sampleParticle(
 	for ( let o = 0; o < order.length; o++ ) {
 		const op = order[o]!;
 		// The sibling base (0x39) is skipped without a sibling, and a birth
-		// sampled here has none; particle-graph.ts supplies one when it exists.
+		// sampled here has none; the GPU graph supplies one when it exists.
 		if ( op === "SetSpherePos" && program.sphere && program.sphereFlags !== SPHERE_POS_SIBLING ) {
 			if ( terms ) clearTerms( terms, false, true );
 			let attempts = 0, length = 0;

@@ -11,23 +11,29 @@ their indices change only when an element is born or expires (a tick),
 so most frames upload none: uploading them every frame was 42 queue
 writes a frame at 120 effects (#4692).
 
+A particle graph's ribbon is stripped on the GPU from its instance's state
+(device/particle-ribbon-shader.ts): its draw holds a fixed run of points a
+row and fixed indices, and this module only names each row's instance,
+clock, opacity and holder follow.
+
 ===========================================================================
 */
 import type { CharacterActor, CharacterPrimitive } from "@/engine/contracts/character";
-import { particleSlot, SLOT_ALIVE, type ParticleGraphState } from "@/engine/foundation/animation/particle-graph-slots";
 import { particleGraphTime } from "@/engine/foundation/animation/particle-graph-clock";
+import { HOLDER_FOLLOW } from "@/engine/foundation/animation/particle-holder-link";
 import { PARTICLE_TICKS_PER_SECOND } from "@/engine/foundation/animation/particle-presentation";
 import {
 	createRibbonChain,
 	pushRibbonPoint,
 	ribbonPolyline,
+	ribbonRowPoints,
 	ribbonSpline,
 	ribbonStrip,
 	type RibbonChain
 } from "@/engine/foundation/rendering/particle-ribbon";
 import { identity } from "@/engine/foundation/rendering/world-math";
 import { hypot3 } from "@/engine/foundation/math/hypot";
-import type { GeometryDraw } from "../internal/gpu-contract";
+import type { GeometryDraw, GraphRibbonRequest } from "../internal/gpu-contract";
 import type { CharacterEmitters, EmitterHistory } from "./character-emitters";
 import type { GroupFrame, PrepareFrame, RibbonBuffers } from "./character-types";
 import type { RenderHooks } from "./render-hooks";
@@ -52,13 +58,8 @@ const SPLINE_POINTS = 3;
 const MIN_POINTS = 2;
 // An element group's key when the emission is not a graph.
 const NO_GROUP = 0;
-
-type Element = {
-	graph: ParticleGraphState | undefined;
-	emitter: number;
-	history: EmitterHistory;
-	graphTime: number;
-};
+// A graph ribbon row with no instance.
+const NO_INSTANCE = -1;
 
 /*
 ================
@@ -110,6 +111,59 @@ function clearTail( ribbon: RibbonBuffers, vertex: number ) {
 
 /*
 ================
+graphIndices
+
+A graph ribbon draw's fixed indices: every row's run of points joined
+point to point (two triangles a segment); collapsed points make the joins
+between its strips and its padding empty.
+================
+*/
+function graphIndices( rows: number, points: number ): Uint32Array {
+	const indices = new Uint32Array( rows * (points - 1) * SEGMENT_INDICES );
+	let at = 0;
+	for ( let r = 0; r < rows; r++ ) {
+		for ( let i = 1; i < points; i++ ) {
+			const first = (r * points + i - 1) * STRIP_SIDES;
+			indices.set( [ first, first + 1, first + 2, first + 2, first + 1, first + 3 ], at );
+			at += SEGMENT_INDICES;
+		}
+	}
+	return indices;
+}
+
+/*
+================
+newGraphRequest
+
+A graph ribbon primitive's request for rows, reused every frame.
+================
+*/
+function newGraphRequest( primitive: CharacterPrimitive, rows: number, points: number ): GraphRibbonRequest {
+	const emission = primitive.emission!, ribbon = primitive.ribbon!, material = primitive.materialFrames!;
+	return {
+		emitter: primitive.particleEmitter!,
+		spline: !!ribbon.spline,
+		points,
+		ribbon: {
+			lifetime: emission.lifetime,
+			loop: !!emission.loop,
+			widths: ribbon.widths,
+			fps: ribbon.fps,
+			colors: material.colors,
+			colorFps: material.fps
+		},
+		rows: 0,
+		instances: new Int32Array( rows ).fill( NO_INSTANCE ),
+		fractions: new Float32Array( rows ),
+		times: new Float32Array( rows ),
+		opacities: new Float32Array( rows ),
+		follows: new Float32Array( rows * HOLDER_FOLLOW ),
+		view: new Float32Array( MATRIX_FLOATS )
+	};
+}
+
+/*
+================
 createCharacterRibbons
 ================
 */
@@ -123,45 +177,23 @@ export function createCharacterRibbons( emitters: CharacterEmitters, hooks: Rend
 	let ribbonOrder = new Int32Array( ORDER_START );
 	// The strip being written: its vertex, index and strip cursors.
 	const cursor = { vertex: 0, index: 0, strip: 0, relaid: false };
-	// The actor whose elements are being collected (collectRibbonGroups).
-	const element: Element = { graph: undefined, emitter: 0, history: undefined!, graphTime: 0 };
-
-	/*
-	================
-	insertByBirth
-
-	Element b into ribbonOrder[0..count], newest first by birth; ties keep
-	slot order.
-	================
-	*/
-	function insertByBirth( graph: ParticleGraphState, base: number, count: number, b: number ) {
-		let at = count;
-		while ( at > 0 && graph.birth[base + ribbonOrder[at - 1]!]! < graph.birth[base + b]! ) {
-			ribbonOrder[at] = ribbonOrder[at - 1]!;
-			at--;
-		}
-		ribbonOrder[at] = b;
-	}
+	// The actor whose births are being collected (collectRibbonGroups).
+	let history: EmitterHistory = undefined!;
+	// Each graph ribbon draw's request, kept with its vertex streams.
+	const graphRequests = new WeakMap<RibbonBuffers, GraphRibbonRequest>();
 
 	/*
 	================
 	orderRibbonElements
 
-	Newest first into ribbonOrder: graph emitter n's live elements by birth
-	(ties keep slot order), or the emission's births in reverse. Returns the
-	count.
+	The emission's births newest first (in reverse) into ribbonOrder.
+	Returns the count.
 	================
 	*/
-	function orderRibbonElements( graph: ParticleGraphState | undefined, n: number | undefined, births: number ) {
-		const elements = graph && n !== undefined, base = elements ? graph.plan.base[n]! : 0;
-		const total = elements ? graph.counts[n]! : births;
-		if ( ribbonOrder.length < total ) ribbonOrder = new Int32Array( total * ORDER_GROWTH );
-		let count = 0;
-		for ( let i = 0; i < total; i++ ) {
-			if ( !elements ) ribbonOrder[count++] = total - 1 - i;
-			else if ( graph.flags[base + i]! & SLOT_ALIVE ) insertByBirth( graph, base, count++, i );
-		}
-		return count;
+	function orderRibbonElements( births: number ) {
+		if ( ribbonOrder.length < births ) ribbonOrder = new Int32Array( births * ORDER_GROWTH );
+		for ( let i = 0; i < births; i++ ) ribbonOrder[i] = births - 1 - i;
+		return births;
 	}
 
 	/*
@@ -186,9 +218,8 @@ export function createCharacterRibbons( emitters: CharacterEmitters, hooks: Rend
 	================
 	pushElement
 
-	Element b's point into its group, when it is alive at the actor's time.
-	A live element's parent holds it, so its slot names one parent. A graph
-	element's frame already carries the header scale; a birth's does not.
+	Birth b's point into the chain, when it is alive at the actor's time.
+	A birth's frame does not carry the header scale.
 	================
 	*/
 	function pushElement(
@@ -199,20 +230,17 @@ export function createCharacterRibbons( emitters: CharacterEmitters, hooks: Rend
 		b: number
 	) {
 		const primitive = group.model.primitives[p]!, emission = primitive.emission!, ribbon = primitive.ribbon!;
-		const { graph, emitter, history } = element, matrices = history.matrices[p]!;
-		const s = graph ? particleSlot( graph, emitter, b ) : -1;
-		const birth = graph ? graph.clockBirth[s]! / PARTICLE_TICKS_PER_SECOND : emission.births[b]!;
-		if ( !graph && actor.emissionEnd !== undefined && birth >= actor.emissionEnd ) return;
-		const points = groupChain( graph ? graph.parent[s]! : NO_GROUP );
-		const elapsed = (graph ? element.graphTime : actor.time) - birth;
+		const matrices = history.matrices[p]!, birth = emission.births[b]!;
+		if ( actor.emissionEnd !== undefined && birth >= actor.emissionEnd ) return;
+		const points = groupChain( NO_GROUP );
+		const elapsed = actor.time - birth;
 		const age = emission.loop && elapsed >= 0 ? elapsed % emission.lifetime : elapsed;
 		const at = b * MATRIX_FLOATS;
 		if ( age < 0 || age >= emission.lifetime || !Number.isFinite( matrices[at + MATRIX_LAST] ) ) return;
 		const material = primitive.materialFrames!;
 		const frameIndex = Math.min( ribbon.widths.length - 1, Math.floor( age * ribbon.fps ) );
 		const color = Math.min( material.colors.length / COLOR_WORDS - 1, Math.floor( age * material.fps ) );
-		const scale = hypot3( matrices[at]!, matrices[at + 1]!, matrices[at + 2]! ) *
-			(graph ? 1 : group.model.nodes[0]!.scale[0]!);
+		const scale = hypot3( matrices[at]!, matrices[at + 1]!, matrices[at + 2]! ) * group.model.nodes[0]!.scale[0]!;
 		const width = (ribbon.widths[frameIndex] ?? 1) * scale;
 		const alpha = frame.opacity( actor );
 		pushRibbonPoint( points, matrices, at + TRANSLATION, material.colors, color * COLOR_WORDS, alpha, width );
@@ -222,19 +250,13 @@ export function createCharacterRibbons( emitters: CharacterEmitters, hooks: Rend
 	================
 	collectRibbonGroups
 
-	One actor's ribbon points into ribbonGroups, a chain per element group.
-	Graph elements are born on the graph's own clock.
+	One actor's ribbon points into ribbonGroups: its births' one chain.
 	================
 	*/
 	function collectRibbonGroups( frame: PrepareFrame, group: GroupFrame, p: number, actor: CharacterActor ) {
-		const primitive = group.model.primitives[p]!, history = emitters.history( actor.gid )!;
-		const graph = primitive.particleEmitter === undefined ? undefined : history.graph;
-		const graphTime = history.graph ? particleGraphTime( history.graph, actor.time ) : actor.time;
-		element.graph = graph;
-		element.emitter = primitive.particleEmitter ?? 0;
-		element.history = history;
-		element.graphTime = graphTime;
-		const count = orderRibbonElements( graph, primitive.particleEmitter, primitive.emission!.births.length );
+		const primitive = group.model.primitives[p]!;
+		history = emitters.history( actor.gid )!;
+		const count = orderRibbonElements( primitive.emission!.births.length );
 		groupChains.clear();
 		ribbonGroups.length = 0;
 		for ( let k = 0; k < count; k++ ) pushElement( frame, group, p, actor, ribbonOrder[k]! );
@@ -288,6 +310,62 @@ export function createCharacterRibbons( emitters: CharacterEmitters, hooks: Rend
 		}, group.resource.textures[primitive.image] );
 	}
 
+	/*
+	================
+	graphRow
+
+	Row r of a graph ribbon request: the actor's instance, its tick
+	fraction and graph time, its opacity and its holder follow.
+	================
+	*/
+	function graphRow(
+		frame: PrepareFrame,
+		request: GraphRibbonRequest,
+		r: number,
+		actor: CharacterActor | undefined
+	) {
+		const history = actor && emitters.history( actor.gid ), clock = history?.graph, follow = history?.follow;
+		request.instances[r] = clock?.id ?? NO_INSTANCE;
+		if ( !actor || !clock || !follow ) return;
+		const graphTime = particleGraphTime( clock, actor.time );
+		request.times[r] = graphTime;
+		request.fractions[r] = graphTime * PARTICLE_TICKS_PER_SECOND - clock.frame;
+		request.opacities[r] = frame.opacity( actor );
+		request.follows.set( follow, r * HOLDER_FOLLOW );
+	}
+
+	/*
+	================
+	drawGraphRibbon
+
+	A graph ribbon primitive's draw: a fixed run of points for each row of
+	the batch's capacity, stripped on the GPU from each row's instance
+	(GraphRibbonRequest); a row without an actor is padded empty.
+	================
+	*/
+	function drawGraphRibbon( frame: PrepareFrame, group: GroupFrame, p: number ): GeometryDraw {
+		const { rows, batch } = group, primitive = group.model.primitives[p]!, emission = primitive.emission!;
+		const points = ribbonRowPoints( emission.capacity ?? emission.births.length ), slots = group.capacity;
+		const capacity = slots * points * STRIP_SIDES;
+		let ribbon = batch.ribbons[p];
+		if ( ribbon?.capacity !== capacity ) {
+			ribbon = batch.ribbons[p] = newRibbon( capacity );
+			ribbon.indices.set( graphIndices( slots, points ) );
+		}
+		let request = graphRequests.get( ribbon );
+		if ( !request ) graphRequests.set( ribbon, request = newGraphRequest( primitive, slots, points ) );
+		request.rows = slots;
+		request.view.set( frame.view! );
+		for ( let r = 0; r < slots; r++ ) graphRow( frame, request, r, rows[r] );
+		let draw = batch.draws[p];
+		if ( !draw ) draw = batch.draws[p] = uploadRibbon( frame, group, p, ribbon );
+		else if ( frame.preview ) frame.geometry.updateTransform( draw, frame.view! );
+		frame.geometry.graphRibbon?.( draw, request );
+		const probe = hooks.probe();
+		probe?.characterCount( "ribbon-vertices", capacity );
+		return draw;
+	}
+
 	return {
 		/*
 		================
@@ -300,6 +378,9 @@ export function createCharacterRibbons( emitters: CharacterEmitters, hooks: Rend
 		*/
 		drawRibbon( frame: PrepareFrame, group: GroupFrame, p: number ): GeometryDraw {
 			const geometry = frame.geometry, { rows, batch } = group, primitive = group.model.primitives[p]!;
+			if ( primitive.particleEmitter !== undefined && group.model.particleGraph ) {
+				return drawGraphRibbon( frame, group, p );
+			}
 			const capacity = ribbonCapacity( primitive, rows.length );
 			let ribbon = batch.ribbons[p];
 			if ( ribbon?.capacity !== capacity ) ribbon = batch.ribbons[p] = newRibbon( capacity );

@@ -478,6 +478,95 @@ export interface ParticlePresentation {
 	// The rows whose follow and emitter palette the pass takes from this
 	// frame's GPU transforms (ParticleGpuRows).
 	readonly gpuRows?: ParticleGpuRows;
+	// A graph stream's rows: each row's graph instance (ParticleGraphs), or
+	// -1, whose records of emitter the pass copies on the GPU each frame.
+	readonly graphRows?: ParticleGraphRows;
+}
+/*
+================
+ParticleGraphRows
+================
+*/
+export interface ParticleGraphRows {
+	readonly emitter: number;
+	readonly instances: Int32Array;
+}
+/*
+================
+ParticleGraphStep
+
+One frame's step of a graph instance (device/particle-graph-shader.ts):
+the ticks after last up to target on the graph clock that starts at actor
+tick start, the emission stop in actor seconds, the region shift since the
+last step and the holder transform the ticks run at.
+================
+*/
+export interface ParticleGraphStep {
+	last: number;
+	target: number;
+	start: number;
+	stop: number;
+	keepRoots: boolean;
+	shiftX: number;
+	shiftZ: number;
+	unit: number;
+	readonly transform: Float32Array;
+}
+/*
+================
+ParticleGraphs
+
+The GPU particle graph executor (device/particle-graphs.ts): instances of
+a model's graph image, stepped each frame by the CPU's lifecycle only.
+================
+*/
+export interface ParticleGraphs {
+	create(
+		image: import("@/engine/foundation/animation/particle-graph-image").ParticleGraphImage,
+		cursor: number
+	): number;
+	step( id: number, step: ParticleGraphStep ): void;
+	release( id: number ): void;
+}
+/*
+================
+GraphRibbonLook
+
+A ribbon primitive's look by element age: its emission's lifetime and
+loop, its width frames and rate, its material colour frames (rgba) and
+rate.
+================
+*/
+export interface GraphRibbonLook {
+	readonly lifetime: number;
+	readonly loop: boolean;
+	readonly widths: ArrayLike<number>;
+	readonly fps: number;
+	readonly colors: ArrayLike<number>;
+	readonly colorFps: number;
+}
+/*
+================
+GraphRibbonRequest
+
+A graph ribbon draw's rows this frame (device/particle-ribbon-shader.ts):
+per row its instance, tick fraction, graph time, opacity and holder
+follow (HOLDER_FOLLOW floats); the primitive's look; the view its strips
+face.
+================
+*/
+export interface GraphRibbonRequest {
+	readonly emitter: number;
+	readonly spline: boolean;
+	readonly points: number;
+	readonly ribbon: GraphRibbonLook;
+	rows: number;
+	readonly instances: Int32Array;
+	readonly fractions: Float32Array;
+	readonly times: Float32Array;
+	readonly opacities: Float32Array;
+	readonly follows: Float32Array;
+	readonly view: Float32Array;
 }
 /*
 ================
@@ -569,6 +658,11 @@ export interface GeometryCommands {
 	// Whether the particle pass runs emitted particles' ticks on the GPU
 	// (device/particle-shader.ts advanceTicks): its pipeline is built.
 	particleTicks?(): boolean;
+	// The GPU particle graph executor, once its pipelines are built; a new
+	// device has a new one, whose instances are its own.
+	particleGraphs?(): ParticleGraphs | undefined;
+	// A graph ribbon draw's strips written on the GPU this frame.
+	graphRibbon?( draw: GeometryDraw, request: GraphRibbonRequest ): void;
 	clothStep?( draw: GeometryDraw, plan: ClothGpuPlan, command: ClothCommand ): boolean;
 	// Queues request's palette (GpuBonesRequest); false leaves it to the CPU.
 	prepareGpuBones?( request: GpuBonesRequest ): boolean;
