@@ -18,7 +18,7 @@ const { experimentalOptions } = await import( "../../src/engine/foundation/ui/ex
 const { panelCloseId } = await import( "../../src/engine/foundation/ui/panels.ts" );
 
 const SCALE_PREFIX = "experimental-render-scale:";
-const { EXPERIMENTAL_TABS, experimentalRows } = await import( "../../src/engine/runtime/ui/hud/experimental-hud.ts" );
+const { EXPERIMENTAL_TABS, experimentalRows } = await import( "../../src/engine/foundation/ui/experimental-tabs.ts" );
 const ROW_IDS = new Set( EXPERIMENTAL_TABS.flatMap( experimentalRows ).map( row => row.id ) );
 // The Graphics tab's last row, where its list ends (read, not named, so a
 // dropped or added row does not break the scroll tests).

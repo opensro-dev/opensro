@@ -367,7 +367,8 @@ import {
 	UNDERBAR_WIDTH
 } from "./hud/compact-hud";
 import { fitUiGroup } from "@/engine/foundation/ui/layout";
-import { createExperimentalHud, experimentalRows, experimentalTabs, installStatusText } from "./hud/experimental-hud";
+import { createExperimentalHud, experimentalTabs, installStatusText } from "./hud/experimental-hud";
+import { experimentalRows } from "@/engine/foundation/ui/experimental-tabs";
 import { createEventCalendarHud } from "./hud/event-calendar-hud";
 // Port-only, not native (#4962): the Changelog window's catalogue state.
 import { createChangelogHud } from "./hud/changelog-hud";
@@ -634,6 +635,8 @@ import { createUniqueStatusHud, notifyBrowserUnique } from "./hud/unique-status-
 import { UNIQUE_STATUS_HEIGHT, UNIQUE_STATUS_WIDTH, uniqueStatusView } from "./hud/unique-status-view";
 import { createUniqueHistoryHud } from "./hud/unique-history-hud";
 import { UNIQUE_HISTORY_HEIGHT, UNIQUE_HISTORY_WIDTH, uniqueHistoryView } from "./hud/unique-history-view";
+import { createDynamicRankingHud } from "./hud/dynamic-ranking-hud";
+import { DYNAMIC_RANKING_HEIGHT, DYNAMIC_RANKING_WIDTH, dynamicRankingView } from "./hud/dynamic-ranking-view";
 import { MAIN_MENU_WIDTH, mainMenuEntries, mainMenuHeight, mainMenuView } from "./hud/main-menu-view";
 import {
 	createServerEventHud,
@@ -1820,7 +1823,10 @@ export function createUi( ports: UiPorts ) {
 		// (Unique History's, #4961; the Main Menu entries', #4962 - those
 		// list only while the shard also runs them; the draw combines
 		// both gates).
-		if ( experimental.state().saved.uniqueHistory || experimental.state().saved.mainMenu ) {
+		if (
+			experimental.state().saved.uniqueHistory || experimental.state().saved.mainMenu ||
+			experimental.state().saved.dynamicRanking
+		) {
 			extras.push( MAIN_MENU_MENU_ID );
 		}
 		// The shard's own switch, not an Experimental row: the book's
@@ -2173,6 +2179,7 @@ export function createUi( ports: UiPorts ) {
 	const uniqueRankHud = createUniqueRankHud();
 	const uniqueStatusHud = createUniqueStatusHud( () => extensions.uniqueNotifyBook?.() ?? {} );
 	const uniqueHistoryHud = createUniqueHistoryHud();
+	const dynamicRankingHud = createDynamicRankingHud();
 	// Port-only (#3531): the Unique Status window's last drawn list (its
 	// wheel and thumb drag find it here) and the server clock's base: the
 	// last feed's server time and the local time it landed, so the Died
@@ -3520,6 +3527,13 @@ export function createUi( ports: UiPorts ) {
 			// Port-only (#4961): opening the window asks the shard for
 			// its latest kills (0x7FDA); the answer draws when it comes.
 			sendGameplay( { kind: "unique-history" } );
+		}
+		if ( next === "Dynamic Ranking" ) {
+			// Port-only (#4960): opening the window asks the shard for
+			// the board on show (0x7FDC); the draw re-asks on a cadence
+			// while the window stays open.
+			sendGameplay( { kind: "dynamic-ranking", board: dynamicRankingHud.state().board } );
+			dynamicRankingHud.noteAsked( performance.now() );
 		}
 		// 69C150 sounds the resulting visible window, including a hotkey retarget.
 		// Sidebar selection calls 589960 directly and keeps its button-click cue.
@@ -6969,6 +6983,16 @@ export function createUi( ports: UiPorts ) {
 		} else if ( id.startsWith( "unique-history-" ) ) {
 			// Port-only (#4961): the window's list steps.
 			if ( uniqueHistoryHud.click( id ) ) dirty = true;
+		} else if ( id.startsWith( "dynamic-ranking-" ) ) {
+			// Port-only (#4960): the window's tabs and list steps; a board
+			// pick asks for that board at once.
+			if ( dynamicRankingHud.click( id ) ) {
+				if ( id.startsWith( "dynamic-ranking-board-" ) ) {
+					sendGameplay( { kind: "dynamic-ranking", board: dynamicRankingHud.state().board } );
+					dynamicRankingHud.noteAsked( performance.now() );
+				}
+				dirty = true;
+			}
 		} else if ( id === "server-event-close" ) {
 			serverEventHud.close();
 		} else if ( id.startsWith( MACRO_ID ) || id === "sro-macro-close" ) {
@@ -9693,6 +9717,16 @@ export function createUi( ports: UiPorts ) {
 			) {
 				// Port-only (#4961): the list's wheel and thumb live in the hud.
 				if ( uniqueHistoryHud.pointer( event ) ) {
+					dirty = true;
+					return;
+				}
+			}
+			if (
+				(event.kind === "scroll" || event.kind === "drag" || event.kind === "drag-end") &&
+				panel === "Dynamic Ranking"
+			) {
+				// Port-only (#4960): the list's wheel and thumb live in the hud.
+				if ( dynamicRankingHud.pointer( event ) ) {
 					dirty = true;
 					return;
 				}
@@ -13050,6 +13084,7 @@ export function createUi( ports: UiPorts ) {
 					uniqueRankHud.reset();
 					uniqueStatusHud.reset();
 					uniqueHistoryHud.reset();
+					dynamicRankingHud.reset();
 					eventCalendar.reset();
 					changelogHud.reset();
 					jobHonor.reset();
@@ -18968,6 +19003,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					// their Experimental row; the shell's other children
 					// read their own rows (main-menu-view.ts).
 					const entries = mainMenuEntries( {
+						dynamicRanking: experimental.state().saved.dynamicRanking,
 						uniqueHistory: experimental.state().saved.uniqueHistory,
 						mainMenu: experimental.state().saved.mainMenu && next.gameplay?.mainMenu === true
 					} );
@@ -19055,6 +19091,72 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						}
 					}
 					endWindow( admission, "unique-history" );
+				}
+				const dynamicRankingState = dynamicRankingHud.state();
+				if ( panel === "Dynamic Ranking" && game ) {
+					// Port-only, not native (#4960): the window is drawn
+					// from the operations dynamic-ranking-view.ts shapes;
+					// this loop only paints them with the ordinary window
+					// primitives. The ask went out when the panel opened
+					// (setPanel); while the window stays open it re-asks
+					// on the hud's cadence, so the board stays live.
+					const feed = next.gameplay?.dynamicRanking ?? null;
+					if ( dynamicRankingHud.askDue( performance.now() ) ) {
+						sendGameplay( { kind: "dynamic-ranking", board: dynamicRankingState.board } );
+						dynamicRankingHud.noteAsked( performance.now() );
+					}
+					const admission = beginWindow();
+					const rankingView = dynamicRankingView( {
+						origin: windowOrigin( "DynamicRanking", [
+							(w - DYNAMIC_RANKING_WIDTH) / 2,
+							Math.max( 0, (h - DYNAMIC_RANKING_HEIGHT) / 3 ),
+							DYNAMIC_RANKING_WIDTH,
+							DYNAMIC_RANKING_HEIGHT
+						] ),
+						board: dynamicRankingState.board,
+						feed,
+						firstRow: dynamicRankingState.firstRow
+					} );
+					dynamicRankingHud.noteDrawn( rankingView.list );
+					for ( const op of rankingView.ops ) {
+						if ( op.kind === "box" ) {
+							windowBox( op.title, op.rect[0], op.rect[1], op.rect[2], op.rect[3] );
+							closeButton(
+								op.rect[0] + op.rect[2] - 26,
+								op.rect[1] + 10,
+								panelCloseId( "Dynamic Ranking" )
+							);
+						} else if ( op.kind === "button" ) {
+							button( op.id, op.label, op.rect[0], op.rect[1], op.rect[2], false, op.selected );
+						} else if ( op.kind === "text" ) {
+							quads.push(
+								...text.quads( op.value, op.rect, op.rect, op.color, {
+									hAlign: op.hAlign,
+									vAlign: op.vAlign,
+									overflow: "ellipsis"
+								} )
+							);
+						} else if ( op.kind === "rect" ) {
+							rect( op.rect, op.color );
+						} else if ( op.kind === "scrollbar" ) {
+							const bar = chatScrollbar(
+								op.id,
+								op.rect,
+								op.total,
+								op.page,
+								op.value,
+								resources.size,
+								full,
+								hover,
+								pressed
+							);
+							paths.push( ...bar.paths );
+							quads.push( ...bar.quads );
+							controls.push( ...bar.controls );
+							dynamicRankingHud.noteDrawn( rankingView.list, bar.travel );
+						}
+					}
+					endWindow( admission, "dynamic-ranking" );
 				}
 				// The bag scroll's box (561D50 opens type 0x21 at 562251) and
 				// 6AD990's type 0x24 box are one box: 52F460 runs 53259C for both,

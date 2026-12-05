@@ -491,6 +491,11 @@ import { createBattleArena } from "./battle-arena/battle-arena";
 import { arenaApplyRequest, arenaCancelRequest } from "@/engine/foundation/gameplay/battle-arena";
 import { createUniqueStatus } from "./unique-status/unique-status";
 import { createUniqueHistory, OP_UNIQUE_HISTORY_REQUEST } from "./unique-history/unique-history";
+import {
+	createDynamicRanking,
+	dynamicRankingBoardByte,
+	OP_DYNAMIC_RANKING_REQUEST
+} from "./dynamic-ranking/dynamic-ranking";
 import { createHwanLevel } from "./hwan-level/hwan-level";
 import { createReverseUserPoint } from "./reverse-user-point/reverse-user-point";
 import {
@@ -936,6 +941,7 @@ export function createGameplay(
 		collectionBook = createCollectionBook(),
 		uniqueStatus = createUniqueStatus(),
 		uniqueHistory = createUniqueHistory(),
+		dynamicRanking = createDynamicRanking(),
 		mostWanted = createMostWanted(),
 		hwanLevel = createHwanLevel(),
 		reverseUserPoint = createReverseUserPoint(),
@@ -2533,6 +2539,7 @@ clears it when another character enters.
 		collectionBookUseInFlight = null;
 		uniqueStatus.clear();
 		uniqueHistory.clear();
+		dynamicRanking.clear();
 		mostWanted.clear();
 		hwanLevel.clear();
 		reverseUserPoint.clear();
@@ -3432,6 +3439,16 @@ state here before a command can claim a native wire conversation.
 				// Not entered yet sends nothing.
 				if ( !localGid ) return null;
 				return sendFrame( { opcode: OP_UNIQUE_HISTORY_REQUEST, payload: new Uint8Array( 0 ) } );
+			}
+			if ( command.kind === "dynamic-ranking" ) {
+				// Port-only (#4960): 0x7FDC, the ranking window's ask
+				// for one board. Not entered yet sends nothing.
+				if ( !localGid ) return null;
+				dynamicRanking.noteAsked( command.board );
+				return sendFrame( {
+					opcode: OP_DYNAMIC_RANKING_REQUEST,
+					payload: new Uint8Array( [ dynamicRankingBoardByte( command.board ) ] )
+				} );
 			}
 			if ( command.kind === "caravan-hire-close" ) {
 				caravanHire.clear();
@@ -5635,6 +5652,12 @@ Packet handling must not depend on which HUD panel is currently open.
 				// Port-only (#4961): the Unique History answer
 				// (unique-history.ts), under SRO_UNIQUE_HISTORY.
 				if ( uniqueHistory.receive( frame ) ) {
+					dirty = true;
+					return true;
+				}
+				// Port-only (#4960): the Dynamic Ranking answer
+				// (dynamic-ranking.ts), under SRO_DYNAMIC_RANKING.
+				if ( dynamicRanking.receive( frame ) ) {
 					dirty = true;
 					return true;
 				}
@@ -8022,6 +8045,9 @@ The published plane when something changed since the last take, else null.
 				// Port-only (#4961): the Unique History answer
 				// (unique-history.ts), under SRO_UNIQUE_HISTORY.
 				uniqueHistory: uniqueHistory.current(),
+				// Port-only (#4960): the Dynamic Ranking answer
+				// (dynamic-ranking.ts), under SRO_DYNAMIC_RANKING.
+				dynamicRanking: dynamicRanking.current(),
 				mostWanted: mostWanted.current(),
 				hwanLevel: localGid === undefined ? undefined : hwanLevel.levelOf( localGid ) || undefined,
 				hwanLevels: hwanLevel.all(),
