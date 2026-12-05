@@ -136,6 +136,10 @@ export function createPaletteStreams( model: CharacterModel, capacity: number ) 
 		for ( let i = 0; i < ordered.length; i++ ) {
 			if ( samples[i] === null ) writeIdentity( stream.data, i * stride, stream.primitive.joints.length );
 		}
+		// A stream whose every pose has no sample (a model with no clip
+		// admitted) is its bind palette, just written: the pass has nothing
+		// to sample and would decline it (#5658).
+		if ( samples.every( sample => sample === null ) ) return;
 		if ( gpu( stream.data, source, stream.primitive, samples, stream.revision + 1 ) ) return;
 		refusals.push( "batch declined" );
 		writeIdentity( stream.data, 0, ordered.length * stream.primitive.joints.length );

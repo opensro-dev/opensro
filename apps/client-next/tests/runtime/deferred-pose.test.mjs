@@ -236,12 +236,15 @@ test("a model with no clips draws its bind pose and refuses nothing (#5658)", ()
 	pose.evaluate( "", 0, true, undefined, true );
 	assert.equal( pose.gpuRefusal(), null );
 	assert.equal( pose.gpuSample(), null );
-	const refusals = bank.update( [ pose ], ( source, model, primitive, samples ) => {
-		assert.equal( samples[0], null );
-		assert.deepEqual( source.subarray( 0, 32 ), BIND_PALETTE );
-		return true;
+	// The GPU pass declines a batch with nothing to sample; it is never asked.
+	let asked = 0;
+	const refusals = bank.update( [ pose ], () => {
+		asked++;
+		return false;
 	} );
+	assert.equal( asked, 0 );
 	assert.deepEqual( refusals, [] );
+	assert.deepEqual( bank.streams[0].words, BIND_PALETTE, "the stream draws the bind palette" );
 });
 
 test("one pose past the GPU layers draws the bind pose, named, beside GPU siblings", () => {
