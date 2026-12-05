@@ -980,10 +980,7 @@ func (rt *Runtime) settleReward(character *enterworld.Character, def *Definition
 				refusal = err
 				return false
 			}
-			consume := collectionConsumption(def)
-			for index := range consume {
-				consume[index].Count *= count
-			}
+			consume := completionConsumption(character, def, count)
 			if waitingBranch(def, character.ActiveQuests[at]) {
 				// The server Rahid 2 talk's waiting branch never needed the objective
 				// items:
