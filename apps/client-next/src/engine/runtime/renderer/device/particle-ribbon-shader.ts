@@ -3,7 +3,7 @@
 
 particle-ribbon-shader.ts - particle graph ribbons, stripped on the GPU
 
-One invocation writes one actor's strips of one ribbon primitive from its
+One workgroup writes one actor's strips of one ribbon primitive from its
 graph instance's state (particle-graph-shader.ts), with no CPU copy of the
 graph: its live elements newest first by birth (ties in slot order), a
 chain per element group (the parent that holds them, in the order the
@@ -13,6 +13,13 @@ fraction, then carried by the holder's motion since the tick). A chain is smooth
 (RenderLinkPipe AF9020) or drawn raw (LinkDPipe AF8E80, LinkObj AF73A0)
 and widened into a strip facing the camera (AF80E0), as
 foundation/rendering/particle-ribbon.ts describes them.
+
+The work is spread over the workgroup's threads in steps that meet at
+barriers, all in workgroup memory: the live elements are gathered, each
+thread ranks its elements in the draw order and finds their group's
+leader and next member, and evaluates their frames; one thread then links
+the chains (the coincident-point rule and the row's point budget are a
+walk over indices); last, each thread writes its own output points.
 
 A row owns a fixed run of points (ribbonRowPoints), two packed vertices
 (geometry-vertices.ts) a point, joined by a fixed index list: strips are
@@ -66,6 +73,12 @@ export const RD_TABLES = 6;
 export const RIBBON_VERTEX_FLOATS = 14;
 // The most elements and distinct chain points one row strips.
 export const MAX_RIBBON_ELEMENTS = 128;
+// A row has at most ribbonRowPoints( MAX_RIBBON_POINTS ) = 320 output
+// points, and a strip takes at least four (two drawn, two collapsed).
+export const MAX_RIBBON_STRIPS = 80;
+// Kept chain points (at most a row's 320) and the one being linked (64).
+export const MAX_RIBBON_CHAIN = 384;
+// One workgroup a row.
 export const RIBBON_WORKGROUP = 64;
 // RR_EMITTER of a row whose instance is gone: its run is only padded.
 export const EMPTY_RIBBON_ROW = 0xffffffff;
@@ -78,29 +91,53 @@ export const particleRibbonShader = /* wgsl */ `
 const TICKS_PER_SECOND = 20.0;
 const COINCIDENT = 1e-6;
 const MIN_LENGTH = 1e-12;
-const MAX_ELEMENTS = ${MAX_RIBBON_ELEMENTS};
-const MAX_POINTS = ${MAX_RIBBON_POINTS};
+const WORKGROUP = ${RIBBON_WORKGROUP}u;
+const MAX_ELEMENTS = ${MAX_RIBBON_ELEMENTS}u;
+const MAX_POINTS = ${MAX_RIBBON_POINTS}u;
+const MAX_STRIPS = ${MAX_RIBBON_STRIPS}u;
+const NO_STRIP = 0xffffffffu;
 
 var<private> P: u32;
 var<private> S: u32;
 var<private> R: u32;
 var<private> D: u32;
-var<private> order: array<i32, ${MAX_RIBBON_ELEMENTS}>;
-var<private> chainPosition: array<vec3f, ${MAX_RIBBON_POINTS}>;
-var<private> chainColor: array<vec4f, ${MAX_RIBBON_POINTS}>;
-var<private> chainWidth: array<f32, ${MAX_RIBBON_POINTS}>;
-var<private> chainCount: i32;
 var<private> view: mat4x4f;
 var<private> spline: bool;
 var<private> outVertex: u32;
-var<private> written: u32;
 var<private> limit: u32;
-var<private> lastVertex: vec3f;
+var<private> blend: f32;
+var<private> right: vec3f;
+var<private> up: vec3f;
+
+// The gathered live elements (slot, birth), then in draw order (slot,
+// parent), each one's group links, and its evaluated point.
+var<workgroup> found: atomic<u32>;
+var<workgroup> elementCount: u32;
+var<workgroup> gathered: array<i32, ${MAX_RIBBON_ELEMENTS}>;
+var<workgroup> gatheredBirth: array<i32, ${MAX_RIBBON_ELEMENTS}>;
+var<workgroup> order: array<i32, ${MAX_RIBBON_ELEMENTS}>;
+var<workgroup> orderParent: array<i32, ${MAX_RIBBON_ELEMENTS}>;
+var<workgroup> leads: array<u32, ${MAX_RIBBON_ELEMENTS}>;
+var<workgroup> nextOf: array<i32, ${MAX_RIBBON_ELEMENTS}>;
+var<workgroup> elementAt: array<vec4f, ${MAX_RIBBON_ELEMENTS}>;
+var<workgroup> elementColor: array<vec4f, ${MAX_RIBBON_ELEMENTS}>;
+var<workgroup> elementLive: array<u32, ${MAX_RIBBON_ELEMENTS}>;
+// The kept chains (element indices) and the strips: first chain entry,
+// chain points, first output point, drawn points.
+var<workgroup> chain: array<u32, ${MAX_RIBBON_CHAIN}>;
+var<workgroup> strips: array<vec4u, ${MAX_RIBBON_STRIPS}>;
+var<workgroup> stripCount: u32;
 
 struct Point {
 	position: vec3f,
 	color: vec4f,
 	width: f32,
+}
+
+struct Edge {
+	position: vec3f,
+	offset: vec3f,
+	color: vec4f,
 }
 
 fn pw( i: u32 ) -> u32 { return plan[P + i]; }
@@ -113,9 +150,28 @@ fn rf( i: u32 ) -> f32 { return bitcast<f32>( rows[i] ); }
 fn rv3( i: u32 ) -> vec3f { return vec3f( rf( i ), rf( i + 1u ), rf( i + 2u ) ); }
 fn sl( s: i32, field: u32 ) -> u32 { return pw( ${I.PLAN_SLOTS}u ) + u32( s ) * ${I.SLOT_WORDS}u + field; }
 fn followAxis( c: u32 ) -> vec3f { return rv3( R + ${RR_FOLLOW}u + c * 4u ); }
+fn alive( s: i32 ) -> bool { return ( sw( sl( s, ${I.SL_FLAGS}u ) ) & ${I.SLOT_ALIVE}u ) != 0u; }
+
+// The row's words into this thread's privates.
+fn loadRow( row: u32 ) {
+	R = ${RIBBON_HEADER}u + row * ${RIBBON_ROW_WORDS}u;
+	for ( var c = 0u; c < 4u; c++ ) {
+		let at = R + ${RR_VIEW}u + c * 4u;
+		view[c] = vec4f( rf( at ), rf( at + 1u ), rf( at + 2u ), rf( at + 3u ) );
+	}
+	P = rows[R + ${RR_PLAN}u];
+	S = rows[R + ${RR_STATE}u];
+	D = rows[${RIBBON_DESCRIPTORS}u] + rows[R + ${RR_DESCRIPTOR}u];
+	spline = rows[R + ${RR_SPLINE}u] != 0u;
+	outVertex = rows[R + ${RR_VERTEX}u];
+	limit = rows[R + ${RR_POINTS}u];
+	blend = clamp( rf( R + ${RR_FRACTION}u ), 0.0, 1.0 );
+	right = vec3f( view[0].x, view[1].x, view[2].x );
+	up = vec3f( view[0].y, view[1].y, view[2].y );
+}
 
 // An element's drawn translation and frame's first column this frame.
-fn elementFrame( s: i32, tick: u32, blend: f32 ) -> vec4f {
+fn elementFrame( s: i32, tick: u32 ) -> vec4f {
 	let frame = sl( s, ${I.SL_MATRIX}u );
 	let c0 = sv3( frame );
 	let c1 = sv3( frame + 4u );
@@ -143,36 +199,80 @@ fn elementFrame( s: i32, tick: u32, blend: f32 ) -> vec4f {
 	return vec4f( at, length( column ) );
 }
 
-// Whether slot a comes after slot b, newest first (ties in slot order).
-fn later( a: i32, b: i32 ) -> bool {
-	let ba = si( sl( a, ${I.SL_BIRTH}u ) );
-	let bb = si( sl( b, ${I.SL_BIRTH}u ) );
-	return ba < bb || ( ba == bb && a > b );
-}
-
-// The row's live elements, newest first, into order; their count.
-fn orderElements( n: u32 ) -> i32 {
+// This thread's share of emitter n's live slots, in no order.
+fn gather( local: u32, n: u32 ) {
+	if ( n == ${EMPTY_RIBBON_ROW}u ) { return; }
 	let first = ei( n, ${I.E_BASE}u );
 	let total = bitcast<i32>( sw( pw( ${I.PLAN_COUNTS}u ) + n ) );
-	var found = 0;
-	for ( var s = first; s < first + total && found < MAX_ELEMENTS; s++ ) {
-		if ( ( sw( sl( s, ${I.SL_FLAGS}u ) ) & ${I.SLOT_ALIVE}u ) == 0u ) { continue; }
-		var at = found;
-		while ( at > 0 && later( order[at - 1], s ) ) { order[at] = order[at - 1]; at--; }
-		order[at] = s;
-		found++;
+	for ( var s = first + i32( local ); s < first + total; s += i32( WORKGROUP ) ) {
+		if ( !alive( s ) ) { continue; }
+		let at = atomicAdd( &found, 1u );
+		if ( at < MAX_ELEMENTS ) { gathered[at] = s; }
 	}
-	return found;
 }
 
-// An element's chain point, when it is alive at the row's graph time.
-fn pushElement( s: i32, tick: u32, blend: f32 ) {
+// More live slots than a row strips: the first MAX_ELEMENTS in slot order,
+// as one thread finds them.
+fn gatherInOrder( n: u32 ) {
+	let first = ei( n, ${I.E_BASE}u );
+	let total = bitcast<i32>( sw( pw( ${I.PLAN_COUNTS}u ) + n ) );
+	var at = 0u;
+	for ( var s = first; s < first + total && at < MAX_ELEMENTS; s++ ) {
+		if ( !alive( s ) ) { continue; }
+		gathered[at] = s;
+		at++;
+	}
+}
+
+// The gathered count, after an overflow is gathered again in slot order.
+fn settle( n: u32 ) {
+	let count = atomicLoad( &found );
+	if ( count > MAX_ELEMENTS ) { gatherInOrder( n ); }
+	elementCount = min( count, MAX_ELEMENTS );
+}
+
+// Gathered element i's place newest first (ties in slot order), and its
+// slot and parent there.
+fn rank( i: u32, count: u32 ) {
+	let s = gathered[i];
+	let birth = gatheredBirth[i];
+	var at = 0u;
+	for ( var j = 0u; j < count; j++ ) {
+		let other = gatheredBirth[j];
+		if ( other > birth || ( other == birth && gathered[j] < s ) ) { at++; }
+	}
+	order[at] = s;
+	orderParent[at] = si( sl( s, ${I.SL_PARENT}u ) );
+}
+
+// Whether element k opens its group (its parent names no earlier one),
+// and the group's next element after k.
+fn link( k: u32, count: u32 ) {
+	let parent = orderParent[k];
+	var lead = 1u;
+	for ( var j = 0u; j < k; j++ ) {
+		if ( orderParent[j] == parent ) { lead = 0u; break; }
+	}
+	leads[k] = lead;
+	var next = -1;
+	for ( var j = k + 1u; j < count; j++ ) {
+		if ( orderParent[j] == parent ) { next = i32( j ); break; }
+	}
+	nextOf[k] = next;
+}
+
+// Element k's point, when it is alive at the row's graph time.
+fn evaluate( k: u32, n: u32 ) {
+	let s = order[k];
 	let lifetime = rf( D + ${RD_LIFETIME}u );
 	let elapsed = rf( R + ${RR_TIME}u ) - f32( si( sl( s, ${I.SL_CLOCK}u ) ) ) / TICKS_PER_SECOND;
 	var age = elapsed;
 	if ( rows[D + ${RD_LOOP}u] != 0u && elapsed >= 0.0 ) { age = elapsed - floor( elapsed / lifetime ) * lifetime; }
-	if ( age < 0.0 || age >= lifetime ) { return; }
-	let frame = elementFrame( s, tick, blend );
+	elementLive[k] = select( 1u, 0u, age < 0.0 || age >= lifetime );
+	if ( elementLive[k] == 0u ) { return; }
+	let first = ei( n, ${I.E_BASE}u );
+	let ticks = pw( ${I.PLAN_RIBBONS}u ) + u32( ei( n, ${I.E_RIBBONS}u ) ) * ${RIBBON_TICK}u;
+	let frame = elementFrame( s, ticks + u32( s - first ) * ${RIBBON_TICK}u );
 	let widths = rows[D + ${RD_WIDTHS}u];
 	let colors = rows[D + ${RD_COLORS}u];
 	var width = frame.w;
@@ -182,34 +282,64 @@ fn pushElement( s: i32, tick: u32, blend: f32 ) {
 	}
 	let key = min( colors - 1u, u32( floor( age * rf( D + ${RD_COLOR_FPS}u ) ) ) );
 	let at = D + ${RD_TABLES}u + widths + key * 4u;
-	let color = vec4f( rf( at ), rf( at + 1u ), rf( at + 2u ), rf( at + 3u ) * rf( R + ${RR_OPACITY}u ) );
-	addDistinct( frame.xyz, color, width );
+	elementAt[k] = vec4f( frame.xyz, width );
+	elementColor[k] = vec4f( rf( at ), rf( at + 1u ), rf( at + 2u ), rf( at + 3u ) * rf( R + ${RR_OPACITY}u ) );
 }
 
-// A point onto the chain unless it sits on its last one (AF9020: an axis
-// must move by more than COINCIDENT; AF8E80, AF73A0: by at least it).
-fn addDistinct( p: vec3f, color: vec4f, width: f32 ) {
-	if ( chainCount >= MAX_POINTS ) { return; }
-	if ( chainCount > 0 ) {
-		let step = abs( p - chainPosition[chainCount - 1] );
-		let moved = select( any( step >= vec3f( COINCIDENT ) ), any( step > vec3f( COINCIDENT ) ), spline );
-		if ( !moved ) { return; }
+// Whether p moved off the chain's last point (AF9020: an axis must move by
+// more than COINCIDENT; AF8E80, AF73A0: by at least it).
+fn moved( last: vec3f, p: vec3f ) -> bool {
+	let step = abs( p - last );
+	return select( any( step >= vec3f( COINCIDENT ) ), any( step > vec3f( COINCIDENT ) ), spline );
+}
+
+// Element i onto the chain at used with count points, unless it is full or
+// i sits on its last point; the new count.
+fn appendPoint( used: u32, count: u32, i: u32 ) -> u32 {
+	if ( count >= MAX_POINTS ) { return count; }
+	if ( count > 0u && !moved( elementAt[chain[used + count - 1u]].xyz, elementAt[i].xyz ) ) { return count; }
+	chain[used + count] = i;
+	return count + 1u;
+}
+
+// Group k's live elements as a chain from used; its point count.
+fn chainOf( k: u32, used: u32 ) -> u32 {
+	var count = 0u;
+	for ( var i = i32( k ); i >= 0; i = nextOf[i] ) {
+		if ( elementLive[i] != 0u ) { count = appendPoint( used, count, u32( i ) ); }
 	}
-	chainPosition[chainCount] = p;
-	chainColor[chainCount] = color;
-	chainWidth[chainCount] = width;
-	chainCount++;
+	return count;
 }
 
-fn control( k: i32 ) -> i32 { return clamp( k - 1, 0, chainCount - 1 ); }
+// Each group's chain, kept as a strip when it has two points and fits the
+// row's points (AF80E0), in group order.
+fn linkStrips( count: u32 ) {
+	var used = 0u;
+	var out = 0u;
+	var made = 0u;
+	let flat = length( right ) < MIN_LENGTH || length( up ) < MIN_LENGTH;
+	for ( var k = 0u; k < count; k++ ) {
+		if ( leads[k] == 0u ) { continue; }
+		let points = chainOf( k, used );
+		let drawn = select( points, ( points - 1u ) * 3u + 1u, spline && points > 0u );
+		if ( flat || points < 2u || out + drawn + 2u > limit || made >= MAX_STRIPS ) { continue; }
+		strips[made] = vec4u( used, points, out, drawn );
+		made++;
+		used += points;
+		out += drawn + 2u;
+	}
+	stripCount = made;
+}
 
-// Drawn point j of the chain: its own, or the uniform cubic B-spline at
+fn chainPoint( strip: vec4u, k: i32 ) -> u32 { return chain[strip.x + u32( clamp( k, 0, i32( strip.y ) - 1 ) )]; }
+
+// Drawn point j of strip's chain: its own, or the uniform cubic B-spline at
 // thirds with linear colour (quantized to 8 bits) and width.
-fn drawnPoint( j: i32 ) -> Point {
-	if ( !spline ) { return Point( chainPosition[j], chainColor[j], chainWidth[j] ); }
-	if ( j >= ( chainCount - 1 ) * 3 ) {
-		let last = chainCount - 1;
-		return Point( chainPosition[last], chainColor[last], chainWidth[last] );
+fn drawnPoint( strip: vec4u, j: i32 ) -> Point {
+	let count = i32( strip.y );
+	if ( !spline || j >= ( count - 1 ) * 3 ) {
+		let e = chainPoint( strip, select( j, count - 1, spline ) );
+		return Point( elementAt[e].xyz, elementColor[e], elementAt[e].w );
 	}
 	let i = j / 3;
 	let t = f32( j % 3 ) / 3.0;
@@ -219,12 +349,12 @@ fn drawnPoint( j: i32 ) -> Point {
 	let w1 = ( 3.0 * t3 - 6.0 * t2 + 4.0 ) / 6.0;
 	let w2 = ( -3.0 * t3 + 3.0 * t2 + 3.0 * t + 1.0 ) / 6.0;
 	let w3 = t3 / 6.0;
-	let c1 = control( i + 1 );
-	let c2 = control( i + 2 );
-	let p = chainPosition[control( i )] * w0 + chainPosition[c1] * w1 + chainPosition[c2] * w2 +
-		chainPosition[control( i + 3 )] * w3;
-	let color = trunc( ( chainColor[c1] * ( 1.0 - t ) + chainColor[c2] * t ) * 255.0 ) / 255.0;
-	return Point( p, color, chainWidth[c1] * ( 1.0 - t ) + chainWidth[c2] * t );
+	let c1 = chainPoint( strip, i );
+	let c2 = chainPoint( strip, i + 1 );
+	let p = elementAt[chainPoint( strip, i - 1 )].xyz * w0 + elementAt[c1].xyz * w1 + elementAt[c2].xyz * w2 +
+		elementAt[chainPoint( strip, i + 2 )].xyz * w3;
+	let color = trunc( ( elementColor[c1] * ( 1.0 - t ) + elementColor[c2] * t ) * 255.0 ) / 255.0;
+	return Point( p, color, elementAt[c1].w * ( 1.0 - t ) + elementAt[c2].w * t );
 }
 
 fn projected( p: vec3f ) -> vec2f {
@@ -234,98 +364,100 @@ fn projected( p: vec3f ) -> vec2f {
 	return clip.xy / w;
 }
 
-fn writeVertex( p: vec3f, color: vec4f, uv: vec2f ) {
-	let at = outVertex * ${RIBBON_VERTEX_FLOATS}u;
-	vertices[at] = p.x; vertices[at + 1u] = p.y; vertices[at + 2u] = p.z;
-	vertices[at + 3u] = 0.0; vertices[at + 4u] = 1.0; vertices[at + 5u] = 0.0;
-	vertices[at + 6u] = uv.x; vertices[at + 7u] = uv.y;
-	vertices[at + 8u] = color.x; vertices[at + 9u] = color.y; vertices[at + 10u] = color.z;
-	vertices[at + 11u] = color.w;
-	vertices[at + 12u] = 0.0; vertices[at + 13u] = 0.0;
-	outVertex++;
-	lastVertex = p;
+// Drawn point j of strip widened across the screen-space direction of its
+// neighbours.
+fn edgeOf( strip: vec4u, j: i32 ) -> Edge {
+	let points = i32( strip.w );
+	let p = drawnPoint( strip, j );
+	let before = drawnPoint( strip, max( 0, j - 1 ) ).position;
+	let after = drawnPoint( strip, min( points - 1, j + 1 ) ).position;
+	let d = projected( before ) - projected( after );
+	let side = right / length( right ) * d.y - up / length( up ) * d.x;
+	let size = length( side );
+	var offset = vec3f( 0.0 );
+	if ( size > MIN_LENGTH ) { offset = side / size * p.width; }
+	return Edge( p.position, offset, p.color );
 }
 
-// A collapsed point at p: its segments have no area.
-fn collapsed( p: vec3f ) {
-	writeVertex( p, vec4f( 0.0 ), vec2f( 0.0 ) );
-	writeVertex( p, vec4f( 0.0 ), vec2f( 0.0 ) );
-	written++;
+// Strip's last vertex: its last point's lower edge.
+fn stripEnd( strip: vec4u ) -> vec3f {
+	let edge = edgeOf( strip, i32( strip.w ) - 1 );
+	return edge.position - edge.offset;
 }
 
-// The chain as a strip (AF80E0), between collapsed points.
-fn strip() {
-	let points = select( chainCount, ( chainCount - 1 ) * 3 + 1, spline );
-	if ( chainCount < 2 || written + u32( points ) + 2u > limit ) { return; }
-	let r = vec3f( view[0].x, view[1].x, view[2].x );
-	let u = vec3f( view[0].y, view[1].y, view[2].y );
-	let rl = length( r );
-	let ul = length( u );
-	if ( rl < MIN_LENGTH || ul < MIN_LENGTH ) { return; }
-	for ( var j = 0; j < points; j++ ) {
-		let p = drawnPoint( j );
-		let before = drawnPoint( max( 0, j - 1 ) ).position;
-		let after = drawnPoint( min( points - 1, j + 1 ) ).position;
-		let d = projected( before ) - projected( after );
-		let side = r / rl * d.y - u / ul * d.x;
-		let size = length( side );
-		var offset = vec3f( 0.0 );
-		if ( size > MIN_LENGTH ) { offset = side / size * p.width; }
-		let v = f32( j ) / f32( max( 1, points - 1 ) );
-		if ( j == 0 ) { collapsed( p.position + offset ); }
-		writeVertex( p.position + offset, p.color, vec2f( v, 0.0 ) );
-		writeVertex( p.position - offset, p.color, vec2f( v, 1.0 ) );
-		written++;
+fn writeVertex( at: u32, p: vec3f, color: vec4f, uv: vec2f ) {
+	let f = at * ${RIBBON_VERTEX_FLOATS}u;
+	vertices[f] = p.x; vertices[f + 1u] = p.y; vertices[f + 2u] = p.z;
+	vertices[f + 3u] = 0.0; vertices[f + 4u] = 1.0; vertices[f + 5u] = 0.0;
+	vertices[f + 6u] = uv.x; vertices[f + 7u] = uv.y;
+	vertices[f + 8u] = color.x; vertices[f + 9u] = color.y; vertices[f + 10u] = color.z;
+	vertices[f + 11u] = color.w;
+	vertices[f + 12u] = 0.0; vertices[f + 13u] = 0.0;
+}
+
+// Output point q collapsed at p: its segments have no area.
+fn collapsed( q: u32, p: vec3f ) {
+	writeVertex( outVertex + q * 2u, p, vec4f( 0.0 ), vec2f( 0.0 ) );
+	writeVertex( outVertex + q * 2u + 1u, p, vec4f( 0.0 ), vec2f( 0.0 ) );
+}
+
+// The strip output point q falls in, or NO_STRIP past the last.
+fn stripAt( q: u32, count: u32 ) -> u32 {
+	for ( var k = 0u; k < count; k++ ) {
+		if ( q < strips[k].z + strips[k].w + 2u ) { return k; }
 	}
-	collapsed( lastVertex );
+	return NO_STRIP;
 }
 
-// Whether order[k]'s parent names no earlier element.
-fn opensGroup( k: i32 ) -> bool {
-	let parent = si( sl( order[k], ${I.SL_PARENT}u ) );
-	for ( var i = 0; i < k; i++ ) {
-		if ( si( sl( order[i], ${I.SL_PARENT}u ) ) == parent ) { return false; }
+// Output point q: a strip's opening or closing collapsed point, a drawn
+// point's two edges, or the run's padding at the last vertex written.
+fn writePoint( q: u32, count: u32 ) {
+	let k = stripAt( q, count );
+	if ( k == NO_STRIP ) {
+		var last = vec3f( 0.0 );
+		if ( count > 0u ) { last = stripEnd( strips[count - 1u] ); }
+		collapsed( q, last );
+		return;
 	}
-	return true;
-}
-
-// Group k's chain, stripped.
-fn group( k: i32, total: i32, n: u32, blend: f32 ) {
-	let parent = si( sl( order[k], ${I.SL_PARENT}u ) );
-	let first = ei( n, ${I.E_BASE}u );
-	let ticks = pw( ${I.PLAN_RIBBONS}u ) + u32( ei( n, ${I.E_RIBBONS}u ) ) * ${RIBBON_TICK}u;
-	chainCount = 0;
-	for ( var i = k; i < total; i++ ) {
-		let s = order[i];
-		if ( si( sl( s, ${I.SL_PARENT}u ) ) != parent ) { continue; }
-		pushElement( s, ticks + u32( s - first ) * ${RIBBON_TICK}u, blend );
+	let strip = strips[k];
+	let along = q - strip.z;
+	if ( along == strip.w + 1u ) {
+		collapsed( q, stripEnd( strip ) );
+		return;
 	}
-	strip();
+	let j = i32( max( along, 1u ) - 1u );
+	let edge = edgeOf( strip, j );
+	if ( along == 0u ) {
+		collapsed( q, edge.position + edge.offset );
+		return;
+	}
+	let v = f32( j ) / f32( max( 1, i32( strip.w ) - 1 ) );
+	writeVertex( outVertex + q * 2u, edge.position + edge.offset, edge.color, vec2f( v, 0.0 ) );
+	writeVertex( outVertex + q * 2u + 1u, edge.position - edge.offset, edge.color, vec2f( v, 1.0 ) );
 }
 
 @compute @workgroup_size( ${RIBBON_WORKGROUP} )
-fn main( @builtin( global_invocation_id ) id: vec3u ) {
-	if ( id.x >= rows[0] ) { return; }
-	R = ${RIBBON_HEADER}u + id.x * ${RIBBON_ROW_WORDS}u;
-	for ( var c = 0u; c < 4u; c++ ) {
-		let at = R + ${RR_VIEW}u + c * 4u;
-		view[c] = vec4f( rf( at ), rf( at + 1u ), rf( at + 2u ), rf( at + 3u ) );
-	}
-	P = rows[R + ${RR_PLAN}u];
-	S = rows[R + ${RR_STATE}u];
-	D = rows[${RIBBON_DESCRIPTORS}u] + rows[R + ${RR_DESCRIPTOR}u];
-	spline = rows[R + ${RR_SPLINE}u] != 0u;
-	outVertex = rows[R + ${RR_VERTEX}u];
-	limit = rows[R + ${RR_POINTS}u];
-	written = 0u;
-	lastVertex = vec3f( 0.0 );
+fn main( @builtin( workgroup_id ) group: vec3u, @builtin( local_invocation_index ) local: u32 ) {
+	if ( group.x >= rows[0] ) { return; }
+	loadRow( group.x );
 	let n = rows[R + ${RR_EMITTER}u];
-	let blend = clamp( rf( R + ${RR_FRACTION}u ), 0.0, 1.0 );
-	var total = 0;
-	if ( n != ${EMPTY_RIBBON_ROW}u ) { total = orderElements( n ); }
-	for ( var k = 0; k < total; k++ ) {
-		if ( opensGroup( k ) ) { group( k, total, n, blend ); }
+	if ( local == 0u ) { atomicStore( &found, 0u ); }
+	workgroupBarrier();
+	gather( local, n );
+	workgroupBarrier();
+	if ( local == 0u ) { settle( n ); }
+	let count = workgroupUniformLoad( &elementCount );
+	for ( var i = local; i < count; i += WORKGROUP ) { gatheredBirth[i] = si( sl( gathered[i], ${I.SL_BIRTH}u ) ); }
+	workgroupBarrier();
+	for ( var i = local; i < count; i += WORKGROUP ) { rank( i, count ); }
+	workgroupBarrier();
+	for ( var k = local; k < count; k += WORKGROUP ) {
+		link( k, count );
+		evaluate( k, n );
 	}
-	while ( written < limit ) { collapsed( lastVertex ); }
+	workgroupBarrier();
+	if ( local == 0u ) { linkStrips( count ); }
+	let made = workgroupUniformLoad( &stripCount );
+	for ( var q = local; q < limit; q += WORKGROUP ) { writePoint( q, made ); }
 }
 `;

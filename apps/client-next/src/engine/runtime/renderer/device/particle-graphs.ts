@@ -68,7 +68,6 @@ import {
 	RIBBON_HEADER,
 	RIBBON_ROW_WORDS,
 	RIBBON_VERTEX_FLOATS,
-	RIBBON_WORKGROUP,
 	RR_DESCRIPTOR,
 	RR_EMITTER,
 	RR_FOLLOW,
@@ -494,8 +493,8 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 			page.rows[0] = page.rowCount;
 			page.rows[RIBBON_DESCRIPTORS] = page.rowWords;
 			page.rowBuffer = upload( page.rowBuffer, page.rows, words, label );
-			const groups = Math.ceil( page.rowCount / RIBBON_WORKGROUP );
-			dispatch( pass, ribbonPipeline!, [ planBuffer, page.buffer, page.rowBuffer, output ], groups );
+			// One workgroup a row (particle-ribbon-shader.ts).
+			dispatch( pass, ribbonPipeline!, [ planBuffer, page.buffer, page.rowBuffer, output ], page.rowCount );
 			page.rowCount = 0;
 			page.rowWords = RIBBON_HEADER;
 			page.descriptorWords = 0;
