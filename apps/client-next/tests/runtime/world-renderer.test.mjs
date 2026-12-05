@@ -509,7 +509,10 @@ test("pending indexes match full readiness scans through asset arrival, replacem
 							pending = { ...pending, groups: pending.groups.map( g => ({ ...g, done: false }) ) };
 						}
 					} else {
-						let budget = 8;
+						// Eight groups a frame behind a drawn scene; behind a loading
+						// screen (no scene, or one without groups) every ready group
+						// (world-loading-slice.ts).
+						let budget = current?.groups.length ? 8 : Infinity;
 						for (
 							const g of pending?.groups ?? []
 						) {

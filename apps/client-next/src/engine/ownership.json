@@ -278,6 +278,7 @@
     "src/engine/runtime/renderer/world/world-selections.ts": "src/engine/runtime/renderer/world/world.ts",
     "src/engine/runtime/renderer/world/world-scenes.ts": "src/engine/runtime/renderer/world/world.ts",
     "src/engine/runtime/renderer/world/world-admission.ts": "src/engine/runtime/renderer/world/world.ts",
+    "src/engine/runtime/renderer/world/world-loading-slice.ts": "src/engine/runtime/renderer/world/world.ts",
     "src/engine/runtime/world/region-catalog.ts": "src/engine/runtime/world/world.ts",
     "src/engine/runtime/world/future-scene.ts": "src/engine/runtime/world/world.ts",
     "src/engine/runtime/renderer/world/world-admission-index.ts": "src/engine/runtime/renderer/world/world.ts",

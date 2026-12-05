@@ -31,12 +31,14 @@ import { instanceSelection, type WorldSelections } from "./world-selections";
 import { createAdmissionIndex } from "./world-admission-index";
 import { warmPicking } from "./world-pick-warm";
 import { selectionDemand } from "./world-selection-demand";
+import { createLoadingSlice } from "./world-loading-slice";
 
-// GPU geometry bytes admitted per frame while a scene loads. A region's
-// terrain arrives as a few megabytes; spreading it keeps crossings smooth.
-// At least one group is admitted each frame, whatever its size.
+// GPU geometry bytes admitted per frame while a scene loads behind a drawn
+// one. A region's terrain arrives as a few megabytes; spreading it keeps
+// crossings smooth. At least one group is admitted each frame, whatever
+// its size. Behind a loading screen only the loading slice bounds a frame.
 const UPLOAD_BYTES_PER_FRAME = 4 << 20;
-// Groups admitted per frame at most.
+// Groups admitted per frame at most behind a drawn scene.
 const UPLOAD_GROUPS_PER_FRAME = 8;
 // A packed vertex's bytes (packGeometryVertices), per three position words.
 const VERTEX_BYTES = 56;
@@ -79,6 +81,7 @@ createWorldAdmission
 export function createWorldAdmission( ports: AdmissionPorts ) {
 	const images = ports.images, draws = ports.draws;
 	const waits = createAdmissionIndex();
+	const loading = createLoadingSlice();
 	let decals: readonly string[] = [];
 
 	/*
@@ -193,6 +196,31 @@ export function createWorldAdmission( ports: AdmissionPorts ) {
 
 	/*
 	================
+	drawsWorld
+
+	Whether a drawn scene is on screen. The renderer holds an empty scene
+	(no groups) while nothing is drawn: a loading screen.
+	================
+	*/
+	function drawsWorld(): boolean {
+		return (ports.scenes.current()?.groups.length ?? 0) > 0;
+	}
+
+	/*
+	================
+	allowance
+
+	The work this frame gives the pending scene: the frame's optional
+	allowance behind a drawn scene, the loading slice behind a loading
+	screen (world-loading-slice.ts).
+	================
+	*/
+	function allowance( drawn: boolean ): FrameWork | undefined {
+		return drawn ? ports.frameWork() : loading.begin();
+	}
+
+	/*
+	================
 	upload
 
 	This frame's share of the pending scene's groups; true when the scene
@@ -202,9 +230,9 @@ export function createWorldAdmission( ports: AdmissionPorts ) {
 	function upload( geometry: GeometryCommands, textures: ImageCommands ): boolean {
 		const pending = ports.scenes.pending();
 		if ( !pending ) return false;
-		const frameWork = ports.frameWork();
+		const drawn = drawsWorld(), frameWork = allowance( drawn );
 		ports.camera.prepare( pending, frameWork );
-		let groups = UPLOAD_GROUPS_PER_FRAME, bytes = UPLOAD_BYTES_PER_FRAME;
+		let groups = drawn ? UPLOAD_GROUPS_PER_FRAME : Infinity, bytes = drawn ? UPLOAD_BYTES_PER_FRAME : Infinity;
 		for ( const group of waits.ready() ) {
 			if ( !groups-- || bytes <= 0 || (frameWork && frameWork.remaining() <= 0) ) break;
 			const started = frameWork ? performance.now() : 0;

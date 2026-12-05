@@ -243,9 +243,14 @@ test("a hidden tab releases a superseded pending scene's draws without a frame (
 	const textures = { upload: () => ({}), release() {} };
 	const world = createWorldRenderer();
 	world.camera( { eye: [ 0, 0, 0 ], target: [ 0, 0, -1 ], near: 1, far: 1000, fov: Math.PI / 3 } );
+	// A drawn scene first: behind it a pending scene admits a bounded share
+	// per frame (behind a loading screen it would take every ready group).
+	world.scene( frontendScene( "drawn" ) );
+	world.prepare( geometry, textures, 1, 0 );
+	assert.equal( world.stats().sceneId, "drawn" );
 	world.scene( wideScene( "wide", 12 ) );
 	world.prepare( geometry, textures, 1, 0 );
-	assert.equal( world.stats().sceneId, null, "the wide scene is still pending after one budgeted prepare" );
+	assert.equal( world.stats().sceneId, "drawn", "the wide scene is still pending after one budgeted prepare" );
 	world.scene( frontendScene( "next" ) );
 	assert.equal( released.length, 0, "nothing released yet: no further prepare ran, exactly a hidden tab" );
 	// The maintenance drain replaces the release half of the prepare that
@@ -255,7 +260,9 @@ test("a hidden tab releases a superseded pending scene's draws without a frame (
 	const drained = released.length;
 	world.prepare( geometry, textures, 1, 0 );
 	assert.equal( world.stats().sceneId, "next", "the world still commits after the out-of-frame drain" );
-	assert.equal( released.length, drained, "the later prepare releases nothing the drain already took" );
+	// Committing "next" retires the drawn scene (its one draw), and nothing
+	// the drain already took.
+	assert.equal( released.length, drained + 1, "the later prepare releases nothing the drain already took" );
 });
 
 test("the title stage settles once ready and loads its scene again after a loss", () => {
