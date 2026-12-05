@@ -28,6 +28,7 @@ variant files an earlier build left on disk join no group.
 import { CLIENT_PUBLIC_ROOT } from "../lib/generatedRoot.mjs";
 import path from "node:path";
 import { listPublicAssetFiles } from "./assetPacks.mjs";
+import { outdoorMemberOrder } from "./world/outdoorPackOrder.mjs";
 import {
 	collectDedicatedModelGroups,
 	IMAGE_ASSET_EXTENSIONS,
@@ -354,6 +355,8 @@ export async function collectAssetPackGroups( {
 			name: "outdoor-world",
 			load: "manual",
 			targetBytes: OUTDOOR_WORLD_PACK_TARGET_BYTES,
+			// One scene's files in a few adjacent blocks (outdoorPackOrder.mjs).
+			order: includeOutdoorWorld ? await outdoorMemberOrder( publicRoot ?? CLIENT_PUBLIC_ROOT ) : null,
 			files: [ ...outdoorCompressedJson, ...outdoorRawJson, ...outdoorImages ]
 		}
 	];

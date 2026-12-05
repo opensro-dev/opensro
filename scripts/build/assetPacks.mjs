@@ -214,10 +214,10 @@ async function buildAssetPackGroup( build, group ) {
 	} );
 	// One member per content; the other paths of it are aliases (#5038).
 	const { members, aliases } = collapseRepeats( files, name );
-	const ownDir = toPublicAssetPath( build.outputRoot, build.root );
+	if ( group.order ) orderMembers( members, group.order );
 	const plans = planPackLayout( {
 		files: members,
-		baseline: baselinePacksOf( build.baselineIndex, name, ownDir ),
+		baseline: orderedBaseline( build, name, group.order ),
 		targetBytes
 	} );
 	for ( const plan of plans ) build.counters[plan.kept ? "kept" : "fresh"] += 1;
@@ -231,9 +231,43 @@ async function buildAssetPackGroup( build, group ) {
 		targetBytes,
 		assetCount: members.length,
 		totalBytes: members.reduce( ( sum, file ) => sum + file.bytes, 0 ),
+		...(group.order ? { order: group.order.name } : {}),
 		packs: results.map( result => result.packEntry )
 	};
 	return { groupIndex, assets: results.flatMap( result => result.assetRows ), aliases };
+}
+
+/*
+================
+orderMembers
+
+A group with a member order (world/outdoorPackOrder.mjs) lays its members
+out by rank, then path; a member the order does not rank follows the
+ranked ones, in path order.
+================
+*/
+function orderMembers( members, order ) {
+	const rankOf = new Map( members.map( member => [ member, order.rank( member.publicPath ) ?? Infinity ] ) );
+	members.sort( ( left, right ) =>
+		rankOf.get( left ) - rankOf.get( right ) || compareText( left.publicPath, right.publicPath )
+	);
+}
+
+/*
+================
+orderedBaseline
+
+The group's baseline packs, when the baseline laid the group out under
+the same member order. A baseline pack whose members are unchanged keeps
+its members and their order (assetPackLayout.mjs), so a new order would
+never reach a group whose members did not change: its baseline is
+dropped and the group repacked once under the new order.
+================
+*/
+function orderedBaseline( build, name, order ) {
+	const row = build.baselineIndex?.groups?.find( candidate => candidate.name === name );
+	if ( (row?.order ?? null) !== (order?.name ?? null) ) return null;
+	return baselinePacksOf( build.baselineIndex, name, toPublicAssetPath( build.outputRoot, build.root ) );
 }
 
 /*
