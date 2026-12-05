@@ -7959,6 +7959,18 @@ export function createUi( ports: UiPorts ) {
 		resourceFailure: () => (worldShown ? null : resources.failure()) ?? null,
 		/*
 		================
+		frontendArtReady
+
+		The title has been rendered for this loading screen (its phase and
+		generation) and every image the UI demands is resident: the screen
+		behind the loading screen may show.
+		================
+		*/
+		frontendArtReady( phase: string, generation: number ) {
+			return title.rendered( phase, generation ) && resources.demandResident();
+		},
+		/*
+		================
 		entryReady
 
 		Basic HUD and Help artwork must be decoded before releasing world entry.
@@ -14462,7 +14474,10 @@ export function createUi( ports: UiPorts ) {
 			}
 			if ( loading ) {
 				blocks.push( full );
-				if ( loading.startup && next.frontend ) {
+				// Every frontend loading screen renders the screen behind it for
+				// its art alone: the dock's bars and buttons are resident before
+				// the dock shows (frontendArtReady holds the screen until then).
+				if ( (loading.startup || frontendLoading) && next.frontend ) {
 					const output = title.render( next.frontend, {
 						w,
 						h,

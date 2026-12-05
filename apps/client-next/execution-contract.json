@@ -1377,7 +1377,10 @@
 			"provider": "src/engine/runtime/runtime.ts",
 			"functions": [
 				"callback:createFrontend:4",
-				"callback:createFrontend:3"
+				"callback:createFrontend:3",
+				"dock",
+				"creation",
+				"art"
 			]
 		},
 		{
@@ -7571,8 +7574,8 @@
 		{
 			"file": "src/engine/runtime/runtime.ts",
 			"function": "frame",
-			"sourceSha256": "86afa7ab862f9520d0454d9dc7f6d02b0a655607d5676b6f53ebcf37663a8553",
-			"reason": "AEBD90 synchronously waits for visibility before AEC180 advances EFP ticks. The browser issues the GPU readback from the frame, but the answer is delivered between frames and folded into the next frame's advance: AEC0D0 ramps alpha at 1.5 per ms, so consuming it a frame late changes nothing visible, and no frame waits for the queue to drain (#2573). Ordinary frames issue no readback at all. A hidden frame renders only while a load awaits scene admission - a world entry awaiting game-ready, or a post-login frontend loading phase (loading-dock, loading-create, loading-race: their completion gate waits on the stage the renderer admits, and the frontend's stall watch runs on the step clock these frames advance) - under the same delivery: native keeps updating while inactive (A0F430 OnUpdate; A11650 skips drawing) and finishes loading in CPSMission_OnUpdate (728E10). A visible window that gets no RAF for STARVED_FRAME_MS runs the same delivery-paced maintenance frames. Device disposal cancels pending mapping. Startup also hands the asset owner the device texture features once (port-only texture variants), outside the frame. The frame suspends its CPU-time measurement across the awaited readback and resumes it after (port-only frame budget, #5619): only the measurement changes, never when the readback is issued or delivered.",
+			"sourceSha256": "f97bb4b1e2a6b4e38048ed59d6502fea094bf8845915e88e514a2450b0a5ec58",
+			"reason": "AEBD90 synchronously waits for visibility before AEC180 advances EFP ticks. The browser issues the GPU readback from the frame, but the answer is delivered between frames and folded into the next frame's advance: AEC0D0 ramps alpha at 1.5 per ms, so consuming it a frame late changes nothing visible, and no frame waits for the queue to drain (#2573). Ordinary frames issue no readback at all. A hidden frame renders only while a load awaits scene admission - a world entry awaiting game-ready, or a post-login frontend loading phase (loading-dock, loading-create, loading-race: their completion gate waits on the stage the renderer admits, and the frontend's stall watch runs on the step clock these frames advance) - under the same delivery: native keeps updating while inactive (A0F430 OnUpdate; A11650 skips drawing) and finishes loading in CPSMission_OnUpdate (728E10). A visible window that gets no RAF for STARVED_FRAME_MS runs the same delivery-paced maintenance frames. Device disposal cancels pending mapping. Startup also hands the asset owner the device texture features once (port-only texture variants), outside the frame. The frame suspends its CPU-time measurement across the awaited readback and resumes it after (port-only frame budget, #5619): only the measurement changes, never when the readback is issued or delivered. The frontend step reads its loading gate's outside facts through one readiness record built once (the dock's characters, the creation preview, the UI's art for the screen behind a loading screen): an argument of the same call, in the same place.",
 			"evidence": "tests/fixtures/native/bsr-query-native.json",
 			"nativeFunction": 11451792,
 			"tests": [

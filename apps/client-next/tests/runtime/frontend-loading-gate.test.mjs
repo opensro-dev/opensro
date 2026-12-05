@@ -121,7 +121,8 @@ test("world emitters beside the creation preview never hold the creation load", 
 	};
 	const frontend = createFrontend( assets, renderer, "http://fixture.invalid", () => {} );
 	let now = 0, creationReady = false, session = { phase: "signed-out", revision: 1, characters: [] };
-	const step = () => frontend.step( session, now += 100, true, creationReady );
+	const step = () =>
+		frontend.step( session, now += 100, { dock: () => true, creation: () => creationReady, art: () => true } );
 	for ( let i = 0; i < 20 && frontend.snapshot().phase !== "intro"; i++ ) step();
 	frontend.reveal();
 	for ( let i = 0; i < 6; i++ ) step();

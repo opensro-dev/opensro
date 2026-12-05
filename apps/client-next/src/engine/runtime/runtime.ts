@@ -58,7 +58,7 @@ import { isDeviceCreationRefusal } from "@/engine/foundation/rendering/device-re
 import { sampleWorldClock } from "@/engine/foundation/gameplay/world-clock";
 import type { UniqueNotifySettings } from "@/engine/foundation/gameplay/unique-status";
 import { createNavigationStream } from "./navigation/navigation";
-import { createFrontend } from "./frontend/frontend";
+import { createFrontend, type FrontendReadiness } from "./frontend/frontend";
 import { createUi } from "./ui/ui";
 import { createAudio } from "./audio/audio";
 import { createCharacterPresentation } from "./characters/characters";
@@ -304,6 +304,13 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 			() => audio.uiSound( "message" )
 		)
 	);
+	// What the frontend's loading screens wait on beyond its own stage
+	// (frontend.ts FrontendReadiness): built once, read every step.
+	const frontendReadiness: FrontendReadiness = {
+		dock: () => characters.dockReady(),
+		creation: () => characters.previewReady(),
+		art: ( phase, generation ) => ui.frontendArtReady( phase, generation )
+	};
 	const sessions = createSessionCommands( {
 		session: command => simulation.session( command ),
 		startEntry: () => frontend.start(),
@@ -1144,7 +1151,7 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 			if ( !simulationHealthy() ) return;
 			const listener = presentation.gameplay()?.pose;
 			sounds.play( presentation.takeSounds(), now, clock.timeMs(), listener );
-			const frontendState = frontend.step( sessionState, now, characters.dockReady(), characters.previewReady() );
+			const frontendState = frontend.step( sessionState, now, frontendReadiness );
 			const phase = frontendState.phase;
 			publication.settle( phase );
 			presentScene( frontendState );

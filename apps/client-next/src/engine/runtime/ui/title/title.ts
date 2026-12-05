@@ -70,6 +70,9 @@ export function createTitleUi(
 ) {
 	const resources = createTitleResources( assets, base );
 	const fades: TitleFades = { list: 0, lastTime: null, names: new Map(), race: new Array( RACE_COUNT ).fill( 0 ) };
+	// The last frame rendered: its phase, generation and whether its screen
+	// had what it draws from.
+	const last: LastRender = { phase: "", generation: -1, ready: false };
 	return {
 		/*
 		================
@@ -104,7 +107,22 @@ export function createTitleUi(
 		================
 		*/
 		render( state: FrontendSnapshot, view: TitleView ) {
-			return renderTitle( { resources, fades, later: later() }, state, view );
+			const drawn = renderTitle( { resources, fades, later: later() }, state, view );
+			last.phase = state.phase;
+			last.generation = state.generation;
+			last.ready = drawn.ready;
+			return drawn;
+		},
+		/*
+		================
+		rendered
+
+		True once a frame of this phase and generation was rendered with its
+		screen's data: its image demand is then the screen's whole demand.
+		================
+		*/
+		rendered( phase: string, generation: number ) {
+			return last.ready && last.phase === phase && last.generation === generation;
 		},
 		/*
 		================
@@ -115,6 +133,17 @@ export function createTitleUi(
 			resources.dispose();
 		}
 	};
+}
+
+/*
+================
+LastRender
+================
+*/
+interface LastRender {
+	phase: string;
+	generation: number;
+	ready: boolean;
 }
 
 /*
