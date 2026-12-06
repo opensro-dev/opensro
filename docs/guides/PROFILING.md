@@ -254,6 +254,49 @@ the milliseconds per frame of the UI step, the UI geometry (`frame.ts`
 draw), its finish and the whole renderer frame. The gallery has no world
 and no live actors: nameplates and chat under load need fps-bench.
 
+### What the presentation costs per frame
+
+```
+node tools/perf/bench/presentation-time-bench.mjs [--warmup N] [--frames N] [--seed N] [scenario ...]
+```
+
+Steps census sessions (`tools/perf/presentation/scenarios.mjs`, default
+`standing` and `walkers`) through the presentation harness with
+`gpuBones`, so CPU poses defer as in a browser with WebGPU, and profiles
+the measured frames with the V8 inspector: each presentation owner's
+inclusive milliseconds per frame, beside the wall time per stepped
+frame. The default warmup (1500 frames) lets a standing crowd finish
+resolving and decoding; a shorter window reads the settle storm, not
+the crowd. The harness records every frame's outputs as it steps, which
+a live frame does not pay, and the profiler inflates what remains: read
+the owners as shares, not as live milliseconds.
+
+This is the census fullplan2 P1.4 asked for before any presentation job
+system. Recorded by hand in #5656 (main at b5a6f23d6, whole sessions,
+harness recording excluded), profiled milliseconds per frame:
+
+| standing (crowd with weapon glows) | |
+|---|---|
+| total client presentation | 17.6 |
+| `simulateEmitters` / `advanceEmitter` | 3.5 |
+| of it: `holderSocket` -> `socket` (bone-chain settle for the emitter's holder) | 2.1 |
+| of it: particle graph advance | 0.9 |
+| `prepareGroup` (batch planning and row writes) | 3.5 |
+| `presentActors` (`actor-presentation present`) | 2.9 |
+| `actor-motion present` | 1.7 |
+| `actor-appearance resolve` | 1.1 |
+
+`walkers` totals 4.4 with no single item above 0.7. The verdict: no
+worker pilot yet. The one coherent block, the emitter socket settle,
+feeds the same frame's draw - moving it to a worker means a synchronous
+wait on the render path or attachments a frame behind their holder.
+The best replaceable candidate, the particle graph advance at about
+0.9 of 17.6, is under the bar a worker's transfer cost needs. Revisit
+only after the P0.4 live crowd baseline (fps-bench at `crowd`) re-ranks
+the shares, and only for an independent, replaceable workload that
+passes about 1 ms/frame live; particle simulation may belong to GPU
+particles instead of a worker.
+
 ### What one WebGPU call costs
 
 ```
