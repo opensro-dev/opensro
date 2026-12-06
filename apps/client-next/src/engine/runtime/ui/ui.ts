@@ -400,6 +400,7 @@ import { createStyriaHud } from "./hud/styria-hud";
 import { createBattleArenaHud } from "./hud/battle-arena-hud";
 import { createCollectionBookHud } from "./hud/collection-book-hud";
 import {
+	COLLECTION_BOOK_CLOSE_ID,
 	collectionBookPictures,
 	collectionBookStorySize,
 	collectionBookView,
@@ -7290,7 +7291,10 @@ export function createUi( ports: UiPorts ) {
 				!view.gameplay.inventoryPending &&
 				(container === "bag" || container === "storage" || container === "cos")
 			) sendGameplay( { kind: "inventory-sort", container, gid: container === "cos" ? cosGid : undefined } );
-		} else if ( closedPanel( id ) !== undefined || id === "companion-close" || id === "potion-cancel" ) {
+		} else if (
+			closedPanel( id ) !== undefined || id === "companion-close" || id === "potion-cancel" ||
+			id === COLLECTION_BOOK_CLOSE_ID
+		) {
 			confirmDrop = "";
 			confirmAbandon = false;
 			closePanelByPlayer();

@@ -46,6 +46,7 @@ const { createCollectionBook } = await load(
 const { createCollectionBookHud } = await load( "src/engine/runtime/ui/hud/collection-book-hud.ts" );
 const view = await load( "src/engine/runtime/ui/hud/collection-book-view.ts" );
 const {
+	COLLECTION_BOOK_CLOSE_ID,
 	collectionBookPictures,
 	collectionBookStorySize,
 	collectionBookView,
@@ -532,9 +533,13 @@ test("the window draws the themes, the cards and the count", () => {
 			"collection-book-theme:1",
 			"collection-book-theme:2",
 			"collection-book-slot:1",
-			"close-window:Collection Book"
+			COLLECTION_BOOK_CLOSE_ID
 		]
 	);
+	// The HUD chrome's title-bar X owns the panel close id; the window's
+	// own Close must not repeat it, or the frame holds a duplicate control
+	// identity and the runtime stops.
+	assert.ok( !buttons.some( op => op.id === "close-window:Collection Book" ) );
 	assert.equal( buttons[2].label, "Red Tears", "the card is labelled by its display name" );
 
 	const pictures = collectionBookPictures( ops );
@@ -595,7 +600,7 @@ test("the view needs a viewState with a model", () => {
 	} );
 	assert.deepEqual(
 		ops.filter( op => op.kind === "button" ).map( op => op.id ),
-		[ "close-window:Collection Book" ],
+		[ COLLECTION_BOOK_CLOSE_ID ],
 		"no theme or slot without a model; the window's own Close stays"
 	);
 	assert.ok( ops.some( op => op.kind === "text" && op.value === "Theme" ), "the headers still draw" );
@@ -643,7 +648,7 @@ test("the stretch borders, scroll bars and text boards follow the controls' clas
 	for ( const op of lines ) assert.deepEqual( op.clip, body );
 	// Both Close buttons carry their caption on the face: the op loop
 	// draws a button's art, never its label.
-	for ( const id of [ "close-window:Collection Book", "collection-book-story-close" ] ) {
+	for ( const id of [ COLLECTION_BOOK_CLOSE_ID, "collection-book-story-close" ] ) {
 		const button = ops.find( op => op.kind === "button" && op.id === id );
 		assert.ok( button, id );
 		assert.ok(
