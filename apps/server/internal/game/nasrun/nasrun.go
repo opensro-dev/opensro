@@ -146,8 +146,9 @@ keeps refusing what the seal refuses.
 A mall copy follows the later client's own row instead: VSRO
 Media.pk2 itemdata_25000.txt gives every ITEM_MALL_AVATAR_*_NASRUN
 CanSell 1, CanBorrow 223 or 192 (both carry the warehouse bit 0x80)
-and CanDrop 0, with SellPrice 0. Callers read StorableMallCopy and
-SellableMallCopy rather than this.
+and CanDrop 0, with SellPrice 0. Callers read StorableMallCopy rather
+than this; every Spirit, mall copy or not, sells to a merchant for 0
+(action commerceItemSaleAdmitted).
 ================
 */
 func MallCopy(typeFlags uint16, forgeBound, earnedBought bool) bool {
@@ -164,19 +165,6 @@ the owner's own room (npcguildstorage.go keeps it out of the guild's).
 */
 func StorableMallCopy(typeFlags uint16, forgeBound, earnedBought bool) bool {
 	return MallCopy(typeFlags, forgeBound, earnedBought)
-}
-
-/*
-================
-SellableMallCopy
-
-A merchant takes a Spirit only when it is a mall copy and the seal does
-not refuse the sale: an earned-Silk purchase (#4133). Its sell price is
-0, so the sale never turns tokens, or Silk, into gold.
-================
-*/
-func SellableMallCopy(typeFlags uint16, forgeBound, earnedBought bool) bool {
-	return MallCopy(typeFlags, forgeBound, earnedBought) && !forgeBound
 }
 
 /*
