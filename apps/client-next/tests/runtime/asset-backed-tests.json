@@ -106,6 +106,7 @@
 		"inventory-page-navigation.test.mjs",
 		"inventory-sort-button.test.mjs",
 		"item-mall-chrome.test.mjs",
+		"item-mall-wear.test.mjs",
 		"item-tooltip-magic.test.mjs",
 		"job-alias-window.test.mjs",
 		"label-fit-overlaps.test.mjs",
