@@ -19,6 +19,10 @@ time drives it, with no timer of its own.
 // whole budget is under two minutes: a reset outlives the first attempts, and
 // a machine that never recovers still reaches the visible failure.
 const DEVICE_RECOVERY_DELAYS_MS = [ 0, 1000, 2000, 5000, 10000, 30000, 30000, 30000 ] as const;
+// The device-loss wordings (isDeviceLostRejection): the plain sentence, Dawn's
+// bracketed object label, and the instance gone with its GPU process.
+const DEVICE_LOST_PATTERN =
+	/device (was|is|has been) lost|\[device[^\]]*\] is lost|valid external instance reference no longer exists/i;
 // A device that stays up this long has recovered: a loss hours later in the
 // same session starts a fresh budget instead of spending the old one.
 const DEVICE_STABLE_MS = 60000;
@@ -54,11 +58,14 @@ completed.", owner 2026-12-06 after a long hidden tab). The device's own
 lost promise reports the same loss, but a readback in flight can reject
 first, and the first failure is the one kept: matched here, the loss
 takes the recovery path whichever report arrives first. Stringified like
-isOutOfMemoryRefusal.
+isOutOfMemoryRefusal. Dawn words the same loss two more ways (#5894): a
+call on the lost device names it in brackets ("[Device \"label\"] is
+lost."), and a mapAsync whose GPU process went away rejects with "A
+valid external Instance reference no longer exists."; both are the loss.
 ================
 */
 export function isDeviceLostRejection( error: unknown ): boolean {
-	return /device (was|is|has been) lost/i.test( String( error ) );
+	return DEVICE_LOST_PATTERN.test( String( error ) );
 }
 
 /*

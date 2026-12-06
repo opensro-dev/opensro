@@ -103,4 +103,12 @@ test("a readback rejected by a lost device is cured by a new device, like a memo
 	assert.equal( newDeviceCures( "OperationError: Not enough memory left." ), true );
 	assert.equal( newDeviceCures( "GPUValidationError: Invalid BindGroup" ), false );
 	assert.equal( newDeviceCures( "AbortError: The operation was aborted." ), false );
+	// Dawn's other wordings of the same loss (#5894).
+	assert.equal( newDeviceCures( 'GPUValidationError: [Device "world"] is lost.' ), true );
+	assert.equal( newDeviceCures( "[Device] is lost." ), true );
+	assert.equal(
+		newDeviceCures( new DOMException( "A valid external Instance reference no longer exists.", "AbortError" ) ),
+		true
+	);
+	assert.equal( newDeviceCures( '[Texture "shadow"] is destroyed.' ), false );
 });
