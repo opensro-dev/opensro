@@ -37,14 +37,14 @@ const TILES_PER_AXIS = REGION_SIZE / TILE_SIZE;
 fixture
 ================
 */
-function fixture( kind = "npc", fortress = false ) {
+/**
+ * @param {string} [codename] the clicked entity's codename, when the
+ * fixture resolves the clicked entity (the attendants)
+ */
+function fixture( kind = "npc", fortress = false, codename = undefined ) {
 	/** @type {import("../../src/engine/contracts/network.ts").WireFrame[]} */
 	const sent = [];
 	const transport = { fail: false };
-	const game = createGameplay( frame => {
-		if ( transport.fail ) throw Error( "transport unavailable" );
-		sent.push( frame );
-	} );
 	const entity = {
 		refObjId: 1,
 		gid: NPC_GID,
@@ -55,8 +55,18 @@ function fixture( kind = "npc", fortress = false ) {
 		y: 0,
 		z: 0,
 		heading: 0,
+		...(codename === undefined ? {} : { codename }),
 		...(kind === "teleport" ? { teleport: { radius: 10, height: 25, fortressId: fortress ? 1 : 0 } } : {})
 	};
+	const sendFrame = frame => {
+		if ( transport.fail ) throw Error( "transport unavailable" );
+		sent.push( frame );
+	};
+	// Only the attendant fixtures resolve the clicked entity; every other
+	// fixture keeps the unspawned-target grant-shape path.
+	const game = codename === undefined ?
+		createGameplay( sendFrame ) :
+		createGameplay( sendFrame, () => {}, () => {}, gid => gid === NPC_GID ? entity : undefined );
 	game.bootstrap( { simulationProtocolVersion: 1 } );
 	game.seed( { ...entity, gid: 1, kind: "player" } );
 	/*
@@ -125,6 +135,36 @@ test("a zero-capability NPC is selected without a talk window, as native", () =>
 		assert.equal( state.targetCapabilities, undefined, "No service rows" );
 	} finally {
 		f.game.dispose();
+	}
+});
+
+test("the Forgotten World attendants open their talk window on a zero-word grant", () => {
+	// The attendants are later-client NPCs: their services (recall, exit)
+	// have no v1.150 capability-word bit, so their grant word is 0 and the
+	// native zero-word rule above would keep the window shut. The later
+	// client opens the window from the select answer's option set and its
+	// rows send the roster and exit requests, so the port opens the pane
+	// for the two attendant codenames (party-recall.ts).
+	for ( const codename of [ "NPC_FWORLD_RECALL_PARTY", "NPC_INS_EXIT_TELEPORT" ] ) {
+		const f = fixture( "npc", false, codename );
+		try {
+			f.select();
+			f.grant( NPC_GID, 0 );
+			const state = f.snapshot();
+			assert.equal( state.npcConversation.phase, "menu", codename );
+			assert.equal( state.target, NPC_GID, codename );
+		} finally {
+			f.game.dispose();
+		}
+	}
+	// Any other codename answered with word 0 still selects silently.
+	const plain = fixture( "npc", false, "NPC_CH_SMITH" );
+	try {
+		plain.select();
+		plain.grant( NPC_GID, 0 );
+		assert.equal( plain.snapshot().npcConversation.phase, "closed" );
+	} finally {
+		plain.game.dispose();
 	}
 });
 

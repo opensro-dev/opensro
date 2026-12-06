@@ -35,6 +35,21 @@ export const ATTENDANT_EXIT_REQUEST_OPCODE = 0x751d;
 export const FW_RECALL_PARTY_CODENAME = "NPC_FWORLD_RECALL_PARTY";
 export const FW_INSTANCE_EXIT_CODENAME = "NPC_INS_EXIT_TELEPORT";
 
+/*
+================
+isAttendantCodename
+
+Whether a catalogue codename names one of the two attendants. Their
+services are later-client select-answer options with no v1.150
+capability-word bit, so their selection grants project to word 0; the
+later client opens their talk window from the option set, so the port
+decides the same question by codename.
+================
+*/
+export function isAttendantCodename( codename: string | undefined ): boolean {
+	return codename === FW_RECALL_PARTY_CODENAME || codename === FW_INSTANCE_EXIT_CODENAME;
+}
+
 // The roster's native status bytes.
 export const RECALL_IN_LAYER = 1;
 export const RECALL_POSSIBLE = 2;
