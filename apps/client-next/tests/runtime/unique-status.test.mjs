@@ -562,6 +562,7 @@ test("the view shapes the four tabs and both row states", () => {
 	// The footer sits below the last toggle row, never on it (#5856).
 	const footer = view.ops.find( ( op ) => op.kind === "text" && op.value === "Times are server time." );
 	const browser = view.ops.find( ( op ) => op.kind === "text" && op.value === "Browser notifications" );
+	assert.ok( footer && browser );
 	assert.ok( footer.rect[1] >= browser.rect[1] + browser.rect[3], `${footer.rect} over ${browser.rect}` );
 
 	// Each tab filters: the dead tab hides the living, the notify tab

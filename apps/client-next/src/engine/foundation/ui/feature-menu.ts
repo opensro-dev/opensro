@@ -21,7 +21,7 @@ import type { UiFeatureMenuEntry } from "@/engine/contracts/ui";
 
 // The click each entry sends (ui.ts window routes and the market's toggle).
 const ATTENDANCE_PANEL = "Attendance Calendar";
-export const ATTENDANCE_TOGGLE_ID = "toggle-window:" + ATTENDANCE_PANEL;
+export const ATTENDANCE_TOGGLE_ID = "toggle-window:Attendance Calendar"; // "toggle-window:" + ATTENDANCE_PANEL
 export const MARKET_TOGGLE_ID = "market-toggle";
 const EVENT_CALENDAR_PANEL = "Event Calendar";
 // The calendar's entry reads as what it lists: every scheduled event, the

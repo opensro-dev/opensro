@@ -264,7 +264,8 @@ function titleLayout() {
 	}
 	for ( const control of controls ) {
 		if ( control.parent !== null ) {
-			controls.find( parent => parent.key === control.parent ).children.push( control.key );
+			const parent = /** @type {any} */ (controls.find( parent => parent.key === control.parent ));
+			parent.children.push( control.key );
 		}
 	}
 	return decodeResLayout(
@@ -277,11 +278,13 @@ function titleLayout() {
 ================
 drawTitle
 
-One frame of the window at the layout's own origin.
+One frame of the window at the layout's own origin. Its ops are read
+loosely: a test names the op kind it picks before reading its fields.
 ================
 */
+/** @returns {{ ids: readonly number[], ops: any[] }} */
 function drawTitle( fields ) {
-	return titleWindowView( {
+	return /** @type {any} */ (titleWindowView( {
 		origin: [ 317, 232 ],
 		feed: null,
 		selectedId: 0,
@@ -292,7 +295,7 @@ function drawTitle( fields ) {
 		// Seven pixels a glyph in face 0, five in the narrow face.
 		measure: ( value, font ) => value.length * (font ? 5 : 7),
 		...fields
-	} );
+	} ));
 }
 
 const texts = view => view.ops.filter( op => op.kind === "text" ).map( op => op.value );
@@ -302,7 +305,9 @@ test("the window lists every category's titles in grant order in the authored sl
 	const view = drawTitle( { feed: { wornId: 5, rows: ROWS, revision: 1 }, selectedId: 9 } );
 	assert.deepEqual( view.ids, [ 5, 9 ] );
 	// Slot names sit in 302 and 312 (the slots' name boards, y 357, 390).
-	for ( const [name, top] of [ [ "<Big Spender>", 357 ], [ "<Tiger Hunter>", 390 ] ] ) {
+	/** @type {[string, number][]} */
+	const slots = [ [ "<Big Spender>", 357 ], [ "<Tiger Hunter>", 390 ] ];
+	for ( const [name, top] of slots ) {
 		assert.ok( view.ops.some( op => op.kind === "text" && op.value === name && op.rect[1] === top ), name );
 	}
 	// The worn title stands in the current-title field (E2EC60), the

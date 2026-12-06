@@ -19,7 +19,7 @@ import type { UiRect } from "@/engine/contracts/ui";
 export const SYSTEM_MENU_HEIGHT = 246; // the native frame plus the Experimental row
 export const EXPERIMENTAL_MENU_ID = 15;
 const ROW_HEIGHT = 34; // 0x22, 5D1920's row pitch
-const MENU_ROWS = [ 10, EXPERIMENTAL_MENU_ID, 11, 13, 14 ] as const;
+const MENU_ROWS = [ 10, 15, 11, 13, 14 ] as const; // 15 is EXPERIMENTAL_MENU_ID
 const OPTION_ROW_ID = 10; // the row whose art the Experimental row borrows
 const MENU_WIDTH = 214; // ifsystemwnd frame width
 const NATIVE_INNER_HEIGHT = 151; // GDR_SYSTEM_FRAME for the four native rows
