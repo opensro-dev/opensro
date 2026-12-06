@@ -129,14 +129,15 @@ func TestConstructionHeaderIsExplicit(t *testing.T) {
 ================
 TestLaterServerActionsAreOutsideClientScope
 
-Every later action stays outside the wire's scope except the two Cave
-of Discipline doors the port composes itself (#5726 slice 2): they keep
-the later dispatcher's numbering, so their bytes are spoken for.
+Every later action stays outside the wire's scope except the three
+Cave of Discipline doors the port composes itself (#5726 slices 2-3):
+they keep the later dispatcher's numbering, so their bytes are spoken
+for. The leave door (0x20) stays unspoken until its own slice.
 ================
 */
 func TestLaterServerActionsAreOutsideClientScope(t *testing.T) {
 	for action := 25; action <= 255; action++ {
-		if uint8(action) == ActionDungeonQuery || uint8(action) == ActionDungeonCreate {
+		if uint8(action) == ActionDungeonQuery || uint8(action) == ActionDungeonCreate || uint8(action) == ActionDungeonEnter {
 			continue
 		}
 		if _, err := DecodeInteraction([]byte{1, 0, 0, 0, byte(action), 1, 0, 0, 0}); err == nil {

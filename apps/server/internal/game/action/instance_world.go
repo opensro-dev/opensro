@@ -38,6 +38,7 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/instance"
+	"opensro.online/server/internal/game/world/siegedungeon"
 	"opensro.online/server/internal/game/world/simulation"
 )
 
@@ -378,6 +379,14 @@ func (rt *Runtime) returnCharacterFromInstanceTo(division string, c *enterworld.
 	})
 	if lease, open := rt.Monsters.PopulationLease(division, leaving); open {
 		rt.noteInstanceOccupancy(division, lease)
+	}
+	// The Cave of Discipline counts its residents in the fortress
+	// authority (#5726 slice 3): a return out of the cave layer takes
+	// the entrant back off that count, whichever door sent them home.
+	if leaving.Definition() == instance.DefinitionID(siegedungeon.WorldID) {
+		if lease, open := rt.Monsters.PopulationLease(division, leaving); open {
+			rt.Fortresses.DungeonLeaveByLease(division, lease)
+		}
 	}
 	rt.instanceEvent(InstanceEventLeave, division, leaving.Definition(), leaving, c, false)
 	return instance.Success
