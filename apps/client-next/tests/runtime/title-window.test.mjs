@@ -289,6 +289,8 @@ function drawTitle( fields ) {
 		firstRow: 0,
 		layout: titleLayout(),
 		copy: () => "",
+		// Seven pixels a glyph in face 0, five in the narrow face.
+		measure: ( value, font ) => value.length * (font ? 5 : 7),
 		...fields
 	} );
 }
@@ -339,6 +341,20 @@ test("an owned id without a label lists by id; no layout draws nothing", () => {
 	} );
 	assert.ok( texts( view ).includes( "Title 42" ) );
 	assert.deepEqual( drawTitle( { layout: null } ).ops, [] );
+});
+
+test("a caption too wide for its box takes the narrow face, then an ellipsis", () => {
+	const view = drawTitle( { feed: { wornId: 5, rows: ROWS, revision: 1 } } );
+	const text = value => view.ops.find( op => op.kind === "text" && op.value === value );
+	// "Title" (35 px) fits its 72 px tab in face 0.
+	assert.equal( text( "Title" ).fontIndex, undefined );
+	// "Remove Title" (84 px) overflows the 76 px button; narrow is 60 px.
+	assert.equal( text( "Remove Title" ).fontIndex, 1 );
+	assert.equal( text( "Remove Title" ).overflow, undefined );
+	// No caption runs past its own box in the face it is drawn in.
+	for ( const op of view.ops.filter( op => op.kind === "text" && !op.overflow ) ) {
+		assert.ok( op.value.length * (op.fontIndex ? 5 : 7) <= op.rect[2] - 6, op.value );
+	}
 });
 
 test("a category click lists from the top", () => {

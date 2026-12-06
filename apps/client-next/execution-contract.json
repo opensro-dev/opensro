@@ -4329,6 +4329,13 @@
 			"reason": "The renderer (ui.ts) lends its copy lookup (hudCopy) to the Title window view (#5856): the view asks for its captions by key and never reads the text tables itself."
 		},
 		{
+			"file": "src/engine/runtime/ui/hud/title-window-view.ts",
+			"expression": "measure",
+			"function": "caption",
+			"kind": "callback",
+			"reason": "The renderer (ui.ts) lends its text measure to the Title window view (#5856): the view fits each caption to its authored box and never reads the font atlas itself."
+		},
+		{
 			"file": "src/engine/runtime/ui/hud/battle-arena-view.ts",
 			"expression": "copy",
 			"function": "battleArenaView",

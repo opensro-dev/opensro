@@ -66,6 +66,9 @@ const SLOT_NAME = 2;
 const SLOT_ICON = 3;
 // The category every title lists under (E31BC0 tests 0x768 == 6).
 export const TITLE_CATEGORY_ALL = 6;
+// The face a held button draws: the chosen category and the picked slot
+// stay lit (_focus), so the choice reads at a glance.
+const HELD_FACE = "_focus";
 // The title column's category buttons, top to bottom, and the category
 // each chooses: 136 (title_button_ok) lists every title, 131-135 the
 // five categories (E26890 names them UIIT_STT_TITLE_CATEGORY_0..4).
@@ -96,13 +99,19 @@ const CURRENT_VALUE = "200/203";
 const MENU_BAR = "200/204";
 const NAME_HEADER = "200/228";
 const INFO_HEADER = "200/229";
-const CATEGORY_HEADER = "200/126";
 const INFO_RING = "200/213";
 const INFO_TILE = "200/214";
 const INFO_BODY = "200/216";
 const LIST_SCROLL = "200/217";
 const USE_BUTTON = "200/219";
 const REMOVE_BUTTON = "200/226";
+// The faces a caption may take, widest first: the HUD's face 0, then
+// the retail narrow face (ui-glyphs.ts NARROW_FONT_INDEX).
+const WIDE_FACE = 0;
+const NARROW_FACE = 1;
+// The clear margin a caption keeps inside its control on each side: the
+// tab and button art draw their own bevel there.
+const CAPTION_PAD = 3;
 // The description box's line pitch (the 12-pixel UI font's line box)
 // and its text inset.
 const LINE_PITCH = 15;
@@ -117,7 +126,6 @@ const FALLBACK_COPY: Readonly<Record<string, string>> = {
 	UIIT_STT_TITLE_TITLEOFF: "Remove Title",
 	UIIT_STT_TITLE_NAME: "Title Name",
 	UIIT_STT_TITLE_INFO: "Description",
-	UIIT_STT_ACHIEVE_UI_CATEGORY: "Category",
 	UIIT_STT_TITLE_UNTITLE: "None"
 };
 
@@ -165,6 +173,8 @@ export interface TitleWindowViewInput {
 	readonly firstRow: number;
 	readonly layout: ResLayout | null;
 	readonly copy: ( key: string ) => string;
+	// A string's width in pixels in one face, for fitting captions.
+	readonly measure: ( value: string, fontIndex: number ) => number;
 }
 
 /*
@@ -225,7 +235,7 @@ chrome ui.ts draws still stands).
 ================
 */
 export function titleWindowView( input: TitleWindowViewInput ): TitleWindowView {
-	const { layout, feed, copy } = input;
+	const { layout, feed, copy, measure } = input;
 	const listed = titleRowsIn( feed?.rows ?? [], input.category );
 	const firstRow = Math.min( input.firstRow, Math.max( 0, listed.length - TITLE_WINDOW_PAGE_ROWS ) );
 	const visible = listed.slice( firstRow, firstRow + TITLE_WINDOW_PAGE_ROWS );
@@ -237,7 +247,7 @@ export function titleWindowView( input: TitleWindowViewInput ): TitleWindowView 
 	// Every caption the window shows, resolved once from the text table.
 	const captions: Record<string, string> = {};
 	for ( const key of Object.keys( FALLBACK_COPY ) ) captions[key] = copy( key ) || FALLBACK_COPY[key]!;
-	const caption = ( key: string ) => captions[key] ?? "";
+	const copied = ( key: string ) => captions[key] ?? "";
 
 	/*
 	================
@@ -297,12 +307,35 @@ export function titleWindowView( input: TitleWindowViewInput ): TitleWindowView 
 
 	/*
 	================
+	caption
+
+	One line of text fitted to its box: face 0 when it fits, the narrow
+	face when that fits, else the narrow face cut with an ellipsis. The
+	authored boxes were sized for the retail client's smaller glyphs, so
+	a caption never spills out of, nor is silently cut by, its control.
+	================
+	*/
+	function caption( value: string, rect: UiRect, color: Color, hAlign: number ) {
+		if ( !value ) return;
+		const base = { kind: "text", value, rect, color, hAlign, vAlign: 1, clip: rect } as const;
+		const room = rect[2] - 2 * CAPTION_PAD;
+		if ( measure( value, WIDE_FACE ) <= room ) {
+			ops.push( base );
+			return;
+		}
+		const narrow = measure( value, NARROW_FACE ) <= room;
+		ops.push(
+			narrow ? { ...base, fontIndex: NARROW_FACE } : { ...base, fontIndex: NARROW_FACE, overflow: "ellipsis" }
+		);
+	}
+
+	/*
+	================
 	label
 	================
 	*/
 	function label( key: string, value: string, color: Color = WHITE, hAlign = 0 ) {
-		const rect = at( node( key ) );
-		if ( value ) ops.push( { kind: "text", value, rect, color, hAlign, vAlign: 1, clip: rect } );
+		caption( value, at( node( key ) ), color, hAlign );
 	}
 
 	/*
@@ -318,7 +351,7 @@ export function titleWindowView( input: TitleWindowViewInput ): TitleWindowView 
 		const control = node( key ), rect = at( control ), texture = art( control.texture );
 		if ( !enabled ) {
 			ops.push( { kind: "image", path: imageFace( texture, "_disable" ), rect } );
-			if ( text ) ops.push( { kind: "text", value: text, rect, color: GREY, hAlign: 1, vAlign: 1 } );
+			caption( text, rect, GREY, 1 );
 			return;
 		}
 		ops.push( {
@@ -326,19 +359,19 @@ export function titleWindowView( input: TitleWindowViewInput ): TitleWindowView 
 			id,
 			label: text,
 			rect,
-			texture: held ? imageFace( texture, "_press" ) : texture,
+			texture: held ? imageFace( texture, HELD_FACE ) : texture,
 			color: WHITE,
 			selected: held
 		} );
-		if ( text ) ops.push( { kind: "text", value: text, rect, color: WHITE, hAlign: 1, vAlign: 1 } );
+		caption( text, rect, WHITE, 1 );
 	}
 
 	// The tabs and the category column (E26FE0's Title tab).
 	const titleTab = node( TITLE_TAB );
 	ops.push( { kind: "image", path: art( TAB_ON_STEM ), rect: at( titleTab ) } );
-	label( TITLE_TAB, caption( titleTab.textKey ), WHITE, 1 );
+	label( TITLE_TAB, copied( titleTab.textKey ), WHITE, 1 );
 	picture( ACHIEVEMENT_TAB );
-	label( ACHIEVEMENT_TAB, caption( node( ACHIEVEMENT_TAB ).textKey ), GREY, 1 );
+	label( ACHIEVEMENT_TAB, copied( node( ACHIEVEMENT_TAB ).textKey ), GREY, 1 );
 	picture( CATEGORY_COLUMN );
 	for ( const [key, category] of CATEGORY_BUTTONS ) {
 		button( key, TITLE_WINDOW_CATEGORY + category, "", true, input.category === category );
@@ -348,15 +381,14 @@ export function titleWindowView( input: TitleWindowViewInput ): TitleWindowView 
 	picture( LIST_BACKDROP );
 	picture( PAGE );
 	picture( PAGE_HEAD );
-	label( CURRENT_LABEL, caption( "UIIT_STT_TITLE_USE_TITLE" ), GOLD );
+	label( CURRENT_LABEL, copied( "UIIT_STT_TITLE_USE_TITLE" ), GOLD );
 	picture( CURRENT_RING );
 	picture( CURRENT_TILE );
 	const worn = feed?.rows.find( row => row.id === feed.wornId );
-	label( CURRENT_VALUE, worn ? titleRowLabel( worn ) : caption( "UIIT_STT_TITLE_UNTITLE" ), WHITE, 1 );
+	label( CURRENT_VALUE, worn ? titleRowLabel( worn ) : copied( "UIIT_STT_TITLE_UNTITLE" ), WHITE, 1 );
 	picture( MENU_BAR );
-	label( CATEGORY_HEADER, caption( "UIIT_STT_ACHIEVE_UI_CATEGORY" ), GOLD );
-	label( NAME_HEADER, caption( "UIIT_STT_TITLE_NAME" ), GOLD, 1 );
-	label( INFO_HEADER, caption( "UIIT_STT_TITLE_INFO" ), GOLD, 1 );
+	label( NAME_HEADER, copied( "UIIT_STT_TITLE_NAME" ), GOLD, 1 );
+	label( INFO_HEADER, copied( "UIIT_STT_TITLE_INFO" ), GOLD, 1 );
 	picture( INFO_RING );
 	picture( INFO_TILE );
 
@@ -401,14 +433,14 @@ export function titleWindowView( input: TitleWindowViewInput ): TitleWindowView 
 				body[2] - 2 * BODY_INSET,
 				LINE_PITCH
 			];
-			ops.push( { kind: "text", value, rect, color: i ? GREY : WHITE, hAlign: 0, vAlign: 1, clip: body } );
+			caption( value, rect, i ? GREY : WHITE, 0 );
 		} );
 	}
 
 	// Use Title (E30F20) and Remove Title (E30ED0).
 	const wornId = feed?.wornId ?? 0;
-	button( USE_BUTTON, TITLE_WINDOW_WEAR, caption( "UIIT_STT_TITLE_USE" ), !!picked && picked.id !== wornId );
-	button( REMOVE_BUTTON, TITLE_WINDOW_UNTITLE, caption( "UIIT_STT_TITLE_TITLEOFF" ), wornId !== 0 );
+	button( USE_BUTTON, TITLE_WINDOW_WEAR, copied( "UIIT_STT_TITLE_USE" ), !!picked && picked.id !== wornId );
+	button( REMOVE_BUTTON, TITLE_WINDOW_UNTITLE, copied( "UIIT_STT_TITLE_TITLEOFF" ), wornId !== 0 );
 
 	return {
 		ops,

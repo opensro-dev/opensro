@@ -96,6 +96,29 @@ export const surfaceRecipes: readonly ExtendedRecipe[] = [
 		}
 	},
 	{
+		id: "inspect:title-window",
+		title: "Title - categories, slots, description",
+		family: "Panels",
+		source: "runtime/ui/hud/title-window-view.ts; tests/runtime/title-window.test.mjs",
+		controls: [ "title-window-category:6", "title-window-row:0" ],
+		async open( context ) {
+			// Nine owned titles over the five categories, the second worn,
+			// so the list scrolls and every mini icon shows.
+			const names = [ "Big Spender", "Tiger Hunter", "Uruchi Slayer", "Arena Champion", "Festival Friend" ];
+			context.state.gameplay.titleWindow = {
+				wornId: 2,
+				rows: Array.from( { length: 9 }, ( _, i ) => ({
+					id: i + 1,
+					category: i % 5,
+					grantedAtMs: 1_765_000_000_000 + i * 86_400_000,
+					format: `<${names[i % 5]}> %s`
+				}) ),
+				revision: 1
+			};
+			await openPanel( context, "Title" );
+		}
+	},
+	{
 		id: "inspect:inventory-gold",
 		title: "Inventory - gold amount dialog",
 		family: "Dialogs",

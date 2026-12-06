@@ -269,6 +269,11 @@ export type BattleArenaOp =
 		// The control's text board: glyphs outside it are cut, as a
 		// CNIFStatic/CNIFEdit draws into a board its own size (CNIFTextBoard).
 		readonly clip?: UiRect;
+		// A caption fitted to a tight box: the face it is drawn in (1 is
+		// the retail narrow face) and an ellipsis where even that is too
+		// wide (hud/title-window-view.ts fits its captions so).
+		readonly fontIndex?: number;
+		readonly overflow?: "ellipsis";
 	}
 	| {
 		readonly kind: "button";

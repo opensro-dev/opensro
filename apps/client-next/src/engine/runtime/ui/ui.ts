@@ -15335,7 +15335,9 @@ export function createUi( ports: UiPorts ) {
 						} else if ( op.kind === "text" ) {
 							quads.push( ...text.quads( op.value, op.rect, op.clip ?? full, op.color, {
 								hAlign: op.hAlign,
-								vAlign: op.vAlign
+								vAlign: op.vAlign,
+								...(op.fontIndex === undefined ? {} : { fontIndex: op.fontIndex }),
+								...(op.overflow === undefined ? {} : { overflow: op.overflow })
 							} ) );
 						} else {
 							const face = battleArenaButtonTexture( op, hover, pressed );
@@ -19261,7 +19263,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						category: titleState.category,
 						firstRow: titleState.firstRow,
 						layout: titleLayout,
-						copy: hudCopy
+						copy: hudCopy,
+						measure: ( value, font ) => text.run( value, 0, font ).width
 					} );
 					titleWindowHud.noteDrawn( titleView.list, titleView.ids );
 					paths.push( ...titleWindowPictures( titleView.ops ) );
