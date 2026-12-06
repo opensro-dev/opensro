@@ -19,6 +19,15 @@ export const MESSAGE_FRAME = "Media/interface/messagebox/msgbox2_window_";
 export const MESSAGE_TILE = "Media/interface/ifcommon/bg_tile/com_bg_tile_b.ddj";
 export const PARTY_OPTION = "Media/interface/messagebox/msgbox_blackbox.ddj";
 
+// The MsgBoxINIF box 5C82D0 seeds for every proposal kind: 308x148
+// (kind 6 alone seeds 308x160, and its case resizes anyway). A kind whose
+// 52F460 case sets no size (7 the exchange box, 15 the guild box) draws
+// its controls at the authored places below: GDR_MBIN_STATIC_MESSAGE1
+// (id 1), GDR_MBIN_STATIC_MESSAGE2 (id 2), GDR_MBIN_BTN_OK (id 200) and
+// GDR_MBIN_BTN_CANCEL (id 201).
+const AUTHORED_BOX_WIDTH = 308;
+const AUTHORED_BOX_HEIGHT = 148;
+
 // 52F460 case 0x1C: the union box resizes to 470x144 and moves the name
 // line by 0x4C and both buttons by 0x51 from the guild box's places.
 const UNION_BOX_WIDTH = 470;
@@ -43,10 +52,13 @@ export function partyProposalAssets() {
 ================
 partyProposalLayout
 
-52F460 case 7 (5305D0..530988), 525D60 and MsgBoxINIF. 7644E0 passes
-zero option bits for inbound type-1 invitations. The option art's natural
-extent and (3,7,3,6) client insets are native; the old port's 100x14
-stretched option rectangles are not.
+52F460 kinds 6/8 (5305AA..53097E), 525D60 and MsgBoxINIF: the party box
+resizes the 5C82D0 seed to 300x176 and puts the name, question and
+buttons over the two option blackboxes. 7644E0 types 2 and 3 open it as
+kind 6 with the option bits; type 1 is the exchange box
+(exchangeProposalLayout), not this one. The option art's natural extent
+and (3,7,3,6) client insets are native; the old port's 100x14 stretched
+option rectangles are not.
 ================
 */
 export function partyProposalLayout(
@@ -74,6 +86,34 @@ export function partyProposalLayout(
 
 /*
 ================
+authoredProposalLayout
+
+The proposal box at its authored places in the 5C82D0 seed: the name and
+question lines and the two answer buttons where MsgBoxINIF put them.
+Kinds whose 52F460 case sets no size or position keep this geometry
+exactly; the resizing kinds (the party and union boxes) start from the
+same controls and move them.
+================
+*/
+function authoredProposalLayout(
+	width: number,
+	height: number,
+	position: readonly [number, number] | null = null
+) {
+	const box = messageBox( width, height, AUTHORED_BOX_WIDTH, AUTHORED_BOX_HEIGHT, position ), [x, y] = box.frame;
+	const at = ( dx: number, dy: number, w: number, h: number ): UiRect => [ x + dx, y + dy, w, h ];
+	return {
+		...box,
+		name: at( 0, 52, 300, 12 ),
+		question: at( 6, 70, 300, 12 ),
+		options: [],
+		accept: at( 72, 99, 76, 24 ),
+		refuse: at( 152, 99, 76, 24 )
+	};
+}
+
+/*
+================
 guildProposalLayout
 
 7644E0 type 5 -> kind 15; 52F460 retains the MsgBoxINIF geometry.
@@ -84,16 +124,24 @@ export function guildProposalLayout(
 	height: number,
 	position: readonly [number, number] | null = null
 ) {
-	const box = messageBox( width, height, 308, 148, position ), [x, y] = box.frame;
-	const at = ( dx: number, dy: number, w: number, h: number ): UiRect => [ x + dx, y + dy, w, h ];
-	return {
-		...box,
-		name: at( 0, 52, 300, 12 ),
-		question: at( 6, 70, 300, 12 ),
-		options: [],
-		accept: at( 72, 99, 76, 24 ),
-		refuse: at( 152, 99, 76, 24 )
-	};
+	return authoredProposalLayout( width, height, position );
+}
+
+/*
+================
+exchangeProposalLayout
+
+7644E0 type 1 -> kind 7 (53097F): the case sets the name, question and
+button texts only, so the exchange box keeps the seed at the authored
+places - the guild box's geometry, with none of the party box's resize.
+================
+*/
+export function exchangeProposalLayout(
+	width: number,
+	height: number,
+	position: readonly [number, number] | null = null
+) {
+	return authoredProposalLayout( width, height, position );
 }
 
 // The message's room in guildProposalLayout: from its top (52) to the
@@ -234,8 +282,8 @@ export function unionProposalLayout(
 ================
 proposalLayout
 
-The box an inbound 0x3393 kind opens: 5 the guild box, 6 the union box,
-the party box otherwise.
+The box an inbound 0x3393 invitation opens: 1 the exchange box, 5 the
+guild box, 6 the union box, the party box otherwise (types 2 and 3).
 ================
 */
 export function proposalLayout(
@@ -245,6 +293,7 @@ export function proposalLayout(
 	optionSize: readonly [number, number] | undefined,
 	position: readonly [number, number] | null = null
 ) {
+	if ( type === 1 ) return exchangeProposalLayout( width, height, position );
 	if ( type === 5 ) return guildProposalLayout( width, height, position );
 	if ( type === 6 ) return unionProposalLayout( width, height, position );
 	return partyProposalLayout( width, height, optionSize, position );
