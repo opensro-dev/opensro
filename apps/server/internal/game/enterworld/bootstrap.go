@@ -489,6 +489,18 @@ func readCharacterSnapshot(
 
 /*
 ================
+restoresAtEntry
+
+Whether an entry restores cos into the world: alive, summoned and no
+brood actor (see buildBootstrapPackets).
+================
+*/
+func restoresAtEntry(cos *CharacterCOS) bool {
+	return cos.Summoned && cos.CurrentHP != 0 && cos.BroodStage == 0
+}
+
+/*
+================
 companionRefusal
 
 Which of the restore's identity checks a summoned companion failed, for
@@ -545,8 +557,12 @@ func buildBootstrapPackets(deps *Deps, divisionID string, character *Character, 
 		// The server's loaded-actor restore admits a record into a built
 		// world only when its alive and summoned bits are both set. A corpse stays
 		// on its summoner item; login and every re-entry (rebirth, return scroll,
-		// portal, GM warp) serialize the same rule.
-		if !cos.Summoned || cos.CurrentHP == 0 {
+		// portal, GM warp) serialize the same rule. A brood actor
+		// (port-only Stormbrood egg or clone, action/petbrood.go) is the
+		// brood lane's transient: it never survives a logout and its GID is
+		// no companion's, so a re-entry while one lives left it to fail the
+		// identity check below and refused the whole entry (live 12-06).
+		if !restoresAtEntry(cos) {
 			continue
 		}
 		characters, ok := deps.Items.(CharacterRefSource)

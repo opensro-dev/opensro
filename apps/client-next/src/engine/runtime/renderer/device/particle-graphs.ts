@@ -105,6 +105,12 @@ const STATE_PAGE_WORDS = 16 << 20;
 const PLAN_START_WORDS = 1 << 16;
 // Buffers grow to twice what they must hold.
 const GROWTH = 2;
+// An instance whose image found no room in the plan store: it steps and
+// draws nothing, and the renderer keeps running (live 12-06: a store that
+// only grew passed the 128 MiB binding limit and failed the renderer).
+const NO_PLAN = -1;
+// The plan store compacts once released plans hold this share of it.
+const PLAN_DEAD_SHARE = 0.5;
 // WebGPU buffer usage bits, the specification's values: these constants are
 // read at import, where a page without WebGPU has no GPUBufferUsage.
 const USAGE_COPY_SRC = 0x4;
@@ -120,6 +126,13 @@ One storage binding of instance states: its free ranges and top, and
 this frame's steps and ribbon rows.
 ================
 */
+type PlanEntry = {
+	// The plan's word offset in the store.
+	at: number;
+	// Live instances of the image.
+	users: number;
+};
+
 type StatePage = {
 	buffer: GPUBuffer;
 	readonly words: number;
@@ -155,7 +168,8 @@ type Instance = {
 	readonly offset: number;
 	readonly words: number;
 	readonly image: ParticleGraphImage;
-	readonly plan: number;
+	// Its image's plan offset (NO_PLAN: none); moves when the store compacts.
+	plan: number;
 	// Its graph frame slot (particle-graph-frames.ts), fixed for its life.
 	readonly frame: number;
 	// This frame's step, as its index in its page's steps (-1: none).
@@ -220,12 +234,14 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 	const pageWords = Math.min( STATE_PAGE_WORDS, Math.floor( ports.storageLimit / WORD_BYTES ) );
 	const pages: StatePage[] = [],
 		instances = new Map<number, Instance>(),
-		plans = new Map<ParticleGraphImage, number>();
+		plans = new Map<ParticleGraphImage, PlanEntry>();
+	// The plan store is one storage binding: it never outgrows the limit.
+	const planLimitWords = Math.floor( ports.storageLimit / WORD_BYTES );
 	const copies: RibbonCopy[] = [];
 	const frames = createGraphFrames( ports );
 	let graphPipeline: GPUComputePipeline | undefined, ribbonPipeline: GPUComputePipeline | undefined;
 	// The plan store starts within the device's storage limit, as a page does.
-	let nextId = 1, planWords = new Uint32Array( Math.min( PLAN_START_WORDS, pageWords ) ), planUsed = 0;
+	let nextId = 1, planWords = new Uint32Array( Math.min( PLAN_START_WORDS, pageWords ) ), planUsed = 0, planDead = 0;
 	let disposed = false, failure: string | null = null;
 	let planBuffer = device.createBuffer( {
 		label: "particle-graph-plans",
@@ -278,24 +294,12 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 
 	/*
 	================
-	planOffset
+	planBufferFor
 
-	The plan store's offset of image's plan, uploaded at its first use.
+	A fresh plan buffer holding planWords, the old one retired.
 	================
 	*/
-	function planOffset( image: ParticleGraphImage ): number {
-		const known = plans.get( image );
-		if ( known !== undefined ) return known;
-		const at = planUsed, words = image.plan.length;
-		planUsed += words;
-		plans.set( image, at );
-		if ( planUsed <= planWords.length ) {
-			planWords.set( image.plan, at );
-			device.queue.writeBuffer( planBuffer, at * WORD_BYTES, image.plan );
-			return at;
-		}
-		planWords = grownWords( planWords, planUsed );
-		planWords.set( image.plan, at );
+	function planBufferFor() {
 		ports.retire( planBuffer );
 		planBuffer = device.createBuffer( {
 			label: "particle-graph-plans",
@@ -303,7 +307,84 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 			usage: STORAGE_COPY
 		} );
 		device.queue.writeBuffer( planBuffer, 0, planWords );
+	}
+
+	/*
+	================
+	planOffset
+
+	The plan store's offset of image's plan, uploaded at its first use and
+	counted per live instance; NO_PLAN when the store has no room within
+	the binding limit even after its released plans go (compactPlans).
+	================
+	*/
+	function planOffset( image: ParticleGraphImage ): number {
+		const known = plans.get( image );
+		if ( known ) {
+			known.users++;
+			return known.at;
+		}
+		const at = planUsed, words = image.plan.length;
+		if ( at + words > planLimitWords ) return NO_PLAN;
+		planUsed += words;
+		plans.set( image, { at, users: 1 } );
+		if ( planUsed <= planWords.length ) {
+			planWords.set( image.plan, at );
+			device.queue.writeBuffer( planBuffer, at * WORD_BYTES, image.plan );
+			return at;
+		}
+		const next = new Uint32Array( Math.min( Math.max( planUsed, planWords.length * GROWTH ), planLimitWords ) );
+		next.set( planWords.subarray( 0, at ) );
+		planWords = next;
+		planWords.set( image.plan, at );
+		planBufferFor();
 		return at;
+	}
+
+	/*
+	================
+	releasePlan
+
+	An instance of image left; its plan's words count as released once no
+	instance uses it. A model replanned (character-models.ts) brings a new
+	image, so without this the store only grew.
+	================
+	*/
+	function releasePlan( instance: Instance ) {
+		const entry = plans.get( instance.image );
+		if ( !entry || instance.plan === NO_PLAN ) return;
+		if ( --entry.users > 0 ) return;
+		plans.delete( instance.image );
+		planDead += instance.image.plan.length;
+	}
+
+	/*
+	================
+	compactPlans
+
+	Repacks the live plans once released ones hold PLAN_DEAD_SHARE of the
+	store. Runs at a frame's start (beginFrame), before any step or ribbon
+	row of the frame names a plan offset; the rows read instance.plan as
+	they are written, so moved offsets reach the GPU with the new buffer.
+	================
+	*/
+	function compactPlans() {
+		if ( planDead === 0 || planDead < planUsed * PLAN_DEAD_SHARE ) return;
+		const live = planUsed - planDead;
+		const next = new Uint32Array( Math.min( Math.max( live, PLAN_START_WORDS ), planLimitWords ) );
+		let at = 0;
+		for ( const [image, entry] of plans ) {
+			next.set( image.plan, at );
+			entry.at = at;
+			at += image.plan.length;
+		}
+		for ( const instance of instances.values() ) {
+			if ( instance.plan !== NO_PLAN ) instance.plan = plans.get( instance.image )!.at;
+		}
+		planWords = next;
+		planUsed = at;
+		planDead = 0;
+		planBufferFor();
 	}
 
 	/*
@@ -625,7 +706,7 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 	*/
 	function ribbonRow( request: GraphRibbonRequest, r: number, vertex: number, descriptors: Map<StatePage, number> ) {
 		const instance = instances.get( request.instances[r]! );
-		if ( !instance ) {
+		if ( !instance || instance.plan === NO_PLAN ) {
 			emptyRow( request, vertex );
 			return;
 		}
@@ -685,7 +766,7 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 		*/
 		step( id: number, step: ParticleGraphStep ) {
 			const instance = instances.get( id );
-			if ( instance ) queueStep( instance, step );
+			if ( instance && instance.plan !== NO_PLAN ) queueStep( instance, step );
 		},
 		/*
 		================
@@ -702,6 +783,7 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 			const instance = instances.get( id );
 			if ( !instance ) return;
 			instances.delete( id );
+			releasePlan( instance );
 			instance.page.released.push( [ instance.offset, instance.words ] );
 			frames.release( id );
 		},
@@ -776,11 +858,12 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 		beginFrame
 
 		The previous frame has submitted: the ranges released before it
-		become free.
+		become free, and the plan store sheds released plans (compactPlans).
 		================
 		*/
 		beginFrame() {
 			for ( const page of pages ) page.free.push( ...page.released.splice( 0 ) );
+			compactPlans();
 		},
 		/*
 		================
@@ -797,7 +880,7 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 				encodeRibbons( encoder, timing );
 			}
 		},
-		stats: () => ({ instances: instances.size, pages: pages.length, planWords: planUsed, failure }),
+		stats: () => ({ instances: instances.size, pages: pages.length, planWords: planUsed - planDead, failure }),
 		/*
 		================
 		dispose
