@@ -38,6 +38,14 @@ ticket rules default ON; the new equipment-level and seal rules are opt-in:
     Appended after admission and the drop cap, so neither can take a
     guaranteed seal. Default OFF.
 
+Two owner tunings (2026-12-06) refine the last two switches, each empty by
+default, which keeps the rule above:
+  - SRO_UNIQUE_LOOT_DEGREE: the degree MaxLevelLoot rolls at, in place of
+    the level cap's ("10" at cap 90 gives degree-10 unique gear and seals).
+  - SRO_UNIQUE_SEAL_CHANCES: the Moon and Sun chances of SealDrops as
+    percents for every unique ("moon=10,sun=5"), in place of the Moon one
+    kill in five and the per-unique Sun table.
+
 Any switch at "off" restores the exact native rule for its half; all
 four off is byte-native. The zero value of UniqueRules is native, so a
 Runtime that never wires the env behaves as the original server.
@@ -47,7 +55,9 @@ Runtime that never wires the env behaves as the original server.
 package progression
 
 import (
+	"fmt"
 	"os"
+	"strconv"
 	"strings"
 )
 
@@ -62,6 +72,19 @@ const EnvUniqueMaxLevelLoot = "SRO_UNIQUE_MAX_LEVEL_LOOT"
 
 // EnvUniqueSealDrops guarantees the seal reward of every unique kill.
 const EnvUniqueSealDrops = "SRO_UNIQUE_SEAL_DROPS"
+
+// EnvUniqueLootDegree names the degree unique equipment rolls at.
+const EnvUniqueLootDegree = "SRO_UNIQUE_LOOT_DEGREE"
+
+// EnvUniqueSealChances names the unique Moon and Sun chances in percent.
+const EnvUniqueSealChances = "SRO_UNIQUE_SEAL_CHANCES"
+
+// The degrees a unique's loot may name: the native first to the
+// expansion's last (degree 11, cap 110).
+const (
+	minUniqueLootDegree = 1
+	maxUniqueLootDegree = 11
+)
 
 /*
 ================
@@ -81,6 +104,26 @@ type UniqueRules struct {
 	// Moon and Sun draws (action/prepareUniqueSeals); the Sun follows the
 	// unique's own chance (action/uniqueSunChances). Off is native.
 	SealDrops bool
+	// LootDegree, when not 0, is the degree MaxLevelLoot rolls at instead
+	// of the level cap's (EnvUniqueLootDegree).
+	LootDegree uint8
+	// SealChances, when Named, replaces the Moon draw and the per-unique
+	// Sun table of SealDrops (EnvUniqueSealChances).
+	SealChances UniqueSealChances
+}
+
+/*
+================
+UniqueSealChances
+
+The unique Moon and Sun chances in percent, every unique alike. The zero
+value (not Named) keeps the shipped draws.
+================
+*/
+type UniqueSealChances struct {
+	Named bool
+	Moon  uint32
+	Sun   uint32
 }
 
 /*
@@ -117,4 +160,32 @@ func uniqueRuleOn(value string, defaultOn bool) bool {
 		return false
 	}
 	return defaultOn
+}
+
+/*
+================
+UniqueTuningFromEnv
+
+The two owner tunings of the unique rules. A malformed value is an error,
+so a typo stops the boot instead of paying the shipped rule.
+================
+*/
+func UniqueTuningFromEnv() (degree uint8, chances UniqueSealChances, err error) {
+	if text := strings.TrimSpace(os.Getenv(EnvUniqueLootDegree)); text != "" {
+		value, convErr := strconv.Atoi(text)
+		if convErr != nil || value < minUniqueLootDegree || value > maxUniqueLootDegree {
+			return 0, chances, fmt.Errorf("%s: %q is not a degree %d..%d", EnvUniqueLootDegree, text, minUniqueLootDegree, maxUniqueLootDegree)
+		}
+		degree = uint8(value)
+	}
+	percents, err := SealPercents(EnvUniqueSealChances, os.Getenv(EnvUniqueSealChances), "moon", "sun")
+	if err != nil || len(percents) == 0 {
+		return degree, chances, err
+	}
+	moon, hasMoon := percents["moon"]
+	sun, hasSun := percents["sun"]
+	if !hasMoon || !hasSun {
+		return degree, chances, fmt.Errorf("%s: moon and sun must both be named", EnvUniqueSealChances)
+	}
+	return degree, UniqueSealChances{Named: true, Moon: moon, Sun: sun}, nil
 }

@@ -79,7 +79,7 @@
 	"SRO_MUHAN": "on",
 	"SRO_MAGIC_CUBE": "off",
 	"SRO_MAGIC_POP_V1696": "on",
-	"SRO_MAGIC_POP_SEAL_CHANCES": "star=50,moon=10,sun=5",
+	"SRO_MAGIC_POP_SEAL_CHANCES": "star=50,moon=5,sun=2.5",
 	"SRO_NASRUN": "on",
 	"SRO_NASRUN_UNIQUE_DROPS": "on",
 	"SRO_PHARAOH_TEMPLE": "on",

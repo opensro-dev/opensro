@@ -204,7 +204,13 @@ func (rt *Runtime) uniqueDropTableLevel(mob monster.Instance) uint8 {
 	if resolve == nil {
 		resolve = loot.UniqueCapDropLevel
 	}
-	level := resolve(uniqueLevelCapByte(rt.LevelCap))
+	capLevel := uniqueLevelCapByte(rt.LevelCap)
+	if rt.UniqueRules.LootDegree > 0 {
+		// SRO_UNIQUE_LOOT_DEGREE: the named degree's top level stands in
+		// for the cap (degree 10 rolls as cap 100).
+		capLevel = rt.UniqueRules.LootDegree * levelsPerDegree
+	}
+	level := resolve(capLevel)
 	if rt.AboveDegree9Drops.Off() {
 		level = min(level, loot.NativeDropLevel)
 	}
@@ -215,6 +221,10 @@ func (rt *Runtime) uniqueDropTableLevel(mob monster.Instance) uint8 {
 // name. The configured caps (90, 100, 110) are far below it; the clamp only
 // keeps a malformed value from wrapping.
 const maxLevelCapByte int64 = 255
+
+// levelsPerDegree is the width of one equipment degree's level band: degree
+// d covers levels 10(d-1)+1..10d, so its top level is 10d.
+const levelsPerDegree uint8 = 10
 
 /*
 ================

@@ -27,6 +27,11 @@ func TestMagicPopSealChancesFromEnv(t *testing.T) {
 	if !MagicPopSealChancesActive() {
 		t.Fatal("owner value does not read active")
 	}
+	// Owner 2026-12-06: half the unique chances, a Sun of 2.5%.
+	t.Setenv(EnvMagicPopSealChances, "star=50,moon=5,sun=2.5")
+	if chances, _, err := MagicPopSealChancesFromEnv(); err != nil || chances != [3]uint32{5000, 500, 250} {
+		t.Fatalf("half the unique chances = %v (%v), want [5000 500 250]", chances, err)
+	}
 	for _, bad := range []string{
 		"star=50,moon=10",
 		"star=101,moon=10,sun=5",
@@ -35,6 +40,10 @@ func TestMagicPopSealChancesFromEnv(t *testing.T) {
 		"star=50,star=60,moon=10,sun=5",
 		"planet=50,moon=10,sun=5",
 		"star50,moon=10,sun=5",
+		"star=50,moon=10,sun=2.555",
+		"star=50,moon=10,sun=.5",
+		"star=50,moon=10,sun=2.-5",
+		"star=100.01,moon=10,sun=5",
 	} {
 		t.Setenv(EnvMagicPopSealChances, bad)
 		if _, _, err := MagicPopSealChancesFromEnv(); err == nil {

@@ -320,6 +320,10 @@ const uniqueSealAttempts = 32
 // in: 10000 means a guaranteed Sun every kill.
 const uniqueSunChanceDomain uint32 = 10000
 
+// uniquePercentUnits converts a SRO_UNIQUE_SEAL_CHANCES percent into
+// uniqueSunChanceDomain units.
+const uniquePercentUnits = uniqueSunChanceDomain / 100
+
 // uniqueSunChances is the guaranteed Seal of Sun chance of each field unique,
 // in uniqueSunChanceDomain units, keyed by the shipped base codename (owner
 // 2026-11-30). A build-locked STR/INT copy shares its base's chance; every
@@ -369,6 +373,9 @@ drops it already has.
 */
 func (rt *Runtime) rollUniqueSun(codename string) (bool, bool) {
 	chance, ok := uniqueSunChance(codename)
+	if tuned := rt.UniqueRules.SealChances; tuned.Named {
+		chance, ok = tuned.Sun*uniquePercentUnits, true
+	}
 	if !ok || chance == 0 {
 		return false, true
 	}
@@ -377,6 +384,34 @@ func (rt *Runtime) rollUniqueSun(codename string) (bool, bool) {
 		return false, false
 	}
 	return roll%uniqueSunChanceDomain < chance, true
+}
+
+/*
+================
+drawUniqueSeal
+
+Whether one unconditional seal tier of uniqueSealRewards leaves this kill.
+oneIn 0 or 1 is every kill. While SRO_UNIQUE_SEAL_CHANCES is named the Moon
+draws its percent on the combined roll instead of one kill in oneIn. false,
+false is a failed draw: the caller keeps the drops it already has.
+================
+*/
+func (rt *Runtime) drawUniqueSeal(tier int, oneIn uint32) (bool, bool) {
+	if tuned := rt.UniqueRules.SealChances; tuned.Named && tier == enterworld.SealMoon {
+		roll, ok := rt.rollCombinedMillion()
+		if !ok {
+			return false, false
+		}
+		return roll%uniqueSunChanceDomain < tuned.Moon*uniquePercentUnits, true
+	}
+	if oneIn <= 1 {
+		return true, true
+	}
+	draw, err := rt.DropRoll()
+	if err != nil {
+		return false, false
+	}
+	return draw%oneIn == 0, true
 }
 
 /*
@@ -439,14 +474,12 @@ func (rt *Runtime) prepareUniqueSeals(ctx uniqueDropContext) []grounditem.Item {
 	level := rt.uniqueDropTableLevel(ctx.mob)
 	var drops []grounditem.Item
 	for _, reward := range uniqueSealRewards {
-		if reward.oneIn > 1 {
-			draw, err := rt.DropRoll()
-			if err != nil {
-				return drops
-			}
-			if draw%reward.oneIn != 0 {
-				continue
-			}
+		won, ok := rt.drawUniqueSeal(reward.tier, reward.oneIn)
+		if !ok {
+			return drops
+		}
+		if !won {
+			continue
 		}
 		if item, ok := rt.prepareGuaranteedSeal(level, reward.tier, country, ctx); ok {
 			drops = append(drops, item)
