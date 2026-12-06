@@ -152,6 +152,23 @@ function createLayerRequest(): LayerRequest {
 
 /*
 ================
+InvalidAnimationLayer
+
+A layer request outside the pose's contract (a missing layer, a time or
+weight out of range, an unknown lane). It is thrown before anything is
+published, so the retained pose stays whole; the caller decides what one
+bad actor costs (character-poses.ts evaluateGuarded).
+================
+*/
+export class InvalidAnimationLayer extends Error {
+	constructor() {
+		super( "Invalid animation layer" );
+		this.name = "InvalidAnimationLayer";
+	}
+}
+
+/*
+================
 readLayerRequest
 
 The i-th layer evaluate asked for, into into; throws on an invalid one.
@@ -165,7 +182,7 @@ function readLayerRequest(
 	single: LayerRequest
 ) {
 	const source = layers?.[i];
-	if ( layers && !source ) throw new Error( "Invalid animation layer" );
+	if ( layers && !source ) throw new InvalidAnimationLayer();
 	const from = source ?? single;
 	into.clip = from.clip;
 	into.time = from.time;
@@ -176,7 +193,7 @@ function readLayerRequest(
 	if (
 		!Number.isFinite( into.time ) || into.time < 0 || !Number.isFinite( into.weight ) ||
 		into.weight < 0 || into.weight > 1 || (into.lane !== "event" && into.lane !== "timed")
-	) throw new Error( "Invalid animation layer" );
+	) throw new InvalidAnimationLayer();
 }
 
 /*

@@ -18,7 +18,12 @@ import type { Degradation } from "@/engine/contracts/network";
 import { createPoseLod } from "@/engine/foundation/animation/pose-lod";
 import { NATIVE_FRAME_MS } from "@/engine/foundation/rendering/native-cadence";
 import { RENDERED_ACTORS, type createCharacterPlanCaches } from "@/engine/foundation/animation/character-budget";
-import { POSE_CPU_REASONS, type PoseCpuReason } from "@/engine/foundation/animation/animation-pose";
+import {
+	InvalidAnimationLayer,
+	POSE_CPU_REASONS,
+	type PoseCpuReason,
+	type PoseDeferral
+} from "@/engine/foundation/animation/animation-pose";
 import { createCharacterPose } from "./animation/animation";
 import type { CharacterModels } from "./character-models";
 import type { CharacterPose } from "./character-types";
@@ -27,6 +32,8 @@ import type { RenderHooks } from "./render-hooks";
 // Missing-clip reports one renderer holds between takes: each pose evaluator
 // already reports a name once, so this only bounds an undrained owner.
 const MAX_POSE_DEGRADATIONS = 32;
+// A refused-layer report's length: the model and its layers' numbers.
+const MAX_LAYER_REPORT = 600;
 // Pose ages are reported in milliseconds of the presentation clock.
 const MS_PER_SECOND = 1000;
 // A crowded actor shares a pose only below this crowd fraction.
@@ -179,6 +186,7 @@ export function createCharacterPoses(
 	const degradations: Degradation[] = [];
 	// Each model and reason a GPU refusal was reported for (reportGpuRefusal).
 	const reportedRefusals = new Set<string>();
+	const reportedInvalidLayers = new Set<string>();
 	const poseOrder = createPoseOrder();
 	const sampledPose = ( gid: number ) => ownedPoses.get( gid )?.sampled;
 	let poseSeconds = 0, deferPoses = false, clockPoses = false;
@@ -349,6 +357,42 @@ export function createCharacterPoses(
 
 	/*
 	================
+	evaluateGuarded
+
+	Evaluates the actor's pose; a layer request the pose refuses
+	(InvalidAnimationLayer) keeps the actor's last pose for the frame and
+	is reported once per model, instead of failing the renderer for every
+	actor (live 12-06 renderer_failed "Invalid animation layer").
+	================
+	*/
+	function evaluateGuarded( actor: CharacterActor, pose: CharacterPose, deferral: PoseDeferral ): boolean {
+		try {
+			return pose.evaluate( actor.clip, actor.time, actor.loop, actor.layers, deferral );
+		} catch ( error ) {
+			if ( !(error instanceof InvalidAnimationLayer) ) throw error;
+			reportInvalidLayer( actor );
+			return false;
+		}
+	}
+
+	/*
+	================
+	reportInvalidLayer
+
+	The refused layers' numbers, once per model, for triage.
+	================
+	*/
+	function reportInvalidLayer( actor: CharacterActor ) {
+		if ( reportedInvalidLayers.has( actor.model ) ) return;
+		reportedInvalidLayers.add( actor.model );
+		if ( degradations.length >= MAX_POSE_DEGRADATIONS ) return;
+		const layers = (actor.layers ?? []).map( layer => `${layer.clip}@${layer.time}x${layer.weight}/${layer.lane}` );
+		const message = `Invalid animation layer on ${actor.model}: ${layers.join( " " )}`.slice( 0, MAX_LAYER_REPORT );
+		degradations.push( { code: "pose-layer-invalid", message } );
+	}
+
+	/*
+	================
 	takeMissing
 
 	A clip the model lacks played the rest pose (animation-pose.ts): each is
@@ -385,7 +429,7 @@ export function createCharacterPoses(
 		// clock (animation-pose.ts setClock); without it every frame is a
 		// new revision, as CPU palettes need.
 		pose.setClock( clockPoses, actor.clock );
-		if ( pose.evaluate( actor.clip, actor.time, actor.loop, actor.layers, deferral ) ) poseEvaluations++;
+		if ( evaluateGuarded( actor, pose, deferral ) ) poseEvaluations++;
 		takeMissing( actor, pose );
 		state.sampled = poseSeconds;
 		state.clip = actor.clip;
