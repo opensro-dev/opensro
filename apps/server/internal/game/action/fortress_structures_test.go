@@ -524,8 +524,8 @@ TestGatePulleyPushesTheStateToTheFortressWorld
 
 Every resident of the fortress world, not only the operator, gets the
 0xB structure state row when a pulley moves the gate: a watcher's client
-plays the opening or closing motion from it (CICATStruct_OnFortressWarState
-4F7BF0), instead of only after leaving and re-entering view.
+plays the opening or closing motion from it, instead of only after
+leaving and re-entering view.
 ================
 */
 func TestGatePulleyPushesTheStateToTheFortressWorld(t *testing.T) {

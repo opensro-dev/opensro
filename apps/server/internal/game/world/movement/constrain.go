@@ -48,7 +48,7 @@ const lineOfSightSettleDistance = 5
 
 // objectEdgeSightRecord is the object nav edge flag the server's object
 // walk ORs into its move result as 0x80 when the walk meets that edge
-// inside the mesh (CRTNavMeshObj_WalkOwnedCells 9b5511/9b5523), as its
+// inside the mesh (the reference server's in-mesh walk), as its
 // outside entry does (#5345). clipObjectRest marks SightFlaggedEntry on it.
 const objectEdgeSightRecord byte = 0x80
 

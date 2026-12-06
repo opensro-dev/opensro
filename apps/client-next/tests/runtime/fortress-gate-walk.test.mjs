@@ -16,7 +16,8 @@ is what stops a mover at a shut gate.
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readPublishedAssetBytesSync as bytes } from "../../../../scripts/lib/publishedAsset.mjs";
+import { existsSync } from "node:fs";
+import { packManifestFile, readPublishedAssetBytesSync as bytes } from "../../../../scripts/lib/publishedAsset.mjs";
 const { createNavigationResources } = await import( "../../src/engine/runtime/assets/worker/navigation/navigation.ts" );
 const { createNavigation } = await import( "../../src/engine/foundation/navigation/clipper.ts" );
 
@@ -29,7 +30,12 @@ const NORTH_Z = 30;
 // The wall west of the gate's quad (x 915 to 1008).
 const WALL_X = 900;
 
-const product = await createNavigationResources().resolve(
+// The region navmesh comes from the published tree, which a source-only
+// checkout (CI) does not have.
+const PUBLISHED = existsSync( packManifestFile() );
+const SKIP = { skip: !PUBLISHED && "no published game data" };
+
+const product = PUBLISHED && await createNavigationResources().resolve(
 	bytes( `/assets/world/outdoor/regions/region-${REGION.toString( 16 )}.json` ),
 	REGION,
 	async p => bytes( p )
@@ -49,7 +55,7 @@ function walk( from, to ) {
 	return rest;
 }
 
-test("a walk through the gate's doorway reaches the other side, both ways", () => {
+test( "a walk through the gate's doorway reaches the other side, both ways", SKIP, () => {
 	const south = { regionId: REGION, x: GATE_X, y: 0, z: SOUTH_Z, angle: 0 };
 	const north = { regionId: NORTH, x: GATE_X, y: 0, z: NORTH_Z, angle: 0 };
 	const out = walk( south, north );
@@ -64,10 +70,10 @@ test("a walk through the gate's doorway reaches the other side, both ways", () =
 		[ REGION, GATE_X, SOUTH_Z ],
 		`outward walk stopped at ${JSON.stringify( back )}`
 	);
-});
+} );
 
-test("the wall beside the gate still stops the walk", () => {
+test( "the wall beside the gate still stops the walk", SKIP, () => {
 	const from = { regionId: REGION, x: WALL_X, y: 0, z: SOUTH_Z, angle: 0 };
 	const rest = walk( from, { regionId: NORTH, x: WALL_X, y: 0, z: NORTH_Z, angle: 0 } );
 	assert.equal( rest.regionId, REGION, `the wall let the walk through: ${JSON.stringify( rest )}` );
-});
+} );

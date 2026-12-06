@@ -146,7 +146,7 @@ type ClipReport struct {
 	// block's cells and crosses only links, and no shipped dungeon mesh
 	// carries the flag on an outline edge (census on #5345). The walk
 	// inside a mesh sets the same bit on an edge it meets whose flags
-	// carry 0x80 (server CRTNavMeshObj_WalkOwnedCells 9b5523), so a
+	// carry 0x80 (the reference server's in-mesh walk), so a
 	// blocking contact from inside on such an edge marks it too: a
 	// defender on a gatehouse roof whose rim is a 0x80 outline.
 	SightFlaggedEntry bool

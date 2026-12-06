@@ -32,7 +32,6 @@ import (
 	"os"
 	"strings"
 
-	worldgeom "opensro.online/server/internal/game/world"
 	"opensro.online/server/internal/game/world/simulation"
 )
 
@@ -444,7 +443,7 @@ reaching into it) is searched; at may stand in a neighbouring region.
 */
 func (v *WaterValidator) StructureFootingDistance(structure, at simulation.Spawn, zone string) (float64, bool) {
 	structure = simulation.NormalizeSpawnFrame(structure)
-	if zone == "" || worldgeom.IsDungeonRegion(structure.RegionID) {
+	if zone == "" || simulation.PlaneKindOf(structure.RegionID) == simulation.PlaneCave {
 		return 0, false
 	}
 	surface := v.surfaceForRegion(structure.RegionID)
