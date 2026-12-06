@@ -41,9 +41,16 @@ function fixture() {
 		scale: 1,
 		layers
 	});
+	// No image uploads in this fixture; the draw a fake upload returns is
+	// never read, it only has to carry the type.
+	const images = {
+		upload:
+			() => /** @type {import("../../src/engine/runtime/renderer/internal/gpu-contract.ts").ImageDraw} */ (/** @type {unknown} */ ({})),
+		release() {}
+	};
 	const step = rows => {
 		c.actors( rows );
-		return c.prepare( gpu, { upload: () => ({}), release() {} }, 1 );
+		return c.prepare( gpu, images, 1 );
 	};
 	return { c, actor, step };
 }
