@@ -235,7 +235,7 @@ The stall create's two restriction dealings (#5746). The trade kind
 gates it at the door, exactly as restrictedHandler gates the other
 trade operations. The chat kind does not gate: a chat-restricted host
 still opens the stall, but under the sanctioned title (the native
-0x4F0A00 replacement, handleStallCreate) - so the chat flag rides into
+title replacement, handleStallCreate) - so the chat flag rides into
 the operation instead of dropping the request. The chat read sends no
 notice: Report's notice belongs to the gate conversation, and the
 sanctioned host's answer is the stall itself.

@@ -98,8 +98,7 @@ type gameWorldApplication struct {
 	// reaped on a timer.
 	mutes *moderation.Book
 	// tradeBlocks is the staff trade-block book (#5746): the mute book's
-	// twin on the trade restriction kind, opened and reaped with it; the
-	// GM lane's /TRADEBLOCK is its only writer.
+	// twin on the trade kind; /TRADEBLOCK is its only writer.
 	tradeBlocks *moderation.Book
 	// certificateWatch is the served WebTransport pair's staff alert
 	// (ops only, #1447); it reports nothing outside the public posture.
@@ -516,14 +515,8 @@ func newGameWorldApplication(
 	// A finished Halloween window's boxes leave characters who never
 	// enter again, before admission opens (#3587).
 	sweepExpiredHalloweenBoxes(authority.store, gameplay.items)
-	// The mute book opens before admission: a muted character's first
-	// bind after a restart must already find its record (#2671). The
-	// trade-block book opens with it on the same discipline (#5746).
-	application.mutes, err = openMuteBook(ts.Hub, ownedShard.ID)
-	if err != nil {
-		return nil, err
-	}
-	application.tradeBlocks, err = openTradeBook(ts.Hub, ownedShard.ID)
+	// The restriction books open before admission (moderation_wiring.go).
+	application.mutes, application.tradeBlocks, err = openRestrictionBooks(ts.Hub, ownedShard.ID)
 	if err != nil {
 		return nil, err
 	}

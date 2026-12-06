@@ -71,6 +71,27 @@ func openTradeBook(hub *transport.Hub, shard string) (*moderation.Book, error) {
 
 /*
 ================
+openRestrictionBooks
+
+Both books, mute first: they open before admission, so a sanctioned
+character's first bind after a restart already finds its record
+(#2671, #5746).
+================
+*/
+func openRestrictionBooks(hub *transport.Hub, shard string) (mutes, tradeBlocks *moderation.Book, err error) {
+	mutes, err = openMuteBook(hub, shard)
+	if err != nil {
+		return nil, nil, err
+	}
+	tradeBlocks, err = openTradeBook(hub, shard)
+	if err != nil {
+		return nil, nil, err
+	}
+	return mutes, tradeBlocks, nil
+}
+
+/*
+================
 runBookReaper
 
 Ends one book's sanctions whose time is up, every

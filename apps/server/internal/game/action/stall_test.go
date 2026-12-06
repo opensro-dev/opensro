@@ -826,7 +826,7 @@ func TestStallNameLengthRefusalKeepsTheNativeByte(t *testing.T) {
 ================
 TestStallCreateChatSanctionReplacesTheTitle
 
-#5746, the native 0x4F0A00 replacement (by way of 0x40B870): a
+#5746, the native title replacement: a
 chat-sanctioned host's typed title never reaches the stall - the stall
 opens under the character's name plus one stock phrase. The
 unsanctioned host keeps the typed title, and the length check still
