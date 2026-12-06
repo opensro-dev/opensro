@@ -386,7 +386,10 @@ export function npcTalkLayout( input: NpcTalkInput ) {
 									{} :
 									{ disabled: true, color: [ 1, 74 / 255, 74 / 255, 1 ] })
 							},
-							{ id: "npc-fortress-schedule", label: copy( "SN_FORTRESS_MANAGER_SERVICE" ) }
+							{ id: "npc-fortress-schedule", label: copy( "SN_FORTRESS_MANAGER_SERVICE" ) },
+							// Port-only (#5880): the cave row under the same
+							// manager grant; the stock window lists three.
+							{ id: "npc-fortress-dungeon", label: copy( "UIIT_PORT_FORTRESS_DUNGEON" ) }
 						] :
 						[]),
 					// 5D7AD0 action 0x34: the official's one row.
