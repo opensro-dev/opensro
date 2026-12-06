@@ -508,10 +508,10 @@ def admit_verified_archives(folder, pins=None):
 # ================
 # field_seed_regions
 #
-# The terrain seeds of the cap-110 field: the database export's spawn
-# regions when an export is named, otherwise the admitted species'
-# npcpos regions from the client alone (#3246). The tomb's worlds are
-# the export's alone, so it still refuses without one.
+# The terrain seeds of the cap-110 field: the admitted species' npcpos
+# regions from the client (#3246), which builds the field with or without
+# an export (#5845), plus the export's tomb regions when one is named. The
+# tomb's worlds are the export's alone, so it still refuses without one.
 # ================
 def field_seed_regions(vsro_root):
 	if not build_env.switch("SRO_CAP110_MONSTERS"):
@@ -520,7 +520,7 @@ def field_seed_regions(vsro_root):
 	source = build_env.setting(SOURCE_ENV)
 	if source:
 		# The Pharaoh Tomb regions seed their own components the same way.
-		return outdoor_regions(source, tomb_enabled())
+		return client_outdoor_regions(vsro_root) | outdoor_regions(source, tomb_enabled())
 	if tomb_enabled():
 		raise SystemExit(f"SRO_PHARAOH_TOMB is on but {SOURCE_ENV} names no monster database export; "
 			"the client tables carry the field alone")

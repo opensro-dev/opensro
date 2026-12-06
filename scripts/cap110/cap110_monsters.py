@@ -28,13 +28,17 @@ god_import.py builds their kinds, nests and regions from the pinned ISRO-R
 population export and the v1.696 client, and writes the same
 cap110-temple.txt behind the same switch, in its own shard and marker.
 
-The database export is optional (#3246). Named (SRO_CAP110_MONSTER_DATABASE
-or --source-root), it is pinned and enriches the field with its authored
-nests, tactics and drop assignments. Unnamed, the field family alone builds
-from the later client itself: the characterdata rows and the npcpos
-placements, both already in the pinned Media archive, with the synthesized
-ordinary nest posture at client_field_population. The other families' worlds
-are the export's alone and refuse without it. Drops and AI then follow the
+The database export is optional (#3246). The field always builds from the
+later client itself: the characterdata rows and the npcpos placements, both
+already in the pinned Media archive, at client_field_population, so the
+owner's 1,545-nest field and SRO_ALEXANDRIA_EXTRA_NESTS stand either way.
+Named (SRO_CAP110_MONSTER_DATABASE or --source-root), the pinned export
+only adds: a field species it authors takes its tactics and champion
+posture (enriched_field_population), its drop assignments feed the loot
+catalogue, and its families (the Pharaoh Tomb, Qin-Shi) build from its
+nests (owner 2026-12-06, #5845: the export once replaced the field with
+its own 1,330 nests). The other families' worlds are the export's alone
+and refuse without it. Drops and AI then follow the
 server's rules for any nest, as they do for the native population.
 ===========================================================================
 """
@@ -82,6 +86,9 @@ SOURCE_BACKUP_SHA256 = "9b9179e598f303f3293df1771ed7a9339a5e9c9de0dd2401884db281
 TOMB_FLAG = "SRO_PHARAOH_TOMB"
 TOMB_FILE = "cap110-tomb.txt"
 FIELD_WORLD = 1
+# A region id's dungeon bit: a dungeon's nests (the temples, the tombs)
+# are another place's and never the outdoor field's.
+DUNGEON_REGION_BIT = 0x8000
 # A source hive that caps its members' total or keeps a count per player
 # projects onto one server hive key (NestRow.HiveKey) per hive id.
 HIVE_KEY_PREFIX = "cap110-hive:"
@@ -250,15 +257,101 @@ def family_codes(spawns, family):
 
 
 # ================
+# family_claims
+#
+# The families each admitted codename belongs to, and each export
+# family's own codename set. The field claims the client's placements
+# alone (#5845); spawns, the export's rows when one is named, adds the
+# other enabled families' codenames. None adds nothing.
+# ================
+def family_claims(enabled, placements, spawns):
+	claims = {code: [FIELD_FAMILY] for code in client_claimed_codes(placements)}
+	claimed = {}
+	for family in enabled:
+		if family is FIELD_FAMILY or spawns is None:
+			continue
+		claimed[family["Name"]] = family_codes(spawns, family)
+		for code in claimed[family["Name"]]:
+			claims.setdefault(code, []).append(family)
+	return claims, claimed
+
+
+# ================
+# field_postures
+#
+# Each field species' authored posture in the export: the tactics,
+# champion tactics and champion chance of its lowest-numbered outdoor
+# field nest. Dungeon nests (RegionID's DUNGEON_REGION_BIT) are another
+# place's posture and never lend theirs.
+# ================
+def field_postures(spawns, tactics):
+	postures = {}
+	for spawn in sorted(spawns, key=lambda row: row["nest_id"]):
+		if spawn["game_world_id"] != FIELD_WORLD or spawn["service"] != 1:
+			continue
+		if spawn["region_id_unsigned"] & DUNGEON_REGION_BIT or spawn["codename"] in postures:
+			continue
+		policy = tactics[spawn["tactics_id"]]
+		champion_id = policy["dwChampionTacticsID"]
+		postures[spawn["codename"]] = {
+			"Controls": tactics_controls(policy),
+			"ChampionGenPercentage": spawn["champion_percent"],
+			"Champion": tactics_controls(tactics[champion_id]) if champion_id else None,
+		}
+	return postures
+
+
+# ================
+# enriched_field_population
+#
+# The client field with each species the export authors given that
+# species' posture (field_postures). Placement, count, radius and respawn
+# stay the client's; a species the export lacks keeps the synthesized
+# posture. Hive caps are not carried: they group the export's own nests,
+# not the client's.
+# ================
+def enriched_field_population(population, spawns, tactics):
+	postures = field_postures(spawns, tactics)
+	for row in population["Rows"]:
+		row.update(postures.get(row["Codename"], {}))
+	return population
+
+
+# ================
+# database_family_populations
+#
+# The populations of the enabled export families other than the field,
+# from the export's nests.
+# ================
+def database_family_populations(enabled, spawns, refs, tactics, hives, claimed, later):
+	populations = {}
+	for family in enabled:
+		if family is FIELD_FAMILY:
+			continue
+		if family is TOMB_FAMILY:
+			populations[family["Name"]] = project_population(spawns, refs, tactics, hives, family["Worlds"], strict=True)
+			continue
+		# The newer families share their worlds and prefixes with mechanism
+		# species outside their windows, so their strictness answers for
+		# the in-window claims only.
+		populations[family["Name"]] = project_population(spawns, refs, tactics, hives, family["Worlds"],
+			strict=True, codes=family_strict_codes(family, claimed[family["Name"]], later),
+			carry_spawn_type=family["CarrySpawnType"])
+	return populations
+
+
+# ================
 # outdoor_regions
 #
-# The sectors of the field nests, plus the tomb nests when tomb is true.
+# The sectors of the export's tomb nests (tomb true), the terrain seeds
+# the export adds to the client field's (#5845); without the tomb, none.
 # ================
 def outdoor_regions(source_root, tomb=False):
+	if not tomb:
+		return set()
 	spawns = read_json(Path(source_root) / "all-spawns.json")
-	worlds = (FIELD_WORLD,) + (TOMB_WORLDS if tomb else ())
 	return {(r["region_id_unsigned"] & 255, r["region_id_unsigned"] >> 8) for r in spawns
-		if r["game_world_id"] in worlds and r["service"] == 1 and r["codename"].startswith("MOB_SD_")}
+		if r["game_world_id"] in TOMB_WORLDS and r["service"] == 1 and r["codename"].startswith("MOB_SD_")}
 
 
 # ================
@@ -446,7 +539,7 @@ def npcpos_placements(npcpos_raw, later):
 # species' floors, whose worlds are the database export's alone.
 # ================
 def client_claimed_codes(placements):
-	return {code for code, region, x, y, z in placements if not region & 0x8000}
+	return {code for code, region, x, y, z in placements if not region & DUNGEON_REGION_BIT}
 
 
 # ================
@@ -462,7 +555,7 @@ def client_claimed_codes(placements):
 # are the enrichment, never a requirement.
 # ================
 def client_field_population(placements, refs):
-	ordered = sorted((p for p in placements if p[0] in refs and not p[1] & 0x8000),
+	ordered = sorted((p for p in placements if p[0] in refs and not p[1] & DUNGEON_REGION_BIT),
 		key=lambda p: (p[1], p[0], p[2], p[3], p[4]))
 	rows = []
 	for nest_id, (code, region, x, y, z) in enumerate(ordered, 1):
@@ -492,7 +585,7 @@ def client_outdoor_regions(vsro_root):
 		placements = npcpos_placements(source.file("npcpos.txt"), later)
 	admitted = select_references(later, {code: [FIELD_FAMILY] for code in client_claimed_codes(placements)})
 	return {(region & 255, region >> 8) for code, region, x, y, z in placements
-		if code in admitted and not region & 0x8000}
+		if code in admitted and not region & DUNGEON_REGION_BIT}
 
 
 # ================
@@ -773,17 +866,8 @@ def stage_monsters(variant, vsro_root, source_root, marker, prior):
 		# ================
 		read = later_tables.Archive.media(media, index)
 		later = later_tables.characters(read)
-		claims = {}
-		claimed = {}
-		if source_root is not None:
-			for family in enabled:
-				claimed[family["Name"]] = family_codes(spawns, family)
-				for code in claimed[family["Name"]]:
-					claims.setdefault(code, []).append(family)
-		else:
-			placements = npcpos_placements(read("npcpos.txt"), later)
-			for code in client_claimed_codes(placements):
-				claims[code] = [FIELD_FAMILY]
+		placements = npcpos_placements(read("npcpos.txt"), later)
+		claims, claimed = family_claims(enabled, placements, spawns if source_root is not None else None)
 		refs = select_references(later, claims)
 		if not refs:
 			raise ValueError("no ordinary level 100-110 Alexandria field monsters")
@@ -816,23 +900,10 @@ def stage_monsters(variant, vsro_root, source_root, marker, prior):
 		added, skill_map = merge_skills(native_skills, source_skills, needed, prior.get("skills", {}))
 		for row in staged.values():
 			row[89:99] = [str(skill_map[int(s)]) if int(s) else "0" for s in row[89:99]]
-		populations = {}
-		if source_root is None:
-			populations["field"] = client_field_population(placements, refs)
-		else:
-			for family in enabled:
-				if family is FIELD_FAMILY:
-					populations[family["Name"]] = project_population(spawns, refs, tactics, hives, family["Worlds"])
-				elif family is TOMB_FAMILY:
-					populations[family["Name"]] = project_population(spawns, refs, tactics, hives, family["Worlds"],
-						strict=True)
-				else:
-					# The newer families share their worlds and prefixes with
-					# mechanism species outside their windows, so their
-					# strictness answers for the in-window claims only.
-					populations[family["Name"]] = project_population(spawns, refs, tactics, hives, family["Worlds"],
-						strict=True, codes=family_strict_codes(family, claimed[family["Name"]], later),
-						carry_spawn_type=family["CarrySpawnType"])
+		populations = {"field": client_field_population(placements, refs)}
+		if source_root is not None:
+			populations["field"] = enriched_field_population(populations["field"], spawns, tactics)
+			populations.update(database_family_populations(enabled, spawns, refs, tactics, hives, claimed, later))
 		population = populations["field"]
 		# Sorted by identity: the codename set has no stable order, and a
 		# rebuild should write the same bytes.

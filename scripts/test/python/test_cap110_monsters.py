@@ -927,13 +927,15 @@ class Cap110MonstersTest(unittest.TestCase):
 			self.assertIn("MOB_SD_FIELD", marker["characterInfo"])
 
 	# ================
-	# test_export_still_wins_when_it_is_named
+	# test_export_enriches_the_client_field
 	#
-	# The export remains the enrichment (#3246): named, its authored
-	# nests are the population and the marker keeps its hash, even
-	# though the client tables could build the field alone.
+	# Owner 2026-12-06 (#5845): named, the export only enriches. The
+	# client's placements stay the field's nests (place, count, radius);
+	# a species the export authors takes its tactics and champion posture
+	# from its outdoor field nest, never from a dungeon one; the export's
+	# own field nests add nothing, and the marker keeps its hash.
 	# ================
-	def test_export_still_wins_when_it_is_named(self):
+	def test_export_enriches_the_client_field(self):
 		import os
 		from unittest import mock
 		with tempfile.TemporaryDirectory() as root:
@@ -943,10 +945,14 @@ class Cap110MonstersTest(unittest.TestCase):
 			source.mkdir()
 			(source / "summary.json").write_text(
 				json.dumps({"backup_sha256": monsters.SOURCE_BACKUP_SHA256}), encoding="utf-8")
-			(source / "all-spawns.json").write_text(json.dumps([self.nest_fixture(9, "MOB_SD_FIELD")]), encoding="utf-8")
+			dungeon = dict(self.nest_fixture(8, "MOB_SD_FIELD"), region_id_unsigned=monsters.DUNGEON_REGION_BIT | 1, tactics_id=2)
+			(source / "all-spawns.json").write_text(json.dumps([dungeon, self.nest_fixture(9, "MOB_SD_FIELD")]), encoding="utf-8")
 			(source / "Tab_RefNest.json").write_text(
-				json.dumps([{"dwNestID": 9, "nChampionGenPercentage": 0}]), encoding="utf-8")
-			(source / "Tab_RefTactics.json").write_text(json.dumps([self.tactics_fixture()[1]]), encoding="utf-8")
+				json.dumps([{"dwNestID": 8, "nChampionGenPercentage": 50}, {"dwNestID": 9, "nChampionGenPercentage": 7}]),
+				encoding="utf-8")
+			authored = self.tactics_fixture()[1]
+			(source / "Tab_RefTactics.json").write_text(json.dumps([authored, dict(authored, dwTacticsID=2, nSightRange=999)]),
+				encoding="utf-8")
 			(source / "Tab_RefHive.json").write_text(
 				json.dumps([{"dwHiveID": 1, "dwOverwriteMaxTotalCount": 0, "btKeepMonsterCountType": 0}]), encoding="utf-8")
 			for name in ("vsro-outdoor-monster-skills", "vsro-outdoor-drop-classes", "vsro-outdoor-rare-classes"):
@@ -958,7 +964,13 @@ class Cap110MonstersTest(unittest.TestCase):
 			self.assertEqual(summary["sourceBackupSha256"], monsters.SOURCE_BACKUP_SHA256)
 			self.assertNotIn("source", summary)
 			population = json.loads((pk2_fixture.variant_text(output) / monsters.POPULATION_FILE).read_text(encoding="utf-8"))
-			self.assertEqual([(r["NestID"], r["RegionID"], r["Radius"]) for r in population["Rows"]], [(9, 100, 400)])
+			self.assertEqual([(r["Codename"], r["RegionID"], r["X"], r["Radius"]) for r in population["Rows"]],
+				[("MOB_SD_FIELD", 19001, 10.5, monsters.CLIENT_NEST_RADIUS),
+					("MOB_SD_FIELD", 19001, 11.5, monsters.CLIENT_NEST_RADIUS)])
+			for row in population["Rows"]:
+				self.assertEqual(row["Controls"], monsters.tactics_controls(authored))
+				self.assertEqual(row["ChampionGenPercentage"], 7)
+				self.assertIsNone(row["Champion"])
 
 	# ================
 	# test_client_mode_refuses_the_other_families
