@@ -45,7 +45,6 @@ import {
 } from "@/engine/foundation/ui/res-layout";
 import { restingScrollOps } from "@/engine/foundation/ui/vertical-scroll";
 import { textBoardLines } from "@/engine/foundation/ui/text-lines";
-import { panelCloseId } from "@/engine/foundation/ui/panels";
 
 type Color = readonly [number, number, number, number];
 
@@ -93,6 +92,11 @@ const STORY_BODY = "14";
 const STORY_CLOSE = "6";
 // The main window's Close button (com_mid_button02).
 const WINDOW_CLOSE = "992";
+// The window's own Close (992) has its own control id: the HUD chrome's
+// title-bar X already carries panelCloseId( "Collection Book" ), and one
+// frame may hold an id once (the runtime refuses a duplicate). The UI's
+// activate handler closes the panel for either.
+export const COLLECTION_BOOK_CLOSE_ID = "collection-book-close";
 // A Close button's caption when its key resolves to nothing.
 const CLOSE_CAPTION = "Close";
 
@@ -419,7 +423,7 @@ export function collectionBookView( input: CollectionBookViewInput ): Collection
 	// The window's own Close (992, com_mid_button02), which closes the
 	// panel as its title-bar X does.
 	const windowClose = control( window, WINDOW_CLOSE );
-	captionButton( panelCloseId( "Collection Book" ), copy( windowClose.textKey ), windowClose, at( windowClose ) );
+	captionButton( COLLECTION_BOOK_CLOSE_ID, copy( windowClose.textKey ), windowClose, at( windowClose ) );
 
 	// The story window while a registered slot is open: the talisman's
 	// card, its name and its story.

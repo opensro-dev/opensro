@@ -30,6 +30,7 @@ async function load( file ) {
 const { createUiAssets } = await load( "src/engine/runtime/ui/resources/resources.ts" );
 const { topmostControlAt } = await load( "src/engine/foundation/ui/hit-test.ts" );
 const { panelCloseId } = await load( "src/engine/foundation/ui/panels.ts" );
+const { COLLECTION_BOOK_CLOSE_ID } = await load( "src/engine/runtime/ui/hud/collection-book-view.ts" );
 const { SYSTEM_MENU_HEIGHT } = await load( "src/engine/foundation/ui/system-menu.ts" );
 const { refreshNameColor } = await load( "src/engine/foundation/gameplay/name-color.ts" );
 const { createGameplay } = await load( "src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts" );
@@ -691,6 +692,19 @@ test("window hotkeys sound on retarget, close once, and preserve sidebar click-o
 	f.ui.event( { kind: "key", code: "Escape" } );
 	assert.equal( f.sounds.at( -1 ), "close" );
 	f.dispose();
+});
+
+test("the Collection Book's own Close closes the panel as its title-bar X does", () => {
+	const f = uiFixture();
+	try {
+		f.ui.step( f.state, 1000 );
+		f.ui.event( { kind: "key", code: "KeyC" } );
+		assert.equal( f.sounds.at( -1 ), "open" );
+		f.ui.event( { kind: "activate", id: COLLECTION_BOOK_CLOSE_ID } );
+		assert.equal( f.sounds.at( -1 ), "close" );
+	} finally {
+		f.dispose();
+	}
 });
 
 test("NPC UI uses authored talk bounds and native fonts through option, accept, close and reopen", () => {
