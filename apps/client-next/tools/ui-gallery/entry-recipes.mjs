@@ -243,6 +243,25 @@ export const OPENERS = {
 			service: { action: 0, result: 1, fortress: 1, taxRate: 10, gold: "1234" }
 		};
 	},
+	async "Cave of Discipline"( f, step ) {
+		// The manager's cave row (port-only, #5880) sends the 0x1D query and
+		// shows the window at once, like the tax row; the window id alone
+		// opens nothing, because the window closes while no manager talks.
+		talkTo( f );
+		Object.assign( f.state.gameplay, {
+			fortress: {
+				...f.state.gameplay.fortress,
+				worldId: 7,
+				worlds: [ { id: 7, code: "FORTRESS_JANGAN" } ],
+				fortresses: [ { id: 1, code: "FORTRESS_JANGAN", nameStrId: "FORTRESS_NAME", taxTargets: 63 } ],
+				wars: [],
+				registered: [],
+				serviceSequence: 0
+			}
+		} );
+		await step();
+		f.ui.event( { kind: "activate", id: "npc-fortress-dungeon" } );
+	},
 	async "Fortress map"( f, step ) {
 		// The aide's structure row sends the 0x71E1 list; its 0xB1E1 answer
 		// (action 0x18) opens CIFFortressMap (5D8930 action 0x32 row 2,
