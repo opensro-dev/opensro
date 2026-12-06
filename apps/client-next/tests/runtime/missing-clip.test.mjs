@@ -79,8 +79,7 @@ pose by the bone's offset.
 */
 function standingModel() {
 	const base = model();
-	base.clips[0].name = "stand";
-	return base;
+	return { ...base, clips: [ { ...base.clips[0], name: "stand" } ] };
 }
 
 test("a clip the model lacks plays its stand when it has one", () => {

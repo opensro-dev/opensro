@@ -100,7 +100,8 @@ test("an image with no room draws nothing and leaves the renderer running", () =
 		shiftZ: 0,
 		scale: [ 1, 1, 1 ],
 		transform: new Float32Array( 16 ),
-		job: -1
+		job: -1,
+		channel: null
 	} );
 	assert.ok( Math.max( ...sizes ) <= STORAGE_LIMIT );
 	assert.equal( graphs.stats().failure, null );

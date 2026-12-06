@@ -19,7 +19,7 @@ import { createPoseLod } from "@/engine/foundation/animation/pose-lod";
 import { NATIVE_FRAME_MS } from "@/engine/foundation/rendering/native-cadence";
 import { RENDERED_ACTORS, type createCharacterPlanCaches } from "@/engine/foundation/animation/character-budget";
 import {
-	InvalidAnimationLayer,
+	isInvalidAnimationLayer,
 	POSE_CPU_REASONS,
 	type PoseCpuReason,
 	type PoseDeferral
@@ -360,7 +360,7 @@ export function createCharacterPoses(
 	evaluateGuarded
 
 	Evaluates the actor's pose; a layer request the pose refuses
-	(InvalidAnimationLayer) keeps the actor's last pose for the frame and
+	(isInvalidAnimationLayer) keeps the actor's last pose for the frame and
 	is reported once per model, instead of failing the renderer for every
 	actor (live 12-06 renderer_failed "Invalid animation layer").
 	================
@@ -369,7 +369,7 @@ export function createCharacterPoses(
 		try {
 			return pose.evaluate( actor.clip, actor.time, actor.loop, actor.layers, deferral );
 		} catch ( error ) {
-			if ( !(error instanceof InvalidAnimationLayer) ) throw error;
+			if ( !isInvalidAnimationLayer( error ) ) throw error;
 			reportInvalidLayer( actor );
 			return false;
 		}

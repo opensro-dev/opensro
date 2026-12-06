@@ -53,6 +53,8 @@ import { createPoseSockets } from "./pose-sockets";
 // The clip a layer plays when the model lacks the one it asks for: every
 // character model's idle loop.
 const MISSING_CLIP_FALLBACK = "stand";
+// The name a refused layer request's error carries (invalidAnimationLayer).
+const INVALID_LAYER_ERROR = "InvalidAnimationLayer";
 
 // Floats in a rotation quaternion (the rotator's x y z w).
 const QUATERNION_FLOATS = 4;
@@ -152,19 +154,22 @@ function createLayerRequest(): LayerRequest {
 
 /*
 ================
-InvalidAnimationLayer
+invalidAnimationLayer / isInvalidAnimationLayer
 
 A layer request outside the pose's contract (a missing layer, a time or
 weight out of range, an unknown lane). It is thrown before anything is
 published, so the retained pose stays whole; the caller decides what one
-bad actor costs (character-poses.ts evaluateGuarded).
+bad actor costs (character-poses.ts evaluateGuarded). Told apart by its
+name, not its text.
 ================
 */
-export class InvalidAnimationLayer extends Error {
-	constructor() {
-		super( "Invalid animation layer" );
-		this.name = "InvalidAnimationLayer";
-	}
+export function invalidAnimationLayer(): Error {
+	const error = new Error( "Invalid animation layer" );
+	error.name = INVALID_LAYER_ERROR;
+	return error;
+}
+export function isInvalidAnimationLayer( error: unknown ): boolean {
+	return error instanceof Error && error.name === INVALID_LAYER_ERROR;
 }
 
 /*
@@ -182,7 +187,7 @@ function readLayerRequest(
 	single: LayerRequest
 ) {
 	const source = layers?.[i];
-	if ( layers && !source ) throw new InvalidAnimationLayer();
+	if ( layers && !source ) throw invalidAnimationLayer();
 	const from = source ?? single;
 	into.clip = from.clip;
 	into.time = from.time;
@@ -193,7 +198,7 @@ function readLayerRequest(
 	if (
 		!Number.isFinite( into.time ) || into.time < 0 || !Number.isFinite( into.weight ) ||
 		into.weight < 0 || into.weight > 1 || (into.lane !== "event" && into.lane !== "timed")
-	) throw new InvalidAnimationLayer();
+	) throw invalidAnimationLayer();
 }
 
 /*

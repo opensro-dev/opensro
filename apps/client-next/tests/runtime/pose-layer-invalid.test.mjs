@@ -30,7 +30,7 @@ function fixture() {
 		clips: [ { name: "stand", duration: 1, channels: [] } ],
 		primitives: []
 	}, [] );
-	const gpu = { upload: () => ({}), release() {}, presentParticles() {} };
+	const gpu = /** @type {any} */ ({ upload: () => ({}), release() {}, presentParticles() {} });
 	const actor = ( gid, layers ) => ({
 		gid,
 		model: "m",

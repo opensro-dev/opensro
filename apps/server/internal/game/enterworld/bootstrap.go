@@ -489,18 +489,6 @@ func readCharacterSnapshot(
 
 /*
 ================
-restoresAtEntry
-
-Whether an entry restores cos into the world: alive, summoned and no
-brood actor (see buildBootstrapPackets).
-================
-*/
-func restoresAtEntry(cos *CharacterCOS) bool {
-	return cos.Summoned && cos.CurrentHP != 0 && cos.BroodStage == 0
-}
-
-/*
-================
 companionRefusal
 
 Which of the restore's identity checks a summoned companion failed, for

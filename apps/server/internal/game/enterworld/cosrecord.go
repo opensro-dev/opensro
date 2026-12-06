@@ -168,3 +168,15 @@ func cosContainerRowBody(row InventoryRow, capacity uint8, seen map[int64]bool, 
 	}
 	return body, nil
 }
+
+/*
+================
+restoresAtEntry
+
+Whether an entry restores cos into the world: alive, summoned and no
+brood actor (see buildBootstrapPackets).
+================
+*/
+func restoresAtEntry(cos *CharacterCOS) bool {
+	return cos.Summoned && cos.CurrentHP != 0 && cos.BroodStage == 0
+}
