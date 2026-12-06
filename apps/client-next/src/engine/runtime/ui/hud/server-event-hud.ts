@@ -17,7 +17,9 @@ later-client import.
 
 The close button hides the window (0x00E1EB00); the client creates it
 again only when it does not exist, so a hidden window stays hidden while
-the mission runs. Inference: it shows again once the mission is gone
+the mission runs. Port-only, not native: with the Experimental row
+serverEventReopen on (the default, owner 2026-12-06) the closed gauge
+leaves its snow icon, and the icon opens it again (closedIcon / reopen). Inference: it shows again once the mission is gone
 (the event's end) and comes back, or after a new login (the client builds
 its interface anew). A teleport is not a login: it keeps the close.
 
@@ -114,6 +116,7 @@ createServerEventHud
 export function createServerEventHud() {
 	let shown: ServerEventGauge | null = null;
 	let closed = false;
+	let running = false;
 	return {
 		/*
 		================
@@ -125,9 +128,30 @@ export function createServerEventHud() {
 		*/
 		reconcile( gauge: ServerEventGauge | undefined ) {
 			if ( !gauge ) closed = false;
+			running = !!gauge;
 			shown = gauge && !closed ? gauge : null;
 		},
 		shown: () => shown,
+		/*
+		================
+		closedIcon
+
+		Whether a running mission's gauge was closed: the snow icon that
+		reopens it is drawn (port-only, the serverEventReopen row).
+		================
+		*/
+		closedIcon: () => running && closed,
+		/*
+		================
+		reopen
+
+		The snow icon's click: the gauge shows again from the next
+		reconcile.
+		================
+		*/
+		reopen() {
+			closed = false;
+		},
 		/*
 		================
 		close
@@ -147,6 +171,7 @@ export function createServerEventHud() {
 		*/
 		reset() {
 			closed = false;
+			running = false;
 			shown = null;
 		}
 	};

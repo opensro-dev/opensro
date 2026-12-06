@@ -516,6 +516,15 @@ export const EXPERIMENTAL_TABS = [
 						id: "experimental-attendance-calendar",
 						label: "Attendance calendar",
 						description: "Features menu: monthly check-in and its rewards."
+					},
+					{
+						// Port-only, not native: the v1.696 gauge's close
+						// lasts until the next login; on, its snow icon
+						// stays and opens it again.
+						key: "serverEventReopen",
+						id: "experimental-server-event-reopen",
+						label: "Reopen the Server Mission",
+						description: "A closed snow gauge leaves its icon to open it."
 					}
 				]
 			},

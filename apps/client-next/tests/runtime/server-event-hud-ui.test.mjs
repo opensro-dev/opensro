@@ -40,4 +40,12 @@ test("the production UI draws the gauge a mission sends and closes it", t => {
 	f.ui.event( { kind: "activate", id: "server-event-close" } );
 	settle( 2 );
 	assert.equal( closable(), false );
+	// Port-only (serverEventReopen, on by default): the snow icon stays
+	// and opens the gauge again.
+	const reopenable = () => defined( view ).controls.some( control => control.id === "server-event-open" );
+	assert.equal( reopenable(), true );
+	f.ui.event( { kind: "activate", id: "server-event-open" } );
+	settle( 2 );
+	assert.equal( closable(), true );
+	assert.equal( reopenable(), false );
 });
