@@ -13,7 +13,7 @@ dispatches (unique-status-tab:/-mark:/-spawns/-deaths/-browser/-save/-scroll).
 
 Row text is shaped here from the server's clock, run forward by the
 caller: the Died column reads "HH:MM (x min ago)" beside the killer,
-and the footer reminds the player the times are server time. Nothing
+both only while the unique is dead, and the footer reminds the player the times are server time. Nothing
 here knows a respawn time, and none is drawn.
 
 ===========================================================================
@@ -236,7 +236,10 @@ export function uniqueStatusView( input: UniqueStatusViewInput ): UniqueStatusVi
 				!row.alive && row.diedAtMs > 0 ?
 					`${uniqueStatusClock( row.diedAtMs )} (${uniqueStatusAgo( row.diedAtMs, input.serverNowMs )})` :
 					"-",
-				row.killer || "-"
+				// The killer belongs to the death the Died column shows: a
+				// respawned unique keeps its last kill on record, but its
+				// row reads Alive and names nobody.
+				!row.alive && row.killer ? row.killer : "-"
 			],
 			top,
 			row.alive ? ALIVE : WHITE

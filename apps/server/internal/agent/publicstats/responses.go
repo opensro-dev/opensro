@@ -380,6 +380,14 @@ const (
 	// (sro-gameworld's event host publishes its data file's rows,
 	// port-only #3533).
 	ScheduleKindEventBot = "event-bot"
+	// ScheduleKindChristmas is the Christmas event's window (any
+	// SRO_CHRISTMAS_EVENT_MODE that runs the winter event).
+	ScheduleKindChristmas = "christmas"
+	// ScheduleKindStyriaClash is a Styria Clash match, or the open
+	// queue (no end) while SRO_STYRIA_CLASH_SCHEDULE=queue;
+	// ScheduleKindStyriaClashSignup the daily sign-up before a match.
+	ScheduleKindStyriaClash       = "styria-clash"
+	ScheduleKindStyriaClashSignup = "styria-clash-registration"
 )
 
 // ScheduleEvent is one event the server runs. Kind is one of the

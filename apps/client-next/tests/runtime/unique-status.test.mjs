@@ -559,6 +559,17 @@ test("the view shapes the four tabs and both row states", () => {
 	assert.ok( texts.includes( "22:16 (1 min ago)" ), texts.join( "|" ) );
 	assert.ok( texts.includes( "Bo" ) );
 	assert.ok( texts.includes( "Times are server time." ) );
+	// A respawned unique keeps its last kill on record, but its row reads
+	// Alive with no death time and no killer.
+	const respawned = uniqueStatusView( {
+		...VIEW_BASE,
+		feed: {
+			serverNowMs: 1_700_000_300_000,
+			rows: [ { ...ALIVE_A, diedAtMs: 1_700_000_000_000, killer: "Ann" } ],
+			revision: 1
+		}
+	} );
+	assert.ok( !viewTexts( respawned ).includes( "Ann" ), viewTexts( respawned ).join( "|" ) );
 	// The footer sits below the last toggle row, never on it (#5856).
 	const footer = view.ops.find( ( op ) => op.kind === "text" && op.value === "Times are server time." );
 	const browser = view.ops.find( ( op ) => op.kind === "text" && op.value === "Browser notifications" );

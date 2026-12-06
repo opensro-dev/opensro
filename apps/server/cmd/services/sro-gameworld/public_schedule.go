@@ -16,6 +16,9 @@ The sources:
   - the fortress lane's registration and war windows;
   - Capture the Flag's daily sign-up and match (action.FlagWarSettings);
   - the Halloween Day window, when its switch is on;
+  - the Christmas event's window, when its switch and mode run it;
+  - the Styria Clash's daily sign-up and match, or its open queue,
+    when its switch is on;
   - the EventBot host's data-file rows, when its switch is on (#3533).
 
 Port-only, not native: the original has no public read API.
@@ -35,6 +38,7 @@ import (
 	"opensro.online/server/internal/game/progression"
 	"opensro.online/server/internal/game/siege"
 	"opensro.online/server/internal/game/social/eventbot"
+	"opensro.online/server/internal/game/world/styria"
 )
 
 // publicWindowEvents names the fortress lane's windows on the calendar.
@@ -56,6 +60,11 @@ type scheduleSources struct {
 	siege     *siege.Lane
 	flagWar   action.FlagWarSettings
 	halloween progression.HalloweenEvent
+	christmas progression.ChristmasEvent
+	// styria is the Styria Clash schedule; styriaOn its switch
+	// (SRO_STYRIA_CLASH), off lists nothing.
+	styria   action.StyriaSettings
+	styriaOn bool
 	// eventBot is the EventBot host; nil or a disabled host lists no
 	// chat events (port-only #3533).
 	eventBot *eventbot.Host
@@ -79,6 +88,7 @@ func scheduleSourcesOf(game *gameplayPlane) scheduleSources {
 		return scheduleSources{flagWarOff: true}
 	}
 	return scheduleSources{siege: game.siege, flagWar: game.items.FlagWar, halloween: game.items.Halloween,
+		christmas: game.items.Christmas, styria: game.items.Styria, styriaOn: styria.Enabled(),
 		eventBot: game.eventBot, flagWarCancelled: game.items.FlagWarCancelled}
 }
 
@@ -109,6 +119,13 @@ func publicSchedule(src scheduleSources, now time.Time) []publicstats.ScheduledE
 	if start, end, valid := src.halloween.Window(); src.halloween.Enabled() && valid && now.Before(end) {
 		events = append(events, publicstats.ScheduledEvent{Kind: publicstats.ScheduleKindHalloween, Title: "Halloween Day",
 			Start: start, End: end, Running: src.halloween.ActiveAt(now)})
+	}
+	if start, end, valid := src.christmas.Window(); src.christmas.Enabled() && valid && now.Before(end) {
+		events = append(events, publicstats.ScheduledEvent{Kind: publicstats.ScheduleKindChristmas, Title: "Christmas event",
+			Start: start, End: end, Running: src.christmas.ActiveAt(now)})
+	}
+	if src.styriaOn {
+		events = append(events, styriaEvents(src.styria, now)...)
 	}
 	for _, occurrence := range src.eventBot.ScheduledEvents(now) {
 		events = append(events, publicstats.ScheduledEvent{Kind: publicstats.ScheduleKindEventBot,
@@ -142,5 +159,36 @@ func flagWarEvents(settings action.FlagWarSettings, cancelled func(time.Time) bo
 		publicstats.ScheduledEvent{Kind: publicstats.ScheduleKindFlagWarSignup, Title: "Capture the Flag sign-up",
 			Start: signupAt, End: startsAt, Running: !now.Before(signupAt)},
 		publicstats.ScheduledEvent{Kind: publicstats.ScheduleKindFlagWar, Title: "Capture the Flag",
+			Start: startsAt, End: startsAt.Add(length)})
+}
+
+/*
+================
+styriaEvents
+
+The Styria Clash's sign-up and match in daily mode, the match still
+running from today's start listed until it ends. In queue mode there
+is no clock: one open-ended running row says applications are taken
+now (its start is the UTC day's start, its end open).
+================
+*/
+func styriaEvents(settings action.StyriaSettings, now time.Time) []publicstats.ScheduledEvent {
+	if settings.QueueOpen() {
+		day := now.UTC().Truncate(24 * time.Hour)
+		return []publicstats.ScheduledEvent{{Kind: publicstats.ScheduleKindStyriaClash,
+			Title: "Styria Clash (open queue)", Start: day, Running: true}}
+	}
+	var events []publicstats.ScheduledEvent
+	length := action.StyriaMatchLength()
+	signupAt, startsAt, _ := settings.NextStart(now)
+	previous := startsAt.AddDate(0, 0, -1)
+	if now.Before(previous.Add(length)) {
+		events = append(events, publicstats.ScheduledEvent{Kind: publicstats.ScheduleKindStyriaClash, Title: "Styria Clash",
+			Start: previous, End: previous.Add(length), Running: true})
+	}
+	return append(events,
+		publicstats.ScheduledEvent{Kind: publicstats.ScheduleKindStyriaClashSignup, Title: "Styria Clash sign-up",
+			Start: signupAt, End: startsAt, Running: !now.Before(signupAt)},
+		publicstats.ScheduledEvent{Kind: publicstats.ScheduleKindStyriaClash, Title: "Styria Clash",
 			Start: startsAt, End: startsAt.Add(length)})
 }
