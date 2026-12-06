@@ -18,6 +18,7 @@ gait on every frame and still settle on the goal.
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { defined } from "../helpers/defined.mjs";
 const { createEntityMotion } = await import(
 	"../../src/engine/runtime/simulation/worker/session/world/entities/motion/motion.ts"
 );
@@ -117,6 +118,6 @@ test("a boosted peer glides through an uncertifiable re-aim without teleporting"
 	assert.ok( Math.abs( entity.x - 1600 ) <= ARRIVAL_TOLERANCE, "logical peer must settle on the final goal" );
 	assert.ok( Math.abs( entity.z - 1600 ) <= ARRIVAL_TOLERANCE, "logical peer must settle on the final goal" );
 	assert.equal( presentation.moving( GID ), false, "drawn peer must stop after the final goal" );
-	const miss = Math.hypot( previous.x - 1600, previous.z - 1600 );
+	const miss = Math.hypot( defined( previous ).x - 1600, defined( previous ).z - 1600 );
 	assert.ok( miss <= ARRIVAL_TOLERANCE, `drawn peer must settle on the final goal, missed by ${miss}` );
 });
