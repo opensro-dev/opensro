@@ -325,6 +325,9 @@ class Cap110MonstersTest(unittest.TestCase):
 		qinshi = by_name["qinshi"]
 		self.assertEqual((qinshi["Flag"], qinshi["File"], qinshi["Worlds"], qinshi["MinLevel"], qinshi["MaxLevel"], qinshi["Grades"]),
 			("SRO_CAP110_QINSHI", "cap110-qinshi.txt", (1,), 81, 110, (0, 3, 6, 8)))
+		# The Roc mountain's quest kinds are roc_import's (#5829).
+		spawns = [{"codename": code, "game_world_id": 1, "service": 1} for code in ("MOB_QT_RM_FEATHERMASK_01", "MOB_QT_GHOST")]
+		self.assertEqual(monsters.family_codes(spawns, qinshi), {"MOB_QT_GHOST"})
 		# The temple bands are god_import's, not a family here (its
 		# kinds and nests ride the 190000 shard, not this allocator).
 		self.assertNotIn("temple", by_name)
