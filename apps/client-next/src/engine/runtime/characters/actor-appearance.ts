@@ -12,7 +12,11 @@ the per-actor loop: a loop `continue` is `return null` here.
 */
 import { carryClock } from "@/engine/foundation/animation/actor-clock";
 import { dressedAvatars } from "@/engine/foundation/gameplay/avatar-socket";
-import { costumeArmsAway, visualChangeAvatars } from "@/engine/foundation/animation/visual-changes";
+import {
+	costumeArmsAway,
+	spiritCostumeAvatars,
+	visualChangeAvatars
+} from "@/engine/foundation/animation/visual-changes";
 import { castAnimating } from "@/engine/foundation/animation/auxiliary-motion";
 import { fortressAppearance } from "@/engine/foundation/animation/fortress-appearance";
 import { isGoldHeapType, isSurvivalPowerEgg } from "@/engine/foundation/gameplay/ground-item";
@@ -407,6 +411,12 @@ export function createActorAppearance( owner: ActorOwner ) {
 					gameplay?.attachedEffects,
 					published.dress.visualChanges
 				);
+				// The costume the worn Spirit can put on, known before its buff
+				// lands: the local signature below carries it so wearing or
+				// removing the Spirit rebuilds the warm list with it (#5820).
+				const spiritCostume = entity.gid === gameplay?.localGid ?
+					spiritCostumeAvatars( gameplay?.spiritSkills, published.dress.visualChanges ) :
+					undefined;
 				const skin = activeSkin( entity ),
 					avatars = skin ?
 						[] :
@@ -494,7 +504,10 @@ export function createActorAppearance( owner: ActorOwner ) {
 						Number( hidden ) + ":" +
 						Number( attachmentsHidden ) + ":" +
 						wornSignature( equipment ) + "|" + avatarSignature( avatars ) +
-						(entity.gid === gameplay?.localGid ? "|" + suitBagKey( equipment ) : "");
+						(entity.gid === gameplay?.localGid ?
+							"|" + suitBagKey( equipment ) + "|" +
+							(spiritCostume ? spiritCostume.map( row => row.refObjId ).join( "," ) : "") :
+							"");
 					let appearance = appearances.get( entity.gid );
 					if (
 						!appearance || appearance.resource !== resource ||
@@ -551,6 +564,31 @@ export function createActorAppearance( owner: ActorOwner ) {
 									jobSuitHidesArmor,
 									moonlitThiefSuit
 								} ).parts.map( part => part.model ) );
+							// The worn Spirit's costume warms with the suits, so
+							// the skin swaps the moment its buff lands instead
+							// of a load later (#5820, suit-socket.ts).
+							if ( spiritCostume ) {
+								const costumeParts = assembleEquipmentAppearance( {
+									resource,
+									dress: published.dress,
+									equipment,
+									avatars: spiritCostume,
+									hwanHair,
+									mounted: entity.mountedOn !== undefined,
+									weaponHidden: hidden,
+									shieldHidden: arms,
+									attachmentsHidden,
+									fortressIndex,
+									player,
+									ownerless: false,
+									committedWear: [],
+									freezeWear,
+									enchantSparks,
+									jobSuitHidesArmor,
+									moonlitThiefSuit
+								} ).parts;
+								socketWarm = [ ...socketWarm, ...costumeParts.map( part => part.model ) ];
+							}
 						}
 						const { parts, auxiliary, defaultWear } = assembly;
 						const particles: ModelParticle[] = [
