@@ -36,12 +36,13 @@ shard may not hold; a missing kind takes the nearest lower level whose
 kind the shard holds (inference: the scroll should never answer
 nothing to a high-level user).
 
-The scroll reaches players through So-Ok's Christmas Gift
-(progression/sook_christmas.go) and through the v1.696 Magic POP's lose set
-(gacha.go), so it is served while that event's mode is selected
-(SRO_CHRISTMAS_EVENT_MODE=so_ok_2006, window or not) or while the loaded
-v1.696 catalog pays it (summonEventItemServed); otherwise it is dead stock,
-as the native v1.150 server leaves it.
+The scrolls reach players through So-Ok's Christmas Gift
+(progression/sook_christmas.go), the v1.696 Magic POP's lose set
+(gacha.go), and the attendance tiers (platform/attendance, #3255), which
+pay the sibling ITEM_ETC_E060517_SUMMON_PARTY_SCROLL under its older
+event codename. Each is served while a source that hands it out is on
+this shard (summonEventItemServed); otherwise it is dead stock, as the
+native v1.150 server leaves every summon scroll.
 
 ===========================================================================
 */
@@ -58,6 +59,10 @@ import (
 
 // PartySummonScrollItem is the scroll the port serves.
 const PartySummonScrollItem = "ITEM_ETC_E060526_SUMMON_PARTY_SCROLL_A"
+
+// PartySummonScrollAttendanceItem is the sibling scroll the attendance
+// tiers pay (#3255): the same summon under the older event codename.
+const PartySummonScrollAttendanceItem = "ITEM_ETC_E060517_SUMMON_PARTY_SCROLL"
 
 const (
 	// partySummonMinLevel is the native level floor.
@@ -279,14 +284,19 @@ func (rt *Runtime) landStrongSummon(use persistentSummonUse, summon strongSummon
 ================
 Runtime.summonEventItemServed
 
-Whether a summon-event item (the party scroll, Pandora's Box) has a source
-on this shard: So-Ok's Christmas Gift's mode, or a loaded v1.696 Magic POP
-catalog that pays it (its lose set holds both): the port opens them only
-where a player can get one.
+Whether a summon-event item (the party scrolls, Pandora's Box) has a
+source on this shard: So-Ok's Christmas Gift's mode, the attendance
+tiers while SRO_ATTENDANCE is on, or a loaded v1.696 Magic POP catalog
+that pays it: the port opens them only where a player can get one.
 ================
 */
 func (rt *Runtime) summonEventItemServed(codename string) bool {
 	if rt.SoOkChristmas.Selected() {
+		return true
+	}
+	// Attendance hands its items out all year (#3255): while it is on,
+	// what it pays is served.
+	if slices.Contains(attendanceRewardCodenames(), codename) {
 		return true
 	}
 	if v1696, _ := rt.GachaRuleState(); !v1696 {
@@ -305,8 +315,12 @@ party member lands around the user and the scroll is spent.
 */
 func (rt *Runtime) usePartySummonScroll(use persistentSummonUse, result *OpResult) bool {
 	c := use.character
-	if !rt.summonEventItemServed(PartySummonScrollItem) {
-		result.DiagnosticRefusal = "item-use: the party summon scroll is served only in So-Ok's Christmas Gift's mode or by the v1.696 Magic POP"
+	used := PartySummonScrollItem
+	if use.ref != nil {
+		used = use.ref.Codename
+	}
+	if !rt.summonEventItemServed(used) {
+		result.DiagnosticRefusal = "item-use: the party summon scroll is served only while a source that hands it out is on (So-Ok's Christmas Gift, attendance, or the v1.696 Magic POP)"
 		return false
 	}
 	if rt.Monsters == nil || !enterworld.CharacterAlive(c) || c.Level == nil {
