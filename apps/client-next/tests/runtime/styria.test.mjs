@@ -217,7 +217,6 @@ test("the registration window offers the conversation's own Apply choice", () =>
 	hud.reconcile( styria.current(), styria.result(), 1000 );
 	const ops = styriaView( {
 		origin: [ 0, 0 ],
-		tile: "",
 		state: hud.state( 1000 ),
 		copy,
 		choices: { apply: 5 }
@@ -230,6 +229,38 @@ test("the registration window offers the conversation's own Apply choice", () =>
 	// the same choice as npc-choice:5 in the same frame.
 	assert.equal( button.id, "styria-apply" );
 	assert.equal( button.label, "Join Styria Clash" );
+});
+
+test("the window stands in the arena family's frame, not the invented dress (#5819)", () => {
+	const styria = createStyria();
+	styria.receive( statusFrame( { phase: 0, serverNowMs: 150_000 } ) );
+	const hud = createStyriaHud();
+	hud.reconcile( styria.current(), styria.result(), 1000 );
+	const ops = styriaView( {
+		origin: [ 100, 50 ],
+		state: hud.state( 1000 ),
+		copy,
+		choices: { apply: 5 }
+	} );
+	// Back to front: the com_bg_tile_b body, the msgbox2 frame over
+	// the whole window, and the title in the frame's own rect - the
+	// Battle Arena windows' construction (#3910).
+	assert.equal( ops[0].kind, "tile" );
+	assert.ok( ops[0].path.includes( "com_bg_tile_b" ), "the body is the arena windows' tile" );
+	assert.ok( !ops[0].path.includes( "option" ), "not the option window's tile" );
+	assert.deepEqual( ops[1], {
+		kind: "frame",
+		prefix: "Media/interface/messagebox/msgbox2_window_",
+		rect: [ 100, 50, 440, 308 ]
+	} );
+	const title = ops[2];
+	assert.equal( title.kind, "text" );
+	assert.equal( title.value, "Styria Clash" );
+	assert.deepEqual( title.rect, [ 110, 61, 420, 12 ], "the title sits in the msgbox2 frame's rect" );
+	// The buttons wear com_mid_button02, never the options key skin.
+	const button = ops.find( op => op.kind === "button" );
+	assert.ok( button.texture.includes( "com_mid_button02" ), "the arena windows' button art" );
+	assert.ok( !button.texture.includes( "opt_key02" ), "not the options key skin" );
 });
 
 test("an applicant's window offers Cancel under its own identity", () => {
@@ -246,7 +277,6 @@ test("an applicant's window offers Cancel under its own identity", () => {
 	hud.reconcile( styria.current(), styria.result(), 1000 );
 	const ops = styriaView( {
 		origin: [ 0, 0 ],
-		tile: "",
 		state: hud.state( 1000 ),
 		copy,
 		choices: { cancel: 6 }
@@ -273,12 +303,14 @@ test("the result window speaks the verdict and the paid figures; the strip keeps
 	hud.reconcile( styria.current(), styria.result(), 1000 );
 	const ops = styriaView( {
 		origin: [ 0, 0 ],
-		tile: "",
 		state: hud.state( 1000 ),
 		copy,
 		choices: {}
 	} );
 	const texts = ops.filter( op => op.kind === "text" ).map( op => op.value );
+	// The result names itself in the frame's title rect (#5819).
+	const title = ops.find( op => op.kind === "text" && op.value === "Styria Clash Results" );
+	assert.deepEqual( title.rect, [ 10, 11, 420, 12 ] );
 	assert.ok( texts.includes( "Victory" ) );
 	assert.ok( texts.includes( "Skill exp : 11040" ) );
 	assert.ok( texts.includes( "Job EXP : 20" ) );

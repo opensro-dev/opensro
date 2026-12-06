@@ -11,6 +11,12 @@ standing while the manager's conversation is open, the score while
 entered, and the result the clock decided; a small strip over the
 world carries the score while the match runs.
 
+The panel stands in the msgbox2 frame with the com_mid_button02
+buttons of the Battle Arena windows (#3910, hud/battle-arena-view.ts):
+Styria has no window of its own in the source client, so it wears the
+arena family's window UI instead of the invented dress it opened with
+(the option window's tile and key buttons, #5819).
+
 ===========================================================================
 */
 
@@ -25,7 +31,17 @@ export const STYRIA_WIDTH = 440;
 export const STYRIA_HEIGHT = 308;
 export const STYRIA_STRIP_WIDTH = 320;
 export const STYRIA_STRIP_HEIGHT = 40;
-const ROW_SKIN = nativeImage( "Media/interface/option/opt_key02.ddj" );
+// The window's own UI, the Battle Arena windows' pieces (#3910): the
+// msgbox2 frame (a prefix; the renderer names its ring pieces) over a
+// com_bg_tile_b body, the com_mid_button02 push buttons.
+const MESSAGE_FRAME = "Media/interface/messagebox/msgbox2_window_";
+const TILE_B = nativeImage( "Media/interface/ifcommon/bg_tile/com_bg_tile_b.ddj" );
+const BUTTON = nativeImage( "Media/interface/ifcommon/com_mid_button02.ddj" );
+// The window title's rect in the msgbox2 frame, as the arena windows
+// carry it (hud/battle-arena-view.ts).
+const TITLE_LEFT = 10;
+const TITLE_TOP = 11;
+const TITLE_HEIGHT = 12;
 
 const WHITE: Color = [ 1, 1, 1, 1 ];
 const GOLD: Color = [ 1, .85, .5, 1 ];
@@ -43,6 +59,7 @@ window's (hud/job-honor-view.ts).
 */
 export type StyriaOp =
 	| { readonly kind: "tile"; readonly path: string; readonly rect: UiRect; }
+	| { readonly kind: "frame"; readonly prefix: string; readonly rect: UiRect; }
 	| { readonly kind: "rect"; readonly rect: UiRect; readonly color: Color; }
 	| {
 		readonly kind: "text";
@@ -82,14 +99,12 @@ export interface StyriaViewState {
 StyriaViewInput
 
 Everything the panel reads, in one struct: the screen origin, the
-option tile's texture ("" draws no plates), the windows' state, the
-client's copy and the manager conversation's Styria rows (the
-choice numbers the Apply and Cancel buttons send).
+windows' state, the client's copy and the manager conversation's
+Styria rows (the choice numbers the Apply and Cancel buttons send).
 ================
 */
 export interface StyriaViewInput {
 	readonly origin: readonly [number, number];
-	readonly tile: string;
 	readonly state: StyriaViewState;
 	readonly copy: ( key: string ) => string;
 	readonly choices: { readonly apply?: number; readonly cancel?: number; };
@@ -127,22 +142,31 @@ export function styriaView( input: StyriaViewInput ): StyriaOp[] {
  ================
  */
 	function button( id: string, label: string, rect: UiRect ) {
-		ops.push( { kind: "button", id, label, rect, texture: ROW_SKIN, color: WHITE, selected: false } );
+		ops.push( { kind: "button", id, label, rect, texture: BUTTON, color: WHITE, selected: false } );
 		text( label, rect, WHITE, 1, 1 );
 	}
 
-	if ( input.tile ) {
-		ops.push( { kind: "tile", path: input.tile, rect: [ ox + 16, oy + 44, STYRIA_WIDTH - 32, 120 ] } );
-	}
-
+	// The window itself, the arena windows' way (#3910): the body tile,
+	// the msgbox2 frame over it, and the title in the frame's rect. The
+	// result names itself in the title; every other standing speaks
+	// the arena's name.
 	const result = state.result;
+	ops.push( { kind: "tile", path: TILE_B, rect: [ ox + 16, oy + 44, STYRIA_WIDTH - 32, 120 ] } );
+	ops.push( { kind: "frame", prefix: MESSAGE_FRAME, rect: [ ox, oy, STYRIA_WIDTH, STYRIA_HEIGHT ] } );
+	text(
+		copy( result ? "UIIT_PORT_STYRIA_RESULT" : "UIIT_STT_ARENA_JOB_WAR" ),
+		[ ox + TITLE_LEFT, oy + TITLE_TOP, STYRIA_WIDTH - 2 * TITLE_LEFT, TITLE_HEIGHT ],
+		WHITE,
+		1,
+		0
+	);
+
 	if ( result ) {
 		styriaResultOps( result, text, button, copy, ox, oy );
 		return ops;
 	}
 	const feed = state.feed;
 	if ( !feed ) {
-		text( copy( "UIIT_STT_ARENA_JOB_WAR" ), [ ox + 28, oy + 56, STYRIA_WIDTH - 56, 16 ], GOLD, 1 );
 		text( copy( "UIIT_PORT_STYRIA_WAITING" ), [ ox + 28, oy + 120, STYRIA_WIDTH - 56, 14 ], WHITE, 1 );
 		return ops;
 	}
@@ -153,7 +177,6 @@ export function styriaView( input: StyriaViewInput ): StyriaOp[] {
 
 	// Registration: the arena's rule, the schedule, the queue and
 	// the viewer's own standing in it.
-	text( copy( "UIIT_STT_ARENA_JOB_WAR" ), [ ox + 28, oy + 52, STYRIA_WIDTH - 56, 16 ], GOLD, 1 );
 	const desc = copy( "UIIT_PORT_STYRIA_DESC" ).split( "\n" );
 	desc.forEach( ( line, index ) => {
 		text( line, [ ox + 28, oy + 84 + index * 15, STYRIA_WIDTH - 56, 14 ], WHITE, 1 );
@@ -227,7 +250,6 @@ function styriaScoreOps(
 	ox: number,
 	oy: number
 ) {
-	text( copy( "UIIT_STT_ARENA_JOB_WAR" ), [ ox + 28, oy + 52, STYRIA_WIDTH - 56, 16 ], GOLD, 1 );
 	text(
 		styriaSideName( 0 ) + " " + feed.scoreHunters + "  -  " + feed.scoreThieves + " " + styriaSideName( 1 ),
 		[ ox + 28, oy + 96, STYRIA_WIDTH - 56, 20 ],
@@ -268,7 +290,6 @@ function styriaResultOps(
 	ox: number,
 	oy: number
 ) {
-	text( copy( "UIIT_PORT_STYRIA_RESULT" ), [ ox + 28, oy + 52, STYRIA_WIDTH - 56, 16 ], GOLD, 1 );
 	const word = styriaResultWord( feed );
 	text(
 		copy(

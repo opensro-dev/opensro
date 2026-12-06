@@ -15410,19 +15410,18 @@ export function createUi( ports: UiPorts ) {
 				if ( panel === "Styria Clash" && hudData ) {
 					const admission = beginWindow();
 					// Port-only, not native (#3648 slice 5): the window's
-					// drawing is hud/styria-view.ts's ops; admission, the
-					// chrome and the op-to-quad loop stay here.
+					// drawing is hud/styria-view.ts's ops, in the msgbox2
+					// frame of the Battle Arena windows (#3910, #5819);
+					// admission and the op-to-quad loop stay here.
 					const [px, py] = windowOrigin( "Styria Clash", [
 						(w - STYRIA_WIDTH) / 2,
 						(h - STYRIA_HEIGHT) / 2,
 						STYRIA_WIDTH,
 						STYRIA_HEIGHT
 					] );
-					windowBox( "Styria Clash", px, py, STYRIA_WIDTH, STYRIA_HEIGHT );
 					closeButton( px + STYRIA_WIDTH - 26, py + 10, panelCloseId( "Styria Clash" ) );
 					const ops = styriaView( {
 						origin: [ px, py ],
-						tile: hudData.windows.ifoption!.GDR_OPTION_BGTILE!.texture,
 						state: styria.state( Date.now() ),
 						copy: hudCopy,
 						choices: styriaConversationChoices( next.gameplay?.npcConversation )
@@ -15431,6 +15430,16 @@ export function createUi( ports: UiPorts ) {
 					for ( const op of ops ) {
 						if ( op.kind === "tile" ) {
 							quads.push( ...normalTile( op.rect, op.path, resources.size( op.path ), full ) );
+						} else if ( op.kind === "frame" ) {
+							paths.push( ...PARTS.map( p => nativeImage( op.prefix + p + ".ddj" ) ) );
+							quads.push(
+								...frameRing(
+									op.rect,
+									frameParts().map( framePart( op.prefix ) ),
+									PARTS.map( p => resources.size( nativeImage( op.prefix + p + ".ddj" ) ) ),
+									full
+								)
+							);
 						} else if ( op.kind === "rect" ) {
 							rect( op.rect, op.color );
 						} else if ( op.kind === "text" ) {
