@@ -218,9 +218,11 @@ func (a *Authority) DungeonEntrantPaid(divisionID string, fortressID uint32, nam
 ================
 DungeonLeave
 
-Takes one resident off the cave's inside count, never below zero: the
-entry door's failed transfer rolls its count back through here, and a
+Takes one resident off the cave's inside count, never below zero: a
 leave the count never saw (a restart found every cave shut) is a no-op.
+The name's payment stands - a landed entry earned this opening's free
+re-entries. A transfer that never landed rolls back through
+DungeonEntryRollback instead.
 ================
 */
 func (a *Authority) DungeonLeave(divisionID string, fortressID uint32) {
@@ -232,6 +234,35 @@ func (a *Authority) DungeonLeave(divisionID string, fortressID uint32) {
 	record, ok := a.divisionLocked(divisionID).records[fortressID]
 	if ok {
 		dungeonLeaveLocked(record)
+	}
+}
+
+/*
+================
+DungeonEntryRollback
+
+Undoes one counted entry whose transfer never landed: the count comes
+off, and a charged entry's payment is forgotten, so a later entry pays
+again - the refund that travels with it must not leave a free entry
+behind. Only a charged entry is forgotten; a free re-entry whose
+transfer fails leaves the earlier payment standing. A leave after a
+landed transfer keeps the payment (that opening's re-entries are
+free), which is DungeonLeave's rule.
+================
+*/
+func (a *Authority) DungeonEntryRollback(divisionID string, fortressID uint32, name string, charged bool) {
+	if a == nil {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	record, ok := a.divisionLocked(divisionID).records[fortressID]
+	if !ok {
+		return
+	}
+	dungeonLeaveLocked(record)
+	if charged {
+		delete(record.dungeon.paid, name)
 	}
 }
 

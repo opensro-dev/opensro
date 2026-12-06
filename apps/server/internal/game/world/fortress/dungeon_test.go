@@ -121,6 +121,21 @@ func TestDungeonEnterCountsAndPays(t *testing.T) {
 	if snapshot.Inside != 0 {
 		t.Fatalf("inside after the leaves = %d, want 0 floored", snapshot.Inside)
 	}
+	if !a.DungeonEnter("a", 1, "third", true) || !a.DungeonEnter("a", 1, "third", false) {
+		t.Fatal("the re-entry pair refused")
+	}
+	a.DungeonEntryRollback("a", 1, "third", false)
+	if !a.DungeonEntrantPaid("a", 1, "third") {
+		t.Fatal("a free re-entry's failed transfer forgot the payment")
+	}
+	a.DungeonEntryRollback("a", 1, "third", true)
+	if a.DungeonEntrantPaid("a", 1, "third") {
+		t.Fatal("a refunded entry still reads paid")
+	}
+	snapshot, _ = a.Dungeon("a", 1)
+	if snapshot.Inside != 0 {
+		t.Fatalf("inside after the rollbacks = %d, want 0", snapshot.Inside)
+	}
 	for i := range siegedungeon.PlayerLimit {
 		if !a.DungeonEnter("a", 1, fmt.Sprint("filler", i), false) {
 			t.Fatalf("filler %d refused below the limit", i)

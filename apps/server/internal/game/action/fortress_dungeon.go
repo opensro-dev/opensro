@@ -295,7 +295,7 @@ func (rt *Runtime) fortressDungeonEnter(division string, c *enterworld.Character
 	}
 	status := rt.transferCharacterToInstance(division, c, snapshot.Lease, dungeonEntrySpawn)
 	if status != instance.Success {
-		rt.Fortresses.DungeonLeave(division, request.Fortress)
+		rt.Fortresses.DungeonEntryRollback(division, request.Fortress, c.Name, charged)
 		rt.refundDungeonEntry(division, c, config, charged)
 		if status == instance.PlayerLimitReached {
 			return fortressRefusal(request.Action, dungeonErrFull)
