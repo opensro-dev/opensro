@@ -34,7 +34,8 @@ const copy = {
 	honor: "Honor point",
 	point: " point(s)",
 	guildPoint: "Guild point (GP)",
-	guildPointUnit: "GP"
+	guildPointUnit: "GP",
+	held: "You hold"
 };
 
 /*
@@ -189,6 +190,22 @@ test("a Devil's Spirit offer prints its honor price (the #5860 fold)", () => {
 		commerceTooltip( "shop-offer:0", game, copy ).filter( row => row.value.trim() ).map( row => row.value ),
 		[ "Honor point : 60 point(s)" ]
 	);
+});
+
+test("an honor offer prints the Activity Honor balance only when the shop sent one", () => {
+	const game = fixture();
+	const offer = {
+		...game.shop.offers[0],
+		price: "400",
+		currency: 1,
+		prices: [ { currency: 1, amount: "400" }, { currency: 32, amount: "70" } ]
+	};
+	game.shop = { ...game.shop, offers: [ offer ] };
+	const lines = () =>
+		commerceTooltip( "shop-offer:0", game, copy ).filter( row => row.value.trim() ).map( row => row.value );
+	assert.equal( lines().some( line => line.startsWith( "You hold" ) ), false, "natively no balance line" );
+	game.shop = { ...game.shop, honorPoints: 120 };
+	assert.equal( lines().at( -1 ), "You hold : 120 point(s)" );
 });
 
 test("a pack's title names the count it delivers; a single's title is its name", () => {

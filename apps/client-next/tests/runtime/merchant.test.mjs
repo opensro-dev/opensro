@@ -284,6 +284,38 @@ test("an honor offer never checks a client-held balance", () => {
 
 /*
 ================
+honor offers
+
+Port-only (SRO_ACTIVITY_HONOR): an offer with an honor row is checked
+against the Activity Honor balance the shop sent; natively no balance is
+sent and the server alone refuses a short one.
+================
+*/
+test("an honor offer checks the shop's honor balance when one is sent", () => {
+	const shop = fixture();
+	shop.offers[0] = {
+		...shop.offers[0],
+		price: "100",
+		currency: 1,
+		prices: [ { currency: 1, amount: "100" }, { currency: 32, amount: "70" } ]
+	};
+	const selection = merchantSelection( "buy", 0, shop, inventory );
+	assert.equal( merchantQuote( selection, shop, inventory, "2", "200" ).valid, true, "natively the server decides" );
+	assert.equal( merchantQuote( selection, { ...shop, honorPoints: 140 }, inventory, "2", "200" ).valid, true );
+	assert.equal(
+		merchantQuote( selection, { ...shop, honorPoints: 139 }, inventory, "2", "200" ).valid,
+		false,
+		"honor short"
+	);
+	assert.equal(
+		merchantQuote( selection, { ...shop, honorPoints: 140 }, inventory, "2", "199" ).valid,
+		false,
+		"gold short"
+	);
+});
+
+/*
+================
 merchantDropRefusalLines
 
 5B2630: a worn item is refused with {1, 0x3F} at any store; a bag item is

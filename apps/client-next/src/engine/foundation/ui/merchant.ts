@@ -241,15 +241,39 @@ export function merchantQuote(
 		unit === undefined ?
 		null :
 		BigInt( unit ) * BigInt( selection.kind === "buyback" ? 1 : quantity );
-	// Honor is not a balance this client holds; the server answers a short
-	// honor balance with the native UIIT_MSG_TC_LACK_HONOR_POINT refusal.
-	// The Devil's Spirit goods price in honor since the #5860 fold, so
-	// they take this same road.
+	// Natively the client holds no honor balance; the server answers a
+	// short one with the native UIIT_MSG_TC_LACK_HONOR_POINT refusal. The
+	// Devil's Spirit goods price in honor since the #5860 fold, so they
+	// take this same road. Port-only (SRO_ACTIVITY_HONOR): a shop that
+	// sends the Activity Honor balance lets the client refuse a short buy
+	// first (merchantHonorAffordable).
 	const honor = "currency" in item && item.currency === SHOP_CURRENCY_HONOR;
-	const affordable = honor || gold !== undefined && total !== null && total <= BigInt( gold );
+	const affordable = (honor || gold !== undefined && total !== null && total <= BigInt( gold )) &&
+		merchantHonorAffordable( item, quantity, shop?.honorPoints );
 	const valid = quantity >= 1 && quantity <= maximum && total !== null && total <= 0x7fffffffffffffffn &&
 		(selection.kind === "sell" || affordable);
 	return { item, quantity, maximum, total, valid, quantityMode: merchantQuantityMode( selection.kind, item ) };
+}
+
+/*
+================
+merchantHonorAffordable
+
+Whether the Activity Honor balance the shop sent covers an offer's honor
+row for quantity packages (port-only, SRO_ACTIVITY_HONOR). Without a
+balance (natively) the server alone decides, with the native
+UIIT_MSG_TC_LACK_HONOR_POINT refusal, so this never refuses.
+================
+*/
+export function merchantHonorAffordable(
+	item: ShopOffer | BuybackOffer | InventoryItem,
+	quantity: number,
+	honorPoints: number | undefined
+): boolean {
+	if ( honorPoints === undefined || !("prices" in item) || !item.prices ) return true;
+	const row = item.prices.find( price => price.currency === SHOP_CURRENCY_HONOR );
+	if ( !row ) return true;
+	return BigInt( row.amount ) * BigInt( quantity ) <= BigInt( honorPoints );
 }
 
 // MERCHANT_PRICE_ROW_STEP is the height of one currency row in the package
