@@ -36,7 +36,7 @@ import { createCharacters } from "./characters/characters";
 import { createWorldRenderer } from "./world/world";
 import { copyGeometry } from "@/engine/foundation/rendering/geometry";
 import type { Geometry } from "@/engine/contracts/geometry";
-import { createDeviceRecovery, isOutOfMemoryRefusal } from "@/engine/foundation/rendering/device-recovery";
+import { createDeviceRecovery, newDeviceCures } from "@/engine/foundation/rendering/device-recovery";
 import { createStartWatch, startStallError } from "@/engine/foundation/rendering/device-start";
 import { createDevice } from "./device/device";
 import { createSurface } from "./surface/surface";
@@ -388,10 +388,12 @@ export function createRenderer(
 	let disposed = false, failure: string | null = null, failureStack: string | null = null;
 	// The static block revision whose draws were last checked live.
 	// A memory refusal the frame met (a readback the GPU could not stage,
-	// a target it could not allocate) is the device's to cure: hand it
-	// down so the paced replacement runs instead of ending here (#2866).
+	// a target it could not allocate) or a readback rejected by a lost
+	// device is the device's to cure: hand it down so the paced
+	// replacement runs instead of ending here (#2866; the lost-device
+	// readback, owner 2026-12-06).
 	const frameFailed = ( error: unknown ) => {
-		if ( isOutOfMemoryRefusal( error ) ) {
+		if ( newDeviceCures( error ) ) {
 			device.fail( error );
 			return;
 		}

@@ -45,6 +45,36 @@ export function isOutOfMemoryRefusal( error: unknown ): boolean {
 
 /*
 ================
+isDeviceLostRejection
+
+Whether an error is a GPU call rejected because its device was lost: a
+readback's mapAsync whose device went away under it ("AbortError: Failed
+to execute 'mapAsync' on 'GPUBuffer': Device was lost before MapAsync
+completed.", owner 2026-12-06 after a long hidden tab). The device's own
+lost promise reports the same loss, but a readback in flight can reject
+first, and the first failure is the one kept: matched here, the loss
+takes the recovery path whichever report arrives first. Stringified like
+isOutOfMemoryRefusal.
+================
+*/
+export function isDeviceLostRejection( error: unknown ): boolean {
+	return /device (was|is|has been) lost/i.test( String( error ) );
+}
+
+/*
+================
+newDeviceCures
+
+Whether a failure is one a new device can cure: an allocation refusal or
+a loss of the device itself. Every other failure would repeat.
+================
+*/
+export function newDeviceCures( error: unknown ): boolean {
+	return isOutOfMemoryRefusal( error ) || isDeviceLostRejection( error );
+}
+
+/*
+================
 isDeviceCreationRefusal
 
 Whether an error is the browser refusing to create a device at all (the
