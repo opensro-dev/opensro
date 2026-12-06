@@ -249,16 +249,19 @@ class Cap110MonstersTest(unittest.TestCase):
 			monsters.merge_skills(native, still_missing, [12, 7], {})
 
 	# ================
-	# test_tomb_regions_seed_terrain_only_when_asked
+	# test_spawn_regions_answers_for_the_worlds_asked
+	#
+	# Stage 1 asks the export for the tomb worlds alone; the field's
+	# sectors come from the client's placements (#5845).
 	# ================
-	def test_tomb_regions_seed_terrain_only_when_asked(self):
+	def test_spawn_regions_answers_for_the_worlds_asked(self):
 		rows = [{"game_world_id": 1, "service": 1, "codename": "MOB_SD_FIELD", "region_id_unsigned": (74 << 8) | 57},
 			{"game_world_id": 57, "service": 1, "codename": "MOB_SD_TOMB", "region_id_unsigned": 29631},
 			{"game_world_id": 5, "service": 1, "codename": "MOB_SD_OTHER", "region_id_unsigned": 1}]
 		with tempfile.TemporaryDirectory() as root:
 			Path(root, "all-spawns.json").write_text(json.dumps(rows), encoding="utf-8")
-			self.assertEqual(monsters.outdoor_regions(root), {(57, 74)})
-			self.assertEqual(monsters.outdoor_regions(root, True), {(57, 74), (29631 & 255, 29631 >> 8)})
+			self.assertEqual(monsters.spawn_regions(root, monsters.TOMB_WORLDS), {(29631 & 255, 29631 >> 8)})
+			self.assertEqual(monsters.spawn_regions(root, (monsters.FIELD_WORLD,)), {(57, 74)})
 
 	# ================
 	# test_family_claims_from_spawns
@@ -359,34 +362,6 @@ class Cap110MonstersTest(unittest.TestCase):
 		self.assertEqual(general_tomb, monsters.project_population(spawns, refs, tactics, hives, monsters.TOMB_WORLDS, strict=True))
 
 	# ================
-	# test_field_population_keeps_its_own_species
-	#
-	# Another family's species standing in the field world (the Qin-Shi
-	# quest clones) stay out of the field file even when admitted (#5841).
-	# ================
-	def test_field_population_keeps_its_own_species(self):
-		spawns = [self.nest_fixture(1, "MOB_SD_FIELD"), self.nest_fixture(2, "MOB_QT_01_ROCKY_CLON2")]
-		tactics = self.tactics_fixture()
-		hives = {1: {"dwOverwriteMaxTotalCount": 0, "btKeepMonsterCountType": 0}}
-		refs = {"MOB_SD_FIELD": 1, "MOB_QT_01_ROCKY_CLON2": 2}
-		population = monsters.field_population(spawns, refs, tactics, hives)
-		self.assertEqual([row["Codename"] for row in population["Rows"]], ["MOB_SD_FIELD"])
-
-	# ================
-	# test_field_population_leaves_dungeon_nests_to_their_dungeon
-	#
-	# A world-1 hive inside a dungeon region (v1.188's Osiris in the
-	# temple's 0x8010) belongs to its dungeon's import, not the field
-	# (#5839); the outdoor nest beside it stays.
-	# ================
-	def test_field_population_leaves_dungeon_nests_to_their_dungeon(self):
-		outdoor = {"Codename": "MOB_SD_FIELD", "RegionID": 25000}
-		dungeon = {"Codename": "MOB_SD_OSIRIS_3", "RegionID": 0x8010}
-		population = {"Version": 2, "Rows": [outdoor, dungeon]}
-		self.assertEqual(monsters.outdoor_population(population), {"Version": 2, "Rows": [outdoor]})
-		self.assertEqual(population["Rows"], [outdoor, dungeon], "the source population was changed")
-
-	# ================
 	# test_family_switches_require_the_field_flag
 	# ================
 	def test_family_switches_require_the_field_flag(self):
@@ -464,6 +439,9 @@ class Cap110MonstersTest(unittest.TestCase):
 			"characterdata.txt": later_fixtures.index("characterdata_6000.txt"),
 			"characterdata_6000.txt": utf16([later_monster(code, symbol, level)
 				for code, symbol, level, _name, _cell in species]),
+			# The field builds from the client's placements in both
+			# modes (#5845); this archive places none.
+			"npcpos.txt": utf16([]),
 			**later_fixtures.sharded("skilldata.txt", {"skilldata_6000.txt": []}),
 			"textdata_object.txt": utf16([
 				[str(i + 1), symbol, "x", "x", name, cell, "x", "a", "b", "c"]
@@ -939,13 +917,18 @@ class Cap110MonstersTest(unittest.TestCase):
 			self.assertIn("MOB_SD_FIELD", marker["characterInfo"])
 
 	# ================
-	# test_export_still_wins_when_it_is_named
+	# test_named_export_keeps_the_client_field
 	#
-	# The export remains the enrichment (#3246): named, its authored
-	# nests are the population and the marker keeps its hash, even
-	# though the client tables could build the field alone.
+	# #5845: naming the export (which the tomb and qinshi switches
+	# require) must not rebuild the field from the export's narrower
+	# window - the extra-nest tuning anchors on the client's field, and
+	# a replaced field unstaged most of its species and refused to
+	# boot. The export's nest 9 would stand at region 100 with radius
+	# 400; the field file must hold the client's placements instead,
+	# exactly as the unnamed build writes them, while the marker keeps
+	# the export's hash and the tomb family still builds from it.
 	# ================
-	def test_export_still_wins_when_it_is_named(self):
+	def test_named_export_keeps_the_client_field(self):
 		with tempfile.TemporaryDirectory() as root:
 			base = Path(root)
 			vsro, native, output = self.build_fixture(base)
@@ -961,14 +944,22 @@ class Cap110MonstersTest(unittest.TestCase):
 				json.dumps([{"dwHiveID": 1, "dwOverwriteMaxTotalCount": 0, "btKeepMonsterCountType": 0}]), encoding="utf-8")
 			for name in ("vsro-outdoor-monster-skills", "vsro-outdoor-drop-classes", "vsro-outdoor-rare-classes"):
 				(source / (name + ".json")).write_text("[]", encoding="utf-8")
-			env = {"SRO_CAP110_MONSTERS": "on", "SRO_PHARAOH_TOMB": "", "SRO_CAP110_QINSHI": "", "SRO_CAP110_TEMPLE": ""}
+			env = {"SRO_CAP110_MONSTERS": "on", "SRO_PHARAOH_TOMB": "on", "SRO_CAP110_QINSHI": "", "SRO_CAP110_TEMPLE": ""}
 			with mock.patch.object(loot, "stage_field_equipment", return_value=0):
 				with mock.patch.dict(os.environ, env):
 					summary = monsters.add_monsters(vsro, native, output, source)
 			self.assertEqual(summary["sourceBackupSha256"], monsters.SOURCE_BACKUP_SHA256)
 			self.assertNotIn("source", summary)
-			population = json.loads((pk2_fixture.variant_text(output) / monsters.POPULATION_FILE).read_text(encoding="utf-8"))
-			self.assertEqual([(r["NestID"], r["RegionID"], r["Radius"]) for r in population["Rows"]], [(9, 100, 400)])
+			text_root = pk2_fixture.variant_text(output)
+			population = json.loads((text_root / monsters.POPULATION_FILE).read_text(encoding="utf-8"))
+			self.assertEqual([(r["Codename"], r["RegionID"], r["X"], r["Z"]) for r in population["Rows"]],
+				[("MOB_SD_FIELD", 19001, 10.5, 20.25), ("MOB_SD_FIELD", 19001, 11.5, 21.25)])
+			self.assertEqual(summary["families"]["field"]["nests"], 2)
+			# The export's own family still builds from it: its tomb
+			# file stands (empty here - the export names no tomb nest).
+			tomb = json.loads((text_root / monsters.TOMB_FILE).read_text(encoding="utf-8"))
+			self.assertEqual(tomb["Rows"], [])
+			self.assertEqual(summary["families"]["pharaoh"]["nests"], 0)
 
 	# ================
 	# test_client_mode_refuses_the_other_families

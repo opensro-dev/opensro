@@ -29,13 +29,16 @@ population export and the v1.696 client, and writes the same
 cap110-temple.txt behind the same switch, in its own shard and marker.
 
 The database export is optional (#3246). Named (SRO_CAP110_MONSTER_DATABASE
-or --source-root), it is pinned and enriches the field with its authored
-nests, tactics and drop assignments. Unnamed, the field family alone builds
-from the later client itself: the characterdata rows and the npcpos
-placements, both already in the pinned Media archive, with the synthesized
-ordinary nest posture at client_field_population. The other families' worlds
-are the export's alone and refuse without it. Drops and AI then follow the
-server's rules for any nest, as they do for the native population.
+or --source-root), it is pinned and adds the other families' worlds and
+enriches the field's matching species with its authored skills and drop
+assignments. The field itself is the client's placements either way, with
+the synthesized ordinary nest posture at client_field_population: naming
+the export never rebuilds the field the extra-nest tuning anchors on
+(#5845). Unnamed, the field family alone builds from the later client
+itself: the characterdata rows and the npcpos placements, both already in
+the pinned Media archive. The other families' worlds are the export's
+alone and refuse without it. Drops and AI then follow the server's rules
+for any nest, as they do for the native population.
 ===========================================================================
 """
 import argparse
@@ -134,8 +137,8 @@ FAMILIES = (FIELD_FAMILY, TOMB_FAMILY, QINSHI_FAMILY)
 # ships (apps/server/internal/game/world/monster/data/
 # v1188_population_evidence.tsv): its commonest respawn window for an
 # ordinary respawning nest is 1-3 seconds and its commonest sight range
-# is 100. Port-only inference, recorded here; the database export's
-# authored rows replace the whole posture when it is named.
+# is 100. Port-only inference, recorded here; every field nest carries
+# this posture, whether or not the database export is named (#5845).
 CLIENT_NEST_RESPAWN_MIN_SEC = 1
 CLIENT_NEST_RESPAWN_MAX_SEC = 3
 CLIENT_NEST_SIGHT_RANGE = 100
@@ -264,13 +267,15 @@ def family_codes(spawns, family):
 
 
 # ================
-# outdoor_regions
+# spawn_regions
 #
-# The sectors of the field nests, plus the tomb nests when tomb is true.
+# The sectors the export's in-service MOB_SD_ nests of the given worlds
+# stand in. Stage 1 asks for the tomb worlds alone: the field's sectors
+# come from the client's placements (client_outdoor_regions), never from
+# the export, so naming it cannot move the field's ground (#5845).
 # ================
-def outdoor_regions(source_root, tomb=False):
+def spawn_regions(source_root, worlds):
 	spawns = read_json(Path(source_root) / "all-spawns.json")
-	worlds = (FIELD_WORLD,) + (TOMB_WORLDS if tomb else ())
 	return {(r["region_id_unsigned"] & 255, r["region_id_unsigned"] >> 8) for r in spawns
 		if r["game_world_id"] in worlds and r["service"] == 1 and r["codename"].startswith("MOB_SD_")}
 
@@ -464,35 +469,6 @@ def client_claimed_codes(placements):
 
 
 # ================
-# outdoor_population
-#
-# The population without its dungeon nests. The database's world 1 holds
-# a few hives inside dungeon regions (v1.188's MOB_SD_OSIRIS_3 in the
-# temple's 0x8010), which their dungeon's own import places; carried in
-# the field too, the nest stood twice and the server bundle refused the
-# region its outdoor catalog lacks (#5839). client_field_population keeps
-# the same rule for the client's placements.
-# ================
-def outdoor_population(population):
-	rows = [row for row in population["Rows"] if not row["RegionID"] & DUNGEON_REGION_BIT]
-	return {**population, "Rows": rows}
-
-
-# ================
-# field_population
-#
-# The field family's nests from the database: its own MOB_SD_ species
-# only. refs holds every enabled family's admissions, and the Qin-Shi
-# family's MOB_QT_ quest clones stand in the field world too; projected
-# from refs alone they joined the field file, whose server loader admits
-# MOB_SD_ codes only, and the GameWorld refused to boot (#5841).
-# ================
-def field_population(spawns, refs, tactics, hives):
-	return project_population(spawns, refs, tactics, hives, FIELD_FAMILY["Worlds"],
-		codes=family_codes(spawns, FIELD_FAMILY))
-
-
-# ================
 # client_field_population
 #
 # The field nests from the client's placements alone, in the same
@@ -500,9 +476,13 @@ def field_population(spawns, refs, tactics, hives):
 # of an admitted species is one nest standing on its point, with the
 # evidence's commonest home radius and spawn spread, holding one monster,
 # with the synthesized ordinary controls. Nest identities are sequential over the sorted placements,
-# so a rebuild of the pinned client writes the same file. Drops and AI
-# follow the server's rules for any nest; the export's authored rows
-# are the enrichment, never a requirement.
+# so a rebuild of the pinned client writes the same file. This is the
+# field whether or not the database export is named (#5845): the export
+# enriches the matching species' skills and drops, never the nests.
+# Its dungeon placements stay out, so a dungeon's own import keeps
+# placing its hives (the database's MOB_SD_OSIRIS_3 lesson, #5839),
+# and only MOB_SD_ placements reach here, so the Qin-Shi family's
+# field-world species never join this file (#5841).
 # ================
 def client_field_population(placements, refs):
 	ordered = sorted((p for p in placements if p[0] in refs and not p[1] & DUNGEON_REGION_BIT),
@@ -524,9 +504,10 @@ def client_field_population(placements, refs):
 # ================
 # client_outdoor_regions
 #
-# The field seed sectors from the client alone: outdoor_regions'
-# counterpart for stage 1 (import_vsro_alexandria), the sectors the
-# admitted species' outdoor placements stand in.
+# The field seed sectors from the client alone: the field half of
+# stage 1's seeds (import_vsro_alexandria), the sectors the admitted
+# species' outdoor placements stand in. The export's tomb sectors
+# join through spawn_regions, never instead of these (#5845).
 # ================
 def client_outdoor_regions(vsro_root):
 	with open(Path(vsro_root) / "Media.pk2", "rb") as handle, mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as media:
@@ -818,14 +799,22 @@ def stage_monsters(variant, vsro_root, source_root, marker, prior):
 		later = later_tables.characters(read)
 		claims = {}
 		claimed = {}
+		placements = npcpos_placements(read("npcpos.txt"), later)
+		client_codes = client_claimed_codes(placements)
 		if source_root is not None:
 			for family in enabled:
 				claimed[family["Name"]] = family_codes(spawns, family)
 				for code in claimed[family["Name"]]:
 					claims.setdefault(code, []).append(family)
+			# The client's placed species keep their field claim beside
+			# the export's: naming the export must not unstage a species
+			# the field stands on (#5845).
+			claimed[FIELD_FAMILY["Name"]] |= client_codes
+			for code in client_codes:
+				if FIELD_FAMILY not in claims.setdefault(code, []):
+					claims[code].append(FIELD_FAMILY)
 		else:
-			placements = npcpos_placements(read("npcpos.txt"), later)
-			for code in client_claimed_codes(placements):
+			for code in client_codes:
 				claims[code] = [FIELD_FAMILY]
 		refs = select_references(later, claims)
 		if not refs:
@@ -860,12 +849,18 @@ def stage_monsters(variant, vsro_root, source_root, marker, prior):
 		for row in staged.values():
 			row[89:99] = [str(skill_map[int(s)]) if int(s) else "0" for s in row[89:99]]
 		populations = {}
-		if source_root is None:
-			populations["field"] = client_field_population(placements, refs)
-		else:
+		# The field is the client's placements whether or not the export
+		# is named (#5845): only the field family's own admission decides
+		# which placed species stand, so the file is byte-identical in
+		# both builds and the extra-nest anchors generated against it
+		# keep their source nests. The export's families project below.
+		field_refs = {code: refs[code] for code in client_codes
+			if code in refs and family_admits(FIELD_FAMILY, code, later[code])}
+		populations["field"] = client_field_population(placements, field_refs)
+		if source_root is not None:
 			for family in enabled:
 				if family is FIELD_FAMILY:
-					populations[family["Name"]] = outdoor_population(field_population(spawns, refs, tactics, hives))
+					continue
 				elif family is TOMB_FAMILY:
 					populations[family["Name"]] = project_population(spawns, refs, tactics, hives, family["Worlds"],
 						strict=True)
