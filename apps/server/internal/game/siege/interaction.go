@@ -29,10 +29,11 @@ const (
 // later dispatcher's own numbering - the numbering this package already
 // mirrors for every action above - leaving 0x19..0x1c to the doors they
 // are there (the guild introduction, the GP history, the blessing) and
-// reserving 0x1f (enter) and 0x20 (leave) to their own slices.
+// reserving 0x20 (leave) to its own slice.
 const (
 	ActionDungeonQuery  uint8 = 0x1d
 	ActionDungeonCreate uint8 = 0x1e
+	ActionDungeonEnter  uint8 = 0x1f
 )
 
 const (
@@ -104,7 +105,7 @@ func DecodeInteraction(payload []byte) (Interaction, error) {
 		want = 5
 	case ActionTaxQuery, ActionStaffQuery, ActionSchedule, ActionSmithQuery,
 		ActionTrainerQuery, ActionDismiss, ActionDemolish, ActionStructureQuery,
-		ActionDungeonQuery, ActionDungeonCreate:
+		ActionDungeonQuery, ActionDungeonCreate, ActionDungeonEnter:
 	case ActionTaxRate, ActionGate:
 		want = 11
 	case ActionTaxCollect:
@@ -188,7 +189,7 @@ func InteractionService(action uint8) uint8 {
 		return 0x1b
 	case action == ActionGate:
 		return 0x1f
-	case action == ActionDungeonQuery || action == ActionDungeonCreate:
+	case action == ActionDungeonQuery || action == ActionDungeonCreate || action == ActionDungeonEnter:
 		return 0x17
 	default:
 		return 0

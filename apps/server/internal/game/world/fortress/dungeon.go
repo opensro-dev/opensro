@@ -24,15 +24,18 @@ import (
 	"time"
 
 	"opensro.online/server/internal/game/world/instance"
+	"opensro.online/server/internal/game/world/siegedungeon"
 )
 
-// dungeonState is a fortress's live cave: the opened world layer and
-// how many players stand inside it (the entry slice's count). It is
-// never persisted; a restart finds every cave shut.
+// dungeonState is a fortress's live cave: the opened world layer, how
+// many players stand inside it, and who has paid this opening's entry
+// charge (their re-entries are free). It is never persisted; a restart
+// finds every cave shut.
 type dungeonState struct {
 	open   bool
 	lease  instance.Lease
 	inside int
+	paid   map[string]bool
 }
 
 /*
@@ -146,7 +149,7 @@ func (a *Authority) OpenDungeon(divisionID string, fortressID uint32, lease inst
 		return false
 	}
 	previousCount, previousStamp := record.CreatedDungeonCount, record.CreatedDungeonStampMs
-	record.dungeon = dungeonState{open: true, lease: lease}
+	record.dungeon = dungeonState{open: true, lease: lease, paid: map[string]bool{}}
 	record.CreatedDungeonCount++
 	record.CreatedDungeonStampMs = now.UnixMilli()
 	if err := a.saveRecordLocked(divisionID, record); err != nil {
@@ -155,4 +158,117 @@ func (a *Authority) OpenDungeon(divisionID string, fortressID uint32, lease inst
 		return false
 	}
 	return true
+}
+
+/*
+================
+DungeonEnter
+
+Counts one entrant inside the open cave and, on a charged entry,
+records the payment: that name's later entries into this same opening
+are free. False when no cave stands or the layer already holds the
+world row's resident limit (siegedungeon.PlayerLimit) - the entry
+door reads the same limit for its earlier refusal, so this is the
+lock's own word under a race the door cannot see.
+================
+*/
+func (a *Authority) DungeonEnter(divisionID string, fortressID uint32, name string, charged bool) bool {
+	if a == nil {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	record, ok := a.divisionLocked(divisionID).records[fortressID]
+	if !ok || !record.dungeon.open || record.dungeon.inside >= siegedungeon.PlayerLimit {
+		return false
+	}
+	record.dungeon.inside++
+	if charged {
+		if record.dungeon.paid == nil {
+			record.dungeon.paid = map[string]bool{}
+		}
+		record.dungeon.paid[name] = true
+	}
+	return true
+}
+
+/*
+================
+DungeonEntrantPaid
+
+Whether the name has already paid this opening's entry charge - the
+manager query's free-admission byte and the entry door's re-entry
+rule read the same set, which dies with the opening.
+================
+*/
+func (a *Authority) DungeonEntrantPaid(divisionID string, fortressID uint32, name string) bool {
+	if a == nil {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	record, ok := a.divisionLocked(divisionID).records[fortressID]
+	if !ok || !record.dungeon.open {
+		return false
+	}
+	return record.dungeon.paid[name]
+}
+
+/*
+================
+DungeonLeave
+
+Takes one resident off the cave's inside count, never below zero: the
+entry door's failed transfer rolls its count back through here, and a
+leave the count never saw (a restart found every cave shut) is a no-op.
+================
+*/
+func (a *Authority) DungeonLeave(divisionID string, fortressID uint32) {
+	if a == nil {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	record, ok := a.divisionLocked(divisionID).records[fortressID]
+	if ok {
+		dungeonLeaveLocked(record)
+	}
+}
+
+/*
+================
+DungeonLeaveByLease
+
+The same decrement addressed by the open layer's lease: the generic
+instance return path knows the world a character left, not the
+fortress whose cave it was, so it finds the fortress here (at most one
+record per division holds a given lease). Nothing happens when no
+record holds the lease.
+================
+*/
+func (a *Authority) DungeonLeaveByLease(divisionID string, lease instance.Lease) {
+	if a == nil {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, record := range a.divisionLocked(divisionID).records {
+		if record.dungeon.open && record.dungeon.lease == lease {
+			dungeonLeaveLocked(record)
+			return
+		}
+	}
+}
+
+/*
+================
+dungeonLeaveLocked
+
+The inside count's one decrement, floored at zero.
+================
+*/
+func dungeonLeaveLocked(record *Record) {
+	if record.dungeon.inside > 0 {
+		record.dungeon.inside--
+	}
 }

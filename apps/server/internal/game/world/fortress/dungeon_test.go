@@ -8,11 +8,13 @@ dungeon_test.go - the cave's counter, its day rule and its save discipline
 package fortress
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/world/instance"
+	"opensro.online/server/internal/game/world/siegedungeon"
 )
 
 var dungeonTestDay = time.Date(2026, 12, 5, 10, 0, 0, 0, time.Local)
@@ -81,6 +83,51 @@ func TestDungeonOpenUndoesAFailedSave(t *testing.T) {
 	}
 	if a.OpenDungeon("a", 2, instance.Lease{}, dungeonTestDay) {
 		t.Fatal("unserved fortress opened a cave")
+	}
+}
+
+/*
+================
+TestDungeonEnterCountsAndPays
+
+Entries count up to the world row's limit, a charged entry marks its
+name paid for this opening only, and the leaves (by fortress, then by
+lease) bring the count back down without going under zero.
+================
+*/
+func TestDungeonEnterCountsAndPays(t *testing.T) {
+	a, _ := dungeonFixture(t, domain.FortressRecord{FortressID: 1, GuildID: 41})
+	lease := instance.Lease{ID: instance.Pack(61, 1), Generation: 1}
+	if a.DungeonEnter("a", 1, "early", true) {
+		t.Fatal("entry into a shut cave accepted")
+	}
+	if !a.OpenDungeon("a", 1, lease, dungeonTestDay) {
+		t.Fatal("creation refused")
+	}
+	if !a.DungeonEnter("a", 1, "first", true) || !a.DungeonEnter("a", 1, "second", false) {
+		t.Fatal("entries into the open cave refused")
+	}
+	if !a.DungeonEntrantPaid("a", 1, "first") || a.DungeonEntrantPaid("a", 1, "second") {
+		t.Fatal("the paid record does not match who was charged")
+	}
+	snapshot, _ := a.Dungeon("a", 1)
+	if snapshot.Inside != 2 {
+		t.Fatalf("inside = %d, want 2", snapshot.Inside)
+	}
+	a.DungeonLeave("a", 1)
+	a.DungeonLeaveByLease("a", lease)
+	a.DungeonLeave("a", 1)
+	snapshot, _ = a.Dungeon("a", 1)
+	if snapshot.Inside != 0 {
+		t.Fatalf("inside after the leaves = %d, want 0 floored", snapshot.Inside)
+	}
+	for i := range siegedungeon.PlayerLimit {
+		if !a.DungeonEnter("a", 1, fmt.Sprint("filler", i), false) {
+			t.Fatalf("filler %d refused below the limit", i)
+		}
+	}
+	if a.DungeonEnter("a", 1, "one too many", false) {
+		t.Fatal("entry past the resident limit accepted")
 	}
 }
 
