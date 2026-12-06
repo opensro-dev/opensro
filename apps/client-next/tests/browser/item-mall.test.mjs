@@ -48,6 +48,11 @@ test( "Item Mall uses native category and merchandise controls", { timeout: 1800
 			canvas.style.height = "100vh";
 			canvas.style.display = "block";
 			const renderer = createRenderer( canvas ), assets = createAssets(), commands = [];
+			// The runtime's own wiring (runtime.ts): the asset worker holds
+			// native texture reads until the device names its features, and
+			// the compressed row is on by default, so without this answer the
+			// interface lane starves and no window ever admits its controls.
+			void renderer.textureFeatures().then( features => assets.textureFeatures( features ) );
 			const mannequin = createMallPreview(),
 				characterResources = createCharacterResources( assets, renderer, location.origin );
 			let mannequinActors = [];
