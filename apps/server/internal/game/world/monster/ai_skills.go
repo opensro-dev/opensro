@@ -57,6 +57,38 @@ func aiSkillBindingsFor(tacticsID uint32) []ConditionalSkill {
 
 /*
 ================
+nestConditionalSkills
+
+The bindings a nest with these tactics carries: the table's kind-0
+(health-band) rows in authored order, in the nest's eight slots.
+Kind-1 (timer) rows stay unpublished here - their lane arrives with
+its own per-monster state (slice 3 of #5697), and a timer row in a
+slot would squat the self-effect slot that index owns
+(simulation/monsterstate_self_effect.go) without ever firing. A
+binding whose skill never resolved against the v1.150 table
+(SkillID 0) rides along and can never fire, exactly as the loader
+promises. More health-band rows than slots is a table this build
+cannot carry: panic, like every other shape refusal here.
+================
+*/
+func nestConditionalSkills(tacticsID uint32) [8]ConditionalSkill {
+	var skills [8]ConditionalSkill
+	slot := 0
+	for _, binding := range aiSkillBindingsFor(tacticsID) {
+		if binding.ConditionType != 0 {
+			continue
+		}
+		if slot >= len(skills) {
+			panic(fmt.Sprintf("ai skill table: tactics %d has more than %d health-band rows", tacticsID, len(skills)))
+		}
+		skills[slot] = binding
+		slot++
+	}
+	return skills
+}
+
+/*
+================
 loadAISkillBindings
 
 Parses the published table by tactics ID. Anything but the exact

@@ -57,6 +57,85 @@ func TestAISkillBindingsCarryTheWholeTable(t *testing.T) {
 
 /*
 ================
+TestNestConditionalSkillsCarriesOnlyTheHealthBand
+
+A nest carries the table's kind-0 (health-band) rows in authored
+order and nothing else: timer rows stay unpublished for their own
+lane, unresolved bindings ride along skill-0, slots past the last
+row stay zero, and a tactics the table does not name carries eight
+empty slots.
+================
+*/
+func TestNestConditionalSkillsCarriesOnlyTheHealthBand(t *testing.T) {
+	ivy := nestConditionalSkills(26600)
+	if ivy[0].Codename != "MSKILL_AM_IVY_ATTACK05" || ivy[0].SkillID != 10522 || ivy[0].ConditionType != 0 || ivy[0].Data != 50 {
+		t.Fatalf("Ivy nest binding = %+v", ivy[0])
+	}
+	for _, extra := range ivy[1:] {
+		if extra != (ConditionalSkill{}) {
+			t.Fatalf("Ivy nest carries an extra binding: %+v", extra)
+		}
+	}
+	// Seth (38690): six health-band rows, three timer rows; the
+	// health-band rows keep the table's authored order.
+	seth := nestConditionalSkills(38690)
+	filled := 0
+	lastOffset := uint64(0)
+	for _, binding := range seth {
+		if binding == (ConditionalSkill{}) {
+			continue
+		}
+		filled++
+		if binding.ConditionType != 0 || binding.TacticsID != 38690 {
+			t.Fatalf("Seth nest binding is not a health-band row of its tactics: %+v", binding)
+		}
+		if binding.SourceOffset <= lastOffset {
+			t.Fatalf("Seth nest bindings lost the authored order at %+v", binding)
+		}
+		lastOffset = binding.SourceOffset
+	}
+	if filled != 6 {
+		t.Fatalf("Seth nest bindings = %d, want 6 (its timer rows stay unpublished)", filled)
+	}
+	if got := nestConditionalSkills(999999); got != ([8]ConditionalSkill{}) {
+		t.Fatalf("unknown tactics = %v, want eight empty slots", got)
+	}
+}
+
+/*
+================
+TestPromoteToChampionTacticsRebindsBindings
+
+The promoted row is created with the champion tactics, bindings
+included: the nest's own health-band skills are replaced by the
+champion tactics' rows. A champion row without controls of its own
+leaves the nest's bindings in place.
+================
+*/
+func TestPromoteToChampionTacticsRebindsBindings(t *testing.T) {
+	nest := NestRow{
+		ConditionalSkills:  nestConditionalSkills(26000),
+		HasChampionTactics: true,
+		ChampionTactics: ChampionTactics{
+			Controls:    TacticsControls{ID: 26600},
+			HasControls: true,
+		},
+	}
+	promoted := nest.PromoteToChampionTactics(2)
+	if got := promoted.ConditionalSkills; got != nestConditionalSkills(26600) {
+		t.Fatalf("promoted bindings = %+v, want the champion tactics' Ivy binding", got[0])
+	}
+	bare := NestRow{
+		ConditionalSkills:  nestConditionalSkills(26000),
+		HasChampionTactics: true,
+	}
+	if got := bare.PromoteToChampionTactics(2).ConditionalSkills; got != nestConditionalSkills(26000) {
+		t.Fatalf("control-less champion changed the bindings: %+v", got[0])
+	}
+}
+
+/*
+================
 TestAISkillBindingsRefuseOtherShapes
 
 The loader is fail-closed: a wrong source pin, an unknown condition,
