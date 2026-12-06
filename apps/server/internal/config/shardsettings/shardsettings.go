@@ -659,6 +659,7 @@ var Settings = []Setting{
 	// Off is native, in code and in the deployed default alike.
 	{Env: "SRO_ANNOUNCE_PLUS_FAIL", NomadVar: "announce_plus_fail", Default: "off"},
 	{Env: "SRO_ANNOUNCE_PLUS_FAIL_MIN", NomadVar: "announce_plus_fail_min", Default: "9"},
+	{Env: "SRO_ANNOUNCE_FAIL_NAMES", NomadVar: "announce_fail_names", Default: "off"},
 	// Owner, 2026-10-14: +10% party EXP and gold per thief (cap 50%).
 	{Env: "SRO_THIEF_PARTY_BONUS", NomadVar: "thief_party_bonus", Default: "on"},
 	// F10 trade group (game/tunables): the per-thief percent and its cap.

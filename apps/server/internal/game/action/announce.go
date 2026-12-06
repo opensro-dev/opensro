@@ -106,6 +106,11 @@ const (
 	// EnvAnnouncePlusFailMin is the lowest attempted plus (the plus
 	// before the attempt, +1) a failure notice announces.
 	EnvAnnouncePlusFailMin = "SRO_ANNOUNCE_PLUS_FAIL_MIN"
+	// EnvAnnounceFailNames names the character in the break and failed-
+	// reinforce notices, as the success notice does, instead of #1738's
+	// job alias (port-only, not native; owner decision 2026-12-06: off by
+	// default, on for the official shard).
+	EnvAnnounceFailNames = "SRO_ANNOUNCE_FAIL_NAMES"
 )
 
 // announcePlusFailMinDefault is the attempted plus a failure notice
@@ -201,6 +206,9 @@ type Announcements struct {
 	// job alias (#2852), from PlusFailMin attempted plus up.
 	PlusFail    bool
 	PlusFailMin int
+	// FailNames names the character in the break and failed-reinforce
+	// notices instead of the job alias (EnvAnnounceFailNames).
+	FailNames bool
 }
 
 /*
@@ -225,7 +233,7 @@ func AnnouncementsFromEnv() Announcements {
 	return Announcements{SoxDrop: on(EnvAnnounceSoxDrop), Plus: on(EnvAnnouncePlus), PlusTiers: on(EnvAnnouncePlusTiers),
 		JobKill: on(EnvAnnounceJobKill), JobKillRepeat: on(EnvJobKillNoticeRepeat), MostWanted: on(EnvAnnounceMostWanted),
 		Break: on(EnvAlchemyBreakNotice), GachaWin: on(EnvAnnounceGachaWin), PlusFail: on(EnvAnnouncePlusFail),
-		PlusFailMin: failMin}
+		PlusFailMin: failMin, FailNames: on(EnvAnnounceFailNames)}
 }
 
 /*
@@ -606,7 +614,7 @@ func (rt *Runtime) announceBreak(division string, character *enterworld.Characte
 	}
 	rt.breakNoticeRecord(division, character.Name, nowMs)
 	name, seal := rt.announceItemName(codename)
-	who := announceAlias(character)
+	who := rt.failNoticeName(character)
 	text := fmt.Sprintf("%s broke %s%s", who, name, seal)
 	// The seal is the part to give up, as in the plus notice.
 	if len(utf16.Encode([]rune(text))) > noticeMaxUnits {
@@ -635,6 +643,22 @@ func (rt *Runtime) announceItemName(codename string) (name, seal string) {
 		}
 	}
 	return name, seal
+}
+
+/*
+================
+Runtime.failNoticeName
+
+The name a break or failed-reinforce notice shows: the character name
+when SRO_ANNOUNCE_FAIL_NAMES is on (as the success notice names it),
+else #1738's alias (announceAlias).
+================
+*/
+func (rt *Runtime) failNoticeName(character *enterworld.Character) string {
+	if rt.Announce.FailNames {
+		return character.Name
+	}
+	return announceAlias(character)
 }
 
 /*
@@ -692,7 +716,7 @@ func (rt *Runtime) announcePlusFail(division string, character *enterworld.Chara
 		return false
 	}
 	name, seal := rt.announceItemName(target.Codename)
-	who := announceAlias(character)
+	who := rt.failNoticeName(character)
 	var text string
 	switch {
 	case outcome.Destroyed:
