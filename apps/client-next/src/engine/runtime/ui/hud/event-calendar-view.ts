@@ -16,9 +16,11 @@ event's detail under the grid. All times are the feed's server time.
 
 import type { UiRect } from "@/engine/contracts/ui";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
+import { textLines } from "@/engine/foundation/ui/text-lines";
 import {
 	clockText,
 	dateText,
+	dayClockText,
 	dayHeading,
 	eventStatusText,
 	spanText,
@@ -29,11 +31,22 @@ import {
 type Color = readonly [number, number, number, number];
 
 export const EVENT_CALENDAR_WIDTH = 780;
-export const EVENT_CALENDAR_HEIGHT = 470;
+export const EVENT_CALENDAR_HEIGHT = 538;
 // One day column, and the most event rows it lists before "+N more".
 const COLUMN_WIDTH = 102;
 const COLUMN_GAP = 6;
 const MAX_LISTED = 6;
+// The grid plate's height, and the detail plate's top under it.
+const GRID_HEIGHT = 336;
+const DETAIL_TOP = 44 + GRID_HEIGHT + 10;
+// An event row: its button, the pitch between rows, one text line, and
+// the most lines a title wraps to inside the button.
+const ROW_HEIGHT = 42;
+const ROW_PITCH = 46;
+const LINE_HEIGHT = 12;
+const TITLE_LINES = 2;
+const ROW_PADDING = 5;
+const ELLIPSIS = "...";
 const EVENT_SKIN = nativeImage( "Media/interface/option/opt_key02.ddj" );
 
 const WHITE: Color = [ 1, 1, 1, 1 ];
@@ -93,8 +106,9 @@ export interface EventCalendarViewState {
 EventCalendarViewInput
 
 Everything the window reads, in one struct: the screen origin, the
-option tile's texture ("" draws no plates), the feed state and the
-server clock at this frame.
+option tile's texture ("" draws no plates), the feed state, the
+server clock at this frame and the renderer's text width, which wraps
+an event's title inside its row.
 ================
 */
 export interface EventCalendarViewInput {
@@ -102,6 +116,25 @@ export interface EventCalendarViewInput {
 	readonly tile: string;
 	readonly state: EventCalendarViewState;
 	readonly serverNowMs: number;
+	readonly measure: ( value: string ) => number;
+}
+
+/*
+================
+rowTitleLines
+
+An event's title as the lines its row holds: wrapped to the row's
+width, at most TITLE_LINES, the last one cut to fit with an ellipsis
+when more would follow. One line ran past the row's edge into the next
+column ("Styria Clash (open queue)").
+================
+*/
+export function rowTitleLines( title: string, width: number, measure: ( value: string ) => number ): string[] {
+	const lines = textLines( title, width, measure );
+	if ( lines.length <= TITLE_LINES ) return lines;
+	let last = lines[TITLE_LINES - 1]!;
+	while ( last && measure( last + ELLIPSIS ) > width ) last = last.slice( 0, -1 );
+	return [ ...lines.slice( 0, TITLE_LINES - 1 ), last.trimEnd() + ELLIPSIS ];
 }
 
 /*
@@ -130,49 +163,23 @@ export function eventCalendarView( input: EventCalendarViewInput ): EventCalenda
 	}
 
 	if ( input.tile ) {
-		ops.push( { kind: "tile", path: input.tile, rect: [ ox + 16, oy + 44, EVENT_CALENDAR_WIDTH - 32, 268 ] } );
+		ops.push( {
+			kind: "tile",
+			path: input.tile,
+			rect: [ ox + 16, oy + 44, EVENT_CALENDAR_WIDTH - 32, GRID_HEIGHT ]
+		} );
 	}
 	if ( state.status === "ready" ) {
-		const left = ox + 22, top = oy + 52;
-		state.week.forEach( ( day, dayIndex ) => {
-			const x = left + dayIndex * (COLUMN_WIDTH + COLUMN_GAP),
-				heading = dayHeading( day.startMs, dayIndex === 0 );
-			if ( dayIndex === 0 ) {
-				ops.push( { kind: "rect", rect: [ x - 3, top - 4, COLUMN_WIDTH + 6, 252 ], color: TODAY_TINT } );
-			}
-			text( heading.title, [ x, top, COLUMN_WIDTH, 14 ], dayIndex === 0 ? GOLD : WHITE, 1 );
-			text( heading.date, [ x, top + 14, COLUMN_WIDTH, 14 ], DIM, 1 );
-			day.events.slice( 0, MAX_LISTED ).forEach( ( event, index ) => {
-				const r: UiRect = [ x, top + 36 + index * 36, COLUMN_WIDTH, 32 ],
-					chosen = state.selected === event;
-				ops.push( {
-					kind: "button",
-					id: "event-calendar-event:" + dayIndex + ":" + index,
-					label: event.title,
-					rect: r,
-					texture: EVENT_SKIN,
-					color: chosen ? GOLD : WHITE,
-					selected: chosen
-				} );
-				text(
-					clockText( event.startsAtMs ),
-					[ r[0] + 5, r[1] + 2, COLUMN_WIDTH - 10, 12 ],
-					event.running ? GREEN : WHITE
-				);
-				text( event.title, [ r[0] + 5, r[1] + 15, COLUMN_WIDTH - 10, 12 ], WHITE );
-			} );
-			if ( day.events.length > MAX_LISTED ) {
-				text(
-					"+" + (day.events.length - MAX_LISTED) + " more",
-					[ x, top + 36 + MAX_LISTED * 36, COLUMN_WIDTH, 12 ],
-					DIM,
-					1
-				);
-			}
-			if ( !day.events.length ) {
-				text( "No events", [ x, top + 36, COLUMN_WIDTH, 12 ], DIM, 1 );
-			}
-		} );
+		state.week.forEach( ( day, dayIndex ) =>
+			dayColumnOps( ops, {
+				day,
+				dayIndex,
+				x: ox + 22 + dayIndex * (COLUMN_WIDTH + COLUMN_GAP),
+				top: oy + 52,
+				selected: state.selected,
+				measure: input.measure
+			} )
+		);
 	} else {
 		text(
 			state.status === "failed" ? "The schedule could not be loaded." : "Loading the schedule...",
@@ -182,24 +189,28 @@ export function eventCalendarView( input: EventCalendarViewInput ): EventCalenda
 		);
 	}
 	if ( input.tile ) {
-		ops.push( { kind: "tile", path: input.tile, rect: [ ox + 16, oy + 322, EVENT_CALENDAR_WIDTH - 32, 96 ] } );
+		ops.push( {
+			kind: "tile",
+			path: input.tile,
+			rect: [ ox + 16, oy + DETAIL_TOP, EVENT_CALENDAR_WIDTH - 32, 96 ]
+		} );
 	}
-	const chosen = state.selected;
+	const chosen = state.selected, detailTop = oy + DETAIL_TOP + 10;
 	if ( chosen ) {
-		text( chosen.title, [ ox + 28, oy + 332, EVENT_CALENDAR_WIDTH - 56, 16 ], GOLD );
+		text( chosen.title, [ ox + 28, detailTop, EVENT_CALENDAR_WIDTH - 56, 16 ], GOLD );
 		text( dateText( chosen.startsAtMs ) + "  " + spanText( chosen ), [
 			ox + 28,
-			oy + 354,
+			detailTop + 22,
 			EVENT_CALENDAR_WIDTH - 56,
 			14
 		], WHITE );
 		text(
 			eventStatusText( chosen, input.serverNowMs ),
-			[ ox + 28, oy + 374, EVENT_CALENDAR_WIDTH - 56, 14 ],
+			[ ox + 28, detailTop + 42, EVENT_CALENDAR_WIDTH - 56, 14 ],
 			chosen.running ? GREEN : WHITE
 		);
 	} else if ( state.status === "ready" ) {
-		text( "No events this week.", [ ox + 28, oy + 332, EVENT_CALENDAR_WIDTH - 56, 16 ], DIM );
+		text( "No events this week.", [ ox + 28, detailTop, EVENT_CALENDAR_WIDTH - 56, 16 ], DIM );
 	}
 	if ( state.week.length ) {
 		text(
@@ -208,13 +219,87 @@ export function eventCalendarView( input: EventCalendarViewInput ): EventCalenda
 			DIM
 		);
 	}
+	// The server's clock, ticking with the frame: every time in the window
+	// is server time, so the player needs the server's "now" beside them.
 	text(
-		"All times are server time.",
+		state.status === "ready" ?
+			"Server time: " + dateText( input.serverNowMs ) + "  " + clockText( input.serverNowMs ) :
+			"All times are server time.",
 		[ ox + EVENT_CALENDAR_WIDTH - 328, oy + EVENT_CALENDAR_HEIGHT - 40, 300, 14 ],
-		DIM,
+		state.status === "ready" ? WHITE : DIM,
 		2
 	);
 	return ops;
+}
+
+/*
+================
+DayColumn
+
+One day column's inputs: the day, its place in the week, its left edge
+and the grid's top, the selected event and the text width.
+================
+*/
+interface DayColumn {
+	readonly day: CalendarDay;
+	readonly dayIndex: number;
+	readonly x: number;
+	readonly top: number;
+	readonly selected: CalendarEvent | null;
+	readonly measure: ( value: string ) => number;
+}
+
+/*
+================
+dayColumnOps
+
+One day's column: its heading (today's tinted gold), up to MAX_LISTED
+event rows then "+N more", or "No events". A row's time line is the
+day's own (dayClockText); it shows green only in today's column, where
+"running" means now.
+================
+*/
+function dayColumnOps( ops: EventCalendarOp[], column: DayColumn ) {
+	const { day, dayIndex, x, top } = column, today = dayIndex === 0;
+	const heading = dayHeading( day.startMs, today );
+	const push = ( value: string, rect: UiRect, color: Color, hAlign = 0 ) =>
+		ops.push( { kind: "text", value, rect, color, hAlign, vAlign: 0 } );
+	if ( today ) {
+		ops.push( { kind: "rect", rect: [ x - 3, top - 4, COLUMN_WIDTH + 6, GRID_HEIGHT - 8 ], color: TODAY_TINT } );
+	}
+	push( heading.title, [ x, top, COLUMN_WIDTH, 14 ], today ? GOLD : WHITE, 1 );
+	push( heading.date, [ x, top + 14, COLUMN_WIDTH, 14 ], DIM, 1 );
+	const inner = COLUMN_WIDTH - 2 * ROW_PADDING;
+	day.events.slice( 0, MAX_LISTED ).forEach( ( event, index ) => {
+		const r: UiRect = [ x, top + 36 + index * ROW_PITCH, COLUMN_WIDTH, ROW_HEIGHT ],
+			chosen = column.selected === event;
+		ops.push( {
+			kind: "button",
+			id: "event-calendar-event:" + dayIndex + ":" + index,
+			label: event.title,
+			rect: r,
+			texture: EVENT_SKIN,
+			color: chosen ? GOLD : WHITE,
+			selected: chosen
+		} );
+		push(
+			dayClockText( event, day.startMs ),
+			[ r[0] + ROW_PADDING, r[1] + 2, inner, LINE_HEIGHT ],
+			today && event.running ? GREEN : WHITE
+		);
+		rowTitleLines( event.title, inner, column.measure ).forEach( ( line, lineIndex ) =>
+			push( line, [ r[0] + ROW_PADDING, r[1] + 2 + (lineIndex + 1) * LINE_HEIGHT, inner, LINE_HEIGHT ], WHITE )
+		);
+	} );
+	if ( day.events.length > MAX_LISTED ) {
+		push(
+			"+" + (day.events.length - MAX_LISTED) + " more",
+			[ x, top + 36 + MAX_LISTED * ROW_PITCH, COLUMN_WIDTH, LINE_HEIGHT ],
+			DIM,
+			1
+		);
+	}
+	if ( !day.events.length ) push( "No events", [ x, top + 36, COLUMN_WIDTH, LINE_HEIGHT ], DIM, 1 );
 }
 
 /*

@@ -14,11 +14,12 @@ The sources:
   - maintenance, while the release tool's gate file exists (its start is the
     file's time and the end is open);
   - the fortress lane's registration and war windows;
-  - Capture the Flag's daily sign-up and match (action.FlagWarSettings);
+  - Capture the Flag's daily sign-up and match (action.FlagWarSettings),
+    on every day of the calendar's week;
   - the Halloween Day window, when its switch is on;
   - the Christmas event's window, when its switch and mode run it;
-  - the Styria Clash's daily sign-up and match, or its open queue,
-    when its switch is on;
+  - the Styria Clash's daily sign-up and match on every day of the
+    week, or its open queue, when its switch is on;
   - the EventBot host's data-file rows, when its switch is on (#3533).
 
 Port-only, not native: the original has no public read API.
@@ -40,6 +41,11 @@ import (
 	"opensro.online/server/internal/game/social/eventbot"
 	"opensro.online/server/internal/game/world/styria"
 )
+
+// scheduleWeekRepeats is how many later days a daily event is listed for
+// after its next occurrence: the calendar shows seven server days, today
+// first, and the next occurrence is at most a day away.
+const scheduleWeekRepeats = 6
 
 // publicWindowEvents names the fortress lane's windows on the calendar.
 var publicWindowEvents = map[string]struct{ kind, title string }{
@@ -155,11 +161,11 @@ func flagWarEvents(settings action.FlagWarSettings, cancelled func(time.Time) bo
 		events = append(events, publicstats.ScheduledEvent{Kind: publicstats.ScheduleKindFlagWar, Title: "Capture the Flag",
 			Start: previous, End: previous.Add(length), Running: true})
 	}
-	return append(events,
-		publicstats.ScheduledEvent{Kind: publicstats.ScheduleKindFlagWarSignup, Title: "Capture the Flag sign-up",
-			Start: signupAt, End: startsAt, Running: !now.Before(signupAt)},
-		publicstats.ScheduledEvent{Kind: publicstats.ScheduleKindFlagWar, Title: "Capture the Flag",
-			Start: startsAt, End: startsAt.Add(length)})
+	signup := publicstats.ScheduledEvent{Kind: publicstats.ScheduleKindFlagWarSignup, Title: "Capture the Flag sign-up",
+		Start: signupAt, End: startsAt, Running: !now.Before(signupAt)}
+	match := publicstats.ScheduledEvent{Kind: publicstats.ScheduleKindFlagWar, Title: "Capture the Flag",
+		Start: startsAt, End: startsAt.Add(length)}
+	return append(append(events, signup, match), dailyRepeats(signup, match)...)
 }
 
 /*
@@ -186,9 +192,38 @@ func styriaEvents(settings action.StyriaSettings, now time.Time) []publicstats.S
 		events = append(events, publicstats.ScheduledEvent{Kind: publicstats.ScheduleKindStyriaClash, Title: "Styria Clash",
 			Start: previous, End: previous.Add(length), Running: true})
 	}
-	return append(events,
-		publicstats.ScheduledEvent{Kind: publicstats.ScheduleKindStyriaClashSignup, Title: "Styria Clash sign-up",
-			Start: signupAt, End: startsAt, Running: !now.Before(signupAt)},
-		publicstats.ScheduledEvent{Kind: publicstats.ScheduleKindStyriaClash, Title: "Styria Clash",
-			Start: startsAt, End: startsAt.Add(length)})
+	signup := publicstats.ScheduledEvent{Kind: publicstats.ScheduleKindStyriaClashSignup, Title: "Styria Clash sign-up",
+		Start: signupAt, End: startsAt, Running: !now.Before(signupAt)}
+	match := publicstats.ScheduledEvent{Kind: publicstats.ScheduleKindStyriaClash, Title: "Styria Clash",
+		Start: startsAt, End: startsAt.Add(length)}
+	return append(append(events, signup, match), dailyRepeats(signup, match)...)
+}
+
+/*
+================
+dailyRepeats
+
+A daily event's next sign-up and match again on each following day of
+the calendar's week, none running yet. Listed once, a daily event showed
+only on the day of its next start, as if it never came back.
+================
+*/
+func dailyRepeats(signup, match publicstats.ScheduledEvent) []publicstats.ScheduledEvent {
+	var events []publicstats.ScheduledEvent
+	for day := 1; day <= scheduleWeekRepeats; day++ {
+		events = append(events, laterDay(signup, day), laterDay(match, day))
+	}
+	return events
+}
+
+/*
+================
+laterDay
+
+The same event the given number of days later, not running.
+================
+*/
+func laterDay(event publicstats.ScheduledEvent, days int) publicstats.ScheduledEvent {
+	event.Start, event.End, event.Running = event.Start.AddDate(0, 0, days), event.End.AddDate(0, 0, days), false
+	return event
 }

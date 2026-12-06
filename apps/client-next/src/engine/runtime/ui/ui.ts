@@ -15258,7 +15258,8 @@ export function createUi( ports: UiPorts ) {
 						origin: [ px, py ],
 						tile: hudData.windows.ifoption!.GDR_OPTION_BGTILE!.texture,
 						state: eventCalendar.state(),
-						serverNowMs: eventCalendar.serverNowMs( Date.now() )
+						serverNowMs: eventCalendar.serverNowMs( Date.now() ),
+						measure: value => text.run( value ).width
 					} );
 					paths.push( ...eventCalendarPictures( ops ) );
 					for ( const op of ops ) {
