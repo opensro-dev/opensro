@@ -19,10 +19,12 @@ time drives it, with no timer of its own.
 // whole budget is under two minutes: a reset outlives the first attempts, and
 // a machine that never recovers still reaches the visible failure.
 const DEVICE_RECOVERY_DELAYS_MS = [ 0, 1000, 2000, 5000, 10000, 30000, 30000, 30000 ] as const;
-// The device-loss wordings (isDeviceLostRejection): the plain sentence, Dawn's
-// bracketed object label, and the instance gone with its GPU process.
-const DEVICE_LOST_PATTERN =
-	/device (was|is|has been) lost|\[device[^\]]*\] is lost|valid external instance reference no longer exists/i;
+// The device-loss wordings (isDeviceLostRejection): the plain sentence,
+// Dawn's bracketed object label, and the instance gone with its GPU
+// process. A pattern source, not a RegExp: shared module state must be a
+// scalar, and a RegExp carries lastIndex.
+const DEVICE_LOST_SOURCE =
+	"device (was|is|has been) lost|\\[device[^\\]]*\\] is lost|valid external instance reference no longer exists";
 // A device that stays up this long has recovered: a loss hours later in the
 // same session starts a fresh budget instead of spending the old one.
 const DEVICE_STABLE_MS = 60000;
@@ -65,7 +67,7 @@ valid external Instance reference no longer exists."; both are the loss.
 ================
 */
 export function isDeviceLostRejection( error: unknown ): boolean {
-	return DEVICE_LOST_PATTERN.test( String( error ) );
+	return new RegExp( DEVICE_LOST_SOURCE, "i" ).test( String( error ) );
 }
 
 /*
