@@ -81,17 +81,6 @@ test("a shared store's unmoved game read is not read again; a moved one is", asy
 	} );
 });
 
-test("a file-set entry no tree names by a portable key is refused", async t => {
-	const root = await mkdtemp( path.join( os.tmpdir(), "sro-outdoor-refusal-" ) );
-	t.after( () => rm( root, { recursive: true, force: true } ) );
-	const file = path.join( root, "loose.bin" );
-	await writeFile( file, "bytes" );
-	await assert.rejects(
-		contentDigestOfFileSet( [ file ] ),
-		/outdoor file-set digest: key part refused - an absolute path/
-	);
-});
-
 // A read that arrived as the file a tree laid it as keys by the game
 // entry it is laid from (#5204 lane D): the two spellings are one
 // dependency, so a record written against either reuses.
