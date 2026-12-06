@@ -23,6 +23,7 @@ const {
 	defaultCalendarEvent,
 	clockText,
 	dateText,
+	dayClockText,
 	dayHeading,
 	spanText,
 	eventStatusText
@@ -80,25 +81,29 @@ test("the grid is seven days, today first and highlighted", () => {
 		[ "Today", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" ]
 	);
 	assert.equal( dayHeading( week[0].startMs, true ).date, "Nov 23" );
-	// The war outside the week (Dec 1) never lists.
-	assert.equal( week.flatMap( day => day.events ).length, 5 );
+	// The war outside the week (Dec 1) never lists; the open-ended
+	// maintenance lists on all seven days.
+	assert.equal( week.flatMap( day => day.events ).length, 11 );
 });
 
-test("events bucket by start day in start order, and a running carry-over lists today", () => {
+test("events bucket by start day in start order, and one still running lists on every day it runs", () => {
 	const week = calendarWeek( scheduleFeed( FEED ) );
 	// Today: yesterday's open-ended maintenance first (earliest start), then by start.
 	assert.deepEqual(
 		week[0].events.map( event => event.title + " " + clockText( event.startsAtMs ) ),
 		[ "Maintenance 22:00", "Capture the Flag 14:00", "Fortress War 18:00" ]
 	);
-	assert.deepEqual( week[2].events.map( event => event.title ), [ "Capture the Flag" ] );
-	assert.deepEqual( week[6].events.map( event => event.title ), [ "Halloween Day" ] );
+	assert.deepEqual( week[2].events.map( event => event.title ), [ "Maintenance", "Capture the Flag" ] );
+	assert.deepEqual( week[6].events.map( event => event.title ), [ "Maintenance", "Halloween Day" ] );
 });
 
 test("an empty day still gets its column", () => {
 	const week = calendarWeek( scheduleFeed( FEED ) );
-	assert.deepEqual( week[1].events, [] );
-	assert.deepEqual( week[3].events, [] );
+	// Tuesday and Thursday hold only the maintenance still running from Sunday.
+	assert.deepEqual( week[1].events.map( event => event.kind ), [ "maintenance" ] );
+	assert.deepEqual( week[3].events.map( event => event.kind ), [ "maintenance" ] );
+	const ended = calendarWeek( scheduleFeed( { serverTime: FEED.serverTime, events: FEED.events.slice( 1 ) } ) );
+	assert.deepEqual( ended[1].events, [] );
 	const none = calendarWeek( scheduleFeed( { serverTime: FEED.serverTime, events: [] } ) );
 	assert.equal( none.length, 7 );
 	assert.ok( none.every( day => day.events.length === 0 ) );
@@ -110,7 +115,12 @@ test("clocks, spans and statuses read in server time", () => {
 	const now = Date.parse( FEED.serverTime );
 	assert.equal( spanText( flag ), "14:00-14:30" );
 	assert.equal( spanText( maintenance ), "from 22:00" );
-	assert.equal( spanText( week[6].events[0] ), "00:00-Mon Nov 30 02:00" );
+	assert.equal( spanText( week[6].events[1] ), "00:00-Mon Nov 30 02:00" );
+	assert.equal( dayClockText( flag, week[0].startMs ), "14:00" );
+	assert.equal( dayClockText( maintenance, week[0].startMs ), "All day" );
+	const registration = { ...flag, startsAtMs: week[0].startMs - 3_600_000, endsAtMs: week[2].startMs + 57_540_000 };
+	assert.equal( dayClockText( registration, week[1].startMs ), "All day" );
+	assert.equal( dayClockText( registration, week[2].startMs ), "until 15:59" );
 	assert.equal( dateText( week[6].startMs ), "Sun Nov 29" );
 	assert.equal( eventStatusText( maintenance, now ), "Running now" );
 	assert.equal( eventStatusText( flag, now ), "Starts in 2h 00m" );

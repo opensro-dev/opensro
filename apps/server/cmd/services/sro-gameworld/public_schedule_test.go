@@ -25,6 +25,10 @@ import (
 	"opensro.online/server/internal/game/social/eventbot"
 )
 
+// weekRows is how often a daily event is listed: its next occurrence and
+// the calendar week's six later days.
+const weekRows = scheduleWeekRepeats + 1
+
 // scheduleTestDay is a fixed UTC day for the flag war rows.
 var scheduleTestDay = time.Date(2026, 11, 16, 0, 0, 0, 0, time.UTC)
 
@@ -111,11 +115,14 @@ func TestPublicScheduleListsTheStyriaClash(t *testing.T) {
 	start := scheduleTestDay.Add(20 * time.Hour)
 	before := publicSchedule(daily, start.Add(-time.Hour))
 	signups, matches := eventsOfKind(before, publicstats.ScheduleKindStyriaClashSignup), eventsOfKind(before, publicstats.ScheduleKindStyriaClash)
-	if len(signups) != 1 || len(matches) != 1 || !matches[0].Start.Equal(start) || !signups[0].End.Equal(start) || signups[0].Running {
+	if len(signups) != weekRows || len(matches) != weekRows || !matches[0].Start.Equal(start) || !signups[0].End.Equal(start) || signups[0].Running {
 		t.Fatalf("before the start: sign-ups %+v matches %+v", signups, matches)
 	}
+	if last := matches[weekRows-1]; !last.Start.Equal(start.AddDate(0, 0, weekRows-1)) || last.Running {
+		t.Fatalf("the week's last match %+v, want six days after the next, not running", last)
+	}
 	during := eventsOfKind(publicSchedule(daily, start.Add(time.Minute)), publicstats.ScheduleKindStyriaClash)
-	if len(during) != 2 || !during[0].Running || !during[0].Start.Equal(start) || !during[1].Start.Equal(start.AddDate(0, 0, 1)) {
+	if len(during) != weekRows+1 || !during[0].Running || !during[0].Start.Equal(start) || !during[1].Start.Equal(start.AddDate(0, 0, 1)) {
 		t.Fatalf("during the match: %+v", during)
 	}
 	queue := daily
@@ -146,8 +153,13 @@ func TestPublicScheduleListsTheDailyFlagWar(t *testing.T) {
 
 	events := publicSchedule(src, start.Add(-time.Hour))
 	signups, matches := eventsOfKind(events, publicstats.ScheduleKindFlagWarSignup), eventsOfKind(events, publicstats.ScheduleKindFlagWar)
-	if len(signups) != 1 || len(matches) != 1 {
-		t.Fatalf("an hour before: %+v, want one sign-up and one match", events)
+	if len(signups) != weekRows || len(matches) != weekRows {
+		t.Fatalf("an hour before: %+v, want a sign-up and a match on each day of the week", events)
+	}
+	for day, match := range matches {
+		if !match.Start.Equal(start.AddDate(0, 0, day)) || !signups[day].End.Equal(match.Start) || (day > 0 && match.Running) {
+			t.Fatalf("day %d: sign-up %+v match %+v", day, signups[day], match)
+		}
 	}
 	if !signups[0].Start.Equal(start.Add(-10*time.Minute)) || !signups[0].End.Equal(start) || signups[0].Running {
 		t.Fatalf("sign-up row %+v, want 19:50-20:00 not running", signups[0])
@@ -157,12 +169,12 @@ func TestPublicScheduleListsTheDailyFlagWar(t *testing.T) {
 	}
 
 	signups = eventsOfKind(publicSchedule(src, start.Add(-5*time.Minute)), publicstats.ScheduleKindFlagWarSignup)
-	if len(signups) != 1 || !signups[0].Running {
+	if len(signups) != weekRows || !signups[0].Running || signups[1].Running {
 		t.Fatalf("five minutes before: sign-up %+v, want running", signups)
 	}
 
 	matches = eventsOfKind(publicSchedule(src, start.Add(5*time.Minute)), publicstats.ScheduleKindFlagWar)
-	if len(matches) != 2 || !matches[0].Running || !matches[0].Start.Equal(start) || !matches[1].Start.Equal(start.AddDate(0, 0, 1)) {
+	if len(matches) != weekRows+1 || !matches[0].Running || !matches[0].Start.Equal(start) || !matches[1].Start.Equal(start.AddDate(0, 0, 1)) {
 		t.Fatalf("five minutes in: matches %+v, want today's running and tomorrow's", matches)
 	}
 
@@ -170,7 +182,7 @@ func TestPublicScheduleListsTheDailyFlagWar(t *testing.T) {
 	// five minutes in, only tomorrow's match is listed.
 	cancelled := scheduleSources{flagWar: settings, flagWarCancelled: func(at time.Time) bool { return at.Equal(start) }}
 	matches = eventsOfKind(publicSchedule(cancelled, start.Add(5*time.Minute)), publicstats.ScheduleKindFlagWar)
-	if len(matches) != 1 || matches[0].Running || !matches[0].Start.Equal(start.AddDate(0, 0, 1)) {
+	if len(matches) != weekRows || matches[0].Running || !matches[0].Start.Equal(start.AddDate(0, 0, 1)) {
 		t.Fatalf("cancelled start, five minutes in: matches %+v, want only tomorrow's", matches)
 	}
 

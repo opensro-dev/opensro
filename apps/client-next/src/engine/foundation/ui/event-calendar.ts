@@ -17,6 +17,8 @@ timestamp it carries is UTC, so days and clocks are read in UTC throughout.
 */
 
 const DAY_MS = 86_400_000;
+// The grid's columns: today and the six server days after it.
+const WEEK_DAYS = 7;
 const WEEKDAYS = [ "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" ] as const;
 const MONTHS = [ "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" ] as const;
 
@@ -106,25 +108,43 @@ export function scheduleFeed( value: unknown ): ScheduleFeed {
 calendarWeek
 
 The seven server days starting with the day the feed's serverTime falls
-in, today first. An event lists on the day it starts; one that started
-before today and has not ended (an open-ended maintenance, a war running
-over midnight) also lists today, so the first column always answers "what
-is on now". Events outside the week are left out.
+in, today first. An event lists on the day it starts and on every later
+day it still runs into: a Christmas event running for weeks, a
+registration open over three days or an open-ended queue shows on each
+of those columns, not only today's (it showed only today, so tomorrow
+read "No events" while it ran on). Events outside the week are left out.
 ================
 */
 export function calendarWeek( feed: ScheduleFeed ): readonly CalendarDay[] {
 	const todayStart = Math.floor( feed.serverTimeMs / DAY_MS ) * DAY_MS;
 	const days: CalendarDay[] = [];
-	for ( let i = 0; i < 7; i++ ) {
+	for ( let i = 0; i < WEEK_DAYS; i++ ) {
 		const startMs = todayStart + i * DAY_MS, endMs = startMs + DAY_MS;
-		const events = feed.events.filter( event => {
-			if ( event.startsAtMs >= startMs && event.startsAtMs < endMs ) return true;
-			return i === 0 && event.startsAtMs < startMs &&
-				(event.endsAtMs === null || event.endsAtMs > startMs);
-		} ).sort( ( a, b ) => a.startsAtMs - b.startsAtMs );
+		const events = feed.events.filter( event =>
+			event.startsAtMs < endMs &&
+			(event.startsAtMs >= startMs || event.endsAtMs === null || event.endsAtMs > startMs)
+		).sort( ( a, b ) => a.startsAtMs - b.startsAtMs );
 		days.push( { startMs, events } );
 	}
 	return days;
+}
+
+/*
+================
+dayClockText
+
+An event's time line in one day's column: its start on the day it
+starts, "until 15:59" on a later day it ends in, "All day" on a day it
+runs through. The start of a three-day registration under Tuesday's
+column would read as a Tuesday start.
+================
+*/
+export function dayClockText( event: CalendarEvent, dayStartMs: number ): string {
+	if ( event.startsAtMs >= dayStartMs ) return clockText( event.startsAtMs );
+	if ( event.endsAtMs !== null && event.endsAtMs < dayStartMs + DAY_MS ) {
+		return "until " + clockText( event.endsAtMs );
+	}
+	return "All day";
 }
 
 /*
