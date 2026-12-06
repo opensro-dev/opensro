@@ -14,6 +14,7 @@ equipment owner, with the port-only enchant sparks beside the rare glows.
 import fs from "node:fs";
 import path from "node:path";
 import { buildGameTree, RESINFO_FOLDER } from "../../lib/gameTree.mjs";
+import { parseJmxVisualEffect } from "../effects/parseJmxVisualEffect.mjs";
 import { extractedRoot } from "../world/paths.mjs";
 import { loadEquipmentRecords } from "./equipmentVisualRecords.mjs";
 import { vsroItemGlowRoot } from "./equipmentGlowMetadata.mjs";
@@ -34,6 +35,11 @@ const FORTRESS_HAMMER_TYPE = 16;
 const BEGINNER_SUFFIX = "_DEF";
 const RARE_SUFFIX = "_RARE";
 const SPARK_ROOT = "system/system_enchant";
+// The weapon skeletons' effect-run anchor bones: a spark run travels the
+// segment between them (every weapon BSK names the pair; a spark anchored
+// at any other bone is a class pattern around that bone, not a run).
+const RUN_START_BONE = "ai_start";
+const RUN_END_BONE = "ai_end";
 // The fallback sparks' lowest reinforcement (equipment-appearance.ts ENCHANT_SPARK_PLUS).
 const ENCHANT_SPARK_PLUS = 8;
 // The item data's rarity column: 2 is sealed, 6 is a sealed set piece (`_SET_A_RARE` / `_SET_B_RARE`).
@@ -153,6 +159,172 @@ function officialEnchantSparks( byCode, vsroRoot ) {
 
 /*
 ================
+collectRunOffsets
+
+Every station offset one parsed effect authors along its run axis: the
+SetPosition values of its node render programs and Program controllers
+(the two carry the same stations in the shipped effects).
+================
+*/
+function collectRunOffsets( node, out ) {
+	const programs = (node.controllers ?? []).filter( c => c.name === "Program" ).flatMap( c => c.program ?? [] );
+	for ( const op of [ ...(node.renderProgram ?? []), ...programs ] ) {
+		if ( op.name === "SetPosition" ) out.push( op.parameter?.value?.[0] );
+	}
+	for ( const child of node.children ?? [] ) collectRunOffsets( child, out );
+}
+
+/*
+================
+enchantProgramRun
+
+The run one spark program authors, as its least and greatest station
+offset, or null when the game does not hold the effect or it authors no
+station: a class pattern around its bone keeps its authored scale.
+================
+*/
+function enchantProgramRun( effectPath ) {
+	let parsed;
+	try {
+		parsed = parseJmxVisualEffect( buildGameTree().read( "Particles/" + effectPath ), effectPath );
+	} catch {
+		return null;
+	}
+	const offsets = [];
+	collectRunOffsets( parsed.root, offsets );
+	const finite = offsets.filter( Number.isFinite );
+	if ( !finite.length ) return null;
+	return { min: Math.min( ...finite ), max: Math.max( ...finite ) };
+}
+
+/*
+================
+quatMultiply
+
+The Hamilton product of two unit quaternions in the BSKs' xyzw order:
+the parent's rotation applied after the child's.
+================
+*/
+function quatMultiply( a, b ) {
+	const [ax, ay, az, aw] = a, [bx, by, bz, bw] = b;
+	return [
+		aw * bx + ax * bw + ay * bz - az * by,
+		aw * by - ax * bz + ay * bw + az * bx,
+		aw * bz + ax * by - ay * bx + az * bw,
+		aw * bw - ax * bx - ay * by - az * bz
+	];
+}
+
+/*
+================
+quatRotate
+
+A vector turned by a unit quaternion (the BSKs pose their bones so).
+================
+*/
+function quatRotate( q, v ) {
+	const [x, y, z, w] = q, [vx, vy, vz] = v;
+	const tx = 2 * (y * vz - z * vy), ty = 2 * (z * vx - x * vz), tz = 2 * (x * vy - y * vx);
+	return [ vx + w * tx + (y * tz - z * ty), vy + w * ty + (z * tx - x * tz), vz + w * tz + (x * ty - y * tx) ];
+}
+
+/*
+================
+boneChainPosition
+
+One bone's position in its skeleton's own space: its ancestors' local
+poses composed root-first.
+================
+*/
+function boneChainPosition( bones, index ) {
+	const chain = [];
+	for ( let n = index; n >= 0; n = bones[n].parentIndex ) chain.unshift( bones[n] );
+	let position = [ 0, 0, 0 ], rotation = [ 0, 0, 0, 1 ];
+	for ( const bone of chain ) {
+		const moved = quatRotate( rotation, bone.local.t );
+		position = [ position[0] + moved[0], position[1] + moved[1], position[2] + moved[2] ];
+		rotation = quatMultiply( rotation, bone.local.q );
+	}
+	return position;
+}
+
+/*
+================
+equipmentRunSegment
+
+The length of the effect run a worn model authors, between its ai_start
+and ai_end bones, or null when the model names neither (bows, shields
+and harps anchor their class patterns elsewhere). Skeletons are parsed
+once per build (the skeletons map is the caller's cache).
+================
+*/
+function equipmentRunSegment( record, skeletons ) {
+	if ( !record.resolvedModel || !dataAssetExists( record.resolvedModel ) ) return null;
+	const bsr = parseCharacterBsr( readDataAssetSync( record.resolvedModel ), record.resolvedModel );
+	if ( !bsr.skeletonPath || !dataAssetExists( bsr.skeletonPath ) ) return null;
+	if ( !skeletons.has( bsr.skeletonPath ) ) {
+		skeletons.set( bsr.skeletonPath, parseBsk( readDataAssetSync( bsr.skeletonPath ), bsr.skeletonPath ) );
+	}
+	const bones = skeletons.get( bsr.skeletonPath ).bones,
+		start = bones.findIndex( b => b.name === RUN_START_BONE ),
+		end = bones.findIndex( b => b.name === RUN_END_BONE );
+	if ( start < 0 || end < 0 ) return null;
+	const a = boneChainPosition( bones, start ), b = boneChainPosition( bones, end );
+	return Math.hypot( b[0] - a[0], b[1] - a[1], b[2] - a[2] );
+}
+
+/*
+================
+fitEnchantSparkScale
+
+One spark row's fitted scale, or its authored scale when the row is no
+blade run: the row's program must author a one-way run and the row must
+anchor at the ai bone that run marches away from (ai_start outward,
+ai_end inward), on a model that names the pair. The caches are the
+caller's, one per build.
+================
+*/
+function fitEnchantSparkScale( row, record, runs, skeletons ) {
+	if ( row.bone !== RUN_START_BONE && row.bone !== RUN_END_BONE ) return;
+	if ( !runs.has( row.effectPath ) ) runs.set( row.effectPath, enchantProgramRun( row.effectPath ) );
+	const run = runs.get( row.effectPath );
+	if ( !run ) return;
+	const span = run.max - run.min;
+	if ( !(span > 0) ) return;
+	// A run marches one way from its anchor: outward stations are all
+	// ahead of ai_start, inward ones all behind ai_end.
+	if ( row.bone === RUN_START_BONE ? run.min < 0 : run.max > 0 ) return;
+	const segment = record ? equipmentRunSegment( record, skeletons ) : null;
+	if ( !segment ) return;
+	row.scale = Math.fround( segment / span );
+}
+
+/*
+================
+fitEnchantSparkScales
+
+Port-only contract (#5817): a blade spark run covers the weapon's own
+length. The shipped run programs are fixed templates (the linear pair
+spans 4.8 stations) and the later table's scale column is no length - it
+tracks the item's degree, the same model wearing 1.0 at one degree and
+1.95 at another - so a run scaled by it stops short of the tip on one
+weapon and floats past it on another. A run anchored at an ai bone is
+therefore scaled to the segment that model's skeleton authors between
+ai_start and ai_end, and ends at the far bone. Class patterns around
+other bones, and runs a model cannot anchor, keep their authored scale.
+================
+*/
+function fitEnchantSparkScales( sparks, records ) {
+	const byId = new Map( [ ...records.values() ].map( r => [ r.id, r ] ) ),
+		runs = new Map(), skeletons = new Map();
+	for ( const [id, rows] of Object.entries( sparks ) ) {
+		for ( const row of rows ) fitEnchantSparkScale( row, byId.get( Number( id ) ), runs, skeletons );
+	}
+	return sparks;
+}
+
+/*
+================
 equipmentEnchantSparks
 
 Port-only, not native (owner, 2026-10-13): the enchant sparks the
@@ -165,7 +337,8 @@ scale and threshold. Without it, each item wears its class's program on
 the bones and at the scales itemrare.txt authors for its rare twin (the
 same model): its own itemrare row, code_RARE, or for a beginner _DEF item
 its _01_A sibling's twin when the model matches; an item without a twin
-gets none, and the threshold is ENCHANT_SPARK_PLUS.
+gets none, and the threshold is ENCHANT_SPARK_PLUS. Either way, a blade
+run's scale is fitted to the model's ai segment (fitEnchantSparkScales).
 ================
 */
 export function equipmentEnchantSparks(
@@ -174,7 +347,7 @@ export function equipmentEnchantSparks(
 ) {
 	const byCode = new Map( [ ...records.values() ].map( r => [ r.code, r ] ) );
 	const official = officialEnchantSparks( byCode, vsroRoot );
-	if ( official ) return official;
+	if ( official ) return fitEnchantSparkScales( official, records );
 	const rare = itemRareRows( byCode ), out = {};
 	for ( const record of records.values() ) {
 		if ( record.slot === null ) continue;
@@ -197,7 +370,7 @@ export function equipmentEnchantSparks(
 			threshold: ENCHANT_SPARK_PLUS
 		}) );
 	}
-	return out;
+	return fitEnchantSparkScales( out, records );
 }
 
 /*
