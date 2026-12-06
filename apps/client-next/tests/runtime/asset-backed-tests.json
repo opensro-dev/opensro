@@ -172,6 +172,7 @@
 		"scenery-particles.test.mjs",
 		"scenery-uv.test.mjs",
 		"server-event-hud-ui.test.mjs",
+		"shop-confirm-stacking.test.mjs",
 		"skill-notices.test.mjs",
 		"skill-presentation.test.mjs",
 		"skill-sound-admission.test.mjs",

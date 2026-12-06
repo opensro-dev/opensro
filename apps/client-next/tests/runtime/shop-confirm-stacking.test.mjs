@@ -47,7 +47,17 @@ test( "the buy confirmation paints after the shop and takes its clicks", {
 		game.inventorySlotCount = 109;
 		game.equipmentSlotCount = 13;
 		game.progression = { gold: "5000", masteries: [] };
-		game.inventory = [ { slot: 13, refObjId: OFFER_REF, name: "Potion", quantity: 4, typeFlags: 0x8ec } ];
+		game.inventory = [ {
+			slot: 13,
+			refObjId: OFFER_REF,
+			name: "Potion",
+			quantity: 4,
+			typeFlags: 0x8ec,
+			plus: 0,
+			durability: 0,
+			variance: "0",
+			magic: []
+		} ];
 		f.state.entities.push( { ...f.state.entities[0], gid: MERCHANT_GID, kind: "npc", name: "Merchant" } );
 		let now = 0;
 		const step = () => f.ui.step( f.state, now += 100 );
@@ -65,6 +75,7 @@ test( "the buy confirmation paints after the shop and takes its clicks", {
 		game.shopCompletionRevision = 1;
 		step();
 		const output = click( "shop-offer:0" );
+		assert.ok( output, "clicking the first shop offer produced a frame" );
 		const trade = output.controls.find( c => c.id === "shop-trade" );
 		const cancel = output.controls.find( c => c.id === "shop-cancel" );
 		assert.ok( trade && cancel, "the buy confirmation is open" );
