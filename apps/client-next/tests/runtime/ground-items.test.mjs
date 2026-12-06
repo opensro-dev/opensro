@@ -14,7 +14,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { defined } from "../helpers/defined.mjs";
 import { readPublishedAssetBytes, readPublishedAssetJson } from "../../../../scripts/lib/publishedAsset.mjs";
-const { decodeGroundItem, nearestGroundItem, isSurvivalPowerEgg } = await import(
+const { decodeGroundItem, nearestGroundItem, isDropInAppear, isSurvivalPowerEgg } = await import(
 	"../../src/engine/foundation/gameplay/ground-item.ts"
 );
 
@@ -114,6 +114,40 @@ test("single drops request native ITEM audio once; visibility lists do not repla
 	e.receive( { opcode: 0x3417, payload: gold.subarray( 0, -1 ) }, 102 );
 	e.receive( { opcode: 0x330a, payload: Buffer.alloc( 0 ) }, 102 );
 	assert.equal( defined( flush() ).events.filter( e => e.kind === "item-sound" || e.kind === "ui-sound" ).length, 0 );
+	e.dispose();
+});
+
+test("an item met already lying (appear byte clear) spawns without the drop cue (#5900)", () => {
+	// The appear byte is the spawn cause: only its drop-in forms (1, and
+	// the claimant forms 5/6) carry the fanfare; 0 already stands, and a
+	// grouped list carries no byte at all.
+	assert.equal( isDropInAppear( undefined ), false );
+	assert.equal( isDropInAppear( 0 ), false );
+	assert.equal( isDropInAppear( 1 ), true );
+	assert.equal( isDropInAppear( 5 ), true );
+	assert.equal( isDropInAppear( 6 ), true );
+	const e = createEntities();
+	e.bootstrap( {
+		protocolVersion: 3,
+		nativeResult: 1,
+		refObjSnapshot: [],
+		refItemSnapshot: [ { refObjId: 3810, typeFlags: 0x2ec, codename: "Gold" } ],
+		localPlayerEntry: { modelRef: 1933, startProfile: { regionId: 0x6b4f, x: 1, y: 2, z: 3, angle: 0 } }
+	} );
+	const flush = () => {
+		const b = e.take();
+		if ( b ) e.ack( b.sequence );
+		return b;
+	};
+	flush();
+	// The server's arrival form: the single spawn with its appear byte
+	// clear (action/ground_scope.go). The item lands, quietly.
+	const arrival = Buffer.concat( [ gold.subarray( 0, -1 ), Buffer.from( [ 0 ] ) ] );
+	e.receive( { opcode: 0x30d7, payload: arrival }, 100 );
+	const batch = defined( flush() );
+	const spawned = defined( batch.events.find( row => row.kind === "spawn" ) ).entity;
+	assert.equal( defined( spawned.groundItem ).appear, 0 );
+	assert.equal( batch.events.filter( row => row.kind === "item-sound" || row.kind === "ui-sound" ).length, 0 );
 	e.dispose();
 });
 

@@ -155,6 +155,24 @@ export function decodeGroundItem( p: Uint8Array, typeFlags: number, appear: bool
 	};
 }
 
+/*
+================
+isDropInAppear
+
+Whether a ground item's wire appear byte presents it dropping in, as
+opposed to already standing where it lies: 1 is a fresh drop (5 and 6
+are its claimant forms), 0 already stands, and a grouped visibility
+list carries no byte at all. The drop sound and the gold fanfare
+belong to the drop-in only: the grouped spawn handler suppresses the
+same fanfare for its items (86DC10, entities.ts), and the server's
+in-range arrival form (action/ground_scope.go) carries the byte clear
+for exactly this distinction (#5900).
+================
+*/
+export function isDropInAppear( appear: number | undefined ): boolean {
+	return appear !== undefined && appear !== 0;
+}
+
 // 86E0D0: the pickup shortcut scans unclaimed items within a strict 50-unit 3D range.
 export function nearestGroundItem(
 	entities: readonly EntityState[],

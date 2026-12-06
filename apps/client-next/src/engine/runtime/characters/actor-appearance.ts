@@ -19,7 +19,7 @@ import {
 } from "@/engine/foundation/animation/visual-changes";
 import { castAnimating } from "@/engine/foundation/animation/auxiliary-motion";
 import { fortressAppearance } from "@/engine/foundation/animation/fortress-appearance";
-import { isGoldHeapType, isSurvivalPowerEgg } from "@/engine/foundation/gameplay/ground-item";
+import { isDropInAppear, isGoldHeapType, isSurvivalPowerEgg } from "@/engine/foundation/gameplay/ground-item";
 import { defaultWearFrozen } from "@/engine/foundation/animation/default-wear-policy";
 import { assembleEquipmentAppearance, bodyPrefix } from "@/engine/foundation/animation/equipment-appearance";
 import { readyThenWarm, suitBagKey, suitSocketParts } from "@/engine/foundation/animation/suit-socket";
@@ -286,10 +286,13 @@ export function createActorAppearance( owner: ActorOwner ) {
 					return null;
 				}
 				const gold = isGoldHeapType( entity.groundItem.typeFlags );
-				const fanfare = gold && entity.groundItem.appear !== undefined ?
+				// The fanfare is the drop-in's: an item met already lying
+				// (appear byte clear, #5900) stands in its plain drop model.
+				const dropsIn = isDropInAppear( entity.groundItem.appear );
+				const fanfare = gold && dropsIn ?
 					published.dropModels["item/etc/drop_ch_money_ing.bsr"] :
 					undefined;
-				if ( gold && entity.groundItem.appear !== undefined && !fanfare ) {
+				if ( gold && dropsIn && !fanfare ) {
 					throw Error( "Missing native gold fanfare model" );
 				}
 				const paths = fanfare ? [ fanfare.glb, drop.glb ] : [ drop.glb ];
