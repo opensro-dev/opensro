@@ -12,7 +12,8 @@ one presentation degradation per missing program, drained with the other
 presentation degradations (characters.takePresentationDegradations) into
 the client's degraded reports. A failure that can still succeed (a cut
 transport) files nothing and keeps retrying; a missing character model
-never files an effect program's report.
+never files an effect program's report - it files one character-model
+report of its own (#5882, character-model-missing.test.mjs).
 
 Loads the TypeScript sources directly through the shared native loader
 (tests/helpers/native-source-loader.mjs).
@@ -132,5 +133,8 @@ test("a missing character model files no effect program report", () => {
 	const f = fixture( { absent: true } );
 	f.run( 2, [ BODY ] );
 	assert.equal( f.resources.failed( BODY ), true, "the model still reads as failed" );
-	assert.deepEqual( f.resources.takeDegradations(), [] );
+	const taken = f.resources.takeDegradations();
+	assert.equal( taken.length, 1, "it files its own character model report instead (#5882)" );
+	assert.equal( taken[0].code, "character-model-missing" );
+	assert.ok( taken[0].message.includes( BODY ), `the report names the model (${taken[0].message})` );
 });
