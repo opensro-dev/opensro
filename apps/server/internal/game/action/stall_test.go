@@ -824,6 +824,58 @@ func TestStallNameLengthRefusalKeepsTheNativeByte(t *testing.T) {
 
 /*
 ================
+TestStallCreateChatSanctionReplacesTheTitle
+
+#5746, the native 0x4F0A00 replacement (by way of 0x40B870): a
+chat-sanctioned host's typed title never reaches the stall - the stall
+opens under the character's name plus one stock phrase. The
+unsanctioned host keeps the typed title, and the length check still
+judges the typed title: an over-long one refuses even under the
+sanction, because the replacement happens after the check.
+================
+*/
+func TestStallCreateChatSanctionReplacesTheTitle(t *testing.T) {
+	rt, owner, _, _ := stallFixture(t)
+	payload := wire.NewWriter(16).WStr("Cheap pots here").Payload()
+	out := rt.handleStallCreate(testDivision, owner, payload, true)
+	if !bytes.Equal(out.Frames[0].Payload, []byte{1}) || out.Frames[1].Opcode != wire.OpStallOpened {
+		t.Fatalf("sanctioned create %+v", out.Frames)
+	}
+	opened, ok := rt.Stalls.Get(testDivision, owner.Name)
+	if !ok {
+		t.Fatal("the sanctioned stall did not open")
+	}
+	if opened.Title == "Cheap pots here" || !strings.HasPrefix(opened.Title, owner.Name) {
+		t.Fatalf("sanctioned title %q", opened.Title)
+	}
+	suffix := strings.TrimPrefix(opened.Title, owner.Name)
+	stock := false
+	for _, phrase := range stallSanctionTitles {
+		if suffix == phrase {
+			stock = true
+		}
+	}
+	if !stock {
+		t.Fatalf("title suffix %q is not one of the stock phrases", suffix)
+	}
+
+	rt, owner, _, _ = stallFixture(t)
+	out = rt.handleStallCreate(testDivision, owner, payload, false)
+	if opened, ok := rt.Stalls.Get(testDivision, owner.Name); !ok || opened.Title != "Cheap pots here" {
+		t.Fatalf("unsanctioned create %+v, stall %+v %v", out.Frames, opened, ok)
+	}
+
+	rt, owner, _, _ = stallFixture(t)
+	long := wire.NewWriter(256).WStr(strings.Repeat("a", stall.TextLimit+1)).Payload()
+	out = rt.handleStallCreate(testDivision, owner, long, true)
+	stallSilentRefusal(t, out, wire.OpStallCreateResult, wire.StallErrNameLength)
+	if _, ok := rt.Stalls.Get(testDivision, owner.Name); ok {
+		t.Fatal("an over-long typed title opened under the sanction")
+	}
+}
+
+/*
+================
 TestStallGreetingRefusalKeepsTheNativeByte
 
 #2358: a greeting longer than the stall text cap is refused with

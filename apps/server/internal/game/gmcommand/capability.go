@@ -73,6 +73,8 @@ var subcommandCapability = map[uint8]staff.Capability{
 	SubChatUnmute:   staff.Mute,
 	SubShadowMute:   staff.Mute,
 	SubShadowUnmute: staff.Mute,
+	SubTradeBlock:   staff.Mute,
+	SubTradeUnblock: staff.Mute,
 	SubBlockLogout:  staff.HoldLogout,
 	SubAllowLogout:  staff.HoldLogout,
 

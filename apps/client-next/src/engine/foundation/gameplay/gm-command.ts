@@ -44,12 +44,18 @@ const GM_SET_GAUGE = 0xf4;
 // /SHADOWMUTE <character> [note...] adds a u16-sized UTF-8 note. The
 // original client knows /BLOCKLOGOUT and /ALLOWLOGOUT but sends nothing
 // for them (no arm in 509CF0), so the port picks 0xF9 and 0xFA.
+// /TRADEBLOCK is /MUTE's twin for the trade sanction (#5746), behind
+// the same server switch; 0xF5..0xFE is full, so the pair takes
+// 0xEE/0xEF: the port's private band extends down from 0xF0, and no
+// client composes a native frame at either byte.
 const GM_CHAT_MUTE = 0xf5;
 const GM_CHAT_UNMUTE = 0xf6;
 const GM_SHADOW_MUTE = 0xf7;
 const GM_SHADOW_UNMUTE = 0xf8;
 const GM_BLOCK_LOGOUT = 0xf9;
 const GM_ALLOW_LOGOUT = 0xfa;
+const GM_TRADE_BLOCK = 0xee;
+const GM_TRADE_UNBLOCK = 0xef;
 const MAX_MUTE_MINUTES = 0xffff;
 const MAX_MODERATION_TEXT_BYTES = 1024;
 // The port's /NOTICE <text...> (GM tooling, not native; always on, for a
@@ -436,7 +442,7 @@ export function gmReply( p: Uint8Array ): GmReply | null {
 	}
 	if (
 		(code >= GM_CHAT_MUTE && code <= GM_ALLOW_LOGOUT) || code === GM_NOTICE || code === GM_WEATHER ||
-		code === GM_NAMEPLATE || code === GM_HONOR
+		code === GM_NAMEPLATE || code === GM_HONOR || code === GM_TRADE_BLOCK || code === GM_TRADE_UNBLOCK
 	) {
 		// The port's moderation, notice, weather, nameplate and honor answers
 		// carry the server's text on both results (gmcommand/moderation.go,
@@ -534,12 +540,14 @@ function moderationFrame( tokens: string[] ): WireFrame | null | undefined {
 		"/SHADOWMUTE": GM_SHADOW_MUTE,
 		"/UNSHADOWMUTE": GM_SHADOW_UNMUTE,
 		"/BLOCKLOGOUT": GM_BLOCK_LOGOUT,
-		"/ALLOWLOGOUT": GM_ALLOW_LOGOUT
+		"/ALLOWLOGOUT": GM_ALLOW_LOGOUT,
+		"/TRADEBLOCK": GM_TRADE_BLOCK,
+		"/UNTRADEBLOCK": GM_TRADE_UNBLOCK
 	} as Record<string, number>)[word];
 	if ( subcommand === undefined ) return undefined;
 	const target = tokens[1] ?? "";
 	if ( !target ) return null;
-	if ( subcommand === GM_CHAT_MUTE ) {
+	if ( subcommand === GM_CHAT_MUTE || subcommand === GM_TRADE_BLOCK ) {
 		if ( tokens.length < 5 || !/^[0-9]+$/.test( tokens[2]! ) ) return null;
 		const minutes = Number( tokens[2] );
 		if ( minutes < 1 || minutes > MAX_MUTE_MINUTES ) return null;

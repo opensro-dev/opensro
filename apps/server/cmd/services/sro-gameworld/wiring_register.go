@@ -500,7 +500,7 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	// shadow-mute pair always, the rest behind SRO_GM_MODERATION.
 	game.gmModeration = &gmcommand.Moderation{Enabled: gmcommand.GMModerationFromEnv(), ShadowMutes: shadowMutes, Logout: game.items}
 	if game.gmModeration.Enabled {
-		log.Infof("gm: /MUTE, /UNMUTE, /BLOCKLOGOUT and /ALLOWLOGOUT ON (%s)", gmcommand.EnvGMModeration)
+		log.Infof("gm: /MUTE, /UNMUTE, /TRADEBLOCK, /UNTRADEBLOCK, /BLOCKLOGOUT and /ALLOWLOGOUT ON (%s)", gmcommand.EnvGMModeration)
 	}
 	// Port-only, not native: the staff's moderation chat log (chatlog),
 	// daily files beside the mute list in the shard's authority

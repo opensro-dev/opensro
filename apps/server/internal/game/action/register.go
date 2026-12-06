@@ -108,7 +108,7 @@ func (rt *Runtime) Register(hub *transport.Hub) {
 	hub.Handle(wire.OpExchangeConfirm, rt.hubHandler(hub, rt.HandleExchangeConfirm))
 	hub.Handle(wire.OpExchangeApprove, rt.hubHandler(hub, rt.HandleExchangeApprove))
 	hub.Handle(wire.OpExchangeCancel, rt.hubHandler(hub, rt.HandleExchangeCancel))
-	hub.Handle(wire.OpStallCreate, rt.restrictedHandler(hub, transport.CommandRestrictionTrade, rt.HandleStallCreate))
+	hub.Handle(wire.OpStallCreate, rt.stallCreateHandler(hub))
 	hub.Handle(wire.OpStallClose, rt.hubHandler(hub, rt.HandleStallClose))
 	hub.Handle(wire.OpStallVisit, rt.restrictedHandler(hub, transport.CommandRestrictionTrade, rt.HandleStallVisit))
 	hub.Handle(wire.OpStallLeave, rt.hubHandler(hub, rt.HandleStallLeave))
@@ -224,6 +224,33 @@ func (rt *Runtime) restrictedHandler(hub *transport.Hub, kind uint8, op opFunc) 
 			return
 		}
 		inner(s, opcode, payload)
+	}
+}
+
+/*
+================
+stallCreateHandler
+
+The stall create's two restriction dealings (#5746). The trade kind
+gates it at the door, exactly as restrictedHandler gates the other
+trade operations. The chat kind does not gate: a chat-restricted host
+still opens the stall, but under the sanctioned title (the native
+0x4F0A00 replacement, handleStallCreate) - so the chat flag rides into
+the operation instead of dropping the request. The chat read sends no
+notice: Report's notice belongs to the gate conversation, and the
+sanctioned host's answer is the stall itself.
+================
+*/
+func (rt *Runtime) stallCreateHandler(hub *transport.Hub) transport.HandlerFunc {
+	return func(s *transport.Session, opcode uint16, payload []byte) {
+		if restriction.Report(s, transport.CommandRestrictionTrade) {
+			return
+		}
+		_, chatSanctioned := s.CommandRestriction(transport.CommandRestrictionChat)
+		op := func(division string, c *enterworld.Character, p []byte) OpResult {
+			return rt.handleStallCreate(division, c, p, chatSanctioned)
+		}
+		rt.hubHandler(hub, op)(s, opcode, payload)
 	}
 }
 

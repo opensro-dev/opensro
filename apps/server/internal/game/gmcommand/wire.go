@@ -155,6 +155,15 @@ const (
 	// original sends nothing and the port picks its own bytes.
 	SubBlockLogout uint8 = 0xF9
 	SubAllowLogout uint8 = 0xFA
+	// SubTradeBlock and SubTradeUnblock: /TRADEBLOCK name minutes clause
+	// reason and /UNTRADEBLOCK name (moderation.go; port-only - the
+	// owner's trade sanction beside /MUTE, #5746, 2026-12-06, behind
+	// the same SRO_GM_MODERATION). 0xF5..0xFE is full, so the pair takes
+	// 0xEE/0xEF: the port's private band extends down from 0xF0, and no
+	// client composes a native frame at either byte (the native GM
+	// subcommands end at 0x30). SubTradeBlock carries /MUTE's exact tail.
+	SubTradeBlock   uint8 = 0xEE
+	SubTradeUnblock uint8 = 0xEF
 
 	// SubNotice is the port's /NOTICE text (notice.go; not native - the
 	// v1.150 client's SR_IMPLE_COMMAND_* table has no notice word, and the
@@ -306,13 +315,16 @@ var nameSubcommands = map[uint8]bool{
 	SubSetBerserk: true,
 	// SubSetGauge's name is followed by the u8 ball count.
 	SubSetGauge: true,
-	// The moderation commands; /MUTE and /SHADOWMUTE carry a tail.
+	// The moderation commands; /MUTE, /TRADEBLOCK and /SHADOWMUTE carry
+	// a tail.
 	SubChatMute:     true,
 	SubChatUnmute:   true,
 	SubShadowMute:   true,
 	SubShadowUnmute: true,
 	SubBlockLogout:  true,
 	SubAllowLogout:  true,
+	SubTradeBlock:   true,
+	SubTradeUnblock: true,
 }
 
 // DecodeGmCommand reads the subcommand byte and, for the name-payload
@@ -579,7 +591,7 @@ func DecodeGmCommand(payload []byte) (Request, error) {
 		}
 	}
 	switch subcmd {
-	case SubChatMute:
+	case SubChatMute, SubTradeBlock:
 		if request.Minutes, err = reader.U16(); err != nil {
 			return Request{}, err
 		}
@@ -632,7 +644,12 @@ moderationSubcommand
 ================
 */
 func moderationSubcommand(subcmd uint8) bool {
-	return subcmd >= SubChatMute && subcmd <= SubAllowLogout
+	switch subcmd {
+	case SubChatMute, SubChatUnmute, SubShadowMute, SubShadowUnmute,
+		SubBlockLogout, SubAllowLogout, SubTradeBlock, SubTradeUnblock:
+		return true
+	}
+	return false
 }
 
 /*

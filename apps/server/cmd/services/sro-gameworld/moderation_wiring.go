@@ -1,14 +1,17 @@
 /*
 ===========================================================================
 
-moderation_wiring.go - the chat mute book and its console actions
+moderation_wiring.go - the restriction books and the console actions
 
-The book opens at boot (before admission, so a muted character's first
-bind already finds the record), the reaper ends mutes on time, and the
-console's conduct actions reach the book and the presence directory. One
-owner per piece: the book owns mutes, the hub owns live records, the
-presence directory ends sessions (#2671). The /report intake (#2959)
-seats here too: it is the other half of the same staff lane.
+The books open at boot (before admission, so a sanctioned character's
+first bind already finds the record), the reaper ends sanctions on
+time, and the console's conduct actions reach the mute book and the
+presence directory. The trade-block book (#5746) seats beside the mute
+book; its only writer is the GM lane's /TRADEBLOCK, so it has no console
+action. One owner per piece: the book owns sanctions, the hub owns live
+records, the presence directory ends sessions (#2671). The /report
+intake (#2959) seats here too: it is the other half of the same staff
+lane.
 
 ===========================================================================
 */
@@ -51,13 +54,32 @@ func openMuteBook(hub *transport.Hub, shard string) (*moderation.Book, error) {
 
 /*
 ================
-runMuteReaper
+openTradeBook
 
-Ends mutes whose time is up, every moderation.ReapInterval, until ctx
-ends. A failed save leaves the mutes enforced and retries next pass.
+The trade-block book (#5746) beside the mute book: same boot discipline,
+its own file, the trade restriction kind.
 ================
 */
-func runMuteReaper(ctx context.Context, book *moderation.Book) {
+func openTradeBook(hub *transport.Hub, shard string) (*moderation.Book, error) {
+	path := filepath.Join(store.DirForShardFromEnv(shard), moderation.TradeFileName)
+	book, err := moderation.OpenTradeBook(path, hub, time.Now, store.WriteFileAtomic)
+	if err != nil {
+		return nil, fmt.Errorf("trade blocks: %w", err)
+	}
+	return book, nil
+}
+
+/*
+================
+runBookReaper
+
+Ends one book's sanctions whose time is up, every
+moderation.ReapInterval, until ctx ends. what names the sanction in the
+log ("chat mute", "trade block"). A failed save leaves the sanctions
+enforced and retries next pass.
+================
+*/
+func runBookReaper(ctx context.Context, book *moderation.Book, what string) {
 	ticker := time.NewTicker(moderation.ReapInterval)
 	defer ticker.Stop()
 	for {
@@ -67,11 +89,11 @@ func runMuteReaper(ctx context.Context, book *moderation.Book) {
 		case <-ticker.C:
 			ended, err := book.Reap()
 			if err != nil {
-				log.WithError(err).Warn("chat mutes: reap failed; retrying next pass")
+				log.WithError(err).Warn(what + " book: reap failed; retrying next pass")
 				continue
 			}
 			for _, mute := range ended {
-				log.WithFields(log.Fields{"character": mute.Character, "clause": mute.Clause}).Info("chat mute ended")
+				log.WithFields(log.Fields{"character": mute.Character, "clause": mute.Clause}).Info(what + " ended")
 			}
 		}
 	}

@@ -1,11 +1,12 @@
 /*
 ===========================================================================
 
-moderation_test.go - /MUTE, /SHADOWMUTE and /BLOCKLOGOUT and their undos
+moderation_test.go - /MUTE, /TRADEBLOCK, /SHADOWMUTE, /BLOCKLOGOUT, undos
 
 Frames are hand-rolled to the layout the port's client composes (wire.go);
-the effects are read back from the mute book, the shadow-mute list and the
-logout owner, never from this package's own reply text alone.
+the effects are read back from the mute book, the trade-block book, the
+shadow-mute list and the logout owner, never from this package's own
+reply text alone.
 
 ===========================================================================
 */
@@ -22,6 +23,7 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/moderation"
 	"opensro.online/server/internal/game/social/shadowmute"
+	"opensro.online/server/internal/transport"
 )
 
 /*
@@ -31,15 +33,22 @@ restrictionHub
 The transport hub's by-character restriction records.
 ================
 */
-type restrictionHub struct{ set map[string]bool }
+type restrictionHub struct {
+	set   map[string]bool
+	kinds map[string]uint8
+}
 
-func (h *restrictionHub) SetCharacterRestriction(_, name string, _ uint8, _ [8]uint16) bool {
+func (h *restrictionHub) SetCharacterRestriction(_, name string, kind uint8, _ [8]uint16) bool {
 	h.set[name] = true
+	h.kinds[name] = kind
 	return true
 }
 
-func (h *restrictionHub) ClearCharacterRestriction(_, name string, _ uint8) bool {
+func (h *restrictionHub) ClearCharacterRestriction(_, name string, kind uint8) bool {
 	delete(h.set, name)
+	if h.kinds[name] == kind {
+		delete(h.kinds, name)
+	}
 	return true
 }
 
@@ -92,8 +101,10 @@ func sized(text string) []byte {
 	return append(out, text...)
 }
 
-func muteFrame(name string, minutes uint16, clause, reason string) []byte {
-	frame := nameFrame(SubChatMute, name)
+// timedSanctionFrame builds /MUTE's and /TRADEBLOCK's shared layout:
+// name, u16 minutes, sized clause, sized reason.
+func timedSanctionFrame(subcmd uint8, name string, minutes uint16, clause, reason string) []byte {
+	frame := nameFrame(subcmd, name)
 	frame = binary.LittleEndian.AppendUint16(frame, minutes)
 	frame = append(frame, sized(clause)...)
 	return append(frame, sized(reason)...)
@@ -122,14 +133,18 @@ func newModerationFixture(t *testing.T, enabled bool) moderationFixture {
 	peer := gmChar("OtherGm", true, 0x1000)
 	peer.AccountID = "staff"
 	at := time.Date(2026, 11, 23, 13, 23, 0, 0, time.UTC)
-	hub := &restrictionHub{set: map[string]bool{}}
+	hub := &restrictionHub{set: map[string]bool{}, kinds: map[string]uint8{}}
 	dir := t.TempDir()
 	book, err := moderation.OpenBook(filepath.Join(dir, moderation.MuteFileName), hub, func() time.Time { return at }, writeFile)
 	if err != nil {
 		t.Fatal(err)
 	}
+	tradeBook, err := moderation.OpenTradeBook(filepath.Join(dir, moderation.TradeFileName), hub, func() time.Time { return at }, writeFile)
+	if err != nil {
+		t.Fatal(err)
+	}
 	holds := &logoutHolds{held: map[string]bool{}}
-	desk := &Moderation{Enabled: enabled, Mutes: book, ShadowMutes: shadowmute.Open(dir, writeFile), Logout: holds,
+	desk := &Moderation{Enabled: enabled, Mutes: book, TradeBlocks: tradeBook, ShadowMutes: shadowmute.Open(dir, writeFile), Logout: holds,
 		Now: func() time.Time { return at }}
 	return moderationFixture{deps: testDeps(gm, player, peer), gm: gm, hub: hub, holds: holds, dir: dir,
 		owner: moderationOwner{desk: desk}, gmPeer: peer}
@@ -165,7 +180,7 @@ TestMuteAndUnmuteReachTheBook
 */
 func TestMuteAndUnmuteReachTheBook(t *testing.T) {
 	f := newModerationFixture(t, true)
-	text := replyText(t, f.run(muteFrame("loud", 30, "C1", "spamming trade chat")).Ack, AckResultOK, SubChatMute)
+	text := replyText(t, f.run(timedSanctionFrame(SubChatMute, "loud", 30, "C1", "spamming trade chat")).Ack, AckResultOK, SubChatMute)
 	if text != "Loud muted until 2026-11-23 13:53 UTC" || !f.hub.set["Loud"] {
 		t.Fatalf("mute reply %q, hub %v", text, f.hub.set)
 	}
@@ -173,7 +188,7 @@ func TestMuteAndUnmuteReachTheBook(t *testing.T) {
 		t.Fatalf("book holds %+v %v", mute, ok)
 	}
 	// The book's own rules reach the GM as the refusal text.
-	if text := replyText(t, f.run(muteFrame("Loud", 30, "C1", "no")).Ack, AckResultFail, SubChatMute); !strings.Contains(text, "reason") {
+	if text := replyText(t, f.run(timedSanctionFrame(SubChatMute, "Loud", 30, "C1", "no")).Ack, AckResultFail, SubChatMute); !strings.Contains(text, "reason") {
 		t.Fatalf("short reason refusal %q", text)
 	}
 	if text := replyText(t, f.run(nameFrame(SubChatUnmute, "Loud")).Ack, AckResultOK, SubChatUnmute); text != "Loud unmuted" || f.hub.set["Loud"] {
@@ -181,6 +196,43 @@ func TestMuteAndUnmuteReachTheBook(t *testing.T) {
 	}
 	if text := replyText(t, f.run(nameFrame(SubChatUnmute, "Loud")).Ack, AckResultFail, SubChatUnmute); text != "Loud is not muted" {
 		t.Fatalf("second unmute %q", text)
+	}
+}
+
+/*
+================
+TestTradeBlockAndUnblockReachTheTradeBook
+
+#5746: /TRADEBLOCK lands in the trade-block book and installs the trade
+kind (never the chat kind, and nothing enters the mute book);
+
+	/UNTRADEBLOCK lifts it, and lifting twice reads why not.
+
+================
+*/
+func TestTradeBlockAndUnblockReachTheTradeBook(t *testing.T) {
+	f := newModerationFixture(t, true)
+	text := replyText(t, f.run(timedSanctionFrame(SubTradeBlock, "loud", 30, "C1", "rmt trade spam")).Ack, AckResultOK, SubTradeBlock)
+	if text != "Loud trade-blocked until 2026-11-23 13:53 UTC" || !f.hub.set["Loud"] {
+		t.Fatalf("trade-block reply %q, hub %v", text, f.hub.set)
+	}
+	if f.hub.kinds["Loud"] != transport.CommandRestrictionTrade {
+		t.Fatalf("installed kind %d, want the trade kind %d", f.hub.kinds["Loud"], transport.CommandRestrictionTrade)
+	}
+	if block, ok := f.owner.desk.TradeBlocks.Active(testDivision, "Loud"); !ok || block.Operator != "gm:Gm" || block.Clause != "C1" {
+		t.Fatalf("trade book holds %+v %v", block, ok)
+	}
+	if _, ok := f.owner.desk.Mutes.Active(testDivision, "Loud"); ok {
+		t.Fatal("a trade block landed in the mute book")
+	}
+	if text := replyText(t, f.run(timedSanctionFrame(SubTradeBlock, "Loud", 30, "C1", "no")).Ack, AckResultFail, SubTradeBlock); !strings.Contains(text, "reason") {
+		t.Fatalf("short reason refusal %q", text)
+	}
+	if text := replyText(t, f.run(nameFrame(SubTradeUnblock, "Loud")).Ack, AckResultOK, SubTradeUnblock); text != "Loud can trade again" || f.hub.set["Loud"] {
+		t.Fatalf("unblock reply %q, hub %v", text, f.hub.set)
+	}
+	if text := replyText(t, f.run(nameFrame(SubTradeUnblock, "Loud")).Ack, AckResultFail, SubTradeUnblock); text != "Loud is not trade-blocked" {
+		t.Fatalf("second unblock %q", text)
 	}
 }
 
@@ -248,7 +300,8 @@ frame each leave every store untouched.
 */
 func TestModerationRefusals(t *testing.T) {
 	off := newModerationFixture(t, false)
-	for _, frame := range [][]byte{muteFrame("Loud", 30, "C1", "spamming trade chat"), nameFrame(SubBlockLogout, "Loud")} {
+	for _, frame := range [][]byte{timedSanctionFrame(SubChatMute, "Loud", 30, "C1", "spamming trade chat"),
+		timedSanctionFrame(SubTradeBlock, "Loud", 30, "C1", "rmt trade spam"), nameFrame(SubBlockLogout, "Loud")} {
 		if text := replyText(t, off.run(frame).Ack, AckResultFail, frame[0]); !strings.Contains(text, EnvGMModeration) {
 			t.Fatalf("flag-off refusal %q", text)
 		}

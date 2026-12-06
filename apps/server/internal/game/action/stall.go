@@ -39,6 +39,7 @@ import (
 	"bytes"
 	"errors"
 	"math"
+	"math/rand/v2"
 	"unicode/utf16"
 
 	"opensro.online/server/internal/domain"
@@ -145,12 +146,63 @@ func stallTextUnits(text string) int {
 
 /*
 ================
+stallSanctionTitles
+
+The stock phrases a chat-sanctioned host's stall title takes: the
+character's name plus one of these, chosen at random (the native
+0x40B870 picks one entry of its phrase vector the same way). The phrases
+are the port's own neutral words, not retail text (owner 2026-12-06,
+#5746: the mechanism is native, the phrase list was waived excavation).
+Each is short enough that name + phrase stays under stall.TextLimit
+for any legal character name.
+================
+*/
+var stallSanctionTitles = []string{
+	"'s shop",
+	"'s stall",
+	"'s market",
+	"'s goods",
+	"'s store",
+	"'s wares",
+}
+
+/*
+================
+sanctionedStallTitle
+
+The title a chat-sanctioned host's stall opens under.
+================
+*/
+func sanctionedStallTitle(name string) string {
+	return name + stallSanctionTitles[rand.IntN(len(stallSanctionTitles))]
+}
+
+/*
+================
 HandleStallCreate
 
-0x7049 [wstr title].
+0x7049 [wstr title]. The unsanctioned entry: the production lane goes
+through stallCreateHandler (register.go), which weighs the session's
+chat restriction and calls handleStallCreate with it.
 ================
 */
 func (rt *Runtime) HandleStallCreate(division string, c *enterworld.Character, payload []byte) OpResult {
+	return rt.handleStallCreate(division, c, payload, false)
+}
+
+/*
+================
+handleStallCreate
+
+The create itself. A chat-sanctioned host (chatSanctioned: the session
+carries the chat restriction) keeps the stall but loses the title: the
+native mechanism (0x4F0A00 by way of 0x40B870, #5746) replaces the
+typed title with the character's name plus one stock phrase, and the
+replacement happens after the typed title's length check, so an
+over-long typed title still refuses.
+================
+*/
+func (rt *Runtime) handleStallCreate(division string, c *enterworld.Character, payload []byte, chatSanctioned bool) OpResult {
 	r := wire.NewReader(payload)
 	title, err := r.WStr()
 	if err != nil || r.Done() != nil || c == nil {
@@ -161,6 +213,9 @@ func (rt *Runtime) HandleStallCreate(division string, c *enterworld.Character, p
 	refuse := func(code uint8) OpResult { return stallAnswer(wire.OpStallCreateResult, code) }
 	if n := stallTextUnits(title); n == 0 || n > stall.TextLimit {
 		return refuse(wire.StallErrNameLength)
+	}
+	if chatSanctioned {
+		title = sanctionedStallTitle(c.Name)
 	}
 	if rt.Stalls.Keeping(division, c.Name) {
 		return refuse(wire.StallErrHasStall)

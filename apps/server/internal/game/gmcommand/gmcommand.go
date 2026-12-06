@@ -220,7 +220,8 @@ func dispatchGmCommand(deps Dependencies, presence PresenceView, divisionID stri
 		return handleBan(deps, presence, divisionID, sender, request, status)
 	case SubRecallGuild:
 		return handleRecallGuild(divisionID, sender, request, status)
-	case SubChatMute, SubChatUnmute, SubShadowMute, SubShadowUnmute, SubBlockLogout, SubAllowLogout:
+	case SubChatMute, SubChatUnmute, SubShadowMute, SubShadowUnmute, SubBlockLogout, SubAllowLogout,
+		SubTradeBlock, SubTradeUnblock:
 		return handleModeration(deps, divisionID, sender, request, status)
 	case SubNotice:
 		return handleNotice(divisionID, sender, request)

@@ -18,11 +18,15 @@ the bind (the entry load).
 package action
 
 import (
+	"os"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/moderation"
 	"opensro.online/server/internal/transport"
 )
 
@@ -228,6 +232,67 @@ func TestRegisteredTradeGatesDropAtTheDoor(t *testing.T) {
 	frames = h.fire(t, conn, wire.OpItemMoveRequest, []byte{wire.MoveTypeGoldDrop, 1, 0, 0, 0, 0, 0, 0, 0})
 	if got := notices(frames); got != 0 {
 		t.Fatalf("a gold drop drew %d notices, want none", got)
+	}
+}
+
+/*
+================
+TestTradeBlockFromTheBookGatesAtTheDoor
+
+#5746, the installed path end to end: the trade-block book - the book
+the /TRADEBLOCK command writes - installs the sanction on the hub
+before the character enters, and the gated operations die at the door
+with the trade notice. Lifting the block through the book clears the
+live session's record too, and the door reopens.
+================
+*/
+func TestTradeBlockFromTheBookGatesAtTheDoor(t *testing.T) {
+	h, calls := restrictionGateHarness(t)
+	book, err := moderation.OpenTradeBook(filepath.Join(t.TempDir(), moderation.TradeFileName), h.server.Hub, time.Now,
+		func(path string, payload []byte) error { return os.WriteFile(path, payload, 0o600) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := book.Mute(moderation.Mute{Division: testDivision, Character: h.character.Name, Operator: "gm:Gm",
+		Clause: "C1", Reason: "rmt trade spam"}, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	conn, _ := h.connect(t, nil)
+	h.enter(t, conn)
+	h.ready(t, conn)
+	for _, fire := range []struct {
+		opcode  uint16
+		payload []byte
+	}{
+		{wire.OpExchangeRequest, []byte{1, 0, 0, 0}},
+		{wire.OpStallCreate, []byte{0}},
+		{wire.OpItemMoveRequest, []byte{wire.MoveTypeGroundDrop, 20}},
+	} {
+		frames := h.fire(t, conn, fire.opcode, fire.payload)
+		if calls.Load() != 0 {
+			t.Fatalf("opcode 0x%04X reached its operation under a book-installed block", fire.opcode)
+		}
+		notices := 0
+		for _, f := range frames {
+			if f.Opcode == wire.OpGMRestrictionNotice {
+				notices++
+			}
+		}
+		if notices != 1 {
+			t.Fatalf("opcode 0x%04X drew %d notices, want one", fire.opcode, notices)
+		}
+	}
+	if _, err := book.Unmute(testDivision, h.character.Name); err != nil {
+		t.Fatal(err)
+	}
+	frames := h.fire(t, conn, wire.OpExchangeRequest, []byte{1, 0, 0, 0})
+	if calls.Load() != 1 {
+		t.Fatal("a lifted block still gated the exchange")
+	}
+	for _, f := range frames {
+		if f.Opcode == wire.OpGMRestrictionNotice {
+			t.Fatal("a lifted block still sent its notice")
+		}
 	}
 }
 
