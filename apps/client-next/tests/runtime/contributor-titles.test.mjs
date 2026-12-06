@@ -24,6 +24,7 @@ const {
 	titledNameRow,
 	titledDisplayName,
 	nameLineTitleFormat,
+	nameLineSpans,
 	CONTRIBUTOR_TITLE_FORMAT,
 	TITLE_NAME_GAP,
 	withoutBoardPass
@@ -323,4 +324,18 @@ test("a staff name that already starts with its tag shows the tag once (owner, 2
 	assert.equal( draws.filter( d => d.value === "[GM] " ).length, 1 );
 	assert.ok( draws.some( d => d.value.startsWith( "Test2:hey" ) ), JSON.stringify( draws.map( d => d.value ) ) );
 	assert.ok( !draws.some( d => d.value.includes( "[GM]Test2" ) ), "the name's own [GM] was drawn after the tag" );
+});
+
+test("the Contributor title keeps its yellow run on the name line; other lines are one run", () => {
+	// #5791 drew the whole "<Contributor> Name" line in the name's colour;
+	// the title is yellow (owner, 2026-11-14 and 2026-12-06).
+	const line = titledDisplayName( "Hero", CONTRIBUTOR_TITLE_FORMAT );
+	assert.deepEqual( nameLineSpans( line, CONTRIBUTOR_TITLE_FORMAT ), [
+		{ text: "<Contributor> ", title: true },
+		{ text: "Hero", title: false }
+	] );
+	assert.deepEqual( nameLineSpans( "<Big Spender> Hero", "<Big Spender> %s" ), [
+		{ text: "<Big Spender> Hero", title: false }
+	] );
+	assert.deepEqual( nameLineSpans( "Hero", undefined ), [ { text: "Hero", title: false } ] );
 });
