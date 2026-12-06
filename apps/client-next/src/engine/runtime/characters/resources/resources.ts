@@ -28,6 +28,9 @@ import { GUILD_CREST_BYTES, GUILD_CREST_SIZE, isGuildCrestPath } from "@/engine/
 // The degraded code a missing effect program reports (#4823): the same
 // family as asset-packs-check-failed (assets.ts), filed per program.
 const EFFECT_PROGRAM_MISSING = "effect-program-missing";
+// The degraded code a missing character model reports (#5882): its actor
+// is never published, so the model path is all an operator has to go on.
+const CHARACTER_MODEL_MISSING = "character-model-missing";
 // A guild crest admitted as a model: one 16x16 image, nothing drawn of its
 // own (a fortress banner's skins attachment).
 const GUILD_CREST_MODEL: CharacterModel = {
@@ -279,10 +282,10 @@ export function createCharacterResources(
 	// 319 times from one tab left open on a replaced release. A new world
 	// (reset) keeps them: the page's release has not changed.
 	const gone = new Set<string>();
-	// The missing effect programs this page has filed (#4823):
-	// recordDegradation keeps one report per program for the owner's
-	// lifetime, bounded like every owner's record; characters.ts drains
-	// it with the presentation degradations.
+	// The missing effect programs and character models this page has
+	// filed (#4823, #5882): recordDegradation keeps one report per path
+	// for the owner's lifetime, bounded like every owner's record;
+	// characters.ts drains it with the presentation degradations.
 	const degradationRecord: DegradationRecord = { degradations: [], degradedKeys: new Set() };
 	// The loads in flight, by path (at most CHARACTER_LOAD_SLOTS).
 	const jobs = new Map<string, {
@@ -413,6 +416,21 @@ export function createCharacterResources(
 						degradationRecord,
 						EFFECT_PROGRAM_MISSING,
 						`Missing effect program ${effectPath( completed.path )}`
+					);
+				}
+				// A character model this release does not serve drops its
+				// actor at publish with nothing drawn and nothing said
+				// (#5882); file it once per model, as a program is filed.
+				// A guild crest is not filed: a guild without one uploaded
+				// is an ordinary state, not a mismatched build.
+				if (
+					permanent && completed.model && !isEffectProgramModel( completed.path ) &&
+					!isGuildCrestPath( completed.path )
+				) {
+					recordDegradation(
+						degradationRecord,
+						CHARACTER_MODEL_MISSING,
+						`Missing character model ${completed.path}`
 					);
 				}
 				return null;
@@ -754,13 +772,13 @@ export function createCharacterResources(
 
 		/*
 		================
-		takeDegradations
+	takeDegradations
 
-		The missing effect programs since the last take (#4823), in the
-		Degradation shape every owner hands its reporter; characters.ts
-		drains them with the presentation degradations into the client's
-		degraded reports.
-		================
+	The missing effect programs and character models since the last
+	take (#4823, #5882), in the Degradation shape every owner hands
+	its reporter; characters.ts drains them with the presentation
+	degradations into the client's degraded reports.
+	================
 		*/
 		takeDegradations(): Degradation[] {
 			return degradationRecord.degradations.splice( 0 );
