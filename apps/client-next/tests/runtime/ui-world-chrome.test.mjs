@@ -27,7 +27,7 @@ const { decodeUiFont, titleText, resolveTextOverlaps } = await import(
 const { expandTextRuns } = await import( "../../src/engine/foundation/rendering/text-run.ts" );
 const { createUiText } = await import( "../../src/engine/runtime/ui/text/text.ts" );
 const { normalTile } = await import( "../../src/engine/foundation/ui/normal-tile.ts" );
-const { partyProposalLayout } = await import( "../../src/engine/foundation/ui/party-proposal.ts" );
+const { partyProposalLayout, proposalLayout } = await import( "../../src/engine/foundation/ui/party-proposal.ts" );
 const { decodeAuthoredLayout, authoredRect } = await import( "../../src/engine/foundation/ui/authored-layout.ts" );
 const { createHudResources } = await import( "../../src/engine/runtime/ui/hud/resources.ts" );
 const { hotbarSlot } = await import( "../../src/engine/foundation/gameplay/quickslots.ts" );
@@ -272,6 +272,28 @@ test("party popup uses native runtime positions and natural option artwork with 
 	const resized = partyProposalLayout( 900, 600, size );
 	assert.equal( resized.accept[0] - resized.frame[0], 72 );
 	assert.equal( resized.accept[1] - resized.frame[1], 139 );
+});
+
+test("exchange popup keeps the authored 308x148 box its seed opens", () => {
+	// 7644E0 type 1 -> 52F460 kind 7: texts only, never a resize, so the
+	// box is the 5C82D0 seed with every control at its MsgBoxINIF place.
+	const p = proposalLayout( 1, 1200, 900, undefined );
+	assert.deepEqual( p.frame, [ 446, 376, 308, 148 ] );
+	assert.deepEqual( p.name, [ 446, 428, 300, 12 ] );
+	assert.deepEqual( p.question, [ 452, 446, 300, 12 ] );
+	assert.deepEqual( p.accept, [ 518, 475, 76, 24 ] );
+	assert.deepEqual( p.refuse, [ 598, 475, 76, 24 ] );
+	assert.deepEqual( p.options, [] );
+	const authored = readPublishedAssetJsonSync( "/assets/cif/layouts/ifmessagebox.json" )
+		.sections.find( s => s.name === "MsgBoxINIF" ).nodes;
+	const rect = id => authored.find( n => n.id === id ).rect;
+	for ( const [placed, id] of [ [ p.name, 1 ], [ p.question, 2 ], [ p.accept, 200 ], [ p.refuse, 201 ] ] ) {
+		const r = rect( id );
+		assert.deepEqual( placed, [ p.frame[0] + r.x, p.frame[1] + r.y, r.width, r.height ] );
+	}
+	// The party invitation keeps its own resized box.
+	assert.deepEqual( proposalLayout( 2, 1200, 900, undefined ).frame, [ 450, 362, 300, 176 ] );
+	assert.deepEqual( proposalLayout( 3, 1200, 900, undefined ).frame, [ 450, 362, 300, 176 ] );
 });
 
 test("frame remainders preserve native texel scale and leave the interior undrawn at every size", () => {
