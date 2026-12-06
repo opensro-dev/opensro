@@ -7182,6 +7182,9 @@ export function createUi( ports: UiPorts ) {
 			}
 		} else if ( id === "server-event-close" ) {
 			serverEventHud.close();
+		} else if ( id === "server-event-open" ) {
+			serverEventHud.reopen();
+			serverEventHud.reconcile( view.gameplay?.serverEventGauge );
 		} else if ( id.startsWith( MACRO_ID ) || id === "sro-macro-close" ) {
 			const game = view.gameplay;
 			// Carried bag item on a potion row or Weapon / Shield slot: only
@@ -26752,6 +26755,17 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					image( at.close, resources.has( wanted ) ? wanted : states[0]! );
 					blocks.push( at.frame );
 					controls.push( { id, label: "", rect: at.close, kind: "button" } );
+				}
+			} else if ( worldVisible && serverEventHud.closedIcon() && experimental.state().saved.serverEventReopen ) {
+				// Port-only (serverEventReopen, owner 2026-12-06): the closed
+				// gauge's snow icon, in its own slot, opens it again.
+				const snowArt = nativeImage( SERVER_EVENT_ART + "snow.ddj" );
+				paths.push( snowArt );
+				if ( resources.has( snowArt ) ) {
+					const snow = serverEventLayout( w, hudCorner ).snow;
+					image( snow, snowArt );
+					blocks.push( snow );
+					controls.push( { id: "server-event-open", label: "Server Mission", kind: "button", rect: snow } );
 				}
 			}
 			if ( worldVisible && game?.academy ) {

@@ -225,11 +225,13 @@ test("six tabs group every preference once, in the spec's sections", () => {
 	// entry (#4959) joined Events; 80: Dungeon floor footsteps (#5802)
 	// joined Sound and connection. 78: the Grant Name and Consignment
 	// market rows retired when the Features menu replaced the System and
-	// Main Menu entries they added (#5856).
-	// The Server Mission gauge (#3803) has no row: it is the v1.696 client's
-	// own window, native here. Retail typos are fixed in the reviewed
-	// English table (englishCorrections.json), not by a row.
-	assert.equal( keys.length, 78 );
+	// Main Menu entries they added (#5856); 79: Reopen the Server Mission
+	// joined Events (owner, 2026-12-06).
+	// The Server Mission gauge (#3803) itself has no row: it is the v1.696
+	// client's own window, native here; only its reopen is port-only.
+	// Retail typos are fixed in the reviewed English table
+	// (englishCorrections.json), not by a row.
+	assert.equal( keys.length, 79 );
 	assert.deepEqual( [ ...keys ].sort(), Object.keys( OFF ).sort() );
 	const kinds = EXPERIMENTAL_TABS.flatMap( experimentalRows ).filter( row => row.parent );
 	assert.deepEqual(
