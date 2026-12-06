@@ -85,7 +85,7 @@ are all refused; the owner's value parses.
 */
 func TestParseGrowthBandsRefusesBadLists(t *testing.T) {
 	for _, bad := range []string{
-		"1-59", "1:pace", "0-10:pace", "1-141:pace", "10-5:pace",
+		"1-59", "1:pace", "0-10:pace", "1-111:pace", "10-5:pace",
 		"1-60:pace,60-89:20", "60-89:20,1-59:pace", "1-59:fast", "1-59:0", "1-59:10001",
 		"1-1:1,2-2:1,3-3:1,4-4:1,5-5:1,6-6:1,7-7:1,8-8:1,9-9:1",
 	} {
@@ -95,10 +95,6 @@ func TestParseGrowthBandsRefusesBadLists(t *testing.T) {
 	}
 	bands := mustBands(t, " 1-59:PACE , 60-89:20,90-110:10 ")
 	if bands.Count != 3 || bands.Band[1] != (GrowthBand{First: 60, Last: 89, Multiplier: 20}) {
-		t.Fatalf("parsed %+v", bands)
-	}
-	// Bands may follow a numeric max past the expansion (#5013).
-	if bands := mustBands(t, "111-140:2"); bands.Count != 1 || bands.Band[0] != (GrowthBand{First: 111, Last: 140, Multiplier: 2}) {
 		t.Fatalf("parsed %+v", bands)
 	}
 }
