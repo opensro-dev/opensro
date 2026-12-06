@@ -6,9 +6,10 @@ enchant-sparks.test.mjs - the Experimental enchant sparks on +8 and higher
 Port-only, not native (owner, 2026-10-13; default on, 2026-10-17). v1.150
 ships the system_enchant*_a_01.efp programs but never names them, so the
 original draws none. With the Experimental row on (the default), a weapon
-or shield at +8 or higher wears its class's sparks on the bones and scales
-its rare twin authors; with it off (the native-look opt-out), or below +8,
-nothing changes.
+or shield at +8 or higher wears its class's sparks on the bones its rare
+twin authors; a blade run's scale fits the model's own ai segment, so the
+run covers the weapon's length (#5817); with it off (the native-look
+opt-out), or below +8, nothing changes.
 
 ===========================================================================
 */
@@ -42,8 +43,21 @@ const { equipmentSocket, validateEquipmentBranches } = await load(
 );
 
 // ITEM_CH_SWORD_01_A, ITEM_CH_SHIELD_01_A, ITEM_CH_BOW_01_A, ITEM_EU_HARP_01_A,
-// ITEM_CH_SWORD_01_A_DEF, ITEM_CH_SWORD_01_A_RARE, ITEM_FORT_FORTRESS_HAMMER_06.
-const SWORD = 71, SHIELD = 251, BOW = 215, HARP = 10991, BEGINNER_SWORD = 3632, RARE_SWORD = 4014, HAMMER = 19227;
+// ITEM_CH_SWORD_01_A_DEF, ITEM_CH_SWORD_01_A_RARE, ITEM_FORT_FORTRESS_HAMMER_06,
+// ITEM_EU_TSTAFF_09_C_RARE (the #5817 reporter's staff).
+const SWORD = 71,
+	SHIELD = 251,
+	BOW = 215,
+	HARP = 10991,
+	BEGINNER_SWORD = 3632,
+	RARE_SWORD = 4014,
+	HAMMER = 19227,
+	TSTAFF_RARE = 11305;
+// The shipped linear runs (system_enchant_a_01 / _b_01) span 4.8 stations,
+// measured from their SetPosition offsets; the sword's and the staff's
+// skeletons each author a 6.5796 ai segment at bind pose.
+const RUN_SPAN = 4.8;
+const RUN_SEGMENT = 6.5796;
 const WEAPON_SLOT = 6, SHIELD_SLOT = 7;
 const SPARK = "system/system_enchant";
 // A folder with no later-client tables: the itemrare-twin fallback.
@@ -112,16 +126,22 @@ function sparksOf( dress, plus, enchantSparks, weapon = SWORD ) {
 		.sort();
 }
 
-test("each weapon class wears its own spark program on its rare twin's bones and scale", () => {
+test("each weapon class wears its own spark program on its rare twin's bones; a blade run fits its model", () => {
 	const sparks = equipmentEnchantSparks( undefined, NO_VSRO ), glows = equipmentParticleCatalog();
+	// The sword's run is fitted to its skeleton's ai segment (#5817), not
+	// the rare twin's authored 1.3: scale x span covers the blade.
 	assert.deepEqual( sparks[SWORD], [ {
 		effectPath: SPARK + "_a_01.efp",
 		bone: "ai_end",
-		scale: Math.fround( 1.3 ),
+		scale: sparks[SWORD][0].scale,
 		offset: [ 0, 0, 0 ],
 		root: false,
 		threshold: 8
 	} ] );
+	assert.ok(
+		Math.abs( sparks[SWORD][0].scale * RUN_SPAN - RUN_SEGMENT ) < 1e-3,
+		"the sword's run ends at its far bone"
+	);
 	assert.equal( sparks[SHIELD][0].effectPath, SPARK + "shield_a_01.efp" );
 	assert.equal( sparks[BOW][0].effectPath, SPARK + "bow_a_01.efp" );
 	assert.equal( sparks[HARP][0].effectPath, SPARK + "harp_a_01.efp" );
@@ -167,9 +187,10 @@ test("sparks show only with the row on and only at +8 or higher, on real private
 official table
 
 Port-only, not native: with the later client's itemoptionefp.txt imported,
-each item takes its authored effect, bone, scale and threshold; a row for
-an item v1.150 lacks is skipped, and a bone the v1.150 model lacks is left
-out at publish rather than failing the build.
+each item takes its authored effect, bone, scale and threshold (a blade
+run's scale is then fitted to the model, #5817); a row for an item v1.150
+lacks is skipped, and a bone the v1.150 model lacks is left out at publish
+rather than failing the build.
 ================
 */
 test("the later client's itemoptionefp rows set each item's effect, bone, scale and threshold", async () => {
@@ -179,7 +200,17 @@ test("the later client's itemoptionefp rows set each item's effect, bone, scale 
 			path.join( root, "itemoptionefp.txt" ),
 			[
 				[ "//Item Code Name", "Particle", "Scale", "Bone", "Offset", "min", "1.3", "100%" ],
-				[ "ITEM_CH_SWORD_01_A", "system/system_enchant_b_01.efp", "150", "ai_end", "none", "5", "100", "100" ],
+				[ "ITEM_CH_SWORD_01_A", "system/system_enchant_a_01.efp", "150", "ai_end", "none", "5", "100", "100" ],
+				[
+					"ITEM_EU_TSTAFF_09_C_RARE",
+					"system/system_enchant_b_01.efp",
+					"195",
+					"ai_start",
+					"none",
+					"8",
+					"100",
+					"100"
+				],
 				[
 					"ITEM_CH_SHIELD_01_A",
 					"system/system_enchantshield_a_01.efp",
@@ -203,19 +234,24 @@ test("the later client's itemoptionefp rows set each item's effect, bone, scale 
 			].map( fields => fields.join( "\t" ) ).join( "\r\n" )
 		);
 		const sparks = equipmentEnchantSparks( undefined, root );
+		// Both ai-anchored runs are fitted to their models' segments
+		// (#5817): the authored 150/195 scales do not survive.
 		assert.deepEqual( sparks[SWORD], [ {
-			effectPath: SPARK + "_b_01.efp",
+			effectPath: SPARK + "_a_01.efp",
 			bone: "ai_end",
-			scale: Math.fround( 1.5 ),
+			scale: sparks[SWORD][0].scale,
 			offset: [ 0, 0, 0 ],
 			root: false,
 			threshold: 5
 		} ] );
-		assert.equal( Object.keys( sparks ).length, 2 );
+		assert.ok( Math.abs( sparks[SWORD][0].scale * RUN_SPAN - RUN_SEGMENT ) < 1e-3 );
+		assert.equal( sparks[TSTAFF_RARE][0].bone, "ai_start" );
+		assert.ok( Math.abs( sparks[TSTAFF_RARE][0].scale * RUN_SPAN - RUN_SEGMENT ) < 1e-3 );
+		assert.equal( Object.keys( sparks ).length, 3 );
 		const dress = armamentDress();
 		await publishEquipmentParticleMetadata( dress, root );
 		assert.equal( dress.enchantSparks[SHIELD], undefined );
-		const sword = [ [ SPARK + "_b_01.efp", equipmentSocket( WEAPON_SLOT, "EQ0", "ai_end" ) ] ];
+		const sword = [ [ SPARK + "_a_01.efp", equipmentSocket( WEAPON_SLOT, "EQ0", "ai_end" ) ] ];
 		assert.deepEqual( sparksOf( dress, 5, true ), sword );
 		assert.deepEqual( sparksOf( dress, 4, true ), [] );
 		assert.deepEqual( sparksOf( dress, 9, false ), [] );
