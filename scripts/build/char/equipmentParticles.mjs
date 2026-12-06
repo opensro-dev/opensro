@@ -316,7 +316,8 @@ other bones, and runs a model cannot anchor, keep their authored scale.
 */
 function fitEnchantSparkScales( sparks, records ) {
 	const byId = new Map( [ ...records.values() ].map( r => [ r.id, r ] ) ),
-		runs = new Map(), skeletons = new Map();
+		runs = new Map(),
+		skeletons = new Map();
 	for ( const [id, rows] of Object.entries( sparks ) ) {
 		for ( const row of rows ) fitEnchantSparkScale( row, byId.get( Number( id ) ), runs, skeletons );
 	}
