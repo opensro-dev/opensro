@@ -55,7 +55,7 @@ P1 - supporting resource and pose work
     per pose evaluator (36,500 constructions per 100 poses at 73 nodes).
     One packed Float32Array per family per pose, offsets instead of
     per-node backing stores; keep subarray views API-compatible.
-[ ] character-poses.ts ownedPose(): instrument pose-evaluator recreation
+[x] character-poses.ts ownedPose(): instrument pose-evaluator recreation
     reasons (gid change, model change, topology change), then reduce
     recreation when the skeleton topology is compatible even if the model
     identity changed. createCharacterPose() created 717k allocations /

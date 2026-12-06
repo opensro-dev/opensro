@@ -452,6 +452,7 @@ export function createCharacters( random?: PresentationRandom, { world = true } 
 				poseEvaluations: poseStats.poseEvaluations,
 				poseSharingHits: poseStats.poseSharingHits,
 				poseCreations: poseStats.poseCreations,
+				poseReuses: poseStats.poseReuses,
 				boneUploadBytes: draws.boneUploadBytes(),
 				visibleActors: plan.visibleActors(),
 				frameGroups,
