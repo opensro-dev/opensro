@@ -11,6 +11,7 @@ remains owned until acknowledgement, so latency cannot redirect a late reply.
 import type { GateRow } from "@/engine/contracts/gameplay";
 import { TARGET_RELEASE_TIMEOUT, type WireFrame } from "@/engine/contracts/network";
 import { viewOf } from "@/engine/foundation/binary/byte-view";
+import { isAttendantCodename } from "@/engine/foundation/gameplay/party-recall";
 
 /*
 ================
@@ -402,8 +403,13 @@ receive
 				undefined;
 			gateRows = rows ?? [];
 			// The click-time family can be stale (above); an unspawned
-			// target is judged by the grant's shape instead.
-			talkPane = talkPaneOpens( replied?.kind, gate, p );
+			// target is judged by the grant's shape instead. The two
+			// Forgotten World attendants carry later-client services with
+			// no capability-word bit, so their word is 0; the later client
+			// opens their window from the select answer's option set, and
+			// the port does the same by codename (party-recall.ts).
+			talkPane = talkPaneOpens( replied?.kind, gate, p ) ||
+				(npcGrant && isAttendantCodename( replied?.codename ));
 			pending = null;
 			error = null;
 			return true;
