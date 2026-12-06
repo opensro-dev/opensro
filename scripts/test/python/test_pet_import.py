@@ -437,6 +437,46 @@ class ArchiveTests(unittest.TestCase):
 			[("ITEM_COS_T_DONKEY_SCROLL", "transport")])
 
 	# ================
+	# test_the_fortress_engines_stage_but_never_list
+	#
+	# #5916: the mall exclusion (#5211) also unpublished the siege
+	# engines' rows, so a scroll already in a player's bag stopped
+	# resolving. They are chosen now (their characters and scrolls
+	# publish) under their own tab-less kind: the listing authors no
+	# package for either scroll while a real kind still lists.
+	# ================
+	def test_the_fortress_engines_stage_but_never_list(self):
+		with tempfile.TemporaryDirectory() as folder:
+			base = Path(folder)
+			native, output = base / "native", base / "out"
+			chars = [char_row("COS_T_FORTRESS_CATAPULT", 33738), char_row("COS_T_FORTRESS_BATTERING_RAM", 33739),
+				char_row("COS_P_BROWNIE", 23310)]
+			scrolls = [scroll("ITEM_COS_P_FORTRESS_CATAPULT", 33749, "COS_T_FORTRESS_CATAPULT"),
+				scroll("ITEM_COS_P_FORTRESS_BATTERING", 33750, "COS_T_FORTRESS_BATTERING_RAM"),
+				scroll("ITEM_COS_P_BROWNIE_SCROLL", 23311, "COS_P_BROWNIE")]
+			self._tree(native, [], [])
+			output.mkdir()
+			sel_chars, sel_items, report = importer.select_pets([], [], set(), chars, scrolls,
+				missing=lambda family, rows: [])
+			self.assertEqual(sorted(row[characters.CODENAME_COLUMN] for row in sel_chars),
+				["COS_P_BROWNIE", "COS_T_FORTRESS_BATTERING_RAM", "COS_T_FORTRESS_CATAPULT"])
+			self.assertEqual(sorted(row[items.CODENAME] for row in sel_items),
+				["ITEM_COS_P_BROWNIE_SCROLL", "ITEM_COS_P_FORTRESS_BATTERING", "ITEM_COS_P_FORTRESS_CATAPULT"])
+			self.assertEqual({kind["family"]: kind["kind"] for kind in report["added"]}, {
+				"COS_P_BROWNIE": "pickup", "COS_T_FORTRESS_BATTERING_RAM": "fortress",
+				"COS_T_FORTRESS_CATAPULT": "fortress"})
+			self.assertEqual(report["deferred"], [])
+			self._mall(native)
+			report["_prior"] = {}
+			prior = importer.read_marker(output, importer.VSRO_SOURCE)
+			with game_tree.variant_tree(native, output) as variant:
+				importer._list_in_mall(variant, sel_items, report, prior, importer.VSRO_SOURCE, [])
+			self.assertEqual(report["mall"]["packages"], ["PACKAGE_ITEM_COS_P_BROWNIE_SCROLL"])
+			self.assertEqual(sorted((entry["code"], entry["reason"]) for entry in report["mall"]["unlisted"]), [
+				("ITEM_COS_P_FORTRESS_BATTERING", "no priced tab for fortress"),
+				("ITEM_COS_P_FORTRESS_CATAPULT", "no priced tab for fortress")])
+
+	# ================
 	# test_two_sources_rebuilt_on_a_kept_tree_keep_their_slots
 	#
 	# Each source strips only its own earlier listings; a later source's

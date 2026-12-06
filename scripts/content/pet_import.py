@@ -141,10 +141,19 @@ NAME_KEY_TYPOS = {
 	"SN_ITEM_PET2_SCROLL_ASS__GRYPHON_A": "SN_ITEM_PET2_SCROLL_ASS_GRYPHON_A",
 	"SN_ITEM_PET2_SCROLL_ASS__GRYPHON_A_TT_DESC": "SN_ITEM_PET2_SCROLL_ASS_GRYPHON_A_TT_DESC",
 }
-# v1.150's catapult and battering ram (COS_T_FORTRESS_*) are fortress-war
+# The mercenary and guild rows are no pet kinds at all: no source stages
+# them, so no build ever publishes their rows.
+EXCLUDED_PREFIXES = ("COS_GUARD_", "COS_GUILD_")
+# The catapult and the battering ram (COS_T_FORTRESS_*) are fortress-war
 # weapons that strike only gates and towers, not transports; the native
 # mall never sells their scrolls (#5211, pet_inference's siege note).
-EXCLUDED_PREFIXES = ("COS_GUARD_", "COS_GUILD_", "COS_T_FORTRESS_")
+# Their rows publish with every other staged kind, so a copy already in
+# a player's bag resolves (#5916); with no lane to run them and no mall
+# tab to list them, they sell nowhere.
+FORTRESS_PREFIX = "COS_T_FORTRESS_"
+# The kind the fortress siege engines stage as: staged like a lane kind,
+# and neither a server lane (LANE_KINDS) nor a mall tab (MALL_TAB).
+FORTRESS_KIND = "fortress"
 # A developer's test row (v1.696 COS_T_BEHEMOTH_TEST: no scroll, a copy
 # of the Behemoth) is no kind at all (mall_avatar_import's _TEST rule).
 EXCLUDED_SUFFIXES = ("_TEST",)
@@ -200,6 +209,8 @@ def enabled(env=None):
 def kind_of(family, rows):
 	if family.startswith(EXCLUDED_PREFIXES) or family.endswith(EXCLUDED_SUFFIXES):
 		return "excluded"
+	if family.startswith(FORTRESS_PREFIX):
+		return FORTRESS_KIND
 	if family.startswith("COS_P_"):
 		levels = {row[characters.LEVEL_COLUMN] for row in rows if len(row) > characters.LEVEL_COLUMN}
 		return "attack" if len(levels) > 1 else "pickup"
@@ -263,7 +274,10 @@ def select_pets(native_chars, native_items, earlier_codes, later_chars, later_it
 		if not fresh_rows:
 			existing.append(family)
 			continue
-		if kind not in LANE_KINDS:
+		# A fortress kind is chosen though no lane runs it: its rows
+		# publish (a bag copy resolves); only the mall listing is
+		# refused, through its tab-less kind (#5916).
+		if kind not in LANE_KINDS and kind != FORTRESS_KIND:
 			deferred.append({"family": family, "kind": kind, "reason": "no server lane yet"})
 			continue
 		codes = {row[characters.CODENAME_COLUMN] for row in rows}
