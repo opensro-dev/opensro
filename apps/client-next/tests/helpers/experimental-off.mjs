@@ -74,14 +74,12 @@ export const OFF = Object.freeze( {
 	highlightEventNotices: true,
 	// Off by default: each player opts in to the unique damage ranking.
 	uniqueDamageRank: false,
-	// Off by default: each player opts in to the Unique Status window (#3531).
-	uniqueStatus: false,
-	// Off by default: each player opts in to the Unique History window (#4961).
-	uniqueHistory: false,
-	// Off by default: each player opts in to the Dynamic Ranking window (#4960).
-	dynamicRanking: false,
-	// Off by default: each player opts in to the market's menu entry (#3529).
-	consignmentMarket: false,
+	// On by default (owner 2026-12-06, #5856): listed in the Features menu.
+	uniqueStatus: true,
+	// On by default (owner 2026-12-06, #5856): listed in the Features menu.
+	uniqueHistory: true,
+	// On by default (owner 2026-12-06, #5856): listed in the Features menu.
+	dynamicRanking: true,
 	// Off by default: V hides only monsters and players, as the original does.
 	vHidesCompanions: false,
 	// On by default (owner 2026-10-24): click shortcuts stage into an exchange.
@@ -158,14 +156,12 @@ export const OFF = Object.freeze( {
 	// On by default (owner 2026-11-21, #3907): the v1.696 SRO Macro
 	// windows are port-only and ship on in the next release.
 	sroMacro: true,
-	// Off by default (#3532): the Event Calendar is port-only; off, the
-	// System menu has no calendar entry.
-	eventCalendar: false,
-	// Off by default (#4962): the Main Menu entries are port-only; off,
-	// the menu offers none of them.
-	mainMenu: false,
-	grantName: false,
-	jobHonor: false,
+	// On by default (owner 2026-12-06, #5856): listed in the Features menu.
+	eventCalendar: true,
+	// On by default (owner 2026-12-06, #5856): listed in the Features menu.
+	mainMenu: true,
+	// On by default (owner 2026-12-06, #5856): listed in the Features menu.
+	jobHonor: true,
 	// Off by default (#3255): the Attendance Calendar is port-only; off,
 	// the System menu has no attendance entry.
 	// On by default (owner 2026-12-05, #3255): the Attendance Calendar;

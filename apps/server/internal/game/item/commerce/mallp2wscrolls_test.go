@@ -8,6 +8,7 @@ mallp2wscrolls_test.go - the pay-to-win scrolls leave the mall; a pack names its
 package commerce
 
 import (
+	"fmt"
 	"testing"
 
 	"opensro.online/server/internal/game/enterworld"
@@ -41,6 +42,34 @@ func TestWithholdItemsNamedRemovesSinglesAndPacks(t *testing.T) {
 	}
 	if removed := (&MallCatalog{Offers: catalog.Offers}).WithholdItemsNamed(stubItemRefs{}, P2WScrollItems); removed != 0 {
 		t.Fatalf("a tree without the scrolls removed %d, want 0", removed)
+	}
+}
+
+/*
+================
+TestWithholdItemsNamedRemovesGenderSwitchTools
+
+Every armor gender switch tool (owner, 2026-12-06, #5856) leaves with the
+scrolls, its single package and its pack of five alike; an avatar beside
+them stays.
+================
+*/
+func TestWithholdItemsNamedRemovesGenderSwitchTools(t *testing.T) {
+	const avatar = 4300
+	refs := stubItemRefs{"ITEM_MALL_AVATAR_M_DRESS": {RefObjID: avatar, Codename: "ITEM_MALL_AVATAR_M_DRESS"}}
+	catalog := &MallCatalog{Offers: []MallPackage{{Code: "PACKAGE_ITEM_MALL_AVATAR_M_DRESS", ItemIDs: []uint32{avatar}}}}
+	for tier := uint32(1); tier <= 4; tier++ {
+		codename := fmt.Sprintf("ITEM_MALL_EQUIP_TRANSGENDER_%d", tier)
+		refs[codename] = &enterworld.ItemRef{RefObjID: 4300 + tier, Codename: codename}
+		catalog.Offers = append(catalog.Offers,
+			MallPackage{Code: "PACKAGE_" + codename, ItemIDs: []uint32{4300 + tier}},
+			MallPackage{Code: "PACKAGE_" + codename + "_5", ItemIDs: []uint32{4300 + tier}})
+	}
+	if removed := catalog.WithholdItemsNamed(refs, P2WScrollItems); removed != 8 {
+		t.Fatalf("removed %d offers, want the 8 gender tool packages", removed)
+	}
+	if len(catalog.Offers) != 1 || catalog.Offers[0].ItemIDs[0] != avatar {
+		t.Fatalf("kept %+v, want only the avatar", catalog.Offers)
 	}
 }
 

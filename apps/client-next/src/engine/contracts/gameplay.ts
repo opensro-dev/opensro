@@ -1101,13 +1101,9 @@ export interface GameplayState extends MoverPublication {
 	// the storage keeper's menu offers it (market-window.ts); absent is off.
 	readonly consignment?: boolean;
 	// The server's port-only SRO_MAIN_MENU, published at world entry: the
-	// System menu offers Event Schedule, Achievements and Changelog
-	// (with the Experimental Main Menu row); absent is off (#4962).
+	// Features menu lists Achievements, Changelog and the Event Calendar
+	// (with the Experimental row); absent is off (#4962).
 	readonly mainMenu?: boolean;
-	// The server's port-only SRO_GRANT_NAME, published at world entry:
-	// the Main Menu lists its Grant Name entry, opening the Title
-	// window (with the Experimental Grant Name row); absent is off (#4959).
-	readonly grantName?: boolean;
 	// The server's port-only SRO_JOB_SUIT_HIDES_ARMOR rule, published at world
 	// entry: trader and hunter suits hide worn armour (equipment-visuals.ts).
 	readonly jobSuitHidesArmor?: boolean;

@@ -252,23 +252,42 @@ export interface UiControl {
 UiSemantics
 ================
 */
+/** The glyph a feature menu entry wears (platform/feature-menu.ts draws them). */
+export type UiFeatureMenuIcon =
+	| "attendance"
+	| "market"
+	| "calendar"
+	| "unique"
+	| "history"
+	| "ranking"
+	| "honor"
+	| "achievements"
+	| "changelog"
+	| "collection"
+	| "title";
+
+/** One entry of the feature menu beside the minimap. */
+export interface UiFeatureMenuEntry {
+	/** The activate id a click sends. */
+	readonly id: string;
+	readonly label: string;
+	readonly icon: UiFeatureMenuIcon;
+	/** Something waits there (the menu button and the entry wear a dot). */
+	readonly due?: boolean;
+	/** Its window is open. */
+	readonly open?: boolean;
+}
+
 export interface UiSemantics {
 	readonly loadingVisible?: boolean;
 	/** The login screen is up: the page shell shows its project credit in the lower letterbox band. */
 	readonly titleCredit?: boolean;
 	/**
-	 * Port-only, not native (SRO_CONSIGNMENT): the world is up on a shard that runs
-	 * the consignment market, so the page shell shows its button beside FPS.
+	 * Port-only, not native (#5856): the feature menu beside the minimap, one
+	 * button whose dropdown opens the windows the original's Escape menu never
+	 * carried. Absent: no button.
 	 */
-	readonly marketButton?: boolean;
-	/** The consignment market window is open (its button reads pressed). */
-	readonly marketOpen?: boolean;
-	/**
-	 * Port-only, not native (#3255): the world is up with the Experimental attendance
-	 * row on, so the page shell shows the calendar button beside the minimap; "due"
-	 * while today is not checked in (the button wears a dot). Absent: hidden.
-	 */
-	readonly attendanceButton?: "due" | "done";
+	readonly featureMenu?: readonly UiFeatureMenuEntry[];
 	readonly hudCorner?: UiRect;
 	/** Top of the port-only tool row, clear of native player, target and companion chrome. */
 	readonly hudToolsTop?: number;

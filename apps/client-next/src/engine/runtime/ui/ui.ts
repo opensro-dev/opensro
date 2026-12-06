@@ -544,7 +544,6 @@ import {
 } from "@/engine/foundation/gameplay/name-change";
 import { crestDeleteKeys, crestDeleteKind, type CrestDeleteKind } from "@/engine/foundation/gameplay/crest-delete";
 import { isCollectionBookTalisman } from "@/engine/foundation/gameplay/collection-book";
-import { collectionBookImagePath } from "@/engine/foundation/ui/collection-book";
 import {
 	CREST_IMAGE_MAX_BYTES,
 	crestRegisterKeys,
@@ -649,8 +648,7 @@ import { UNIQUE_HISTORY_HEIGHT, UNIQUE_HISTORY_WIDTH, uniqueHistoryView } from "
 import { createDynamicRankingHud } from "./hud/dynamic-ranking-hud";
 import { DYNAMIC_RANKING_HEIGHT, DYNAMIC_RANKING_WIDTH, dynamicRankingView } from "./hud/dynamic-ranking-view";
 import { createTitleWindowHud } from "./hud/title-window-hud";
-import { TITLE_WINDOW_HEIGHT, TITLE_WINDOW_WIDTH, titleWindowView } from "./hud/title-window-view";
-import { MAIN_MENU_WIDTH, mainMenuEntries, mainMenuHeight, mainMenuView } from "./hud/main-menu-view";
+import { titleWindowPictures, titleWindowSize, titleWindowView } from "./hud/title-window-view";
 import {
 	createServerEventHud,
 	gaugeRatio,
@@ -1223,18 +1221,8 @@ import {
 } from "@/engine/foundation/gameplay/party-recall";
 import type { SocialState } from "@/engine/foundation/gameplay/social";
 import { markupLines, messageBoxLines, textMessageBoxLayout } from "@/engine/foundation/ui/text-message-box";
-import {
-	systemMenu,
-	systemMenuHeight,
-	EXPERIMENTAL_MENU_ID,
-	EVENT_CALENDAR_MENU_ID,
-	MARKET_MENU_ID,
-	UNIQUE_STATUS_MENU_ID,
-	JOB_HONOR_MENU_ID,
-	COLLECTION_BOOK_MENU_ID,
-	MAIN_MENU_MENU_ID,
-	TITLE_MENU_ID
-} from "@/engine/foundation/ui/system-menu";
+import { systemMenu, SYSTEM_MENU_HEIGHT, EXPERIMENTAL_MENU_ID } from "@/engine/foundation/ui/system-menu";
+import { featureMenuEntries } from "@/engine/foundation/ui/feature-menu";
 import {
 	bagTabRow,
 	GACHA_BAG_CELL_SHIFT,
@@ -1794,83 +1782,23 @@ export function createUi( ports: UiPorts ) {
 	// the window's state, its selected theme and the story slot.
 	const collectionBook = createCollectionBookHud();
 	let styriaConversationWasOpen = false;
-	// The System menu's extra rows: one menu id per Experimental row
-	// that adds an entry, in the order the entries stack (#3532's
-	// calendar, then #3531's Unique Status, then #3529's market, then
-	// #3530's honor rank). Each entry names its label and the click it
-	// sends: a panel window's open route, or the market's own toggle
-	// (activateMarket's "system-menu-market"), the market being a
-	// window of its own and not a panel. The next entry is one more
-	// row here.
-	const SYSTEM_MENU_ENTRIES: Readonly<Record<number, { label: string; action: string; }>> = {
-		[EVENT_CALENDAR_MENU_ID]: { label: "Event Calendar", action: "open-window:Event Calendar" },
-		[UNIQUE_STATUS_MENU_ID]: { label: "Unique Status", action: "open-window:Unique Status" },
-		[MARKET_MENU_ID]: { label: "Consignment Market", action: "system-menu-market" },
-		[JOB_HONOR_MENU_ID]: { label: "Job Honor Rank", action: "open-window:Job Honor Rank" },
-		// Port-only (#4961): the Main Menu shell (#3256); its entries
-		// live in main-menu-view.ts, one per child feature's row.
-		[MAIN_MENU_MENU_ID]: { label: "Main Menu", action: "open-window:Main Menu" },
-		// The v1.188 Collection Book (#4898): offered only on a shard that
-		// runs the book, so it is no Experimental row (see systemMenuExtras).
-		// Every port row here carries a literal English label - the native
-		// rows resolve hudCopy(node.text) - so the entry keeps the caption's
-		// words ("Collection book", UIIT_PAG_COLLECTION_WINDOW) as its label.
-		[COLLECTION_BOOK_MENU_ID]: { label: "Collection book", action: "open-window:Collection Book" },
-		// The later client's Title window (#3502): no Experimental row
-		// and no shard switch - the title system ships on, so the row
-		// always stands (see systemMenuExtras).
-		[TITLE_MENU_ID]: { label: "Title", action: "open-window:Title" }
-	};
-
 	/*
 	================
-	attendanceButtonState
+	attendanceEntryState
 
-	Port-only, not native (#3255): the page shell's calendar button
-	beside the minimap is the calendar's only way in (no System menu
-	row, owner 2026-12-05). It stands on the Experimental attendance
-	row while the world is up, and reads "due"
-	until today is checked in. Before the shard's first snapshot nothing
-	is known to be due.
+	Port-only, not native (#3255): the calendar's entry in the feature
+	menu beside the minimap is its only way in (no System menu row, owner
+	2026-12-05). It stands on the Experimental attendance row while the
+	world is up, and reads "due" until today is checked in. Before the
+	shard's first snapshot nothing is known to be due.
 	================
 	*/
-	function attendanceButtonState( world: boolean ): "due" | "done" | undefined {
+	function attendanceEntryState( world: boolean ): "due" | "done" | undefined {
 		if ( !world || !experimental.state().saved.attendanceCalendar ) return undefined;
 		const feed = attendance.state( Date.now() ).feed;
 		return feed && !dayChecked( feed.checked, feed.today ) ? "due" : "done";
 	}
 
-	/*
-	================
-	systemMenuExtras
-	================
-	*/
-	function systemMenuExtras(): readonly number[] {
-		const extras: number[] = [];
-		if ( experimental.state().saved.eventCalendar ) extras.push( EVENT_CALENDAR_MENU_ID );
-		if ( experimental.state().saved.uniqueStatus ) extras.push( UNIQUE_STATUS_MENU_ID );
-		if ( experimental.state().saved.consignmentMarket ) extras.push( MARKET_MENU_ID );
-		if ( experimental.state().saved.jobHonor ) extras.push( JOB_HONOR_MENU_ID );
-		// The Main Menu stands while any of its children's rows is on
-		// (Unique History's, #4961; the Main Menu entries', #4962; Grant
-		// Name's, #4959 - those list only while the shard also runs them;
-		// the draw combines both gates).
-		if (
-			experimental.state().saved.uniqueHistory || experimental.state().saved.mainMenu ||
-			experimental.state().saved.dynamicRanking || experimental.state().saved.grantName
-		) {
-			extras.push( MAIN_MENU_MENU_ID );
-		}
-		// The shard's own switch, not an Experimental row: the book's
-		// snapshot arrived, its catalogue is published and both windows'
-		// layouts decoded (#4898), so the row never opens an empty frame.
-		if ( collectionBook.on() && resLayoutResources.collection() ) extras.push( COLLECTION_BOOK_MENU_ID );
-		// The Title window's row (#3502): the later client's title
-		// system ships on - no Experimental row, no shard switch - so
-		// the row always stands, like a native row.
-		extras.push( TITLE_MENU_ID );
-		return extras;
-	}
 	const companionPotions = createCompanionPotions( pageStorage() );
 	let consolePhase: 0 | 1 | 2 | 3 = 0, consoleY = -112, consoleLast = 0, consoleText = "", gmObserved = 0;
 	let consoleHistory: string[] = [], consoleHistoryIndex = 0;
@@ -4125,14 +4053,6 @@ export function createUi( ports: UiPorts ) {
 	================
 	*/
 	function activateMarket( id: string ): boolean {
-		// The System menu's row (port-only, #3529): choosing it leaves the
-		// menu, as every other row does, then toggles the window like the
-		// button beside FPS. (Not "market-menu": market-hud routes its own
-		// "market-menu:" dropdown ids.)
-		if ( id === "system-menu-market" ) {
-			setPanel( "" );
-			id = "market-toggle";
-		}
 		// The HUD button beside FPS (platform.ts) toggles the window from
 		// anywhere in the world; the storage keeper's row opens it too.
 		if ( id === "market-toggle" && marketHud.isOpen() ) id = "market-close";
@@ -4889,7 +4809,7 @@ export function createUi( ports: UiPorts ) {
 			dirty = true;
 			return;
 		}
-		if ( (id.startsWith( "market-" ) || id === "system-menu-market") && activateMarket( id ) ) return;
+		if ( id.startsWith( "market-" ) && activateMarket( id ) ) return;
 		if ( id === "arena-prev" || id === "arena-next" ) {
 			arenaPage = Math.max(
 				0,
@@ -11259,7 +11179,7 @@ export function createUi( ports: UiPorts ) {
 				return;
 			}
 			if ( event.kind === "drag" && event.id === "system-drag" && panel === "System" ) {
-				const menuHeight = systemMenuHeight( systemMenuExtras().length );
+				const menuHeight = SYSTEM_MENU_HEIGHT;
 				systemX = Math.max( 0, Math.min( (view?.width ?? 214) - 214, (systemX ?? 0) + event.dx ) );
 				systemY = Math.max(
 					0,
@@ -12597,7 +12517,9 @@ export function createUi( ports: UiPorts ) {
 			// `skin` inside the step's frame scope.
 			const interfaceSkin = skin;
 			const v1696Ui = interfaceSkin.v1696();
-			if ( v1696Resources.step( v1696Ui ) ) dirty = true;
+			// The Title window draws the later client's own layout on either
+			// interface (#5856): its panel borrows the later art's index.
+			if ( v1696Resources.step( v1696Ui, panel === "Title" ) ) dirty = true;
 			// The native quest list window's layouts (issue #4245):
 			// demand while the world is up (the tracker can show at any
 			// time), build the owner once they decode, feed it the view.
@@ -15018,7 +14940,7 @@ export function createUi( ports: UiPorts ) {
 					// Clamp at render like the drag does: a position stored on a
 					// larger viewport must not strand the menu off screen after
 					// the window shrinks.
-					const menuHeight = systemMenuHeight( systemMenuExtras().length );
+					const menuHeight = SYSTEM_MENU_HEIGHT;
 					const sx = Math.max( 0, Math.min( w - 214, systemX ?? Math.trunc( (w - 214) / 2 ) ) ),
 						sy = Math.max(
 							0,
@@ -15027,7 +14949,7 @@ export function createUi( ports: UiPorts ) {
 					systemX = sx;
 					systemY = sy;
 					const authored = hudData.windows.ifsystemwnd!,
-						layout = systemMenu( authored, sx, sy, systemMenuExtras() ),
+						layout = systemMenu( authored, sx, sy ),
 						inner = authored.GDR_SYSTEM_FRAME!,
 						tile = authored.GDR_SYSTEM_BGTILE!;
 					blocks.push( layout.frame );
@@ -15064,10 +14986,7 @@ export function createUi( ports: UiPorts ) {
 					);
 					closeButton( sx + 188, sy + 10, panelCloseId( "System" ) );
 					for ( const node of layout.buttons ) {
-						const entry = SYSTEM_MENU_ENTRIES[node.id];
-						const id = node.id === EXPERIMENTAL_MENU_ID ? "open-window:Experimental" : entry ?
-							entry.action :
-							node.id === 10 ?
+						const id = node.id === EXPERIMENTAL_MENU_ID ? "open-window:Experimental" : node.id === 10 ?
 							"open-window:Option" :
 							node.id === 11 ?
 							"open-window:Game Guide" :
@@ -15079,27 +14998,8 @@ export function createUi( ports: UiPorts ) {
 							sx,
 							sy,
 							id,
-							node.id === EXPERIMENTAL_MENU_ID ?
-								"Experimental" :
-								entry ?
-								entry.label :
-								hudCopy( node.text )
+							node.id === EXPERIMENTAL_MENU_ID ? "Experimental" : hudCopy( node.text )
 						);
-						// The Collection Book's row (#4898): the later client's
-						// own underbar marker (ub_new_icon_collection) before
-						// the collected label.
-						if ( node.id === COLLECTION_BOOK_MENU_ID && hudData.collectionBook ) {
-							const icon = collectionBookImagePath(
-								hudData.collectionBook,
-								hudData.collectionBook.underbarIcon
-							);
-							image( [
-								sx + node.rect[0] + 4,
-								sy + node.rect[1] + (node.rect[3] - 20) / 2,
-								20,
-								20
-							], icon );
-						}
 					}
 					endWindow( admission );
 				}
@@ -15435,7 +15335,9 @@ export function createUi( ports: UiPorts ) {
 						} else if ( op.kind === "text" ) {
 							quads.push( ...text.quads( op.value, op.rect, op.clip ?? full, op.color, {
 								hAlign: op.hAlign,
-								vAlign: op.vAlign
+								vAlign: op.vAlign,
+								...(op.fontIndex === undefined ? {} : { fontIndex: op.fontIndex }),
+								...(op.overflow === undefined ? {} : { overflow: op.overflow })
 							} ) );
 						} else {
 							const face = battleArenaButtonTexture( op, hover, pressed );
@@ -19207,47 +19109,6 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					}
 					endWindow( admission, "unique-status" );
 				}
-				if ( panel === "Main Menu" && game ) {
-					// Port-only, not native (#3256): the shell the epic's
-					// features open from, drawn from the operations
-					// main-menu-view.ts shapes; its buttons carry the
-					// open-window ids this page already dispatches.
-					// #4962's entries list only while the shard runs them
-					// (SRO_MAIN_MENU, published at world entry) as well as
-					// their Experimental row; Grant Name likewise over
-					// SRO_GRANT_NAME (#4959); the shell's other children
-					// read their own rows (main-menu-view.ts).
-					const entries = mainMenuEntries( {
-						grantName: experimental.state().saved.grantName && next.gameplay?.grantName === true,
-						dynamicRanking: experimental.state().saved.dynamicRanking,
-						uniqueHistory: experimental.state().saved.uniqueHistory,
-						mainMenu: experimental.state().saved.mainMenu && next.gameplay?.mainMenu === true
-					} );
-					const height = mainMenuHeight( entries.length );
-					const admission = beginWindow();
-					const menuOps = mainMenuView( {
-						origin: windowOrigin( "MainMenu", [
-							(w - MAIN_MENU_WIDTH) / 2,
-							Math.max( 0, (h - height) / 3 ),
-							MAIN_MENU_WIDTH,
-							height
-						] ),
-						entries
-					} );
-					for ( const op of menuOps ) {
-						if ( op.kind === "box" ) {
-							windowBox( op.title, op.rect[0], op.rect[1], op.rect[2], op.rect[3] );
-							closeButton(
-								op.rect[0] + op.rect[2] - 26,
-								op.rect[1] + 10,
-								panelCloseId( "Main Menu" )
-							);
-						} else if ( op.kind === "button" ) {
-							button( op.id, op.label, op.rect[0], op.rect[1], op.rect[2], op.disabled, op.selected );
-						}
-					}
-					endWindow( admission, "main-menu" );
-				}
 				const uniqueHistoryState = uniqueHistoryHud.state();
 				if ( panel === "Unique History" && game ) {
 					// Port-only, not native (#4961): the window is drawn
@@ -19376,69 +19237,57 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				}
 				const titleWindowState = titleWindowHud.state();
 				if ( panel === "Title" && game ) {
-					// The Title window (#3502) is drawn from the operations
-					// title-window-view.ts shapes; this loop only paints
-					// them with the ordinary window primitives. The ask
-					// went out when the panel opened (setPanel); the
-					// wearer's own echo keeps the feed's worn id current.
+					// The Title window (#3502) in the later client's own layout,
+					// title_main.2dt (#5856, hud/title-window-view.ts), inside the
+					// HUD's window chrome; this loop only paints its shapes. The ask
+					// went out when the panel opened (setPanel); the wearer's own
+					// echo keeps the feed's worn id current.
 					const admission = beginWindow();
+					const titleImages = v1696Resources.images();
+					if ( titleImages ) resLayoutResources.request( "res-ui-v1696", "title_main", titleImages );
+					const titleLayout = titleImages ? resLayoutResources.take( "res-ui-v1696", "title_main" ) : null;
+					const [tw, th] = titleWindowSize( titleLayout );
+					const [tx, ty] = windowOrigin( "TitleWindow", [
+						(w - tw) / 2,
+						Math.max( 0, (h - th) / 3 ),
+						tw,
+						th
+					] );
+					windowBox( hudCopy( "UIIT_STT_TITLE_TITLE" ) || "Title", tx, ty, tw, th );
+					closeButton( tx + tw - 26, ty + 10, panelCloseId( "Title" ) );
+					const titleState = titleWindowHud.state();
 					const titleView = titleWindowView( {
-						origin: windowOrigin( "TitleWindow", [
-							(w - TITLE_WINDOW_WIDTH) / 2,
-							Math.max( 0, (h - TITLE_WINDOW_HEIGHT) / 3 ),
-							TITLE_WINDOW_WIDTH,
-							TITLE_WINDOW_HEIGHT
-						] ),
+						origin: [ tx, ty ],
 						feed: next.gameplay?.titleWindow ?? null,
-						selectedId: titleWindowState.selectedId,
-						firstRow: titleWindowState.firstRow
+						selectedId: titleState.selectedId,
+						category: titleState.category,
+						firstRow: titleState.firstRow,
+						layout: titleLayout,
+						copy: hudCopy,
+						measure: ( value, font ) => text.run( value, 0, font ).width
 					} );
 					titleWindowHud.noteDrawn( titleView.list, titleView.ids );
+					paths.push( ...titleWindowPictures( titleView.ops ) );
 					for ( const op of titleView.ops ) {
-						if ( op.kind === "box" ) {
-							windowBox( op.title, op.rect[0], op.rect[1], op.rect[2], op.rect[3] );
-							closeButton(
-								op.rect[0] + op.rect[2] - 26,
-								op.rect[1] + 10,
-								panelCloseId( "Title" )
-							);
-						} else if ( op.kind === "button" ) {
-							button( op.id, op.label, op.rect[0], op.rect[1], op.rect[2], false, op.selected );
-						} else if ( op.kind === "row" ) {
-							controls.push( {
-								id: op.id,
-								label: "",
-								kind: "button",
-								rect: op.rect,
-								selected: op.selected
-							} );
-						} else if ( op.kind === "text" ) {
-							quads.push(
-								...text.quads( op.value, op.rect, op.rect, op.color, {
-									hAlign: op.hAlign,
-									vAlign: op.vAlign,
-									overflow: "ellipsis"
-								} )
-							);
-						} else if ( op.kind === "rect" ) {
-							rect( op.rect, op.color );
-						} else if ( op.kind === "scrollbar" ) {
-							const bar = chatScrollbar(
-								op.id,
-								op.rect,
-								op.total,
-								op.page,
-								op.value,
-								resources.size,
-								full,
-								hover,
-								pressed
-							);
-							paths.push( ...bar.paths );
-							quads.push( ...bar.quads );
-							controls.push( ...bar.controls );
-							titleWindowHud.noteDrawn( titleView.list, titleView.ids, bar.travel );
+						if ( op.kind !== "scrollbar" ) {
+							paintWindowOps( [ op ] );
+							continue;
 						}
+						const bar = chatScrollbar(
+							op.id,
+							op.rect,
+							op.total,
+							op.page,
+							op.value,
+							resources.size,
+							full,
+							hover,
+							pressed
+						);
+						paths.push( ...bar.paths );
+						quads.push( ...bar.quads );
+						controls.push( ...bar.controls );
+						titleWindowHud.noteDrawn( titleView.list, titleView.ids, bar.travel );
 					}
 					endWindow( admission, "title-window" );
 				}
@@ -33701,9 +33550,27 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 			const semantics = {
 				loadingVisible: !!loading && !assetFailure,
 				titleCredit: next.frontend?.phase === "login" && !loading,
-				marketButton: next.session?.phase === "world" && next.gameplay?.consignment === true && !loading,
-				marketOpen: marketHud.isOpen(),
-				attendanceButton: attendanceButtonState( next.session?.phase === "world" && !loading ),
+				featureMenu: featureMenuEntries( {
+					world: next.session?.phase === "world" && !loading,
+					panel,
+					attendance: attendanceEntryState( next.session?.phase === "world" && !loading ),
+					consignment: next.gameplay?.consignment === true,
+					marketOpen: marketHud.isOpen(),
+					eventCalendar: experimental.state().saved.eventCalendar,
+					uniqueStatus: experimental.state().saved.uniqueStatus,
+					// The rows alone list these (#4961, #4960): the shard's flag
+					// gates whether an ask is ever answered, not the listing.
+					uniqueHistory: experimental.state().saved.uniqueHistory,
+					dynamicRanking: experimental.state().saved.dynamicRanking,
+					jobHonor: experimental.state().saved.jobHonor,
+					// #4962: the player's row and the shard's SRO_MAIN_MENU.
+					news: experimental.state().saved.mainMenu && next.gameplay?.mainMenu === true,
+					// The shard's own switch: the book's snapshot arrived, its
+					// catalogue is published and both windows' layouts decoded
+					// (#4898), so the entry never opens an empty frame.
+					collectionBook: collectionBook.on() && !!resLayoutResources.collection(),
+					laterBar: underBarHud.active( !!compact )
+				} ),
 				// The DOM tools keep their own row beside the map, below combat chrome.
 				hudCorner: compact ?
 					[ w, itemMall.isOpen() ? 52 : compactTelemetryTop, 0, 0 ] as UiRect :

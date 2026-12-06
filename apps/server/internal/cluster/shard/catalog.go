@@ -46,6 +46,11 @@ type Definition struct {
 	// serving the client proxies to TransportURL, so every client origin
 	// works unchanged, or the absolute URL of a public transport host.
 	PublicTransportURL string `json:"publicTransportUrl,omitempty"`
+	// PublicAPIURL, when set, is the GameWorld's read-only public API
+	// (SRO_PUBLIC_API_ADDR, a loopback listener). The Agent relays the
+	// public reads a browser makes through its own origin there (#5856:
+	// the in-game Event Schedule); it is never returned to clients.
+	PublicAPIURL string `json:"publicApiUrl,omitempty"`
 }
 
 // AdvertisedTransportURL is the transport reference returned to clients. They
@@ -184,6 +189,11 @@ func validateDefinition(definition Definition) error {
 	}
 	if err := validateEndpoint(definition.ID, "transportUrl", definition.TransportURL); err != nil {
 		return err
+	}
+	if definition.PublicAPIURL != "" {
+		if err := validateEndpoint(definition.ID, "publicApiUrl", definition.PublicAPIURL); err != nil {
+			return err
+		}
 	}
 	if definition.PublicTransportURL != "" {
 		return validatePublicTransport(definition.ID, definition.PublicTransportURL)

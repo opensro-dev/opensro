@@ -196,8 +196,7 @@ export const rules = {
 	Audio: [ runtime + "audio/music/music.ts" ],
 	createElement: [
 		runtime + "platform/telemetry.ts",
-		runtime + "platform/market-button.ts",
-		runtime + "platform/attendance-button.ts",
+		runtime + "platform/features-menu.ts",
 		uiBridge,
 		runtime + "platform/ui/cursor.ts",
 		runtime + "platform/ui/drag-shield.ts",
@@ -289,6 +288,8 @@ export const rules = {
 		"src/engine/foundation/assets/read-bytes.ts",
 		runtime + "platform/telemetry.ts",
 		runtime + "platform/platform.ts",
+		// The Features dropdown's own clicks and keys; platform.ts's lifetime signal removes them.
+		runtime + "platform/features-menu.ts",
 		device,
 		uiBridge,
 		runtime + "platform/ui/cursor.ts",

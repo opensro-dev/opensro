@@ -25,6 +25,7 @@ import {
 	uniqueStatusAgo,
 	uniqueStatusClock,
 	uniqueStatusRows,
+	uniqueStatusState,
 	type UniqueNotifySettings,
 	type UniqueStatusTab
 } from "@/engine/foundation/gameplay/unique-status";
@@ -46,9 +47,18 @@ const HEAD_TOP = 78;
 const LIST_TOP = 98;
 const LIST_HEIGHT = UNIQUE_STATUS_PAGE_ROWS * ROW_PITCH;
 const TOGGLES_TOP = LIST_TOP + LIST_HEIGHT + 12;
-
-// Three toggle rows under the list, then the footer and Save band.
-export const UNIQUE_STATUS_HEIGHT = TOGGLES_TOP + 78;
+// Three toggle rows under the list, each a pitch apart.
+const TOGGLE_ROWS = 3;
+const TOGGLE_PITCH = 22;
+// The footer line and the Save button sit below the last toggle row, so
+// the footer never runs into "Browser notifications" (#5856).
+const FOOTER_TOP = TOGGLES_TOP + TOGGLE_ROWS * TOGGLE_PITCH + 6;
+const FOOTER_HEIGHT = 16;
+const SAVE_TOP = FOOTER_TOP - 4;
+const SAVE_HEIGHT = 24;
+export const UNIQUE_STATUS_HEIGHT = SAVE_TOP + SAVE_HEIGHT + 14;
+// The status column's words (uniqueStatusState).
+const STATE_LABELS = { alive: "Alive", dead: "Dead", waiting: "Waiting" } as const;
 
 // [left, width, hAlign] of the name, level, status, died and killer columns.
 const COLUMNS = [
@@ -222,7 +232,7 @@ export function uniqueStatusView( input: UniqueStatusViewInput ): UniqueStatusVi
 			[
 				row.name,
 				String( row.level ),
-				row.alive ? "Alive" : "Dead",
+				STATE_LABELS[uniqueStatusState( row )],
 				!row.alive && row.diedAtMs > 0 ?
 					`${uniqueStatusClock( row.diedAtMs )} (${uniqueStatusAgo( row.diedAtMs, input.serverNowMs )})` :
 					"-",
@@ -271,7 +281,7 @@ export function uniqueStatusView( input: UniqueStatusViewInput ): UniqueStatusVi
 		[ "unique-status-browser", "Browser notifications", input.draft.browser ]
 	] as const;
 	toggles.forEach( ( [id, label, on], i ) => {
-		const top = py + TOGGLES_TOP + i * 22;
+		const top = py + TOGGLES_TOP + i * TOGGLE_PITCH;
 		ops.push( { kind: "image", path: on ? CHECK_ON : CHECK_OFF, rect: [ px + 16, top + 2, 16, 16 ] } );
 		ops.push( {
 			kind: "text",
@@ -281,12 +291,12 @@ export function uniqueStatusView( input: UniqueStatusViewInput ): UniqueStatusVi
 			hAlign: 0,
 			vAlign: 1
 		} );
-		ops.push( { kind: "hit", id, label, rect: [ px + 10, top, 280, 22 ], selected: on } );
+		ops.push( { kind: "hit", id, label, rect: [ px + 10, top, 280, TOGGLE_PITCH ], selected: on } );
 	} );
 	ops.push( {
 		kind: "text",
 		value: "Times are server time.",
-		rect: [ px + 14, py + UNIQUE_STATUS_HEIGHT - 36, 240, 16 ],
+		rect: [ px + 14, py + FOOTER_TOP, 240, FOOTER_HEIGHT ],
 		color: HEADER,
 		hAlign: 0,
 		vAlign: 1
@@ -295,7 +305,7 @@ export function uniqueStatusView( input: UniqueStatusViewInput ): UniqueStatusVi
 		kind: "button",
 		id: "unique-status-save",
 		label: "Save",
-		rect: [ px + UNIQUE_STATUS_WIDTH - 134, py + UNIQUE_STATUS_HEIGHT - 42, 120, 24 ],
+		rect: [ px + UNIQUE_STATUS_WIDTH - 134, py + SAVE_TOP, 120, SAVE_HEIGHT ],
 		disabled: !input.dirty,
 		selected: false
 	} );

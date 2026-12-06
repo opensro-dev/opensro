@@ -3,7 +3,51 @@
  "height": 900,
  "damageText": true,
  "semantics": {
-  "attendanceButton": "done",
+  "featureMenu": [
+   {
+    "due": false,
+    "icon": "attendance",
+    "id": "toggle-window:Attendance Calendar",
+    "label": "Attendance Calendar",
+    "open": false
+   },
+   {
+    "icon": "calendar",
+    "id": "toggle-window:Event Calendar",
+    "label": "Event Schedule",
+    "open": false
+   },
+   {
+    "icon": "unique",
+    "id": "toggle-window:Unique Status",
+    "label": "Unique Status",
+    "open": false
+   },
+   {
+    "icon": "history",
+    "id": "toggle-window:Unique History",
+    "label": "Unique History",
+    "open": false
+   },
+   {
+    "icon": "ranking",
+    "id": "toggle-window:Dynamic Ranking",
+    "label": "Dynamic Ranking",
+    "open": false
+   },
+   {
+    "icon": "honor",
+    "id": "toggle-window:Job Honor Rank",
+    "label": "Job Honor Rank",
+    "open": false
+   },
+   {
+    "icon": "title",
+    "id": "toggle-window:Title",
+    "label": "Title",
+    "open": false
+   }
+  ],
   "hudCorner": [
    1471,
    0,
@@ -12,8 +56,6 @@
   ],
   "loading": false,
   "loadingVisible": false,
-  "marketButton": false,
-  "marketOpen": false,
   "message": "Health unknown; mana unknown; target Official. 2 nearby entities.",
   "title": "Silkroad game interface",
   "titleCredit": false

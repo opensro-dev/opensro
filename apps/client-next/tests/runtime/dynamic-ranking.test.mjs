@@ -4,9 +4,9 @@
 dynamic-ranking.test.mjs - the Dynamic Ranking answer and window
 
 The worker decodes the 0x3FDC answer whole or not at all and drops
-answers for a board the window no longer shows, the Main Menu lists
-the Dynamic Ranking entry only while its Experimental row is on -
-first, as the epic orders it - and the window draws the board's top
+answers for a board the window no longer shows, its Experimental row
+reads on by default (features-menu.test.mjs covers its entry), and
+the window draws the board's top
 fifty with a waiting line while no answer has come (#4960).
 Everything here is port-only, not native.
 
@@ -26,9 +26,6 @@ const { createDynamicRankingHud, DYNAMIC_RANKING_ASK_MS } = await import(
 	"../../src/engine/runtime/ui/hud/dynamic-ranking-hud.ts"
 );
 const { dynamicRankingView } = await import( "../../src/engine/runtime/ui/hud/dynamic-ranking-view.ts" );
-const { mainMenuEntries, mainMenuView } = await import(
-	"../../src/engine/runtime/ui/hud/main-menu-view.ts"
-);
 const { experimentalOptions } = await import( "../../src/engine/foundation/ui/experimental-options.ts" );
 
 /*
@@ -110,22 +107,9 @@ test("the worker decodes an answer whole or not at all, and keeps only the asked
 	assert.equal( ranking.current(), null );
 });
 
-test("the row reads off by default and only on when turned on", () => {
-	assert.equal( experimentalOptions( {} ).dynamicRanking, false );
-	assert.equal( experimentalOptions( { dynamicRanking: true } ).dynamicRanking, true );
-});
-
-test("off, the Main Menu has no Dynamic Ranking entry; on, it leads the menu", () => {
-	const off = mainMenuEntries( { grantName: false, dynamicRanking: false, uniqueHistory: false, mainMenu: false } );
-	assert.deepEqual( off.map( entry => entry.key ), [ "settings" ] );
-	const on = mainMenuEntries( { grantName: false, dynamicRanking: true, uniqueHistory: true, mainMenu: false } );
-	assert.deepEqual( on.map( entry => entry.key ), [ "dynamicRanking", "uniqueHistory", "settings" ] );
-	assert.equal( on[0].action, "open-window:Dynamic Ranking" );
-	const ops = mainMenuView( { origin: [ 0, 0, 300, 100 ], entries: off } );
-	assert.equal(
-		ops.some( op => op.kind === "button" && op.id === "open-window:Dynamic Ranking" ),
-		false
-	);
+test("the row reads on by default and only off when turned off", () => {
+	assert.equal( experimentalOptions( {} ).dynamicRanking, true );
+	assert.equal( experimentalOptions( { dynamicRanking: false } ).dynamicRanking, false );
 });
 
 test("the window draws a populated board and waits with none", () => {

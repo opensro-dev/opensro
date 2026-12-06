@@ -21,6 +21,13 @@ window admission and the draw-operation loop.
 */
 import type { UiRect } from "@/engine/contracts/ui";
 import { containsPoint } from "@/engine/foundation/ui/hit-test";
+import {
+	TITLE_CATEGORY_ALL,
+	TITLE_WINDOW_CATEGORY,
+	TITLE_WINDOW_ROW,
+	TITLE_WINDOW_UNTITLE,
+	TITLE_WINDOW_WEAR
+} from "./title-window-view";
 
 /*
 ================
@@ -48,6 +55,9 @@ export function createTitleWindowHud() {
 	// The picked title's id; 0 while no row is picked.
 	let selectedId = 0;
 	let firstRow = 0;
+	// The chosen category button (E2E9C0 stores it at 0x768); every
+	// title lists until one is chosen.
+	let category: number = TITLE_CATEGORY_ALL;
 	// The list the last frame drew (its rect, rows, page), the ids
 	// its visible rows carried, and how far its scrollbar thumb
 	// travels: the pointer and the row picks route against these.
@@ -90,29 +100,35 @@ visible row. (The window itself is the "Title" panel; ui.ts owns
 its opening.)
 ================
 		*/
-		state: () => ({ selectedId, firstRow }),
+		state: () => ({ selectedId, firstRow, category }),
 		/*
 ================
 click
 
-One control of the window, by its id: a row pick, Wear (arms the
+One control of the window, by its id: a category button (lists that
+category from its top), a row pick, Wear (arms the
 picked title's choice), Untitle (arms the untitle choice), or a
 scroll step. True when the id is this window's; takeChoice reads
 the armed choice out.
 ================
 		*/
 		click( id: string ): boolean {
-			if ( id.startsWith( "title-window-row:" ) ) {
-				const at = Number( id.slice( "title-window-row:".length ) );
+			if ( id.startsWith( TITLE_WINDOW_CATEGORY ) ) {
+				category = Number( id.slice( TITLE_WINDOW_CATEGORY.length ) );
+				firstRow = 0;
+				return true;
+			}
+			if ( id.startsWith( TITLE_WINDOW_ROW ) ) {
+				const at = Number( id.slice( TITLE_WINDOW_ROW.length ) );
 				const picked = drawnIds[at];
 				if ( picked !== undefined ) selectedId = picked;
 				return true;
 			}
-			if ( id === "title-window-wear" ) {
+			if ( id === TITLE_WINDOW_WEAR ) {
 				if ( selectedId ) choice = selectedId;
 				return true;
 			}
-			if ( id === "title-window-untitle" ) {
+			if ( id === TITLE_WINDOW_UNTITLE ) {
 				choice = 0;
 				return true;
 			}
@@ -188,6 +204,7 @@ world's window starts unpicked at the top.
 		reset() {
 			selectedId = 0;
 			firstRow = 0;
+			category = TITLE_CATEGORY_ALL;
 			drawnList = null;
 			drawnIds = [];
 			thumbTravel = 0;

@@ -6,7 +6,7 @@ collection-book-ui.test.mjs - the Collection Book's box, entry and window
 #4898, a v1.188 port behind the shard's SRO_CAP110_TEMPLE. Using a
 talisman asks first (port choice 2: the native RECORD_CONFIRM text); Yes
 sends the ordinary use with the confirmed marker, and while the ask
-stands it is modal. The System menu offers the book only on a shard that
+stands it is modal. The Features menu offers the book only on a shard that
 runs it (the port's 0x3FD4 snapshot), with the catalogue published and
 both window layouts decoded. These tests drive the production UI: use the
 item, read the published controls, click through them.
@@ -191,6 +191,22 @@ function controls( f, now ) {
 
 /*
 ================
+menuIds
+
+The Features menu's entry ids the HUD published for one frame. A
+retained frame publishes nothing, so opening the Option window first
+makes this one new.
+================
+*/
+function menuIds( f, now ) {
+	f.ui.event( { kind: "activate", id: "open-window:Option" } );
+	const semantics = f.ui.step( f.state, now );
+	assert.ok( semantics, "no frame published" );
+	return (semantics.featureMenu ?? []).map( entry => entry.id );
+}
+
+/*
+================
 itemUses
 
 The item-use commands the UI sent.
@@ -320,47 +336,45 @@ test("Yes after the asked row moved sends nothing", () => {
 	}
 });
 
-test("the System menu offers the book only while the shard runs it", () => {
+test("the Features menu offers the book only while the shard runs it", () => {
 	const withBook = fixture( {
 		feed: { themes: [ { themeId: 1, mask: 0b01 } ], revision: 1 },
 		openInventory: false
 	} );
 	try {
-		withBook.f.ui.event( { kind: "key", code: "Escape" } );
-		const ids = controls( withBook.f, 8 ).map( control => control.id );
-		assert.ok( ids.includes( "open-window:Collection Book" ), "the book's menu row is missing" );
+		const ids = menuIds( withBook.f, 8 );
+		assert.ok( ids.includes( "toggle-window:Collection Book" ), "the book's menu entry is missing" );
 	} finally {
 		withBook.f.dispose();
 	}
 	const without = fixture( { openInventory: false } );
 	try {
-		without.f.ui.event( { kind: "key", code: "Escape" } );
-		const ids = controls( without.f, 8 ).map( control => control.id );
-		assert.ok( !ids.includes( "open-window:Collection Book" ), "a shard without the book offered it" );
+		const ids = menuIds( without.f, 8 );
+		assert.ok( ids.includes( "toggle-window:Title" ), "the menu stands" );
+		assert.ok( !ids.includes( "toggle-window:Collection Book" ), "a shard without the book offered it" );
 	} finally {
 		without.f.dispose();
 	}
 });
 
-test("the menu row waits for both window layouts", () => {
+test("the menu entry waits for both window layouts", () => {
 	const { f } = fixture( {
 		layouts: false,
 		feed: { themes: [ { themeId: 1, mask: 0b01 } ], revision: 1 },
 		openInventory: false
 	} );
 	try {
-		f.ui.event( { kind: "key", code: "Escape" } );
-		const ids = controls( f, 8 ).map( control => control.id );
-		assert.ok( !ids.includes( "open-window:Collection Book" ), "the row opened an empty frame" );
+		const ids = menuIds( f, 8 );
+		assert.ok( !ids.includes( "toggle-window:Collection Book" ), "the entry opened an empty frame" );
 	} finally {
 		f.dispose();
 	}
 });
 
-test("the book's menu row opens and closes its window", () => {
+test("the book's menu entry opens and closes its window", () => {
 	const { f } = fixture( { layouts: false, feed: { themes: [], revision: 1 } } );
 	try {
-		f.ui.event( { kind: "activate", id: "open-window:Collection Book" } );
+		f.ui.event( { kind: "activate", id: "toggle-window:Collection Book" } );
 		assert.equal( f.ui.stats().panel, "Collection Book" );
 		const ids = controls( f, 8 ).map( control => control.id );
 		assert.ok( ids.includes( "close-window:Collection Book" ), "the window has no close" );

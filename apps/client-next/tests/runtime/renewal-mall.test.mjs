@@ -154,6 +154,18 @@ test("a missing partner leaves its cell empty, so no later row shifts", () => {
 	}
 });
 
+test("a tab of one sex flows two to a row: no partner is listed to pair with (#5856)", () => {
+	// The retail custom avatar shelf's second tab holds only female packages.
+	assert.deepEqual(
+		renewalGoodsCells( named( [ "Fox (F)", "Fur (F)", "Knight (F)", "Mummy (F)", "Angel (F)" ] ) ),
+		[ 0, 1, 2, 3, 4, -1 ]
+	);
+	assert.deepEqual(
+		renewalGoodsCells( [ "SN_A_W_FOX", "SN_A_W_FUR", "SN_A_W_KNIGHT" ].map( name => ({ name }) ) ),
+		[ 0, 1, 2, -1 ]
+	);
+});
+
 test("ungendered goods flow two to a row, and a repeated sex starts a new pair row", () => {
 	assert.deepEqual( renewalGoodsCells( named( [ "Potion", "Scroll", "Stone" ] ) ), [ 0, 1, 2, -1 ] );
 	assert.deepEqual( renewalGoodsCells( named( [ "Hat (M)", "Hat (M)", "Hat (F)" ] ) ), [ 0, 2, 1, -1 ] );
@@ -707,5 +719,6 @@ test("one sex chosen flows its offers two to a row, with no empty partner cells"
 	// The Male filter listed every outfit alone on its row: one column.
 	const males = named( [ "Knight (M)", "Fairy (M)", "Pirate (M)", "Devil (M)", "Scarf" ] );
 	assert.deepEqual( renewalGoodsCells( males, {}, false ), [ 0, 1, 2, 3, 4 ] );
-	assert.deepEqual( renewalGoodsCells( males ), [ 0, -1, 1, -1, 2, -1, 3, -1, 4, -1 ], "All keeps the pair rows" );
+	// All lists no partner for any of them either, so it flows them too (#5856).
+	assert.deepEqual( renewalGoodsCells( males ), [ 0, 1, 2, 3, 4, -1 ], "no partner, no pair rows" );
 });

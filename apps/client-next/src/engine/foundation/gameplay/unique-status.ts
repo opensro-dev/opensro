@@ -122,10 +122,26 @@ export function uniqueNotifySavedBook(
 
 /*
 ================
+uniqueStatusState
+
+What a row's status column says: alive while a copy lives, dead once a
+death is on record, else waiting - not seen since the shard started.
+================
+*/
+export function uniqueStatusState( row: UniqueStatusRow ): "alive" | "dead" | "waiting" {
+	if ( row.alive ) return "alive";
+	return row.diedAtMs > 0 ? "dead" : "waiting";
+}
+
+/*
+================
 uniqueStatusRows
 
 The rows one tab shows: the marked ones on the Notify tab, the living
-or the dead on theirs. Alive first (a hunter's question), then the
+or the dead on theirs. Dead means a recorded death: the feed lists every
+unique the nests can spawn, and one not alive with no kill on record has
+not appeared since the shard started (uniqueStatusState), so the Dead tab
+leaves it out (owner, #5856). Alive first (a hunter's question), then the
 highest level, then the name.
 ================
 */
@@ -137,7 +153,7 @@ export function uniqueStatusRows(
 	const shown = rows.filter( ( row ) =>
 		tab === "all" ||
 		(tab === "alive" && row.alive) ||
-		(tab === "dead" && !row.alive) ||
+		(tab === "dead" && uniqueStatusState( row ) === "dead") ||
 		(tab === "notify" && marked.includes( row.refObjId ))
 	);
 	return [ ...shown ].sort( ( a, b ) =>

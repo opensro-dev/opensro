@@ -83,7 +83,11 @@ for ( const [width, height] of [ [ 1024, 768 ], [ 1920, 1080 ] ] ) {
 				const rows = scene?.controls.filter( c => c.id.startsWith( "ub-menu:" ) ) ?? [];
 				assert.equal( rows.length, 15 );
 				assert.equal( rows.find( c => c.id === "ub-menu:115" )?.disabled, true );
-				assert.equal( rows.find( c => c.id === "ub-menu:127" )?.disabled, true );
+				assert.notEqual(
+					rows.find( c => c.id === "ub-menu:127" )?.disabled,
+					true,
+					"the Title button opens its window"
+				);
 				f.ui.event( { kind: "key", code: "Escape" } );
 				scene = settle( f, 19000 );
 				assert.equal( scene?.controls.some( c => c.id.startsWith( "ub-menu:" ) ), false );

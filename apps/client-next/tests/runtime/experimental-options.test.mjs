@@ -594,6 +594,37 @@ test("profiles saved before the flips load with WebTransport, the SRO Macro and 
 	assert.equal( latest.options.chatTimestamps, true );
 });
 
+test("profiles saved before the Features menu load its six rows on; a choice under the current key is kept (#5856)", () => {
+	const {
+		storedExperimentalOptions,
+		EXPERIMENTAL_STORAGE_KEY,
+		FOURTH_EXPERIMENTAL_STORAGE_KEY,
+		PREVIOUS_EXPERIMENTAL_STORAGE_KEY,
+		SECOND_EXPERIMENTAL_STORAGE_KEY,
+		FIRST_EXPERIMENTAL_STORAGE_KEY
+	} = experimentalModule;
+	const storageOf = entries => {
+		const saved = new Map( entries );
+		return { getItem: key => saved.get( key ) ?? null };
+	};
+	const rows = [ "eventCalendar", "uniqueStatus", "uniqueHistory", "dynamicRanking", "jobHonor", "mainMenu" ];
+	const off = Object.fromEntries( [ ...rows.map( row => [ row, false ] ), [ "chatTimestamps", true ] ] );
+	for (
+		const key of [
+			FOURTH_EXPERIMENTAL_STORAGE_KEY,
+			PREVIOUS_EXPERIMENTAL_STORAGE_KEY,
+			SECOND_EXPERIMENTAL_STORAGE_KEY,
+			FIRST_EXPERIMENTAL_STORAGE_KEY
+		]
+	) {
+		const old = storedExperimentalOptions( storageOf( [ [ key, JSON.stringify( off ) ] ] ) );
+		for ( const row of rows ) assert.equal( old.options[row], true, `${key} ${row}` );
+		assert.equal( old.options.chatTimestamps, true, key );
+	}
+	const kept = storedExperimentalOptions( storageOf( [ [ EXPERIMENTAL_STORAGE_KEY, JSON.stringify( off ) ] ] ) );
+	for ( const row of rows ) assert.equal( kept.options[row], false, row );
+});
+
 test("job kill notices are on unless explicitly false and reach the worker's gameplay slice", () => {
 	for ( const value of [ undefined, null, {}, { jobKillNotices: 1 }, { jobKillNotices: "false" } ] ) {
 		assert.equal( experimentalOptions( value ).jobKillNotices, true );

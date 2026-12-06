@@ -10,6 +10,7 @@ serializing whole scenes.
 ===========================================================================
 */
 
+import { sameFeatureMenu } from "./feature-menu";
 import type { WorldCamera } from "@/engine/contracts/scene";
 import type { UiControl, UiHelpSource, UiQuad, UiSemantics } from "@/engine/contracts/ui";
 import { sameTextRun } from "@/engine/foundation/rendering/text-run";
@@ -156,8 +157,7 @@ export function sameUiSemantics( a: UiSemantics, b: UiSemantics ): boolean {
 		a.title !== b.title || a.message !== b.message || a.loading !== b.loading ||
 		a.loadingVisible !== b.loadingVisible || a.loadingStatus !== b.loadingStatus ||
 		a.loadingProgress !== b.loadingProgress || a.loadingError !== b.loadingError ||
-		a.titleCredit !== b.titleCredit || a.marketButton !== b.marketButton || a.marketOpen !== b.marketOpen ||
-		a.attendanceButton !== b.attendanceButton ||
+		a.titleCredit !== b.titleCredit || !sameFeatureMenu( a.featureMenu, b.featureMenu ) ||
 		!tuple( a.hudCorner, b.hudCorner ) || a.hudToolsTop !== b.hudToolsTop ||
 		a.controls.length !== b.controls.length
 	) return false;

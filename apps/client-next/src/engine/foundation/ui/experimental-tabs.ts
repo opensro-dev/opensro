@@ -438,31 +438,22 @@ export const EXPERIMENTAL_TABS = [
 					{
 						// Port-only, not native (#4961): the Unique
 						// History window over the shard's kill ledger;
-						// the row only adds its Main Menu entry and
+						// the row only adds its Features menu entry and
 						// window.
 						key: "uniqueHistory",
 						id: "experimental-unique-history",
 						label: "Unique history window",
-						description: "Main Menu: who killed each unique, and when."
+						description: "Features menu: who killed each unique, and when."
 					},
 					{
 						// Port-only, not native (#4960): the Dynamic
 						// Ranking window over the shard's roster and kill
-						// ledger; the row only adds its Main Menu entry
+						// ledger; the row only adds its Features menu entry
 						// and window.
 						key: "dynamicRanking",
 						id: "experimental-dynamic-ranking",
 						label: "Dynamic ranking window",
-						description: "Main Menu: top players by level and unique kills."
-					},
-					{
-						// Port-only, not native (#3529): the market has no
-						// native counterpart; the row only adds its System
-						// menu entry, over the shard's SRO_CONSIGNMENT switch.
-						key: "consignmentMarket",
-						id: "experimental-consignment-market",
-						label: "Consignment market",
-						description: "System menu: trade items while the seller is offline."
+						description: "Features menu: top players by level and unique kills."
 					},
 					{
 						key: "vHidesCompanions",
@@ -483,31 +474,22 @@ export const EXPERIMENTAL_TABS = [
 				rows: [
 					{
 						// Port-only, not native (#3532): the calendar has no
-						// native counterpart; the row only adds its System
+						// native counterpart; the row only adds its Features
 						// menu entry and window over the schedule feed.
 						key: "eventCalendar",
 						id: "experimental-event-calendar",
 						label: "Event calendar",
-						description: "System menu: this week's events, in server time."
+						description: "Features menu: this week's events, in server time."
 					},
 					{
 						// Port-only, not native (#4962): these entries have
-						// no native counterpart; the row only adds the Main
-						// Menu entries, over the shard's SRO_MAIN_MENU switch.
+						// no native counterpart; the row only adds the
+						// Features menu entries, over the shard's
+						// SRO_MAIN_MENU switch.
 						key: "mainMenu",
 						id: "experimental-main-menu",
-						label: "Main menu",
-						description: "Main menu: schedule, achievements and changelog."
-					},
-					{
-						// Port-only, not native (#4959): the entry has no
-						// native counterpart; the row only lists the Main
-						// Menu's Grant Name entry, opening the Title
-						// window, over the shard's SRO_GRANT_NAME switch.
-						key: "grantName",
-						id: "experimental-grant-name",
-						label: "Grant name",
-						description: "Main menu: your earned titles, and the one you wear."
+						label: "Achievements and changelog",
+						description: "Features menu: schedule, achievements and changelog."
 					},
 					{
 						// Port-only, not native (#3925): the title screens
@@ -520,20 +502,20 @@ export const EXPERIMENTAL_TABS = [
 					{
 						// Port-only, not native (#3530): the Job Honor Rank
 						// window over the honor feed; the row only adds its
-						// System menu entry and window.
+						// Features menu entry and window.
 						key: "jobHonor",
 						id: "experimental-job-honor",
 						label: "Job honor ranking",
-						description: "System menu: the job honor ranking and your standing."
+						description: "Features menu: the job honor ranking and your standing."
 					},
 					{
 						// Port-only, not native (#3255): the Attendance
 						// Calendar window over the attendance feed; the row
-						// only adds its System menu entry and window.
+						// only adds its Features menu entry and window.
 						key: "attendanceCalendar",
 						id: "experimental-attendance-calendar",
 						label: "Attendance calendar",
-						description: "System menu: monthly check-in and its rewards."
+						description: "Features menu: monthly check-in and its rewards."
 					}
 				]
 			},
