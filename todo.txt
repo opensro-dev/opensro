@@ -23,7 +23,7 @@ P0 - redundant effect assembly and particle graph compilation
     Verify: identical compatible effects share one ParticleGraphImage
     object; different topologies never share; eviction cannot invalidate
     another actor's image; shared storage charged once in byte accounting.
-[ ] character-models.ts + presentation-auxiliary.ts: reuse immutable
+[x] character-models.ts + presentation-auxiliary.ts: reuse immutable
     resources for effect assemblies. Effect assemblies are keyed
     effect:<gid>:<model> and always built with parts = [], yet each one
     reconstructs model/primitive objects and a full render plan. Keep the

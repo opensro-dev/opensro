@@ -249,6 +249,12 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 		usage: STORAGE_COPY
 	} );
 	let staging: GPUBuffer | undefined, stagingVertices = 0, blankState: GPUBuffer | undefined;
+	// Instance creation stages the image's initial state here and patches
+	// the random cursor in; writeBuffer copies the words as it is called,
+	// so one array, grown to the largest state seen, serves every creation
+	// instead of a fresh slice of the template per instance (thousands of
+	// identical state allocations in the 2026-12-07 heap window).
+	let stateUpload = new Uint32Array( 0 );
 	const table = particleRandomTable();
 	const tableBuffer = device.createBuffer( {
 		label: "particle-graph-random",
@@ -751,9 +757,10 @@ export function createParticleGraphs( ports: ParticleGraphPorts ) {
 		*/
 		create( image: ParticleGraphImage, cursor: number ): number {
 			const words = image.state.length, [page, offset] = place( words ), id = nextId++;
-			const state = image.state.slice();
-			state[ST_INDEX] = cursor;
-			device.queue.writeBuffer( page.buffer, offset * WORD_BYTES, state );
+			if ( stateUpload.length < words ) stateUpload = new Uint32Array( words );
+			stateUpload.set( image.state );
+			stateUpload[ST_INDEX] = cursor;
+			device.queue.writeBuffer( page.buffer, offset * WORD_BYTES, stateUpload.subarray( 0, words ) );
 			frames.claim( id );
 			const frame = frames.slot( id );
 			instances.set( id, { page, offset, words, image, plan: planOffset( image ), frame, step: -1 } );
