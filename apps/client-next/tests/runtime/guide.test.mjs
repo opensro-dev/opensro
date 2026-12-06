@@ -30,7 +30,9 @@ load
 async function load( path ) {
 	return import( sourceFileUrl( path ).href );
 }
-const { guideBootstrap, revealGuide, automaticGuide } = await load( "src/engine/foundation/gameplay/guide.ts" );
+const { guideBootstrap, revealGuide, automaticGuide, bubbleGuideBootstrap, dismissBubbleGuide } = await load(
+	"src/engine/foundation/gameplay/guide.ts"
+);
 const { guideTokens } = await load( "src/engine/foundation/ui/guide-content.ts" );
 const { createGuideResources } = await load( "src/engine/runtime/ui/guide/resources.ts" );
 const { createGameplay } = await load( "src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts" );
@@ -78,6 +80,34 @@ test("gameplay retains guide state only after successful native enqueue and rese
 	owner.bootstrap( { localPlayerEntry: { countryByte9c: 0 }, eventGuideStateMask: 0 } );
 	assert.equal( owner.take().guide.seenMask, 0 );
 });
+test("gameplay retains bubble state only after the ack enqueues and resets at bootstrap", () => {
+	let refuse = true;
+	const sent = [],
+		owner = createGameplay( f => {
+			if ( refuse ) throw Error( "closed transport" );
+			sent.push( f );
+		} );
+	const entry = { localPlayerEntry: { countryByte9c: 0 }, eventGuideStateMask: 0, bubbleGuideStateMask: 0 };
+	owner.bootstrap( entry );
+	owner.seed( { gid: 1, regionId: 0x62a7, x: 0, y: 0, z: 0, heading: 0 } );
+	assert.throws(
+		() => owner.command( { kind: "bubble-guide-dismiss", event: 2 }, 0, undefined ),
+		/closed transport/
+	);
+	assert.equal( owner.take().bubbleGuide.seenMask, 0 );
+	refuse = false;
+	owner.command( { kind: "bubble-guide-dismiss", event: 2 }, 0, undefined );
+	const view = owner.take();
+	assert.equal( view.bubbleGuide.seenMask, 2 );
+	assert.equal( view.guide.seenMask, 0, "the popup lane's bits never move" );
+	assert.equal( sent.length, 1 );
+	assert.equal( sent[0].opcode, 0x7fde );
+	assert.deepEqual( [ ...sent[0].payload ], [ 2, 0, 0, 0, 0, 0, 0, 0 ] );
+	owner.command( { kind: "bubble-guide-dismiss", event: 2 }, 0, undefined );
+	assert.equal( sent.length, 1, "an already-seen bubble acks nothing twice" );
+	owner.bootstrap( entry );
+	assert.equal( owner.take().bubbleGuide.seenMask, 0 );
+});
 test("local spawn retains server visual flags instead of synthesizing a beginner mark", () => {
 	const owner = createEntities();
 	owner.bootstrap( {
@@ -112,6 +142,28 @@ test("first entry acknowledges exact native mask once; durable re-entry preserve
 	);
 	assert.throws( () => guideBootstrap( { localPlayerEntry: { countryByte9c: 0 }, eventGuideStateMask: -1 } ) );
 	assert.throws( () => revealGuide( original, 22 ) );
+});
+test("beginner bubbles keep their own mask; a dismissal acks the full mask once", () => {
+	const state = bubbleGuideBootstrap( { bubbleGuideStateMask: 5 } );
+	assert.deepEqual( state, { seenMask: 5 } );
+	assert.equal( bubbleGuideBootstrap( {} ), undefined, "no server mask, no bubble plane" );
+	assert.throws( () => bubbleGuideBootstrap( { bubbleGuideStateMask: -1 } ) );
+	assert.throws( () => bubbleGuideBootstrap( { bubbleGuideStateMask: 1 << 21 } ) );
+	// Bit 0 is already seen: a repeated dismissal sends nothing.
+	assert.equal( dismissBubbleGuide( state, 1 ), null );
+	const next = dismissBubbleGuide( state, 2 );
+	assert.equal( next.frame.opcode, 0x7fde );
+	assert.deepEqual( [ ...next.frame.payload ], [ 7, 0, 0, 0, 0, 0, 0, 0 ] );
+	assert.equal( next.state.seenMask, 7 );
+	assert.equal( state.seenMask, 5, "the accepted state is a new snapshot" );
+	assert.equal( dismissBubbleGuide( next.state, 2 ), null );
+	assert.throws( () => dismissBubbleGuide( state, 0 ) );
+	assert.throws( () => dismissBubbleGuide( state, 22 ) );
+	// The stored mask returns through bootstrap exactly (relog memory).
+	assert.equal(
+		dismissBubbleGuide( bubbleGuideBootstrap( { bubbleGuideStateMask: next.state.seenMask } ), 2 ),
+		null
+	);
 });
 test("automatic guide scan preserves native precedence and novice-region edges", () => {
 	const facts = { moved: true, regionId: 0x62a7, monster: true, hp: 50, maxHp: 100 };

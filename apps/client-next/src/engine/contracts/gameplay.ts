@@ -321,6 +321,8 @@ export type GameplayCommand =
 	| { readonly kind: "cos-pickup"; readonly gid: number; readonly target: number; }
 	| { readonly kind: "cos-drop"; readonly gid: number; readonly slot: number; }
 	| { readonly kind: "guide-event"; readonly event: number; }
+	// Port-only beginner bubble (#5735): dismissing the bubble acks its bit.
+	| { readonly kind: "bubble-guide-dismiss"; readonly event: number; }
 	| { readonly kind: "storage-open"; readonly gid: number; }
 	// The fortress official (fortress.ts): the application window's status,
 	// then an application or withdrawal for one fortress.
@@ -1190,6 +1192,9 @@ export interface GameplayState extends MoverPublication {
 	readonly letters?: import("@/engine/foundation/gameplay/letters").LettersState;
 	readonly pkStatus?: import("@/engine/foundation/gameplay/pk-status").PkStatus;
 	readonly guide?: import("@/engine/foundation/gameplay/guide").GuideState;
+	// Port-only beginner bubbles (#5735): their own seen mask, never the
+	// popup lane's bits; absent when the server sent no bubble mask.
+	readonly bubbleGuide?: import("@/engine/foundation/gameplay/guide").BubbleGuideState;
 	readonly weather?: import("@/engine/foundation/gameplay/weather").WeatherOptions;
 	readonly alchemy?: import("./item-process").AlchemyState;
 	readonly gacha?: import("./item-process").GachaState;
