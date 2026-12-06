@@ -100,10 +100,10 @@ type gameplayPlane struct {
 	// honorFeed is the Job Honor ranking feed (nil when SRO_JOB_HONOR
 	// is off; wiring_jobhonor.go).
 	honorFeed *honorfeed.Service
-	// hotRouteSeen is the hour each session last heard the hot route
-	// announced (wiring_jobhonor.go's hotRouteTick; only used while
-	// honorFeed is built).
-	hotRouteSeen map[string]int64
+	// hotRouteSeen is the hour each character last heard the hot route
+	// announced, by character id (wiring_jobhonor.go's hotRouteTick;
+	// only used while honorFeed is built).
+	hotRouteSeen map[int64]int64
 	// honorBuffSeen is what each session's tier honor buffs were last
 	// reconciled against (wiring_jobhonor.go's honorBuffTick; only
 	// used while honorFeed is built).
