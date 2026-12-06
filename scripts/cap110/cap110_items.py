@@ -52,6 +52,8 @@ DEGREES = (10, 11)
 # build stages. Empty stages every degree of DEGREES; "10" leaves degree 11
 # out, so no degree-11 piece exists to drop, sell or reward.
 MAX_DEGREE_ENV = "SRO_MAX_ITEM_DEGREE"
+# An equipment codename's degree: ITEM_<race>_<kind>_<two digits>_...
+EQUIPMENT_DEGREE = re.compile(r"ITEM_(?:CH|EU)_[A-Z0-9]+_(\d{2})_")
 CLASSES_PER_DEGREE = 3
 RACES = ("0", "1")
 ARMOR_TYPES = ("1", "2", "3", "9", "10", "11")
@@ -142,6 +144,22 @@ def staged_degrees(env=None):
 	if not value.isdigit() or int(value) not in DEGREES:
 		raise ValueError(f"{MAX_DEGREE_ENV} names one of {DEGREES}, not {value!r}")
 	return tuple(degree for degree in DEGREES if degree <= int(value))
+
+
+# ================
+# within_staged_degrees
+#
+# Whether an equipment codename's degree is one this build stages: degrees
+# outside DEGREES (the native ones) always are, and any other code is no
+# equipment of a degree at all. Another import that stages later equipment
+# (the Battle Arena store's accessories) asks here, so SRO_MAX_ITEM_DEGREE
+# leaves no degree-11 piece anywhere in the tree (#5833).
+# ================
+def within_staged_degrees(code, env=None):
+	match = EQUIPMENT_DEGREE.match(code)
+	if match is None or int(match.group(1)) not in DEGREES:
+		return True
+	return int(match.group(1)) in staged_degrees(env)
 
 
 # ================

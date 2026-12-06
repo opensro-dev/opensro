@@ -47,8 +47,9 @@ whole, rows and text alike (the rewards join the questdata row, so a half
 row would pay nothing):
 
 	QNO_FW_GS1_001  its degree-10 weapons need SRO_CAP110_ITEMS
-	QNO_FW_RS1_001  its degree-11 weapons need SRO_CAP110_ITEMS, and its giver
-	                NPC_SD_M_AREA_SENMUTE stands only under SRO_ALEXANDRIA
+	QNO_FW_RS1_001  its degree-11 weapons need SRO_CAP110_ITEMS, inside
+	                SRO_MAX_ITEM_DEGREE, and its giver NPC_SD_M_AREA_SENMUTE
+	                stands only under SRO_ALEXANDRIA
 	the compiled    their quest items need SRO_FORGOTTEN_WORLD_ENTRY
 
 Everything follows the temple switch (SRO_CAP110_TEMPLE), the switch that
@@ -74,6 +75,7 @@ from content import arabia_quest_tables as arabia
 from cap110 import cap110_blue_berserk as blue
 from vsro import import_vsro_alexandria as tables
 from cap110 import cap110_item_import as item_import
+from cap110 import cap110_items as item_table
 from build import generate_forgotten_world_quests as compiled
 from content import god_import
 from content import later_items_import
@@ -90,6 +92,9 @@ FORMAT = "opensro-temple-quest-tables-v1"
 # owns is QUESTS.
 QUEST_CODE = re.compile(r"QNO_FW_(RB|BA|GS|RS)[12]_\d{3}(?!\d)")
 TEXT_FILE = "textquest.txt"
+# RS1's reward degree (its _11_SET_A_RARE weapon family,
+# forgotten_world_collection_quests.go); SRO_MAX_ITEM_DEGREE can leave it out.
+DEGREE_11 = 11
 TEXT_SOURCES = ("textquest_queststring.txt", "textquest_speech&name.txt", "textquest_otherstring.txt")
 CONTENTS_COLUMNS = 13
 # Table, the column naming a row, and whether a row belongs to the quests by its
@@ -123,13 +128,16 @@ COLLECTION_QUESTS = (
 	TempleQuest("QNO_FW_RB1_001", ("NPC_KT_DESIGNER",)),
 	TempleQuest("QNO_FW_BA1_001", ("NPC_KT_MINISTER",)),
 	TempleQuest("QNO_FW_GS1_001", ("NPC_KT_GUILD",), ("items",)),
-	TempleQuest("QNO_FW_RS1_001", ("NPC_SD_M_AREA_SENMUTE",), ("alexandria", "items")),
+	TempleQuest("QNO_FW_RS1_001", ("NPC_SD_M_AREA_SENMUTE",), ("alexandria", "items", "degree11")),
 )
 
 # Switch name -> the owner's own test: SRO_ALEXANDRIA places Senmute,
-# SRO_CAP110_ITEMS stages the degree 10/11 weapons, SRO_FORGOTTEN_WORLD_ENTRY
-# the compiled quests' items (temple_quest_items_import.py).
-SWITCHES = {"alexandria": tables.flag_enabled, "items": item_import.enabled, "entry": god_import.entry_enabled}
+# SRO_CAP110_ITEMS stages the degree 10/11 weapons and SRO_MAX_ITEM_DEGREE
+# caps which of those degrees it stages (#5833: a degree-11 reward the build
+# left out stopped the GameWorld at boot), SRO_FORGOTTEN_WORLD_ENTRY the
+# compiled quests' items (temple_quest_items_import.py).
+SWITCHES = {"alexandria": tables.flag_enabled, "items": item_import.enabled, "entry": god_import.entry_enabled,
+	"degree11": lambda env=None: DEGREE_11 in item_table.staged_degrees(env)}
 
 
 # ================

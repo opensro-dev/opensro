@@ -148,6 +148,21 @@ class WeaponTests(unittest.TestCase):
 		self.assertEqual([row[items.CODENAME] for row in added], ["ITEM_CH_SWORD_10_A"])
 
 	# ================
+	# test_other_imports_ask_the_degree_limit
+	#
+	# The Battle Arena store's later accessories carry their own degree:
+	# under the limit a degree-11 ring stages nowhere; native degrees and
+	# non-equipment codes always pass.
+	# ================
+	def test_other_imports_ask_the_degree_limit(self):
+		capped = {items.MAX_DEGREE_ENV: "10"}
+		self.assertFalse(items.within_staged_degrees("ITEM_CH_RING_11_SET_A_RARE", capped))
+		self.assertTrue(items.within_staged_degrees("ITEM_CH_RING_10_SET_A", capped))
+		self.assertTrue(items.within_staged_degrees("ITEM_EU_EARRING_09_B_RARE", capped))
+		self.assertTrue(items.within_staged_degrees("ITEM_ETC_ARENA_COIN", capped))
+		self.assertTrue(items.within_staged_degrees("ITEM_CH_RING_11_SET_A_RARE", {items.MAX_DEGREE_ENV: ""}))
+
+	# ================
 	# test_published_weapon_ids_survive_expanding_the_import
 	# ================
 	def test_published_weapon_ids_survive_expanding_the_import(self):
