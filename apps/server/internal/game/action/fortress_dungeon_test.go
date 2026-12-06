@@ -673,4 +673,15 @@ func TestDungeonEnterTransferFailureRefunds(t *testing.T) {
 	if snapshot.Inside != 0 {
 		t.Fatalf("inside after failed entry = %d, want 0", snapshot.Inside)
 	}
+	if d.rt.Fortresses.DungeonEntrantPaid(testDivision, fortressTaxTestID, d.character.Name) {
+		t.Fatal("the refunded entry still reads paid - the retry would enter free")
+	}
+	admitDungeonEntrant(t, d)
+	entered := []byte{siege.ActionDungeonEnter, 1}
+	if got := dungeonAnswer(t, d, siege.ActionDungeonEnter, fortressTaxTestID); !bytes.Equal(got, entered) {
+		t.Fatalf("retry after the refund = %x, want %x", got, entered)
+	}
+	if gold, points := dungeonGuildBalances(t, d); gold != 600_000 || points != 3_000 {
+		t.Fatalf("guild after the retry = %d gold, %d points; want the entry charged again", gold, points)
+	}
 }
