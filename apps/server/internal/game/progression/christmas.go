@@ -60,7 +60,7 @@ In any other mode it is off, so two Christmas events never share a window
 */
 func ChristmasEventFromEnv() ChristmasEvent {
 	event := seasonalEventFromEnv(EnvChristmasEvent, EnvChristmasEventWindow)
-	if ChristmasModeFromEnv() != ChristmasModeWinter {
+	if !ChristmasModeFromEnv().RunsWinter() {
 		event.enabled = false
 	}
 	return ChristmasEvent{SeasonalEvent: event, weekly: switchOn(os.Getenv(EnvChristmasWeeklyGifts))}

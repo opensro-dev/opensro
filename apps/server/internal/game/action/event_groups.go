@@ -163,17 +163,26 @@ changes go out.
 ================
 */
 func (rt *Runtime) seasonalGroups() [6]seasonalGroups {
+	// In mode full both Christmas events run (progression/christmas_mode.go):
+	// the winter event's rows own the snowfall and the decoration and add
+	// the carols, and the 2006 event's rows stand down, so no group is
+	// driven twice.
+	full := rt.Christmas.Enabled() && rt.SoOkChristmas.Enabled()
+	winterGroups, winterCount := [2]uint32{ChristmasDecorationEventGroup}, 1
+	if full {
+		winterGroups, winterCount = [2]uint32{ChristmasDecorationEventGroup, ChristmasTownCarolsEventGroup}, 2
+	}
+	sookAlone := rt.SoOkChristmas.Enabled() && !full
 	return [6]seasonalGroups{
 		{enabled: rt.Halloween.Enabled(), span: halloweenWindow, groups: [2]uint32{HalloweenEventGroup}, count: 1, watch: &rt.halloweenGroups},
 		// The native group falls only during a snowfall (its snow and its
 		// start and end lines); the decoration stands the whole window.
 		{enabled: rt.Christmas.Enabled(), span: christmasSnowfall, groups: [2]uint32{ChristmasEventGroup}, count: 1, watch: &rt.christmasSnow},
-		{enabled: rt.Christmas.Enabled(), span: christmasWindow, groups: [2]uint32{ChristmasDecorationEventGroup}, count: 1, watch: &rt.christmasGroups},
-		// So-Ok's Christmas Gift: the winter event's snowfalls; the
-		// decoration and the town carols the whole window. The two
-		// Christmas events never run together (progression/christmas_mode.go).
-		{enabled: rt.SoOkChristmas.Enabled(), span: sookChristmasSnowfall, groups: [2]uint32{ChristmasEventGroup}, count: 1, watch: &rt.sookChristmasSnow},
-		{enabled: rt.SoOkChristmas.Enabled(), span: sookChristmasWindow, groups: [2]uint32{ChristmasDecorationEventGroup, ChristmasTownCarolsEventGroup}, count: 2, watch: &rt.sookChristmasGroups},
+		{enabled: rt.Christmas.Enabled(), span: christmasWindow, groups: winterGroups, count: winterCount, watch: &rt.christmasGroups},
+		// So-Ok's Christmas Gift alone: the winter event's snowfalls; the
+		// decoration and the town carols the whole window.
+		{enabled: sookAlone, span: sookChristmasSnowfall, groups: [2]uint32{ChristmasEventGroup}, count: 1, watch: &rt.sookChristmasSnow},
+		{enabled: sookAlone, span: sookChristmasWindow, groups: [2]uint32{ChristmasDecorationEventGroup, ChristmasTownCarolsEventGroup}, count: 2, watch: &rt.sookChristmasGroups},
 		// The decoration alone: the towns' layer and carols, no snow.
 		{enabled: rt.ChristmasDecoration.Enabled(), span: christmasDecorationWindow, groups: [2]uint32{ChristmasDecorationEventGroup, ChristmasTownCarolsEventGroup}, count: 2, watch: &rt.christmasDecorationGroups},
 	}
@@ -191,7 +200,9 @@ func (rt *Runtime) EntryEventGroups() []uint32 {
 	var out []uint32
 	now := rt.Now()
 	for _, seasonal := range rt.seasonalGroups() {
-		if rt.seasonalSpanActive(seasonal.span, now) {
+		// A row that stands down (the 2006 event's rows in mode full)
+		// lists nothing, as advanceEventGroups sends nothing for it.
+		if seasonal.enabled && rt.seasonalSpanActive(seasonal.span, now) {
 			out = append(out, seasonal.groups[:seasonal.count]...)
 		}
 	}
