@@ -448,7 +448,7 @@ export async function codeHashAndDigests( entry, repositoryRoot = rebuildRoot, o
 		hash.update( relative ).update( "\0" ).update( key.digest ).update( "\0" );
 		digests.push( [ relative, key.digest ] );
 	}
-	digests.sort( ( left, right ) => (left[0] < right[0] ? -1 : left[0] > right[0] ? 1 : 0) );
+	digests.sort( compareDigestPairs );
 	return { hash: hash.digest( "hex" ), digests };
 }
 
@@ -461,6 +461,18 @@ The [path, digest] pairs of codeHashAndDigests, without the hash.
 */
 export async function codeFileDigests( entry, repositoryRoot = rebuildRoot, omit = [] ) {
 	return (await codeHashAndDigests( entry, repositoryRoot, omit )).digests;
+}
+
+/*
+================
+compareDigestPairs
+
+[path, digest] pairs in path order: the order a record's key parts are
+kept in, here and in graph/action.mjs.
+================
+*/
+export function compareDigestPairs( left, right ) {
+	return left[0] < right[0] ? -1 : left[0] > right[0] ? 1 : 0;
 }
 
 /*
@@ -534,7 +546,7 @@ export async function exportsHashAndDigests( seeds, repositoryRoot = rebuildRoot
 		hash.update( relative ).update( "\0" ).update( key.digest ).update( "\0" );
 		digests.push( [ relative, key.digest ] );
 	}
-	digests.sort( ( left, right ) => (left[0] < right[0] ? -1 : left[0] > right[0] ? 1 : 0) );
+	digests.sort( compareDigestPairs );
 	return { hash: hash.digest( "hex" ), digests };
 }
 

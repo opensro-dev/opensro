@@ -71,8 +71,8 @@ export const RECORD_VERSION = 1;
 // report (wasteReport.mjs) diffs a rerun against the run it replaced.
 export const BY_NAME_FORMAT = "sro-action-by-name";
 export const BY_NAME_VERSION = 1;
-// The folder of those by-name notes, under the store root.
-const BY_NAME_FOLDER = "by-name";
+// The folder of those by-name notes, under the store root (wasteReport.mjs reads them).
+export const BY_NAME_FOLDER = "by-name";
 // Records are named by key and objects by content, so trees may share them
 // (generatedRoot.mjs sharedCachePath).
 export const DEFAULT_STORE_ROOT = sharedCachePath( "actions", buildStatePath( "actions" ) );

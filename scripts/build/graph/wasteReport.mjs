@@ -27,11 +27,12 @@ first build and a rerun only an output tamper explains stay silent.
 
 ===========================================================================
 */
-import { readdir, writeFile } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
 import path from "node:path";
 import { generatedPath } from "../../lib/generatedRoot.mjs";
+import { publishBytesAtomically } from "../shared/atomicPublish.mjs";
 import { readJsonOrUndefined } from "../shared/jsonOut.mjs";
-import { BY_NAME_FORMAT, BY_NAME_VERSION } from "./store.mjs";
+import { BY_NAME_FOLDER, BY_NAME_FORMAT, BY_NAME_VERSION } from "./store.mjs";
 
 // The evidence file's name in the generated root, beside the claim
 // audit's (publicationAudit.mjs unclaimed-assets.json).
@@ -39,8 +40,6 @@ const WASTE_REPORT_NAME = "build-waste.json";
 // The evidence file's format tag and version.
 const WASTE_REPORT_FORMAT = "sro-build-waste";
 const WASTE_REPORT_VERSION = 1;
-// The store folder holding the by-name run notes (store.mjs byNamePath).
-const BY_NAME_FOLDER = "by-name";
 // How many moved parts one summary row names before the rest are a count.
 const MAX_MOVED_SHOWN = 5;
 // Decimal places a row's seconds keep in the evidence file.
@@ -219,7 +218,7 @@ export async function writeWasteReport( rows ) {
 		rows: rounded
 	};
 	const file = generatedPath( WASTE_REPORT_NAME );
-	await writeFile( file, `${JSON.stringify( report, null, "\t" )}\n` );
+	await publishBytesAtomically( file, Buffer.from( `${JSON.stringify( report, null, "\t" )}\n` ), { claim: false } );
 	return file;
 }
 

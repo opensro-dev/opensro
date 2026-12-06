@@ -43,6 +43,7 @@ cannot name in another worktree could not be checked there.
 ===========================================================================
 */
 import path from "node:path";
+import { compareDigestPairs } from "../shared/codeStamp.mjs";
 import { sha256Hex } from "../shared/hash.mjs";
 import { GAME_READ, SETTING_READ, VARIANT_READ, TOOLCHAIN_READ } from "./reads.mjs";
 
@@ -262,9 +263,6 @@ export async function actionKeyParts( action, { hashInput, codeHashOf, codeDiges
 		code.push( [ entry, await codeHashOf( entry ) ] );
 		for ( const [file, digest] of await codeDigestsOf( entry ) ) filesByName.set( file, digest );
 	}
-	const codeFiles = [ ...filesByName ].sort( (
-		left,
-		right
-	) => (left[0] < right[0] ? -1 : left[0] > right[0] ? 1 : 0) );
+	const codeFiles = [ ...filesByName ].sort( compareDigestPairs );
 	return { inputs, code, codeFiles, params: action.params };
 }

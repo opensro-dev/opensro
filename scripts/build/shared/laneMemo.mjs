@@ -668,7 +668,11 @@ function laneMovedParts( previous, current, inputs ) {
 		if ( before.settings !== after.settings ) moved.push( "settings" );
 	}
 	if ( before.roots !== after.roots ) moved.push( inputs.key ? "roots/key" : "roots" );
-	for ( const file of movedPairNames( before.codeFiles, after.codeFiles ) ) moved.push( `code file ${file}` );
+	// A record from before codeFiles names no file: its code move stays
+	// unnamed rather than naming every file the lane now counts.
+	if ( Array.isArray( before.codeFiles ) && Array.isArray( after.codeFiles ) ) {
+		for ( const file of movedPairNames( before.codeFiles, after.codeFiles ) ) moved.push( `code file ${file}` );
+	}
 	const beforeSignatures = new Map( (previous.outputs ?? []).map( row => [ row[0], row.join( "|" ) ] ) );
 	for ( const row of current.outputs ?? [] ) {
 		const signature = beforeSignatures.get( row[0] );

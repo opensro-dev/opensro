@@ -207,7 +207,7 @@ async function laneFixture( t ) {
 		abandonPublication();
 		await rm( root, { recursive: true, force: true } );
 	} );
-	return { memo, module, output };
+	return { memo, module, output, memoRoot };
 }
 
 /*
@@ -261,4 +261,25 @@ test("a lane that runs again over the same bytes reports the code file that move
 	await third.lane( "lane", inputs, produce( counter ) );
 	assert.equal( counter.runs, 3 );
 	assert.deepEqual( third.wasted, [] );
+});
+
+test("a lane record from before code files names none of them on its first rerun", async t => {
+	const { memo, module, memoRoot } = await laneFixture( t );
+	const counter = { runs: 0 }, inputs = { seeds: seedsOf( module ) };
+	const first = memo();
+	await first.lane( "lane", inputs, produce( counter ) );
+	await first.commit();
+
+	// The record as a build from before codeFiles wrote it: digests of
+	// the outputs and result, but no file digests for the code.
+	const recordFile = path.join( memoRoot, "lane.json" );
+	const record = JSON.parse( await readFile( recordFile, "utf8" ) );
+	delete record.parts.codeFiles;
+	await writeFile( recordFile, JSON.stringify( record ) );
+
+	await writeFile( module, "export const step = 2;\n" );
+	const second = memo();
+	await second.lane( "lane", inputs, produce( counter ) );
+	assert.equal( counter.runs, 2 );
+	assert.deepEqual( second.wasted, [], "no file can be named, so no row overstates the move" );
 });
