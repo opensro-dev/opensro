@@ -15,7 +15,7 @@ Evidence base:
   graph image append() at particle-graph-image.ts:277 (49.7 MB).
 
 P0 - redundant effect assembly and particle graph compilation
-[ ] character-render-plan.ts: share compiled particle graph images.
+[x] character-render-plan.ts: share compiled particle graph images.
     Cache key must cover BOTH inputs of createParticleGraphPlan: the graph
     source (model.particleGraph) and the primitive topology
     (model.primitives). character-budget.ts CharacterPlanCaches is the
@@ -31,12 +31,12 @@ P0 - redundant effect assembly and particle graph compilation
     base model's immutable topology + compiled graph image underneath.
     Empty assemblies must keep canonical topology identity so the graph
     image cache above can actually hit.
-[ ] particle-graph-image.ts f32Bits: eliminate per-value allocation.
+[x] particle-graph-image.ts f32Bits: eliminate per-value allocation.
     f32Bits() builds a Float32Array, a Uint32Array and a backing buffer
     per converted float (append() = 1.15M attributed allocations in the
     window). Use one writer-owned scratch buffer, as particle-graphs.ts
     already does with its DataView bits() helper.
-[ ] particle-graph-image.ts createParticleGraphImage: write directly
+[x] particle-graph-image.ts createParticleGraphImage: write directly
     into typed storage instead of building temporary word arrays
     (writer.words number[] -> Uint32Array.from at the end). Removes the
     temporary representation and the Uint32Array.from subtree
