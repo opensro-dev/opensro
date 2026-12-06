@@ -224,7 +224,13 @@ type Deps struct {
 	AdmitCharacterSession  func(divisionID, characterName string, session uint64) error
 	// SpiritSkills names the skills the character's worn, awake Devil's
 	// Spirit lends at entry (port-only, SRO_NASRUN, #4384); nil lends none.
-	SpiritSkills                 func(divisionID string, character *Character) []uint32
+	SpiritSkills func(divisionID string, character *Character) []uint32
+	// SpiritSocket tells the bootstrap the shard runs the Devil's Spirit
+	// feature (SRO_NASRUN, #4384): the spirit skills field is then named
+	// even when no Spirit lends any, so the client lays out the fifth
+	// avatar socket (#5933). False leaves the field absent, the native
+	// four-socket entry.
+	SpiritSocket                 bool
 	RetireCharacterSession       func(divisionID, characterName string, session uint64)
 	EntryActionSpeed             func(divisionID, characterName string) float32
 	EntryCompanionActionSpeed    func(division string, character *Character, pet *CharacterCOS) float32

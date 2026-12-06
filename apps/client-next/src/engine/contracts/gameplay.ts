@@ -1253,6 +1253,9 @@ export interface GameplayState extends MoverPublication {
 	readonly skills?: readonly number[];
 	// Port-only (SRO_NASRUN, #4384): the worn Devil's Spirit's lent skills.
 	readonly spiritSkills?: readonly number[];
+	// Port-only (SRO_NASRUN, #4384): the shard runs the Devil's Spirit
+	// feature, so the avatar tab lays out the fifth socket (#5933).
+	readonly spiritSocket?: boolean;
 	readonly quickSlots?: readonly import("@/engine/foundation/gameplay/quickslots").QuickSlot[];
 	readonly cosRecords?: readonly CosRecord[];
 	readonly selectedCosGid?: number;

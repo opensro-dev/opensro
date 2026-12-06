@@ -199,3 +199,30 @@ func TestBootstrapRestoresLentSpiritSkillCooldowns(t *testing.T) {
 		t.Fatalf("an unworn Spirit's timer leaked: %+v", result.SkillCooldowns)
 	}
 }
+
+/*
+================
+TestBootstrapNamesTheSpiritSocketSwitch
+
+Port-only (SRO_NASRUN, #5933): with the switch on, the entry names the
+spirit skills field even when no Spirit lends any, so the client can
+follow the switch and lay out the fifth avatar socket; off, the field
+stays absent and the entry is the native one.
+================
+*/
+func TestBootstrapNamesTheSpiritSocketSwitch(t *testing.T) {
+	character := chinaSpearman()
+	deps := testDeps(character)
+	if result := Build(deps, BootstrapRequest{CharacterName: character.Name}); result.SpiritSkills != nil {
+		t.Fatalf("switch off named skills: %+v", result.SpiritSkills)
+	}
+	deps.SpiritSocket = true
+	result := Build(deps, BootstrapRequest{CharacterName: character.Name})
+	if result.SpiritSkills == nil || len(result.SpiritSkills) != 0 {
+		t.Fatalf("switch on lent nothing: %+v", result.SpiritSkills)
+	}
+	deps.SpiritSkills = func(string, *Character) []uint32 { return []uint32{31275} }
+	if result = Build(deps, BootstrapRequest{CharacterName: character.Name}); !reflect.DeepEqual(result.SpiritSkills, []uint32{31275}) {
+		t.Fatalf("switch on lent: %+v", result.SpiritSkills)
+	}
+}

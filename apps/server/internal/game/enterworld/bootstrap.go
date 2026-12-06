@@ -350,6 +350,12 @@ func buildCharacterProjection(deps *Deps, divisionID string, character *Characte
 		_, academyMember = deps.TrainingCamps.CampOfCharacter(divisionID, character.ID)
 	}
 	spiritSkills := entrySpiritSkills(deps, divisionID, character)
+	// The switch itself is the entry's word (SpiritSocket): with it on,
+	// the field is named even when nothing is lent, so the client can
+	// follow the switch rather than the bag (#5933).
+	if spiritSkills == nil && deps.SpiritSocket {
+		spiritSkills = []uint32{}
+	}
 	return &BootstrapResult{
 		NativeResult:            nativeResultSuccess,
 		DivisionID:              divisionID,

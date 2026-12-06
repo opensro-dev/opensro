@@ -128,7 +128,6 @@ import {
 	isAvatarItem,
 	isBalloonItem,
 	isDormantSpirit,
-	isSpiritItem,
 	SPIRIT_SLOT,
 	SPIRIT_SOCKET
 } from "@/engine/foundation/gameplay/avatar-socket";
@@ -18041,16 +18040,14 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						const sockets = Object.values( equipment ).filter( n => n.id >= 113 && n.id <= 116 )
 							.sort( ( a, b ) => a.id - b.id )
 							.map( node => ({ type: node.id - 112, r: authoredRect( node, ex, ey ) }) );
-						// Port-only, not native (SRO_NASRUN, #3456, #4384): a Devil's
-						// Spirit, worn or carried, gets the later clients' fifth socket
-						// under the dress (GDR_AVATAR_SLOT_05, spirit-skills.ts), so a
-						// player holding one sees where it goes (#4364). The v1.150
-						// layout has no node for it; only a server with the switch on
-						// grants a Spirit, so a native shard draws four.
-						const spiritShown = sockets.length === 4 && (
-							game?.avatarInventory?.some( i => isSpiritItem( i.typeFlags ) ) ||
-							game?.inventory.some( i => isSpiritItem( i.typeFlags ) )
-						);
+						// Port-only, not native (SRO_NASRUN, #3456, #4384): the
+						// later clients lay out the fifth socket under the dress
+						// (GDR_AVATAR_SLOT_05, spirit-skills.ts) whenever the
+						// avatar tab shows, so a shard with the switch on draws
+						// it empty or filled (#5933); the bootstrap names the
+						// switch (spiritSocket), never the bag. The v1.150 layout
+						// has no node for it, so a native shard draws four.
+						const spiritShown = sockets.length === 4 && game?.spiritSocket === true;
 						if ( spiritShown ) {
 							sockets.push( {
 								type: SPIRIT_SOCKET,
