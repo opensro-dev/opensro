@@ -211,13 +211,7 @@ class Cap110MonstersTest(unittest.TestCase):
 				"tactics_id": 1, "hive_id": 1, "x": 1.0, "y": 0.0, "z": 2.0, "radius": 400, "generate_radius": 300,
 				"max_total_count": 4, "delay_min": 6, "delay_max": 8, "respawn": 1, "direction_unsigned": 0,
 				"champion_percent": 0, "nest_flag": 0, "hive_flag": 0, "spawn_type": 0}
-		tactics = {1: {"dwTacticsID": 1, "dwObjID": 7, "btAIQoS": 0, "nMaxStamina": 0, "btMaxStaminaVariance": 0,
-			"nSightRange": 130, "btAggressType": 0, "AggressData": 0, "btChangeTarget": 2, "btHelpRequestTo": 0,
-			"btHelpResponseTo": 0, "btBattleStyle": 0, "BattleStyleData": 0, "btDiversionBasis": 0, "btDiversionKeepBasis": 0,
-			"btKeepDistance": 0, "KeepDistanceData": 0, "btTraceType": 0, "btTraceBoundary": 0, "TraceData": 0,
-			"btHomingType": 0, "HomingData": 0, "btAggressTypeOnHoming": 0, "btFleeType": 0, "dwChampionTacticsID": 0,
-			"AdditionOptionFlag": 0, **{f"DiversionBasisData{i}": 0 for i in range(1, 9)},
-			**{f"DiversionKeepBasisData{i}": 0 for i in range(1, 9)}}}
+		tactics = self.tactics_fixture()
 		hives = {1: {"dwOverwriteMaxTotalCount": 0, "btKeepMonsterCountType": 0}}
 		spawns = [spawn(1, "MOB_SD_FIELD", 1, 100), spawn(2, "MOB_SD_TOMB", 57, 29631), spawn(3, "MOB_SD_TOMB", 58, 31423)]
 		refs = {"MOB_SD_FIELD": 1, "MOB_SD_TOMB": 2}
@@ -347,13 +341,7 @@ class Cap110MonstersTest(unittest.TestCase):
 		legacy = monsters.select_field_references(later, {"MOB_SD_FIELD", "MOB_SD_TOMB", "MOB_SD_LOW"}, {"MOB_SD_TOMB"})
 		claims = self.family_claims(spawns, (monsters.FIELD_FAMILY, monsters.TOMB_FAMILY))
 		self.assertEqual(monsters.select_references(later, claims), legacy)
-		tactics = {1: {"dwTacticsID": 1, "dwObjID": 7, "btAIQoS": 0, "nMaxStamina": 0, "btMaxStaminaVariance": 0,
-			"nSightRange": 130, "btAggressType": 0, "AggressData": 0, "btChangeTarget": 2, "btHelpRequestTo": 0,
-			"btHelpResponseTo": 0, "btBattleStyle": 0, "BattleStyleData": 0, "btDiversionBasis": 0, "btDiversionKeepBasis": 0,
-			"btKeepDistance": 0, "KeepDistanceData": 0, "btTraceType": 0, "btTraceBoundary": 0, "TraceData": 0,
-			"btHomingType": 0, "HomingData": 0, "btAggressTypeOnHoming": 0, "btFleeType": 0, "dwChampionTacticsID": 0,
-			"AdditionOptionFlag": 0, **{f"DiversionBasisData{i}": 0 for i in range(1, 9)},
-			**{f"DiversionKeepBasisData{i}": 0 for i in range(1, 9)}}}
+		tactics = self.tactics_fixture()
 		hives = {1: {"dwOverwriteMaxTotalCount": 0, "btKeepMonsterCountType": 0}}
 		refs = {"MOB_SD_FIELD": 1, "MOB_SD_TOMB": 2, "MOB_SD_LOW": 3}
 		general_field = monsters.project_population(spawns, refs, tactics, hives, monsters.FIELD_FAMILY["Worlds"],
@@ -362,6 +350,20 @@ class Cap110MonstersTest(unittest.TestCase):
 		general_tomb = monsters.project_population(spawns, refs, tactics, hives, monsters.TOMB_FAMILY["Worlds"],
 			strict=True, codes=monsters.family_codes(spawns, monsters.TOMB_FAMILY))
 		self.assertEqual(general_tomb, monsters.project_population(spawns, refs, tactics, hives, monsters.TOMB_WORLDS, strict=True))
+
+	# ================
+	# test_field_population_keeps_its_own_species
+	#
+	# Another family's species standing in the field world (the Qin-Shi
+	# quest clones) stay out of the field file even when admitted (#5841).
+	# ================
+	def test_field_population_keeps_its_own_species(self):
+		spawns = [self.nest_fixture(1, "MOB_SD_FIELD"), self.nest_fixture(2, "MOB_QT_01_ROCKY_CLON2")]
+		tactics = self.tactics_fixture()
+		hives = {1: {"dwOverwriteMaxTotalCount": 0, "btKeepMonsterCountType": 0}}
+		refs = {"MOB_SD_FIELD": 1, "MOB_QT_01_ROCKY_CLON2": 2}
+		population = monsters.field_population(spawns, refs, tactics, hives)
+		self.assertEqual([row["Codename"] for row in population["Rows"]], ["MOB_SD_FIELD"])
 
 	# ================
 	# test_family_switches_require_the_field_flag
