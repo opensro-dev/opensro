@@ -36,7 +36,7 @@ const (
 	// fortressCodeLength is the fortress code's length in that codename.
 	fortressCodeLength = 2
 	// nativeFortressCode is the one fortress the v1.150 data places;
-	// the others are build imports (Bandit always, Hotan and
+	// the others are build imports (Bandit, Hotan and
 	// Constantinople behind their SRO_FORT_* switches).
 	nativeFortressCode = "JA"
 	// footingProbeOffset is how far east of a structure's centre the

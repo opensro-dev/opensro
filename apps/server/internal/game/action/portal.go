@@ -283,7 +283,7 @@ func (rt *Runtime) ConfigurePortals(dir string) error {
 	}
 	for i := range rt.NpcRoster {
 		for _, row := range fortresses {
-			if rt.NpcRoster[i].Codename == row.OfficialNpc {
+			if !row.Off && rt.NpcRoster[i].Codename == row.OfficialNpc {
 				rt.NpcRoster[i].TalkFlags |= simulation.NpcTalkFlagFortressOfficial
 			}
 		}

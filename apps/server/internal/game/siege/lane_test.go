@@ -86,6 +86,35 @@ func TestLaneRunsAWarWednesday(t *testing.T) {
 
 /*
 ================
+TestLaneWithEveryFortressOffSendsNothing
+
+#5322: with every fortress switched off there is no fortress war. The
+same Wednesday that sends the war's notices and edges above sends
+nothing, and no period opens.
+================
+*/
+func TestLaneWithEveryFortressOffSendsNothing(t *testing.T) {
+	loc := time.FixedZone("shard", 8*3600)
+	authority := fortress.New([]fortress.Catalog{{ID: 1, CodeName: "FORTRESS_JANGAN", Off: true}})
+	lane, err := NewLane(LaneConfig{Division: "d", Fortresses: authority, Location: loc,
+		Holder: func(id int64) FortressHolder { return FortressHolder{Name: "Owners", GuildID: uint32(id)} }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Date(2026, 10, 7, 9, 0, 0, 0, loc).UnixMilli()
+	end := time.Date(2026, 10, 7, 23, 59, 59, 0, loc).UnixMilli()
+	for second := start; second <= end; second += 1000 {
+		if out := lane.Tick(second); len(out) != 0 {
+			t.Fatalf("every fortress off sent %+v", out)
+		}
+	}
+	if authority.WarActive("d") || authority.Periods("d") != 0 {
+		t.Fatalf("periods opened: %v", authority.Periods("d"))
+	}
+}
+
+/*
+================
 TestLaneBootSettlesATemporaryHolder
 
 A shard booting outside a war with a fortress still temporarily held

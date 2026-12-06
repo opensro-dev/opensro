@@ -314,10 +314,20 @@ var Settings = []Setting{
 	// Port-only, not native: the Hotan fortress from the v1.188 client
 	// (enterworld/fortressdata.go, #3886). Build and server read the
 	// same switch; off leaves every imported row out of the build. Not
-	// a catalogue setting, as Constantinople. The Bandit fortress has
-	// no row here: it is later-native content the game ships (#3586),
-	// so it stands in every build and needs no switch.
+	// a catalogue setting, as Constantinople.
 	{Env: "SRO_FORT_HOTAN", NomadVar: "fort_hotan", Default: "off"},
+	// Port-only, not native: Jangan's fortress switch (#5322). The
+	// v1.150 shard always runs it, so "on" is native; "off" is an
+	// operator's choice for a shard too small for its war. Server only:
+	// the fortress's data is the v1.150 client's. Off, the fortress is
+	// not registered and its stored state is parked, not deleted
+	// (monster/later_fortresses.go).
+	{Env: "SRO_FORT_JANGAN", NomadVar: "fort_jangan", Default: "on"},
+	// Port-only, not native: the Bandit fortress by Jangan from the
+	// v1.188 client (#3586, #5322). Build and server read the same
+	// switch, as Hotan's. Off by default since #5322: a shard that wants
+	// the Bandit fortress sets it on (docs/features/LATER_FORTRESSES.md).
+	{Env: "SRO_FORT_BIJEOKDAN", NomadVar: "fort_bijeokdan", Default: "off"},
 	// Port-only, not native: the export-world areas from the pinned
 	// content archive (#3329). Build and server read the same switch;
 	// off leaves every imported row out of the build and the areas'

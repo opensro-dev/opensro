@@ -24,6 +24,7 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/world/fortress"
 	"opensro.online/server/internal/game/world/instance"
+	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/muhan"
 	"opensro.online/server/internal/game/world/simulation"
 )
@@ -57,6 +58,8 @@ siegefortress.txt's enabled rows: Service, FortressID, CodeName, the Korean
 name, NameStrID, the town gate, then the u16 pair at +0x78/+0x7A whose
 second member is MaxEntrance, the bytes at +0x7C/+0x7D/+0x7E (the first
 the guard cap, the second the barricade cap) and the request fee at +0x80.
+A row whose fortress switch is off (monster.FortressEnabled, #5322,
+port-only) comes back Off: the authority parks it instead of serving it.
 ================
 */
 func loadFortressCatalog(dir string) ([]fortress.Catalog, error) {
@@ -93,7 +96,8 @@ func loadFortressCatalog(dir string) ([]fortress.Catalog, error) {
 			return nil, fmt.Errorf("siegefortress row %d request fee", i+1)
 		}
 		out = append(out, fortress.Catalog{ID: uint32(id), CodeName: r[2], MaxEntrance: uint32(maximum),
-			MaxGuards: uint8(guards), MaxBarricades: uint8(barricades), RequestFee: fee, OfficialNpc: r[13], TownGate: r[5]})
+			MaxGuards: uint8(guards), MaxBarricades: uint8(barricades), RequestFee: fee, OfficialNpc: r[13], TownGate: r[5],
+			Off: !monster.FortressEnabled(r[2])})
 	}
 	return out, nil
 }

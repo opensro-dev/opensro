@@ -48,6 +48,7 @@ import (
 	"strconv"
 	"strings"
 
+	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/temple"
 )
@@ -115,6 +116,25 @@ func structureInitialDir(yaw float64) uint16 {
 
 /*
 ================
+switchedOffFortressWorlds
+
+The siege worlds (gameworlddata codenames) whose fortress switch is off
+(#5322, port-only): their structures do not stand. A siege world names
+its fortress in its first string column, as Authority.ForWorld reads it.
+================
+*/
+func switchedOffFortressWorlds() map[string]bool {
+	off := map[string]bool{}
+	for _, definition := range instance.Shipped() {
+		if definition.Siege() && !monster.FortressEnabled(definition.Strings[0]) {
+			off[definition.CodeName] = true
+		}
+	}
+	return off
+}
+
+/*
+================
 appendFortressStructures
 
 Adds each fortress world's starting structures to the population template.
@@ -149,6 +169,7 @@ func appendFortressStructures(template monster.Template, textdataDir, zonesPath 
 	}
 	camps := headquartersCamps(textdataDir, refs)
 	templeGateZones := template.TempleTriggers != nil
+	off := switchedOffFortressWorlds()
 	var nests []monster.NestRow
 	for _, row := range ReadTextdataFile(filepath.Join(textdataDir, "eventzonedata.txt")) {
 		if len(row) < 11 || row[0] != "1" {
@@ -160,7 +181,7 @@ func appendFortressStructures(template monster.Template, textdataDir, zonesPath 
 		if !godZone && (row[4] != eventZoneBuilt && row[4] != eventZoneBarricade && row[4] != eventZoneGate) {
 			continue
 		}
-		if !godZone && !strings.HasPrefix(world, "INS_FORT_") {
+		if !godZone && (!strings.HasPrefix(world, "INS_FORT_") || off[world]) {
 			continue
 		}
 		zone, ok := placed[zoneName]

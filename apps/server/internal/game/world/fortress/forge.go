@@ -274,6 +274,9 @@ func (a *Authority) restoreItemForgesLocked(divisionID string, state *division, 
 		return fmt.Errorf("fortress: loading %s production: %w", divisionID, err)
 	}
 	for _, row := range rows {
+		if a.parked[row.FortressID] {
+			continue
+		}
 		record, ok := state.records[row.FortressID]
 		if !ok {
 			return fmt.Errorf("fortress: stored production for fortress %d is not served", row.FortressID)

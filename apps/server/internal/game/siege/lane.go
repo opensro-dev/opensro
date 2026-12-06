@@ -161,7 +161,9 @@ post-boot restore settles only the held ones.
 ================
 */
 func (l *Lane) Tick(nowMs int64) []simulation.DivisionFrames {
-	if l == nil {
+	// With every fortress switched off (#5322) there is no war to run or
+	// announce.
+	if l == nil || !l.config.Fortresses.Serves() {
 		return nil
 	}
 	now := time.UnixMilli(nowMs).In(l.config.Location)

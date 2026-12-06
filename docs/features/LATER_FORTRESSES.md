@@ -1,22 +1,42 @@
-# The Bandit fortress, and the optional Hotan fortress
+# The Bandit and Hotan fortresses, and one switch per fortress
 
-The Bandit fortress is later-native content and ships in every build (#3586): the v1.188 client has it, so
-the game does, exactly as Jangan's fortress ships. It has no switch. The Hotan fortress is port-only, not
-native: its switch below is off by default (#3886). v1.150 ships both fortresses' siege worlds (`INS_FORT_BJ`,
+Every fortress has its own switch, named after its codename and read by the build and the server alike
+(#5322). The switches are port-only, not native: the v1.150 shard always runs Jangan's fortress, and turning
+a fortress off is an operator's choice for a shard whose guilds cannot fill every war. Only Jangan is on by
+default. The Bandit fortress is later-native content (#3586): the v1.188 client has it, but since #5322 it
+runs only while its switch is on. The Hotan fortress is port-only, not native (#3886). v1.150 ships both
+fortresses' siege worlds (`INS_FORT_BJ`,
 `INS_FORT_HT`), their emblems and every fortress staff character, but no siegefortress row, event zone,
 structure or staff standing for either. The imports add the v1.188 client's, on top of the native tables,
-joined by codename and region id. With the Hotan switch off, the build is byte-identical to the build
+joined by codename and region id. With a fortress's switch off, the build is byte-identical to the build
 without that import.
 
 ## Switches
 
-| Switch | Where | Effect |
-| --- | --- | --- |
-| `SRO_FORT_HOTAN` | Build and server | The Hotan fortress: 40 regions, 52 event zones, its fort stone and big gate, its siegefortress row (id 3) and its staff |
+| Switch | Where | Default | Effect |
+| --- | --- | --- | --- |
+| `SRO_FORT_JANGAN` | Server | on | Jangan's fortress (v1.150 native). Its data is the v1.150 client's, so only the server reads the switch |
+| `SRO_FORT_BIJEOKDAN` | Build and server | off | The Bandit fortress: 16 regions, 43 event zones, its fort stone and small gate, its siegefortress row (id 6), its staff and its world-map page |
+| `SRO_FORT_HOTAN` | Build and server | off | The Hotan fortress: 40 regions, 52 event zones, its fort stone and big gate, its siegefortress row (id 3) and its staff |
+| `SRO_FORT_CONSTANTINOPLE` | Build and server | off | The Constantinople fortress ([CONSTANTINOPLE.md](CONSTANTINOPLE.md)) |
 
-The Bandit fortress has no switch: `scripts/content/bandit_fortress_import.py` imports it on every variant build
-(it reads the same pinned v1.188 client stage 1 requires) and the server lists its siege row
-unconditionally.
+"1", "on" or "true" turns a switch on. Jangan's is on unless it is "0", "off" or "false".
+
+A switched-off fortress is not registered. It has no fortress-list row and no application, its official
+serves it no longer, it has no staff or tax binding, and no field-gate revival link. Its siege world is closed, with no structures or siege
+objects, and it takes no part in the shared war schedule. With every fortress off there is no fortress war,
+and no fortress-war notice is sent. The client needs no switch: it shows only the fortresses the server
+lists.
+
+Switching a fortress off never deletes its stored state: owner, temporary holder, treasury, tax rate,
+structure levels and hit points, staff, forge orders, applications and siege objects. The fortress
+authority leaves those rows in the store, unread, and switching the fortress on again restores them.
+
+### Upgrade note (#5322)
+
+The Bandit fortress is now **off by default**. A shard that wants it must set `SRO_FORT_BIJEOKDAN=on` and
+rebuild (the switch is a build input too). A shard that still sets the retired `SRO_FORT_BIJEOKDAN=off`
+simply keeps it off. Jangan stays on unless `SRO_FORT_JANGAN=off`.
 
 The build reads the v1.188 client from `SRO_VSRO_ROOT` (checked against `vsro_archive_pins.json`).
 
@@ -66,9 +86,9 @@ while it stands built and passes once it is destroyed or before it is built. Lea
 
 The Hotan off path is exact. It removes every row the marker (`.opensro-hotan-fortress.json`) names, and
 puts back the native bytes of every file it replaced. A marker is written before the first change, so a
-run that stops partway still leaves the off path what it needs. The Bandit marker
-(`.opensro-bandit-fortress.json`) records the same ownership (identities, rows, files) but never reaps:
-there is no off state.
+run that stops partway still leaves the off path what it needs. The Bandit off path
+(`.opensro-bandit-fortress.json`) is the same, and puts back the native bytes of the 16 sectors it
+replaced.
 
 The fortresses then run on the port's existing fortress line. The authority catalog binds each siege world
 to its fortress by the world's first string column, `appendFortressStructures` stands each zone's default
@@ -104,6 +124,5 @@ These are inferences and port choices, not native evidence:
   allocate after Roc, so their structure identities stay above every earlier layer's rows. They are kept
   in the marker across rebuilds.
 
-The Hotan switch is registered in `shardsettings` and described on the public rules page. It is not a
-catalogue setting, because the catalogue publishes no fortress state. The Bandit fortress, being shipped
-content, has no settings row and no rules entry.
+Every fortress switch is registered in `shardsettings` and described on the public rules page. None is a
+catalogue setting, because the catalogue publishes no fortress state.

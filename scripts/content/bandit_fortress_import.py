@@ -3,9 +3,11 @@ r"""
 
 bandit_fortress_import.py - the Bandit Fortress by Jangan (v1.188)
 
-Later-native content, imported by every variant build: the later
-client has the fortress, so the game does (owner, #3586). There is no
-switch; the spec's flag is None and the engine imports it on every run.
+Later-native content (the later client has the fortress, #3586) behind
+its own switch since #5322: imported only while SRO_FORT_BIJEOKDAN is
+"1", "on" or "true", off by default. Port-only, not native to v1.150, as
+every fortress switch is; the server reads the same switch. Off, the
+engine removes what the marker records and puts the native sectors back.
 
 v1.150 ships the ground (its 16 RN_FORT_BIJEOKDAN sectors beside the
 Jangan fortress) and the world (INS_FORT_BJ, gameworld row 7), but not
@@ -34,6 +36,7 @@ from vsro import import_vsro_alexandria as tables
 from content import later_fortress_import as fortress
 from core import build_env
 
+FLAG = "SRO_FORT_BIJEOKDAN"
 MARKER = ".opensro-bandit-fortress.json"
 CHARACTER_SHARD = "characterdata_290000.txt"
 PORTONLY_IFO = "objectstring.bijeokdan.portonly.ifo"
@@ -43,14 +46,13 @@ ARCHIVES = ("Map", "Media", "Data", "Particles")
 # ================
 # vsro_root
 #
-# The pinned client the variant build names; a standalone run without
-# it stops by name (the variant build itself always names one: stage 1
-# reads the same client).
+# The pinned client the variant build names; a switch on without it
+# stops the build by name.
 # ================
 def vsro_root(env=None):
 	configured = build_env.setting(build_env.VSRO_ROOT_ENV, env)
 	if not configured:
-		raise SystemExit(f"set {build_env.VSRO_ROOT_ENV} to the VSRO client folder.")
+		raise SystemExit(f"{FLAG} is on: set {build_env.VSRO_ROOT_ENV} to the VSRO client folder.")
 	return Path(configured)
 
 
@@ -75,7 +77,7 @@ MODEL_FALLBACKS = (
 SPEC = fortress.FortressSpec(
 	label="bandit fortress",
 	source_label="v1.188",
-	flag=None,
+	flag=FLAG,
 	marker=MARKER,
 	character_shard=CHARACTER_SHARD,
 	portonly_ifo=PORTONLY_IFO,

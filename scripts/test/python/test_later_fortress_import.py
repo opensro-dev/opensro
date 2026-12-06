@@ -59,8 +59,6 @@ class SpecsTest(unittest.TestCase):
 	def test_no_two_fortresses_share_an_owned_file(self):
 		for field in ("flag", "marker", "character_shard", "portonly_ifo", "fortress_code", "world"):
 			values = [getattr(spec, field) for spec in SPECS]
-			# Two switchless fortresses share no flag; the rest must differ.
-			values = [value for value in values if value is not None]
 			self.assertEqual(len(values), len(set(values)), field)
 
 	def test_every_placement_file_is_one_the_bundle_merges(self):
@@ -96,12 +94,13 @@ class SpecsTest(unittest.TestCase):
 		self.assertFalse(fortress.enabled(hotan.SPEC, {hotan.SPEC.flag: "off"}))
 		self.assertTrue(fortress.enabled(hotan.SPEC, {hotan.SPEC.flag: "on"}))
 
-	def test_the_bandit_fortress_has_no_switch(self):
-		# Later-native content (#3586): no flag, enabled under any
-		# environment, including one that names the retired switch.
-		self.assertIsNone(bandit.SPEC.flag)
-		self.assertTrue(fortress.enabled(bandit.SPEC, {}))
-		self.assertTrue(fortress.enabled(bandit.SPEC, {"SRO_FORT_BIJEOKDAN": "off"}))
+	def test_the_bandit_fortress_is_off_unless_on(self):
+		# Its own switch again since #5322, off by default; a shard that
+		# still sets the old "off" keeps it off.
+		self.assertEqual(bandit.SPEC.flag, "SRO_FORT_BIJEOKDAN")
+		self.assertFalse(fortress.enabled(bandit.SPEC, {}))
+		self.assertFalse(fortress.enabled(bandit.SPEC, {"SRO_FORT_BIJEOKDAN": "off"}))
+		self.assertTrue(fortress.enabled(bandit.SPEC, {"SRO_FORT_BIJEOKDAN": "on"}))
 
 	def test_a_missing_client_folder_stops_the_on_path(self):
 		with self.assertRaises(SystemExit):
@@ -426,7 +425,7 @@ class AddFortressTest(unittest.TestCase):
 
 	def test_an_add_lists_the_character_shard_in_the_index(self):
 		spec = fortress.FortressSpec(
-			label="test fortress", source_label="test", flag=None,
+			label="test fortress", source_label="test", flag="SRO_FORT_HOTAN",
 			marker=".opensro-test-fortress.json",
 			character_shard="characterdata_320000.txt",
 			portonly_ifo="objectstring.test.portonly.ifo",
@@ -487,7 +486,8 @@ class AddFortressTest(unittest.TestCase):
 				"Data/navmesh/mapinfo.mfo": b"JMXVMFO 1000" + bytes(4108),
 			})
 			closure = lambda seeds, archives, variant: {"files": [], "missingSounds": [], "missingEffects": []}
-			summary = fortress.add_fortress(spec, native, output, source=source, closure=closure)
+			with mock.patch.dict("os.environ", {"SRO_FORT_HOTAN": "on"}):
+				summary = fortress.add_fortress(spec, native, output, source=source, closure=closure)
 			self.assertTrue(summary["enabled"])
 			index = pk2_fixture.read_variant(native, output, text("characterdata.txt"))
 			names = [row[0].lower() for row in tables.table_rows(index) if row]

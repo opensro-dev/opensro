@@ -30,7 +30,8 @@ Restore
 Loads a division's stored fortresses and requests over the fresh state
 New builds, and keeps the store for later saves. Rows naming a fortress
 this shard does not serve are an error: the catalog is the authority on
-which fortresses exist.
+which fortresses exist. A switched-off fortress's rows are parked: left
+in the store, unread, so switching it on again restores them (#5322).
 ================
 */
 func (a *Authority) Restore(divisionID string, store domain.FortressStore) error {
@@ -45,6 +46,9 @@ func (a *Authority) Restore(divisionID string, store domain.FortressStore) error
 	defer a.mu.Unlock()
 	state := a.divisionLocked(divisionID)
 	for _, row := range records {
+		if a.parked[row.FortressID] {
+			continue
+		}
 		record, ok := state.records[row.FortressID]
 		if !ok {
 			return fmt.Errorf("fortress: stored fortress %d is not served", row.FortressID)
@@ -73,6 +77,9 @@ func (a *Authority) Restore(divisionID string, store domain.FortressStore) error
 		record.CreatedDungeonCount, record.CreatedDungeonStampMs = row.CreatedDungeonCount, row.CreatedDungeonStampMs
 	}
 	for _, row := range requests {
+		if a.parked[row.FortressID] {
+			continue
+		}
 		record, ok := state.records[row.FortressID]
 		if !ok {
 			return fmt.Errorf("fortress: stored request for fortress %d is not served", row.FortressID)
