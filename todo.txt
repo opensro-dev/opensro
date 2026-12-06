@@ -1,0 +1,99 @@
+OpenSRO client performance todo - from the 2026-12-07 live traces and heap
+timeline (Trace-20261207T064653, Trace-20261207T065636,
+Heap-20261207T070152). One PR, one commit per item, each demonstrated with
+a stress benchmark (before/after) and red-to-green tests.
+
+Evidence base:
+- Crowd trace: 29 fps, frame callback p50 25.9 ms; presentActors 97% of
+  the renderer worker; an admission worker 86% inside settled(); main JS
+  heap 1,146 -> 1,313 MB in 32 s (902 -> 1,081 MB in the lighter trace).
+- Heap (626 MB live in the GPU isolate, 9.28M nodes): 346.6 MB of
+  ArrayBuffer backing bytes in 159k buffers; ~62k keyframe-curve objects
+  (times/values Float32Array pairs); ~6,045 GPUBuffers retained.
+- 10 s allocation window: 292.6 MB allocated (~29 MB/s churn), ~150 MB of
+  it through the effect assembly path; top leaf allocator is the particle
+  graph image append() at particle-graph-image.ts:277 (49.7 MB).
+
+P0 - redundant effect assembly and particle graph compilation
+[ ] character-render-plan.ts: share compiled particle graph images.
+    Cache key must cover BOTH inputs of createParticleGraphPlan: the graph
+    source (model.particleGraph) and the primitive topology
+    (model.primitives). character-budget.ts CharacterPlanCaches is the
+    owner (it already caches timelines, clip channels, palettes, cloth).
+    Verify: identical compatible effects share one ParticleGraphImage
+    object; different topologies never share; eviction cannot invalidate
+    another actor's image; shared storage charged once in byte accounting.
+[ ] character-models.ts + presentation-auxiliary.ts: reuse immutable
+    resources for effect assemblies. Effect assemblies are keyed
+    effect:<gid>:<model> and always built with parts = [], yet each one
+    reconstructs model/primitive objects and a full render plan. Keep the
+    per-GID identity (render grouping, clocks, residency) but borrow the
+    base model's immutable topology + compiled graph image underneath.
+    Empty assemblies must keep canonical topology identity so the graph
+    image cache above can actually hit.
+[ ] particle-graph-image.ts f32Bits: eliminate per-value allocation.
+    f32Bits() builds a Float32Array, a Uint32Array and a backing buffer
+    per converted float (append() = 1.15M attributed allocations in the
+    window). Use one writer-owned scratch buffer, as particle-graphs.ts
+    already does with its DataView bits() helper.
+[ ] particle-graph-image.ts createParticleGraphImage: write directly
+    into typed storage instead of building temporary word arrays
+    (writer.words number[] -> Uint32Array.from at the end). Removes the
+    temporary representation and the Uint32Array.from subtree
+    (31.5 MB / 1.32M allocations in the window).
+
+P1 - supporting resource and pose work
+[ ] particle-graphs.ts create(): reusable instance-initialization
+    staging. Each instance does image.state.slice() then writeBuffer.
+    Stage into a reusable scratch Uint32Array instead; instances must
+    still get fully independent GPU state and cursors.
+    Also: initial-state templates (initialState(), 14.16 MB of surviving
+    backing storage, repeated identical sizes e.g. 409,196 B x17) become
+    shared automatically once graph images are shared - verify.
+[ ] pose-local.ts:57 + pose-skeleton.ts:83: pack per-node pose arrays.
+    Every skeletal node gets 3 (pass) + 2 (matrix) separate Float32Arrays
+    per pose evaluator (36,500 constructions per 100 poses at 73 nodes).
+    One packed Float32Array per family per pose, offsets instead of
+    per-node backing stores; keep subarray views API-compatible.
+[ ] character-poses.ts ownedPose(): instrument pose-evaluator recreation
+    reasons (gid change, model change, topology change), then reduce
+    recreation when the skeleton topology is compatible even if the model
+    identity changed. createCharacterPose() created 717k allocations /
+    135k surviving nodes in the window.
+[ ] geometry-lifetime.ts registry.metadata: release CPU vertex mirrors
+    where safe. 9 large backing stores (59.5 MB) are DrawMeta.vertices
+    Float32Arrays for dynamicVertices draws. Audit which draws actually
+    read previous CPU contents; use dropMirror() for the rest.
+[ ] device/animation.ts clipPlans/skeletonPlans: reduce retained bulk
+    CPU animation-plan storage (39 large backing stores, 46.75 MB, while
+    the same bytes also live in the GPU "animation-clips" buffer and in
+    the source assets). Keep incremental clip admission working: split
+    small persistent metadata from bulk payload, or bound a recovery
+    cache. Do NOT simply delete plan.data - incremental construction
+    consumes previous plans.
+
+P2 - frame pipeline
+[ ] character-draws.ts: retain unchanged draw preparation between frames
+    (prepareGroup 41.7 MB of window allocations; drawPrimitive 31 MB of
+    it, particle draws 19.5 MB). Revision-based invalidation only.
+[ ] actor-snapshots.ts: incremental actor publication instead of full
+    per-frame snapshot rebuilds (publication path: publishInto,
+    walking-history extend/rewind on the sim worker).
+
+Not problems (do not chase):
+- The 16 MiB upload staging arena is a deliberate reusable buffer.
+- GPU execution is not the bottleneck (GPU main 31% busy in the crowd
+  trace); DOM/layout is negligible; the sim worker is 94% idle.
+- duration() map lookups: the 1,376 ms reading was a single anomalous
+  1,309 ms profiler-startup sample; real cost ~67 ms per recording.
+
+Verification for the PR
+[ ] Stress benchmarks (before/after, same harness, same scene script):
+    graph compilations per unique topology; assembly creations per
+    frame in a crowd of identical effects; allocation MB/s and GC pause
+    ms/frame; pose evaluator constructions per 1,000 frames; delivered
+    fps in the standard crowd scene; retained heap after 10 min soak.
+[ ] The 10 resource-sharing tests from the analysis (identity sharing,
+    topology isolation, independent GPU state/cursors, eviction safety,
+    byte accounting charged once, device-loss rebuild, visual parity).
+[ ] Targeted gates per file touched + full client check before the PR.
