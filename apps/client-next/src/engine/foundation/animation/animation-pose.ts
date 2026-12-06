@@ -191,11 +191,21 @@ function clipTime( clip: CharacterClip | undefined, time: number, loop: boolean 
 /*
 ================
 sameLayer
+
+Whether b is the layer a already holds, for the pose revision: the same
+clip at the same effective time, with the same weight and lane. The
+times compared are clipTime's output, which has already folded loop in
+(wrapped or clamped), so loop itself is not compared: at an equal
+effective time the sampled pose is identical however the flag is set,
+and wherever loop would change the pose it changes the effective time
+first. The frozen evaluator (tests/fixtures, #5917) defines this flag
+exactly so. Lines are stricter: sameLine keeps its loop term, because
+a clocked line's future reads do depend on how its time wraps.
 ================
 */
 function sameLayer( a: PoseLayer | undefined, b: PoseLayer ): boolean {
 	return !!a && a.clip === b.clip && a.time === b.time && a.weight === b.weight && a.lane === b.lane &&
-		a.loop === b.loop && sameLine( a, b );
+		sameLine( a, b );
 }
 
 /*
