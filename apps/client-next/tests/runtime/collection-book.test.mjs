@@ -351,6 +351,15 @@ function windowLayout() {
 		root: "210",
 		controls: wireChildren( [
 			layoutControl( "210", null, 0, [ 245, 139, 683, 395 ], { frame: "interface/frame/mframe_wnd_" } ),
+			layoutControl( "2", "210", 2, [ 285, 207, 603, 280 ], {
+				frame: "interface/ifcommon/bg_tile/com_bg_tile_a.ddj"
+			} ),
+			layoutControl( "6", "210", 1, [ 255, 179, 663, 344 ], {
+				frame: "interface/inventory/int_window_"
+			} ),
+			layoutControl( "7", "210", 2, [ 271, 195, 631, 312 ], {
+				frame: "interface/ifcommon/bg_tile/com_bg_tile_b.ddj"
+			} ),
 			layoutControl( "992", "210", 4, [ 795, 486, 112, 24 ], {
 				texture: "interface/ifcommon/com_mid_button02.ddj",
 				textKey: "UIIT_CTL_LETTER_WINDOWSCLOSE"
@@ -441,6 +450,15 @@ function storyLayout() {
 		root: "212",
 		controls: wireChildren( [
 			layoutControl( "212", null, 0, [ 467, 118, 454, 568 ], { frame: "interface/frame/mframe_wnd_" } ),
+			layoutControl( "2", "212", 2, [ 507, 186, 374, 452 ], {
+				frame: "interface/ifcommon/bg_tile/com_bg_tile_a.ddj"
+			} ),
+			layoutControl( "4", "212", 1, [ 477, 157, 434, 519 ], {
+				frame: "interface/inventory/int_window_"
+			} ),
+			layoutControl( "5", "212", 2, [ 493, 173, 402, 487 ], {
+				frame: "interface/ifcommon/bg_tile/com_bg_tile_b.ddj"
+			} ),
 			layoutControl( "3", "212", 3, [ 491, 346, 407, 280 ], {
 				frame: "interface/ifcommon/com_blacksquare_"
 			} ),
@@ -509,6 +527,14 @@ test("the window draws the themes, the cards and the count", () => {
 		story,
 		storyOrigin: null
 	} );
+	// The window opens with its authored background stack (#5818): tile,
+	// int_window_ ring, tile - the textured interior inside the chrome.
+	const opening = ops.slice( 0, 3 );
+	assert.deepEqual( opening.map( op => op.kind ), [ "tile", "frame", "tile" ] );
+	assert.equal( opening[0].path, IMAGES + "interface/ifcommon/bg_tile/com_bg_tile_a.texture" );
+	assert.equal( opening[1].prefix, "Media/interface/inventory/int_window_" );
+	assert.equal( opening[2].path, IMAGES + "interface/ifcommon/bg_tile/com_bg_tile_b.texture" );
+
 	const texts = ops.filter( op => op.kind === "text" ).map( op => op.value );
 	assert.ok( texts.includes( "Theme" ), "the theme header is the layout's caption" );
 	assert.ok( texts.includes( "Collection" ) );
@@ -564,6 +590,16 @@ test("a registered slot's click opens its story window", () => {
 	assert.ok( buttons.includes( "collection-book-slot:1" ) );
 	assert.ok( buttons.includes( "collection-book-story-close" ) );
 	assert.ok( texts.includes( "2/2" ) );
+	// The story window stands on its own authored background stack: its
+	// bg_tile_a lands at the story origin, beside the main window's.
+	const storyTiles = ops.filter( op =>
+		op.kind === "tile" && op.path === IMAGES + "interface/ifcommon/bg_tile/com_bg_tile_a.texture"
+	);
+	assert.equal( storyTiles.length, 2 );
+	assert.ok(
+		storyTiles.some( op => op.rect.join() === [ 600 + 507 - 467, 100 + 186 - 118, 374, 452 ].join() ),
+		"the story's background tile is at its origin"
+	);
 });
 
 test("an unregistered slot opens no story and draws no icon", () => {
@@ -618,17 +654,21 @@ test("the stretch borders, scroll bars and text boards follow the controls' clas
 		storyOrigin: [ 600, 100 ]
 	} );
 	// Every CNIFStretch (.2dt type 3) is the six-piece stretch border, named
-	// by its archive stem so the op loop resolves real pieces; none is the
-	// eight-piece frame ring, whose mid_* pieces these families never ship.
+	// by its archive stem so the op loop resolves real pieces; the only
+	// eight-piece frame rings are the two windows' int_window_ backgrounds.
 	const borders = ops.filter( op => op.kind === "stretch" || op.kind === "frame" );
 	assert.ok( borders.length > 0 );
 	for ( const op of borders ) {
-		assert.equal( op.kind, "stretch", op.prefix );
+		if ( op.kind === "frame" ) continue;
 		assert.match(
 			op.prefix,
 			/^Media\/interface\/ifcommon\/(com_blacksquare_|lattice_window\/com_lattice_outline_)$/
 		);
 	}
+	assert.deepEqual(
+		borders.filter( op => op.kind === "frame" ).map( op => op.prefix ),
+		[ "Media/interface/inventory/int_window_", "Media/interface/inventory/int_window_" ]
+	);
 	// Both authored CNIFVerticalScroll controls draw their track.
 	const tracks = ops.filter( op => op.kind === "image" && op.path.endsWith( "com_scroll_bar.texture" ) );
 	assert.deepEqual( tracks.map( op => op.rect ), [ [ 513 - 245, 236 - 139, 16, 132 ], [
