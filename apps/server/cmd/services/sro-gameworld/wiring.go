@@ -97,6 +97,9 @@ type gameWorldApplication struct {
 	// mutes is the staff chat mute book (#2671): opened before admission,
 	// reaped on a timer.
 	mutes *moderation.Book
+	// tradeBlocks is the staff trade-block book (#5746): the mute book's
+	// twin on the trade kind; /TRADEBLOCK is its only writer.
+	tradeBlocks *moderation.Book
 	// certificateWatch is the served WebTransport pair's staff alert
 	// (ops only, #1447); it reports nothing outside the public posture.
 	certificateWatch *transport.CertificateWatch
@@ -512,15 +515,15 @@ func newGameWorldApplication(
 	// A finished Halloween window's boxes leave characters who never
 	// enter again, before admission opens (#3587).
 	sweepExpiredHalloweenBoxes(authority.store, gameplay.items)
-	// The mute book opens before admission: a muted character's first
-	// bind after a restart must already find its record (#2671).
-	application.mutes, err = openMuteBook(ts.Hub, ownedShard.ID)
+	// The restriction books open before admission (moderation_wiring.go).
+	application.mutes, application.tradeBlocks, err = openRestrictionBooks(ts.Hub, ownedShard.ID)
 	if err != nil {
 		return nil, err
 	}
 	gameplay.mutes = application.mutes
 	if gameplay.gmModeration != nil {
 		gameplay.gmModeration.Mutes = application.mutes
+		gameplay.gmModeration.TradeBlocks = application.tradeBlocks
 	}
 	// Staff grants (port-only; owner decision 2026-11-23): the roster and
 	// entry frames join the finished lanes, before the console hooks.
@@ -748,7 +751,13 @@ func (application *gameWorldApplication) Run(ctx context.Context) error {
 	application.goReferralSweep(groupContext, group)
 	if application.mutes != nil {
 		group.Go(func() error {
-			runMuteReaper(groupContext, application.mutes)
+			runBookReaper(groupContext, application.mutes, "chat mute")
+			return nil
+		})
+	}
+	if application.tradeBlocks != nil {
+		group.Go(func() error {
+			runBookReaper(groupContext, application.tradeBlocks, "trade block")
 			return nil
 		})
 	}

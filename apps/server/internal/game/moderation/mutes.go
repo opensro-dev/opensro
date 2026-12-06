@@ -1,20 +1,24 @@
 /*
 ===========================================================================
 
-mutes.go - the chat mute book: staff mutes that survive relogs and restarts
+mutes.go - the restriction books: staff sanctions that survive relogs
 
-Package moderation owns staff penalties the GameWorld enforces (#2671). A
-chat mute is the native chat command restriction (transport kind 4, the
-record v1.150's chat gates already read through restriction.Report), so a
-muted player sees the client's own "chat blocked until" notice. What the
-native record lacks, this book adds: it is keyed by character, written to
-the shard state directory on every change, reinstalled into the hub at
-boot, and cleared by Reap when its time is up. The native design leaves
-expiry to the installer (restriction.go: "Do not infer expiration from
-the server clock"); this book is that installer.
+Package moderation owns staff penalties the GameWorld enforces (#2671).
+One Book per restriction kind: the chat mute book installs the native
+chat command restriction (transport kind 4, the record v1.150's chat
+gates already read through restriction.Report), so a muted player sees
+the client's own "chat blocked until" notice; the trade-block book
+(#5746, the owner's GM-command writer beside /MUTE) installs kind 3,
+which the trade gates at the message door read. What the native record
+lacks, a book adds: it is keyed by character, written to the shard state
+directory on every change, reinstalled into the hub at boot, and cleared
+by Reap when its time is up. The native design leaves expiry to the
+installer (restriction.go: "Do not infer expiration from the server
+clock"); these books are that installer.
 
-The hub (transport) owns the live records; this package owns which mutes
-exist and when they end. Nothing else installs chat restrictions.
+The hub (transport) owns the live records; this package owns which
+sanctions exist and when they end. Nothing else installs restrictions
+from a book.
 
 ===========================================================================
 */
@@ -33,11 +37,15 @@ import (
 	"opensro.online/server/internal/transport"
 )
 
-// MuteFileName is the book's file in the shard state directory.
+// MuteFileName is the chat mute book's file in the shard state directory.
 const MuteFileName = "chat-mutes.json"
 
-// MaxMuteDuration bounds one mute. Anything longer is a ban, which the
-// Agent's account block owns (provisioning SetBlock).
+// TradeFileName is the trade-block book's file in the shard state directory.
+const TradeFileName = "trade-blocks.json"
+
+// MaxMuteDuration bounds one sanction, mute or trade block. Anything
+// longer is a ban, which the Agent's account block owns (provisioning
+// SetBlock).
 const MaxMuteDuration = 30 * 24 * time.Hour
 
 const (
@@ -98,6 +106,10 @@ type Book struct {
 	hub   RestrictionHub
 	now   func() time.Time
 	write func(path string, payload []byte) error
+	// kind is the transport restriction this book installs: chat for the
+	// mute book, trade for the trade-block book. Everything else about a
+	// sanction - validation, persistence, expiry - is the same.
+	kind  uint8
 	mutes map[string]Mute
 }
 
@@ -117,10 +129,27 @@ let the people staff silenced talk again without anyone noticing.
 ================
 */
 func OpenBook(path string, hub RestrictionHub, now func() time.Time, write func(string, []byte) error) (*Book, error) {
+	return openBook(path, hub, now, write, transport.CommandRestrictionChat)
+}
+
+/*
+================
+OpenTradeBook
+
+The trade-block book (#5746): OpenBook's discipline on the trade
+restriction kind. The GM lane's /TRADEBLOCK writes it; the trade gates
+at the message door (action/restriction gates) read what it installs.
+================
+*/
+func OpenTradeBook(path string, hub RestrictionHub, now func() time.Time, write func(string, []byte) error) (*Book, error) {
+	return openBook(path, hub, now, write, transport.CommandRestrictionTrade)
+}
+
+func openBook(path string, hub RestrictionHub, now func() time.Time, write func(string, []byte) error, kind uint8) (*Book, error) {
 	if hub == nil || now == nil || write == nil {
 		return nil, errors.New("moderation: hub, clock and writer are required")
 	}
-	book := &Book{path: path, hub: hub, now: now, write: write, mutes: map[string]Mute{}}
+	book := &Book{path: path, hub: hub, now: now, write: write, kind: kind, mutes: map[string]Mute{}}
 	raw, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("moderation: read %s: %w", path, err)
@@ -128,7 +157,7 @@ func OpenBook(path string, hub RestrictionHub, now func() time.Time, write func(
 	if err == nil {
 		var file muteFile
 		if err := json.Unmarshal(raw, &file); err != nil || file.Version != muteFileVersion {
-			return nil, fmt.Errorf("moderation: %s is not a version %d mute book (%v)", path, muteFileVersion, err)
+			return nil, fmt.Errorf("moderation: %s is not a version %d moderation book (%v)", path, muteFileVersion, err)
 		}
 		for _, mute := range file.Mutes {
 			book.mutes[key(mute.Division, mute.Character)] = mute
@@ -142,7 +171,7 @@ func OpenBook(path string, hub RestrictionHub, now func() time.Time, write func(
 			delete(book.mutes, k)
 			continue
 		}
-		hub.SetCharacterRestriction(mute.Division, mute.Character, transport.CommandRestrictionChat, systemTime(mute.UntilMs))
+		hub.SetCharacterRestriction(mute.Division, mute.Character, book.kind, systemTime(mute.UntilMs))
 	}
 	return book, book.saveLocked()
 }
@@ -187,7 +216,7 @@ func (book *Book) Mute(mute Mute, duration time.Duration) (Mute, error) {
 		}
 		return Mute{}, err
 	}
-	book.hub.SetCharacterRestriction(mute.Division, mute.Character, transport.CommandRestrictionChat, systemTime(mute.UntilMs))
+	book.hub.SetCharacterRestriction(mute.Division, mute.Character, book.kind, systemTime(mute.UntilMs))
 	return mute, nil
 }
 
@@ -209,7 +238,7 @@ func (book *Book) Unmute(division, character string) (Mute, error) {
 		book.mutes[k] = mute
 		return Mute{}, err
 	}
-	book.hub.ClearCharacterRestriction(mute.Division, mute.Character, transport.CommandRestrictionChat)
+	book.hub.ClearCharacterRestriction(mute.Division, mute.Character, book.kind)
 	return mute, nil
 }
 
@@ -260,7 +289,7 @@ func (book *Book) Reap() ([]Mute, error) {
 		return nil, err
 	}
 	for _, mute := range ended {
-		book.hub.ClearCharacterRestriction(mute.Division, mute.Character, transport.CommandRestrictionChat)
+		book.hub.ClearCharacterRestriction(mute.Division, mute.Character, book.kind)
 	}
 	return ended, nil
 }

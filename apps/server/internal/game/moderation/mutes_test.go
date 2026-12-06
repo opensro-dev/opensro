@@ -19,21 +19,25 @@ import (
 )
 
 type fakeHub struct {
-	set map[string][8]uint16
+	set   map[string][8]uint16
+	kinds map[string]uint8
 }
 
-func newFakeHub() *fakeHub { return &fakeHub{set: map[string][8]uint16{}} }
+func newFakeHub() *fakeHub {
+	return &fakeHub{set: map[string][8]uint16{}, kinds: map[string]uint8{}}
+}
 
 func (h *fakeHub) SetCharacterRestriction(division, name string, kind uint8, until [8]uint16) bool {
-	if kind != transport.CommandRestrictionChat {
-		panic("only chat mutes are installed")
-	}
-	h.set[division+":"+strings.ToLower(name)] = until
+	key := division + ":" + strings.ToLower(name)
+	h.set[key] = until
+	h.kinds[key] = kind
 	return true
 }
 
 func (h *fakeHub) ClearCharacterRestriction(division, name string, kind uint8) bool {
-	delete(h.set, division+":"+strings.ToLower(name))
+	key := division + ":" + strings.ToLower(name)
+	delete(h.set, key)
+	delete(h.kinds, key)
 	return true
 }
 
@@ -100,6 +104,51 @@ func TestMuteSurvivesARestartAndEndsOnTime(t *testing.T) {
 	again, _ := OpenBook(path, newFakeHub(), c.now, writeFile)
 	if _, ok := again.Active("DIV", "Loud"); ok {
 		t.Fatal("an ended mute came back from disk")
+	}
+}
+
+/*
+================
+TestTradeBlockBookInstallsTheTradeKind
+
+#5746: the trade-block book is the mute book on the trade kind - it
+installs kind 3 (never the chat kind), survives a restart by
+reinstalling from its own file, and its reap clears kind 3.
+================
+*/
+func TestTradeBlockBookInstallsTheTradeKind(t *testing.T) {
+	path := filepath.Join(t.TempDir(), TradeFileName)
+	c := &clock{at: time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)}
+	hub := newFakeHub()
+	book, err := OpenTradeBook(path, hub, c.now, writeFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	block, err := book.Mute(sample("Rogue"), 24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := [8]uint16{2026, 12, 1, 7, 10, 0, 0, 0} // Monday the 7th, 10:00 UTC
+	if hub.set["DIV:rogue"] != want || hub.kinds["DIV:rogue"] != transport.CommandRestrictionTrade {
+		t.Fatalf("installed %v kind %d, want %v kind %d", hub.set["DIV:rogue"], hub.kinds["DIV:rogue"], want, transport.CommandRestrictionTrade)
+	}
+
+	c.at = c.at.Add(time.Hour)
+	reborn := newFakeHub()
+	book, err = OpenTradeBook(path, reborn, c.now, writeFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reborn.set["DIV:rogue"] != want || reborn.kinds["DIV:rogue"] != transport.CommandRestrictionTrade {
+		t.Fatal("the trade block did not survive the restart")
+	}
+	c.at = time.UnixMilli(block.UntilMs)
+	ended, err := book.Reap()
+	if err != nil || len(ended) != 1 || ended[0].Character != "Rogue" {
+		t.Fatalf("reap = %v %v", ended, err)
+	}
+	if _, ok := reborn.set["DIV:rogue"]; ok {
+		t.Fatal("reap did not clear the hub")
 	}
 }
 

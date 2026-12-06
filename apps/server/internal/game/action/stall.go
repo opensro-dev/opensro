@@ -1,9 +1,11 @@
 /*
 ===========================================================================
 
-stall.go - street stalls: opening, visiting, editing and selling
+stall.go - street stalls: visiting, editing, selling and closing
 
-Opening a stall outside a job suit first stops a walking host (its walk
+Opening one is stall_create.go's lane. A stall shows nearby (0x30DF)
+and on the spawn row of everyone who comes into view (the title block
+client 86A26D reads). A visitor
 settles where it stands and its pending command ends), as the original
 does; the stall shows nearby (0x30DF) and on the spawn row of
 everyone who comes into view (the title block client 86A26D reads). A visitor
@@ -41,13 +43,10 @@ import (
 	"math"
 	"unicode/utf16"
 
-	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/stall"
 	"opensro.online/server/internal/game/item/wire"
-	"opensro.online/server/internal/game/world/instance"
-	"opensro.online/server/internal/game/world/simulation"
 )
 
 const (
@@ -141,122 +140,6 @@ carried as a surrogate pair, counts two.
 */
 func stallTextUnits(text string) int {
 	return len(utf16.Encode([]rune(text)))
-}
-
-/*
-================
-HandleStallCreate
-
-0x7049 [wstr title].
-================
-*/
-func (rt *Runtime) HandleStallCreate(division string, c *enterworld.Character, payload []byte) OpResult {
-	r := wire.NewReader(payload)
-	title, err := r.WStr()
-	if err != nil || r.Done() != nil || c == nil {
-		return OpResult{}
-	}
-	unlock := rt.lockDivision(division)
-	defer unlock()
-	refuse := func(code uint8) OpResult { return stallAnswer(wire.OpStallCreateResult, code) }
-	if n := stallTextUnits(title); n == 0 || n > stall.TextLimit {
-		return refuse(wire.StallErrNameLength)
-	}
-	if rt.Stalls.Keeping(division, c.Name) {
-		return refuse(wire.StallErrHasStall)
-	}
-	if rt.stallBusy(division, c.Name) {
-		return refuse(wire.StallErrBusy)
-	}
-	if code := rt.stallPlaceRefusal(division, c); code != 0 {
-		return refuse(code)
-	}
-	now := rt.Now().UnixMilli()
-	// The original admits a walking host and stops it: its pending command
-	// ends and its walk settles at the live point, the stop reaching the
-	// host and everyone around before the stall opens. The client then
-	// refuses ground moves while the stall window is up.
-	rt.ClearCombatIntent(division, c.Name)
-	halted := rt.haltForStall(division, c, now)
-	decoration := c.StallDecorationAt(now)
-	if err := rt.Stalls.Open(division, c.Name, title, decoration); err != nil {
-		return prependOpResult(halted, refuse(wire.StallErrHasStall))
-	}
-	// Natively setting the stall state writes the interaction state 4.
-	rt.endStorageInteraction(division, c.Name)
-	opened := wire.Frame{Opcode: wire.OpStallOpened, Payload: wire.EncodeStallOpened(enterworld.ObjectIDForCharacter(c), title, decoration)}
-	rt.PushDivisionPeerFrames(division, c.Name, []wire.Frame{opened})
-	return prependOpResult(halted,
-		OpResult{Frames: []wire.Frame{{Opcode: wire.OpStallCreateResult, Payload: wire.EncodeStallResult(0)}, opened}})
-}
-
-/*
-================
-haltForStall
-
-Settles a walking host at its live point before its stall opens and
-returns the stop for the host and its viewers. A host already standing
-gets nothing. The caller holds the division door.
-================
-*/
-func (rt *Runtime) haltForStall(division string, c *enterworld.Character, now int64) OpResult {
-	if rt.Worlds == nil {
-		return OpResult{}
-	}
-	key := simulation.WorldKey(division, c.Name)
-	world := rt.Worlds.Snapshot(key, func() simulation.WorldState { return simulation.SeedWorldState(c) })
-	if !world.MovingAt(now) {
-		return OpResult{}
-	}
-	var committed simulation.Spawn
-	halted := false
-	accepted := rt.deps.Update(c, "stall-open-halt", func() bool {
-		if c.DeletePending {
-			return false
-		}
-		state := rt.Worlds.Update(key,
-			func() simulation.WorldState { return simulation.SeedWorldState(c) },
-			func(current *simulation.WorldState) {
-				if !current.MovingAt(now) {
-					return
-				}
-				current.SettleLive(now)
-				committed = current.Spawn
-				halted = true
-			})
-		writeBackWorld(c, state)
-		return true
-	})
-	if !accepted || !halted {
-		return OpResult{}
-	}
-	rt.bindResidentRegion(key, now)
-	stop := sourceCorrectionFrame(c, committed)
-	return OpResult{Frames: []wire.Frame{stop}, Broadcast: []wire.Frame{stop}}
-}
-
-/*
-================
-stallPlaceRefusal
-
-The native stall create's state tests: a living world, not riding, no job suit.
-================
-*/
-func (rt *Runtime) stallPlaceRefusal(division string, c *enterworld.Character) uint8 {
-	snapshot := rt.characterSnapshot(division, c)
-	if snapshot == nil {
-		return wire.StallErrBusy
-	}
-	if here, ok := instance.Lookup(instance.ID(domain.CharacterWorldInstance(snapshot)).Definition()); !ok || here.NativeType != 0 {
-		return wire.StallErrBusy
-	}
-	if rt.jobDressed(snapshot) {
-		return wire.StallErrJob
-	}
-	if rt.characterRiding(division, snapshot) {
-		return wire.StallErrRideState
-	}
-	return 0
 }
 
 /*
