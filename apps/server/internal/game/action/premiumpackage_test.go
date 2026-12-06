@@ -121,6 +121,44 @@ func TestGoldTimePackageInstallsEveryEntry(t *testing.T) {
 
 /*
 ================
+TestGoldTimePackageBuffEndsWithItsTicket
+
+The package's APRU buff shares its ticket's period: offline time counts
+against it, and once the ticket's end passes while the owner is away
+the buff does not come back (#5931). An ordinary timed job keeps its
+paused offline clock (skilljobs_test.go); a premium package buff ends
+with its ticket.
+================
+*/
+func TestGoldTimePackageBuffEndsWithItsTicket(t *testing.T) {
+	rt, c, clock, pack := goldTimeRuntime(t)
+	out := rt.HandleItemUse(testDivision, c, wire.NewWriter(3).U8(40).U16(pack.TypeFlags()).Payload())
+	if len(out.Frames) == 0 || out.Frames[0].Payload[0] != wire.ResultSuccess {
+		t.Fatalf("package use = %+v / %q", out.Frames, out.DiagnosticRefusal)
+	}
+	rt.ForgetCharacter(testDivision, c.Name)
+	if len(c.TimedSkillJobs) != 1 {
+		t.Fatalf("logout checkpoint = %+v, want the one package buff job", c.TimedSkillJobs)
+	}
+	full := c.TimedSkillJobs[0].RemainingMs
+	// Ten days offline: the buff keeps only what its ticket has left.
+	clock.Advance(10 * 24 * time.Hour)
+	rt.RestoreTimedSkillJobs(testDivision, c.Name)
+	wantLeft := full - uint32(10*24*time.Hour/time.Millisecond)
+	if len(c.TimedSkillJobs) != 1 || c.TimedSkillJobs[0].RemainingMs != wantLeft {
+		t.Fatalf("restored buff = %+v, want one job with %d ms left", c.TimedSkillJobs, wantLeft)
+	}
+	// Past the ticket's end while away: the buff is gone, not restored.
+	rt.ForgetCharacter(testDivision, c.Name)
+	clock.Advance(19 * 24 * time.Hour)
+	rt.RestoreTimedSkillJobs(testDivision, c.Name)
+	if len(c.TimedSkillJobs) != 0 || len(rt.EntrySkills(testDivision, c.Name)) != 0 {
+		t.Fatalf("buff outlived its ticket: jobs %+v", c.TimedSkillJobs)
+	}
+}
+
+/*
+================
 TestGoldTimeLimitedResurrectionRefillsDaily
 
 /Resurrection revives once a day without an item: a second use the same
