@@ -17,6 +17,7 @@ retired whole-tree key and logged no reason).
 ===========================================================================
 */
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { generatedRoot, publicRoot } from "../world/paths.mjs";
@@ -24,7 +25,7 @@ import { containedPublicFile } from "../shared/assetPaths.mjs";
 import { writeJsonIfChanged } from "../shared/jsonOut.mjs";
 import { compareText } from "../shared/textOrder.mjs";
 import { sha256Hex } from "../shared/hash.mjs";
-import { exportsCodeHash } from "../shared/codeStamp.mjs";
+import { build } from "esbuild";
 import {
 	EFFECT_PROGRAM_INDEX,
 	effectMeshFile,
@@ -63,6 +64,11 @@ const VIEWER_MANIFESTS = [
 // The client tree the draw entry and the viewer's data live under; sibling
 // modules resolve the same tree from this folder for their own entries.
 const CLIENT = path.resolve( import.meta.dirname, "../../../apps/client-next" );
+// The viewer's draw entry, under CLIENT: a still's pixels are a function of
+// what it imports.
+const VIEWER_ENTRY = "src/engine/runtime/viewer-runtime.ts";
+// The client's compiler settings, under CLIENT: its path aliases ("@/").
+const CLIENT_TSCONFIG = "tsconfig.json";
 
 /*
 ================
@@ -165,17 +171,34 @@ export async function portraitKeyParts( builderFile, readAsset = readPortraitAss
 ================
 drawCodeHash
 
-The code a still's bytes can depend on: exportsCodeHash over the
-viewer's draw entry (startViewerRuntime), whose reach is the viewer
-composition - the presentation, the renderer and their foundations.
-The whole client tree keyed the stills before #5204 item 3 PR B, so
-r204m's six UI files redrew all 1,102 stills (89 s of a no-asset
-freeze); the closure a draw recorded is retired with it.
+The code a still's bytes can depend on: every source file the viewer's
+draw entry imports, by path and bytes, as esbuild resolves the client's
+TypeScript (extensionless imports, the "@/" alias). Package imports stay
+out: the lockfile pins them. The whole client tree keyed the stills before
+#5204 item 3 PR B, so r204m's six UI files redrew all 1,102 stills. That
+PR's exportsCodeHash reached only .mjs and .js and refused the .ts entry,
+so every build with a portrait to draw stopped (#5835).
 ================
 */
 async function drawCodeHash( client ) {
-	const entry = path.join( client, "src/engine/runtime/viewer-runtime.ts" );
-	return exportsCodeHash( [ { file: entry, names: [ "startViewerRuntime" ] } ] );
+	const tsconfig = path.join( client, CLIENT_TSCONFIG );
+	const result = await build( {
+		entryPoints: [ path.join( client, VIEWER_ENTRY ) ],
+		absWorkingDir: client,
+		tsconfig: existsSync( tsconfig ) ? tsconfig : undefined,
+		bundle: true,
+		write: false,
+		metafile: true,
+		packages: "external",
+		platform: "browser",
+		format: "esm",
+		logLevel: "silent"
+	} );
+	const hash = createHash( "sha256" );
+	for ( const input of Object.keys( result.metafile.inputs ).sort( compareText ) ) {
+		hash.update( input ).update( "\0" ).update( await readFile( path.join( client, input ) ) ).update( "\0" );
+	}
+	return hash.digest( "hex" );
 }
 
 /*

@@ -37,6 +37,7 @@ export default {
 		"scripts/test/assets/monsterPortraitError.test.mjs",
 		"scripts/test/assets/monsterPortraitNames.test.mjs",
 		"scripts/test/assets/monsterPortraitDescriptions.test.mjs",
+		"scripts/test/assets/monsterPortraitDrawKey.test.mjs",
 		"scripts/test/assets/monsterPortraitFallback.test.mjs",
 		"scripts/test/assets/skillEffectBinding.test.mjs",
 		"scripts/test/assets/assetDeliveryOwnership.test.mjs",
