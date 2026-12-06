@@ -102,6 +102,11 @@
 			"functions": ["hudCopy"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/event-calendar-view.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["measure"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/frame/frame.ts",
 			"provider": "src/engine/runtime/ui/hud/resources.ts",
 			"functions": ["buttonFamily"]
