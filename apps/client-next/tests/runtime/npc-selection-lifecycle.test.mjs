@@ -37,6 +37,10 @@ const TILES_PER_AXIS = REGION_SIZE / TILE_SIZE;
 fixture
 ================
 */
+/**
+ * @param {string} [codename] the clicked entity's codename, when the
+ * fixture resolves the clicked entity (the attendants)
+ */
 function fixture( kind = "npc", fortress = false, codename = undefined ) {
 	/** @type {import("../../src/engine/contracts/network.ts").WireFrame[]} */
 	const sent = [];
