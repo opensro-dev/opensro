@@ -561,7 +561,10 @@ function presentFrame( { panel, pose, caveMaps, drawer = false, tab = "monster",
 			for ( let i = 0; i < 4; i++ ) hud.step( /** @type {any} */ ({}), "Map" );
 		}
 		hud.present( input );
-		return { paths: [ ...paths ], gated: [ ...gated ] };
+		// The map's warm art (chrome, overview tiles, markers) reaches the
+		// frame's demand through warmPaths, after the drawn demand, so the
+		// minimap never queues behind it (#5862, ui.ts lists it last).
+		return { paths: [ ...paths, ...hud.warmPaths() ], gated: [ ...gated ] };
 	} finally {
 		hud.dispose();
 	}
