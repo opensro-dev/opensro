@@ -28,7 +28,10 @@ the port draws no reveal animation. The seven authored theme bars hold
 the four themes the catalogue names; a theme past the fourth is never
 shown, and the remaining authored rows stay empty. The window's own
 frame is the HUD's window chrome (the layout's root frame is the same
-mframe_wnd piece), so no second ring is drawn here.
+mframe_wnd piece), so no second ring is drawn here; below it, each
+window's authored background stack (the bg tiles and the int_window_
+ring under the root) is drawn as authored - without it the interior
+stood flat black, which is #5818's report.
 
 ===========================================================================
 */
@@ -82,6 +85,11 @@ const CONTENT_SCROLL = "1112/983";
 const DESCRIPTION_BACKDROP = "1103/9";
 const DESCRIPTION_TILE = "1103/12";
 const DESCRIPTION_BODY = "1103/53";
+// Each window's authored background stack under its root frame, in
+// creation order: a bg tile, the int_window_ ring, a second bg tile
+// (nifcollectionwnd 2/6/7; the story window's 2/4/5).
+const WINDOW_BACKGROUND = [ "2", "6", "7" ];
+const STORY_BACKGROUND = [ "2", "4", "5" ];
 // The story window's controls.
 const STORY_BACKDROP = "3";
 const STORY_TILE = "7";
@@ -299,6 +307,33 @@ export function collectionBookView( input: CollectionBookViewInput ): Collection
 
 	/*
 	================
+	background
+
+	One window's authored background stack, bottom first: a frame
+	naming a .ddj tiles, a frame naming a piece family (the int_window_
+	ring) frames - the title window's picture rule. The HUD chrome
+	draws the root's mframe_wnd; this stack is the textured interior
+	the layout paints inside it.
+	================
+	*/
+	function background(
+		layout: ResLayout,
+		keys: readonly string[],
+		place: ( node: ResLayoutControl ) => UiRect
+	) {
+		for ( const key of keys ) {
+			const node = control( layout, key ), rect = place( node );
+			if ( node.frame.endsWith( ".ddj" ) ) {
+				const path = resLayoutImagePath( node.frame );
+				if ( path ) ops.push( { kind: "tile", path, rect } );
+			} else if ( node.frame ) {
+				ops.push( { kind: "frame", prefix: ARCHIVE_ROOT + node.frame, rect } );
+			}
+		}
+	}
+
+	/*
+	================
 	panel
 
 	One authored panel: its black-square backdrop ring and its tile.
@@ -346,6 +381,7 @@ export function collectionBookView( input: CollectionBookViewInput ): Collection
 
 	// The theme list: the authored rows carry the catalogue's themes in
 	// order, a chosen one on its select bar.
+	background( window, WINDOW_BACKGROUND, at );
 	panel( THEME_BACKDROP, THEME_TILE );
 	const themeHeader = control( window, THEME_HEADER );
 	const themeHeaderRect = at( themeHeader );
@@ -435,6 +471,7 @@ export function collectionBookView( input: CollectionBookViewInput ): Collection
 			node.rect[2],
 			node.rect[3]
 		];
+		background( story, STORY_BACKGROUND, storyAt );
 		const backdrop = control( story, STORY_BACKDROP );
 		ops.push( borderOp( backdrop, storyAt( backdrop ) ) );
 		const tile = control( story, STORY_TILE ), tilePath = resLayoutImagePath( tile.frame || tile.texture );
