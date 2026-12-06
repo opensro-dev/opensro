@@ -5,6 +5,11 @@ store.mjs - the action cache: records by key, outputs by content
 
 	<root>/records/<kk>/<key>.json   what an action with that key wrote
 	<root>/objects/<ss>/<sha256>     each output's bytes, once
+	<root>/by-name/<hash>.json       the last two runs of one action name:
+	                                 their keys, key parts and outputs, so
+	                                 the waste report (wasteReport.mjs) can
+	                                 name what moved when a rerun wrote the
+	                                 bytes the store already held
 
 The root is the build state beside the generated tree (generatedRoot.mjs
 buildStatePath), so every worktree that shares the tree shares the cache:
@@ -41,19 +46,33 @@ import path from "node:path";
 import { buildStatePath, sharedCachePath } from "../../lib/generatedRoot.mjs";
 import { mapWithConcurrency } from "../shared/asyncUtils.mjs";
 import { isIdle } from "../shared/cacheRetention.mjs";
-import { codeClosure, codeHash } from "../shared/codeStamp.mjs";
+import { codeClosure, codeHashAndDigests } from "../shared/codeStamp.mjs";
 import { pythonToolchain } from "../shared/pythonRun.mjs";
 import { openFileHashCache } from "../shared/fileHashCache.mjs";
 import { sha256File, sha256Hex } from "../shared/hash.mjs";
 import { readJsonOrUndefined } from "../shared/jsonOut.mjs";
 import { writeStateJson } from "../shared/stateFile.mjs";
-import { actionKey, discoveredName, GAME_ROOT, MISSING_DIGEST, namedRead, outputPath } from "./action.mjs";
+import {
+	actionKey,
+	actionKeyParts,
+	discoveredName,
+	GAME_ROOT,
+	MISSING_DIGEST,
+	namedRead,
+	outputPath
+} from "./action.mjs";
 import { gameReadDigest } from "../../lib/gameTree.mjs";
 import { isNamedRead } from "./reads.mjs";
 import { readDigest } from "./readDigests.mjs";
 
 export const RECORD_FORMAT = "sro-action-record";
 export const RECORD_VERSION = 1;
+// The last two runs of each action, by name (noteByName): the waste
+// report (wasteReport.mjs) diffs a rerun against the run it replaced.
+export const BY_NAME_FORMAT = "sro-action-by-name";
+export const BY_NAME_VERSION = 1;
+// The folder of those by-name notes, under the store root (wasteReport.mjs reads them).
+export const BY_NAME_FOLDER = "by-name";
 // Records are named by key and objects by content, so trees may share them
 // (generatedRoot.mjs sharedCachePath).
 export const DEFAULT_STORE_ROOT = sharedCachePath( "actions", buildStatePath( "actions" ) );
@@ -89,16 +108,29 @@ build would each drop the other's entries. Call shutdown() once the build
 is done: it saves the hash cache. codeHashOf and codeFilesOf replace the
 code closure's hash and files, toolchainOf the Python toolchain line
 (tests); a store given only codeHashOf names each entry as its own one
-file and has no toolchain.
+file and has no toolchain. codeDigestsOf replaces the per-file digests
+of a closure (codeStamp.mjs codeFileDigests); with only a codeHashOf,
+each entry is its own one file and its digest is the hash.
 ================
 */
 export async function openStore( options = {} ) {
 	const root = path.resolve( options.root ?? DEFAULT_STORE_ROOT );
 	const hashCache = options.hashCache ?? (await openFileHashCache( path.join( root, HASH_CACHE_NAME ) ));
-	const codeHashOf = options.codeHashOf ?? codeHash;
+	// One closure walk per entry answers both its hash and its per-file
+	// digests (codeStamp.mjs codeHashAndDigests).
+	const codeStamps = new Map();
+	const stampOf = entry => {
+		if ( !codeStamps.has( entry ) ) codeStamps.set( entry, codeHashAndDigests( entry ) );
+		return codeStamps.get( entry );
+	};
+	const codeHashOf = options.codeHashOf ?? (entry => stampOf( entry ).then( stamp => stamp.hash ));
 	const codeFilesOf = options.codeFilesOf ?? (options.codeHashOf ? entry => [ entry ] : codeClosure);
 	const toolchainOf = options.toolchainOf ?? (options.codeHashOf ? async () => "" : pythonToolchain);
-	const codeHashes = new Map(), codeFiles = new Map();
+	const codeDigestsOf = options.codeDigestsOf ??
+		(options.codeHashOf ?
+			async entry => [ [ entry, await codeHashOf( entry ) ] ] :
+			entry => stampOf( entry ).then( stamp => stamp.digests ));
+	const codeHashes = new Map(), codeFiles = new Map(), codeDigests = new Map();
 	const store = {
 		root,
 		hashFile: absolutePath => hashCache.hashFile( absolutePath ).catch( missingAsUndefined ),
@@ -114,6 +146,12 @@ export async function openStore( options = {} ) {
 			if ( !codeFiles.has( entry ) ) codeFiles.set( entry, codeFilesOf( entry ) );
 			return codeFiles.get( entry );
 		},
+		codeFileDigests( entry ) {
+			// The per-file digests that hash covers (keyPartsOf).
+			if ( !codeDigests.has( entry ) ) codeDigests.set( entry, codeDigestsOf( entry ) );
+			return codeDigests.get( entry );
+		},
+		toolchainOf,
 		async shutdown() {
 			await hashCache.save();
 		}
@@ -147,6 +185,80 @@ export function keyOf( store, action ) {
 		hashInput: file => store.hashFile( file ),
 		codeHashOf: entry => store.codeHash( entry )
 	} );
+}
+
+/*
+================
+keyPartsOf
+
+The key's parts for the record (action.mjs actionKeyParts), with the
+Python toolchain's digest when any closure holds Python: toolchainHash
+folds it into the code hash, so it is a part of the key in its own right.
+================
+*/
+export async function keyPartsOf( store, action ) {
+	const parts = await actionKeyParts( action, {
+		hashInput: file => store.hashFile( file ),
+		codeHashOf: entry => store.codeHash( entry ),
+		codeDigestsOf: entry => store.codeFileDigests( entry )
+	} );
+	const files = [];
+	for ( const entry of action.code ) files.push( ...await store.codeFiles( entry ) );
+	parts.toolchain = files.some( file => file.endsWith( PYTHON_SOURCE ) ) ?
+		sha256Hex( await store.toolchainOf() ) :
+		null;
+	return parts;
+}
+
+/*
+================
+byNamePath
+================
+*/
+function byNamePath( store, name ) {
+	return path.join( store.root, BY_NAME_FOLDER, `${sha256Hex( name )}.json` );
+}
+
+/*
+================
+readByName
+
+The by-name note of an action's last two runs, or undefined when there
+is none or it does not parse as one.
+================
+*/
+export async function readByName( store, name ) {
+	const noted = await readJsonOrUndefined( byNamePath( store, name ) );
+	if ( noted?.format !== BY_NAME_FORMAT || noted.version !== BY_NAME_VERSION ) return undefined;
+	return noted;
+}
+
+/*
+================
+noteByName
+
+Notes a run under its action's name, keeping the run it replaces: the
+next rerun's waste row diffs the two. Bookkeeping only — a failed note
+costs a missing report row, never the build.
+================
+*/
+async function noteByName( store, action, record ) {
+	const before = await readByName( store, action.name ).catch( () => undefined );
+	const run = {
+		key: record.key,
+		outputs: record.outputs.map( output => [ output.name, output.sha256 ] ),
+		parts: record.parts,
+		discovered: record.discovered ?? null,
+		seconds: record.seconds ?? null
+	};
+	await writeStateJson( byNamePath( store, action.name ), {
+		format: BY_NAME_FORMAT,
+		version: BY_NAME_VERSION,
+		name: action.name,
+		at: Date.now(),
+		current: run,
+		previous: before?.current ?? null
+	} ).catch( () => {} );
 }
 
 /*
@@ -428,6 +540,13 @@ options:
 	result      a small JSON value the run returned (a model's clip list and
 	            byte counts), kept in the record and handed back on a hit, so
 	            a caller that builds a manifest from it need not rerun
+	seconds     how long the run took, kept in the record: the waste
+	            report (wasteReport.mjs) prices a byte-identical rerun by it
+	byName      note the run under the action's name (noteByName), keeping
+	            the run it replaces for that report
+
+The record also keeps the key's parts (keyPartsOf): the digests the key
+hashed, so a later build can name the part that moved.
 ================
 */
 export async function storeOutputs( store, action, key, options = {} ) {
@@ -448,10 +567,13 @@ export async function storeOutputs( store, action, key, options = {} ) {
 		name: action.name,
 		key,
 		outputs,
+		parts: await keyPartsOf( store, action ),
 		...(discovered ? { discovered } : {}),
-		...(result === undefined ? {} : { result })
+		...(result === undefined ? {} : { result }),
+		...(options.seconds === undefined ? {} : { seconds: options.seconds })
 	};
 	await writeStateJson( recordPath( store, key ), record );
+	if ( options.byName ) await noteByName( store, action, record );
 	return record;
 }
 

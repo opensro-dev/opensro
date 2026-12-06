@@ -21,7 +21,10 @@ record holds what it read:
   over its seeds, resourceLanes.mjs): its steps and what they call, and
   nothing else of the build. Until 2026-12-03 it was the whole module of
   each listed step plus the whole text of resourceBuild.mjs, so any edit
-  to the orchestration reran every lane;
+  to the orchestration reran every lane. The record also holds the digest
+  of every file that hash counted and of every claimed output, so a lane
+  that runs and writes the same bytes is reported with the part that
+  moved, not only "code lane" (noteLaneWaste, wasteReport.mjs);
 - settings: a lane keys the build settings it read among its reads
   (buildSettings.mjs, each by its answer), so an audio or font lane never
   reruns for a teleport switch it never reads (#5204 item 2). A lane
@@ -65,7 +68,8 @@ import { buildStatePath, CLIENT_PUBLIC_ROOT } from "../../lib/generatedRoot.mjs"
 import { markUnheard, noteSettingRead, SETTING_READ, trackReads } from "../graph/reads.mjs";
 import { movedRead, readDigests } from "../graph/readDigests.mjs";
 import { mapWithConcurrency } from "./asyncUtils.mjs";
-import { exportsCodeHash, SETTINGS_TABLE } from "./codeStamp.mjs";
+import { exportsHashAndDigests, SETTINGS_TABLE } from "./codeStamp.mjs";
+import { movedPairNames } from "../graph/wasteReport.mjs";
 import { openFileHashCache } from "./fileHashCache.mjs";
 import { claimKeptPublicPaths, recordClaims } from "./publicationLedger.mjs";
 import { refuseKeyPart } from "./keyRefusal.mjs";
@@ -100,6 +104,8 @@ const LEGACY_REASON = "its record predates the reach keys (#5205)";
 const MISSING_SIZE = -1;
 const HASH_CACHE_NAME = "file-hash-cache.json";
 const RUNNING_SUFFIX = ".running";
+// What a second counts in milliseconds (a waste row prices a lane's run).
+const MS_PER_SECOND = 1000;
 
 /*
 ================
@@ -340,12 +346,16 @@ export function createLaneMemo( {
 		// The claims of the lanes that replayed: forget's map from a refused
 		// output back to the record that kept it.
 		replayed: new Map(),
+		// The lanes that ran and wrote the bytes their last record held
+		// (noteLaneWaste), for the build's waste report (wasteReport.mjs).
+		wasted: [],
 		hashCache: null
 	};
 	return {
 		lane: ( name, inputs, run ) => memoizedLane( memo, name, inputs, run ),
 		commit: () => commitLanes( memo ),
-		forget: publicPaths => forgetLanes( memo, publicPaths )
+		forget: publicPaths => forgetLanes( memo, publicPaths ),
+		wasted: memo.wasted
 	};
 }
 
@@ -397,12 +407,16 @@ laneParts
 ================
 */
 async function laneParts( memo, { seeds, roots = [], key } ) {
+	const code = await exportsHashAndDigests( seeds, undefined, CODE_STOPS );
 	const parts = {
 		data: memo.upstream.data,
 		startup: memo.upstream.startup,
 		settings: memo.settings,
 		roots: await rootsPart( roots, key ),
-		code: { [LANE_CODE]: await exportsCodeHash( seeds, undefined, CODE_STOPS ) }
+		code: { [LANE_CODE]: code.hash },
+		// The digest of every file that hash counted: a rerun names the
+		// file that moved, where changedParts can only say "code lane".
+		codeFiles: code.digests
 	};
 	// Every part keys what the lane read, never where (#5569).
 	for ( const part of [ parts.startup, parts.settings, parts.roots, parts.code[LANE_CODE] ] ) {
@@ -537,8 +551,40 @@ async function writeRecord( memo, name, record ) {
 		version: MEMO_VERSION,
 		parts,
 		outputs: await outputSignatures( record.claims, memo.publicRoot ),
+		outputDigests: await outputDigests( memo, record.claims ),
 		result: record.result
 	} );
+}
+
+/*
+================
+outputDigests
+
+[publicPath, sha256] for each claimed file, sorted; a missing file's
+digest is null. The signatures beside them say an output was touched;
+these say whether its bytes moved, so a lane that ran and wrote the
+same bytes is known (noteLaneWaste). The memo's hash cache answers from
+a file's stat while nothing moved, as it does for reads.
+================
+*/
+async function outputDigests( memo, claims ) {
+	const hashCache = await fileHashes( memo );
+	const sorted = [ ...claims ].sort();
+	return mapWithConcurrency( sorted, STAT_CONCURRENCY, async publicPath => {
+		const digest = await hashCache.hashFile( publicFile( memo, publicPath ) ).catch( () => undefined );
+		return [ publicPath, digest ?? null ];
+	} );
+}
+
+/*
+================
+publicFile
+
+A claimed public path as the file it names under the public root.
+================
+*/
+function publicFile( memo, publicPath ) {
+	return path.join( memo.publicRoot, publicPath.replace( /^\/+/, "" ) );
 }
 
 /*
@@ -554,6 +600,7 @@ lane's server rosters).
 */
 async function memoizedLane( memo, name, inputs, run ) {
 	const parts = await laneParts( memo, inputs );
+	const previous = await readRecord( memo, name );
 	const marker = path.join( memo.memoRoot, `${name}${RUNNING_SUFFIX}` );
 	const interrupted = await stat( marker ).then( () => true, () => false );
 	const replayed = memo.force ? undefined : await replay( memo, name, { parts, seeds: inputs.seeds }, interrupted );
@@ -564,10 +611,85 @@ async function memoizedLane( memo, name, inputs, run ) {
 	// Written before the lane writes anything; removed once it is recorded.
 	await writeStateJson( marker, { lane: name, started: new Date().toISOString() } );
 	const claims = new Set();
+	const laneStartedAt = performance.now();
 	const { result, reads, opaque } = await trackReads( () => recordClaims( claims, run ), { complete: true } );
 	await recordLane( memo, name, { parts, claims, result, reads, opaque } );
 	await rm( marker, { force: true } );
+	await noteLaneWaste( memo, name, inputs, previous, (performance.now() - laneStartedAt) / MS_PER_SECOND );
 	return result;
+}
+
+/*
+================
+noteLaneWaste
+
+Notes a lane that ran and wrote the bytes its previous record held:
+the same claimed outputs by digest and the same recorded result. The
+row names what moved (laneMovedParts) and prices the run, for the
+build's waste report (graph/wasteReport.mjs). A lane with no previous
+record, one the run did not record (pending), or one whose bytes or
+result moved is no waste and stays silent.
+================
+*/
+async function noteLaneWaste( memo, name, inputs, previous, seconds ) {
+	if ( !previous || previous.version !== MEMO_VERSION || !memo.pending.has( name ) ) return;
+	const current = await readRecord( memo, name );
+	if ( !current || current.result !== previous.result ) return;
+	if ( !digestsMatch( previous.outputDigests, current.outputDigests ) ) return;
+	const moved = laneMovedParts( previous, current, inputs );
+	if ( moved.length === 0 ) return;
+	memo.wasted.push( { step: `lane ${name}`, seconds, moved } );
+}
+
+/*
+================
+digestsMatch
+
+Whether two [path, digest] lists name the same paths with the same
+digests; a list a record from before output digests lacks never matches.
+================
+*/
+function digestsMatch( before, after ) {
+	if ( !Array.isArray( before ) || !Array.isArray( after ) ) return false;
+	const sorted = rows => JSON.stringify( [ ...rows ].sort() );
+	return sorted( before ) === sorted( after );
+}
+
+/*
+================
+laneMovedParts
+
+What moved between a lane's previous record and the record its rerun
+wrote, named: a read, a file of the lane's code, a data root, the roots
+or computed key, the start-up outputs or settings a keyed record holds,
+or a claimed output that was touched but kept its bytes. A code hash
+that moved while its file digests cannot say which file (a record from
+before codeFiles) names nothing here: the row then rests on its other
+parts, or stays silent when there are none.
+================
+*/
+function laneMovedParts( previous, current, inputs ) {
+	const before = previous.parts ?? {}, after = current.parts ?? {};
+	const moved = [];
+	if ( Array.isArray( before.reads ) && Array.isArray( after.reads ) ) {
+		for ( const entry of movedPairNames( before.reads, after.reads ) ) moved.push( `read ${entry}` );
+	} else {
+		moved.push( ...changedData( before.data ?? {}, after.data ?? {} ) );
+		if ( before.startup !== after.startup ) moved.push( "startup" );
+		if ( before.settings !== after.settings ) moved.push( "settings" );
+	}
+	if ( before.roots !== after.roots ) moved.push( inputs.key ? "roots/key" : "roots" );
+	// A record from before codeFiles names no file: its code move stays
+	// unnamed rather than naming every file the lane now counts.
+	if ( Array.isArray( before.codeFiles ) && Array.isArray( after.codeFiles ) ) {
+		for ( const file of movedPairNames( before.codeFiles, after.codeFiles ) ) moved.push( `code file ${file}` );
+	}
+	const beforeSignatures = new Map( (previous.outputs ?? []).map( row => [ row[0], row.join( "|" ) ] ) );
+	for ( const row of current.outputs ?? [] ) {
+		const signature = beforeSignatures.get( row[0] );
+		if ( signature !== undefined && signature !== row.join( "|" ) ) moved.push( `output ${row[0]} touched` );
+	}
+	return moved;
 }
 
 /*

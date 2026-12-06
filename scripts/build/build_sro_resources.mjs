@@ -33,6 +33,7 @@ import {
 import { buildSroResources } from "./resourceBuild.mjs";
 import { FORCE_ENV, resourceBuildPosture } from "./shared/resourceBuildPosture.mjs";
 import { formatResourceBuildSummary } from "./resourceBuildSummary.mjs";
+import { writeWasteReport } from "./graph/wasteReport.mjs";
 import { beginPublication, commitPublication, ownerUnfinished } from "./shared/publicationLedger.mjs";
 import { withGeneratedAssetsLock } from "../lib/rebuildLock.mjs";
 import { timedStep } from "./shared/timedStep.mjs";
@@ -196,6 +197,9 @@ async function buildAndCommit( posture ) {
 	await timed( "publicationCommit", () => commitRefusingLanes( results.laneMemo ) );
 	await timed( "laneMemoCommit", async () => results.laneMemo?.commit() );
 	for ( const line of formatResourceBuildSummary( results ) ) console.log( line );
+	// The summary's waste report as the run's evidence (graph/wasteReport.mjs).
+	await writeWasteReport( results.wasteRows ?? [] );
+	console.log( "[resource-build] waste report: .generated/build-waste.json" );
 	return timed( "fingerprint", () => computeResourceBuildFingerprint() );
 }
 

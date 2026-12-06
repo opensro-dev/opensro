@@ -108,6 +108,7 @@ func (rt *Runtime) restoreSkillJobs(division, name string) {
 		jobs := append([]domain.TimedSkillJob(nil), c.TimedSkillJobs...)
 		var restored []domain.TimedSkillJob
 		c.TimedSkillJobs = nil
+		nowMs := rt.Now().UnixMilli()
 		for _, job := range jobs {
 			if job.RemainingMs == 0 {
 				continue
@@ -124,6 +125,18 @@ func (rt *Runtime) restoreSkillJobs(division, name string) {
 			if resident {
 				restored = append(restored, job)
 				continue
+			}
+			// A premium package's buff ends with its ticket (below):
+			// offline time counts against it, and a ticket that ended
+			// while the owner was away takes the buff with it (#5931).
+			if end, tied := rt.premiumBuffTicketEnd(c, job.SkillID); tied {
+				left := end - nowMs
+				if left <= 0 {
+					continue
+				}
+				if left < int64(job.RemainingMs) {
+					job.RemainingMs = uint32(left)
+				}
 			}
 			row, ok := rt.restorableSkillJob(job.SkillID)
 			if !ok {
@@ -149,6 +162,110 @@ func (rt *Runtime) restoreSkillJobs(division, name string) {
 		c.TimedSkillJobs = restored
 		return !slices.Equal(jobs, restored)
 	})
+}
+
+/*
+================
+premiumBuffTicketEnd
+
+The wall-clock end of the premium ticket a package buff belongs to. A
+premium package starts its ticket (UIU1) and its buff (USU1) together
+for one authored period - the buff skill's duration, the ticket's
+Param1 and the package's other timed parts all author the same span -
+so the ticket's end is the buff's end, though the job's own saved
+remainder only ever counted online time. packageBuffsOf makes the same
+package-to-buff tie when a switch retires the replaced premium's buff.
+Zero/false: the job is no premium package buff, or its ticket is not on
+this character's board (its end is then not this function's to know).
+================
+*/
+func (rt *Runtime) premiumBuffTicketEnd(c *enterworld.Character, skillID uint32) (int64, bool) {
+	items := rt.deps.ItemReferences()
+	if items == nil {
+		return 0, false
+	}
+	seen := map[uint32]bool{}
+	for _, work := range c.CompositeJobs {
+		if seen[work.PackageRefObjID] {
+			continue
+		}
+		seen[work.PackageRefObjID] = true
+		pkg, found := items.ItemRefByID(work.PackageRefObjID)
+		if !found || pkg == nil {
+			continue
+		}
+		if end, tied := rt.packageBuffTicketEnd(pkg, c, skillID); tied {
+			return end, true
+		}
+	}
+	return 0, false
+}
+
+/*
+================
+packageBuffTicketEnd
+
+The end of a ticket pkg carried, when skillID is one of pkg's buff
+skills: each UIU1 entry naming a premium or skill-time ticket is tried
+in turn.
+================
+*/
+func (rt *Runtime) packageBuffTicketEnd(pkg *enterworld.ItemRef, c *enterworld.Character, skillID uint32) (int64, bool) {
+	items := rt.deps.ItemReferences()
+	entries, ok := compositeEntries(pkg)
+	if !ok {
+		return 0, false
+	}
+	for _, entry := range entries {
+		if entry.tag != compositeUseInternalItem {
+			continue
+		}
+		ticket, found := items.ItemRefByCodename(entry.args[0])
+		if !found || ticket == nil {
+			continue
+		}
+		family := admittedItemUseFamily(ticket)
+		if family != itemUsePremiumTicket && family != itemUseSkillTimeTicket {
+			continue
+		}
+		if !slices.Contains(rt.packageBuffsOf(pkg, entry.args[0]), skillID) {
+			continue
+		}
+		if end, tied := premiumTicketBoardEnd(c, ticket); tied {
+			return end, true
+		}
+	}
+	return 0, false
+}
+
+/*
+================
+premiumTicketBoardEnd
+
+The wall-clock end the named ticket runs to on this character: its
+keepers share one end (premiumRemainingMs reads the same fact by
+reference); when no keeper survives, the ticket's own premium clock is
+the record. False: the ticket is not on the board at all.
+================
+*/
+func premiumTicketBoardEnd(c *enterworld.Character, ticket *enterworld.ItemRef) (int64, bool) {
+	var end int64
+	for _, job := range c.ParamJobs {
+		if job.Codename != ticket.Codename {
+			continue
+		}
+		switch job.Param {
+		case paramPremiumExpRate, paramPremiumSkillExpRate, paramDeathExpKept:
+			end = max(end, job.EndUnixMs)
+		}
+	}
+	if end > 0 {
+		return end, true
+	}
+	if c.PremiumClock != nil && c.PremiumClock.ItemRefObjID == ticket.RefObjID {
+		return c.PremiumClock.EndUnixMs, true
+	}
+	return 0, false
 }
 
 /*

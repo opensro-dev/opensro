@@ -34,9 +34,11 @@ const ASSETS_HERE = publishedAssetExistsSync( "/assets/fonts/native-ui-font-atla
 
 // The goldens record the native build. An expanded build (Alexandria and
 // cap 110) draws more in these scenes: the world map shows Alexandria's
-// teleports. They skip there, with the reason, and every other scene
-// still has to match the native recording.
-const NATIVE_SCENES = new Set( [ "panel-map" ] );
+// teleports, and the party window and its settings dialog carry the later
+// client's wording ("Exp Not Shared" for UIIT_STT_PARTY_EXP_SELF, the
+// 37ef4462e release's variant tree). They skip there, with the reason,
+// and every other scene still has to match the native recording.
+const NATIVE_SCENES = new Set( [ "panel-map", "panel-party", "dialog-party-settings" ] );
 
 /*
 ================
