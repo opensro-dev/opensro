@@ -315,7 +315,9 @@ func (door storeFortressDoor) FortressStructures(divisionID string) ([]domain.Fo
 ================
 decodeFortressStructure
 
-A row's JSON must name the row's own fortress and event zone.
+A row's JSON must name the row's own fortress and event zone. RefObjID 0
+is a stored vacancy (a demolished or removed barricade, a reset camp
+site), which keeps the zone empty across a restart.
 ================
 */
 func decodeFortressStructure(fortressID, zone uint32, raw string) (domain.FortressStructureRecord, error) {
@@ -325,7 +327,7 @@ func decodeFortressStructure(fortressID, zone uint32, raw string) (domain.Fortre
 	if _, err := decodeRecordFields([]byte(raw), &structure); err != nil {
 		return structure, fmt.Errorf("fortress %d structure %d: %w", fortressID, zone, err)
 	}
-	if structure.FortressID != fortressID || structure.EventStructID != zone || structure.RefObjID == 0 || structure.OwnerGuildID < 0 {
+	if structure.FortressID != fortressID || structure.EventStructID != zone || structure.OwnerGuildID < 0 {
 		return structure, fmt.Errorf("fortress %d structure %d: inconsistent record", fortressID, zone)
 	}
 	return structure, nil
@@ -349,7 +351,8 @@ func (door storeFortressDoor) SaveFortressStructure(divisionID string, structure
 	}
 	var err error
 	if present {
-		if structure.RefObjID == 0 || structure.OwnerGuildID < 0 {
+		// RefObjID 0 is a vacancy row, not a missing structure (decodeFortressStructure).
+		if structure.OwnerGuildID < 0 {
 			return fmt.Errorf("fortress %d structure %d: inconsistent record", structure.FortressID, structure.EventStructID)
 		}
 		// The replaced row's unknown fields are written again (json.go).

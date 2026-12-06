@@ -326,6 +326,15 @@ export function createWorldMapHud( options: MapHudOptions ) {
 	// The expanded world map's layout (port-only, Experimental), as the last
 	// presented frame read it; undefined is the native layout.
 	let mapLayout: WorldMapLayout | undefined;
+	// The art the last presented frame warms (chrome, overview tiles and
+	// markers), and the layout and icons it was listed for: a list of
+	// some 300 paths is not rebuilt per frame.
+	let warmMemo: {
+		readonly layout: WorldMapLayout | undefined;
+		readonly icons: unknown;
+		readonly paths: readonly string[];
+	} | null = null;
+	let warmDemand: readonly string[] = [];
 	// The chosen page set for the last presented frame's inputs:
 	// chosenWorldMap copies the icon and label tables when a later set
 	// rides on top, and its inputs (the admitted data object, the two
@@ -382,6 +391,20 @@ export function createWorldMapHud( options: MapHudOptions ) {
 			mapCenter = null;
 			mapPose = null;
 			mapWorldDungeon = null;
+			warmDemand = [];
+		},
+		/*
+		================
+		warmPaths
+
+		The art the last presented frame warms: the chrome, the 224
+		overview tiles and their markers. The caller lists it after the
+		frame's drawn demand, so what the player sees in the world (the
+		minimap first) never queues behind it.
+		================
+		*/
+		warmPaths(): readonly string[] {
+			return warmDemand;
 		},
 		/*
 		================
@@ -1235,20 +1258,32 @@ export function createWorldMapHud( options: MapHudOptions ) {
 			// native never waits, 53FF00/5405DF), and trim() releases what no
 			// frame demands. So all of the window's art, in every state, is
 			// demanded in the world, shut or open; demand is a set, so repeats
-			// are free. The overview tiles join the chrome (#5467): native
+			// are free. The overview tiles are warm too (#5467): native
 			// creates every tile at window build, and the whole grid decodes
-			// to 13 MiB, so a drag never waits either. The town pages stay
-			// content - each is a separate picture a pick loads (28 MiB for
-			// the nine published pages).
+			// to 13 MiB, so a drag never waits either. The warm art is
+			// handed back through warmPaths, not listed here: the frame lists
+			// this map before the minimap, and some 300 paths ahead of it held
+			// the minimap blank after a recall. The town pages stay content -
+			// each is a separate picture a pick loads (28 MiB for the nine
+			// published pages).
 			// Port-only, not native (v1.696 interface, #5118): the renewal
 			// chrome's one new piece is demanded only while the skin is on.
-			if ( pose ) {
-				paths.push( ...MAP_CHROME_ART, ...GUIDE_TREE_ART, ...worldMapOverviewTilePaths( mapLayout ) );
-				// The overview's markers stand on it wherever it opens; the
-				// town pages below them stay content (above).
-				for ( const icon of mapIcons ?? [] ) paths.push( icon.path );
-				paths.push( JOB_WAR_SIGN );
+			if ( pose && (!warmMemo || warmMemo.layout !== mapLayout || warmMemo.icons !== mapIcons) ) {
+				warmMemo = {
+					layout: mapLayout,
+					icons: mapIcons,
+					paths: [
+						...MAP_CHROME_ART,
+						...GUIDE_TREE_ART,
+						...worldMapOverviewTilePaths( mapLayout ),
+						// The overview's markers stand on it wherever it opens;
+						// the town pages below them stay content (above).
+						...(mapIcons ?? []).map( icon => icon.path ),
+						JOB_WAR_SIGN
+					]
+				};
 			}
+			warmDemand = pose && warmMemo ? warmMemo.paths : [];
 			if ( pose && input.later ) paths.push( ...MAP_CHROME_V1696_ART );
 			if ( panel === "Map" && hudData ) {
 				// Map tiles and icons stream in as a pan reveals them (demanded above, and

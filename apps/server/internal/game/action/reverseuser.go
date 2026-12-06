@@ -129,7 +129,9 @@ func recordedTravelPoint(point *domain.WorldPoint, refusal uint8) (travelPoint, 
 reverseUserPoint
 
 The saved location a user move (choice 5) names, or the refusal when
-none was enrolled (id 4220's line, on its port byte).
+none was enrolled (id 4220's line, on its port byte). A location saved
+in a fortress world before enrolling there was barred refuses the same
+way (enrollReverseUserPoint).
 ================
 */
 func reverseUserPoint(c *enterworld.Character) (travelPoint, uint8) {
@@ -137,7 +139,11 @@ func reverseUserPoint(c *enterworld.Character) (travelPoint, uint8) {
 	if c != nil {
 		point = c.ReverseUserPoint
 	}
-	return recordedTravelPoint(point, errCodeReverseUserMoveFail)
+	destination, refusal := recordedTravelPoint(point, errCodeReverseUserMoveFail)
+	if world, ok := instance.Lookup(destination.world.Definition()); refusal == 0 && ok && world.Siege() {
+		return travelPoint{}, errCodeReverseUserMoveFail
+	}
+	return destination, refusal
 }
 
 /*
@@ -149,14 +155,19 @@ stands as the saved location. It spends no scroll and starts no cast;
 the answer is the item-use success with the stack untouched, then the
 saved-location frame. A point records only in a type-0 world, as every
 recorded point does (recordedPoint); anywhere else the native refusal
-is "Cannot set location." (id 4221). The caller holds the character's
-update; the door has already refused the dead.
+is "Cannot set location." (id 4221). A fortress world refuses too:
+neither binary has these later modes server-side (v1.188 reads only
+choices 2, 3 and 7), so the inference is the later original's own
+"cannot be set here" for a siege world, whose saved point would land a
+player inside a fortress at will (owner direction: not game-breaking).
+The caller holds the character's update; the door has already refused
+the dead.
 ================
 */
 func (rt *Runtime) enrollReverseUserPoint(division string, c *enterworld.Character, request wire.ItemUseRequest, remaining uint16, now int64, result *OpResult) bool {
 	at := rt.liveSpawn(simulation.WorldKey(division, c.Name), c, now)
 	point, ok := recordedPoint(c, at)
-	if !ok {
+	if !ok || inSiegeWorld(c) {
 		*result = itemUseFailure(errCodeReverseUserSetBarred)
 		return false
 	}
@@ -189,8 +200,11 @@ reversePartyDestination
 The standing point of the party member a party move (choice 4) names,
 or the native refusal on its port byte: the member is not in the
 player's party or not online (id 4204, "left the party"), or stands in
-a world no scroll may enter - an instanced world, not the type-0 field
-(id 4205, "a location you cannot move to").
+a world no scroll may enter - an instanced world, not the type-0 field,
+or a fortress world (id 4205, "a location you cannot move to"). The
+fortress refusal is an inference like enrollReverseUserPoint's: v1.188
+has no party mode to read, and a move onto a member inside a fortress
+is the same game-breaking entry.
 ================
 */
 func (rt *Runtime) reversePartyDestination(division string, c *enterworld.Character, member uint32) (travelPoint, uint8) {
@@ -212,7 +226,7 @@ func (rt *Runtime) reversePartyDestination(division string, c *enterworld.Charac
 	if other == nil {
 		return travelPoint{}, errCodeReversePartyLeft
 	}
-	if here, ok := instance.Lookup(instance.ID(domain.CharacterWorldInstance(other)).Definition()); !ok || here.NativeType != 0 {
+	if here, ok := instance.Lookup(instance.ID(domain.CharacterWorldInstance(other)).Definition()); !ok || here.NativeType != 0 || here.Siege() {
 		return travelPoint{}, errCodeReversePartyUnreachable
 	}
 	return rt.standingPoint(division, other), 0

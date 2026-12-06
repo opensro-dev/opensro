@@ -124,6 +124,58 @@ test("camera eligibility follows the BSR per-mesh collision flag without removin
 	assert.equal( cameraCollisionParts( createWorldDecoder().decode( bundle ) ).length, 6 );
 });
 
+/*
+================
+structure placeholders
+
+SWorldCell_LoadObjectsAndLinkDynamic (8C27C3) drops an .o2 record whose
+structure byte is set: an unbuilt barricade slot draws nothing.
+================
+*/
+test("a fortress structure placeholder in the map objects is not drawn", () => {
+	const mesh = {
+		sourcePath: "barricade.bms",
+		headerOffsets: [ 0, 0, 0, 0, 0, 0, 0, 0 ],
+		metadata: { materialName: "wood" },
+		positions: [ -1, 0, 0, 1, 0, 0, 0, 1, 0 ],
+		normals: [ 0, 0, 1, 0, 0, 1, 0, 0, 1 ],
+		uvs: [ 0, 0, 1, 0, 0, 1 ],
+		indices: [ 0, 1, 2 ],
+		bounds: { min: [ -1, 0, 0 ], max: [ 1, 1, 0 ] }
+	};
+	const bundle = {
+		source: { sectorX: 1, sectorY: 1 },
+		terrain: { blocks: [] },
+		terrainTextures: { tileCatalog: { referencedTiles: [] } },
+		objects: {
+			placements: [ false, true ].map( ( isStruct, i ) => ({
+				objectId: 1,
+				uid: i,
+				regionId: "257",
+				position: { x: i * 100, y: 0, z: 0 },
+				yaw: 0,
+				isStruct
+			}) ),
+			resources: {
+				meshes: [ mesh ],
+				bsr: [ {
+					objectId: 1,
+					sourcePath: "barricade.bsr",
+					meshPaths: [ mesh.sourcePath ],
+					materialPaths: [ "wood.bmt" ]
+				} ],
+				materialSets: [ {
+					sourcePath: "wood.bmt",
+					materials: [ { name: "wood", flags: 0, colors: { diffuse: [ 1, 1, 1, 1 ] } } ]
+				} ]
+			}
+		}
+	};
+	const scene = createWorldDecoder().decode( bundle );
+	// One instance is 16 matrix floats: only the ordinary placement remains.
+	assert.deepEqual( scene.groups.map( g => g.geometry.instances.length ), [ 16 ] );
+});
+
 test("decode reports monotonic work units so a long city decode can prove it is alive", () => {
 	const mesh = {
 		sourcePath: "part0.bms",

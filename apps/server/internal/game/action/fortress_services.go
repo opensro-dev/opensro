@@ -7,9 +7,10 @@ In a siege world the reference server filters each fortress NPC's
 service set per viewer (read for #5316): the manager's services stay
 only for the holder guild (the temporary holder first) and its
 allies; the battle aide's, smith's and trainer's stay only for the
-holder while that staff member is hired (Record.StaffFlags).
-Everything else is cleared before it is offered, and the service
-handlers re-check per action. The port judges the same way in the
+holder while that staff member is hired (Record.StaffFlags). A
+viewer the filter refuses is offered none of the NPC's services, its
+shop and repair included, and the service handlers re-check per
+action. The port judges the same way in the
 two places a service is used: the select answer's talk word
 (fortressOfferedFlags) and the service query's admission
 (fortressServiceRequestAdmitted). NPCs without those options (the
@@ -152,29 +153,26 @@ func (rt *Runtime) fortressServiceRequestAdmitted(division string, c *enterworld
 fortressOfferedFlags
 
 The select answer's half of the filter: the NPC's talk word for this
-viewer, with the fortress service bits the viewer may not use cleared
-(the manager's allies keep theirs). When no record resolves for the
+viewer. As the reference server's filter does, the first fortress
+service the NPC carries, in fortressStaffServices order, judges the
+viewer, and a refused viewer has the whole service set cleared: the
+word is 0, so the client shows no talk window (client 5D8FC3). An
+admitted viewer keeps the word whole. When no record resolves for the
 viewer's world the word stands as composed; the query's admission
 above is the door that refuses.
 ================
 */
 func (rt *Runtime) fortressOfferedFlags(division string, c *enterworld.Character, npc simulation.NpcDef) uint32 {
 	flags := npc.TalkFlags
-	filtered := uint32(0)
 	for _, service := range fortressStaffServices {
-		filtered |= service.talkBit
-	}
-	if flags&filtered == 0 {
-		return flags
-	}
-	record, ok := rt.fortressServiceRecord(division, c, 0)
-	if !ok {
-		return flags
-	}
-	for _, service := range fortressStaffServices {
-		if flags&service.talkBit != 0 && !rt.fortressServiceAdmitted(division, c, service.option, record) {
-			flags &^= service.talkBit
+		if flags&service.talkBit == 0 {
+			continue
 		}
+		record, ok := rt.fortressServiceRecord(division, c, 0)
+		if !ok || rt.fortressServiceAdmitted(division, c, service.option, record) {
+			return flags
+		}
+		return 0
 	}
 	return flags
 }

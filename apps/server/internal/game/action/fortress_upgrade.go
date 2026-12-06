@@ -188,7 +188,9 @@ func (rt *Runtime) fortressStructureUpgrade(division string, c *enterworld.Chara
 			return refuse(fortressErrInvalid)
 		}
 		row, ok := rt.structureOnZone(division, world, zone)
-		if !ok || row.Gid == 0 || row.CurrentHP == 0 || row.StructureState&structureDestroyedMask != 0 {
+		// A level-0 position has no hit points (its characterdata row), so
+		// only a structure that had some counts as fallen.
+		if !ok || row.Gid == 0 || row.CurrentHP == 0 && row.Ref.MaxHP != 0 || row.StructureState&structureDestroyedMask != 0 {
 			return refuse(fortressErrInvalid)
 		}
 		if row.CurrentHP != row.Ref.MaxHP {

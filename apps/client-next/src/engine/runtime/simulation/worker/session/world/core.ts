@@ -16,7 +16,7 @@ import {
 	equipmentHoldType,
 	type NameColorContext
 } from "@/engine/foundation/gameplay/name-color";
-import { fortressActive } from "@/engine/foundation/gameplay/fortress";
+import { fortressActive, fortressStructureState } from "@/engine/foundation/gameplay/fortress";
 import { OP_STAFF_ROSTER } from "@/engine/foundation/gameplay/staff-roster";
 import type { EntityState, WorldEvent } from "@/engine/contracts/world";
 import type { ItemFieldValues } from "@/engine/contracts/item-wire-fields";
@@ -31,6 +31,7 @@ import {
 	petCosAttack,
 	petPlayerAttack,
 	playerInteraction,
+	siegeTargetAttack,
 	skillTargetAdmission
 } from "@/engine/foundation/gameplay/player-attack";
 import { resolveNativeNotice } from "@/engine/foundation/gameplay/native-notice";
@@ -412,10 +413,12 @@ cross-owner follow-ups (name colours, displacements, cancellations).
 			undefined;
 		const leftMount = localRideEnd( frame, localGid );
 		// Port-only Bond carries both paid damage feedback and an entity animation cue;
-		// 0x37D4 updates the own guild list row and the named in-view player.
+		// 0x37D4 updates the own guild list row and the named in-view player;
+		// a 0x3887 0xB row folds into the fortress zones and sets the in-view
+		// structure's state word (76C870 case 0xB -> 4F7BF0), the gate's motion.
 		if (
 			!gameplay.receive( frame, now, chatSender, stallReceipt ) || frame.opcode === PET_BOND_OPCODE ||
-			frame.opcode === PEER_FORTRESS_ROLE_OPCODE
+			frame.opcode === PEER_FORTRESS_ROLE_OPCODE || fortressStructureState( frame ) !== null
 		) {
 			entities.receive( frame, now );
 		}
@@ -655,6 +658,19 @@ UI and quickslot commands. A skill aims at the newest selection intent
 				const attack = playerAttack( command.gid, command.alt );
 				if ( !attack ) return;
 				command = attack;
+			}
+			if ( command.kind === "siege-interact" ) {
+				const target = entities.read( command.gid ),
+					context = nameContext(),
+					local = entities.read( gameplay.localIdentity() );
+				if (
+					!target || !context || !local ||
+					!siegeTargetAttack( target, context, {
+						selected: gameplay.skillTarget() === command.gid,
+						ctrl: command.ctrl
+					} )
+				) return;
+				command = { kind: local.mountedOn ? "cos-attack" : "attack", gid: command.gid };
 			}
 			if ( command.kind === "cos-interact" ) {
 				const attack = cosAttack( command.gid, command.alt );

@@ -319,7 +319,7 @@ func TestMonsterScopeStreamFrameBytes(t *testing.T) {
 	// enter single, then the exit bracket (start, the pair's gid chunk,
 	// finalize). Nothing else rides the tick.
 	pin("crossing", sessionFrames(push, "viewer"), []wantFrame{
-		{wire.OpSingleObjectSpawn, 400003, 66, "bb5f151e32df165ccf4c2e67882c4f8f4dfc65681bfe41a14e5fbb234625f089"},
+		{wire.OpSingleObjectSpawn, 400003, 66, "0f61765caadfc5b4259d09e63890b04117690abb8ec2424033ff8afc60e25db0"},
 		{opObjectListStart, 0, 3, "138793139d414148c3ea406f4b273bdfb394d17fab3636115815abdf639d433d"},
 		{wire.OpObjectListChunk, 0, 8, "5908ea4a61509511e79e386e2727402e192817006aec5882b8b6e25cc7cbe804"},
 		{opObjectListFinalize, 0, 0, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},

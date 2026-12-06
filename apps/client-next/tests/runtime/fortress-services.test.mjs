@@ -31,10 +31,10 @@ test("schedule window admits only fresh successful replies for its selected mana
 	assert.ok( next );
 	hud.observe( next, 7 );
 	assert.equal( hud.isOpen(), true );
-	hud.page( 1, 20 );
-	assert.equal( hud.offset(), 7 );
-	hud.page( 1, 20 );
-	assert.equal( hud.offset(), 13 );
+	hud.scroll( 1, 20 );
+	assert.equal( hud.offset(), 1 );
+	hud.scroll( 20, 20 );
+	assert.equal( hud.offset(), 12, "eight rows show (651450), so twenty end at twelve" );
 	hud.observe( next, 8 );
 	assert.equal( hud.isOpen(), false );
 	hud.request( 7, next.serviceSequence ?? 0 );

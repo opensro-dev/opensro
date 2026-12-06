@@ -11,6 +11,7 @@ is rendered. The parent supplies current frame inputs and owns publication.
 import { emoteRoute, emoteAttachments } from "@/engine/foundation/animation/emote";
 import { transitionPosture } from "@/engine/foundation/animation/posture";
 import { advanceRandomIdle } from "@/engine/foundation/animation/random-idle";
+import { advanceStructureGate } from "@/engine/foundation/animation/structure-gate";
 import type { AnimationMetadata } from "@/engine/foundation/animation/animation-metadata";
 import { MOVEMENT_MODE_SEATED, type EntityState } from "@/engine/contracts/world";
 import type { Pose } from "@/engine/contracts/gameplay";
@@ -276,7 +277,11 @@ export function createPresentationState() {
 				// 85DE06 precedes countdown subtraction. The expiry frame also
 				// resets the fidget timer to 15s; it does not consume that frame.
 				const suppressIdle = (combatStanceEnds.get( entity.gid ) ?? -Infinity) > entry.idle.previous;
-				const eligible = !suppressIdle && !dead && !moving && !entity.mountedOn &&
+				// A structure never fidgets (4F4834 sets +0x454 bit 0, 85DDE4
+				// skips motion 7); its motion follows its state (structure-gate.ts).
+				const structure = entity.kind === "structure";
+				if ( structure ) entry.gate = advanceStructureGate( entry.gate, entity.structureState ?? 0, seconds );
+				const eligible = !structure && !suppressIdle && !dead && !moving && !entity.mountedOn &&
 					entity.movementMode !== MOVEMENT_MODE_SEATED && entity.appearanceState?.[6] !== STALL_TITLE_MODE &&
 					!entry.posture && !castByActor.has( entity.gid ) && !hit && !state?.postureClip &&
 					!(state?.pickupStarted !== undefined &&

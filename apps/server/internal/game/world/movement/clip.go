@@ -144,7 +144,11 @@ type ClipReport struct {
 	// the failure-bit test with the endpoint cell-type test (#5345).
 	// Dungeon legs never set it: a dungeon walk starts resident on its
 	// block's cells and crosses only links, and no shipped dungeon mesh
-	// carries the flag on an outline edge (census on #5345).
+	// carries the flag on an outline edge (census on #5345). The walk
+	// inside a mesh sets the same bit on an edge it meets whose flags
+	// carry 0x80 (server CRTNavMeshObj_WalkOwnedCells 9b5523), so a
+	// blocking contact from inside on such an edge marks it too: a
+	// defender on a gatehouse roof whose rim is a 0x80 outline.
 	SightFlaggedEntry bool
 	// SightRegionFlag: the mesh a flagged entry crossed into carries
 	// its header-flags bit 3, so the entry set the native result bit
@@ -594,6 +598,11 @@ func (v *WaterValidator) clipObjectRest(report ClipReport, walk *navWalk, from, 
 	report.Class = ClipClassObject
 	report.SightFlaggedEntry = walk.enteredFlaggedBefore(contactT)
 	report.SightRegionFlag = walk.enteredFlaggedRegionBefore(contactT)
+	// shortcut: the in-mesh hit leaves SightRegionFlag unset (the point
+	// carries no mesh); no shipped mesh sets that bit (census on #5345).
+	if !point.outside && point.edgeFlags&objectEdgeSightRecord != 0 {
+		report.SightFlaggedEntry = true
+	}
 	report.NativeResult = monster.NavResultClipped
 	if point.outline && !point.outside {
 		report.NativeResult = monster.NavResultBlocked

@@ -414,6 +414,103 @@ func TestCampManualRaisesTheGuildsCamp(t *testing.T) {
 
 /*
 ================
+TestCampReplacesTheSitesLevelZeroBase
+
+The shipped headquarters site holds its level-0 base, STRUCTURE_HEADQUARTERS_00,
+which has no hit points but stands (the v1.188 shard registers it with HP 0
+and spawns it). The camp manual raises the base's first upgrade target, the
+camp, in its place, and the war's end puts the base back.
+================
+*/
+func TestCampReplacesTheSitesLevelZeroBase(t *testing.T) {
+	const baseRef, baseZone = 19558, 129
+	rt, c, store, jangan, clock := siegeManualFixtureWith(t, map[uint32]monster.MonsterRef{
+		baseRef: {RefObjID: baseRef, Codename: "STRUCTURE_HEADQUARTERS_00", ScaleDenom: 100, Structure: true, TypeID4: structureKindHeadquarters},
+	}, []monster.NestRow{{WorldCode: "INS_FORT_JA", SpawnPoint: monster.SpawnPoint{RefObjID: baseRef, RegionID: 0x62aa, X: 600, Y: 20, Z: 100},
+		PolicyPinned: true, MaxCount: 1, EventStructID: baseZone}})
+	rt.structureUpgrades = structureUpgradeTable{"STRUCTURE_HEADQUARTERS_00": {"STRUCTURE_HEADQUARTERS_01", "", "", ""}}
+	world := instance.Pack(2, 1)
+	rt.Monsters.AdvancePopulation(clock.NowMs() + monster.NestHiveTickMs)
+	if base, stands := rt.structureOnZone(testDivision, world, baseZone); !stands || base.Ref.RefObjID != baseRef {
+		t.Fatalf("the site's base does not stand: %+v", base)
+	}
+	joinSiegeGuild(rt, c, testAttackerGuild, fortressRoleCommander)
+	standBy(rt, c, 600)
+	if out := useManual(rt, c, testCampSlot, jangan, baseZone); itemUseRefused(out) {
+		t.Fatalf("the camp manual on a site's base was refused: %+v", out.Frames)
+	}
+	if camp, stands := rt.structureOnZone(testDivision, world, baseZone); !stands || camp.Ref.RefObjID != testCampRef || camp.CurrentHP == 0 {
+		t.Fatalf("no camp replaced the base: %+v", camp)
+	}
+	rt.finishFortressWar(testDivision, clock.NowMs())
+	if base, stands := rt.structureOnZone(testDivision, world, baseZone); !stands || base.Ref.RefObjID != baseRef {
+		t.Fatalf("the war's end left the site without its base: %+v", base)
+	}
+	if row := store.rows[baseZone]; row.RefObjID != baseRef || row.OwnerGuildID != 0 {
+		t.Fatalf("the war's end stored the site as %+v", row)
+	}
+}
+
+/*
+================
+TestEmptyRowsOnASiteKeepItsLevelZeroBase
+
+A site's camp leaves its level-0 base behind: a destroyed camp is
+re-queued as HEADQUARTERS_00, and a stored row of no object on a site
+(written by older builds) restores that base, never an empty zone. The
+v1.188 server registers no row without an object; an unknown reference
+stops its spawn pass.
+================
+*/
+func TestEmptyRowsOnASiteKeepItsLevelZeroBase(t *testing.T) {
+	const baseRef, baseZone = 19558, 129
+	refs := map[uint32]monster.MonsterRef{
+		baseRef: {RefObjID: baseRef, Codename: "STRUCTURE_HEADQUARTERS_00", ScaleDenom: 100, Structure: true, TypeID4: structureKindHeadquarters},
+	}
+	nests := []monster.NestRow{{WorldCode: "INS_FORT_JA", SpawnPoint: monster.SpawnPoint{RefObjID: baseRef, RegionID: 0x62aa, X: 600, Y: 20, Z: 100},
+		PolicyPinned: true, MaxCount: 1, EventStructID: baseZone}}
+	world := instance.Pack(2, 1)
+
+	rt, c, store, jangan, clock := siegeManualFixtureWith(t, refs, nests)
+	rt.structureUpgrades = structureUpgradeTable{"STRUCTURE_HEADQUARTERS_00": {"STRUCTURE_HEADQUARTERS_01", "", "", ""}}
+	rt.Monsters.AdvancePopulation(clock.NowMs() + monster.NestHiveTickMs)
+	joinSiegeGuild(rt, c, testAttackerGuild, fortressRoleCommander)
+	standBy(rt, c, 600)
+	if out := useManual(rt, c, testCampSlot, jangan, baseZone); itemUseRefused(out) {
+		t.Fatalf("the camp manual on a site's base was refused: %+v", out.Frames)
+	}
+	camp, _ := rt.structureOnZone(testDivision, world, baseZone)
+	record, _ := rt.Fortresses.Get(testDivision, jangan)
+	rt.settleDestroyedCamp(testDivision, record, world, camp, clock.NowMs())
+	if base, stands := rt.structureOnZone(testDivision, world, baseZone); !stands || base.Ref.RefObjID != baseRef {
+		t.Fatalf("a destroyed camp left its site without the base: %+v", base)
+	}
+	if row := store.rows[baseZone]; row.RefObjID != baseRef || row.OwnerGuildID != 0 {
+		t.Fatalf("a destroyed camp stored its site as %+v", row)
+	}
+
+	restarted, _, _, _, restartClock := siegeManualFixtureWith(t, refs, nests)
+	catalog, err := loadFortressCatalog(gamedatatest.TextdataDir(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range catalog {
+		if row.ID == jangan {
+			restarted.Fortresses = fortress.New([]fortress.Catalog{row})
+		}
+	}
+	restarted.Fortresses.Capture(testDivision, jangan, 77, 0)
+	store.rows[baseZone] = domain.FortressStructureRecord{FortressID: jangan, EventStructID: baseZone}
+	restarted.FortressStore = store
+	restarted.Monsters.AdvancePopulation(restartClock.NowMs() + monster.NestHiveTickMs)
+	restarted.advanceFortressStructures(restarted.Now().UnixMilli())
+	if base, stands := restarted.structureOnZone(testDivision, world, baseZone); !stands || base.Ref.RefObjID != baseRef {
+		t.Fatalf("an empty stored row cleared the site's base: %+v", base)
+	}
+}
+
+/*
+================
 TestCampKeepsItsGuildAcrossSavesAndRestarts
 
 The periodic save writes the camp's row with its attacker, not the

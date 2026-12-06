@@ -6,6 +6,7 @@ import (
 	"math"
 	"testing"
 
+	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/monster"
 )
 
@@ -301,5 +302,33 @@ func TestMonsterCreateRowPublishesNoAttackForSceneryOnly(t *testing.T) {
 	}
 	if MonsterWireDefFromInstance(plain, 0).NoAttack {
 		t.Fatal("an ordinary monster published the no-attack word")
+	}
+}
+
+/*
+================
+TestLevelZeroStructureSpawnsAlive
+
+A level-0 fortress base (STRUCTURE_BIG_DEFENSIVE_POSITION_00, characterdata
+MaxHP 0) stands with no hit points by design. The v1.188 server enters the
+dead life state only through its normal or siege death processing, which a
+registered base never passes, so its spawn row stays alive. A corpse (hit
+points gone from a positive maximum) still publishes dead.
+================
+*/
+func TestLevelZeroStructureSpawnsAlive(t *testing.T) {
+	base := monster.Instance{
+		Gid: 400010,
+		Ref: monster.MonsterRef{RefObjID: 22528, Codename: "STRUCTURE_BIG_DEFENSIVE_POSITION_00", Structure: true},
+	}
+	if def := MonsterWireDefFromInstance(base, 0); def.LifeState == wire.LifeStateDead {
+		t.Fatal("a level-0 base with no hit points spawned dead")
+	}
+	corpse := monster.Instance{
+		Gid: 400011,
+		Ref: monster.MonsterRef{RefObjID: 43, Codename: "MOB_CH_MANGNYANG", Name: "Mangyang", MaxHP: 100},
+	}
+	if def := MonsterWireDefFromInstance(corpse, 0); def.LifeState != wire.LifeStateDead {
+		t.Fatalf("a corpse spawned with life state %d, want dead", def.LifeState)
 	}
 }

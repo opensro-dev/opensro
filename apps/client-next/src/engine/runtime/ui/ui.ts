@@ -67,10 +67,12 @@ const LETTER_CHILD_HEIGHT = 271;
 const FRIEND_ROW_STEP = 23;
 const FRIEND_SCROLL_TRACK = 224;
 // The Guild tab's member list (ifguild.txt GDR_GUILD_USERVIEW_SCROLLMGR,
-// id 82, 328 x 139): six 23-pixel gil_bar02 rows (5E8850) and the same
-// vertical scroll as the Friends list, 139 - 2 * 16 pixels of track.
+// id 82, 328 x 139): six 23-pixel gil_bar02 rows (5E8850). Its vertical
+// scroll is laid out by CIFControlList_SetInsets (6F3620) with zero header
+// and insets (5EAEA2, 5EAEB1): the thumb travels 139 - 48 pixels, so the
+// down arrow ends at the list's bottom.
 const GUILD_MEMBER_VISIBLE_ROWS = 6;
-const GUILD_MEMBER_SCROLL_TRACK = 107;
+const GUILD_MEMBER_SCROLL_TRACK = 91;
 // 695420 case 9 opens the own stall's title prompt, case 0xD toggles the
 // stall network window (CGInterface_ToggleStallNetworkWindow 69DB80).
 const ACTION_STALL = 1009;
@@ -1449,12 +1451,22 @@ const SPECIALTY_DEAL_PANEL = "Specialty deal";
 const SPECIALTY_DEAL_COUNT = "specialty-deal-count";
 // CIFFortressWarApplyWnd, opened by the fortress official's answer.
 const FORTRESS_WAR_PANEL = "Fortress war application";
+// GDR_FORTRESS_WAR_APPLY_FORTRESS_INFO_SLOT_SLOT_STATIC (gil_shape, id 514)
+// closes the header row at x 408..424; 660930 never touches it, so it shows.
+// Its "0" caption is a placeholder, drawn without it like the party match's
+// "L" (PARTY_MATCH_HEADER_CAP_ID).
+const FORTRESS_WAR_HEADER_CAP_ID = 514;
 const FORTRESS_SCHEDULE_PANEL = "Fortress war schedule";
 // CIFTaxManagement, the fortress manager's first row (fortress-tax-hud.ts).
 const FORTRESS_TAX_PANEL = "Fortress tax";
 const FORTRESS_MAP_PANEL = "Fortress map";
 // 65E660: the fortress map's page view, inset (3, 2) in its frame control.
 const FORTRESS_MAP_VIEW = [ 3, 2, 0x260, 0x182 ] as const;
+// GDR_FORTRESS_MAP_SPECIAL_STA_STR (0x3C), the structure's feature text.
+const FORTRESS_MAP_FEATURE_ID = 0x3c;
+// 65DC6A: the feature text's extra pixels between lines (CGFontTexture +0x30,
+// which 7824F0 adds to the font height at every wrapped or "\n" line).
+const FORTRESS_MAP_FEATURE_LINE_GAP = 8;
 // 64F3B0: each type popup row past the second adds 0x1E pixels.
 const FORTRESS_TYPE_ROW = 0x1e;
 const FORTRESS_TAX_RATE = "fortress-tax-rate";
@@ -1470,7 +1482,27 @@ const FORTRESS_PRODUCTION_COUNT_LENGTH = 2;
 // CIFFortressMakeItemWnd_OnCreate (65AD70): list rows of 32 px; the gauge
 // marks (232..236) read 0% to 100% in quarters.
 const FORTRESS_PRODUCTION_ROW_HEIGHT = 32;
+// The list's CIFScrollManager (id 210) lays its vertical scroll out in
+// CIFControlList_SetInsets (6F3620; the window's insets and header are 0):
+// at the right edge, 16 below the top, H - 48 tall, the up arrow above it and
+// the down arrow 16 below its thumb travel (544C10), so the thumb travels
+// the manager's height less 48.
+const FORTRESS_PRODUCTION_SCROLL_INSET = 48;
+// The scroll's arrows and thumb are 16 pixels square (ifverticalscroll.txt).
+const FORTRESS_PRODUCTION_SCROLL_ARROW = 16;
 const FORTRESS_PRODUCTION_MARKS = 5;
+// The war schedule's applicant list (CIFFortressBusiness_OnCreate 651450):
+// rows step 23 pixels, and 654D40 creates each slot 289 x 24.
+const FORTRESS_SCHEDULE_ROW_STEP = 23;
+const FORTRESS_SCHEDULE_SLOT_WIDTH = 289;
+const FORTRESS_SCHEDULE_SLOT_HEIGHT = 24;
+// CIFFortressBusinessSlot (656140) writes the level as "LV%d" (BED0C4) and
+// the side as RESPECT_WAR for 0, RESPECT_ALLY for 1, nothing otherwise.
+const FORTRESS_SCHEDULE_LEVEL_PREFIX = "LV";
+const FORTRESS_SCHEDULE_SIDE_TEXT: readonly (string | undefined)[] = [
+	"UIIT_STT_GUILD_RESPECT_WAR",
+	"UIIT_STT_GUILD_RESPECT_ALLY"
+];
 // 52A960: the make-item box is CIFMessageBox's Create client (16,40,284,122)
 // inside its frame.
 const FORTRESS_PRODUCTION_BOX: readonly [number, number] = [ 316, 178 ];
@@ -2933,8 +2965,16 @@ export function createUi( ports: UiPorts ) {
 	let focusRevision = 0;
 	let focusRequest: UiSemantics["focusRequest"];
 	let windowMissing: string[] = [];
+	// The minimap tiles at the player's pose, demanded behind the loading
+	// screen; null while their catalogue loads. World entry waits on them.
+	let minimapEntry: readonly string[] | null = [];
 	const admittedWindows = new Map<string, HudSection & { key: string; }>();
 	let panel: UiPanel | "" = "",
+		// The production window stays open beside the main popup: it is a
+		// window of its own (CIFFortressMakeItemWnd), the window keys toggle the
+		// popup without looking at it (CGInterface_ToggleInventoryTab 69C8B0) and
+		// a popup tab shows only the popup's panes (CIFMainPopup_ShowTab 589960).
+		productionBeside = false,
 		inventorySlot = -1,
 		inventoryPage = 0,
 		cosSlot = -1,
@@ -3180,6 +3220,34 @@ export function createUi( ports: UiPorts ) {
 	*/
 	function canLeavePanel() {
 		return panel !== "Magic Pang" || ![ "rolling", "waiting" ].includes( view?.gameplay?.gacha?.phase ?? "" );
+	}
+	/*
+	================
+	productionShown
+
+	Is the production window drawn: as the panel itself, or beside the
+	main popup page the player opened over it (productionBeside)?
+	================
+	*/
+	function productionShown() {
+		return panel === FORTRESS_PRODUCTION_PANEL || productionBeside && isMainPopupPage( panel );
+	}
+	/*
+	================
+	togglePanel
+
+	A window key or button's toggle. Over the production window a main
+	popup page opens beside it, and toggling that page off again leaves
+	the production window alone.
+	================
+	*/
+	function togglePanel( next: UiPanel | "" ) {
+		if ( productionBeside && next === panel ) {
+			setPanel( FORTRESS_PRODUCTION_PANEL );
+			return;
+		}
+		if ( panel === FORTRESS_PRODUCTION_PANEL && isMainPopupPage( next ) ) productionBeside = true;
+		setPanel( next, "toggle" );
 	}
 	/*
 	================
@@ -3492,7 +3560,11 @@ export function createUi( ports: UiPorts ) {
 		if ( next !== FORTRESS_SCHEDULE_PANEL ) fortressScheduleHud.close();
 		if ( next !== FORTRESS_TAX_PANEL ) fortressTaxHud.close();
 		if ( next !== FORTRESS_MAP_PANEL ) fortressMapHud.close();
-		if ( next !== FORTRESS_PRODUCTION_PANEL ) fortressProductionHud.close();
+		// Beside the popup the production window stays; only the popup changes.
+		if ( next !== FORTRESS_PRODUCTION_PANEL && !(productionBeside && isMainPopupPage( next )) ) {
+			fortressProductionHud.close();
+		}
+		if ( !isMainPopupPage( next ) ) productionBeside = false;
 		if ( next !== JOB_RANK_PANEL ) jobHud.closeRank();
 		if ( next !== ACADEMY_HONOR_PANEL ) academyHud.closeHonor();
 		// Leave hooks run only after admission. Never restore drafts or close a
@@ -7212,6 +7284,12 @@ export function createUi( ports: UiPorts ) {
 				(container === "bag" || container === "storage" || container === "cos")
 			) sendGameplay( { kind: "inventory-sort", container, gid: container === "cos" ? cosGid : undefined } );
 		} else if (
+			(id === "companion-close" || closedPanel( id ) !== undefined) && productionBeside &&
+			isMainPopupPage( panel )
+		) {
+			// The popup's own close shuts only the popup; the production window stays.
+			setPanel( FORTRESS_PRODUCTION_PANEL );
+		} else if (
 			closedPanel( id ) !== undefined || id === "companion-close" || id === "potion-cancel" ||
 			id === COLLECTION_BOOK_CLOSE_ID
 		) {
@@ -7223,7 +7301,7 @@ export function createUi( ports: UiPorts ) {
 		// Window ids carry the panel name as text; only registered panels open.
 		else if ( id.startsWith( "select-window:" ) ) setPanel( panelNamed( id.slice( 14 ) ), "select" );
 		else if ( id.startsWith( "open-window:" ) ) setPanel( panelNamed( id.slice( 12 ) ) );
-		else if ( id.startsWith( "toggle-window:" ) ) setPanel( panelNamed( id.slice( 14 ) ), "toggle" );
+		else if ( id.startsWith( "toggle-window:" ) ) togglePanel( panelNamed( id.slice( 14 ) ) );
 		else if ( id === "cos-bag" ) setPanel( "COS inventory" );
 		else if (
 			(id === "pet-mini-open" || id.startsWith( "cos-status:" )) &&
@@ -7333,7 +7411,10 @@ export function createUi( ports: UiPorts ) {
 			}
 		} else if ( id === FORTRESS_SMITH_REPAIR_ROW ) {
 			// 5D8C6F: the fortress smith's repair row is the shop's Repair All:
-			// the total cost asks first, or nothing needs repairing.
+			// the total cost asks first, or nothing needs repairing. It hides the
+			// production window (5D8C86) and shows the bag first (5D8C91).
+			productionBeside = false;
+			setPanel( "Inventory" );
 			const cost = repairAllCost( view?.gameplay?.inventory ?? [] );
 			if ( cost ) repairHud.ask( cost );
 			else hudMessages.append( hudCopy( "UIIT_MSG_STRGERR_THERE_IS_NO_ITEM_TO_REPAIR" ), 0xffffffff );
@@ -7361,8 +7442,14 @@ export function createUi( ports: UiPorts ) {
 					} );
 				}
 			}
+		} else if ( id === "fortress-production-up" || id === "fortress-production-down" ) {
+			fortressProductionHud.scroll( id === "fortress-production-up" ? -1 : 1, fortressProductionItems().length );
 		} else if ( id === "fortress-production-close" ) {
-			setPanel( "" );
+			// Beside the popup only the production window closes.
+			if ( productionBeside && isMainPopupPage( panel ) ) {
+				productionBeside = false;
+				fortressProductionHud.close();
+			} else setPanel( "" );
 		} else if ( id.startsWith( "fortress-production-make:" ) ) {
 			const item = fortressProductionItems().find( row =>
 				row.refObjId === Number( id.slice( "fortress-production-make:".length ) )
@@ -7472,9 +7559,9 @@ export function createUi( ports: UiPorts ) {
 			const open = jobHud.rank(),
 				list = open && view.gameplay?.jobRanks?.lists.find( l => l.job === open.job && l.kind === open.kind );
 			jobHud.pageRank( id === "job-rank-prev" ? -1 : 1, jobRankPages( list?.rows.length ?? 0 ) );
-		} else if ( id === "fortress-schedule-prev" || id === "fortress-schedule-next" ) {
-			fortressScheduleHud.page(
-				id === "fortress-schedule-prev" ? -1 : 1,
+		} else if ( id === "fortress-schedule-up" || id === "fortress-schedule-down" ) {
+			fortressScheduleHud.scroll(
+				id === "fortress-schedule-up" ? -1 : 1,
 				view?.gameplay?.fortress?.service?.applicants?.length ?? 0
 			);
 		} else if ( id === "npc-fortress-war" ) {
@@ -8091,7 +8178,7 @@ export function createUi( ports: UiPorts ) {
 		entryReady() {
 			const main = hud.data(), guide = guideResources.data();
 			return !!main && !!guide && resources.residentAll( main.warmPaths ) &&
-				resources.residentAll( guide.warmPaths );
+				resources.residentAll( guide.warmPaths ) && !!minimapEntry && resources.residentAll( minimapEntry );
 		},
 		/*
 		================
@@ -9498,8 +9585,56 @@ export function createUi( ports: UiPorts ) {
 					return;
 				}
 			}
-			if ( event.kind === "scroll" && panel === FORTRESS_PRODUCTION_PANEL ) {
-				fortressProductionHud.scroll( Math.sign( event.delta ), fortressProductionItems().length );
+			if ( event.kind === "scroll" && productionShown() ) {
+				// The wheel scrolls the list it is over (CIFScrollManager 6F35A0);
+				// over a popup beside the window it is that popup's.
+				const area = controls.find( c => c.id === "fortress-production-list" );
+				if ( area && containsPoint( area.rect, event.x, event.y ) ) {
+					fortressProductionHud.scroll( Math.sign( event.delta ), fortressProductionItems().length );
+					dirty = true;
+					return;
+				}
+			}
+			if ( event.kind === "scroll" && panel === FORTRESS_SCHEDULE_PANEL && fortressScheduleHud.isOpen() ) {
+				const area = controls.find( c => c.id === "fortress-schedule-list" );
+				if ( area && containsPoint( area.rect, event.x, event.y ) ) {
+					fortressScheduleHud.scroll(
+						Math.sign( event.delta ),
+						view?.gameplay?.fortress?.service?.applicants?.length ?? 0
+					);
+					dirty = true;
+					return;
+				}
+			}
+			if ( (event.kind === "drag" || event.kind === "drag-end") && event.id === "fortress-schedule-thumb" ) {
+				const up = controls.find( c => c.id === "fortress-schedule-up" ),
+					down = controls.find( c => c.id === "fortress-schedule-down" );
+				if ( event.kind === "drag-end" ) fortressScheduleHud.endDrag();
+				else if ( up && down ) {
+					fortressScheduleHud.drag(
+						event.dy,
+						down.rect[1] - up.rect[1] - 2 * FORTRESS_PRODUCTION_SCROLL_ARROW,
+						view?.gameplay?.fortress?.service?.applicants?.length ?? 0
+					);
+				}
+				dirty = true;
+				return;
+			}
+			if (
+				(event.kind === "drag" || event.kind === "drag-end") && event.id === "fortress-production-thumb" &&
+				productionShown()
+			) {
+				// The thumb moves the list like the arrows (CIFVerticalScroll).
+				const up = controls.find( c => c.id === "fortress-production-up" ),
+					down = controls.find( c => c.id === "fortress-production-down" );
+				if ( event.kind === "drag-end" ) fortressProductionHud.endDrag();
+				else if ( up && down ) {
+					fortressProductionHud.drag(
+						event.dy,
+						down.rect[1] - up.rect[1] - 2 * FORTRESS_PRODUCTION_SCROLL_ARROW,
+						fortressProductionItems().length
+					);
+				}
 				dirty = true;
 				return;
 			}
@@ -12036,7 +12171,7 @@ export function createUi( ports: UiPorts ) {
 						sendGameplay( { kind: "stall-network-open", open: !view.gameplay.stall?.network.open } );
 						dirty = true;
 					} else if ( binding >= 0 && names[binding] ) {
-						setPanel( names[binding]!, "toggle" );
+						togglePanel( names[binding]! );
 						dirty = true;
 					} else if ( binding === 13 && view.gameplay ) {
 						const pose = view.gameplay.pose, gid = pose ? nearestGroundItem( view.entities, pose ) : 0;
@@ -12231,16 +12366,17 @@ export function createUi( ports: UiPorts ) {
 				next.gameplay?.target ?? undefined,
 				next.session?.phase === "world" && next.gameplay?.npcConversation?.phase === "menu"
 			);
-			if ( fortressProductionHud.npc() !== null && panel !== FORTRESS_PRODUCTION_PANEL && canLeavePanel() ) {
+			if ( fortressProductionHud.npc() !== null && !productionShown() && canLeavePanel() ) {
 				setPanel( FORTRESS_PRODUCTION_PANEL );
 				dirty = true;
 			}
+			if ( productionBeside && fortressProductionHud.npc() === null ) productionBeside = false;
 			if ( panel === FORTRESS_PRODUCTION_PANEL && fortressProductionHud.npc() === null ) {
 				setPanel( "" );
 				dirty = true;
 			}
 			// 65A5E0 redraws the countdown once a second.
-			if ( panel === FORTRESS_PRODUCTION_PANEL && Math.floor( now / 1000 ) !== productionSecond ) {
+			if ( productionShown() && Math.floor( now / 1000 ) !== productionSecond ) {
 				productionSecond = Math.floor( now / 1000 );
 				dirty = true;
 			}
@@ -20620,7 +20756,26 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						root.rect[3]
 					] );
 					nativeFrame( root, px, py, hudCopy( root.text ), "fortress-schedule-close" );
-					nativePage( layout, px, py, [ 520, 521, 550, 551, 552, 553, 554 ] );
+					// 509 is both the next war's caption and the applicant list's.
+					nativePage( layout, px, py, [ 509, 520, 521, 550, 551, 552, 553, 554 ] );
+					const nextCaption = layout.GDR_FORTRESS_BUSINESS_NEXTWAR_STA,
+						applyCaption = layout.GDR_FORTRESS_BUSINESS_GUILD_STA,
+						applyBox = layout.GDR_FORTRESS_BUSINESS_BLACKSQUARE_03;
+					if ( nextCaption ) authoredText( nextCaption, px, py, hudCopy( nextCaption.text ) );
+					if ( applyCaption && applyBox ) {
+						// CIFStatic draws its caption whole on one line past its
+						// 142-pixel rect; the room to the list box's edge is empty.
+						const room = applyBox.rect[0] + applyBox.rect[2] - applyCaption.rect[0];
+						authoredText(
+							{
+								...applyCaption,
+								rect: [ applyCaption.rect[0], applyCaption.rect[1], room, applyCaption.rect[3] ]
+							},
+							px,
+							py,
+							hudCopy( applyCaption.text )
+						);
+					}
 					for ( const [id, width] of [ [ 550, 146 ], [ 551, 48 ], [ 552, 96 ] ] as const ) {
 						const node = Object.values( layout ).find( row => row.id === id );
 						if ( node ) {
@@ -20660,36 +20815,60 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						}
 					}
 					const applicants = reply?.applicants ?? [], top = fortressScheduleHud.offset();
-					for ( const [index, guild] of applicants.slice( top, top + FORTRESS_SCHEDULE_ROWS ).entries() ) {
-						const lx = px + 26, ly = py + 268 + index * 25;
-						image( [ lx, ly, 290, 25 ], nativeImage( ROOT + "interface/guild/gil_bar02_deselect.ddj" ) );
+					const list = layout.GDR_FORTRESS_BUSINESS_APPLYGUILD_SLOT_SCROLLMGR;
+					if ( list ) {
+						const [lx, ly] = authoredRect( list, px, py );
+						controls.push( {
+							id: "fortress-schedule-list",
+							label: hudCopy( "UIIT_STT_FORT_MANAGER_WAR_APPLYGUILD" ),
+							kind: "region",
+							rect: [ lx, ly, list.rect[2], list.rect[3] ]
+						} );
+						// The same zero-inset scroll layout as the production list (6F3620).
+						const scroll = chatScrollbar(
+							"fortress-schedule",
+							[ lx + list.rect[2] - 16, ly + 16, 16, list.rect[3] - FORTRESS_PRODUCTION_SCROLL_INSET ],
+							Math.max( FORTRESS_SCHEDULE_ROWS, applicants.length ),
+							FORTRESS_SCHEDULE_ROWS,
+							Math.max( 0, applicants.length - FORTRESS_SCHEDULE_ROWS ) - top,
+							resources.size,
+							full,
+							hover,
+							pressed
+						);
+						paths.push( ...scroll.paths );
+						quads.push( ...scroll.quads );
+						controls.push( ...scroll.controls );
 						for (
-							const [id, value] of [ [ 10, guild.name ], [ 11, String( guild.level ) ], [
-								12,
-								hudCopy(
-									guild.side === 0 ?
-										"UIIT_CTL_FORT_OFFICAL_OCCUPYAPPLY" :
-										"UIIT_CTL_FORT_OFFICAL_UNIONAPPLY"
-								)
-							] ] as const
+							const [index, guild] of applicants.slice( top, top + FORTRESS_SCHEDULE_ROWS ).entries()
 						) {
-							const node = Object.values( slots ).find( row => row.id === id );
-							if ( node ) authoredText( node, lx, ly, value );
+							const sy = ly + index * FORTRESS_SCHEDULE_ROW_STEP;
+							// 654D40 adds each row as a 289 x 24 gil_bar02_deselect slot.
+							image(
+								[ lx, sy, FORTRESS_SCHEDULE_SLOT_WIDTH, FORTRESS_SCHEDULE_SLOT_HEIGHT ],
+								nativeImage( ROOT + "interface/guild/gil_bar02_deselect.ddj" )
+							);
+							for (
+								const [id, value] of [
+									[ 10, guild.name ],
+									[ 11, FORTRESS_SCHEDULE_LEVEL_PREFIX + guild.level ],
+									[
+										12,
+										FORTRESS_SCHEDULE_SIDE_TEXT[guild.side] ?
+											hudCopy( FORTRESS_SCHEDULE_SIDE_TEXT[guild.side]! ) :
+											""
+									]
+								] as const
+							) {
+								const node = Object.values( slots ).find( row => row.id === id );
+								if ( node ) authoredText( node, lx, sy, value );
+							}
 						}
 					}
-					button( "fortress-schedule-prev", "<", px + 260, py + 222, 28, top === 0 );
-					button(
-						"fortress-schedule-next",
-						">",
-						px + 292,
-						py + 222,
-						28,
-						top + FORTRESS_SCHEDULE_ROWS >= applicants.length
-					);
 					endWindow( admission, "service:" + FORTRESS_SCHEDULE_PANEL );
 				}
 				if (
-					panel === FORTRESS_PRODUCTION_PANEL && fortressProductionHud.npc() !== null &&
+					productionShown() && fortressProductionHud.npc() !== null &&
 					hudData?.windows.iffortressmakeitemwnd && hudData.windows.iffortressmakeitemwndslot &&
 					hudData.root.GDR_FORTRESS_MAKEITEM_WND
 				) {
@@ -20741,6 +20920,32 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					const rowWidth = slotById( 10 )?.rect[2] ?? 0;
 					if ( list ) {
 						const [lx, ly] = authoredRect( list, px, py ), top = fortressProductionHud.top();
+						controls.push( {
+							id: "fortress-production-list",
+							label: hudCopy( staff === "smith" ? "UIIT_STT_FORT_ETC_SIEGEWEAPON" : "SN_TAB_VEHICLE" ),
+							kind: "region",
+							rect: [ lx, ly, list.rect[2], list.rect[3] ]
+						} );
+						// CIFScrollManager_OnCreate (6F3990) creates its GDR_VSCROLL (id 10).
+						const scroll = chatScrollbar(
+							"fortress-production",
+							[
+								lx + list.rect[2] - 16,
+								ly + 16,
+								16,
+								list.rect[3] - FORTRESS_PRODUCTION_SCROLL_INSET
+							],
+							Math.max( FORTRESS_PRODUCTION_ROWS, items.length ),
+							FORTRESS_PRODUCTION_ROWS,
+							Math.max( 0, items.length - FORTRESS_PRODUCTION_ROWS ) - top,
+							resources.size,
+							full,
+							hover,
+							pressed
+						);
+						paths.push( ...scroll.paths );
+						quads.push( ...scroll.quads );
+						controls.push( ...scroll.controls );
 						for ( let row = 0; row < FORTRESS_PRODUCTION_ROWS; row++ ) {
 							const item = items[top + row];
 							if ( !item ) break;
@@ -21098,12 +21303,36 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							[ 52, status?.state ? hudCopy( status.state ) : "" ],
 							[ 54, status ? fortressWarFormat( hudCopy( "UIIT_STT_RANK" ), [ status.rank ] ) : "" ],
 							[ 56, status ? String( status.defence ) : "" ],
-							[ 58, status ? status.hp + "/" + status.maxHp : "" ],
-							[ 60, feature ]
+							[ 58, status ? status.hp + "/" + status.maxHp : "" ]
 						] as const
 					) {
 						const line = node( id );
 						if ( line ) authoredText( line, px, py, value );
+					}
+					// 65DC50 wraps the feature static at its own bounds width
+					// (CGFontTexture_SetWrapWidth), its lines down from its top,
+					// each a font height plus the line gap 65DC6A sets.
+					const featureNode = node( FORTRESS_MAP_FEATURE_ID );
+					if ( featureNode && feature ) {
+						const box = authoredClientRect( featureNode, px, py ),
+							pitch = text.extentHeight( featureNode.fontIndex ?? 0 ) + FORTRESS_MAP_FEATURE_LINE_GAP;
+						textLines( feature, box[2], value => text.run( value, 0, featureNode.fontIndex ).width )
+							.forEach(
+								( line, index ) =>
+									quads.push(
+										...text.quads(
+											line,
+											[ box[0], box[1] + index * pitch, box[2], pitch ],
+											full,
+											featureNode.color,
+											{
+												fontIndex: featureNode.fontIndex,
+												hAlign: featureNode.hAlign,
+												vAlign: 0
+											}
+										)
+									)
+							);
 					}
 					// 65D970 hides the feature row when the structure has none.
 					const caption = node( 59 );
@@ -21161,7 +21390,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						] );
 					nativeFrame( root, px, py, hudCopy( root.text ), "fortress-war-close" );
 					// The dates, the headers and the list are drawn below.
-					nativePage( layout, px, py, [ 504, 505, 511, 512, 513, 514, 515 ] );
+					nativePage( layout, px, py, [ 504, 505, 511, 512, 513, FORTRESS_WAR_HEADER_CAP_ID, 515 ] );
+					const headerCap = byId( FORTRESS_WAR_HEADER_CAP_ID );
+					if ( headerCap ) authoredImage( headerCap, px, py );
 					const start = fortressWarView()?.application?.warStart;
 					if ( start ) {
 						const dates = fortressWarDates( start ), warLine = byId( 505 ), applyLine = byId( 504 );
@@ -33622,11 +33853,20 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				leaving: leaveRequested,
 				nextVariant: experimental.state().saved.safeLoadingScreen ? 1 : nextLoadingVariant
 			} ) );
+			// The minimap shows with the world (native draws the region's minimap on
+			// entry): its tiles are loading-screen demand, ahead of every warm list.
+			minimapEntry = phase === "world" && game?.pose ?
+				minimapResources.entryTiles( game.pose, game.navigationFloor ) :
+				[];
+			if ( minimapEntry ) paths.push( ...minimapEntry );
 			// Prewarm decoded authored artwork so hotkeys/sidebar changes stay immediate.
 			// Renderer now derives GPU residency from committed quads; this catalogue
 			// must never again be interpreted as the set of GPU-resident textures.
 			paths.push( ...hud.data()?.warmPaths ?? [], ...guideResources.data()?.warmPaths ?? [] );
 			paths.push( ...windowWarm.paths() );
+			// The world map's warm art (chrome, overview tiles) goes last: the
+			// minimap and everything else the frame draws are requested first.
+			if ( phase === "world" ) paths.push( ...mapHud.warmPaths() );
 			// An open map wants every tile a drag can reveal, even when it opened
 			// before its warm build ran.
 			if ( panel === "Map" ) {

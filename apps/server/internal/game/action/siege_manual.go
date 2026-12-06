@@ -213,8 +213,18 @@ func (rt *Runtime) judgeSiegeManual(division string, c *enterworld.Character, re
 		return none, siegeManualOtherFortress
 	}
 	plan := siegeManualPlan{fortressID: fortressID, world: world, zone: use.zone, refObjID: site.RefObjID, guild: guild, camp: camp}
+	if site.MaxHP == 0 {
+		// A level-0 site base (STRUCTURE_HEADQUARTERS_00) raises its first
+		// upgrade target, the camp.
+		target, ok := rt.structureUpgradeTarget(site, 0)
+		if !ok {
+			return none, wire.ErrCodeInvalidRequest
+		}
+		plan.refObjID = target.RefObjID
+	}
 	standing, stands := rt.structureOnZone(division, world, use.zone)
-	stands = stands && standing.StructureState&structureDestroyedMask == 0
+	// A level-0 base is the empty site, not a structure standing on it.
+	stands = stands && standing.StructureState&structureDestroyedMask == 0 && standing.Ref.MaxHP != 0
 	if !camp {
 		if rt.Monsters.StandingStructures(division, world, structureKindBarricade) >= int(record.MaxBarricades) {
 			return none, siegeManualBarricadeCap
@@ -496,21 +506,38 @@ func (rt *Runtime) guildCamp(division string, fortressID uint32, guild int64) (m
 
 /*
 ================
+siteBase
+
+The level-0 base a zone's nest names (a headquarters site or defensive
+position, no hit points), or 0 for a nest naming anything else. A site
+whose structure goes takes this base back: the native camp removal
+re-queues the site as HEADQUARTERS_00, owner 0.
+================
+*/
+func (rt *Runtime) siteBase(division string, world instance.ID, zone uint32) uint32 {
+	if site, _, found := rt.Monsters.StructureZone(division, world, zone); found && site.MaxHP == 0 {
+		return site.RefObjID
+	}
+	return 0
+}
+
+/*
+================
 clearFortressCamps
 
 A capture and a war's end reset every camp of the fortress to its
 empty site (the native _SiegeFortressTempFinished and
 _SiegeFortressFinished both run it): the camp's ledger entry goes, its
-zone empties - the empty site is the vacant nest, as the template
-keeps no site reference standing - and the vacancy is stored as a
-structure row of no object and no guild.
+zone takes back its level-0 base (or empties, for a nest that names the
+camp), and the site is stored as a structure row of no guild.
 ================
 */
 func (rt *Runtime) clearFortressCamps(division string, fortressID uint32, world instance.ID, nowMs int64) {
 	for _, key := range rt.fortressCamps.zones(division, fortressID) {
 		rt.fortressCamps.drop(key)
-		if rt.Monsters.SetStructureOccupant(division, world, key.zone, 0, nowMs) {
-			rt.storeStructureRow(division, domain.FortressStructureRecord{FortressID: fortressID, EventStructID: key.zone})
+		base := rt.siteBase(division, world, key.zone)
+		if rt.Monsters.SetStructureOccupant(division, world, key.zone, base, nowMs) {
+			rt.storeStructureRow(division, domain.FortressStructureRecord{FortressID: fortressID, EventStructID: key.zone, RefObjID: base})
 		}
 	}
 }

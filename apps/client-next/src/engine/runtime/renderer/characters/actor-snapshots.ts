@@ -279,6 +279,7 @@ export function createActorSnapshots() {
 		target.pickable = source.pickable;
 		target.pickWhenFiltered = source.pickWhenFiltered;
 		target.pickOwner = source.pickOwner;
+		target.pickByMesh = source.pickByMesh;
 		target.bodyVolume = source.bodyVolume ? { ...source.bodyVolume } : undefined;
 		target.opacity = source.opacity;
 		target.effectEntity = source.effectEntity;

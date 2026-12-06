@@ -351,8 +351,9 @@ export function loadSpawnableNpcRoster() {
 ================
 loadFortressStructureRoster
 
-Every fortress structure reference with hit points (sro-evidence
-fortress-structures): a guild may install any of them.
+Every fortress structure reference (sro-evidence fortress-structures): a
+guild may install any of them, and the level-0 bases without hit points
+stand on every unbuilt site.
 ================
 */
 export function loadFortressStructureRoster() {

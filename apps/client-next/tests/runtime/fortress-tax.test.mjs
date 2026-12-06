@@ -360,3 +360,65 @@ test("the staff hire rows quote the filled fee, as 5D7AD0 prints it", t => {
 		assert.ok( !row.label.includes( "%d" ), row.label );
 	}
 });
+
+test("the war schedule's applicant list is CIFScrollManager 554 with its scroll bar (651450, 6F3620)", t => {
+	const { f, step, answer } = managerFixture( t, "Holders" );
+	step();
+	f.ui.event( { kind: "activate", id: "npc-fortress-schedule" } );
+	const applicants = Array.from( { length: 12 }, ( _, i ) => ({ name: "G" + i, level: 1, side: i % 2 }) );
+	let shown = answer( {
+		action: 5,
+		result: 1,
+		schedules: [ Array( 8 ).fill( 0 ), Array( 8 ).fill( 0 ) ],
+		applicants
+	} );
+	const rect = id => shown.controls.find( c => c.id === id )?.rect;
+	const list = rect( "fortress-schedule-list" ), frame = rect( "fortress-schedule-close" );
+	assert.ok( list && frame, "the applicant list region is laid out" );
+	// iffortressbusiness.txt id 554: 305 x 185; zero header and insets put the
+	// bar at the right edge, the down arrow ending at the list's bottom.
+	assert.deepEqual( list.slice( 2 ), [ 305, 185 ] );
+	const [lx, ly, lw, lh] = list;
+	assert.deepEqual( rect( "fortress-schedule-up" ), [ lx + lw - 16, ly, 16, 16 ] );
+	assert.deepEqual( rect( "fortress-schedule-thumb" ), [ lx + lw - 16, ly + 16, 16, 16 ] );
+	assert.deepEqual( rect( "fortress-schedule-down" ), [ lx + lw - 16, ly + lh - 16, 16, 16 ] );
+	assert.equal(
+		shown.controls.some( c => c.id === "fortress-schedule-prev" || c.id === "fortress-schedule-next" ),
+		false
+	);
+	// 651450: eight 23-pixel rows show; the arrow moves one row.
+	f.ui.event( { kind: "activate", id: "fortress-schedule-down" } );
+	shown = step();
+	assert.deepEqual( rect( "fortress-schedule-thumb" ).slice( 0, 1 ), [ lx + lw - 16 ] );
+	assert.ok( rect( "fortress-schedule-thumb" )[1] > ly + 16, "the thumb follows the first shown row" );
+	f.ui.event( { kind: "scroll", x: lx + 10, y: ly + 10, delta: 1 } );
+	f.ui.event( { kind: "scroll", x: lx + 10, y: ly + 10, delta: 1 } );
+	f.ui.event( { kind: "scroll", x: lx + 10, y: ly + 10, delta: 1 } );
+	shown = step();
+	assert.deepEqual(
+		rect( "fortress-schedule-thumb" ),
+		[ lx + lw - 16, ly + lh - 32, 16, 16 ],
+		"four rows down is the end of twelve"
+	);
+});
+
+test("the war schedule writes its texts as native does (656140, iffortressbusiness.txt)", t => {
+	const { f, step, answer } = managerFixture( t, "Holders" );
+	step();
+	f.ui.event( { kind: "activate", id: "npc-fortress-schedule" } );
+	answer( {
+		action: 5,
+		result: 1,
+		schedules: [ Array( 8 ).fill( 0 ), Array( 8 ).fill( 0 ) ],
+		applicants: [ { name: "Sieger", level: 3, side: 0 }, { name: "Helper", level: 4, side: 1 } ]
+	} );
+	// CIFFortressBusinessSlot (656140): "LV%d", then RESPECT_WAR for a
+	// side-0 guild and RESPECT_ALLY for side 1, in the slot's 84-pixel static.
+	for ( const key of [ "UIIT_STT_GUILD_RESPECT_WAR", "UIIT_STT_GUILD_RESPECT_ALLY" ] ) {
+		assert.ok( f.hasText( TEXT[key] ), key );
+	}
+	assert.ok( f.hasText( "LV3" ) && f.hasText( "LV4" ) );
+	assert.equal( f.hasText( TEXT.UIIT_CTL_FORT_OFFICAL_OCCUPYAPPLY ), false );
+	// The applicant label (31,227,142,14) is one line, as CIFStatic draws it.
+	assert.ok( f.hasText( TEXT.UIIT_STT_FORT_MANAGER_WAR_APPLYGUILD ) );
+});

@@ -14,6 +14,7 @@ package action
 import (
 	"opensro.online/server/internal/game/item/grounditem"
 	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
 )
 
@@ -92,7 +93,12 @@ func (rt *Runtime) retireGroundApproaches() {
 		rt.basicAttackIntentsMu.Lock()
 		intent, ok := rt.basicAttackIntents[key.(string)]
 		combat := ok && intent.HasApproach && intent.ApproachMovementRevision == stop.revision
-		if combat {
+		if combat && rt.approachesStructure(stop.division, intent) {
+			// Against the structure's footing: in contact, not released.
+			intent.HasApproach, intent.StructureContact = false, true
+			rt.basicAttackIntents[key.(string)] = intent
+			combat = false
+		} else if combat {
 			delete(rt.basicAttackIntents, key.(string))
 		}
 		rt.basicAttackIntentsMu.Unlock()
@@ -116,4 +122,84 @@ func (rt *Runtime) retireGroundApproaches() {
 		}
 		return true
 	})
+}
+
+/*
+================
+approachesStructure
+
+Whether a combat approach walks toward a fortress structure. A structure's
+record body radius is zero, and the reference server measures a normal
+attack's range centre to centre from both actors' record radii plus the
+reach, with no structure branch; its pursuit walks through the ordinary
+move handler. The structure's footing event zone (eventzonedata type 1
+for the fort stone and the towers) stops that walk at the model's edge,
+outside the range. Neither binary shows the step between, and retail
+melee players do break fort stones, so the original must take the footing
+contact as reach. Inference: a walk stopped against the targeted
+structure is contact, held while the attacker stands within reach of
+that structure's own footing (structureFootingReached).
+================
+*/
+func (rt *Runtime) approachesStructure(division string, intent basicAttackIntent) bool {
+	if intent.FollowTarget || rt.Monsters == nil {
+		return false
+	}
+	target, ok := rt.Monsters.Get(division, intent.TargetGid)
+	return ok && target.Ref.Structure
+}
+
+/*
+================
+structureAttackReach
+
+Whether an attack intent's attacker stands in reach of its target, a
+structure's footing counting as reach (structureFootingReached), and
+whether its approach ended blocked out of that reach: the walk met
+something else, and the command ends as any blocked approach does (its
+release follows through the action-session retirement).
+================
+*/
+func (rt *Runtime) structureAttackReach(intent basicAttackIntent, target *monster.Instance, spacing simulation.CombatSpacing, actor, targetAt simulation.Spawn) (inReach, blocked bool) {
+	inReach = spacing.Contains(actor, targetAt) ||
+		target != nil && rt.structureFootingReached(*target, spacing, actor, targetAt)
+	return inReach, !inReach && intent.StructureContact
+}
+
+/*
+================
+structureFootingReached
+
+Whether an attacker stands within its action's range of a structure's
+footing, the zone's nav cells the movement owner reads
+(StructureFootingDistance): attacker body plus reach from the footing's
+edge, as the range is from a body's centre for every other target.
+================
+*/
+func (rt *Runtime) structureFootingReached(target monster.Instance, spacing simulation.CombatSpacing, actor, targetAt simulation.Spawn) bool {
+	if !target.Ref.Structure || rt.StructureFootingDistance == nil || !spacing.Valid() {
+		return false
+	}
+	distance, ok := rt.StructureFootingDistance(targetAt, actor, rt.structureZoneName(target.Nest.EventStructID))
+	return ok && distance <= spacing.AdmissionRadius()
+}
+
+/*
+================
+structureZoneName
+
+The event-zone codename a structure's nest names by id (eventzonedata),
+or "" for none.
+================
+*/
+func (rt *Runtime) structureZoneName(id uint32) string {
+	if id == 0 {
+		return ""
+	}
+	for name, zone := range rt.gateZones {
+		if zone.id == id {
+			return name
+		}
+	}
+	return ""
 }

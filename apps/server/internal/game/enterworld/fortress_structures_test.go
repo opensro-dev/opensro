@@ -2,6 +2,7 @@ package enterworld
 
 import (
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -18,8 +19,9 @@ import (
 TestJanganFortressStartsWithItsStructures
 
 The shipped event zones place Jangan's fort stone (zone 84), its three
-guard towers and its three gates in INS_FORT_JA; the barricades (kind 2),
-the headquarters sites and the unplaced defensive sites hold nothing.
+guard towers and its three gates in INS_FORT_JA, and every placed
+defensive and headquarters site its level-0 structure; the barricade
+sites (kind 2) hold nothing.
 ================
 */
 func TestJanganFortressStartsWithItsStructures(t *testing.T) {
@@ -48,23 +50,20 @@ func TestJanganFortressStartsWithItsStructures(t *testing.T) {
 			t.Errorf("zone %d holds no structure", zone)
 		}
 	}
-	// An unbuilt defensive site has no nest; a barricade site's nest starts
-	// vacant until construction places its barricade.
-	if _, ok := byZone[91]; ok {
-		t.Error("zone 91 should hold no nest")
+	// A defensive site and a headquarters site hold their level-0
+	// structure, which has no hit points but stands: the v1.188 shard
+	// registers each with HP 0 (_SiegeFortressStruct) and its spawn runs no
+	// HP test. A barricade site's nest starts vacant until construction
+	// places its barricade.
+	for zone, code := range map[uint32]string{97: "STRUCTURE_BIG_DEFENSIVE_POSITION_00", 127: "STRUCTURE_HEADQUARTERS_00"} {
+		site, ok := byZone[zone]
+		ref := template.Refs[site.RefObjID]
+		if !ok || site.StartVacant || !ref.Structure || ref.Codename != code || ref.MaxHP != 0 {
+			t.Errorf("zone %d should stand its level-0 %s: ref %q vacant %v hp %d", zone, code, ref.Codename, site.StartVacant, ref.MaxHP)
+		}
 	}
 	if barricade, ok := byZone[109]; !ok || !barricade.StartVacant || template.Refs[barricade.RefObjID].TypeID4 != 6 {
 		t.Errorf("zone 109 should be a vacant barricade site: %+v", barricade)
-	}
-	// The headquarters sites have no hit points either, but an attacker's
-	// camp manual raises its camp there: each is a vacant nest naming the
-	// camp the site becomes.
-	for zone := uint32(127); zone <= 136; zone++ {
-		site, ok := byZone[zone]
-		ref := template.Refs[site.RefObjID]
-		if !ok || !site.StartVacant || !ref.Structure || ref.Codename != "STRUCTURE_HEADQUARTERS_01" {
-			t.Errorf("zone %d should be a vacant headquarters site, ref %q vacant %v", zone, ref.Codename, site.StartVacant)
-		}
 	}
 }
 
@@ -234,5 +233,55 @@ func TestForgottenWorldGatesStayOffWithTheSwitch(t *testing.T) {
 	}
 	if fort != "INS_FORT_JA" {
 		t.Fatalf("fortress world = %q", fort)
+	}
+}
+
+/*
+================
+TestFortressGatesFaceTheirZoneYaw
+
+Jangan's three gate zones carry yaws 0, -pi/2 and +pi/2. The client draws a
+spawn at its heading plus a quarter turn (client 853012 -> 8535A0), so each
+gate's nest heading must bring the model back to its zone's yaw, the yaw the
+map editor placed big_gate_ja.bsr at.
+================
+*/
+func TestFortressGatesFaceTheirZoneYaw(t *testing.T) {
+	dir := t.TempDir()
+	yaws := map[string]float64{
+		"STRUCTURE_POS_JA_GATE_01": 0,
+		"STRUCTURE_POS_JA_GATE_02": -math.Pi / 2,
+		"STRUCTURE_POS_JA_GATE_03": math.Pi / 2,
+	}
+	var rows [][]string
+	var zones []any
+	id := 87
+	for _, name := range []string{"STRUCTURE_POS_JA_GATE_01", "STRUCTURE_POS_JA_GATE_02", "STRUCTURE_POS_JA_GATE_03"} {
+		rows = append(rows, []string{"1", strconv.Itoa(id), name, "GATE", "3", "0", "0", "0", "0",
+			"STRUCTURE_BIG_GATE_JA_01", "INS_FORT_JA"})
+		zones = append(zones, map[string]any{"name": name, "regionId": 17479, "x": 1, "y": 2, "z": 3, "yaw": yaws[name]})
+		id++
+	}
+	writeSetTable(t, dir, "eventzonedata.txt", rows)
+	zonesPath := filepath.Join(dir, "structure-zones.json")
+	data, _ := json.Marshal(map[string]any{"format": "sro-server-structure-zones", "version": 1, "zones": zones})
+	if err := os.WriteFile(zonesPath, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	template, err := appendFortressStructures(monster.TemplateFromParts(map[uint32]monster.MonsterRef{
+		1: {RefObjID: 1, Codename: "STRUCTURE_BIG_GATE_JA_01", MaxHP: 100, Structure: true, TypeID4: 3},
+	}, nil), dir, zonesPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(template.Nests) != len(yaws) {
+		t.Fatalf("gates stood %d nests, want %d", len(template.Nests), len(yaws))
+	}
+	for i, nest := range template.Nests {
+		want := yaws[rows[i][2]]
+		drawn := float64(monster.InitialDirRadians(nest.InitialDir)) + math.Pi/2
+		if d := math.Remainder(drawn-want, 2*math.Pi); math.Abs(d) > 1e-3 {
+			t.Errorf("%s: heading word %d draws yaw %.4f, want %.4f", rows[i][2], nest.InitialDir, drawn, want)
+		}
 	}
 }

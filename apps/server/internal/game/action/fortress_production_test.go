@@ -257,3 +257,49 @@ func TestFortressTrainerOrderTakesTheRoleDiscount(t *testing.T) {
 		t.Fatalf("trainer query %x", got)
 	}
 }
+
+/*
+================
+TestFortressSmithCollectsEquipmentWithItsDurability
+
+A collected fortress hammer (ITEM_FORT_FORTRESS_HAMMER_06, TID 3/1/6/16)
+is equipment: it lands with the durability its zero variance gives, as
+every other freshly made weapon does, never at zero. The ref carries the
+hammer's v1.150 itemdata durability range (Dur_L 116, Dur_U 142), so the
+collected hammer starts at 116.
+================
+*/
+func TestFortressSmithCollectsEquipmentWithItsDurability(t *testing.T) {
+	d, _ := fortressForgeFixture(t)
+	rt, c := d.rt, d.character
+	items := rt.deps.ItemReferences().(staticItemSource)
+	delete(items, "ITEM_ETC_SIEGE_SMITH_TEST")
+	floor := int64(116)
+	ref := &enterworld.ItemRef{RefObjID: forgeTestSmithItem, Codename: "ITEM_FORT_FORTRESS_HAMMER_06",
+		TypeIDs: [4]int64{3, 1, 6, 16}, MaxDurability: 142, VarianceIntMin1c0: &floor}
+	items[ref.Codename] = ref
+	gold := int64(400000)
+	d.authority.MutateCharacter(c, "forge-fixture", func() { c.Gold = &gold })
+	setForgeGuild(t, d, 6000, 0)
+	send := func(action uint8, count uint16) []byte {
+		t.Helper()
+		return forgeReply(t, rt.HandleFortressInteraction(testDivision, c, forgeRequest(action, fortressTaxTestID, forgeTestSmithItem, count)))
+	}
+	if got := send(siege.ActionSmithProduce, 1); got[1] != 1 {
+		t.Fatalf("produce refused: %x", got)
+	}
+	rt.Fortresses.AdvanceItemForges(rt.Now().UnixMilli() + 6000*1000)
+	if got := send(siege.ActionSmithCollect, 1); got[1] != 1 {
+		t.Fatalf("collect refused: %x", got)
+	}
+	for _, row := range c.MissionInventory {
+		if row.RefObjID != forgeTestSmithItem {
+			continue
+		}
+		if row.Durability != 116 {
+			t.Fatalf("collected hammer durability %d, want 116", row.Durability)
+		}
+		return
+	}
+	t.Fatalf("no collected hammer in %+v", c.MissionInventory)
+}

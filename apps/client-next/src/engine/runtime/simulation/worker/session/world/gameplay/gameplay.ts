@@ -19,6 +19,7 @@ import { defaultUiTuning, type UiTuning, uiTuningFrom } from "@/engine/foundatio
 import { EVENT_EXCHANGE_FUNCTION } from "@/engine/foundation/ui/npc-talk";
 import { guildBanRefused, guildSoldierRefusal } from "@/engine/foundation/gameplay/guild-manager";
 import { advanceGuildWarClock } from "@/engine/foundation/gameplay/guild-war";
+import { isNameColorGuard } from "@/engine/foundation/gameplay/name-color";
 import { exchangeOpenWarning } from "@/engine/foundation/gameplay/exchange";
 import { planarDistance, sameCoordinateSpace } from "@/engine/foundation/world/world-space";
 import { createSpeedJournal, type SpeedFrameRow } from "@/engine/foundation/gameplay/speed-journal";
@@ -1618,6 +1619,18 @@ any other ground placement down, as any other item use does.
 		if ( !row ) return null;
 		siegeGroundPlacement.arm( { slot, refObjId: row.refObjId, fortress: plan.fortress, range: plan.range } );
 		return null;
+	}
+	/*
+================
+siegeGroundArmPublished
+
+The armed ground item's bag row, as the main thread needs it to route
+the next world click to the placement.
+================
+	*/
+	function siegeGroundArmPublished(): GameplayState["siegeGroundPlacement"] {
+		const arm = siegeGroundPlacement.armed();
+		return arm ? { slot: arm.slot, refObjId: arm.refObjId } : null;
 	}
 	/*
 ================
@@ -3281,10 +3294,20 @@ state here before a command can claim a native wire conversation.
 				const picked = siegePick( command.gid, now );
 				if ( picked !== undefined ) return picked;
 			}
-			if ( siegePlacement.armed() && (command.kind === "item-use" || command.kind === "ground-move") ) {
+			// 698A05: a world click on any entity but a preview clears the
+			// previews and the targeting mode before its own select; a select
+			// from a window or a macro leaves them standing.
+			const worldPick = (command.kind === "select" || command.kind === "pickup") && command.world === true;
+			if (
+				siegePlacement.armed() && (command.kind === "item-use" || command.kind === "ground-move" || worldPick)
+			) {
 				removeSiegePreviews();
 				dirty = true;
 			}
+			// The port holds one target request in flight (targeting.ts); 698740
+			// has no such wait, so the main thread forwards a world select during
+			// one for the disarm above alone, and the select itself waits.
+			if ( command.kind === "select" && command.world === true && targeting.state().targetPending ) return null;
 			if ( siegeGroundPlacement.armed() && command.kind === "item-use" ) {
 				siegeGroundPlacement.disarm();
 				dirty = true;
@@ -5481,11 +5504,13 @@ state here before a command can claim a native wire conversation.
 				}
 				return selectEntity( entity, now );
 			}
-			// A player arrives here only through player-attack.ts's admission.
-			// 692CB0 sends the same 0x72CD attack at a monster, a player or a pet.
+			// A player arrives here only through player-attack.ts's admission,
+			// a fortress structure or guard only through siegeTargetAttack's.
+			// 692CB0 sends the same 0x72CD attack at a monster, a player, a pet,
+			// a structure (693E50 6941D8) or a guard (694391).
 			if (
 				command.kind === "attack" && entity.kind !== "monster" && entity.kind !== "player" &&
-				entity.kind !== "cos"
+				entity.kind !== "cos" && entity.kind !== "structure" && !isNameColorGuard( entity )
 			) {
 				throw new Error( "Target is not attackable" );
 			}
@@ -7957,6 +7982,7 @@ The published plane when something changed since the last take, else null.
 				autoPotion,
 				selectionDecal,
 				summonFlowerPlacement,
+				siegeGroundPlacement: siegeGroundArmPublished(),
 				notices,
 				partyMatching,
 				levelCap,

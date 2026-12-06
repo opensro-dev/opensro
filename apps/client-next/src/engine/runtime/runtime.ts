@@ -120,6 +120,10 @@ const DEVICE_REFUSAL_REMEDY = " Fully close and reopen your browser — reloadin
 const CLEAR_WEATHER = { mode: 1, amount: 0 } as const;
 // The renderer and audio clocks count seconds; the frame clock milliseconds.
 const MS_PER_SECOND = 1000;
+// 698962 / 687A88: a CICATStruct whose state word (+0x764) is destroyed
+// (bit 1) or opened (bit 2) is no world pick: the click walks instead, and
+// the hover clears its hover mark (+0xE8), so its name shows only in range.
+const STRUCTURE_CLICK_THROUGH_STATE = 3;
 
 /*
 ================
@@ -289,8 +293,20 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 	// ground click. The worker owns the arm and double-click guard and
 	// publishes the arm in the gameplay state; this owner only draws the
 	// placement cursor, forwards clicks (never selecting an entity), and
-	// cancels on Escape or the secondary button.
-	const summonFlowerArmed = () => presentation.gameplay()?.summonFlowerPlacement != null;
+	// cancels on Escape or the secondary button. A fortress ground item
+	// (siege-tablet.ts) arms the same way (runtime-world-input.ts).
+	const placementArmed = () => {
+		const game = presentation.gameplay();
+		return game?.summonFlowerPlacement != null || game?.siegeGroundPlacement != null;
+	};
+	// The world click and the hover share one pick rule: a destroyed or
+	// opened fortress structure is no pick (STRUCTURE_CLICK_THROUGH_STATE).
+	const worldPick = ( gid: number | null ) => {
+		const hit = gid === null ? undefined : presentation.read( gid );
+		return hit?.kind === "structure" && ((hit.structureState ?? 0) & STRUCTURE_CLICK_THROUGH_STATE) !== 0 ?
+			null :
+			gid;
+	};
 	const renderer = own( createRenderer( canvas, random, audio.enqueue, diagnostics ) );
 	// Port-only: the asset owner learns the device's texture features once,
 	// to serve re-encoded textures where BC is missing (texture-variants.ts).
@@ -340,7 +356,7 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 		gameOptions: value => characters.options( value ),
 		session: command => simulation.session( command ),
 		retryWorld: () => retryWorld(),
-		flowerArmed: () => summonFlowerArmed(),
+		flowerArmed: () => placementArmed(),
 		uiClick: () => audio.uiClick(),
 		reveal: () => frontend.reveal(),
 		create: () => frontend.create(),
@@ -500,7 +516,7 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 		selectCharacter: name => frontend.select( name ),
 		gameplay: () => presentation.gameplay(),
 		read: gid => presentation.read( gid ),
-		pickEntity: ( x, y, local, dead ) => renderer.pickEntity( x, y, local, input.blindHeld(), dead ),
+		pickEntity: ( x, y, local, dead ) => worldPick( renderer.pickEntity( x, y, local, input.blindHeld(), dead ) ),
 		pickGround: ( x, y ) => renderer.pickGround( x, y ),
 		command: command => simulation.session( { kind: "gameplay", command } ),
 		uiEvent: event => {
@@ -518,11 +534,11 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 		orbiting: () => input.orbiting(),
 		viewport: () => platform.readUiViewport(),
 		uiBlocks: ( x, y ) => ui.blocks( x, y ),
-		pick: ( x, y, local ) => renderer.pickEntity( x, y, local, input.blindHeld() ),
+		pick: ( x, y, local ) => worldPick( renderer.pickEntity( x, y, local, input.blindHeld() ) ),
 		read: gid => presentation.read( gid ),
 		uiCursor: () => ui.cursor(),
 		altHeld: () => input.altHeld(),
-		flowerArmed: () => summonFlowerArmed(),
+		flowerArmed: () => placementArmed(),
 		presentCursor: cursor => platform.presentWorldCursor( cursor ),
 		pointerMoved: point => frontend.pointer( point )
 	} );
@@ -565,7 +581,7 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 			ui.blocks,
 			worldClick,
 			point => hover.pointer( point ),
-			summonFlowerArmed,
+			placementArmed,
 			worldPlayerMenu
 		)
 	);

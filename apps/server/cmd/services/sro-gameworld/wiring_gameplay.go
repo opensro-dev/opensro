@@ -534,6 +534,7 @@ func newGameplayPlane(
 	items.TalkSight = movementRuntime.TalkSight
 	items.ResolveNavOwner = water.ResolveNavOwner
 	items.WalkInZoneAt = water.WalkInZoneAt
+	items.StructureFootingDistance = water.StructureFootingDistance
 	items.MovementQuery = water.SpawnMoveTest
 	items.MoveCOS = movementRuntime.HandleCOSMove
 	items.MoveCOSPublished = movementRuntime.HandleCOSMovePublished

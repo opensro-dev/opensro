@@ -758,7 +758,7 @@
 			"provider": "src/engine/runtime/runtime.ts",
 			"functions": [
 				"dispose",
-				"summonFlowerArmed",
+				"placementArmed",
 				"worldClick",
 				"worldPlayerMenu"
 			]

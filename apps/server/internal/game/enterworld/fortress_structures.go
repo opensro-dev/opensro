@@ -21,14 +21,17 @@ INFERENCE: a fresh shard's fortress holds, on every placed zone of kinds 1
 (fort stone, guard towers) and 3 (gates), that zone's default structure.
 Kind 2 zones (barricades) are nests that start vacant: a barricade stands
 there only once construction (0x71E1 action 0x0A) or the barricade manual
-places it. A default whose record has no hit points (the _00 defensive
-sites) is an unbuilt site, not a live object. The headquarters sites
-(STRUCTURE_HEADQUARTERS_00, TID4 5, no hit points) are nests that start
-vacant too: a camp stands there only once an attacking guild's camp manual
-raises it (action/siege_manual.go). The template keeps no hit-point-less
-reference, so a site's nest names the camp the site becomes, its first
-target in siegestructupgradedata.txt (_00 becomes _01), as the server's
-camp manual looks it up. Each structure is one ordinary
+places it. The defensive positions and headquarters sites stand from the
+start as their level-0 bases (the _00 records, no hit points): the v1.188
+shard registers each with HP 0 and its spawn pass tests no hit points. An
+upgrade or a camp manual replaces the base (action/fortress_upgrade.go,
+action/siege_manual.go). A zone objectstring does not place spawns
+nothing, as natively (INFERENCE: the server holds no "_R0" string, so it
+places a zone by its exact objectstring name), and Jangan's DEFENSIVE_01..06 are placed only as retired *_R0 rows (object
+id 0xffffffff, a name no zone carries) and DEFENSIVE_17 not at all, so the
+v1.188 spawn pass drops those rows on its position check. A nest whose
+default is a camp rather than a base (no shipped data) still starts
+vacant. Each structure is one ordinary
 population nest of its fortress world: one instance, no respawn, never
 roaming.
 
@@ -39,6 +42,7 @@ package enterworld
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -60,6 +64,17 @@ const (
 	// structureKindHeadquarters is a structure's TypeID4 for a camp and its
 	// site (the server's headquarters type test: 1/2/5/5).
 	structureKindHeadquarters = 5
+	// structureYawToHeading turns a zone's objectstring yaw (the map
+	// editor's yaw: o2 places the same BSR, big_gate_ja.bsr, at
+	// STRUCTURE_POS_JA_GATE_01 with yaw 0) into the wire bearing. The
+	// client adds a quarter turn to every spawn heading
+	// (spawn pose parse, client 853012 -> 8535A0), so the
+	// bearing is the yaw less a quarter turn, as the server's own facing
+	// codec writes it (simulation.HeadingFromMovement).
+	structureYawToHeading = -math.Pi / 2
+	// headingWordsPerTurn is the full circle of Tab_RefNest.wInitialDir
+	// (monster.InitialDirRadians divides by it).
+	headingWordsPerTurn = 65535
 )
 
 /*
@@ -75,6 +90,27 @@ type structureZone struct {
 	X        float64 `json:"x"`
 	Y        float64 `json:"y"`
 	Z        float64 `json:"z"`
+	// Yaw is the objectstring yaw in radians, the native server's spawn
+	// angle for the structure.
+	Yaw float64 `json:"yaw"`
+}
+
+/*
+================
+structureInitialDir
+
+The nest heading word that makes the client draw the structure at its
+zone's yaw, the way the map editor placed it. INFERENCE: the native
+server's own yaw-to-word step was not traced; the result is what the
+client's quarter turn needs to land on the editor's placement.
+================
+*/
+func structureInitialDir(yaw float64) uint16 {
+	turn := math.Mod(yaw+structureYawToHeading, 2*math.Pi)
+	if turn < 0 {
+		turn += 2 * math.Pi
+	}
+	return uint16(int64(math.Round(turn/(2*math.Pi)*headingWordsPerTurn)) % headingWordsPerTurn)
 }
 
 /*
@@ -140,7 +176,11 @@ func appendFortressStructures(template monster.Template, textdataDir, zonesPath 
 		if campSite {
 			ref, ok = camp, true
 		}
-		if !ok || ref.MaxHP == 0 {
+		// A built zone's level-0 structure has no hit points and still
+		// stands: the v1.188 shard registers every defensive position and
+		// headquarters site of a fortress with HP 0 (_SiegeFortressStruct)
+		// and SpawnRegisteredStructures spawns each row with no HP test.
+		if !ok || ref.MaxHP == 0 && row[4] != eventZoneBuilt {
 			if godZone {
 				return monster.Template{}, fmt.Errorf("temple gate zone %q names missing structure %q", zoneName, row[9])
 			}
@@ -154,6 +194,7 @@ func appendFortressStructures(template monster.Template, textdataDir, zonesPath 
 			return monster.NestRow{
 				WorldCode:     worldCode,
 				SpawnPoint:    monster.SpawnPoint{RefObjID: ref.RefObjID, RegionID: zone.RegionID, X: zone.X, Y: zone.Y, Z: zone.Z},
+				InitialDir:    structureInitialDir(zone.Yaw),
 				PolicyPinned:  true,
 				MaxCount:      1,
 				EventStructID: uint32(id),

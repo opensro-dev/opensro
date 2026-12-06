@@ -11,14 +11,15 @@ A party member is never attacked. Below level 20 an attacker without a
 PvP cape (CICPlayer_GetEquippedPvpCape 868F00) is refused with notice
 4:0x16 unless its guild has war enemies (819FC0). During the local
 player's fortress war the target guild's fortress relation (828150)
-decides before the PvP capes.
+decides before the PvP capes. The same function attacks a fortress
+structure or a guard on a click while it is selected (siegeTargetAttack).
 
 ===========================================================================
 */
 
 import type { EntityState } from "@/engine/contracts/world";
-import { fortressStatus } from "./fortress";
-import { entityHoldType, jobItemType, type NameColorContext, partyName } from "./name-color";
+import { fortressActive, fortressStatus } from "./fortress";
+import { entityHoldType, isNameColorGuard, jobItemType, type NameColorContext, partyName } from "./name-color";
 
 // PLAYER_ATTACK_MIN_LEVEL is 693EF9's local level (+0x820) < 0x14.
 const PLAYER_ATTACK_MIN_LEVEL = 20;
@@ -36,6 +37,9 @@ const TRADER = 1, THIEF = 2, HUNTER = 3;
 // guild (0xCC) admit. Any other relation falls through to the capes.
 const FORTRESS_RELATION_FIRST = 0xc9, FORTRESS_RELATION_LAST = 0xcc;
 const FORTRESS_WAR_GUILD = 0xca, FORTRESS_OTHER_GUILD = 0xcc;
+// STRUCTURE_HEADQUARTERS is TID4 5 of a CICATStruct, an attacker's camp
+// (RefTypeID_IsFortressStructure1255 4F3A80: TID 1/2/5/5).
+const STRUCTURE_HEADQUARTERS = 5;
 
 /*
 ================
@@ -142,6 +146,36 @@ export function playerInteraction(
 	const caped = c.localItem !== undefined && jobItemType( c.localItem.typeFlags ) === PVP_CAPE_ITEM;
 	if ( !caped && (c.local.level ?? 0) < PLAYER_ATTACK_MIN_LEVEL && !input.guildWar ) return { kind: "low-level" };
 	return { kind: "attack" };
+}
+
+/*
+================
+siegeTargetAttack
+
+693E50 for a click on a fortress structure (CICATStruct, 6941D8) or a
+guard (CICGuard, 694391): an already selected target, or any target with
+Ctrl held (693E5B), is attacked, and only during the local fortress war. A guard is judged like a player
+by its guild's relation (jump table 694470). A structure is judged by
+the local guild's side: a guild in the registered set (the defenders,
+828100) may strike only a headquarters; any other guild strikes every
+gate, tower, stone and barricade, and a headquarters only of another
+guild (relation 0xCC, 6942FA). The server keeps its own checks
+(structure_attack.go).
+================
+*/
+export function siegeTargetAttack(
+	target: EntityState,
+	c: NameColorContext,
+	input: { readonly selected: boolean; readonly ctrl: boolean; }
+): boolean {
+	if ( !(input.selected || input.ctrl) || !fortressActive( c.fortress ) ) return false;
+	const local = c.social.guild?.id ?? 0, allies = c.social.alliances?.map( row => row.id ) ?? [];
+	const relation = fortressStatus( c.fortress, local, target.guildId ?? 0, allies );
+	if ( isNameColorGuard( target ) ) return relation === FORTRESS_WAR_GUILD || relation === FORTRESS_OTHER_GUILD;
+	if ( target.kind !== "structure" ) return false;
+	const headquarters = (target.tidWord ?? 0) >>> 11 === STRUCTURE_HEADQUARTERS;
+	if ( local !== 0 && c.fortress.registered.includes( local ) ) return headquarters;
+	return !headquarters || relation === FORTRESS_OTHER_GUILD;
 }
 
 // COS_TYPE_WORD is TID 1/2/3 of a COS type word (CICCos +0x648, the entity's
@@ -295,10 +329,17 @@ vtable +0xA4 (CICUser_CanAttack / CICCos_CanAttack) with it. A party
 member is never an attack target, nor is one of the local player's own
 pets (CICPlayer_GetCosDataManager +0x18D4 holds it). Both Alt states are
 judged here so the display thread can follow the key without a round
-trip; anything else answers 0.
+trip. A fortress structure or guard (6879C7, 687ACC) takes the click's
+side rule with neither key, so the war cursor and the click agree; anything
+else answers 0.
 ================
 */
 export function hoverAttack( target: EntityState, c: NameColorContext, r: CosRelations ): number {
+	if ( target.kind === "structure" || isNameColorGuard( target ) ) {
+		return siegeTargetAttack( target, c, { selected: true, ctrl: false } ) ?
+			HOVER_ATTACK_PLAIN | HOVER_ATTACK_ALT :
+			0;
+	}
 	if ( target.kind === "player" ) {
 		if ( partyName( c.social, target.name ) ) return 0;
 		return (canAttackPlayer( target, c, false ) ? HOVER_ATTACK_PLAIN : 0) |

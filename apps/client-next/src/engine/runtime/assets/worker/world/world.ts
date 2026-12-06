@@ -357,7 +357,11 @@ noteMaterial
 			// Each compound's own sphere: its scenery emitters are in view while
 			// it is (A9EFB0 ticks attached objects on the visible path).
 			const holderSpheres = new Map<ObjectBranch, readonly number[] | null>();
-			const placements = objectPart ? b.objects.placements : [];
+			// SWorldCell_LoadObjectsAndLinkDynamic (8C27C3) skips an .o2 record
+			// whose structure byte is set: a fortress gate, tower or barricade
+			// is drawn only as its structure entity, so an unbuilt barricade
+			// slot shows nothing.
+			const placements = objectPart ? b.objects.placements.filter( p => !p.isStruct ) : [];
 			for ( const p of placements ) {
 				const key = [ Number( p.regionId ), p.objectId, p.uid, p.position.x, p.position.y, p.position.z ].join(
 						":"

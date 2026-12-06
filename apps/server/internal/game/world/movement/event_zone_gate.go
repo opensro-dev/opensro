@@ -32,6 +32,7 @@ import (
 	"os"
 	"strings"
 
+	worldgeom "opensro.online/server/internal/game/world"
 	"opensro.online/server/internal/game/world/simulation"
 )
 
@@ -425,4 +426,111 @@ func (rt *Runtime) gateFor(characterName string) simulation.GateRule {
 	}
 	rule.Mover = gateMoverOf(characterName)
 	return rule
+}
+
+//============================================================================
+
+/*
+================
+StructureFootingDistance
+
+The planar distance from at to the nearest footing cell of a structure's
+event zone, or false when the zone has no footing there. The footing is
+the zone's event cells: a generic "event" cell on the placement the zone's
+objectstring row binds, or a cell naming the zone itself. The structure
+stands on its footing, so its own region entry (which holds every object
+reaching into it) is searched; at may stand in a neighbouring region.
+================
+*/
+func (v *WaterValidator) StructureFootingDistance(structure, at simulation.Spawn, zone string) (float64, bool) {
+	structure = simulation.NormalizeSpawnFrame(structure)
+	if zone == "" || worldgeom.IsDungeonRegion(structure.RegionID) {
+		return 0, false
+	}
+	surface := v.surfaceForRegion(structure.RegionID)
+	if surface == nil {
+		return 0, false
+	}
+	dx := simulation.SectorX(structure.RegionID) - simulation.SectorX(surface.seedRegionID)
+	dz := simulation.SectorY(structure.RegionID) - simulation.SectorY(surface.seedRegionID)
+	set := v.objectNavSetForOffset(surface, dx, dz)
+	point := simulation.RegionLocalToSeedLocal(structure.RegionID, at.RegionID,
+		simulation.Vec3{X: at.X, Y: at.Y, Z: at.Z}, simulation.NativeRegionSize)
+	zone = strings.ToUpper(zone)
+	best, found := math.Inf(1), false
+	for i := range set {
+		object := &set[i]
+		// Object-local x/z: the inverse of the placement's yaw rotation.
+		px, pz := point.X-object.placement.x, point.Z-object.placement.z
+		lx := px*object.cosYaw + pz*object.sinYaw
+		lz := -px*object.sinYaw + pz*object.cosYaw
+		for _, mesh := range object.meshes {
+			if distance, ok := footingCellDistance(mesh, object.gateZone, zone, lx, lz); ok && distance < best {
+				best, found = distance, true
+			}
+		}
+	}
+	return best, found
+}
+
+/*
+================
+footingCellDistance
+
+The planar distance from an object-local point to the nearest of the
+mesh's cells that carry zone, zero inside one; false when none does.
+================
+*/
+func footingCellDistance(mesh *objectNavMesh, placementZone, zone string, lx, lz float64) (float64, bool) {
+	best, found := math.Inf(1), false
+	for cell, event := range mesh.cellEvents {
+		if event == noCellEvent || meshEventZone(mesh, event, placementZone) != zone {
+			continue
+		}
+		if distance := cellDistance(mesh, cell, lx, lz); distance < best {
+			best, found = distance, true
+		}
+	}
+	return best, found
+}
+
+/*
+================
+cellDistance
+
+The planar distance from a point to one cell's x/z triangle: zero inside,
+else the distance to its nearest edge.
+================
+*/
+func cellDistance(mesh *objectNavMesh, cell int, x, z float64) float64 {
+	vertex := func(i uint16) (float64, float64) {
+		return float64(mesh.vertices[int(i)*3]), float64(mesh.vertices[int(i)*3+2])
+	}
+	ax, az := vertex(mesh.cellA[cell])
+	bx, bz := vertex(mesh.cellB[cell])
+	cx, cz := vertex(mesh.cellC[cell])
+	d1 := (x-bx)*(az-bz) - (ax-bx)*(z-bz)
+	d2 := (x-cx)*(bz-cz) - (bx-cx)*(z-cz)
+	d3 := (x-ax)*(cz-az) - (cx-ax)*(z-az)
+	if !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0)) {
+		return 0
+	}
+	return math.Min(segmentDistance(x, z, ax, az, bx, bz),
+		math.Min(segmentDistance(x, z, bx, bz, cx, cz), segmentDistance(x, z, cx, cz, ax, az)))
+}
+
+/*
+================
+segmentDistance
+
+The planar distance from (x, z) to the segment a-b.
+================
+*/
+func segmentDistance(x, z, ax, az, bx, bz float64) float64 {
+	ex, ez := bx-ax, bz-az
+	t := 0.0
+	if length := ex*ex + ez*ez; length > 0 {
+		t = math.Max(0, math.Min(1, ((x-ax)*ex+(z-az)*ez)/length))
+	}
+	return math.Hypot(x-ax-t*ex, z-az-t*ez)
 }

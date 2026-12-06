@@ -517,3 +517,31 @@ func TestGatePulleyStateSurvivesSaveAndRestore(t *testing.T) {
 		})
 	}
 }
+
+/*
+================
+TestGatePulleyPushesTheStateToTheFortressWorld
+
+Every resident of the fortress world, not only the operator, gets the
+0xB structure state row when a pulley moves the gate: a watcher's client
+plays the opening or closing motion from it (CICATStruct_OnFortressWarState
+4F7BF0), instead of only after leaving and re-entering view.
+================
+*/
+func TestGatePulleyPushesTheStateToTheFortressWorld(t *testing.T) {
+	rt, c, jangan, gate := gateFixture(t)
+	operator := gateMember(rt, c, domain.GuildFortressRoleCommander)
+	pushed := map[string][]wire.Frame{}
+	rt.PushCharacterFrames = func(_ string, name string, frames []wire.Frame) {
+		pushed[name] = append(pushed[name], frames...)
+	}
+	rt.fortressGatePulley(testDivision, operator, simulation.NpcDef{RefObjID: 19566},
+		siege.Interaction{Action: siege.ActionGate, Fortress: jangan, Value16: 2})
+	want := siege.EncodeStructureState3887(siege.StructureState{FortressID: jangan, GID: gate.Gid, EventStructID: 88, State: 2})
+	for _, f := range pushed[c.Name] {
+		if f.Opcode == opFortressWarState && bytes.Equal(f.Payload, want) {
+			return
+		}
+	}
+	t.Fatalf("the fortress world got no gate state row: %+v", pushed)
+}

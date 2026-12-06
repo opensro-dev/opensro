@@ -46,6 +46,21 @@ const maxLineOfSightLegs = 6
 // this close to the target settles the run, clear of its contact bits.
 const lineOfSightSettleDistance = 5
 
+// objectEdgeSightRecord is the object nav edge flag the server's object
+// walk ORs into its move result as 0x80 when the walk meets that edge
+// inside the mesh (CRTNavMeshObj_WalkOwnedCells 9b5511/9b5523), as its
+// outside entry does (#5345). clipObjectRest marks SightFlaggedEntry on it.
+const objectEdgeSightRecord byte = 0x80
+
+// targetDeckTieUnits is how far an object deck may lie under a line target's
+// height and still count as the cell the target stands on. Jangan's big
+// gate stands at its placement height (-0.000015) over terrain at 0, and
+// its own deck lies at -0.0017: the strict nearest-height rule gives the
+// terrain by float noise. Inference: retail melee breaks gates, so the
+// original counts the gate on its own mesh; one hundredth of a unit is the
+// outline nudge margin's scale and far below any authored floor step.
+const targetDeckTieUnits = 0.01
+
 /*
 ================
 clipConstrained
@@ -178,7 +193,8 @@ the final leg's endpoint cells are terrain (its start is the point the
 previous leg reached, not the line's origin). Either side standing on
 an object or dungeon cell clears it - the failure bits the leg
 collected inside the object do not refuse sight to the object's own
-floor. When the entered mesh's header-flags bit 3 rode along
+floor. A target at most targetDeckTieUnits over an object deck stands on
+it (objectDeckProbe). When the entered mesh's header-flags bit 3 rode along
 (SightRegionFlag, the result word's 0x100), the line clears outright,
 before the endpoint test.
 ================
@@ -193,7 +209,25 @@ func lineOfSightStep3Clear(validator ClipPathValidator, report ClipReport, from 
 	if !lineOfSightTerrainCell(validator, from, fromOwner) {
 		return true
 	}
-	return !lineOfSightTerrainCell(validator, to, simulation.NavOwner{})
+	if !lineOfSightTerrainCell(validator, to, simulation.NavOwner{}) {
+		return true
+	}
+	probe, ok := validator.(objectDeckProbe)
+	return ok && probe.ObjectDeckUnder(to, targetDeckTieUnits)
+}
+
+/*
+================
+objectDeckProbe
+
+The validator seam lineOfSightStep3Clear asks for an object deck at most
+targetDeckTieUnits under a line target: a target spawned a float's noise
+over its own deck stands on it. A deck above the target is a roof over it
+(the overhang beside asset 1954 in TestLineOfSightFlaggedEntryOnShippedMesh).
+================
+*/
+type objectDeckProbe interface {
+	ObjectDeckUnder(p simulation.Spawn, depth float64) bool
 }
 
 /*

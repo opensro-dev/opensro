@@ -142,6 +142,9 @@ export interface Bundle {
 			lodGroupIndex?: number;
 			// The seasonal world layer the placement belongs to (worldLayers.mjs).
 			layer?: number;
+			// The .o2 record's structure byte (+0x1B): a fortress structure's
+			// placeholder (gate, tower, barricade), which the client never draws.
+			isStruct?: boolean;
 			blockX?: number;
 			blockZ?: number;
 			sourceSector?: { sectorId: string; };

@@ -14,17 +14,21 @@ request handles (assets.ts) and the worker's executions (loader.ts). If
 they differed, the worker would queue a load the main thread had admitted.
 
 - ASSET_STREAM_SLOTS + INTERFACE_RESERVED_SLOTS (five) loads run at once.
-- The interface lane (the UI's image demand) may take any free slot.
+- The interface lane (the UI's image demand) may take any slot but one.
 - Every other load may take any slot but one: the interface lane always
   has a slot of its own, so a window never waits behind streaming. While
   the interface lane is idle, the others keep the four slots they had
   before the lane existed.
 
-The interface lane borrows free stream slots, but never starves the
-streams: each slot it frees is admissible to them again.
+The streams keep one slot of their own too. A finished load holds its
+slot until its owner takes it, and the UI owner refills every slot it
+took on the same step, before a world owner looks: with no stream slot
+the world-entry warm-up (every window's chrome and the world map's
+overview tiles, hundreds of images) held all five slots and the world's
+models waited behind the whole of it, 45 s and more after a recall.
 
-The entry lane is admitted as the interface lane is: any free slot,
-the interface's own included, and it counts as a stream once it holds
+The entry lane takes any free slot, the interface's own and the
+streams' reserved one included, and it counts as a stream once it holds
 one. Its owner is world entry's navigation, which the loading screen
 waits on: as a stream it waited behind the world stream's burst, which
 steps first each frame and took every slot as it freed (2.2 to 2.6 s
@@ -48,6 +52,8 @@ import type { AssetLane } from "@/engine/contracts/assets";
 export const ASSET_STREAM_SLOTS = 4;
 // The interface lane's own slot, on top of the streams'.
 const INTERFACE_RESERVED_SLOTS = 1;
+// The slot the streams keep however much interface demand is queued.
+const STREAM_RESERVED_SLOTS = 1;
 
 /*
 ================
@@ -68,7 +74,8 @@ export function assetSlotsFree(
 		if ( load.lane === "interface" ) interfaces++;
 		else streams++;
 	}
-	if ( lane === "interface" || lane === "entry" ) return Math.max( 0, slots - interfaces - streams );
+	if ( lane === "interface" ) return Math.max( 0, slots - interfaces - Math.max( streams, STREAM_RESERVED_SLOTS ) );
+	if ( lane === "entry" ) return Math.max( 0, slots - interfaces - streams );
 	const reserved = Math.max( interfaces, INTERFACE_RESERVED_SLOTS );
 	return Math.max( 0, slots - reserved - streams );
 }

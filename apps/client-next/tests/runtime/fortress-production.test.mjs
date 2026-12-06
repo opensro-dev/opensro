@@ -401,6 +401,110 @@ test("the trainer countdown uses simulation time even when UI time differs", t =
 	} );
 });
 
+/*
+================
+bagShown
+
+The main popup's bag: its first bag slot (slot 13, after the 13 equipment
+slots) is a control while the inventory is drawn.
+================
+*/
+function bagShown( presentation ) {
+	return presentation.controls.some( c => c.id === "slot:13" );
+}
+
+test("the inventory key opens the bag beside the production window and closes it again", t => {
+	const { f, step, answer } = smithFixture( t, "Holders" );
+	step();
+	f.ui.event( { kind: "activate", id: "npc-fortress-production:smith" } );
+	let shown = answer( { action: 0x0d, result: 1, fortress: 1, producing: false } );
+	assert.equal( bagShown( shown ), false, "the window opens without the bag" );
+	// 680C7A -> CGInterface_ToggleInventoryTab (69C8B0) toggles the main
+	// popup and looks at no other window.
+	f.ui.event( { kind: "key", code: "KeyI" } );
+	shown = step();
+	assert.ok( control( shown, "fortress-production-close" ), "the production window stays open" );
+	assert.ok( bagShown( shown ), "the bag opens beside it" );
+	f.ui.event( { kind: "key", code: "KeyI" } );
+	shown = step();
+	assert.ok( control( shown, "fortress-production-close" ) );
+	assert.equal( bagShown( shown ), false, "the key closes the bag again" );
+	f.ui.event( { kind: "key", code: "KeyI" } );
+	step();
+	f.ui.event( { kind: "activate", id: "companion-close" } );
+	shown = step();
+	assert.ok( control( shown, "fortress-production-close" ), "the bag's close leaves the production window" );
+	assert.equal( bagShown( shown ), false, "and shuts the bag" );
+});
+
+test("a main popup tab beside the production window leaves the production window open", t => {
+	const { f, step, answer } = smithFixture( t, "Holders" );
+	step();
+	f.ui.event( { kind: "activate", id: "npc-fortress-production:smith" } );
+	answer( { action: 0x0d, result: 1, fortress: 1, producing: false } );
+	f.ui.event( { kind: "key", code: "KeyI" } );
+	step();
+	// CIFMainPopup_ShowTab (589960) shows and hides only the popup's own
+	// panes; CIFFortressMakeItemWnd is not one of them.
+	f.ui.event( { kind: "activate", id: "select-window:Character" } );
+	let shown = step();
+	assert.ok( control( shown, "fortress-production-close" ), "the production window stays open" );
+	assert.equal( bagShown( shown ), false, "the popup shows the character page" );
+	f.ui.event( { kind: "activate", id: "select-window:Inventory" } );
+	shown = step();
+	assert.ok( control( shown, "fortress-production-close" ) );
+	assert.ok( bagShown( shown ), "back on the bag" );
+	// The production window's own close leaves the popup.
+	f.ui.event( { kind: "activate", id: "fortress-production-close" } );
+	shown = step();
+	assert.equal( control( shown, "fortress-production-close" ), undefined );
+	assert.ok( bagShown( shown ), "the bag stays open" );
+});
+
+test("the siege weapon list scrolls by its arrows, the wheel and the thumb", t => {
+	const { f, step, answer } = smithFixture( t, "Holders" );
+	// Ten smith rows: three more than the seven the list shows.
+	for ( let i = 1; i < 10; i++ ) {
+		f.state.gameplay.fortressForge.push( {
+			fortress: 1,
+			refObjId: ITEM + 100 + i,
+			gold: 100,
+			gp: 10,
+			minutes: 2,
+			staff: "smith",
+			name: "Row " + i
+		} );
+	}
+	step();
+	f.ui.event( { kind: "activate", id: "npc-fortress-production:smith" } );
+	let shown = answer( { action: 0x0d, result: 1, fortress: 1, producing: false } );
+	const first = presentation => presentation.controls.find( c => c.id.startsWith( "fortress-production-item:" ) )?.id;
+	// CIFScrollManager_OnCreate (6F3990) creates its GDR_VSCROLL (id 10).
+	for ( const part of [ "up", "down", "thumb" ] ) {
+		assert.ok( control( shown, "fortress-production-" + part ), "the list has its scroll " + part );
+	}
+	// CIFControlList_SetInsets (6F3620) with the window's zero insets and header
+	// (65AF21, 65AF32) puts the scroll at the manager's right edge, 16 below its
+	// top, H - 48 tall; the up arrow sits 16 above it (ifverticalscroll id 0) and
+	// SetVerticalRangeAndBounds (544C10) puts the down arrow 16 below the track.
+	const [lx, ly, lw, lh] = control( shown, "fortress-production-list" ).rect;
+	assert.deepEqual( [ lw, lh ], [ 357, 226 ], "the list is the authored scroll manager" );
+	assert.deepEqual( control( shown, "fortress-production-up" ).rect, [ lx + lw - 16, ly, 16, 16 ] );
+	assert.deepEqual( control( shown, "fortress-production-down" ).rect, [ lx + lw - 16, ly + lh - 16, 16, 16 ] );
+	assert.deepEqual( control( shown, "fortress-production-thumb" ).rect, [ lx + lw - 16, ly + 16, 16, 16 ] );
+	assert.equal( first( shown ), "fortress-production-item:" + ITEM );
+	f.ui.event( { kind: "activate", id: "fortress-production-down" } );
+	assert.equal( first( shown = step() ), "fortress-production-item:" + (ITEM + 101) );
+	f.ui.event( { kind: "activate", id: "fortress-production-up" } );
+	assert.equal( first( shown = step() ), "fortress-production-item:" + ITEM );
+	const list = control( shown, "fortress-production-item:" + ITEM ).rect;
+	f.ui.event( { kind: "scroll", x: list[0] + 4, y: list[1] + 4, delta: 1 } );
+	assert.equal( first( shown = step() ), "fortress-production-item:" + (ITEM + 101) );
+	f.ui.event( { kind: "drag", id: "fortress-production-thumb", dx: 0, dy: 1000 } );
+	f.ui.event( { kind: "drag-end", id: "fortress-production-thumb", x: 0, y: 0 } );
+	assert.equal( first( step() ), "fortress-production-item:" + (ITEM + 103), "the thumb stops at the last page" );
+});
+
 test("worker query correlation follows accepted dispatches without changing native bytes", async t => {
 	const { createGameplay } = await import(
 		"../../src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts"

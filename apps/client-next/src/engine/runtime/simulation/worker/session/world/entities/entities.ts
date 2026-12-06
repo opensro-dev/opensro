@@ -104,6 +104,8 @@ import { JOB_WAR_REF, jobWarCaravan } from "@/engine/foundation/gameplay/jobwar"
 // The kinds whose spawn builds a CICharactor (players, NPCs, monsters, COS,
 // fortress structures); ground items and skill objects are not characters.
 const CHARACTER_KINDS = new Set( [ "player", "local-player", "npc", "monster", "cos", "structure" ] );
+// 6875F0 judges a hovered player, pet, fortress structure or guard (an npc).
+const HOVER_JUDGED_KINDS = new Set( [ "player", "cos", "structure", "npc" ] );
 // Peer appearance slot 6 selects the overhead title; STALL_TITLE_MODE owns a stall.
 const STALL_TITLE_SLOT = 6;
 // The peer title frame (later-native titles, #3502): a port-carried S->C
@@ -844,13 +846,13 @@ export function createEntities(
 	================
 	refreshHoverAttack
 
-	Republishes each player's and pet's hover attack verdict (6875F0) when
-	it changes; verdict judges one entity.
+	Republishes each player's, pet's, fortress structure's and guard's hover
+	attack verdict (6875F0) when it changes; verdict judges one entity.
 	================
 	*/
 	function refreshHoverAttack( verdict: ( e: EntityState ) => number ) {
 		for ( const e of entities.values() ) {
-			if ( e.kind !== "player" && e.kind !== "cos" ) continue;
+			if ( !HOVER_JUDGED_KINDS.has( e.kind ) ) continue;
 			const hoverAttack = verdict( e );
 			if ( hoverAttack !== (e.hoverAttack ?? 0) ) apply( { kind: "state", entity: { ...e, hoverAttack } } );
 		}

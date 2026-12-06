@@ -6,7 +6,8 @@ reverseuser_test.go - the reverse return scroll's party and user moves
 The enroll button spends nothing and records the standing point; the
 user move refuses with no point enrolled; the party move refuses a
 member who left the party and one standing in an instanced world, and
-travels to a member standing in the field.
+travels to a member standing in the field; no enroll, saved point or
+party move reaches inside a fortress world.
 
 ===========================================================================
 */
@@ -245,5 +246,91 @@ func TestReversePartyMoveRefusesAMemberInAnInstance(t *testing.T) {
 	}
 	if reverseScrollStack(c) != 2 || c.NativeTeleportMode != 0 {
 		t.Fatal("the refused party move spent the scroll or started a cast")
+	}
+}
+
+/*
+================
+fortressWorldIDs
+
+Every shipped siege world (Jangan, Donwhang, Hotan, Constantinople and
+the rest), so each fortress is held to the same rule.
+================
+*/
+func fortressWorldIDs(t *testing.T) []instance.DefinitionID {
+	t.Helper()
+	var ids []instance.DefinitionID
+	for _, definition := range instance.Shipped() {
+		if definition.Siege() {
+			ids = append(ids, definition.ID)
+		}
+	}
+	if len(ids) == 0 {
+		t.Fatal("no shipped siege world")
+	}
+	return ids
+}
+
+/*
+================
+TestReverseUserEnrollRefusedInsideAFortress
+================
+*/
+func TestReverseUserEnrollRefusedInsideAFortress(t *testing.T) {
+	for _, id := range fortressWorldIDs(t) {
+		rt, c, _ := reverseReturnFixture(t)
+		packed := uint32(instance.Pack(id, 1))
+		c.World.PackedInstance = &packed
+		out := useReverseScroll(rt, c, reverseReturnEnrollChoice)
+		if len(out.Frames) != 1 || !bytes.Equal(out.Frames[0].Payload, wire.EncodeItemUseError(errCodeReverseUserSetBarred)) {
+			t.Fatalf("the enroll in fortress world %d answered %+v", id, out.Frames)
+		}
+		if c.ReverseUserPoint != nil || reverseScrollStack(c) != 2 {
+			t.Fatalf("the refused enroll in fortress world %d recorded a point or spent a scroll", id)
+		}
+	}
+}
+
+/*
+================
+TestReverseUserMoveRefusesAPointInAFortress
+
+A location saved inside a fortress before the enroll refused there.
+================
+*/
+func TestReverseUserMoveRefusesAPointInAFortress(t *testing.T) {
+	for _, id := range fortressWorldIDs(t) {
+		rt, c, _ := reverseReturnFixture(t)
+		useReverseScroll(rt, c, reverseReturnEnrollChoice)
+		c.ReverseUserPoint.World = uint16(id)
+		out := useReverseScroll(rt, c, reverseReturnUserChoice)
+		if len(out.Frames) != 1 || !bytes.Equal(out.Frames[0].Payload, wire.EncodeItemUseError(errCodeReverseUserMoveFail)) {
+			t.Fatalf("the move to a point in fortress world %d answered %+v", id, out.Frames)
+		}
+		if reverseScrollStack(c) != 2 || c.NativeTeleportMode != 0 {
+			t.Fatalf("the refused move into fortress world %d spent the scroll or started a cast", id)
+		}
+	}
+}
+
+/*
+================
+TestReversePartyMoveRefusesAMemberInAFortress
+================
+*/
+func TestReversePartyMoveRefusesAMemberInAFortress(t *testing.T) {
+	for _, id := range fortressWorldIDs(t) {
+		rt, c, clock := reverseReturnFixture(t)
+		here := rt.liveSpawn(simulation.WorldKey(testDivision, c.Name), c, clock.NowMs())
+		mate := reverseUserMate(t, rt, c, here)
+		packed := uint32(instance.Pack(id, 1))
+		mate.World.PackedInstance = &packed
+		out := useReverseScroll(rt, c, reversePartyTail(enterworld.ObjectIDForCharacter(mate))...)
+		if len(out.Frames) != 1 || !bytes.Equal(out.Frames[0].Payload, wire.EncodeItemUseError(errCodeReversePartyUnreachable)) {
+			t.Fatalf("the move to a member in fortress world %d answered %+v", id, out.Frames)
+		}
+		if reverseScrollStack(c) != 2 || c.NativeTeleportMode != 0 {
+			t.Fatalf("the refused party move into fortress world %d spent the scroll or started a cast", id)
+		}
 	}
 }

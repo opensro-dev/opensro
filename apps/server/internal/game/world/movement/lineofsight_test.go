@@ -12,6 +12,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"math"
+	"strings"
 	"testing"
 
 	"opensro.online/server/internal/game/world"
@@ -64,6 +65,67 @@ func TestLineOfSightRealRail(t *testing.T) {
 	}
 	if !rt.LineOfSight(from, simulation.NavOwner{}, beforeRail) {
 		t.Fatal("line short of the rail reported blocked")
+	}
+}
+
+// gateStandOff is how far from a gate's centre, along its doorway's
+// normal, an attacker stands: 15 m, outside every gate's event quad (the
+// big gates' quads are 17 deep).
+const gateStandOff = 150
+
+/*
+================
+gateSides
+
+The terrain points gateStandOff in front of and behind a gate along its
+doorway's normal (the placement's local z axis), on the ground.
+================
+*/
+func gateSides(v *WaterValidator, gate fortressStructure, offset float64) [2]simulation.Spawn {
+	var sides [2]simulation.Spawn
+	for i, along := range []float64{offset, -offset} {
+		at := simulation.NormalizeSpawnFrame(simulation.Spawn{RegionID: gate.RegionID,
+			X: gate.X - math.Sin(gate.Yaw)*along, Z: gate.Z + math.Cos(gate.Yaw)*along})
+		at.Y, _ = v.TerrainHeightAt(at.RegionID, at.X, at.Z)
+		sides[i] = at
+	}
+	return sides
+}
+
+/*
+================
+TestLineOfSightReachesEveryGateThroughItsOwnOutline
+
+A melee attacker 15 m from a fortress gate, on either side, must see the
+gate it strikes: the gate stands on its own mesh at its placement height,
+so the 0x80 outline it hits does not hide it (the native test's
+flagged-entry step 3, #5345). Every gate of every fortress the build places, from
+the gate's own spawn pose: Jangan's first two gates and Bandit's second
+spawn a float's noise off their own deck (Jangan's big gate at -0.000015
+over terrain at 0), which only the deck tie keeps on the mesh. Where the walk
+across the gate between the two terrain points is blocked (the outline
+walls the doorway), the line between them stays blocked too; Constantinople's
+first three gates leave that walk open and are only checked for sight.
+================
+*/
+func TestLineOfSightReachesEveryGateThroughItsOwnOutline(t *testing.T) {
+	validator := realAuthorityValidator(t)
+	rt := &Runtime{ClientClip: &ClientClip{Mode: ClipApply, Validator: validator}}
+	for _, structure := range fortressStructures(t, validator) {
+		if !strings.Contains(structure.Name, "_GATE_") {
+			continue
+		}
+		gate := simulation.Spawn{RegionID: structure.RegionID, X: structure.X, Y: structure.Y, Z: structure.Z}
+		sides := gateSides(validator, structure, gateStandOff)
+		for i, side := range sides {
+			if !rt.LineOfSight(side, simulation.TerrainOwner(), gate) {
+				t.Errorf("%s: line from side %d to the gate reported blocked", structure.Name, i)
+			}
+		}
+		across := validator.ClipMovementPathFrom(sides[0], simulation.TerrainOwner(), sides[1])
+		if across.Outcome == ClipBlocked && rt.LineOfSight(sides[0], simulation.TerrainOwner(), sides[1]) {
+			t.Errorf("%s: line across the walled gate between two terrain points reported clear", structure.Name)
+		}
 	}
 }
 
