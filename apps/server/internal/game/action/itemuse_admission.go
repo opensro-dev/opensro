@@ -143,9 +143,10 @@ func admittedItemUseFamily(ref *enterworld.ItemRef) itemUseFamily {
 		return itemUseSummonScroll
 	}
 	// Port-only, not native to v1.150 (partysummonscroll.go): the
-	// v1.188 party Monster Summon Scroll, admitted by codename; its
-	// handler re-checks the switch that hands it out before any effect.
-	if ref.Codename == PartySummonScrollItem {
+	// v1.188 party Monster Summon Scroll and the sibling scroll the
+	// attendance tiers pay, admitted by codename; the handler
+	// re-checks the source that hands the used one out before any effect.
+	if ref.Codename == PartySummonScrollItem || ref.Codename == PartySummonScrollAttendanceItem {
 		return itemUsePartySummonScroll
 	}
 	// Port-only, likewise: Pandora's Box opened from the bag (pandorabox.go).
