@@ -20,6 +20,7 @@ import { castAnimating } from "@/engine/foundation/animation/auxiliary-motion";
 import { animationActivation, type AnimationActivation } from "@/engine/foundation/animation/animation-activation";
 import { postureLayers } from "@/engine/foundation/animation/posture";
 import { oneShotLayers } from "@/engine/foundation/animation/one-shot-layers";
+import { structureGateLayers } from "@/engine/foundation/animation/structure-gate";
 import { changeLocomotion, stopLocomotion, locomotionLayers } from "@/engine/foundation/animation/locomotion-blend";
 import { skillMotionResolveAnimation } from "@/engine/foundation/animation/skill-motion-resolve";
 import { weaponAnimationSet } from "@/engine/foundation/animation/animation-metadata";
@@ -512,6 +513,13 @@ export function createActorMotion( owner: ActorOwner ) {
 				resources.animation( resource.glb, stallMotion.clip, stallMotion.banUrl )) ?
 			stallMotion.clip :
 			undefined;
+		const gateMotion = presentationState.idleStates.get( entity.gid )?.gate;
+		const gate = gateMotion && structureGateLayers(
+			gateMotion,
+			seconds,
+			clips,
+			gateMotion.transition ? resources.duration( resource.glb, gateMotion.transition ) : 0
+		);
 		const baseRole = dead ?
 			(downDeath ? quickDeath : deadLoop) :
 			stall ?
@@ -522,7 +530,7 @@ export function createActorMotion( owner: ActorOwner ) {
 			sittingClip :
 			(moving || !state.navigationHold && posePresentation.moving( entity.gid )) ?
 			movementGait( entity.movementMode ) :
-			combatIdle?.clip ?? "stand";
+			combatIdle?.clip ?? gate?.base ?? "stand";
 		let clip = baseRole === stallClip || baseRole === combatIdle?.clip || clips.has( baseRole ) ?
 			baseRole :
 			facts.fallback;
@@ -833,6 +841,10 @@ export function createActorMotion( owner: ActorOwner ) {
 			).map( layer => ({ ...layer, weight: Math.max( 0, Math.min( layer.weight, age / .4 ) ) }) );
 			layers.unshift( ...idleLayers );
 		}
+		if ( !dead && gate?.layers.length ) {
+			steady = false;
+			layers.unshift( ...bindLayers( gate.layers, "gate", gateMotion!.started ) );
+		}
 		if (
 			!dead && !entity.mountedOn && state.pickupStarted !== undefined &&
 			clips.has( "pick" ) &&
@@ -923,6 +935,7 @@ export function createActorMotion( owner: ActorOwner ) {
 		stamp.stance = (presentationState.combatStanceEnds.get( gid ) ?? -Infinity) > seconds;
 		stamp.posture = entry?.posture;
 		stamp.idle = !!entry?.idle.clip && resource.clipFacts.names.has( entry.idle.clip );
+		stamp.gate = entry?.gate;
 		stamp.poseMoving = posePresentation.moving( gid );
 		stamp.weaponSet = disguise ?
 			weaponAnimationSet( disguise.weapon << 11 ) :

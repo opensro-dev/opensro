@@ -45,14 +45,16 @@ async function drivenRuntime( t ) {
 		}
 	} );
 	const sent = [], uiEvents = [], dialogActions = [], closed = [], reports = [], sounds = [];
-	/** @type {{ localGid: number, pose: { regionId: number, x: number, y: number, z: number, angle: number }, summonFlowerPlacement?: { slot: number, refObjId: number } | null, inventoryPending?: boolean }} */
+	/** @type {{ localGid: number, pose: { regionId: number, x: number, y: number, z: number, angle: number }, summonFlowerPlacement?: { slot: number, refObjId: number } | null, siegeGroundPlacement?: { slot: number, refObjId: number } | null, inventoryPending?: boolean, targetPending?: number }} */
 	const state = { localGid: LOCAL_GID, pose: { regionId: 0x8006, x: 100, y: 0, z: 100, angle: 0 } };
 	let local = { gid: LOCAL_GID, kind: "player", appearanceState: [ 1 ] };
 	let pickedGid = ENTITY_GID;
+	/** @type {any} */
+	let picked;
 	const owners = frameOwners( "none", closed, reports, sounds );
 	Object.assign( owners.presentation, {
 		gameplay: () => state,
-		read: gid => gid === LOCAL_GID ? local : undefined
+		read: gid => gid === LOCAL_GID ? local : gid === ENTITY_GID ? picked : undefined
 	} );
 	Object.assign( owners.frontend, {
 		snapshot: () => ({ phase: "world" }),
@@ -60,8 +62,10 @@ async function drivenRuntime( t ) {
 		isDock: () => false,
 		dialogAction: action => dialogActions.push( action )
 	} );
+	/** @type {typeof GROUND | null} */
+	let ground = GROUND;
 	Object.assign( owners.renderer, {
-		pickGround: () => GROUND,
+		pickGround: () => ground,
 		pickEntity: () => pickedGid
 	} );
 	Object.assign( owners.ui, {
@@ -109,6 +113,12 @@ async function drivenRuntime( t ) {
 		uiEvent: platform.args[5],
 		worldClick: platform.args[7],
 		placementArmed: platform.args[9],
+		sky: () => {
+			ground = null;
+		},
+		structure: structureState => {
+			picked = { gid: ENTITY_GID, kind: "structure", regionId: 0x8006, x: 110, y: 0, z: 110, structureState };
+		},
 		dead: () => {
 			local = { gid: LOCAL_GID, kind: "player", appearanceState: [ 2 ] };
 			pickedGid = LOCAL_GID;
@@ -243,6 +253,86 @@ test("a dead player's click is the corpse selection, never a placement", async t
 		d.worldClick( 0.5, 0.5 );
 		assert.deepEqual( d.sent, [], "a dead player sent a command" );
 		assert.deepEqual( d.uiEvents, [ { kind: "world-select", gid: LOCAL_GID } ] );
+	} finally {
+		d.runtime.dispose();
+	}
+});
+
+test("an armed fortress guard scroll takes the click as its ground point, never a walk or a select", async t => {
+	const d = await drivenRuntime( t );
+	try {
+		// 560B13 / 560B1F: the scroll's use arms ground targeting, so the
+		// next click is the placement whatever stands under the cursor.
+		d.state.siegeGroundPlacement = PLACEMENT;
+		assert.equal( d.placementArmed(), true );
+		d.worldClick( 0.5, 0.5 );
+		assert.deepEqual( d.sent, [ { kind: "gameplay", command: { kind: "ground-move", query: GROUND } } ] );
+		assert.deepEqual( d.uiEvents, [], "the placement click also selected" );
+		// Escape cancels the arm alone.
+		d.sent.length = 0;
+		d.uiEvent( { kind: "key", code: "Escape" } );
+		assert.deepEqual( d.sent, [ { kind: "gameplay", command: { kind: "summon-flower-cancel" } } ] );
+	} finally {
+		d.runtime.dispose();
+	}
+});
+
+test("an armed fortress ground item keeps its arm on a click that hits no ground", async t => {
+	const d = await drivenRuntime( t );
+	try {
+		// 51A150 refuses a click with no ground under it and the arm stands.
+		d.state.siegeGroundPlacement = PLACEMENT;
+		d.sky();
+		d.worldClick( 0.5, 0.5 );
+		assert.deepEqual( d.sent, [], "a sky click cancelled or walked" );
+	} finally {
+		d.runtime.dispose();
+	}
+});
+
+test("a click on a destroyed or opened fortress structure walks where it points, a standing one selects", async t => {
+	const d = await drivenRuntime( t );
+	try {
+		// 698962: a CICATStruct whose state word (+0x764) has bit 1
+		// (destroyed) or bit 2 (opened) is no pick; the click is a ground click.
+		for ( const state of [ 1, 2 ] ) {
+			d.structure( state );
+			d.sent.length = 0;
+			d.worldClick( 0.5, 0.5 );
+			assert.deepEqual(
+				d.sent,
+				[ { kind: "gameplay", command: { kind: "ground-move", query: GROUND } } ],
+				`state ${state}`
+			);
+		}
+		d.structure( 0 );
+		d.sent.length = 0;
+		d.worldClick( 0.5, 0.5 );
+		// 698740 calls 693E50 (the structure's attack decision, 6989B5) on
+		// every picked entity before its select.
+		assert.deepEqual( d.sent, [
+			{ kind: "gameplay", command: { kind: "siege-interact", gid: ENTITY_GID, ctrl: false } },
+			{ kind: "gameplay", command: { kind: "select", gid: ENTITY_GID, world: true } }
+		] );
+	} finally {
+		d.runtime.dispose();
+	}
+});
+
+test("a world click during a pending target request still reaches the worker, with no approach predicted", async t => {
+	const d = await drivenRuntime( t );
+	try {
+		// The worker holds the select (one target request in flight) but
+		// takes an armed siege manual's previews down (698A05).
+		d.state.targetPending = 99;
+		d.structure( 0 );
+		d.worldClick( 0.5, 0.5 );
+		// 698740 calls 693E50 (the structure's attack decision, 6989B5) on
+		// every picked entity before its select.
+		assert.deepEqual( d.sent, [
+			{ kind: "gameplay", command: { kind: "siege-interact", gid: ENTITY_GID, ctrl: false } },
+			{ kind: "gameplay", command: { kind: "select", gid: ENTITY_GID, world: true } }
+		] );
 	} finally {
 		d.runtime.dispose();
 	}

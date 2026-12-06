@@ -2186,6 +2186,32 @@ test("a ground click during a self skill waits for its action window, not the se
 	assert.equal( sent.length, 1, "the stored click walks when the action window ends" );
 	game.dispose();
 });
+/*
+================
+fortress war attacks
+
+692CB0 sends the 0x72CD attack at whatever 693E50 admitted: a fortress
+structure (6941D8) or a guard (694391) as well as a monster or a player.
+================
+*/
+test("an admitted attack on a fortress structure or guard sends the attack", async () => {
+	const { createGameplay } = await load( "gameplay" ),
+		sent = [],
+		game = createGameplay( f => sent.push( f ) ),
+		local = { ...pose, gid: 7, heading: 0 };
+	game.bootstrap( { simulationProtocolVersion: 1 } );
+	game.seed( local );
+	game.command( { kind: "navigation", regionId: pose.regionId, bundle: bundle() }, 0 );
+	const tower = { ...pose, x: 120, gid: 8, kind: "structure", tidWord: 2 << 11 | 0x2c4, heading: 0 };
+	const guard = { ...pose, x: 120, gid: 9, kind: "npc", tidWord: 4 << 11 | 0x244, heading: 0 };
+	const gate = { ...pose, x: 120, gid: 10, kind: "structure", tidWord: 3 << 11 | 0x2c4, heading: 0 };
+	for ( const target of [ tower, guard, gate ] ) {
+		sent.length = 0;
+		game.command( { kind: "attack", gid: target.gid }, 1000, target, local );
+		assert.equal( sent.at( -1 )?.opcode, 0x72cd, target.kind );
+	}
+	game.dispose();
+});
 test("a targeted command refused during a server walk never disturbs the walk", async () => {
 	const { createGameplay } = await load( "gameplay" ),
 		sent = [],

@@ -8,15 +8,21 @@ later floor catalogue holds the dungeon art the v1.150 archives lack - the
 Ch'in Tomb's floors and Flame Mountain's (import_vsro_tomb_minimap.py); a
 build without it leaves those floors empty.
 
+The retail catalogue also names every tile's art, so world entry waits on
+it and on the tiles the minimap draws at the player's pose (entryTiles):
+native draws the region's minimap on the frame the world appears.
+
 ===========================================================================
 */
 import type { AssetOwner } from "@/engine/contracts/assets";
+import type { Pose } from "@/engine/contracts/gameplay";
 import { type CaveMapCatalog, caveMapCatalog } from "@/engine/foundation/ui/cave-map";
 import { minimapNpcPositions } from "@/engine/foundation/ui/minimap-catalog";
 import {
 	minimapArt,
 	minimapDungeonRooms,
 	minimapDungeons,
+	minimapTiles,
 	minimapWithLaterFloors
 } from "@/engine/foundation/ui/minimap-tiles";
 
@@ -24,6 +30,9 @@ const RETAIL_FLOOR_CATALOG = "/assets/data/mission-dungeon-minimap.json";
 const LATER_FLOOR_CATALOG = "/assets/data/later-dungeon-minimap.json";
 const CAVE_MAP_CATALOG = "/assets/data/later-dungeon-map.json";
 const CATALOG_BYTE_LIMIT = 4 << 20;
+// minimapTiles picks the 3 x 3 sectors around the pose at any zoom; the
+// zoom only places them, so the entry list asks with a unit zoom.
+const ENTRY_TILE_ZOOM = 1;
 
 type MinimapAssets = Pick<AssetOwner, "available" | "request" | "take" | "cancel">;
 
@@ -103,6 +112,23 @@ export function createMinimapResources( assets: MinimapAssets, base: string ) {
 				mergedArt = { retail, extra, value: new Map( [ ...retail, ...extra ] ) };
 			}
 			return mergedArt.value;
+		},
+		/*
+		================
+		entryTiles
+
+		The tile art the minimap draws at this pose, for the loading screen to
+		demand and world entry to wait on; null while the retail catalogue
+		that names the art is still loading. A failed catalogue draws no
+		tiles, so it holds nothing back.
+		================
+		*/
+		entryTiles( pose: Pose, floorIndex?: number ): readonly string[] | null {
+			if ( dungeon.error() ) return [];
+			const art = this.art();
+			if ( !art ) return null;
+			const floor = this.dungeons()?.get( pose.regionId )?.find( f => f.floorIndex === floorIndex );
+			return minimapTiles( pose, ENTRY_TILE_ZOOM, floor, art ).map( tile => tile.path );
 		},
 		// A build without later tiles is not an error: those floors stay empty.
 		error: () => state.kind === "failed" ? state.error : dungeon.error(),

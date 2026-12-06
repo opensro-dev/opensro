@@ -300,6 +300,13 @@ func (rt *Runtime) handleItemUse(
 			result = itemUseFailure(wire.ErrCodeItemUseDead)
 			return false
 		}
+		// Natively the siege-world refusal precedes every per-class use
+		// (fortitemuse.go), so it answers even for a class the port
+		// does not serve.
+		if fortressRefusesItem(character, ref) {
+			result = itemUseFailure(errCodeFortItemUse)
+			return false
+		}
 		if family == itemUseUnsupported {
 			result.DiagnosticRefusal = "item-use: unsupported reference family " + ref.Codename
 			return false

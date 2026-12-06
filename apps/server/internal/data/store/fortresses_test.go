@@ -70,6 +70,41 @@ func TestFortressStateSurvivesReopen(t *testing.T) {
 
 /*
 ================
+TestFortressStructureVacancySurvivesReopen
+
+A removed barricade and a reset camp store their zone as a row of no
+object (the demolition's vacancy): the vacancy replaces the structure
+that stood there and reads back after the store reopens, so a restart
+does not raise the removed structure again.
+================
+*/
+func TestFortressStructureVacancySurvivesReopen(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	s := openTest(t, dir, newTestClock())
+	door := s.Fortresses()
+	barricade := domain.FortressStructureRecord{FortressID: 1, EventStructID: 118, RefObjID: 22570, OwnerGuildID: 1, HP: 80000}
+	if err := door.SaveFortressStructure(testDivision, barricade, true); err != nil {
+		t.Fatal(err)
+	}
+	removed := domain.FortressStructureRecord{FortressID: 1, EventStructID: 118, OwnerGuildID: 3}
+	emptySite := domain.FortressStructureRecord{FortressID: 1, EventStructID: 131}
+	for _, vacancy := range []domain.FortressStructureRecord{removed, emptySite} {
+		if err := door.SaveFortressStructure(testDivision, vacancy, true); err != nil {
+			t.Fatalf("vacancy %+v refused: %v", vacancy, err)
+		}
+	}
+	s.Close()
+	reopened := openTest(t, dir, newTestClock())
+	structures, err := reopened.Fortresses().FortressStructures(testDivision)
+	if err != nil || !reflect.DeepEqual(structures, []domain.FortressStructureRecord{removed, emptySite}) {
+		t.Fatalf("structures %+v (%v)", structures, err)
+	}
+}
+
+/*
+================
 TestFortressSiegeObjectRowsSurviveReopen
 
 A summoned object's row is committed by its save and read back after

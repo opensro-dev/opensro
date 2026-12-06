@@ -32,8 +32,9 @@ const (
 	// 0x1C1A UIIT_MSG_FORT_ENTRANCE_FORTRESS_FAIL_01: a fortress gate refuses
 	// a PC whose job state is not 4 (none) - one wearing a job suit.
 	portalFortressJobSuit byte = 0x1a
-	// 0x1C1D UIIT_MSG_FORT_NOT_POSSESS_FORTRESS_MEMBER: a fortress's other
-	// portals (its portal stones and town portal) serve the owning guild.
+	// 0x1C1D UIIT_MSG_FORT_NOT_POSSESS_FORTRESS_MEMBER: the gates inside a
+	// fortress (its charge, glory and revival gates) serve only the holder's
+	// guild and its allies. The town gate links to none of them.
 	portalFortressOwnersOnly byte = 0x1d
 	// 0x1C1B UIIT_MSG_FORT_PORTALSTONE_FAIL_04: one side of the war has
 	// brought its MaxEntrance into the fortress.
@@ -192,8 +193,8 @@ fortressEntry
 The native teleport's siege branch. The destination gate's own building decides the
 rule: a fortress gate takes anyone not in a
 job suit while no war runs (the native war-entry check returns
-before its war checks when the server's war mode is clear); every other
-portal of the fortress takes only the holder's guild (a temporary
+before its war checks when the server's war mode is clear); the gates
+inside the fortress (charge, glory, revival) take only the holder's guild (a temporary
 holder while a capture stands) or one allied with it (the defender
 test, fortress_allies.go).
 ================

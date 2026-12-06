@@ -14,8 +14,6 @@ import { paletteBindings } from "@/engine/foundation/animation/palette-bindings"
 import type { GeometryCommands, GpuBonesRequest } from "../internal/gpu-contract";
 // Floats in one palette matrix.
 const PALETTE_FLOATS = 16;
-// The diagonal words of a 4x4 matrix.
-const IDENTITY_DIAGONAL = [ 0, 5, 10, 15 ] as const;
 
 /*
 ================
@@ -133,13 +131,12 @@ export function createPaletteStreams( model: CharacterModel, capacity: number ) 
 	================
 	gpuStream
 
-	Hands a changed stream's samples to the GPU pass. A refused pose's slot
-	holds the identity palette, a pose with no clip its bind palette
-	(writeUnsampled). A batch the pass declines (a rig or
-	clip set past its limits, a budget, an invalid sample) is named, and
-	every slot of it holds the identity palette: the stream's revision still
-	advances, so its data is uploaded as it stands, and stale or zero words
-	would draw a collapsed or old pose.
+	Hands a changed stream's samples to the GPU pass. A pose without a
+	sample (no clip, or one the pass refused) and every pose of a batch the
+	pass declines (a rig or clip set past its limits, a budget, an invalid
+	sample, named in the refusals) hold the CPU palette cpuStream would
+	write. The identity drew them mirrored and inside out: a resource's
+	palette carries the loader's __gltf_left_handed__ Sx(-1).
 	================
 	*/
 	function gpuStream(
@@ -151,10 +148,10 @@ export function createPaletteStreams( model: CharacterModel, capacity: number ) 
 		const stride = stream.primitive.joints.length * PALETTE_FLOATS;
 		stream.sampled.fill( 0 );
 		for ( let i = 0; i < ordered.length; i++ ) {
-			if ( samples[i] === null ) writeUnsampled( stream, ordered[i]!, i * stride );
+			if ( samples[i] === null ) ordered[i]!.palette( stream.primitive, stream.data, i * stride );
 		}
 		// A stream whose every pose has no sample (a model with no clip
-		// admitted) is its bind palette, just written: the pass has nothing
+		// admitted) is its rest palette, just written: the pass has nothing
 		// to sample and would decline it (#5658).
 		if ( samples.every( sample => sample === null ) ) return;
 		if ( gpu( bonesRequest( stream, samples, source ) ) ) {
@@ -162,24 +159,9 @@ export function createPaletteStreams( model: CharacterModel, capacity: number ) 
 			return;
 		}
 		refusals.push( "batch declined" );
-		writeIdentity( stream.data, 0, ordered.length * stream.primitive.joints.length );
-	}
-	/*
-	================
-	writeUnsampled
-
-	The slot of a pose the GPU pass does not sample. A pose with no clip
-	admitted and no refusal is its model's bind pose (#5658): its own
-	palette, evaluated once, since an identity palette drops the import
-	adapter's root (the mirror and the native offset every joint carries),
-	which drew a clip-less drop mirrored, inside out, and off its ground
-	height. A refused pose keeps the identity palette: no CPU palette is
-	built for drawing while a GPU pass exists.
-	================
-	*/
-	function writeUnsampled( stream: Stream, pose: Pose, at: number ) {
-		if ( pose.gpuRefusal() === null ) pose.palette( stream.primitive, stream.data, at );
-		else writeIdentity( stream.data, at, stream.primitive.joints.length );
+		for ( let i = 0; i < ordered.length; i++ ) {
+			if ( samples[i] !== null ) ordered[i]!.palette( stream.primitive, stream.data, i * stride );
+		}
 	}
 	/*
 	================
@@ -333,18 +315,4 @@ export function createPaletteStreams( model: CharacterModel, capacity: number ) 
 			return refusals;
 		}
 	};
-}
-
-/*
-================
-writeIdentity
-
-count identity matrices into data from at: the bind pose's palette.
-================
-*/
-function writeIdentity( data: Float32Array, at: number, count: number ) {
-	data.fill( 0, at, at + count * PALETTE_FLOATS );
-	for ( let j = 0; j < count; j++ ) {
-		for ( const diagonal of IDENTITY_DIAGONAL ) data[at + j * PALETTE_FLOATS + diagonal] = 1;
-	}
 }

@@ -280,7 +280,8 @@ export function sceneCatalogs() {
 			refObjId: 9204,
 			kind: "structure",
 			glb: "/assets/npc/scene/tower.glb",
-			clips: [ "stand" ],
+			// The gate motions (structure-gate.ts): opening, open, closing.
+			clips: [ "stand", "idle122", "idle61", "idle81" ],
 			structureStages: {
 				0: { glb: "/assets/npc/scene/tower.glb" },
 				1: { glb: "/assets/npc/scene/tower-damaged.glb" }
@@ -372,8 +373,9 @@ export function sceneSources() {
 	}
 	sources.set( catalogs.npcs.MOB_PROBE_BEAST.glb, glb( "body", MONSTER_CLIPS ) );
 	sources.set( catalogs.npcs.COS_PROBE_HORSE.glb, glb( "body", HORSE_CLIPS ) );
-	sources.set( "/assets/npc/scene/tower.glb", glb( "body", { stand: 1 } ) );
-	sources.set( "/assets/npc/scene/tower-damaged.glb", glb( "body", { stand: 1 } ) );
+	const gateClips = { stand: 1, idle122: 1, idle61: 1, idle81: 1 };
+	sources.set( "/assets/npc/scene/tower.glb", glb( "body", gateClips ) );
+	sources.set( "/assets/npc/scene/tower-damaged.glb", glb( "body", gateClips ) );
 	for ( const model of Object.values( goldDropModels() ) ) sources.set( model.glb, glb( "heap", { stand: 1 } ) );
 	return sources;
 }
@@ -530,6 +532,9 @@ export function sceneSession( seed ) {
 	session.gameplay( 330, { attachedEffects: [ host, second ] } );
 	session.gameplay( 390, { attachedEffects: [ host ] } );
 	session.gameplay( 420, { attachedEffects: [] } );
+	// A pulley opens and shuts the tower's gate while it is seen (0x3887 0xB).
+	session.state( 300, tower, { structureState: 2 } );
+	session.state( 380, tower, { structureState: 0 } );
 	// The tower's damage turns its stage model on its own timer, with no new row.
 	setVital( 440, tower, { hp: towerHp / 5 } );
 	cast( session, 500, peers[11], beast, { type: 0, damage: 40, fatal: false } );

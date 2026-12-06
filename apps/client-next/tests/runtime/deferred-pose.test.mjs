@@ -64,8 +64,8 @@ const THIRD_LAYER = Object.freeze( { clip: "move", time: .6, weight: .25, lane: 
 const PAST_GPU_LAYERS = Object.freeze( Array.from( { length: MAX_GPU_LAYERS - 1 }, () => THIRD_LAYER ) );
 // With the two of a crossfade, exactly MAX_GPU_LAYERS: still one GPU sample.
 const AT_GPU_LAYERS = PAST_GPU_LAYERS.slice( 1 );
-// The bind pose's palette: two identity joints, what a refused pose draws.
-const BIND_PALETTE = Float32Array.from( [ ...I(), ...I() ] );
+// Two identity joints: the palette a refused pose drew before it took its CPU palette.
+const IDENTITY_PALETTE = Float32Array.from( [ ...I(), ...I() ] );
 
 test("deferred poses preserve seeks, long clocks, CPU sockets, layers and failed-request isolation", () => {
 	const m = model(),
@@ -128,7 +128,7 @@ test("deferred poses preserve seeks, long clocks, CPU sockets, layers and failed
 	assert.equal( p.evaluate( "move", .25 ), false );
 	assert.equal( p.cpuEvaluations(), 1 );
 });
-test("retained palettes use the appended GPU catalog; a declined batch is named and drawn in the bind pose", () => {
+test("retained palettes use the appended GPU catalog; a declined batch is named and drawn in its CPU pose", () => {
 	const m = model(), pose = createCharacterPose( m ), bank = createPaletteStreams( m, 1 );
 	const data = bank.streams[0].data;
 	const catalogs = [];
@@ -158,8 +158,10 @@ test("retained palettes use the appended GPU catalog; a declined batch is named 
 	data.fill( 7 );
 	pose.evaluate( clip.name, .6, true, undefined, true );
 	assert.deepEqual( bank.update( [ pose ], prepareGpuBones, extended ), [ "batch declined" ] );
-	assert.deepEqual( data.subarray( 0, BIND_PALETTE.length ), BIND_PALETTE, "the bind pose, not stale words" );
-	assert.equal( pose.cpuEvaluations(), 0 );
+	const cpu = new Float32Array( 32 );
+	pose.palette( m.primitives[0], cpu );
+	assert.notDeepEqual( cpu, IDENTITY_PALETTE );
+	assert.deepEqual( data.subarray( 0, cpu.length ), cpu, "the CPU pose, not stale words or the identity" );
 	assert.equal( bank.streams[0].cpuValid, false );
 });
 
@@ -271,6 +273,23 @@ test("a clip-less model with a mirrored root keeps the mirror in its bind palett
 	const words = bank.streams[0].words;
 	assert.equal( words[0], -1, "the root's mirror" );
 	assert.equal( words[13], -.75, "the root's offset" );
+});
+
+test("a refused pose draws its CPU palette, not the identity, beside GPU siblings", () => {
+	const m = model(), a = createCharacterPose( m ), b = createCharacterPose( m ), bank = createPaletteStreams( m, 2 );
+	a.evaluate( "move", .2, true, undefined, true );
+	// Clips admitted but none playing: the GPU pass refuses the pose ("no clip").
+	b.evaluate( "", 0, true, undefined, true );
+	const source = new Float32Array( 32 );
+	bank.update( [ b, a ], request => {
+		assert.equal( request.samples[0], null );
+		source.set( request.source.subarray( 0, 32 ) );
+		return true;
+	} );
+	const expected = new Float32Array( 32 );
+	b.palette( m.primitives[0], expected );
+	assert.notDeepEqual( expected, IDENTITY_PALETTE );
+	assert.deepEqual( source, expected, "the refused pose holds its CPU palette" );
 });
 
 test("one pose past the GPU layers samples its heaviest layers beside GPU siblings", () => {

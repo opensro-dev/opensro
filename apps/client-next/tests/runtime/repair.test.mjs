@@ -62,8 +62,20 @@ test("the repair price is the native per-point price over the missing points", (
 	assert.equal( itemRepairCost( sword( 0 ) ), 248, "a broken item repairs from 1 and pays its revive cost" );
 	assert.equal( itemRepairCost( sword( 40, { repairCostB4: 50 } ) ), 60, "the price is at least 1 a point" );
 	assert.equal( itemRepairCost( sword( 100 ) ), 0 );
-	assert.equal( itemRepairCost( sword( 40, { canRepair: 0 } ) ), 0, "an unrepairable item costs nothing" );
 	assert.equal( repairAllCost( [ sword( 40 ), sword( 0 ) ] ), 368 );
+});
+
+test("Repair All totals every non-accessory piece whose options allow repair", () => {
+	// 59D940 / 593500 test only the equipment band, the accessory families
+	// (5, 12) and CSOItem_MagicOptionsAllowRepair (78B4A0); 789630 reads
+	// neither CanRepair nor the job suit family.
+	const suit = { ...sword( 40 ), typeFlags: (3 << 2) | (1 << 5) | (7 << 7) | (1 << 11) };
+	const ring = { ...sword( 40 ), typeFlags: (3 << 2) | (1 << 5) | (12 << 7) | (1 << 11) };
+	assert.equal( itemRepairCost( sword( 40, { canRepair: 0 } ) ), 120, "CanRepair does not price" );
+	assert.equal( itemRepairCost( suit ), 120, "a job suit is priced" );
+	assert.equal( itemRepairCost( ring ), 0, "an accessory is not" );
+	const forbidden = withOption( sword( 40 ), "MATTR_NOT_REPARABLE", "MATTR_NOT_REPARABLE-", 1 );
+	assert.equal( repairAllCost( [ sword( 40, { canRepair: 0 } ), suit, ring, forbidden ] ), 240 );
 });
 
 test("the request names the smith, the mode and only for one item its slot", () => {

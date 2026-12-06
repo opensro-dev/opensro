@@ -261,7 +261,9 @@ test("an entity click predicts its approach leg only through the worker's own ga
 		[ 1, { gid: 1, kind: "player", ...start, appearanceState: [ 1, 0, 0 ] } ],
 		[ 41, { gid: 41, kind: "npc", regionId: 0x61a8, x: 1300, y: 0, z: 1000, angle: 0 } ],
 		[ 42, { gid: 42, kind: "ground-item", regionId: 0x61a8, x: 1100, y: 0, z: 1000, angle: 0 } ],
-		[ 43, { gid: 43, kind: "ground-item", regionId: 0x61a8, x: 1005, y: 0, z: 1000, angle: 0 } ]
+		[ 43, { gid: 43, kind: "ground-item", regionId: 0x61a8, x: 1005, y: 0, z: 1000, angle: 0 } ],
+		[ 44, { gid: 44, kind: "structure", regionId: 0x61a8, x: 1300, y: 0, z: 1000, angle: 0, structureState: 1 } ],
+		[ 45, { gid: 45, kind: "structure", regionId: 0x61a8, x: 1300, y: 0, z: 1000, angle: 0, structureState: 0 } ]
 	] );
 	/*
 ================
@@ -288,10 +290,13 @@ that reached the worker.
 			navigationRequestId: 1,
 			targetPending: false
 		};
-		const moverFrames = [], sessionCommands = [];
+		const moverFrames = [], sessionCommands = [], hovers = [];
 		let lastSeq = 0, callback;
 		const owners = frameOwners( "characters", [], [], [] );
 		owners.ui.event = () => {};
+		owners.ui.step = view => {
+			hovers.push( view.hoveredEntity );
+		};
 		owners.characters.step = () => {};
 		owners.characters.cameraTarget = () => null;
 		owners.characters.drawnPose = () => ({ ...start });
@@ -398,9 +403,14 @@ that reached the worker.
 			};
 			let now = performance.now();
 			await drive( now );
-			worldClick( 10, 10 );
+			if ( gates.hover ) {
+				owners.frontend.step = () => ({ phase: "world" });
+				owners.ui.blocks = () => false;
+				owners.input.orbiting = () => false;
+				defined( platformArgs[8] )( [ 0.5, 0.5 ] );
+			} else worldClick( 10, 10 );
 			for ( let i = 0; i < 30; i++ ) await drive( now += 16.7 );
-			return { moverFrames, sessionCommands };
+			return { moverFrames, sessionCommands, hovers };
 		} finally {
 			runtime.dispose();
 		}
@@ -445,6 +455,18 @@ that reached the worker.
 	{
 		const { moverFrames } = await attempt( 41, { walk: false, pickup: true } );
 		assert.equal( walked( moverFrames ).length, 0, "a gated select was predicted" );
+	}
+	// 687A88: the hover clears a destroyed structure's hover mark (+0xE8),
+	// so it is no hovered entity; a standing one is.
+	{
+		const { hovers } = await attempt( 44, { walk: true, pickup: true, hover: true } );
+		assert.ok( hovers.length > 0, "no UI step ran" );
+		assert.ok( !hovers.includes( 44 ), "a destroyed structure was hovered" );
+		const standing = await attempt( 45, { walk: true, pickup: true, hover: true } );
+		assert.ok(
+			standing.hovers.includes( 45 ),
+			"a standing structure was not hovered"
+		);
 	}
 });
 

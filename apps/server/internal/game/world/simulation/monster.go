@@ -317,7 +317,10 @@ func MonsterWireDefFromInstance(instance monster.Instance, nowMs int64) MonsterD
 	if instance.Owner != nil {
 		def.OwnerGuildID, def.OwnerGuildName = instance.Owner.GuildID, instance.Owner.GuildName
 	}
-	if instance.CurrentHP == 0 {
+	// Dead is a spent positive maximum (monsterStorage.isDead): a level-0
+	// fortress base has MaxHP 0 by design and the v1.188 server reaches the
+	// dead life state only through its death processing, so a base stands.
+	if instance.CurrentHP == 0 && ref.MaxHP > 0 {
 		def.LifeState = wire.LifeStateDead
 		def.MotionState = 0
 	} else {

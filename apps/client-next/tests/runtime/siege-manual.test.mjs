@@ -233,3 +233,90 @@ test("a refused manual shows its native line and stands nothing", () => {
 	const notices = game.take()?.notices ?? [];
 	assert.equal( notices.at( -1 )?.key, "UIIT_STT_FORT_ITEMUSE_ERROR_FORTPERIOD" );
 });
+
+test("a click on any other entity takes the previews down and sends no use", () => {
+	const { game, sent, removed } = fixture();
+	game.command( { kind: "item-use", slot: 13, siegePlan: { fortress: JANGAN, sites: [ SITE ] } }, 0, undefined );
+	const gid = siegePreviewGid( SITE.zone );
+	// 698A05: a pick that is not a preview clears the previews and the
+	// ground targeting mode before the click's own select.
+	const camp = {
+		gid: 77,
+		refObjId: CAMP,
+		kind: "structure",
+		name: "",
+		regionId: DUNGEON,
+		x: 10,
+		y: 0,
+		z: 10,
+		heading: 0
+	};
+	game.command( { kind: "select", gid: camp.gid, world: true }, 0, camp );
+	assert.deepEqual( removed, [ gid ], "the previews outlived a click on another entity" );
+	assert.equal(
+		sent.filter( frame => frame.opcode === 0x75bd ).length,
+		0,
+		"a click on another entity sent the manual"
+	);
+});
+
+test("a select from a window or a macro leaves the previews standing", () => {
+	const { game, sent, removed } = fixture();
+	game.command( { kind: "item-use", slot: 13, siegePlan: { fortress: JANGAN, sites: [ SITE ] } }, 0, undefined );
+	// Only 698740's world click clears the previews; a party-list select
+	// never reaches it.
+	const camp = {
+		gid: 77,
+		refObjId: CAMP,
+		kind: "structure",
+		name: "",
+		regionId: DUNGEON,
+		x: 10,
+		y: 0,
+		z: 10,
+		heading: 0
+	};
+	game.command( { kind: "select", gid: camp.gid }, 0, camp );
+	assert.deepEqual( removed, [], "a window select took the previews down" );
+	game.command( { kind: "select", gid: siegePreviewGid( SITE.zone ), world: true }, 0, undefined );
+	assert.equal(
+		sent.filter( frame => frame.opcode === 0x75bd ).length,
+		1,
+		"the preview click no longer sent the manual"
+	);
+});
+
+test("a world click during a pending target request still takes the previews down, and the select waits", () => {
+	const { game, sent, removed } = fixture();
+	// A monster select is answered by the server, so it stays pending.
+	const monster = {
+		gid: 76,
+		refObjId: 1,
+		kind: "monster",
+		name: "",
+		regionId: DUNGEON,
+		x: 20,
+		y: 0,
+		z: 20,
+		heading: 0
+	};
+	game.command( { kind: "select", gid: monster.gid, world: true }, 0, monster );
+	game.command( { kind: "item-use", slot: 13, siegePlan: { fortress: JANGAN, sites: [ SITE ] } }, 0, undefined );
+	sent.length = 0;
+	// 698740 has no pending wait: 698A05 clears the previews; the port's
+	// one in-flight target request keeps the select itself from the wire.
+	const camp = {
+		gid: 77,
+		refObjId: CAMP,
+		kind: "structure",
+		name: "",
+		regionId: DUNGEON,
+		x: 10,
+		y: 0,
+		z: 10,
+		heading: 0
+	};
+	assert.equal( game.command( { kind: "select", gid: camp.gid, world: true }, 0, camp ), null );
+	assert.deepEqual( removed, [ siegePreviewGid( SITE.zone ) ], "the pending request kept the previews standing" );
+	assert.deepEqual( sent, [], "a second select went out while one was pending" );
+});

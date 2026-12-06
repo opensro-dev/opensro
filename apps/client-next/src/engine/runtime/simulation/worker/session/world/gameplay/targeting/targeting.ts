@@ -66,31 +66,45 @@ const TAX_WORD_BYTES = 2;
 // target's talk pane on its grant word: talk 0x2 set and 0x10 clear.
 const MONSTER_TALK_BIT = 0x2;
 const MONSTER_TALK_BLOCK_BIT = 0x10;
+// Where the capability word sits: after the vitals byte on the NPC arm,
+// after the vitals byte and the u32 HP on the vitals arm (764E15).
+const NPC_WORD_AT = 6;
+// A teleport gate's grant carries no vitals byte: the word follows the gid.
+const GATE_WORD_AT = 5;
+const VITALS_WORD_AT = 10;
 
 /*
 ================
 talkPaneOpens
 
 Whether a granted selection opens the talk pane, by the target's kind as
-CPSMission_OnNpcSelectResponse0xB45A branches (#3280): a CICNPC always
-shows it and builds its menu from the grant (5D9100), even an empty one;
-a CITeleportGate always shows it with the gate caption (0x7650b8); a
-CICMonster or CICCos only when its word has the talk bit and not 0x10.
-A target of another kind, or one this client has not spawned, is judged
-by the grant's shape, which the server writes by the same class: the
-NPC arm (11 bytes, no vitals) opens, the vitals arm takes the monster
-rule. Inferred, as no other kind has a recorded grant.
+CPSMission_OnNpcSelectResponse0xB45A branches (#3280): a CICNPC (a
+CICGuard too: fortress guards and flags) builds its menu from the grant
+(5D9100), but the window, hidden at 764F73, comes back only when the
+capability word is nonzero (CIFNPCTalk_CommitMenuRows 5D8FC3 reads the
+word SetCapabilities 5D21A4 stored), so a zero word selects without a
+talk window. Its other door, mission state 0x10001 (5D8FBC), is a
+tutorial state the port does not model. A CITeleportGate takes the same
+word check (765198 commits through the same CommitMenuRows), its pane
+greeting with the gate caption (0x7650b8); a CICMonster or CICCos only when
+its word has the talk bit and not 0x10. A target of another kind, or one
+this client has not spawned, is judged by the grant's shape, which the
+server writes by the same class: the NPC arm (11 bytes, no vitals) takes
+the NPC rule, the vitals arm the monster rule. Inferred, as no other kind
+has a recorded grant.
 ================
 */
 export function talkPaneOpens( kind: string | undefined, gate: boolean, p: Uint8Array ): boolean {
-	if ( gate || kind === "npc" ) return true;
 	const view = viewOf( p );
+	if ( gate ) return view.getUint32( GATE_WORD_AT, true ) !== 0;
 	const monsterRule = ( word: number ) => (word & MONSTER_TALK_BLOCK_BIT) === 0 && (word & MONSTER_TALK_BIT) !== 0;
 	const vitalsArm = p.length === VITALS_GRANT_BYTES && p[5] === 1;
-	if ( kind === "monster" || kind === "cos" ) return vitalsArm && monsterRule( view.getUint32( 10, true ) );
+	const word = view.getUint32( vitalsArm ? VITALS_WORD_AT : NPC_WORD_AT, true );
+	if ( kind === "npc" ) return word !== 0;
+	if ( kind === "monster" || kind === "cos" ) return vitalsArm && monsterRule( word );
 	if ( kind !== undefined && kind !== "structure" ) return false;
-	if ( (p.length === NPC_GRANT_BYTES || p.length === ARENA_MANAGER_GRANT_BYTES) && p[5] === 0 ) return true;
-	return vitalsArm && monsterRule( view.getUint32( 10, true ) );
+	if ( (p.length === NPC_GRANT_BYTES || p.length === ARENA_MANAGER_GRANT_BYTES) && p[5] === 0 ) return word !== 0;
+	return vitalsArm && monsterRule( word );
 }
 
 /*
@@ -368,9 +382,9 @@ receive
 				npcTax ?? 0;
 			taxFortress = gate && fortress ? replied?.teleport?.fortressId ?? 0 : npcFortress;
 			capabilities = gate ?
-				viewOf( p ).getUint32( 5, true ) :
+				viewOf( p ).getUint32( GATE_WORD_AT, true ) :
 				npcGrant ?
-				viewOf( p ).getUint32( 6, true ) :
+				viewOf( p ).getUint32( NPC_WORD_AT, true ) :
 				0;
 			// A pulley's word is followed by the gate's state word seeding
 			// the pulley latch (764E8C), before the event byte (764EAC).

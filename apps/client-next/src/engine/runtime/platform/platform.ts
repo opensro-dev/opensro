@@ -813,7 +813,11 @@ export function createPlatform(
 		// auto-scroll on the canvas.
 		if ( event.button === 1 ) event.preventDefault();
 		if ( event.button === 0 && !blocked && r.width > 0 && r.height > 0 ) {
-			onWorldClick( x / r.width, y / r.height, { shift: event.shiftKey, alt: event.altKey } );
+			onWorldClick( x / r.width, y / r.height, {
+				shift: event.shiftKey,
+				alt: event.altKey,
+				ctrl: event.ctrlKey
+			} );
 		}
 	}, { signal: lifetime.signal } );
 	canvas.addEventListener( "dblclick", event => {

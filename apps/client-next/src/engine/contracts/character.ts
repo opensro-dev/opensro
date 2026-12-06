@@ -304,6 +304,10 @@ export interface CharacterActor {
 	/** A linked ride's rider: a pick on the ride answers with this gid
 	 * (World_PickEntityAtScreenPoint 692680 reads the ride's +0x2A4). */
 	readonly pickOwner?: number;
+	/** Port-only, not native: a fortress structure, picked by its drawn body
+	 * above its footing rather than its box (character-pick.ts
+	 * structureMeshDepth). */
+	readonly pickByMesh?: boolean;
 	/** Port-only, not native: the dungeon navmesh room the actor's holder
 	 * stands in, copied from its entity at frame assembly. Publication
 	 * resolves the live entity first; the stamp is the fallback for actors

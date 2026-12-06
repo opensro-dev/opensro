@@ -21,7 +21,7 @@ import (
 const (
 	// STORE_CH_FORT_GATE1 (teleport 40, field), STORE_JA_FORT_GATE1
 	// (teleport 43, INS_FORT_JA) and STORE_JA_CHARGE_GATE (teleport 46, a
-	// portal stone inside the fortress).
+	// charge gate inside the fortress).
 	testFieldFortGate  uint32 = 23285
 	testInnerFortGate  uint32 = 22574
 	testFortChargeGate uint32 = 22577
@@ -178,13 +178,13 @@ func TestFortressGateRefusesAJobSuit(t *testing.T) {
 
 /*
 ================
-TestFortressPortalStoneServesOnlyTheOwningGuild
+TestFortressInnerGateServesOnlyTheOwningGuild
 
-The portal stones inside a fortress are not fortress gates (TypeID4 3): an
+The gates inside a fortress are not fortress gates (TypeID4 3): an
 unoccupied fortress has no owner, so every player is refused 0x1C1D.
 ================
 */
-func TestFortressPortalStoneServesOnlyTheOwningGuild(t *testing.T) {
+func TestFortressInnerGateServesOnlyTheOwningGuild(t *testing.T) {
 	rt, c := fortressPortalFixture(t, testFieldFortGate)
 	if out := usePortal(rt, c, testFieldFortGate, 43); len(out.Frames) == 0 || out.Frames[0].Opcode != enterworld.OpcodeResetClient {
 		t.Fatalf("fortress gate did not enter: %+v", out)
@@ -193,20 +193,20 @@ func TestFortressPortalStoneServesOnlyTheOwningGuild(t *testing.T) {
 	c.GuildID = &guild
 	out := usePortal(rt, c, testFortChargeGate, 47)
 	if len(out.Frames) != 1 || !bytes.Equal(out.Frames[0].Payload, []byte{2, portalFortressOwnersOnly}) {
-		t.Fatalf("portal stone served a non-owner: %+v", out)
+		t.Fatalf("inner gate served a non-owner: %+v", out)
 	}
 }
 
 /*
 ================
-TestFortressPortalStoneServesTheTemporaryHolder
+TestFortressInnerGateServesTheTemporaryHolder
 
 The inner gates judge the holder, not the owner: once a capture stands
 the capturing guild uses the charge gate and the old owner's guild is
-refused 0x1C1D, though nothing about the stone moved.
+refused 0x1C1D, though nothing about the gate moved.
 ================
 */
-func TestFortressPortalStoneServesTheTemporaryHolder(t *testing.T) {
+func TestFortressInnerGateServesTheTemporaryHolder(t *testing.T) {
 	rt, c := fortressPortalFixture(t, testFieldFortGate)
 	enterFortress(t, rt, c)
 	var jangan uint32
@@ -226,7 +226,7 @@ func TestFortressPortalStoneServesTheTemporaryHolder(t *testing.T) {
 	}
 	out := usePortal(rt, c, testFortChargeGate, 47)
 	if len(out.Frames) != 1 || !bytes.Equal(out.Frames[0].Payload, []byte{2, portalFortressOwnersOnly}) {
-		t.Fatalf("portal stone served the old owner over the holder: %+v", out)
+		t.Fatalf("inner gate served the old owner over the holder: %+v", out)
 	}
 	captor := int64(9)
 	c.GuildID = &captor

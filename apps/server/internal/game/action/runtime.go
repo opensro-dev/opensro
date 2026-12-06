@@ -986,6 +986,11 @@ type Runtime struct {
 	// "" (movement.WaterValidator.WalkInZoneAt; walkin.go). Nil disables
 	// walk-in gates.
 	WalkInZoneAt func(simulation.Spawn) string
+	// StructureFootingDistance is the planar distance from a point to a
+	// structure zone's footing nav cells, given the structure's pose
+	// (movement.WaterValidator.StructureFootingDistance). Nil gives no
+	// structure a footing: melee reach stays centre to centre.
+	StructureFootingDistance func(structure, at simulation.Spawn, zone string) (float64, bool)
 	// MovementQuery is the region manager's movement query
 	// (movement.WaterValidator.SpawnMoveTest): the native result
 	// bits of a walk from -> to and where it came to rest. The Battle

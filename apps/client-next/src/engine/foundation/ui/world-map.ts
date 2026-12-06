@@ -416,7 +416,8 @@ export function worldMapDungeonPose( regionId: number ): Pose | null {
 ================
 worldMapPageAt
 
-The town page whose region box holds the pose, or 0 for the overview.
+The town page whose region box holds the pose; else the first fortress
+page whose region box holds it; else 0 for the overview.
 ================
 */
 export function worldMapPageAt( p: Pose, layout: WorldMapLayout = nativeLayout() ): number {
@@ -427,7 +428,7 @@ export function worldMapPageAt( p: Pose, layout: WorldMapLayout = nativeLayout()
 	// pages: the follow check runs every frame and must not build the
 	// page list (or an iterator) to answer it. First match wins, in the
 	// probe order 5758D0 uses (towns 1..5, then the published extra
-	// towns); a fortress page is never picked so, only its icon opens it.
+	// towns).
 	for ( let i = 0; i < WORLD_MAP_TOWN_PAGES.length; i++ ) {
 		const page = WORLD_MAP_TOWN_PAGES[i]!;
 		if ( worldMapPageHolds( page.bounds, rx, rz, p ) ) return page.id;
@@ -435,6 +436,17 @@ export function worldMapPageAt( p: Pose, layout: WorldMapLayout = nativeLayout()
 	for ( let i = 0; i < layout.extra.length; i++ ) {
 		const page = layout.extra[i]!;
 		if ( worldMapPageHolds( page.bounds, rx, rz, p ) ) return page.id;
+	}
+	// No town: 57FE60 asks 577FA0 (call at 57FF96), which tests the
+	// fortress pages from 0x3E9 (1001) up, by region box only, with no
+	// in-region bound. v1.150 stops before 0x3EA, its only fortress page;
+	// the VSRO 1.188 client's copy (68FFA0) runs to 0x3E9 plus the
+	// fortress count, so it follows onto the Bandit page 1002 the build
+	// imports (#3586), first match in id order.
+	for ( let i = 0; i < WORLD_MAP_FORTRESS_PAGES.length; i++ ) {
+		const page = WORLD_MAP_FORTRESS_PAGES[i]!;
+		const box = page.bounds;
+		if ( rx >= box[0] && rx <= box[2] && rz >= box[3] && rz <= box[1] ) return page.id;
 	}
 	return 0;
 }

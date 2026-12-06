@@ -345,7 +345,9 @@ func (rt *Runtime) acceptSkillStagePhaseAt(divisionID string, character, snapsho
 		return OpResult{}, skillCastDeferred
 	}
 	targetAt := simulation.Spawn{RegionID: monsterPose.RegionID, X: monsterPose.X, Y: monsterPose.Y, Z: monsterPose.Z}
-	if release == nil && !spacing.Contains(playerPose, targetAt) {
+	inReach := spacing.Contains(playerPose, targetAt) ||
+		rt.structureFootingReached(target, spacing, playerPose, targetAt)
+	if release == nil && !inReach {
 		if rootID == 0 {
 			return OpResult{}, skillCastDeferred
 		}

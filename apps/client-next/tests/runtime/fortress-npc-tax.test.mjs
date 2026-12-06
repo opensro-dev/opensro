@@ -216,6 +216,9 @@ test("the fortress smith offers Item repairing, which repairs everything like Re
 	assert.ok( step().controls.find( c => c.id === "repair-all-confirm" ), "the cost confirmation asks first" );
 	f.ui.event( { kind: "activate", id: "repair-all-confirm" } );
 	assert.deepEqual( sent.filter( c => c.kind === "shop-repair" ), [ { kind: "shop-repair", mode: 2, slot: 0 } ] );
+	// 5D8C91 shows the inventory (CGInterface_ShowInventoryForNpcFunction)
+	// before it asks: the bag stays open once the box is answered.
+	assert.ok( step().controls.some( c => c.id === "slot:13" ), "the bag is open beside the talk" );
 });
 
 test("the smith's repair row confirms nothing when nothing is damaged", t => {
@@ -225,8 +228,10 @@ test("the smith's repair row confirms nothing when nothing is damaged", t => {
 	} );
 	step();
 	f.ui.event( { kind: "activate", id: "npc-fortress-repair" } );
-	assert.equal( step().controls.find( c => c.id === "repair-all-confirm" ), undefined );
+	const shown = step();
+	assert.equal( shown.controls.find( c => c.id === "repair-all-confirm" ), undefined );
 	assert.equal( sent.filter( c => c.kind === "shop-repair" ).length, 0 );
+	assert.ok( shown.controls.some( c => c.id === "slot:13" ), "5D8C91 opens the bag before the total is known" );
 });
 
 test("Repair All at the talking smith sends 0x746F mode 2 with no shop open", () => {

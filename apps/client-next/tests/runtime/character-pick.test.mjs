@@ -18,10 +18,12 @@ import { publicRoot } from "../../../../scripts/build/world/paths.mjs";
 import { avatarToGlb } from "../../../../scripts/build/char/exportGlb.mjs";
 
 const load = async path => import( sourceFileUrl( path ).href );
-const { selectPickCandidate, meshUnderRays, dropOccludedCandidates } = await load(
-	"src/engine/foundation/animation/character-pick.ts"
-);
+const { selectPickCandidate, meshUnderRays, dropOccludedCandidates, structureMeshDepth, structurePickParts } =
+	await load(
+		"src/engine/foundation/animation/character-pick.ts"
+	);
 const { characterPickVolume } = await load( "src/engine/foundation/animation/character-pick-volume.ts" );
+const { pickVolumeDepth } = await load( "src/engine/foundation/rendering/pick-volume.ts" );
 const { createCharacterPose } = await load( "src/engine/foundation/animation/animation-pose.ts" );
 const { createCharacterDecoder } = await load( "src/engine/runtime/assets/worker/model/character/character.ts" );
 
@@ -131,4 +133,22 @@ test("the pick box is the base resource's authored box, carried into model space
 	const decoded = decodeGlb( Buffer.from( glb ) );
 	assert.deepEqual( decoded.aggregateBox, [ -8, 0, -1, 9, 18, 2 ] );
 	assert.deepEqual( characterPickVolume( decoded ), [ -8, 0, -1, 9, 18, 2 ] );
+});
+
+test("a battle camp takes a click on its tent, never on the ground inside its ring", () => {
+	// headquarters_01.bsr's box1 spans the whole ring of stakes (about 240
+	// by 260); the owner's hand test wants a ground click inside the ring to
+	// walk (character-pick.ts structureMeshDepth, an inference).
+	const camp = model( "/assets/npc/artifact/guild/headq/headquarters_01.glb" );
+	const box = characterPickVolume( camp ), parts = structurePickParts( camp );
+	for ( const [x, z] of [ [ 90, 0 ], [ -90, 0 ], [ 0, 90 ], [ 70, -70 ] ] ) {
+		const floor = downRay( x, z );
+		assert.notEqual( pickVolumeDepth( floor, box, IDENTITY ), null, `the box misses (${x}, ${z})` );
+		assert.equal(
+			structureMeshDepth( floor, parts, IDENTITY ),
+			null,
+			`the ring floor at (${x}, ${z}) took the click`
+		);
+	}
+	assert.notEqual( structureMeshDepth( downRay( 0, 0 ), parts, IDENTITY ), null, "the tent took no click" );
 });

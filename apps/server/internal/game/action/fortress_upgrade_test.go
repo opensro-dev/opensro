@@ -128,7 +128,8 @@ func (g upgradeGuilds) RecordGuildGPSpend(_ string, _ int64, entry domain.GuildG
 ================
 upgradeFixture
 
-The construction fixture plus a level-0 defensive position standing on
+The construction fixture plus a level-0 defensive position (no hit
+points, as its characterdata row) standing on
 zone 130 whose table row raises it to level 1, and level 1 to level 2, a
 guild with points and a member with gold.
 ================
@@ -148,7 +149,7 @@ upgradeFixture whose level-1 target asks reqLevel of the member.
 func upgradeFixtureNeeding(t *testing.T, reqLevel uint8) (*Runtime, *enterworld.Character, *structureRowStore, uint32, *uint32, *fakeClock) {
 	t.Helper()
 	positions := map[uint32]monster.MonsterRef{
-		testPositionRef0: {RefObjID: testPositionRef0, Codename: "STRUCTURE_SMALL_DEFENSIVE_POSITION_00", MaxHP: 400, ScaleDenom: 100,
+		testPositionRef0: {RefObjID: testPositionRef0, Codename: "STRUCTURE_SMALL_DEFENSIVE_POSITION_00", MaxHP: 0, ScaleDenom: 100,
 			Structure: true, TypeID4: 4, UpgradeGold: testPositionGold, UpgradeGuildPoints: testPositionGP},
 		testPositionRef1: {RefObjID: testPositionRef1, Codename: "STRUCTURE_SMALL_DEFENSIVE_POSITION_01", MaxHP: 800, ScaleDenom: 100,
 			Structure: true, TypeID4: 4, Level: 1, ReqLevel: reqLevel, UpgradeGold: testLevel1Gold, UpgradeGuildPoints: testLevel1GP, BuildMinutes: testLevel1Build},

@@ -159,6 +159,9 @@ type basicAttackIntent struct {
 	ApproachIssuedAtMs       int64
 	HasApproach              bool
 	ApproachMovementRevision uint64
+	// StructureContact: the approach ended blocked against the targeted
+	// structure, its footing the contact (approachesStructure); a new leg clears it.
+	StructureContact bool
 }
 
 // basicAttackSpreadBudget is the per-tick ceiling on advancing attack
@@ -567,7 +570,12 @@ func (rt *Runtime) advanceBasicAttackIntent(character *enterworld.Character, int
 	// The reference server returns a linked stage to action state 2, which executes it;
 	// only state 1 measures range and pursues. A combo stage therefore
 	// never pursues, and never waits for its target to come back in reach.
-	if !spacing.Contains(live, targetSpawn) && intent.ComboRootID == 0 {
+	inReach, blocked := rt.structureAttackReach(intent, target.monster, spacing, live, targetSpawn)
+	if blocked {
+		rt.finishCombatIntent(intent.DivisionID, intent.CharacterName)
+		return OpResult{}
+	}
+	if !inReach && intent.ComboRootID == 0 {
 		// Equipment is an authority input for every continuation tick. Keep the
 		// pursuit stop distance in the same freshly-resolved loadout snapshot as
 		// the eventual strike; otherwise swapping weapon families while chasing
@@ -903,6 +911,7 @@ func (rt *Runtime) commitIntentMovement(character, snapshot *enterworld.Characte
 	intent.ApproachTargetSample = target
 	intent.ApproachIssuedAtMs = nowMs
 	intent.HasApproach = true
+	intent.StructureContact = false
 	intent.ApproachMovementRevision = movementRevision
 	rt.setCombatIntent(intent)
 	frames := []wire.Frame{{Opcode: simulation.OpMovementAck, Payload: ack,

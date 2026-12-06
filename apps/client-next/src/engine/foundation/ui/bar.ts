@@ -19,7 +19,10 @@ barChrome
 
 The middle sprite repeats at its natural width, the last repeat clipped
 to the tail the caps leave, with its UV cut by the same fraction so the
-tail texels are never stretched.
+tail texels are never stretched. Every piece spans the bar's own height:
+CIFBarWnd's vertex update (client 6F5790) takes each quad's top and bottom
+from the window's bounds, so a 32-pixel row (the fortress smith's slots)
+stretches the 24-pixel parts. A rect without a height keeps the parts'.
 ================
 */
 export function barParts() {
@@ -48,10 +51,10 @@ export function barChrome(
 			}
 		};
 
-		piece( 0, r[0], l[0], l[0], l[1] );
-		piece( 2, r[0] + r[2] - rr[0], rr[0], rr[0], rr[1] );
+		piece( 0, r[0], l[0], l[0], r[3] || l[1] );
+		piece( 2, r[0] + r[2] - rr[0], rr[0], rr[0], r[3] || rr[1] );
 		for ( let dx = l[0]; dx < r[2] - rr[0]; dx += m[0] ) {
-			piece( 1, r[0] + dx, Math.min( m[0], r[2] - rr[0] - dx ), m[0], m[1] );
+			piece( 1, r[0] + dx, Math.min( m[0], r[2] - rr[0] - dx ), m[0], r[3] || m[1] );
 		}
 	}
 	return { paths, quads };

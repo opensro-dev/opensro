@@ -19,9 +19,8 @@ new owner with every siege object gone.
 
 During the war, a destroyed barricade is removed for good
 (RequestStructRemove), which frees its zone, and a destroyed camp
-is re-queued as its empty HEADQUARTERS_00 site (this port's empty
-site is the vacant nest: the template keeps no site reference
-standing), so its guild may build again.
+is re-queued as its empty HEADQUARTERS_00 site, so its guild may
+build again.
 
 A structure's stone damage needs no sweep here: contributions are
 per-instance and die with the replaced stone.
@@ -251,18 +250,20 @@ func (rt *Runtime) settleDestroyedBarricade(division string, record fortress.Rec
 settleDestroyedCamp
 
 A destroyed camp returns to its empty site: the camp ledger entry
-goes, the zone empties and the vacancy is stored, so its guild may
-build again (the native re-queue as HEADQUARTERS_00, owner 0), and
+goes, the zone takes back its level-0 base and that row is stored, so
+its guild may build again (the native re-queue as HEADQUARTERS_00,
+owner 0), and
 the fortress world hears the new roster.
 ================
 */
 func (rt *Runtime) settleDestroyedCamp(division string, record fortress.Record, world instance.ID, row monster.Instance, nowMs int64) {
 	zone := row.Nest.EventStructID
 	rt.fortressCamps.drop(fortressCampKey{division, record.ID, zone})
-	if !rt.Monsters.SetStructureOccupant(division, world, zone, 0, nowMs) {
+	base := rt.siteBase(division, world, zone)
+	if !rt.Monsters.SetStructureOccupant(division, world, zone, base, nowMs) {
 		return
 	}
-	rt.storeStructureRow(division, domain.FortressStructureRecord{FortressID: record.ID, EventStructID: zone})
+	rt.storeStructureRow(division, domain.FortressStructureRecord{FortressID: record.ID, EventStructID: zone, RefObjID: base})
 	rt.pushStructureRoster(division, record.ID, world)
 }
 

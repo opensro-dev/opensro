@@ -26,6 +26,7 @@ package action
 
 import (
 	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/combat"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/wire"
@@ -447,6 +448,12 @@ func (rt *Runtime) fortressProductionCollect(division string, c *enterworld.Char
 		return fortressRefusal(request.Action, domain.FortressForgeErrBag)
 	}
 	item := inventory.Item{Slot: slot, RefObjID: ref.RefObjID, Codename: ref.Codename, TypeFlags: ref.TypeFlags(), Quantity: count}
+	if ref.TypeIDs[1] == 1 {
+		// The fortress hammers and axes are equipment: made with zero
+		// variance bits, they start at the durability that variance gives,
+		// as a GM-made weapon (bodystatus.go) and a monster drop do.
+		item.Durability = combat.DurabilityFromVariance(ref, 0)
+	}
 	code, err := rt.Fortresses.CollectItemForge(division, kind, domain.FortressItemForgeCollect{Forge: forge, ActorID: c.ID,
 		Role: p.role, Item: rowsFromInvItems([]inventory.Item{item})[0]}, count)
 	if err != nil {

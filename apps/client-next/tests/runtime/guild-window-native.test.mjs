@@ -194,6 +194,19 @@ test("a member list longer than six rows scrolls one row at a time (ifguild id 8
 	assert.equal( memberRows( out )[0], "Z03" );
 });
 
+test("the member list's scroll fits the list (ifguild id 82, 6F3620)", t => {
+	const { step } = guildWindow( t, 1 );
+	const out = step(), at = id => defined( out.controls.find( c => c.id === id ) ).rect;
+	// CIFControlList_SetInsets (6F3620) with the zero header and insets of
+	// CIFGuildMember_OnCreate (5EAEA2, 5EAEB1): up arrow at the list's top,
+	// the thumb 16 below, the down arrow ending at the list's bottom.
+	const [lx, ly, lw, lh] = at( "guild-list" );
+	assert.deepEqual( [ lw, lh ], [ 328, 139 ] );
+	assert.deepEqual( at( "guild-member-up" ), [ lx + lw - 16, ly, 16, 16 ] );
+	assert.deepEqual( at( "guild-member-thumb" ), [ lx + lw - 16, ly + 16, 16, 16 ] );
+	assert.deepEqual( at( "guild-member-down" ), [ lx + lw - 16, ly + lh - 16, 16, 16 ] );
+});
+
 test("a member list that fits keeps the scroll at the top", t => {
 	const { f, step } = guildWindow( t, 1 );
 	f.ui.event( { kind: "activate", id: "guild-member-down" } );

@@ -127,6 +127,28 @@ func (v *WaterValidator) spawnObjectDeckStand(surface *groundSurface, baseX, bas
 
 /*
 ================
+ObjectDeckUnder
+
+Whether an object deck cell lies under the point, at most depth below
+it, whatever the terrain there: the line-of-sight test's target-cell
+tie (constrain.go lineOfSightStep3Clear). Only a deck at or under the
+point counts: a deck above it is a roof the point stands beneath.
+================
+*/
+func (v *WaterValidator) ObjectDeckUnder(p simulation.Spawn, depth float64) bool {
+	p = simulation.NormalizeSpawnFrame(p)
+	surface := v.surfaceForRegion(p.RegionID)
+	if surface == nil {
+		return false
+	}
+	bx, bz := seedFrame(surface, p)
+	// The nearest-height search over (p.Y-depth, p.Y): centred half a depth down.
+	half := depth / 2
+	return v.spawnObjectDeckStand(surface, bx, bz, p.Y-half, p.Y) != nil
+}
+
+/*
+================
 rebindStandToSector
 
 The native sector rebinding (the position's sector normalization plus

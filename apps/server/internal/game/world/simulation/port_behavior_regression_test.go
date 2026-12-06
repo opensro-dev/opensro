@@ -371,7 +371,10 @@ func TestPortAuditScopeNeverReplaysDeadMovement(t *testing.T) {
 				if f.Opcode == OpMovementAck {
 					t.Fatal("retained corpse received movement replay")
 				}
-				if f.Opcode == wire.OpSingleObjectSpawn && (f.Payload[29] != wire.LifeStateDead || f.Payload[30] != 0) {
+				// Only the corpse: the fixture's stationary bystander
+				// (no hit points by data) stands alive.
+				if f.Opcode == wire.OpSingleObjectSpawn && binary.LittleEndian.Uint32(f.Payload[4:8]) == actor.Gid &&
+					(f.Payload[29] != wire.LifeStateDead || f.Payload[30] != 0) {
 					t.Fatal("corpse scope reintroduced living state")
 				}
 			}

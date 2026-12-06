@@ -7,8 +7,11 @@ v1.150's worldmap_mapinfo.txt row 1001 is the Jangan fortress page
 (map_fort_jangan, world INS_FORT_JA), and localinfo rows 91006-91008 are
 the fort_worldmap icons on the world page that open it, as a city's icon
 opens its town. 576949 captions it UIIT_PAG_LOCALMAP, the separator, then
-SN_FORTRESS_JANGAN. 5758D0 picks a page by position from towns 1..5 only,
-so the fortress page is never picked so.
+SN_FORTRESS_JANGAN. Following the player, 57FE60 picks a town (5758D0,
+towns 1..5) and, when none holds the pose, the first fortress page whose
+region box holds it (577FA0, called at 57FF96): page 1001 alone in
+v1.150, every fortress page from 1001 up in the VSRO 1.188 client
+(68FFA0), so the imported Bandit page 1002 follows the player too.
 
 ===========================================================================
 */
@@ -148,13 +151,22 @@ test("the fortress icon opens the Jangan fortress page, captioned by its object 
 	}
 });
 
-test("the fortress page is drawable but never picked by position", () => {
+test("every fortress page is drawable and follows the player inside its region box", () => {
 	const page = worldMapPages().find( row => row.id === 1001 );
 	assert.ok( page );
 	assert.ok( worldMapImagePaths().some( path => path.endsWith( "map_fort_jangan.texture" ) ) );
-	// Inside the fortress's own regions (69..74 x 71..67) the window keeps
-	// its position pick to the towns, as 5758D0 probes towns 1..5.
-	assert.equal( worldMapPageAt( { regionId: 70 * 256 + 71, x: 900, y: 0, z: 900, angle: 0 } ), 0 );
+	// Inside the fortress's own regions (69..74 x 71..67) no town holds the
+	// pose, so 57FE60 asks 577FA0 (call at 57FF96) and follows to page 1001.
+	assert.equal( worldMapPageAt( { regionId: 70 * 256 + 71, x: 900, y: 0, z: 900, angle: 0 } ), 1001 );
+	// 577FA0 tests the region box alone: a pose at a region's edge counts.
+	assert.equal( worldMapPageAt( { regionId: 67 * 256 + 74, x: 1910, y: 0, z: 5, angle: 0 } ), 1001 );
+	// The Bandit page 1002 (regions 77..81 x 71..67) is probed after 1001,
+	// as the 1.188 client's 68FFA0 walks every fortress page.
+	assert.ok( worldMapImagePaths().some( path => path.endsWith( "map_fort_bijuckdan.texture" ) ) );
+	assert.equal( worldMapPageAt( { regionId: 69 * 256 + 79, x: 900, y: 0, z: 900, angle: 0 } ), 1002 );
+	assert.equal( worldMapPageAt( { regionId: 71 * 256 + 81, x: 1910, y: 0, z: 1910, angle: 0 } ), 1002 );
+	// Between the two boxes (region x 75..76) no page holds the pose.
+	assert.equal( worldMapPageAt( { regionId: 69 * 256 + 76, x: 900, y: 0, z: 900, angle: 0 } ), 0 );
 	// A town still picks itself.
 	assert.equal( worldMapPageAt( { regionId: 97 * 256 + 168, x: 960, y: 0, z: 960, angle: 0 } ), 1 );
 });

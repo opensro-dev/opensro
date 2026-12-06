@@ -84,6 +84,7 @@ export function sameMotionStamp( a: MotionStamp, b: MotionStamp ): boolean {
 		a.healthDead === b.healthDead && a.pendingDeath === b.pendingDeath && a.hitToken === b.hitToken &&
 		a.cast === b.cast && a.waiting === b.waiting && a.actionLayers === b.actionLayers &&
 		a.hostMotions === b.hostMotions && a.stance === b.stance && a.posture === b.posture && a.idle === b.idle &&
+		a.gate === b.gate &&
 		a.poseMoving === b.poseMoving && a.weaponSet === b.weaponSet && a.armed === b.armed && a.local === b.local;
 }
 

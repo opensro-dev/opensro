@@ -2,6 +2,7 @@
 ===========================================================================
 
 fortress-war-apply-help.test.mjs - the war application window's help texts
+and its header row
 
 660930 (CIFFortressWarApply_OnCreate) sets four style-0x80 help texts on
 the window: the info area (502) and the three column heads (511..513)
@@ -21,7 +22,7 @@ const TEXT = TEXT_FILE.entries ?? TEXT_FILE;
 const MANAGER = 23;
 const SELF = 5;
 
-test("660930's four help texts ride the application window", t => {
+test("660930's four help texts and the header cap ride the application window", t => {
 	const f = uiFixture( () => {} );
 	t.after( () => f.dispose() );
 	f.state.entities.push( { ...f.state.entities[0], gid: MANAGER, refObjId: 2100, kind: "npc", name: "Manager" } );
@@ -74,4 +75,15 @@ test("660930's four help texts ride the application window", t => {
 		assert.ok( help, "no help region for control " + id );
 		assert.equal( help.helpText, TEXT[key], "wrong help text for control " + id );
 	}
+	// gil_shape 514 closes the header row at the list's right edge: 660930
+	// leaves the layout's static as it is, so its art shows after the
+	// "Type of application" head (513) and the row reaches x 424.
+	const head = shown.controls.find( c => c.id === "fortress-war-head:513" );
+	assert.ok( head, "no head 513" );
+	const right = head.rect[0] + head.rect[2];
+	const cap = f.scenes.at( -1 ).quads.find( q =>
+		/gil_shape/.test( q.texture ?? "" ) && q.rect[0] === right && q.rect[1] === head.rect[1]
+	);
+	assert.ok( cap, "no header cap after the last column head" );
+	assert.deepEqual( cap.rect.slice( 2 ), [ 16, 24 ] );
 });

@@ -9,7 +9,8 @@ hit points have moved by 500 or its state changed
 (the native vitals publication, 0x1F4). After a restart the
 first tick that finds every fortress world's structures standing puts each
 zone's stored occupant, hit points and state back on it. A row's RefObjID
-is the zone's occupant: 0 is a vacant zone (a demolished structure), any
+is the zone's occupant: 0 is a vacant zone (a demolished structure;
+on a headquarters or defensive site, its level-0 base), any
 other reference stands there even when it is not the nest's authored
 default (construction, upgrade); a zone with no row keeps the default.
 
@@ -123,6 +124,13 @@ func (rt *Runtime) restoreFortressStructures(division string, nowMs int64) bool 
 	}
 	worlds := rt.fortressWorlds()
 	for _, record := range stored {
+		if record.RefObjID == 0 {
+			// The v1.188 server never registers a row of no object (an
+			// unknown reference stops its spawn pass), and a site's camp
+			// leaves its level-0 base behind: an empty row on a site is
+			// that base.
+			record.RefObjID = rt.siteBase(division, worlds[record.FortressID], record.EventStructID)
+		}
 		key := savedStructureKey{division, record.FortressID, record.EventStructID}
 		row, ok := byZone[key]
 		if !ok || row.Ref.RefObjID != record.RefObjID {

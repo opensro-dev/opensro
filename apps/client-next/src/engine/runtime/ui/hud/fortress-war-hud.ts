@@ -14,7 +14,9 @@ The UI draws from this owner every frame.
 import type { FortressWarQuestion } from "@/engine/foundation/ui/fortress-war-apply";
 import type { FortressState } from "@/engine/foundation/gameplay/fortress";
 
-export const FORTRESS_SCHEDULE_ROWS = 7;
+// CIFFortressBusiness_OnCreate (651450) shows eight rows of the applicant
+// list (the list's 185 pixels hold eight 23-pixel steps).
+export const FORTRESS_SCHEDULE_ROWS = 8;
 
 /*
 ================
@@ -25,7 +27,7 @@ discards the pending open; errors never reopen an old successful answer.
 ================
 */
 export function createFortressScheduleHud() {
-	let npc: number | null = null, seen = 0, pending = false, open = false, top = 0;
+	let npc: number | null = null, seen = 0, pending = false, open = false, top = 0, dragRest = 0;
 	return {
 		/*
 		================
@@ -73,14 +75,38 @@ export function createFortressScheduleHud() {
 		},
 		/*
 		================
-		page
+		scroll
+
+		The arrows and the wheel move the list one row (CIFScrollManager).
 		================
 		*/
-		page( direction: number, count: number ) {
-			top = Math.max(
-				0,
-				Math.min( Math.max( 0, count - FORTRESS_SCHEDULE_ROWS ), top + direction * FORTRESS_SCHEDULE_ROWS )
-			);
+		scroll( delta: number, count: number ) {
+			top = Math.max( 0, Math.min( Math.max( 0, count - FORTRESS_SCHEDULE_ROWS ), top + delta ) );
+		},
+		/*
+		================
+		drag
+
+		The thumb moved dy pixels along a travel of the given height: whole
+		rows move the list, the remainder waits for the next move.
+		================
+		*/
+		drag( dy: number, travel: number, count: number ) {
+			const range = Math.max( 0, count - FORTRESS_SCHEDULE_ROWS );
+			if ( range === 0 || travel <= 0 ) return;
+			dragRest += dy * range / travel;
+			const moved = Math.trunc( dragRest );
+			if ( moved === 0 ) return;
+			dragRest -= moved;
+			this.scroll( moved, count );
+		},
+		/*
+		================
+		endDrag
+		================
+		*/
+		endDrag() {
+			dragRest = 0;
 		},
 		/*
 		================
@@ -92,6 +118,7 @@ export function createFortressScheduleHud() {
 			pending = false;
 			open = false;
 			top = 0;
+			dragRest = 0;
 		}
 	};
 }

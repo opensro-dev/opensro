@@ -15,6 +15,7 @@ import type { ActorClocks } from "@/engine/contracts/character";
 import type { FrameClocks } from "@/engine/foundation/animation/actor-clock";
 import type { RandomIdle } from "@/engine/foundation/animation/random-idle";
 import type { Posture } from "@/engine/foundation/animation/posture";
+import type { StructureGateMotion } from "@/engine/foundation/animation/structure-gate";
 import type { Disappear } from "@/engine/foundation/animation/disappear";
 import type { AnimationParticleSet } from "@/engine/foundation/animation/animation-emission";
 import type {
@@ -397,6 +398,9 @@ export interface MotionStamp {
 	readonly posture: Posture | undefined;
 	// An idle fidget is set on a clip the body holds.
 	readonly idle: boolean;
+	// A structure's gate motion (structure-gate.ts): a state update
+	// (4F7BF0) replaces it, and decide reads it for the gate's clips.
+	readonly gate: StructureGateMotion | undefined;
 	readonly poseMoving: boolean;
 	readonly weaponSet: string | undefined;
 	readonly armed: boolean;
@@ -632,6 +636,8 @@ export interface PresentationIdleState {
 	z: number;
 	region: number;
 	idle: RandomIdle;
+	// A fortress structure's open/shut motion (structure-gate.ts).
+	gate?: StructureGateMotion;
 	posture?: Posture;
 	emoteRevision?: number;
 	downDeath?: boolean;

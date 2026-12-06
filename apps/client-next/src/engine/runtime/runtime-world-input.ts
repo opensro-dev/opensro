@@ -160,12 +160,17 @@ export function createWorldInput( ports: WorldInputPorts ) {
 	approaches an entity, so the click cannot desync the worker's arm. A
 	browser dblclick is ignored; the worker owns double-click suppression
 	so an in-flight inventory transaction or a coalesced same-slot re-arm
-	cannot wedge this owner.
+	cannot wedge this owner. A fortress ground item (siege-tablet.ts) arms
+	the same way: its next world click is the ground point (560B1F sets
+	the ground targeting mode), never a walk the mover predicts or a select.
 	================
 	*/
-	function flowerPress( x: number, y: number, doubleClick: boolean ) {
+	function flowerPress( x: number, y: number, doubleClick: boolean, siege: boolean ) {
 		if ( doubleClick ) return;
 		const placing = ports.pickGround( x, y );
+		// 51A150: a fortress item's click on no ground refuses and the arm
+		// stands; the flower's cancels.
+		if ( !placing && siege ) return;
 		ports.command( placing ? { kind: "ground-move", query: placing } : { kind: "summon-flower-cancel" } );
 	}
 
@@ -201,14 +206,17 @@ export function createWorldInput( ports: WorldInputPorts ) {
 		if ( entity.kind === "player" && !doubleClick ) {
 			ports.command( { kind: "player-interact", gid: entity.gid, alt } );
 		}
+		// 698740 -> 693E50: likewise a fortress structure or guard.
+		if ( (entity.kind === "structure" || entity.kind === "npc") && !doubleClick ) {
+			ports.command( { kind: "siege-interact", gid: entity.gid, ctrl: press.input.ctrl ?? false } );
+		}
 		// Native 67AA60 reactivates the shared decal even for the same GID.
 		// The targeting owner deduplicates the wire request, not the click.
-		if ( entity.kind !== "ground-item" && !press.game.targetPending ) {
-			approachAfter(
-				ports.command( { kind: "select", gid: entity.gid } ),
-				press,
-				press.game.walkPredictable === true
-			);
+		// During a pending target request the worker holds the select and
+		// only takes a siege manual's previews down, so nothing is predicted.
+		if ( entity.kind !== "ground-item" ) {
+			const seq = ports.command( { kind: "select", gid: entity.gid, world: true } );
+			if ( !press.game.targetPending ) approachAfter( seq, press, press.game.walkPredictable === true );
 		}
 		// 67CCA0 -> 6935F0: a double click on another player's pet may
 		// attack it; the worker applies the pet's admission (player-attack.ts).
@@ -221,7 +229,7 @@ export function createWorldInput( ports: WorldInputPorts ) {
 		}
 		if ( entity.kind !== "ground-item" ) return;
 		approachAfter(
-			ports.command( { kind: "pickup", gid: entity.gid } ),
+			ports.command( { kind: "pickup", gid: entity.gid, world: true } ),
 			press,
 			press.game.pickupPredictable === true
 		);
@@ -258,8 +266,8 @@ export function createWorldInput( ports: WorldInputPorts ) {
 			corpsePress( x, y, game.localGid );
 			return;
 		}
-		if ( game.summonFlowerPlacement ) {
-			flowerPress( x, y, doubleClick );
+		if ( game.summonFlowerPlacement || game.siegeGroundPlacement ) {
+			flowerPress( x, y, doubleClick, game.siegeGroundPlacement != null );
 			return;
 		}
 		const gid = ports.pickEntity( x, y, game.localGid, input.shift ?? false );

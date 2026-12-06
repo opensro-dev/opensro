@@ -258,10 +258,12 @@ func TestFortressAideEntryServesOnlyTheHiredHolder(t *testing.T) {
 ================
 TestFortressOfferedServicesFollowTheFilter
 
-The select answer's talk word drops the services the viewer may not
-use and keeps the rest: the holder keeps the manager's word, gains
-each staff word on hire, and a foreign viewer loses every fortress
-word while ordinary words stand.
+The select answer's talk word follows the reference server's filter:
+the first fortress service an NPC carries (manager, aide, smith,
+trainer) judges the viewer, and a viewer it does not admit is offered
+no service at all - the whole set is cleared, the aide's shop and the
+smith's repair with it - so the client opens no talk window. An
+admitted viewer keeps the word whole.
 ================
 */
 func TestFortressOfferedServicesFollowTheFilter(t *testing.T) {
@@ -272,21 +274,38 @@ func TestFortressOfferedServicesFollowTheFilter(t *testing.T) {
 		t.Fatal(err)
 	}
 	standInFortressWorld(d.character)
-	npc := simulation.NpcDef{TalkFlags: simulation.NpcTalkFlagShop |
-		simulation.NpcTalkFlagFortressManager | simulation.NpcTalkFlagFortressAide |
-		simulation.NpcTalkFlagFortressSmith | simulation.NpcTalkFlagFortressTrainer}
-	flags := rt.fortressOfferedFlags(testDivision, d.character, npc)
-	want := simulation.NpcTalkFlagShop | simulation.NpcTalkFlagFortressManager
-	if flags != want {
-		t.Fatalf("unhired holder offered %#x, want %#x", flags, want)
-	}
-	seedFortressStaff(t, d, fortressStaffAideBit|fortressStaffSmithBit|fortressStaffTrainerBit)
-	if flags = rt.fortressOfferedFlags(testDivision, d.character, npc); flags != npc.TalkFlags {
-		t.Fatalf("hired holder offered %#x, want %#x", flags, npc.TalkFlags)
-	}
 	foreign := fortressTaxGuest(t, d, "foreign")
 	standInFortressWorld(foreign)
-	if flags = rt.fortressOfferedFlags(testDivision, foreign, npc); flags != simulation.NpcTalkFlagShop {
-		t.Fatalf("foreign viewer offered %#x, want %#x", flags, simulation.NpcTalkFlagShop)
+	manager := simulation.NpcDef{TalkFlags: simulation.NpcTalkFlagFortressManager}
+	aide := simulation.NpcDef{TalkFlags: simulation.NpcTalkFlagShop | simulation.NpcTalkFlagFortressAide}
+	smith := simulation.NpcDef{TalkFlags: simulation.NpcTalkFlagFortressSmith | simulation.NpcTalkFlagRepair}
+	trainer := simulation.NpcDef{TalkFlags: simulation.NpcTalkFlagFortressTrainer}
+	official := simulation.NpcDef{TalkFlags: simulation.NpcTalkFlagFortressOfficial}
+	cases := []struct {
+		name   string
+		viewer *enterworld.Character
+		npc    simulation.NpcDef
+		want   uint32
+	}{
+		{"holder at the manager", d.character, manager, manager.TalkFlags},
+		{"unhired aide", d.character, aide, 0},
+		{"unhired smith", d.character, smith, 0},
+		{"unhired trainer", d.character, trainer, 0},
+		{"foreign at the manager", foreign, manager, 0},
+		{"foreign at the official", foreign, official, official.TalkFlags},
+	}
+	for _, c := range cases {
+		if got := rt.fortressOfferedFlags(testDivision, c.viewer, c.npc); got != c.want {
+			t.Fatalf("%s offered %#x, want %#x", c.name, got, c.want)
+		}
+	}
+	seedFortressStaff(t, d, fortressStaffAideBit|fortressStaffSmithBit|fortressStaffTrainerBit)
+	for _, npc := range []simulation.NpcDef{aide, smith, trainer} {
+		if got := rt.fortressOfferedFlags(testDivision, d.character, npc); got != npc.TalkFlags {
+			t.Fatalf("hired holder offered %#x, want %#x", got, npc.TalkFlags)
+		}
+		if got := rt.fortressOfferedFlags(testDivision, foreign, npc); got != 0 {
+			t.Fatalf("foreign viewer offered %#x at a hired NPC, want 0", got)
+		}
 	}
 }

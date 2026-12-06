@@ -348,6 +348,7 @@ export function createActorAdvance( owner: ActorOwner ) {
 						// 692680: a filtered pick (SHIFT, or a dead local player) takes a
 						// dead player; dead monsters and companions stay out of it.
 						pickWhenFiltered: authorityDead && entity.kind === "player",
+						pickByMesh: entity.kind === "structure",
 						height: published.heights.has( resource.codename ) ?
 							published.heights.get( resource.codename )! *
 							(state.actionHeight ?

@@ -280,3 +280,27 @@ test("the interface lane always has a slot, and borrows only free stream slots",
 	assert.equal( assets.available(), 1, "while the interface lane is idle the streams hold four slots" );
 	assert.equal( assets.available( "interface" ), 2 );
 });
+test("a warm-up flood on the interface lane never holds the world's stream loads out", t => {
+	const { assets, worker } = fixture( t );
+	// Each frame the UI owner takes its finished loads and refills every
+	// slot its lane may take, then a world owner asks for one model; the
+	// worker finishes every load between frames, as fast local packs do.
+	let warm = 0, flood = [], model = null, frames = 0;
+	const MAX_FRAMES = 8;
+	while ( model === null && frames < MAX_FRAMES ) {
+		frames++;
+		for ( const id of flood ) assets.take( id );
+		flood = [];
+		while ( assets.available( "interface" ) > 0 ) {
+			flood.push(
+				assets.request( "https://assets.test/map_world_" + warm++, 1024, "bytes", { lane: "interface" } )
+			);
+		}
+		if ( assets.available() > 0 ) model = assets.request( "https://assets.test/pulley.glb" );
+		for ( const id of flood ) {
+			defined( worker ).onmessage( { data: { kind: "bytes", id, buffer: new ArrayBuffer( 1 ) } } );
+		}
+	}
+	assert.notEqual( model, null, "the model load was admitted while the warm-up ran" );
+	assert.equal( frames, 1, "the model waited no frame behind the warm-up" );
+});

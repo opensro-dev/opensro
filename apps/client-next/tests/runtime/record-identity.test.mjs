@@ -131,6 +131,12 @@ test("a motion input is the same while only the pose sample moves; a path or mod
 	assert.ok( !same( before, { ...after, movementPath: [ { x: 99, z: 10 } ] } ), "a new path decides again" );
 	assert.ok( !same( before, { ...after, movementRevision: 2 } ) );
 	assert.ok( !same( before, { ...after, moving: false } ) );
+	// A gate opening while seen (4F7BF0): only its gate motion changes, and
+	// a stamp blind to it kept the shut decision until the gate respawned.
+	const shut = { open: false, started: 0 }, opening = { open: true, transition: "idle122", started: 5 };
+	const gated = { ...stamp( before ), gate: shut };
+	assert.ok( sameMotionStamp( gated, { ...gated } ) );
+	assert.ok( !sameMotionStamp( gated, { ...gated, gate: opening } ), "a gate state change decides again" );
 	assert.ok( sameFieldsExcept( { a: 1, b: 2 }, { a: 1, b: 3 }, { b: true } ) );
 	assert.ok( !sameFieldsExcept( { a: 1 }, { a: 1, b: 2 }, { b: true } ), "a new key counts" );
 	world.dispose();

@@ -476,6 +476,20 @@ test("Academy and matching title bars cover their middle without stretching the 
 		if ( i ) assert.equal( q.rect[0], byX[i - 1].rect[0] + byX[i - 1].rect[2], "pieces share an edge" );
 	}
 });
+test("a CIFBarWnd taller than its 24-pixel parts stretches them to its own height", () => {
+	// The fortress smith's 340 x 32 rows (iffortressmakeitemwndslot id 10)
+	// and its order bar (iffortressmakeitemwnd id 211) use com_bar01_.
+	const out = barChrome(
+		[ 0, 100, 340, 32 ],
+		barParts().map( p => "/bar_" + p + ".texture" ),
+		p => p.endsWith( "mid.texture" ) ? [ 24, 24 ] : [ 4, 24 ],
+		[ 0, 0, 800, 600 ]
+	);
+	for ( const q of out.quads ) {
+		assert.equal( q.rect[1], 100, q.texture );
+		assert.equal( q.rect[3], 32, q.texture );
+	}
+});
 test("Skills selects Create and MainSkillWnd without importing Withdrawal overrides", () => {
 	const raw = readPublishedAssetJsonSync( "/assets/cif/layouts/ifskill.json" );
 	const main = decodeAuthoredLayout( raw, [ "Create", "MainSkillWnd" ] );

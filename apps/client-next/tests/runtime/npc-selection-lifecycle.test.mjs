@@ -110,32 +110,37 @@ function fixture( kind = "npc", fortress = false ) {
 	return { game, sent, transport, entity, grant, vitalsGrant, select, snapshot };
 }
 
-test("a zero-capability NPC opens an empty talk pane, as native", () => {
-	// CPSMission_OnNpcSelectResponse0xB45A shows a CICNPC's pane on every
-	// grant and builds its rows from the word (5D9100): no bits, no rows.
+test("a zero-capability NPC is selected without a talk window, as native", () => {
+	// CPSMission_OnNpcSelectResponse0xB45A hides the NPC window (764F73) and
+	// CIFNPCTalk_CommitMenuRows shows it again only for a nonzero word
+	// (5D8FC3): a fortress guard or flag answered with word 0 stays a
+	// plain selection.
 	const f = fixture();
 	try {
 		f.select();
 		f.grant( NPC_GID, 0 );
 		const state = f.snapshot();
-		assert.equal( state.npcConversation.phase, "menu" );
-		assert.equal( state.targetCapabilities, undefined, "The pane carries no service rows" );
-		assert.equal( f.select( 2 ), null, "The visible pane suppresses a repeat selection" );
+		assert.equal( state.npcConversation.phase, "closed", "No talk window" );
+		assert.equal( state.target, NPC_GID, "The target stays selected" );
+		assert.equal( state.targetCapabilities, undefined, "No service rows" );
 	} finally {
 		f.game.dispose();
 	}
 });
 
-test("a teleport gate opens its talk pane whatever its grant word", () => {
-	// The CITeleportGate branch (0x7650b8) shows the pane with the gate
-	// caption as its greeting; the word only decides the rows.
-	const f = fixture( "teleport" );
-	try {
-		f.select();
-		f.grant( NPC_GID, 0 );
-		assert.equal( f.snapshot().npcConversation.phase, "menu" );
-	} finally {
-		f.game.dispose();
+test("a teleport gate opens its talk window only for a nonzero grant word", () => {
+	// The CITeleportGate branch (0x7650b8) commits through the same
+	// CIFNPCTalk_CommitMenuRows (765198), which shows the window again
+	// only for a nonzero word (5D8FC3).
+	for ( const { word, phase } of [ { word: 0, phase: "closed" }, { word: 0xc0, phase: "menu" } ] ) {
+		const f = fixture( "teleport" );
+		try {
+			f.select();
+			f.grant( NPC_GID, word );
+			assert.equal( f.snapshot().npcConversation.phase, phase, `word ${word}` );
+		} finally {
+			f.game.dispose();
+		}
 	}
 });
 
@@ -167,12 +172,31 @@ test("an unspawned target's talk pane follows the grant's shape", () => {
 	const vitals = Buffer.alloc( 14 );
 	vitals[0] = 1;
 	vitals[5] = 1;
-	assert.equal( talkPaneOpens( undefined, false, npc ), true, "The NPC arm always opens" );
+	assert.equal( talkPaneOpens( undefined, false, npc ), false, "The NPC arm with no capability shows no window" );
+	npc.writeUInt32LE( 1, 6 );
+	assert.equal( talkPaneOpens( undefined, false, npc ), true, "The NPC arm with a capability opens" );
 	assert.equal( talkPaneOpens( undefined, false, vitals ), false, "The vitals arm takes the monster rule" );
 	vitals.writeUInt32LE( 2, 10 );
 	assert.equal( talkPaneOpens( undefined, false, vitals ), true );
 	assert.equal( talkPaneOpens( "cos", false, vitals ), true, "A COS shares the monster rule" );
 	assert.equal( talkPaneOpens( "player", false, npc ), false, "A player never opens the pane" );
+});
+
+test("a fortress guard or flag granted no capability is selected without a talk window", () => {
+	// 5D8FC3: CommitMenuRows shows the NPC window again only for a nonzero
+	// capability word, so a CICGuard answered with word 0 opens nothing.
+	const npcArm = Buffer.alloc( 11 );
+	npcArm[0] = 1;
+	const vitalsArm = Buffer.alloc( 14 );
+	vitalsArm[0] = 1;
+	vitalsArm[5] = 1;
+	vitalsArm.writeUInt32LE( 5000, 6 );
+	assert.equal( talkPaneOpens( "npc", false, npcArm ), false, "NPC arm, word 0" );
+	assert.equal( talkPaneOpens( "npc", false, vitalsArm ), false, "vitals arm, word 0 after the HP" );
+	npcArm.writeUInt32LE( 0x1, 6 );
+	assert.equal( talkPaneOpens( "npc", false, npcArm ), true, "an NPC with a capability still talks" );
+	vitalsArm.writeUInt32LE( 0x1, 10 );
+	assert.equal( talkPaneOpens( "npc", false, vitalsArm ), true );
 });
 
 test("the Bandit Den gate's return-point grant alone opens the talk menu", () => {

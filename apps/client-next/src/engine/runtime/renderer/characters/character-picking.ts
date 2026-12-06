@@ -10,11 +10,14 @@ limb triangles, and 692680 keeps the nearest box hit.
 
 ===========================================================================
 */
-import type { CharacterActor } from "@/engine/contracts/character";
+import type { CharacterActor, CharacterModel } from "@/engine/contracts/character";
 import {
 	dropOccludedCandidates,
 	selectPickCandidate,
-	type PickCandidate
+	structureMeshDepth,
+	structurePickParts,
+	type PickCandidate,
+	type StructurePickPart
 } from "@/engine/foundation/animation/character-pick";
 import { pickVolume, pickVolumeDepth } from "@/engine/foundation/rendering/pick-volume";
 import type { PickBounds, PickRay } from "@/engine/foundation/rendering/picking";
@@ -50,13 +53,15 @@ export type PickQuery = {
 rayHits
 
 The rays that meet the volume bounds placed by matrix, with their depth
-and distance.
+and distance. With parts (a structure picked by its mesh), a ray inside
+the box hits only where it meets the structure's body.
 ================
 */
-function rayHits( rays: readonly PickRay[], bounds: PickBounds, matrix: Float32Array ) {
+function rayHits( rays: readonly PickRay[], bounds: PickBounds, matrix: Float32Array, parts?: StructurePickPart[] ) {
 	const hits: Hit[] = [];
 	for ( let r = 0; r < rays.length; r++ ) {
-		const ray = rays[r]!, depth = pickVolumeDepth( ray, bounds, matrix );
+		const ray = rays[r]!, boxDepth = pickVolumeDepth( ray, bounds, matrix );
+		const depth = boxDepth !== null && parts ? structureMeshDepth( ray, parts, matrix ) : boxDepth;
 		if ( depth === null ) continue;
 		hits.push( { ray: r, depth, distance: depth * hypot3( ray.delta[0]!, ray.delta[1]!, ray.delta[2]! ) } );
 	}
@@ -73,6 +78,23 @@ export function createCharacterPicking(
 	models: CharacterModels,
 	batches: CharacterBatches
 ) {
+	// A structure's pickable body, built once per model (structurePickParts).
+	const structureParts = new WeakMap<CharacterModel, StructurePickPart[]>();
+
+	/*
+	================
+	structurePartsOf
+	================
+	*/
+	function structurePartsOf( model: CharacterModel ): StructurePickPart[] {
+		let parts = structureParts.get( model );
+		if ( !parts ) {
+			parts = structurePickParts( model );
+			structureParts.set( model, parts );
+		}
+		return parts;
+	}
+
 	/*
 	================
 	drawnMatrices
@@ -167,7 +189,8 @@ export function createCharacterPicking(
 			for ( const actor of actors ) {
 				const matrix = drawn.get( actor.gid ), resource = models.get( actor.model );
 				if ( !pickable( actor, query, ride ) || !matrix || !resource ) continue;
-				const hits = rayHits( query.rays, models.pickVolumeOf( resource.model ), matrix );
+				const parts = actor.pickByMesh ? structurePartsOf( resource.model ) : undefined;
+				const hits = rayHits( query.rays, models.pickVolumeOf( resource.model ), matrix, parts );
 				if ( hits.length ) candidates.push( { actor, matrix, model: resource.model, hits } );
 			}
 			const visible = query.visible;

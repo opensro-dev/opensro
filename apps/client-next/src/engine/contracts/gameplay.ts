@@ -472,7 +472,9 @@ export type GameplayCommand =
 	// A package window button (count-job.ts rowAdmission): one row's use.
 	| { readonly kind: "count-job-use"; readonly packageRefObjId: number; readonly itemRefObjId: number; }
 	| { readonly kind: "mount"; readonly gid: number; }
-	| { readonly kind: "pickup"; readonly gid: number; }
+	// world: sent by a world click (698740), which also takes an armed
+	// siege manual's previews down; a window's or a macro's never does.
+	| { readonly kind: "pickup"; readonly gid: number; readonly world?: boolean; }
 	// The pickup shortcut: the worker chooses the item (pickup-nearest.ts).
 	| { readonly kind: "pickup-nearest"; }
 	// Auto Select: the worker chooses the monster (select-nearest.ts).
@@ -481,6 +483,9 @@ export type GameplayCommand =
 	// (player-attack.ts). Sent before the click's select.
 	| { readonly kind: "player-interact"; readonly gid: number; readonly alt: boolean; }
 	| { readonly kind: "cos-interact"; readonly gid: number; readonly alt: boolean; }
+	// A click on a fortress structure or guard: the worker decides whether
+	// it attacks (player-attack.ts siegeTargetAttack). Sent before the select.
+	| { readonly kind: "siege-interact"; readonly gid: number; readonly ctrl: boolean; }
 	| {
 		readonly kind: "release-target";
 	}
@@ -497,6 +502,8 @@ export type GameplayCommand =
 	| {
 		readonly kind: "select";
 		readonly gid: number;
+		// world: as pickup's.
+		readonly world?: boolean;
 	}
 	| {
 		readonly kind: "attack";
@@ -1166,6 +1173,13 @@ export interface GameplayState extends MoverPublication {
 	// routes the ground click through it. Cleared by the placement, the
 	// explicit cancel, or the row leaving or changing.
 	readonly summonFlowerPlacement?: {
+		readonly slot: number;
+		readonly refObjId: number;
+	} | null;
+	// The bag row of a fortress tablet, guard scroll or flag waiting for
+	// its ground click (560B1F CGInterface_SetGroundTargetingMode, see
+	// siege-tablet.ts). The main thread routes the click as the flower's.
+	readonly siegeGroundPlacement?: {
 		readonly slot: number;
 		readonly refObjId: number;
 	} | null;
