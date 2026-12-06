@@ -25,7 +25,9 @@ load
 async function load( entry ) {
 	return import( sourceFileUrl( entry ).href );
 }
-const { costumeArmsAway, visualChangeAvatars } = await load( "src/engine/foundation/animation/visual-changes.ts" );
+const { costumeArmsAway, spiritCostumeAvatars, visualChangeAvatars } = await load(
+	"src/engine/foundation/animation/visual-changes.ts"
+);
 const { assembleEquipmentAppearance } = await load( "src/engine/foundation/animation/equipment-appearance.ts" );
 const { castAnimating } = await load( "src/engine/foundation/animation/auxiliary-motion.ts" );
 const { selectAvatarOverride } = await load( "src/engine/foundation/animation/avatar-override.ts" );
@@ -43,6 +45,18 @@ test("a lent skill's buff dresses its own caster alone, and only while attached"
 	assert.equal( visualChangeAvatars( CASTER, [ { gid: CASTER, skill: 1 } ], VISUAL_CHANGES ), undefined );
 	assert.equal( visualChangeAvatars( CASTER, [], VISUAL_CHANGES ), undefined );
 	assert.equal( visualChangeAvatars( CASTER, attached, undefined ), undefined );
+});
+
+test("a worn Spirit's costume is known from its lent skills before any buff lands", () => {
+	// #5820: the warm list is built from the lent skills alone, so the
+	// pieces are resident when the buff attaches and the skin swaps.
+	const rows = spiritCostumeAvatars( [ 1, SKILL ], VISUAL_CHANGES );
+	assert.deepEqual( rows.map( row => row.refObjId ), [ HAT, BODY ] );
+	assert.deepEqual( rows[0], { slot: 0, refObjId: HAT, typeFlags: 0, plus: 0 } );
+	assert.equal( spiritCostumeAvatars( [ 1 ], VISUAL_CHANGES ), undefined );
+	assert.equal( spiritCostumeAvatars( [], VISUAL_CHANGES ), undefined );
+	assert.equal( spiritCostumeAvatars( undefined, VISUAL_CHANGES ), undefined );
+	assert.equal( spiritCostumeAvatars( [ SKILL ], undefined ), undefined );
 });
 
 test("the costume selects the transformation set, and its removal returns the native set", () => {

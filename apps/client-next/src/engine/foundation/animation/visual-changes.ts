@@ -43,6 +43,32 @@ export function visualChangeAvatars(
 
 /*
 ================
+spiritCostumeAvatars
+
+The costume rows a worn Spirit's lent skills can put on its wearer, or
+undefined while none of them dresses. visualChangeAvatars answers for
+an attached buff; this answers before the buff, from the lent skills
+alone, so the wearer can warm the pieces while the Spirit is merely
+worn and the skin swaps the moment the buff lands instead of a load
+later (#5820, the suit rule in suit-socket.ts).
+================
+*/
+export function spiritCostumeAvatars(
+	spiritSkills: readonly number[] | undefined,
+	visualChanges: Readonly<Record<string, readonly number[]>> | undefined
+): { slot: number; refObjId: number; typeFlags: number; plus: number; }[] | undefined {
+	if ( !visualChanges || !spiritSkills ) return undefined;
+	const rows: { slot: number; refObjId: number; typeFlags: number; plus: number; }[] = [];
+	for ( const skill of spiritSkills ) {
+		for ( const refObjId of visualChanges[String( skill )] ?? [] ) {
+			rows.push( { slot: 0, refObjId, typeFlags: 0, plus: 0 } );
+		}
+	}
+	return rows.length ? rows : undefined;
+}
+
+/*
+================
 costumeArmsAway
 
 Whether a costume puts its wearer's hand items away: while the Spirit's
