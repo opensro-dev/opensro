@@ -557,12 +557,28 @@ test("the journal keeps sixty-four frames per error while it listens, and restor
 	assert.equal( Error.stackTraceLimit, 10 );
 });
 
-test("a rejected non-error files as a rejection with no frames", t => {
+test("a rejected non-error files as a rejection with its shape and no frames", t => {
 	const { page, filed } = incidentPage( t );
 	const event = new Event( "unhandledrejection" );
 	Object.assign( event, { reason: "secret text" } );
 	page.window.dispatchEvent( event );
-	assert.deepEqual( filed, [ { message: "Rejection", frames: [], foreign: false } ] );
+	assert.deepEqual( filed, [ { message: "Rejection (string)", frames: [], foreign: false } ] );
+	assert.ok( !JSON.stringify( filed ).includes( "secret" ), "never the reason's text" );
+});
+
+test("a rejection names an engine event's class and type, never a page class's name", t => {
+	const { page, filed } = incidentPage( t );
+	class SecretPageClass {}
+	for ( const reason of [ new Event( "error" ), new SecretPageClass(), undefined ] ) {
+		const event = new Event( "unhandledrejection" );
+		Object.assign( event, { reason } );
+		page.window.dispatchEvent( event );
+	}
+	assert.deepEqual( filed.map( row => row.message ), [
+		"Rejection (Event: error)",
+		"Rejection (object)",
+		"Rejection (undefined)"
+	] );
 });
 
 test("a storm of distinct failures files at most the kept eight", t => {
