@@ -21,7 +21,6 @@ import hashlib
 import json
 from pathlib import Path
 
-from core import key_refusal
 from core.sro_paths import tree_state_root
 from variant import variant_blobs
 from variant import variant_codec
@@ -44,9 +43,6 @@ EMPTY_STATE = hashlib.sha256(f"sro-variant-steps/{JOURNAL_VERSION}".encode("asci
 # asked the published-identity pin has PIN_PART (Runner.key_parts), so
 # every other step keeps the key it had.
 KEY_PARTS = ("arguments", "later", "code", "sources", "state")
-# The name the shared key refusal (core/key_refusal.py) reports for this
-# builder: variant_keys composes its parts and digests them here (#5569).
-KEY_BUILDER = "variant_keys"
 PIN_PART = "pin"
 PIN_PREFIX = "pin:"
 # The part that names the tree in front of a step: unknown for a step
@@ -138,11 +134,6 @@ def lay_row(state: dict, owners: dict, index: int, relative: str, sha: str | Non
 # A step's key from its name and its key parts, in a fixed order.
 # ================
 def parts_key(name: str, parts: dict) -> str:
-	# A part keys what the step read, never where (#5569).
-	for part in KEY_PARTS:
-		key_refusal.refuse_key_part(KEY_BUILDER, parts[part])
-	if PIN_PART in parts:
-		key_refusal.refuse_key_part(KEY_BUILDER, parts[PIN_PART])
 	ordered = [name] + [parts[part] for part in KEY_PARTS]
 	if PIN_PART in parts:
 		ordered.append(PIN_PREFIX + parts[PIN_PART])

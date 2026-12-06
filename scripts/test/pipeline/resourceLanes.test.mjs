@@ -26,7 +26,7 @@ import { fileURLToPath } from "node:url";
 
 import * as resourceLanes from "../../build/resourceLanes.mjs";
 import { RESOURCE_BUILD_STEPS } from "../../build/resourceBuild.mjs";
-import { codeClosure, exportsCodeHash, SETTINGS_TABLE } from "../../build/shared/codeStamp.mjs";
+import { codeClosure, exportsCodeHash } from "../../build/shared/codeStamp.mjs";
 
 const BUILD_ROOT = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), "../../build" );
 const LANES_MODULE = path.join( BUILD_ROOT, "resourceLanes.mjs" );
@@ -72,12 +72,7 @@ async function calledSteps( lane ) {
 
 test("the build has its eight lanes, each with a key of its own", async () => {
 	const keys = [];
-	// The keys the lanes run under: the memo stops the settings table
-	// (laneMemo.mjs CODE_STOPS), whose answers are a lane part of their
-	// own, so the table's bytes are no part of these keys (#5569).
-	for ( const lane of lanes() ) {
-		keys.push( await exportsCodeHash( resourceLanes.laneSeeds( lane ), undefined, [ SETTINGS_TABLE ] ) );
-	}
+	for ( const lane of lanes() ) keys.push( await exportsCodeHash( resourceLanes.laneSeeds( lane ) ) );
 	assert.equal( keys.length, LANE_COUNT );
 	assert.equal( new Set( keys ).size, LANE_COUNT, "no two lanes reach the same code" );
 });

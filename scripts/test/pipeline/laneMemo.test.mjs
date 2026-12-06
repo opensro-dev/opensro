@@ -207,14 +207,6 @@ test("a lane keyed on a computed digest replays while it holds and runs when it 
 	assert.match( logs.at( -1 ), /roots changed/ );
 });
 
-test("a lane whose computed key is a path is refused, naming the lane memo", async t => {
-	const { memo, module } = await laneFixture( t );
-	const counter = { runs: 0 };
-	const inputs = { seeds: seedsOf( module ), key: async () => "C:\\builds\\shared-tree" };
-	await assert.rejects( memo().lane( "lane", inputs, produce( counter ) ), /laneMemo: key part refused/ );
-	assert.equal( counter.runs, 0, "a refused key must not run the lane" );
-});
-
 test("a record written before folder keys replays and learns them; a moved folder then names itself", async t => {
 	const { memo, module, logs } = await laneFixture( t );
 	const counter = { runs: 0 }, inputs = { seeds: seedsOf( module ) };

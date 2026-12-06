@@ -54,7 +54,6 @@ import { resolveMainCheckout } from "../../../scripts/lib/generatedRoot.mjs";
 import { checkJobLimit, memoryBudgetMB } from "../../../scripts/lib/memoryBudget.mjs";
 import { pruneRecordFiles, recordFiles, recordsPath, statsPath as statsFilePath } from "./lib/test-cache-files.mjs";
 import { LOCATION_VARIABLES, cacheRoots, decodeTarget, encodeTarget } from "./lib/test-cache-ids.mjs";
-import { refuseKeyPart } from "../../../scripts/build/shared/keyRefusal.mjs";
 import { logPathFor } from "./lib/test-input-recorder.mjs";
 
 // 2: checkout-relative input ids, and the stat memo split from the records.
@@ -81,9 +80,6 @@ const watchdogUrl = pathToFileURL( path.join( clientRoot, "tools/lib/test-proces
 // The environment a test can see beyond its files. SRO_NATIVE_ACTION_ORACLE
 // opts action-schedule.test.mjs into its native oracle; it has no settings row.
 const ENV_KEYS = [ "TZ", "LANG", "NODE_ENV", "SRO_NATIVE_ACTION_ORACLE" ];
-// The name the shared key refusal (keyRefusal.mjs) reports for this
-// builder: the client test-cache key (cacheKey, #5569).
-const KEY_BUILDER = "client test-cache";
 // Parallel stats: more pool threads than the default four, and enough
 // requests in flight to keep them busy. Set before the pool first starts.
 const PREFETCH_WORKERS = 64;
@@ -249,8 +245,6 @@ function cacheKey() {
 	const env = Object.fromEntries(
 		ENV_KEYS.filter( key => key in process.env ).map( key => [ key, process.env[key] ] )
 	);
-	// A value naming a place instead of content is no key part (#5569).
-	for ( const value of Object.values( env ) ) refuseKeyPart( KEY_BUILDER, value );
 	// A location's path is no test input: the files under it are recorded
 	// by content, relative to its tree. Whether it is set is one: code
 	// branches on it. Blank counts as unset, as its readers trim it.
