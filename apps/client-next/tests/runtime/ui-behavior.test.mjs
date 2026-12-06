@@ -31,11 +31,7 @@ const { createUiAssets } = await load( "src/engine/runtime/ui/resources/resource
 const { topmostControlAt } = await load( "src/engine/foundation/ui/hit-test.ts" );
 const { panelCloseId } = await load( "src/engine/foundation/ui/panels.ts" );
 const { COLLECTION_BOOK_CLOSE_ID } = await load( "src/engine/runtime/ui/hud/collection-book-view.ts" );
-const { systemMenuHeight } = await load( "src/engine/foundation/ui/system-menu.ts" );
-// The Title row (#3502) stands in every System menu, like a native row; a
-// fixture with no other row switched on draws that one extra row.
-const STANDING_MENU_ROWS = 1;
-const SYSTEM_MENU_HEIGHT = systemMenuHeight( STANDING_MENU_ROWS );
+const { SYSTEM_MENU_HEIGHT } = await load( "src/engine/foundation/ui/system-menu.ts" );
 const { refreshNameColor } = await load( "src/engine/foundation/gameplay/name-color.ts" );
 const { createGameplay } = await load( "src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts" );
 const { createQuests } = await load( "src/engine/runtime/simulation/worker/session/world/gameplay/quests/quests.ts" );
@@ -1423,7 +1419,7 @@ test("a new inventory icon keeps the previous popup visible and navigation avail
 	}
 });
 
-test("System menu inserts Experimental and Title below Options using the authored buttons", () => {
+test("System menu inserts only Experimental below Options using the authored buttons", () => {
 	const f = uiFixture();
 	try {
 		for ( let t = 0; t < 1200; t += 100 ) f.ui.step( f.state, t );
@@ -1434,6 +1430,7 @@ test("System menu inserts Experimental and Title below Options using the authore
 				"open-window:Option",
 				"open-window:Experimental",
 				"open-window:Title",
+				"toggle-window:Title",
 				"open-window:Game Guide",
 				"system-restart",
 				"system-exit"
@@ -1442,14 +1439,14 @@ test("System menu inserts Experimental and Title below Options using the authore
 		assert.deepEqual( buttons.map( c => c.label ), [
 			"Option",
 			"Experimental",
-			"Title",
 			"Help",
 			"Restart",
 			"Exit"
 		] );
 		assert.deepEqual(
 			buttons.map( c => c.rect ),
-			[ 368, 402, 436, 470, 504, 538 ].map( y => [ 724, y, 152, 24 ] )
+			// The 246-high menu centres at (900 - 246) / 2 = 327; rows from +58, 0x22 apart.
+			[ 385, 419, 453, 487, 521 ].map( y => [ 724, y, 152, 24 ] )
 		);
 		assert.ok( !scene.controls.some( c => c.id === "disconnect" || c.id === "logout" ) );
 		f.ui.event( { kind: "activate", id: "system-restart" } );

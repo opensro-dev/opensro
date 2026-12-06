@@ -634,11 +634,22 @@ Tall portrait phones and the desktop are untouched.
 }
 
 /*
-The consignment market's button (port-only, SRO_CONSIGNMENT): first in the
-FPS chip, gilded and fully opaque so it reads as a game button, not a
-developer tool.
+The Features button and its dropdown (port-only, #5856): first in the FPS
+chip, gilded and fully opaque so it reads as a game button, not a developer
+tool. The dropdown hangs right-aligned below the chip in the native windows'
+dark bronze, one row per window, with a gold rail on the open ones and a red
+dot on the ones waiting for the player.
 */
-.sro-market-toggle {
+.sro-features-menu {
+	position: relative;
+	display: inline-flex;
+	pointer-events: auto;
+}
+.sro-features-menu[hidden] {
+	display: none;
+}
+.sro-features-menu__toggle {
+	position: relative;
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
@@ -648,23 +659,15 @@ developer tool.
 	color: #fcd264;
 	opacity: 1;
 	box-shadow: 0 0 6px rgba(252, 210, 100, 0.35);
+	transition: background 120ms ease, color 120ms ease, box-shadow 120ms ease;
 }
-.sro-market-toggle:hover,
-.sro-market-toggle[aria-pressed="true"] {
+.sro-features-menu__toggle:hover,
+.sro-features-menu[data-open="true"] .sro-features-menu__toggle {
 	background: linear-gradient(#7a5a1c, #3c2a0a);
 	color: #fff2c4;
+	box-shadow: 0 0 9px rgba(252, 210, 100, 0.55);
 }
-.sro-market-toggle[hidden] {
-	display: none;
-}
-/*
-The attendance calendar's button (port-only, #3255): the market button's
-gilding, with a red dot in its corner while today is not checked in.
-*/
-.sro-attendance-toggle {
-	position: relative;
-}
-.sro-attendance-toggle__dot {
+.sro-features-menu__badge {
 	position: absolute;
 	top: 1px;
 	right: 1px;
@@ -674,6 +677,99 @@ gilding, with a red dot in its corner while today is not checked in.
 	background: #ff4a3a;
 	box-shadow: 0 0 3px rgba(255, 74, 58, 0.8);
 }
-.sro-attendance-toggle__dot[hidden] {
+.sro-features-menu__badge[hidden] {
 	display: none;
+}
+.sro-features-menu__list {
+	position: absolute;
+	top: calc(100% + 6px);
+	left: 0;
+	min-width: 196px;
+	padding: 4px;
+	border: 1px solid rgba(202, 165, 82, 0.7);
+	border-radius: 4px;
+	background: linear-gradient(rgba(34, 26, 14, 0.96), rgba(14, 11, 7, 0.96));
+	box-shadow: 0 6px 18px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 230, 160, 0.12);
+	color: #e8d9b0;
+	font: 12px/1.2 "Segoe UI", Tahoma, Verdana, sans-serif;
+	transform-origin: top left;
+	animation: sro-features-menu-in 110ms ease-out;
+}
+.sro-features-menu__list[hidden] {
+	display: none;
+}
+@keyframes sro-features-menu-in {
+	from {
+		opacity: 0;
+		transform: translateY(-4px) scale(0.98);
+	}
+	to {
+		opacity: 1;
+		transform: none;
+	}
+}
+.sro-features-menu__heading {
+	padding: 3px 8px 5px;
+	margin-bottom: 3px;
+	border-bottom: 1px solid rgba(202, 165, 82, 0.3);
+	color: #cba85e;
+	font-size: 10px;
+	font-weight: 700;
+	letter-spacing: 0.12em;
+	text-transform: uppercase;
+}
+.sro-features-menu__items {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	max-height: min(70vh, 420px);
+	overflow-y: auto;
+}
+.sro-features-menu__item {
+	position: relative;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+	padding: 5px 8px 5px 10px;
+	border: 0;
+	border-radius: 3px;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+.sro-features-menu__item:hover,
+.sro-features-menu__item:focus-visible {
+	outline: none;
+	background: linear-gradient(90deg, rgba(122, 90, 28, 0.75), rgba(60, 42, 10, 0.35));
+	color: #fff2c4;
+}
+.sro-features-menu__item[data-open="true"]::before {
+	content: "";
+	position: absolute;
+	left: 2px;
+	top: 5px;
+	bottom: 5px;
+	width: 3px;
+	border-radius: 2px;
+	background: #fcd264;
+}
+.sro-features-menu__icon {
+	display: inline-flex;
+	flex-shrink: 0;
+	color: #fcd264;
+}
+.sro-features-menu__label {
+	flex: 1;
+	white-space: nowrap;
+}
+.sro-features-menu__dot {
+	flex-shrink: 0;
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background: #ff4a3a;
+	box-shadow: 0 0 4px rgba(255, 74, 58, 0.8);
 }

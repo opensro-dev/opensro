@@ -97,6 +97,8 @@ const PAGER_HEIGHT = 12;
 const GENDER_WIDTHS = [ 28, 38, 48 ] as const;
 const GENDER_GAP = 2;
 const GENDER_HEIGHT = 16;
+// A pair key holding a male (bit 0) and a female (bit 1) package.
+const BOTH_SIDES = 3;
 // The scrolled row's arrows (the pager's 36x12 art): centred on the
 // 78..102 tab row, the next arrow ending one pixel inside the goods
 // area's right edge (543, the cards' margin), the previous one 4 pixels
@@ -485,9 +487,12 @@ renewalGoodsCells
 The goods grid's cells, in reading order, for one filtered offer list:
 each cell holds an index into offers, or -1 for an empty cell. A
 gendered pair shares one row, male on the left and female on the right,
-in the order the pair first appears; a partner the list lacks leaves its
-cell empty, so no later row shifts. Offers without a sex flow two to a
-row, after the pair rows they appear among. INFERENCE: no v1.188 binary
+in the order the pair first appears. An outfit whose partner the list
+does not hold at all flows like an offer without a sex: the retail
+custom avatar shelf splits one list over three tabs, and its second tab
+(MALL_AVATAR_BOARD_CU_2) holds only female packages, so pairing them drew
+one right-hand column beside an empty one (#5856). Offers without a
+partner flow two to a row, after the pair rows they appear among. INFERENCE: no v1.188 binary
 is at hand; the later mall's avatar pages show each outfit's two
 packages side by side, row by row.
 
@@ -527,14 +532,21 @@ export function renewalGoodsCells(
 		if ( !written ) return null;
 		return { key: text.slice( 0, written.index ).trim().toLowerCase(), side: written[1] === "M" ? 0 : 1 };
 	};
+	// The sides each pair key holds in this list: only a key holding both
+	// pairs up.
+	const sides = new Map<string, number>();
+	const pairs = offers.map( offer => pairOf( offer.name ) );
+	for ( const pair of pairs ) {
+		if ( pair ) sides.set( pair.key, (sides.get( pair.key ) ?? 0) | (1 << pair.side) );
+	}
 	const cells: number[] = [];
 	// Every row each pair key opened, oldest first: a partner fills the
 	// earliest row still missing its sex.
 	const pairRows = new Map<string, number[]>();
 	let open = -1;
 	for ( let index = 0; index < offers.length; index++ ) {
-		const pair = pairOf( offers[index]!.name );
-		if ( !pair ) {
+		const pair = pairs[index];
+		if ( !pair || sides.get( pair.key ) !== BOTH_SIDES ) {
 			// An ungendered offer takes the open half of the last plain row,
 			// or starts a new row.
 			if ( open >= 0 ) {

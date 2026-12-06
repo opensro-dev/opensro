@@ -96,11 +96,14 @@ own DDJ images are authored at sizes like 300x200, and WebGPU samples
 those as they are. A block format needs whole blocks (WebGPU's rule) or
 a power of two, which keeps the small 1x1 and 2x2 chains the character
 lane already ships; the UI upload decodes on the CPU any that are not
-whole blocks.
+whole blocks. A single level takes any rectangle as well: both uploads
+(device/ui.ts, device/images.ts) decode an extent that is not whole
+blocks to RGBA, and retail ships such icons (the Attuma and Seth avatar
+icons are 32x30 DXT5, #5856).
 ================
 */
-function admissibleExtent( format: NativeTexture["format"], width: number, height: number ): boolean {
-	if ( !nativeTextureBlockBytes( format ) ) return true;
+function admissibleExtent( format: NativeTexture["format"], width: number, height: number, levels: number ): boolean {
+	if ( !nativeTextureBlockBytes( format ) || levels === 1 ) return true;
 	const wholeBlocks = width % BLOCK_SIDE === 0 && height % BLOCK_SIDE === 0;
 	return wholeBlocks || ((width & (width - 1)) === 0 && (height & (height - 1)) === 0);
 }
@@ -122,7 +125,8 @@ export function validateNativeTexture( texture: NativeTexture ): number {
 	// object lane still publishes full chains; its build validates that.
 	if (
 		!Number.isInteger( width ) || !Number.isInteger( height ) || width < 1 || height < 1 ||
-		width > MAX_DIMENSION || height > MAX_DIMENSION || !admissibleExtent( texture.format, width, height ) ||
+		width > MAX_DIMENSION || height > MAX_DIMENSION ||
+		!admissibleExtent( texture.format, width, height, levels.length ) ||
 		levels.length < 1 || levels.length > 1 + Math.floor( Math.log2( Math.max( width, height ) ) )
 	) throw Error( "Invalid native texture dimensions or mip count" );
 	let bytes = 0;
@@ -203,7 +207,7 @@ export function decodeNativeTexture( bytes: Uint8Array ): NativeTexture {
 	const full = 1 + Math.floor( Math.log2( Math.max( width, height ) ) );
 	if (
 		width < 1 || height < 1 || width > MAX_DIMENSION || height > MAX_DIMENSION ||
-		!admissibleExtent( format, width, height ) || count < 1 || count > full
+		!admissibleExtent( format, width, height, count ) || count < 1 || count > full
 	) {
 		throw Error( "Invalid native texture dimensions or mip count" );
 	}

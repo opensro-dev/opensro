@@ -179,28 +179,23 @@ export interface ExperimentalOptions {
 	// lists every unique's alive/dead state and last kill from the shard's
 	// feed (0x3FC4/0x3FC5, server SRO_UNIQUE_STATUS), and alerts - in game,
 	// and in the browser once allowed - when a marked unique spawns or
-	// dies. Off unless turned on, so each player opts in.
+	// dies. On by default (owner, 2026-12-06, #5856): its Features menu
+	// entry; off by the player's choice.
 	readonly uniqueStatus: boolean;
 	// Port-only, not native: the Unique History window (unique-history-hud.ts)
 	// lists the shard's latest unique kills from its answer (0x3FDA, server
 	// SRO_UNIQUE_HISTORY), asked for when the window opens (0x7FDA). The row
-	// adds its Main Menu entry; with the shard's flag off no answer comes and
-	// the window only waits. Off unless turned on, so each player opts in.
+	// adds its Features menu entry; with the shard's flag off no answer comes
+	// and the window only waits. On by default (owner, 2026-12-06, #5856).
 	readonly uniqueHistory: boolean;
 	// Port-only, not native: the Dynamic Ranking window (dynamic-ranking-hud.ts)
 	// lists the shard's top players by level and unique kills from its
 	// answer (0x3FDC, server SRO_DYNAMIC_RANKING), asked for when the
 	// window opens, a board is picked, and while it stays open (0x7FDC).
-	// The row adds its Main Menu entry; with the shard's flag off no
-	// answer comes and the window only waits. Off unless turned on, so
-	// each player opts in.
+	// The row adds its Features menu entry; with the shard's flag off no
+	// answer comes and the window only waits. On by default (owner,
+	// 2026-12-06, #5856).
 	readonly dynamicRanking: boolean;
-	// Port-only, not native: the Consignment Market (market-hud.ts) sells
-	// while the seller is offline (server SRO_CONSIGNMENT). The row adds
-	// its System menu entry; the window itself also opens from its button
-	// beside FPS, the K key and a storage keeper, all of which the shard's
-	// own switch already gates. Off unless turned on, so each player opts in.
-	readonly consignmentMarket: boolean;
 	// Port-only, not native: holding V (UIIT_STT_USER_MOSTER_BLIND) also
 	// hides other players' pets and transports. The original hides only
 	// monsters and players (8602C0, 85E550): a COS draws through its owner
@@ -369,28 +364,23 @@ export interface ExperimentalOptions {
 	// 2026-11-21: the macro ships on in the next release).
 	readonly sroMacro: boolean;
 	// Port-only, not native (#3532): the Event Calendar window over the
-	// public schedule feed (#3520). Off unless turned on; off, the System
-	// menu has no calendar entry and the window never opens.
+	// public schedule feed (#3520). On by default (owner, 2026-12-06,
+	// #5856); off, the Features menu has no calendar entry of its own.
 	readonly eventCalendar: boolean;
-	// Port-only, not native (#4962): the Main Menu entries (Event
-	// Schedule, Achievements, Changelog). Off unless turned on; off, the
-	// menu offers none of them. The server sides it with SRO_MAIN_MENU;
-	// with that off the entries stay absent whatever this row says.
+	// Port-only, not native (#4962): the Features menu's Achievements and
+	// Changelog entries (and its Event Calendar entry). On by default
+	// (owner, 2026-12-06, #5856); off, the menu offers none of them. The
+	// server sides it with SRO_MAIN_MENU; with that off the entries stay
+	// absent whatever this row says.
 	readonly mainMenu: boolean;
-	// Port-only, not native (#4959): the Main Menu's Grant Name entry,
-	// opening the Title window. Off unless turned on; off, the menu
-	// lists no entry and no title choice can be sent from it. The
-	// server sides it with SRO_GRANT_NAME; with that off the entry
-	// stays absent whatever this row says.
-	readonly grantName: boolean;
 	// Port-only, not native (#3530): the Job Honor Rank window over the
-	// honor feed. Off unless turned on; off, the System menu has no
+	// honor feed. On by default (owner, 2026-12-06, #5856); off, the Features menu has no
 	// honor entry and the window never opens. The server sides it with
 	// SRO_JOB_HONOR; with that off nothing is ever sent.
 	readonly jobHonor: boolean;
 	// Port-only, not native (#3255): the Attendance Calendar window over
 	// the attendance feed. On by default (owner, 2026-12-05); off by the
-	// player's choice, the System menu has
+	// player's choice, the Features menu has
 	// no attendance entry, the window never opens and no 0x7FD2 is ever
 	// sent. The server sides it with SRO_ATTENDANCE; with that off no
 	// 0x3FD2 arrives and the window only waits.
@@ -565,14 +555,18 @@ Only an explicit true enables a toggle, except smoothCamera, enchantSparks,
 compressedTextures, jobKillNotices, dropPlusNotices,
 breakNotices, highlightEventNotices, exchangeClickShortcuts, noticeLinks, chatItemLinks, shortNotices,
 petClickOpensWindow, touchInspect, uniqueSpawnPoints, phoneRenderCap, webTransport, eventChatTab, transportAutoPotion,
-christmasCarols, staffNameplateFx and sroMacro (owners, 2026-11-15, 2026-11-28 and 2026-11-21: on by default, off by the player's choice), and attendanceCalendar (owner, 2026-12-05, #3255), which only an explicit false turns off.
+christmasCarols, staffNameplateFx and sroMacro (owners, 2026-11-15, 2026-11-28 and 2026-11-21: on by default, off by the player's choice), attendanceCalendar (owner, 2026-12-05, #3255), and the Features menu's rows
+eventCalendar, uniqueStatus, uniqueHistory, dynamicRanking, jobHonor and mainMenu
+(owner, 2026-12-06, #5856), which only an explicit false turns off.
 The pickup filter's kinds (petFilterGold and its siblings) also only turn off
 explicitly, and are read only while petPickupFilter is on.
 Missing or invalid render scales restore full resolution, missing or
 invalid UI sizes the native 100, and a missing or invalid
 other-player-effects step (#3921) restores all; legacy Video
 settings cannot enable scaling. Keys of retired rows (terrainRelief and texturedHorizon, removed at the owner's
-request on 2026-10-11; plusSevenNotices, retired with the +7 notices in #3681)
+request on 2026-10-11; plusSevenNotices, retired with the +7 notices in #3681;
+consignmentMarket and grantName, whose System and Main Menu entries the Features
+menu replaced, #5856)
 are never read, so a saved preference holding them loads cleanly and every
 other row keeps its saved choice.
 ================
@@ -620,10 +614,9 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		breakNotices: record.breakNotices !== false,
 		highlightEventNotices: record.highlightEventNotices !== false,
 		uniqueDamageRank: enabled( "uniqueDamageRank" ),
-		uniqueStatus: enabled( "uniqueStatus" ),
-		uniqueHistory: enabled( "uniqueHistory" ),
-		dynamicRanking: enabled( "dynamicRanking" ),
-		consignmentMarket: enabled( "consignmentMarket" ),
+		uniqueStatus: record.uniqueStatus !== false,
+		uniqueHistory: record.uniqueHistory !== false,
+		dynamicRanking: record.dynamicRanking !== false,
 		vHidesCompanions: enabled( "vHidesCompanions" ),
 		exchangeClickShortcuts: record.exchangeClickShortcuts !== false,
 		noticeLinks: record.noticeLinks !== false,
@@ -657,10 +650,9 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		silkHistory: enabled( "silkHistory" ),
 		mallCategories: enabled( "mallCategories" ),
 		sroMacro: record.sroMacro !== false,
-		eventCalendar: enabled( "eventCalendar" ),
-		mainMenu: enabled( "mainMenu" ),
-		grantName: enabled( "grantName" ),
-		jobHonor: enabled( "jobHonor" ),
+		eventCalendar: record.eventCalendar !== false,
+		mainMenu: record.mainMenu !== false,
+		jobHonor: record.jobHonor !== false,
 		attendanceCalendar: record.attendanceCalendar !== false,
 		maintenanceNotice: enabled( "maintenanceNotice" ),
 		v1696Interface: enabled( "v1696Interface" ),

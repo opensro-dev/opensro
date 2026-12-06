@@ -202,9 +202,9 @@ test("the gameplay worker publishes the feed and stays dark without frames", () 
 	game.dispose();
 });
 
-test("the Experimental row is off by default", () => {
-	assert.equal( experimentalOptions( {} ).uniqueStatus, false );
-	assert.equal( experimentalOptions( { uniqueStatus: true } ).uniqueStatus, true );
+test("the Experimental row is on by default (owner, #5856)", () => {
+	assert.equal( experimentalOptions( {} ).uniqueStatus, true );
+	assert.equal( experimentalOptions( { uniqueStatus: false } ).uniqueStatus, false );
 });
 
 test("the tabs filter and order the rows", () => {
@@ -702,14 +702,12 @@ test("the production UI draws no window while the Experimental row is off", t =>
 	} );
 	settle( 4 );
 	// The menu carries no entry, so the window can never be opened.
-	f.ui.event( { kind: "activate", id: "open-window:System" } );
-	settle( 2 );
-	assert.ok( !f.hasText( "Unique Status" ) );
+	assert.ok( !(settle( 2 ).featureMenu ?? []).some( ( entry ) => entry.id === "toggle-window:Unique Status" ) );
 	assert.ok( !settle( 1 ).controls.some( ( control ) => control.id === "close-window:Unique Status" ) );
 	assert.ok( !f.hasText( "Tiger Girl" ) );
 });
 
-test("the System menu lists both port-only rows together", t => {
+test("the Features menu lists both port-only entries together", t => {
 	const { f } = statusFixture( true, { eventCalendar: true } );
 	t.after( () => f.dispose() );
 	let now = 0;
@@ -723,13 +721,12 @@ test("the System menu lists both port-only rows together", t => {
 		uniqueStatus: { serverNowMs: 1_700_000_300_000, rows: [ ALIVE_A, DEAD_C ], revision: 1 }
 	} );
 	settle( 4 );
-	f.ui.event( { kind: "activate", id: "open-window:System" } );
-	settle( 2 );
-	// Both entries stack in the menu while both rows are on.
-	assert.ok( f.hasText( "Event Calendar" ) );
-	assert.ok( f.hasText( "Unique Status" ) );
+	// Both entries list while both rows are on.
+	const ids = (settle( 2 ).featureMenu ?? []).map( ( entry ) => entry.id );
+	assert.ok( ids.includes( "toggle-window:Event Calendar" ) );
+	assert.ok( ids.includes( "toggle-window:Unique Status" ) );
 	// Its entry opens the Unique Status window.
-	f.ui.event( { kind: "activate", id: "open-window:Unique Status" } );
+	f.ui.event( { kind: "activate", id: "toggle-window:Unique Status" } );
 	settle( 2 );
 	assert.ok( f.hasText( "Tiger Girl" ) );
 	assert.ok( settle( 1 ).controls.some( ( control ) => control.id === "close-window:Unique Status" ) );

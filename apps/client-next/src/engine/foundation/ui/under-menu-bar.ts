@@ -43,7 +43,8 @@ export const MENU_ROWS = [
 		icon: "ub_new_icon_collection",
 		target: "open-window:Collection Book"
 	},
-	{ id: 127, textKey: "UIIT_STT_TOGGLE_TITLE", icon: "title/title_menuicon", target: null },
+	// CNIFUnderMenuBar's handler (E37E90) shows the Title window (0x2EE) for button 0x7F.
+	{ id: 127, textKey: "UIIT_STT_TOGGLE_TITLE", icon: "title/title_menuicon", target: "open-window:Title" },
 	{ id: 117, textKey: "UIIT_CTL_OPEN_STORE", icon: "ub_new_icon_stall", target: "action:1009" },
 	{
 		id: 123,

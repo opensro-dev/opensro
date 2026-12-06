@@ -17,7 +17,7 @@ static with no texture does.
 ===========================================================================
 */
 
-import type { AssetOwner } from "@/engine/contracts/assets";
+import type { AssetOwner, AssetResult } from "@/engine/contracts/assets";
 import type { UiTexture } from "@/engine/contracts/texture";
 import { decodeNativeTexture } from "@/engine/foundation/assets/native-texture";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
@@ -30,6 +30,49 @@ const ICON_ROOT = DEFAULT_ICON.slice( 0, DEFAULT_ICON.lastIndexOf( "/" ) + 1 );
 const MAX_REMEMBERED_ABSENT = 480;
 const MAX_RESIDENT_BYTES = 48 * 1024 * 1024;
 const MAX_RESIDENT_IMAGES = 480;
+// A published native texture's file ending (the asset build's NTX container).
+const NATIVE_TEXTURE_SUFFIX = ".texture";
+
+/*
+================
+isNativeTexture
+================
+*/
+function isNativeTexture( path: string ): boolean {
+	return path.endsWith( NATIVE_TEXTURE_SUFFIX );
+}
+
+/*
+================
+decodedImage
+
+One finished load as a UI image. A native texture the decoder refuses
+comes back as corrupt, with its reason: it is handled like an absent
+file (an icon falls back to icon_default), never thrown out of the
+frame, so one bad file cannot stop the runtime (#5856).
+================
+*/
+function decodedImage(
+	path: string,
+	result: AssetResult
+): { readonly image: UiTexture | null; readonly corrupt: string; } {
+	if ( result.kind === "image" ) return { image: result.image, corrupt: "" };
+	if ( result.kind !== "bytes" || !isNativeTexture( path ) ) return { image: null, corrupt: "" };
+	try {
+		return { image: decodeNativeTexture( new Uint8Array( result.buffer ) ), corrupt: "" };
+	} catch ( error ) {
+		return { image: null, corrupt: error instanceof Error ? error.message : String( error ) };
+	}
+}
+
+/*
+================
+absentError
+================
+*/
+function absentError( result: AssetResult ): string {
+	return result.kind === "error" ? result.error : "";
+}
 
 /*
 ================
@@ -59,7 +102,6 @@ export function createUiAssets(
 	// Paths no load will deliver (absent images, unreadable crests) and absent
 	// icons that ride icon_default. Both outlive demand up to a bound.
 	const missing = new Set<string>(), fallback = new Set<string>();
-	const isNativeTexture = ( path: string ) => path.endsWith( ".texture" );
 	const crest = isGuildCrestPath;
 	let disposed = false;
 	let wanted = new Set<string>();
@@ -235,11 +277,7 @@ export function createUiAssets(
 				const result = assets.take( id );
 				if ( !result ) continue;
 				pending.delete( path );
-				const image = result.kind === "image" ?
-					result.image :
-					result.kind === "bytes" && isNativeTexture( path ) ?
-					decodeNativeTexture( new Uint8Array( result.buffer ) ) :
-					null;
+				const { image, corrupt } = decodedImage( path, result );
 				if ( image ) {
 					// Read the size before publish: the renderer owns the image after it.
 					const size = [ image.width, image.height ] as const;
@@ -256,14 +294,14 @@ export function createUiAssets(
 				} else if ( crest( path ) ) {
 					missing.add( path );
 					changed = true;
-				} else if ( result.kind === "error" && result.absent ) {
+				} else if ( corrupt || (result.kind === "error" && result.absent) ) {
 					// The next pass requests icon_default under this path; a default
 					// that is itself absent, or any other image, stays blank.
 					if ( path.startsWith( ICON_ROOT ) && path !== DEFAULT_ICON && !fallback.has( path ) ) {
 						fallback.add( path );
 					} else {
 						missing.add( path );
-						report( { kind: "failed", path, attempts: 1, message: result.error } );
+						report( { kind: "failed", path, attempts: 1, message: corrupt || absentError( result ) } );
 					}
 					clearFailure( path, "released" );
 					changed = true;

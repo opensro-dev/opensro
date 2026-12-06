@@ -3,9 +3,9 @@
 
 unique-history.test.mjs - the Unique History answer and window (port-only)
 
-The worker decodes the 0x3FDA answer whole or not at all, the Main
-Menu lists the Unique History entry only while its Experimental row
-is on, and the window draws the kills the shard recorded - the unique,
+The worker decodes the 0x3FDA answer whole or not at all, its
+Experimental row reads on by default (features-menu.test.mjs covers its
+entry), and the window draws the kills the shard recorded - the unique,
 the killer as recorded, and the time - with a waiting line while no
 answer has come (#4961). Everything here is port-only, not native.
 
@@ -25,9 +25,6 @@ const { createUniqueHistoryHud } = await import(
 	"../../src/engine/runtime/ui/hud/unique-history-hud.ts"
 );
 const { uniqueHistoryView } = await import( "../../src/engine/runtime/ui/hud/unique-history-view.ts" );
-const { mainMenuEntries, mainMenuView } = await import(
-	"../../src/engine/runtime/ui/hud/main-menu-view.ts"
-);
 const { experimentalOptions } = await import( "../../src/engine/foundation/ui/experimental-options.ts" );
 
 const TIGER_GIRL = 1954;
@@ -99,22 +96,9 @@ test("the worker decodes a populated answer newest first, whole or not at all", 
 	assert.deepEqual( history.current()?.kills, KILLS, "a refused frame changed nothing" );
 });
 
-test("the row reads off by default and only on when turned on", () => {
-	assert.equal( experimentalOptions( {} ).uniqueHistory, false );
-	assert.equal( experimentalOptions( { uniqueHistory: true } ).uniqueHistory, true );
-});
-
-test("off, the Main Menu has no Unique History entry; on, it lists it before Settings", () => {
-	const off = mainMenuEntries( { grantName: false, dynamicRanking: false, uniqueHistory: false, mainMenu: false } );
-	assert.deepEqual( off.map( entry => entry.key ), [ "settings" ] );
-	const on = mainMenuEntries( { grantName: false, dynamicRanking: false, uniqueHistory: true, mainMenu: false } );
-	assert.deepEqual( on.map( entry => entry.key ), [ "uniqueHistory", "settings" ] );
-	assert.equal( on[0].action, "open-window:Unique History" );
-	const ops = mainMenuView( { origin: [ 0, 0, 300, 100 ], entries: off } );
-	assert.equal(
-		ops.some( op => op.kind === "button" && op.id === "open-window:Unique History" ),
-		false
-	);
+test("the row reads on by default and only off when turned off", () => {
+	assert.equal( experimentalOptions( {} ).uniqueHistory, true );
+	assert.equal( experimentalOptions( { uniqueHistory: false } ).uniqueHistory, false );
 });
 
 test("the window draws a populated history and waits with none", () => {

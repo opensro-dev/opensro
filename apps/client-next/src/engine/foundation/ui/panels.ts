@@ -53,7 +53,6 @@ export function uiPanels() {
 		"Job ranking",
 		"Magic Pang",
 		"Magic option",
-		"Main Menu",
 		"Map",
 		"Option",
 		"Party",

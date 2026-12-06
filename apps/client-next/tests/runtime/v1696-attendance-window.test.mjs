@@ -113,18 +113,29 @@ test("on: the calendar cells and reward routes use the later layout", t => {
 	assert.ok( sent.some( message => message.command?.kind === "attendance" && message.command.operation === 1 ) );
 });
 
-test("the calendar button beside the minimap follows the row, dots a due day and opens the window", t => {
+/*
+================
+calendarEntry
+
+The Features menu's Attendance Calendar entry in a published view.
+================
+*/
+function calendarEntry( view ) {
+	return view?.featureMenu?.find( entry => entry.id === "toggle-window:Attendance Calendar" );
+}
+
+test("the Features menu's calendar entry follows the row, dots a due day and opens the window", t => {
 	const { f, step } = open( t, false, attendance );
-	// Day 4 of FEED is not checked: the button stands with its dot.
-	let out = step( o => o.attendanceButton === "due" );
-	assert.equal( out.attendanceButton, "due" );
+	// Day 4 of FEED is not checked: the entry stands with its dot.
+	let out = step( o => calendarEntry( o )?.due === true );
+	assert.equal( calendarEntry( out )?.due, true );
 	f.ui.event( { kind: "activate", id: "toggle-window:Attendance Calendar" } );
 	out = step( o => o.controls.some( c => c.id === "attendance-check-in" ) );
 	control( out, "attendance-tab:rewards" );
 
 	f.state.gameplay.attendance = { ...FEED, checked: FEED.checked | 8, revision: 2 };
-	out = step( o => o.attendanceButton === "done" );
-	assert.equal( out.attendanceButton, "done", "today checked: no dot" );
+	out = step( o => calendarEntry( o )?.due === false );
+	assert.equal( calendarEntry( out )?.due, false, "today checked: no dot" );
 
 	f.ui.event(
 		/** @type {any} */ ({
@@ -132,13 +143,13 @@ test("the calendar button beside the minimap follows the row, dots a due day and
 			value: { v1696Interface: false, attendanceCalendar: false }
 		})
 	);
-	out = step( o => o.attendanceButton === undefined );
-	assert.equal( out.attendanceButton, undefined, "the row off hides it" );
+	out = step( o => calendarEntry( o ) === undefined );
+	assert.equal( calendarEntry( out ), undefined, "the row off hides it" );
 });
 
-test("the System menu has no calendar row: the minimap button is the only way in", t => {
+test("the System menu has no calendar row: the Features menu is the only way in", t => {
 	const { f, step } = open( t, false, attendance );
-	assert.equal( step( o => o.attendanceButton === "due" ).attendanceButton, "due", "the row is on" );
+	assert.equal( calendarEntry( step( o => calendarEntry( o )?.due === true ) )?.due, true, "the row is on" );
 	f.ui.event( { kind: "key", code: "Escape" } );
 	const out = step( o => o.controls.some( c => c.id === "open-window:Experimental" ) );
 	control( out, "open-window:Experimental" );

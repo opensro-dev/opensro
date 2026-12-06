@@ -60,8 +60,7 @@ import {
 import { windowPositions, type WindowPositions } from "@/engine/foundation/ui/window-positions";
 import { createUiBridge } from "./ui/ui";
 import { createTelemetry } from "./telemetry";
-import { createMarketButton } from "./market-button";
-import { ATTENDANCE_TOGGLE_ID, createAttendanceButton, presentAttendanceButton } from "./attendance-button";
+import { createFeaturesMenu } from "./features-menu";
 import { createKeepAwake } from "./keep-awake";
 import { createCursor } from "./ui/cursor";
 import type { UiEvent, UiSemantics } from "@/engine/contracts/ui";
@@ -567,8 +566,9 @@ export function createPlatform(
 	// The login screen's project credit (index.html #title-credit), hidden
 	// everywhere else.
 	const titleCredit = document.getElementById( "title-credit" );
-	const marketButton = createMarketButton( fpsChip );
-	const attendanceButton = createAttendanceButton( fpsChip );
+	// The Features button beside the minimap (features-menu.ts): a chosen
+	// entry goes to ui.ts as an ordinary activate.
+	const featuresMenu = createFeaturesMenu( fpsChip, id => onUi( { kind: "activate", id } ), lifetime.signal );
 	const keepAwake = createKeepAwake();
 	const telemetry = createTelemetry( {
 		enabled: experimental.developerDiagnostics,
@@ -603,14 +603,6 @@ export function createPlatform(
 	}
 	window.addEventListener( "pointerdown", onGesture, { signal: lifetime.signal, capture: true } );
 	window.addEventListener( "pagehide", onClose, { signal: lifetime.signal } );
-	// The market button beside FPS toggles the window (market-button.ts).
-	marketButton.addEventListener( "click", () => onUi( { kind: "activate", id: "market-toggle" } ), {
-		signal: lifetime.signal
-	} );
-	// The calendar button beside it toggles the Attendance Calendar (attendance-button.ts).
-	attendanceButton.addEventListener( "click", () => onUi( { kind: "activate", id: ATTENDANCE_TOGGLE_ID } ), {
-		signal: lifetime.signal
-	} );
 	const bridge = createUiBridge(
 		canvas,
 		onUi,
@@ -1199,11 +1191,7 @@ export function createPlatform(
 			lastUi = state;
 			bridge.present( state );
 			if ( titleCredit && titleCredit.hidden === !!state.titleCredit ) titleCredit.hidden = !state.titleCredit;
-			if ( marketButton.hidden === !!state.marketButton ) marketButton.hidden = !state.marketButton;
-			if ( marketButton.ariaPressed !== String( !!state.marketOpen ) ) {
-				marketButton.ariaPressed = String( !!state.marketOpen );
-			}
-			presentAttendanceButton( attendanceButton, state.attendanceButton );
+			featuresMenu.present( state.featureMenu );
 			if ( fpsChip ) {
 				const scale = displayScale(),
 					right = state.hudCorner ? Math.max( 4, canvasSize().width - state.hudCorner[0] * scale + 6 ) : 8,

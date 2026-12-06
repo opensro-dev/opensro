@@ -1,0 +1,127 @@
+/*
+===========================================================================
+
+feature-menu.ts - the entries of the feature menu beside the minimap
+
+Port-only, not native (#5856): the original's Escape menu holds Options,
+Game Guide, Restart and Exit and nothing else (system-menu.ts). Every
+port-only window a player opens by choice opens from one button beside
+the minimap instead, its dropdown listing what this world offers right
+now. (Windows the world opens - the arena's and Styria Clash's sign-ups,
+Magic Pang - stay with their NPCs and prompts.) The later client's Collection
+Book and Title windows are listed here only on the v1.150 interface: with
+the v1.696 interface on, its under menu bar opens them, where the later
+client does (CNIFUnderMenuBar buttons 104 and 127, handler E37E90).
+
+This module only decides the entries; platform/feature-menu.ts draws them.
+
+===========================================================================
+*/
+import type { UiFeatureMenuEntry } from "@/engine/contracts/ui";
+
+// The click each entry sends (ui.ts window routes and the market's toggle).
+const ATTENDANCE_PANEL = "Attendance Calendar";
+export const ATTENDANCE_TOGGLE_ID = "toggle-window:" + ATTENDANCE_PANEL;
+export const MARKET_TOGGLE_ID = "market-toggle";
+const EVENT_CALENDAR_PANEL = "Event Calendar";
+const UNIQUE_STATUS_PANEL = "Unique Status";
+const JOB_HONOR_PANEL = "Job Honor Rank";
+const UNIQUE_HISTORY_PANEL = "Unique History";
+const DYNAMIC_RANKING_PANEL = "Dynamic Ranking";
+const ACHIEVEMENTS_PANEL = "Achievements";
+const CHANGELOG_PANEL = "Changelog";
+const COLLECTION_BOOK_PANEL = "Collection Book";
+const TITLE_PANEL = "Title";
+
+/*
+================
+FeatureMenuState
+
+What the entries are decided from, each already combined with its
+Experimental row and, where it has one, the shard's switch. attendance is
+the calendar's state (absent: its row is off); news is the shard's
+SRO_MAIN_MENU set (achievements and changelog, which also lists the Event
+Calendar); laterBar says the v1.696 under menu bar stands and carries the
+Collection Book and Title.
+================
+*/
+export interface FeatureMenuState {
+	readonly world: boolean;
+	readonly panel: string;
+	readonly attendance?: "due" | "done";
+	readonly consignment: boolean;
+	readonly marketOpen: boolean;
+	readonly eventCalendar: boolean;
+	readonly uniqueStatus: boolean;
+	readonly uniqueHistory: boolean;
+	readonly dynamicRanking: boolean;
+	readonly jobHonor: boolean;
+	readonly news: boolean;
+	readonly collectionBook: boolean;
+	readonly laterBar: boolean;
+}
+
+/*
+================
+toggleEntry
+
+A panel window's entry: the click toggles it, and it reads open while
+the panel is up.
+================
+*/
+function toggleEntry( state: FeatureMenuState, panel: string, icon: UiFeatureMenuEntry["icon"] ): UiFeatureMenuEntry {
+	return { id: "toggle-window:" + panel, label: panel, icon, open: state.panel === panel };
+}
+
+/*
+================
+featureMenuEntries
+
+The dropdown's entries in the order they list, or undefined (no button)
+outside the world or with nothing to offer.
+================
+*/
+export function featureMenuEntries( state: FeatureMenuState ): readonly UiFeatureMenuEntry[] | undefined {
+	if ( !state.world ) return undefined;
+	const entries: UiFeatureMenuEntry[] = [];
+	if ( state.attendance ) {
+		entries.push( { ...toggleEntry( state, ATTENDANCE_PANEL, "attendance" ), due: state.attendance === "due" } );
+	}
+	if ( state.eventCalendar || state.news ) entries.push( toggleEntry( state, EVENT_CALENDAR_PANEL, "calendar" ) );
+	if ( state.consignment ) {
+		entries.push( { id: MARKET_TOGGLE_ID, label: "Consignment Market", icon: "market", open: state.marketOpen } );
+	}
+	if ( state.uniqueStatus ) entries.push( toggleEntry( state, UNIQUE_STATUS_PANEL, "unique" ) );
+	if ( state.uniqueHistory ) entries.push( toggleEntry( state, UNIQUE_HISTORY_PANEL, "history" ) );
+	if ( state.dynamicRanking ) entries.push( toggleEntry( state, DYNAMIC_RANKING_PANEL, "ranking" ) );
+	if ( state.jobHonor ) entries.push( toggleEntry( state, JOB_HONOR_PANEL, "honor" ) );
+	if ( state.news ) {
+		entries.push(
+			toggleEntry( state, ACHIEVEMENTS_PANEL, "achievements" ),
+			toggleEntry( state, CHANGELOG_PANEL, "changelog" )
+		);
+	}
+	if ( !state.laterBar ) {
+		if ( state.collectionBook ) entries.push( toggleEntry( state, COLLECTION_BOOK_PANEL, "collection" ) );
+		entries.push( toggleEntry( state, TITLE_PANEL, "title" ) );
+	}
+	return entries.length ? entries : undefined;
+}
+
+/*
+================
+sameFeatureMenu
+================
+*/
+export function sameFeatureMenu(
+	a: readonly UiFeatureMenuEntry[] | undefined,
+	b: readonly UiFeatureMenuEntry[] | undefined
+): boolean {
+	if ( a === b ) return true;
+	if ( !a || !b || a.length !== b.length ) return false;
+	return a.every( ( entry, index ) => {
+		const other = b[index]!;
+		return entry.id === other.id && entry.label === other.label && entry.icon === other.icon &&
+			!!entry.due === !!other.due && !!entry.open === !!other.open;
+	} );
+}
