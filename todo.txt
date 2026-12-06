@@ -43,7 +43,7 @@ P0 - redundant effect assembly and particle graph compilation
     (31.5 MB / 1.32M allocations in the window).
 
 P1 - supporting resource and pose work
-[ ] particle-graphs.ts create(): reusable instance-initialization
+[x] particle-graphs.ts create(): reusable instance-initialization
     staging. Each instance does image.state.slice() then writeBuffer.
     Stage into a reusable scratch Uint32Array instead; instances must
     still get fully independent GPU state and cursors.

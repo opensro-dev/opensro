@@ -54,10 +54,17 @@ export function createLocalPose( model: CharacterModel ) {
 		rotationData.subarray( i * QUATERNION_WIDTH, (i + 1) * QUATERNION_WIDTH )
 	);
 	const scales = model.nodes.map( ( _, i ) => scaleData.subarray( i * VECTOR_WIDTH, (i + 1) * VECTOR_WIDTH ) );
-	const pass = model.nodes.map( () => [
-		new Float32Array( VECTOR_WIDTH ),
-		new Float32Array( QUATERNION_WIDTH ),
-		new Float32Array( VECTOR_WIDTH )
+	// The pass values pack like the TRS above: one array per family, a
+	// view per node. One typed array per node per family was three of the
+	// five per-node allocations the 2026-12-07 heap window counted in
+	// pose creation.
+	const passTranslationData = new Float32Array( model.nodes.length * VECTOR_WIDTH ),
+		passRotationData = new Float32Array( model.nodes.length * QUATERNION_WIDTH ),
+		passScaleData = new Float32Array( model.nodes.length * VECTOR_WIDTH );
+	const pass = model.nodes.map( ( _, i ) => [
+		passTranslationData.subarray( i * VECTOR_WIDTH, (i + 1) * VECTOR_WIDTH ),
+		passRotationData.subarray( i * QUATERNION_WIDTH, (i + 1) * QUATERNION_WIDTH ),
+		passScaleData.subarray( i * VECTOR_WIDTH, (i + 1) * VECTOR_WIDTH )
 	] );
 
 	/*
