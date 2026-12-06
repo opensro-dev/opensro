@@ -14,7 +14,7 @@
    {
     "icon": "calendar",
     "id": "toggle-window:Event Calendar",
-    "label": "Event Calendar",
+    "label": "Event Schedule",
     "open": false
    },
    {
