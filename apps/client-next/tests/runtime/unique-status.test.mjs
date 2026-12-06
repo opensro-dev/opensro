@@ -563,7 +563,11 @@ test("the view shapes the four tabs and both row states", () => {
 	// Alive with no death time and no killer.
 	const respawned = uniqueStatusView( {
 		...VIEW_BASE,
-		feed: { ...VIEW_BASE.feed, rows: [ { ...ALIVE_A, diedAtMs: 1_700_000_000_000, killer: "Ann" } ] }
+		feed: {
+			serverNowMs: 1_700_000_300_000,
+			rows: [ { ...ALIVE_A, diedAtMs: 1_700_000_000_000, killer: "Ann" } ],
+			revision: 1
+		}
 	} );
 	assert.ok( !viewTexts( respawned ).includes( "Ann" ), viewTexts( respawned ).join( "|" ) );
 	// The footer sits below the last toggle row, never on it (#5856).
