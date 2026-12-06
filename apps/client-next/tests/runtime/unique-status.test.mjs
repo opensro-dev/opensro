@@ -219,6 +219,11 @@ test("the tabs filter and order the rows", () => {
 		[ "Isyutaru", "Tiger Girl" ]
 	);
 	assert.deepEqual( uniqueStatusRows( rows, "notify", [] ), [] );
+	// Not alive with no death on record has not appeared since the shard
+	// started: it lists on All but never on Dead (#5856).
+	const unseen = { ...DEAD_C, refObjId: 999, name: "Unseen", alive: false, diedAtMs: 0, killer: "" };
+	assert.deepEqual( names( uniqueStatusRows( [ ...rows, unseen ], "dead", [] ) ), [ "Isyutaru", "Tiger Girl" ] );
+	assert.ok( names( uniqueStatusRows( [ ...rows, unseen ], "all", [] ) ).includes( "Unseen" ) );
 	// The source list is never reordered in place.
 	assert.deepEqual( names( rows ), [ "Tiger Girl", "Uruchi", "Isyutaru" ] );
 });
@@ -554,6 +559,10 @@ test("the view shapes the four tabs and both row states", () => {
 	assert.ok( texts.includes( "22:16 (1 min ago)" ), texts.join( "|" ) );
 	assert.ok( texts.includes( "Bo" ) );
 	assert.ok( texts.includes( "Times are server time." ) );
+	// The footer sits below the last toggle row, never on it (#5856).
+	const footer = view.ops.find( ( op ) => op.kind === "text" && op.value === "Times are server time." );
+	const browser = view.ops.find( ( op ) => op.kind === "text" && op.value === "Browser notifications" );
+	assert.ok( footer.rect[1] >= browser.rect[1] + browser.rect[3], `${footer.rect} over ${browser.rect}` );
 
 	// Each tab filters: the dead tab hides the living, the notify tab
 	// shows only the marked.
