@@ -151,7 +151,11 @@ export function styriaView( input: StyriaViewInput ): StyriaOp[] {
 	// result names itself in the title; every other standing speaks
 	// the arena's name.
 	const result = state.result;
-	ops.push( { kind: "tile", path: TILE_B, rect: [ ox + 16, oy + 44, STYRIA_WIDTH - 32, 120 ] } );
+	// The tile backs the whole body, the arena windows' way (their tile
+	// rects span the panel: RESULT_TILE [16, 40, 488, 211] in
+	// hud/battle-arena-view.ts): the retired dress needed only a band
+	// because the generic chrome filled the rest, and the chrome is gone.
+	ops.push( { kind: "tile", path: TILE_B, rect: [ ox + 16, oy + 40, STYRIA_WIDTH - 32, STYRIA_HEIGHT - 56 ] } );
 	ops.push( { kind: "frame", prefix: MESSAGE_FRAME, rect: [ ox, oy, STYRIA_WIDTH, STYRIA_HEIGHT ] } );
 	text(
 		copy( result ? "UIIT_PORT_STYRIA_RESULT" : "UIIT_STT_ARENA_JOB_WAR" ),

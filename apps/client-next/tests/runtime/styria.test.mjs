@@ -248,6 +248,10 @@ test("the window stands in the arena family's frame, not the invented dress (#58
 	assert.equal( ops[0].kind, "tile" );
 	assert.ok( ops[0].path.includes( "com_bg_tile_b" ), "the body is the arena windows' tile" );
 	assert.ok( !ops[0].path.includes( "option" ), "not the option window's tile" );
+	// The tile backs the whole body, as the arena windows' tiles do:
+	// content runs to the button row at 256, so a band would leave it
+	// standing on the world behind the panel.
+	assert.deepEqual( ops[0].rect, [ 116, 90, 408, 252 ], "the body tile spans the panel interior" );
 	assert.deepEqual( ops[1], {
 		kind: "frame",
 		prefix: "Media/interface/messagebox/msgbox2_window_",
