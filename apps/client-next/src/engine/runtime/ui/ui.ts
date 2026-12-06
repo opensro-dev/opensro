@@ -560,6 +560,8 @@ import {
 	FORTRESS_SCHEDULE_ROWS
 } from "./hud/fortress-war-hud";
 import { createFortressTaxHud, FORTRESS_TAX_MAX, FORTRESS_TAX_MIN } from "./hud/fortress-tax-hud";
+import { createFortressDungeonHud } from "./hud/fortress-dungeon-hud";
+import { FORTRESS_DUNGEON_HEIGHT, FORTRESS_DUNGEON_WIDTH, fortressDungeonView } from "./hud/fortress-dungeon-view";
 import { createFortressMapHud, fortressMapLayout } from "./hud/fortress-map-hud";
 import { fortressAideHolder, fortressMarkerAt, fortressZoneTooltip } from "@/engine/foundation/ui/world-map-fortress";
 import {
@@ -1366,6 +1368,23 @@ const STYRIA_COPY: Readonly<Record<string, string>> = {
 	UIIT_PORT_STYRIA_DRAW: "Draw",
 	UIIT_PORT_STYRIA_CONFIRM: "Confirm"
 };
+// The Cave of Discipline window's copy (port-only, #5880): the later
+// client's manager window is the reference but its text rows are not in
+// the v1.150 catalogue, so the window speaks the port's English. The
+// price line names the entry door's charge to the entrant's own guild
+// (600,000 gold and 3,000 guild points, #5726).
+const FORTRESS_DUNGEON_COPY: Readonly<Record<string, string>> = {
+	UIIT_PORT_FORTRESS_DUNGEON: "Cave of Discipline",
+	UIIT_PORT_FORTRESS_DUNGEON_WAITING: "Asking the manager...",
+	UIIT_PORT_FORTRESS_DUNGEON_OPEN: "The cave is open.",
+	UIIT_PORT_FORTRESS_DUNGEON_CLOSED: "The cave is closed.",
+	UIIT_PORT_FORTRESS_DUNGEON_CREATIONS: "Created today: %d",
+	UIIT_PORT_FORTRESS_DUNGEON_INSIDE: "Players inside: %d",
+	UIIT_PORT_FORTRESS_DUNGEON_PRICE: "Entry charges your guild 600,000 gold and 3,000 guild points.",
+	UIIT_PORT_FORTRESS_DUNGEON_FREE: "You already paid for this opening: re-entry is free.",
+	UIIT_PORT_FORTRESS_DUNGEON_CREATE: "Create",
+	UIIT_PORT_FORTRESS_DUNGEON_ENTER: "Enter"
+};
 // The About Guild and GP history copy (v1.696, #3917): the later
 // client's own rows, which neither the v1.150 catalogue nor the
 // skin's later table carries, so hudCopy serves them as they stand in
@@ -1461,6 +1480,8 @@ const FORTRESS_WAR_HEADER_CAP_ID = 514;
 const FORTRESS_SCHEDULE_PANEL = "Fortress war schedule";
 // CIFTaxManagement, the fortress manager's first row (fortress-tax-hud.ts).
 const FORTRESS_TAX_PANEL = "Fortress tax";
+// The manager's cave window (port-only, #5880; fortress-dungeon-hud.ts).
+const FORTRESS_DUNGEON_PANEL = "Cave of Discipline";
 const FORTRESS_MAP_PANEL = "Fortress map";
 // 65E660: the fortress map's page view, inset (3, 2) in its frame control.
 const FORTRESS_MAP_VIEW = [ 3, 2, 0x260, 0x182 ] as const;
@@ -2237,6 +2258,7 @@ export function createUi( ports: UiPorts ) {
 	const fortressWarHud = createFortressWarHud();
 	const fortressScheduleHud = createFortressScheduleHud();
 	const fortressTaxHud = createFortressTaxHud();
+	const fortressDungeonHud = createFortressDungeonHud();
 	const fortressMapHud = createFortressMapHud();
 	const fortressProductionHud = createFortressProductionHud();
 	// The step clock the production window counts down on, and the second it
@@ -3319,6 +3341,9 @@ export function createUi( ports: UiPorts ) {
 		// The Styria Clash windows and manager rows (port-only, #3648).
 		const styriaCopy = STYRIA_COPY[key];
 		if ( styriaCopy ) return styriaCopy;
+		// The Cave of Discipline window and manager row (port-only, #5880).
+		const dungeonCopy = FORTRESS_DUNGEON_COPY[key];
+		if ( dungeonCopy ) return dungeonCopy;
 		// The layer-close alert (port-only copy, #5284): the native
 		// key's line has no row in the v1.150 catalogue.
 		if ( key === "UIIT_PORT_INSTANCE_CLOSE_ALERT" ) {
@@ -3586,6 +3611,7 @@ export function createUi( ports: UiPorts ) {
 		if ( next !== FORTRESS_WAR_PANEL ) fortressWarHud.close();
 		if ( next !== FORTRESS_SCHEDULE_PANEL ) fortressScheduleHud.close();
 		if ( next !== FORTRESS_TAX_PANEL ) fortressTaxHud.close();
+		if ( next !== FORTRESS_DUNGEON_PANEL ) fortressDungeonHud.close();
 		if ( next !== FORTRESS_MAP_PANEL ) fortressMapHud.close();
 		// Beside the popup the production window stays; only the popup changes.
 		if ( next !== FORTRESS_PRODUCTION_PANEL && !(productionBeside && isMainPopupPage( next )) ) {
@@ -7569,6 +7595,29 @@ export function createUi( ports: UiPorts ) {
 					view?.gameplay?.fortress?.serviceSequence ?? 0
 				);
 				sendGameplay( { kind: "fortress-tax", gid: conversation.gid, fortress: staff.fortress } );
+			}
+		} else if ( id === "npc-fortress-dungeon" ) {
+			// Port-only (#5880): the manager's cave row sends the 0x71E1
+			// query (0x1D); the window shows at once, like the tax row.
+			const conversation = view?.gameplay?.npcConversation, staff = fortressStaffView();
+			if ( conversation?.phase === "menu" && staff.fortress !== undefined ) {
+				fortressDungeonHud.request(
+					conversation.gid,
+					staff.fortress,
+					view?.gameplay?.fortress?.serviceSequence ?? 0
+				);
+				sendGameplay( { kind: "fortress-dungeon-query", gid: conversation.gid, fortress: staff.fortress } );
+			}
+		} else if ( id === "fortress-dungeon-create" || id === "fortress-dungeon-enter" ) {
+			// The window's two doors (0x1E, 0x1F); the view only arms a
+			// button the standing allows, and the server refuses the rest.
+			const gid = fortressDungeonHud.npc();
+			if ( gid !== null ) {
+				sendGameplay( {
+					kind: id === "fortress-dungeon-create" ? "fortress-dungeon-create" : "fortress-dungeon-enter",
+					gid,
+					fortress: fortressDungeonHud.fortress()
+				} );
 			}
 		} else if ( id === "fortress-tax-close" ) {
 			setPanel( "" );
@@ -12386,6 +12435,19 @@ export function createUi( ports: UiPorts ) {
 				setPanel( "" );
 				dirty = true;
 			}
+			fortressDungeonHud.observe(
+				next.gameplay?.fortress,
+				next.gameplay?.target ?? undefined,
+				next.session?.phase === "world" && next.gameplay?.npcConversation?.phase === "menu"
+			);
+			if ( fortressDungeonHud.npc() !== null && panel !== FORTRESS_DUNGEON_PANEL && canLeavePanel() ) {
+				setPanel( FORTRESS_DUNGEON_PANEL );
+				dirty = true;
+			}
+			if ( panel === FORTRESS_DUNGEON_PANEL && fortressDungeonHud.npc() === null ) {
+				setPanel( "" );
+				dirty = true;
+			}
 			fortressMapHud.observe(
 				next.gameplay?.fortress,
 				next.gameplay?.target ?? undefined,
@@ -15459,6 +15521,27 @@ export function createUi( ports: UiPorts ) {
 							} );
 						}
 					}
+					endWindow( admission );
+				}
+				if ( panel === FORTRESS_DUNGEON_PANEL && hudData ) {
+					const admission = beginWindow();
+					// Port-only, not native (#5880): the cave window's
+					// drawing is hud/fortress-dungeon-view.ts's ops, in
+					// the msgbox2 frame of the Battle Arena windows.
+					const [px, py] = windowOrigin( FORTRESS_DUNGEON_PANEL, [
+						(w - FORTRESS_DUNGEON_WIDTH) / 2,
+						(h - FORTRESS_DUNGEON_HEIGHT) / 2,
+						FORTRESS_DUNGEON_WIDTH,
+						FORTRESS_DUNGEON_HEIGHT
+					] );
+					closeButton( px + FORTRESS_DUNGEON_WIDTH - 26, py + 10, panelCloseId( FORTRESS_DUNGEON_PANEL ) );
+					const staff = fortressStaffView();
+					paintArenaOps( fortressDungeonView( {
+						origin: [ px, py ],
+						context: fortressDungeonHud.context(),
+						canCreate: staff.holder && fortressGateOperator( staff.member?.role ?? 0 ),
+						copy: hudCopy
+					} ) );
 					endWindow( admission );
 				}
 				/*

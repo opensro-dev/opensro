@@ -33,6 +33,7 @@ export function uiPanels() {
 		"Battle Arena",
 		"Blocking",
 		"COS inventory",
+		"Cave of Discipline",
 		"Changelog",
 		"Character",
 		"Chat",

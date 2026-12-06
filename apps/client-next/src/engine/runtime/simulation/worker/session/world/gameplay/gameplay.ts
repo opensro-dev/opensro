@@ -207,6 +207,9 @@ import {
 	FORTRESS_NOTICE_CATEGORY,
 	FORTRESS_DEMOLISH,
 	FORTRESS_DISMISS,
+	FORTRESS_DUNGEON_CREATE,
+	FORTRESS_DUNGEON_ENTER,
+	FORTRESS_DUNGEON_QUERY,
 	FORTRESS_GATE_PULLEY_CAPABILITY,
 	FORTRESS_WAR_APPLY,
 	FORTRESS_WAR_STATUS,
@@ -3682,6 +3685,28 @@ state here before a command can claim a native wire conversation.
 						fortress: command.fortress,
 						word: command.kind === "fortress-tax-rate" ? command.rate : undefined,
 						gold: command.kind === "fortress-tax-collect" ? command.gold : undefined
+					} )
+				);
+			}
+			if (
+				command.kind === "fortress-dungeon-query" || command.kind === "fortress-dungeon-create" ||
+				command.kind === "fortress-dungeon-enter"
+			) {
+				// The manager's cave doors (#5880): the same manager
+				// grant as the tax window, the family's own actions.
+				const target = targeting.state();
+				if ( !localGid || target.target !== command.gid || !((target.targetCapabilities ?? 0) & 0x400000) ) {
+					throw Error( "Select a fortress manager" );
+				}
+				return sendFrame(
+					fortressServiceRequest( {
+						target: command.gid,
+						action: command.kind === "fortress-dungeon-query" ?
+							FORTRESS_DUNGEON_QUERY :
+							command.kind === "fortress-dungeon-create" ?
+							FORTRESS_DUNGEON_CREATE :
+							FORTRESS_DUNGEON_ENTER,
+						fortress: command.fortress
 					} )
 				);
 			}

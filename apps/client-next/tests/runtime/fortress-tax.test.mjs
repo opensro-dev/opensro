@@ -122,10 +122,12 @@ function rows( presentation ) {
 
 test("the manager lists tax, staff and service for the holder and its allies only", t => {
 	const holder = managerFixture( t, "Holders" );
+	// The cave row (#5880) rides the same list, after the service row.
 	assert.deepEqual( rows( holder.step() ), [
 		[ "npc-fortress-tax", false ],
 		[ "npc-fortress-staff", false ],
-		[ "npc-fortress-schedule", false ]
+		[ "npc-fortress-schedule", false ],
+		[ "npc-fortress-dungeon", false ]
 	] );
 	// 5D7AD0 draws an ally's staff row red and 5D8930 ignores it.
 	const ally = managerFixture( t, "Friends", [ {
@@ -139,7 +141,8 @@ test("the manager lists tax, staff and service for the holder and its allies onl
 	assert.deepEqual( rows( ally.step() ), [
 		[ "npc-fortress-tax", false ],
 		[ "npc-fortress-staff", true ],
-		[ "npc-fortress-schedule", false ]
+		[ "npc-fortress-schedule", false ],
+		[ "npc-fortress-dungeon", false ]
 	] );
 	assert.deepEqual( rows( managerFixture( t, "Strangers" ).step() ), [] );
 });
@@ -159,6 +162,32 @@ test("the tax row queries the fortress and the answer fills the window", t => {
 	assert.ok( f.hasText( "4294967396" ) );
 	assert.ok( f.hasText( "10" ) );
 	assert.ok( shown.controls.some( c => c.id === "fortress-tax-help:19" && c.helpText ) );
+});
+
+test("the cave row queries, the answer fills the window and its buttons send the doors", t => {
+	const { f, sent, step, answer } = managerFixture( t, "Holders" );
+	step();
+	f.ui.event( { kind: "activate", id: "npc-fortress-dungeon" } );
+	assert.deepEqual( sent.at( -1 ), { kind: "fortress-dungeon-query", gid: MANAGER, fortress: 1 } );
+	// The window shows before the answer, its buttons inert.
+	let shown = step();
+	assert.ok( f.hasText( "Asking the manager..." ) );
+	assert.equal( shown.controls.find( c => c.id === "fortress-dungeon-create" ), undefined );
+	shown = answer( { action: 0x1d, result: 1, creations: 1, dungeonOpen: false, freeAdmission: false } );
+	assert.ok( f.hasText( "The cave is closed." ) );
+	assert.ok( f.hasText( "Created today: 1" ) );
+	// The commander creates; the window stands the cave up in place.
+	f.ui.event( { kind: "activate", id: "fortress-dungeon-create" } );
+	assert.deepEqual( sent.at( -1 ), { kind: "fortress-dungeon-create", gid: MANAGER, fortress: 1 } );
+	shown = answer( { action: 0x1e, result: 1, created: true } );
+	assert.ok( f.hasText( "The cave is open." ) );
+	assert.ok( f.hasText( "Players inside: 0" ) );
+	assert.ok( f.hasText( "Entry charges your guild 600,000 gold and 3,000 guild points." ) );
+	// Entering sends the door and the entry answer closes the window.
+	f.ui.event( { kind: "activate", id: "fortress-dungeon-enter" } );
+	assert.deepEqual( sent.at( -1 ), { kind: "fortress-dungeon-enter", gid: MANAGER, fortress: 1 } );
+	shown = answer( { action: 0x1f, result: 1 } );
+	assert.equal( shown.controls.find( c => c.id === "fortress-dungeon-enter" ), undefined );
 });
 
 test("the seven tax target boxes are ticked from the fortress and drawn disabled at half alpha", t => {

@@ -97,6 +97,11 @@
 			"functions": ["hudCopy"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/fortress-dungeon-view.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["hudCopy"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/frame/frame.ts",
 			"provider": "src/engine/runtime/ui/hud/resources.ts",
 			"functions": ["buttonFamily"]
@@ -4369,6 +4374,20 @@
 			"function": "styriaResultOps",
 			"kind": "callback",
 			"reason": "The renderer (ui.ts) lends its copy lookup (hudCopy) to the Styria view: the view asks for its window strings by key and never reads the text tables itself."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/fortress-dungeon-view.ts",
+			"expression": "copy",
+			"function": "fortressDungeonView",
+			"kind": "callback",
+			"reason": "The renderer (ui.ts) lends its copy lookup (hudCopy) to the Cave of Discipline view (#5880): the view asks for its window strings by key and never reads the text tables itself."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/fortress-dungeon-view.ts",
+			"expression": "copy",
+			"function": "dungeonLines",
+			"kind": "callback",
+			"reason": "The renderer (ui.ts) lends its copy lookup (hudCopy) to the Cave of Discipline view (#5880): the view asks for its window strings by key and never reads the text tables itself."
 		},
 		{
 			"file": "src/engine/runtime/characters/viewer-queries.ts",
