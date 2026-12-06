@@ -7,7 +7,8 @@ warehouse and the ground (#4459)
 Port-only, not native. Every Spirit row is imported bound (#3456:
 CanSell, CanBorrow and CanDrop cleared), but a copy the Item Mall
 delivered follows the later client's own row (nasrun.MallCopy): it is
-stored, sold when earned Silk paid for it (#4133), and never dropped.
+stored and never dropped. Every copy sells to a merchant for 0 (owner,
+2026-12-06; before, only the earned-Silk copy sold, #4133).
 Each door is driven with the three deliveries the server makes: a token
 or drop copy (no mark), a sealed mall copy and an earned-Silk mall copy.
 
@@ -78,40 +79,31 @@ func spiritRow(d spiritDelivery) enterworld.InventoryRow {
 
 /*
 ================
-TestSpiritMallCopySellsOnlyWhenEarned
+TestSpiritSellsToTheMerchantForNothing
 
-A token copy and a sealed mall copy are refused with the merchant's
-cannot-deal code and stay in the bag; an earned-Silk mall copy is
-bought for its 0 sell price. The sale quote agrees with the commit.
+Every copy - a token or drop copy, a sealed mall copy and an earned-Silk
+mall copy - is quoted and bought, for 0 gold, so a second Spirit can be
+sold off (owner, 2026-12-06). The sale quote agrees with the commit, and
+no copy turns into gold.
 ================
 */
-func TestSpiritMallCopySellsOnlyWhenEarned(t *testing.T) {
+func TestSpiritSellsToTheMerchantForNothing(t *testing.T) {
 	for _, d := range spiritDeliveries {
 		t.Run(d.name, func(t *testing.T) {
 			rt, c := merchantFixture(t)
 			addSpiritRef(rt.deps.ItemReferences().(staticItemSource))
 			c.MissionInventory = append(c.MissionInventory, spiritRow(d))
 			before := goldOf(c)
-			quoted := false
+			price := ""
 			for _, quote := range rt.shopSaleQuotes(testDivision, c, rt.NpcRoster[0]) {
-				quoted = quoted || quote.Slot == mallSpiritSlot
+				if quote.Slot == mallSpiritSlot {
+					price = quote.Price
+				}
+			}
+			if price != "0" {
+				t.Fatalf("the sale quote = %q, want 0", price)
 			}
 			r := trade(t, rt, c, wire.ItemMoveRequest{MovementType: wire.MoveTypeShopSell, NpcGID: 17, SourceSlot: mallSpiritSlot, Quantity: 1})
-			if !d.earnedBought {
-				if quoted {
-					t.Fatal("the sale quote lists a Spirit the merchant refuses")
-				}
-				if len(r.Frames) != 1 || !bytes.Equal(r.Frames[0].Payload, []byte{2, wire.ErrCodeCannotDealAtShop}) {
-					t.Fatalf("sale = %+v, want cannot deal", r.Frames)
-				}
-				if bagCount(c, mallSpiritCodename) != 1 || goldOf(c) != before {
-					t.Fatal("the refused sale moved the Spirit or gold")
-				}
-				return
-			}
-			if !quoted {
-				t.Fatal("the sale quote omits the earned mall Spirit")
-			}
 			if len(r.Frames) == 0 || r.Frames[0].Payload[0] != 1 {
 				t.Fatalf("sale = %+v, want success", r.Frames)
 			}

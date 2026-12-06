@@ -124,7 +124,7 @@ func (rt *Runtime) saleQuote(ctx *saleQuoteContext, cosGID uint32, item inventor
 		return shopSaleQuote{}, false
 	}
 	price, _, valid := commerce.SalePrices(ref, item.MagicOptions, rt.Commerce.Magic, rt.commerceTax(ctx.division, ctx.npc, ctx.character))
-	if enterworld.FreeGrantItem(item.Codename) || spent {
+	if commerceFreeSale(item, spent) {
 		// The quote shows the 0 the sale will pay (#3308, #5291).
 		price = 0
 	}
@@ -197,18 +197,32 @@ func commerceSaleAdmitted(ref *enterworld.ItemRef) bool {
 commerceItemSaleAdmitted
 
 The sale permission for one carried item, shared by the quote and the
-commit. Port-only, not native (SRO_NASRUN, #3456 3b, #4459): a Devil's
-Spirit ignores its imported row. A token or drop copy is never bought,
-since tokens never become gold. A mall copy carrying the earned-Silk
-mark is bought, as the later client's row allows (nasrun.SellableMallCopy).
-v1.150 has no Spirit, so no native sale changes.
+commit. Port-only, not native (SRO_NASRUN, #3456 3b): a Devil's Spirit
+ignores its imported row (CanSell 0). Every copy - token, drop, sealed
+or earned mall - is bought, and always for 0 (commerceFreeSale), so a
+player can rid a bag of a second Spirit without the sale ever turning
+tokens or Silk into gold (owner, 2026-12-06; before, only an earned-Silk
+mall copy sold, #4459). v1.150 has no Spirit, so no native sale changes.
 ================
 */
 func commerceItemSaleAdmitted(ref *enterworld.ItemRef, item inventory.Item) bool {
 	if nasrun.IsSpirit(item.TypeFlags) {
-		return nasrun.SellableMallCopy(item.TypeFlags, item.ForgeBound, item.EarnedBought)
+		return true
 	}
 	return commerceSaleAdmitted(ref)
+}
+
+/*
+================
+commerceFreeSale
+
+Whether a sale pays 0 gold: a starter-kit grant (#3308), a spent
+addition (#5291), or a Devil's Spirit of any copy (commerceItemSaleAdmitted).
+The quote and the commit read the same answer.
+================
+*/
+func commerceFreeSale(item inventory.Item, spent bool) bool {
+	return enterworld.FreeGrantItem(item.Codename) || spent || nasrun.IsSpirit(item.TypeFlags)
 }
 
 // v1.150 80B500 fills the reference registry checked by 563F40 on sales.

@@ -21,6 +21,7 @@ import (
 	"opensro.online/server/internal/game/item/commerce"
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/nasrun"
 	"opensro.online/server/internal/game/tunables"
 	"opensro.online/server/internal/game/world/simulation"
 )
@@ -415,8 +416,10 @@ func (s *commerceSettlement) sell() bool {
 		return false
 	}
 	// Port-only (forge.go, issue #1980): a bound forged item
-	// cannot be sold to a merchant, from bag or COS bag alike.
-	if item.ForgeBound {
+	// cannot be sold to a merchant, from bag or COS bag alike. A
+	// sealed Devil's Spirit is the exception: it sells for 0, so the
+	// seal guards nothing at the merchant (commerceItemSaleAdmitted).
+	if item.ForgeBound && !nasrun.IsSpirit(item.TypeFlags) {
 		s.refusal = wire.ErrCodeCannotDealAtShop
 		return false
 	}
@@ -470,7 +473,7 @@ func (s *commerceSettlement) sell() bool {
 	// (enterworld.FreeGrantItem owns the list). The sale still
 	// succeeds and clears the bag, and the buyback restore
 	// price is untouched.
-	if enterworld.FreeGrantItem(item.Codename) || s.spentAdditions[item.RefObjID] {
+	if commerceFreeSale(item, s.spentAdditions[item.RefObjID]) {
 		price = 0
 	}
 	s.credit = price * uint64(q.Quantity)

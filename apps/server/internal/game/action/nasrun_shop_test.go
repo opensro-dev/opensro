@@ -144,13 +144,14 @@ func TestTokenGoodsTravelApartFromTheStock(t *testing.T) {
 
 /*
 ================
-TestNoMerchantBuysASpirit
+TestAMerchantBuysASpiritForNothing
 
 A Spirit is bought with tokens; selling it for gold would turn tokens
-into gold, so the sale is refused even when its row says canSell.
+into gold. The merchant takes it (owner, 2026-12-06: a second Spirit
+must be sellable) but pays 0, even when its row names a price.
 ================
 */
-func TestNoMerchantBuysASpirit(t *testing.T) {
+func TestAMerchantBuysASpiritForNothing(t *testing.T) {
 	rt, c := merchantFixture(t)
 	gold := int64(1000)
 	c.Gold = &gold
@@ -167,10 +168,10 @@ func TestNoMerchantBuysASpirit(t *testing.T) {
 	}
 	slot := c.MissionInventory[0].Slot
 	res := trade(t, rt, c, wire.ItemMoveRequest{MovementType: 9, NpcGID: 17, SourceSlot: uint8(slot), Quantity: 1})
-	if len(c.MissionInventory) != 1 || goldOf(c) != 900 {
-		t.Fatalf("a Spirit sold: inv=%d gold=%d frames=%+v", len(c.MissionInventory), goldOf(c), res.Frames)
+	if len(res.Frames) == 0 || res.Frames[0].Payload[0] != 1 {
+		t.Fatalf("sale = %+v, want success", res.Frames)
 	}
-	if len(res.Frames) != 1 || res.Frames[0].Payload[len(res.Frames[0].Payload)-1] != wire.ErrCodeCannotDealAtShop {
-		t.Fatalf("sale refusal = %+v, want cannot deal", res.Frames)
+	if len(c.MissionInventory) != 0 || goldOf(c) != 900 {
+		t.Fatalf("a Spirit sold for gold: inv=%d gold=%d", len(c.MissionInventory), goldOf(c))
 	}
 }
