@@ -15,6 +15,7 @@ adds nothing, and without the band items no alchemy is stocked.
 import script_paths  # noqa: F401  (puts scripts/ on sys.path, #3410)
 import sys
 import unittest
+import unittest.mock
 from pathlib import Path
 
 from content import alexandria_shop_d10 as d10
@@ -150,6 +151,21 @@ class OfficialStockTests(unittest.TestCase):
 			self.assertEqual([r[3] for r in goods_of(again, tab)], [r[3] for r in goods_of(merged, tab)])
 		self.assertEqual(summary["goods"], 0)
 		self.assertEqual(summary["packages"], 0)
+
+
+class DegreeLimitTests(unittest.TestCase):
+	# ================
+	# test_a_degree_limit_sells_no_degree_11_alchemy
+	#
+	# SRO_MAX_ITEM_DEGREE=10: with no degree-11 gear, no shop sells the
+	# degree-11 stones, powders or potion; degree 10 and below stay.
+	# ================
+	def test_a_degree_limit_sells_no_degree_11_alchemy(self):
+		codes = ["ITEM_ETC_ARCHEMY_REINFORCE_PROB_UP_A_10", "ITEM_ETC_ARCHEMY_REINFORCE_PROB_UP_A_11", "ITEM_ETC_HP_POTION_05"]
+		with unittest.mock.patch.object(supplies, "staged_degrees", return_value=(10,)):
+			self.assertEqual(supplies.within_degrees(codes), [codes[0], codes[2]])
+		with unittest.mock.patch.object(supplies, "staged_degrees", return_value=(10, 11)):
+			self.assertEqual(supplies.within_degrees(codes), codes)
 
 
 class MergeTests(unittest.TestCase):

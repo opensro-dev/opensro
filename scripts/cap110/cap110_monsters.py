@@ -48,6 +48,7 @@ from cap110 import cap110_skill_database as skill_database
 from cap110 import cap110_skill_effects as effects
 from vsro import import_vsro_alexandria as tables
 from core import published_ids
+from core import shard_switch
 from core import skilldata_enc as skill_tables
 from core import sro_pk2
 from content import later_tables
@@ -82,6 +83,9 @@ SOURCE_BACKUP_SHA256 = "9b9179e598f303f3293df1771ed7a9339a5e9c9de0dd2401884db281
 TOMB_FLAG = "SRO_PHARAOH_TOMB"
 TOMB_FILE = "cap110-tomb.txt"
 FIELD_WORLD = 1
+# A region id with this bit set is a dungeon's (the tombs, the temple's
+# sanctums); the field families stand outdoors.
+DUNGEON_REGION_BIT = 0x8000
 # A source hive that caps its members' total or keeps a count per player
 # projects onto one server hive key (NestRow.HiveKey) per hive id.
 HIVE_KEY_PREFIX = "cap110-hive:"
@@ -108,6 +112,10 @@ QINSHI_FILE = "cap110-qinshi.txt"
 # CarrySpawnType: a family whose nests use the database's second spawn kind
 # carries it on the row instead of refusing it; the families here are all
 # kind 0 and keep refusing any other.
+# The Roc mountain's quest kinds share the Qin-Shi prefix (MOB_QT_RM_*), but
+# roc_import stages them with the arena's (SRO_ROC); claiming them here staged
+# them first and the Roc import refused them as already standing (#5829).
+ROC_QUEST_PREFIXES = ("MOB_QT_RM_",)
 FIELD_FAMILY = {"Name": "field", "Flag": FLAG, "File": POPULATION_FILE, "Prefixes": ("MOB_SD_",),
 	"Worlds": (FIELD_WORLD,), "MinLevel": 100, "MaxLevel": MAX_LEVEL, "Grades": (0,),
 	"NamedGrades": {APIS_CODENAME: APIS_SOURCE_GRADE}, "CarrySpawnType": False}
@@ -115,6 +123,7 @@ TOMB_FAMILY = {"Name": "pharaoh", "Flag": TOMB_FLAG, "File": TOMB_FILE, "Prefixe
 	"Worlds": TOMB_WORLDS, "MinLevel": 100, "MaxLevel": MAX_LEVEL, "Grades": (0,) + TOMB_EXTRA_GRADES,
 	"NamedGrades": {}, "CarrySpawnType": False}
 QINSHI_FAMILY = {"Name": "qinshi", "Flag": QINSHI_FLAG, "File": QINSHI_FILE, "Prefixes": ("MOB_TQ_", "MOB_QT_"),
+	"Excludes": ROC_QUEST_PREFIXES,
 	"Worlds": (FIELD_WORLD,), "MinLevel": 81, "MaxLevel": MAX_LEVEL, "Grades": (0, 3, 6, 8),
 	"NamedGrades": {}, "CarrySpawnType": False}
 FAMILIES = (FIELD_FAMILY, TOMB_FAMILY, QINSHI_FAMILY)
@@ -198,10 +207,14 @@ def select_references(later, claims):
 # tomb rows, characterdata_10000) keeps its native row and id, as the header
 # promises native records win; its nests still name it by codename. Staging
 # it again put its own pinned id in occupied and the allocator refused the
-# build ("published identities collide").
+# build ("published identities collide"). The server's own Qin-Shi tomb
+# overlay (shard_switch.server_characters, while SRO_QINSHI_TOMB runs) is
+# such a holder too: a second row of one of its kinds stopped the server's
+# tomb loader ("qinshi tomb monster ID ... collides", #5831).
 # ================
 def staged_references(tree, refs):
 	native = published_ids.object_codes(tree, (CHARACTER_SHARD,))
+	native |= {row[published_ids.CODE_COLUMN] for row in shard_switch.server_characters() if len(row) > published_ids.CODE_COLUMN}
 	return {code: row for code, row in refs.items() if code not in native}
 
 
@@ -246,7 +259,8 @@ def monster_codes(spawns, worlds, prefixes=("MOB_SD_",)):
 # family_codes
 # ================
 def family_codes(spawns, family):
-	return monster_codes(spawns, family["Worlds"], family["Prefixes"])
+	codes = monster_codes(spawns, family["Worlds"], family["Prefixes"])
+	return {code for code in codes if not code.startswith(family.get("Excludes", ()))}
 
 
 # ================
@@ -446,7 +460,22 @@ def npcpos_placements(npcpos_raw, later):
 # species' floors, whose worlds are the database export's alone.
 # ================
 def client_claimed_codes(placements):
-	return {code for code, region, x, y, z in placements if not region & 0x8000}
+	return {code for code, region, x, y, z in placements if not region & DUNGEON_REGION_BIT}
+
+
+# ================
+# outdoor_population
+#
+# The population without its dungeon nests. The database's world 1 holds
+# a few hives inside dungeon regions (v1.188's MOB_SD_OSIRIS_3 in the
+# temple's 0x8010), which their dungeon's own import places; carried in
+# the field too, the nest stood twice and the server bundle refused the
+# region its outdoor catalog lacks (#5839). client_field_population keeps
+# the same rule for the client's placements.
+# ================
+def outdoor_population(population):
+	rows = [row for row in population["Rows"] if not row["RegionID"] & DUNGEON_REGION_BIT]
+	return {**population, "Rows": rows}
 
 
 # ================
@@ -476,7 +505,7 @@ def field_population(spawns, refs, tactics, hives):
 # are the enrichment, never a requirement.
 # ================
 def client_field_population(placements, refs):
-	ordered = sorted((p for p in placements if p[0] in refs and not p[1] & 0x8000),
+	ordered = sorted((p for p in placements if p[0] in refs and not p[1] & DUNGEON_REGION_BIT),
 		key=lambda p: (p[1], p[0], p[2], p[3], p[4]))
 	rows = []
 	for nest_id, (code, region, x, y, z) in enumerate(ordered, 1):
@@ -506,7 +535,7 @@ def client_outdoor_regions(vsro_root):
 		placements = npcpos_placements(source.file("npcpos.txt"), later)
 	admitted = select_references(later, {code: [FIELD_FAMILY] for code in client_claimed_codes(placements)})
 	return {(region & 255, region >> 8) for code, region, x, y, z in placements
-		if code in admitted and not region & 0x8000}
+		if code in admitted and not region & DUNGEON_REGION_BIT}
 
 
 # ================
@@ -836,7 +865,7 @@ def stage_monsters(variant, vsro_root, source_root, marker, prior):
 		else:
 			for family in enabled:
 				if family is FIELD_FAMILY:
-					populations[family["Name"]] = field_population(spawns, refs, tactics, hives)
+					populations[family["Name"]] = outdoor_population(field_population(spawns, refs, tactics, hives))
 				elif family is TOMB_FAMILY:
 					populations[family["Name"]] = project_population(spawns, refs, tactics, hives, family["Worlds"],
 						strict=True)

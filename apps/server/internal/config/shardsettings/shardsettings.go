@@ -152,6 +152,12 @@ var Settings = []Setting{
 	// them when the server data is built, and the GameWorld reads neither.
 	// Server only: the catalogue reads the built data, not its inputs.
 	{Env: "SRO_CAP110_ITEMS", NomadVar: "cap110_items", Default: "off"},
+	// Port-only, not native (owner 2026-12-06): the highest equipment
+	// degree that exists. Empty is every degree SRO_CAP110_ITEMS stages;
+	// "10" stages no degree-11 piece (cap110_items.py staged_degrees), so
+	// nothing can drop, sell or reward one: SelectEquipment walks down to
+	// degree 10 where degree 11 has no bucket. Build time only.
+	{Env: "SRO_MAX_ITEM_DEGREE", NomadVar: "max_item_degree", Default: ""},
 	// Port-only, not native: the rest of the honor line the v1.150 client
 	// authored and never shipped (#3548): degree 10-11 honor weapons, the
 	// Chinese honor shields, the European tab and the degree 10-11 stones.
@@ -817,6 +823,13 @@ var Settings = []Setting{
 	// Seal of Star of the top degree and a Moon one in five; the Sun drops
 	// at the unique's own chance. Opt-in: "off" is native.
 	{Env: "SRO_UNIQUE_SEAL_DROPS", NomadVar: "unique_seal_drops", Default: "off", Catalogue: true},
+	// Port-only, not native (owner 2026-12-06): the degree unique loot
+	// rolls at in place of the level cap's ("10" at cap 90), and the Moon
+	// and Sun percents every unique shares ("moon=10,sun=5") in place of
+	// the Moon one kill in five and the per-unique Sun table. Empty keeps
+	// both rules above (progression/uniquerules.go).
+	{Env: "SRO_UNIQUE_LOOT_DEGREE", NomadVar: "unique_loot_degree", Default: "", Catalogue: true},
+	{Env: "SRO_UNIQUE_SEAL_CHANCES", NomadVar: "unique_seal_chances", Default: "", Catalogue: true},
 	// Port-only, not native (owner 2026-11-24): the field uniques also spawn
 	// as build-locked STR and INT copies, each admitting only a character
 	// whose permanent allocation matches. Off is the native population; on

@@ -12,6 +12,8 @@ import copy
 import json
 import tempfile
 import unittest
+import unittest.mock
+from unittest import mock
 from pathlib import Path
 
 from cap110 import cap110_monsters as monsters
@@ -250,9 +252,6 @@ class Cap110MonstersTest(unittest.TestCase):
 	# test_tomb_regions_seed_terrain_only_when_asked
 	# ================
 	def test_tomb_regions_seed_terrain_only_when_asked(self):
-		import json
-		import tempfile
-		from pathlib import Path
 		rows = [{"game_world_id": 1, "service": 1, "codename": "MOB_SD_FIELD", "region_id_unsigned": (74 << 8) | 57},
 			{"game_world_id": 57, "service": 1, "codename": "MOB_SD_TOMB", "region_id_unsigned": 29631},
 			{"game_world_id": 5, "service": 1, "codename": "MOB_SD_OTHER", "region_id_unsigned": 1}]
@@ -294,6 +293,11 @@ class Cap110MonstersTest(unittest.TestCase):
 			refs = {"MOB_QT_01_ROCKY_CLON2": ["1", "0"], "MOB_TQ_OLD": ["1", "0"], "MOB_TQ_NEW": ["1", "0"]}
 			staged = monsters.staged_references(game_tree.files_tree(folder), refs)
 			self.assertEqual(sorted(staged), ["MOB_TQ_NEW", "MOB_TQ_OLD"])
+			# The server's tomb overlay holds a kind too (#5831).
+			overlay = [["1", "14799", "MOB_TQ_NEW"]]
+			with unittest.mock.patch.object(monsters.shard_switch, "server_characters", return_value=overlay):
+				staged = monsters.staged_references(game_tree.files_tree(folder), refs)
+			self.assertEqual(sorted(staged), ["MOB_TQ_OLD"])
 
 	# ================
 	# test_qinshi_family_admits_its_window_and_prefixes
@@ -319,6 +323,9 @@ class Cap110MonstersTest(unittest.TestCase):
 		qinshi = by_name["qinshi"]
 		self.assertEqual((qinshi["Flag"], qinshi["File"], qinshi["Worlds"], qinshi["MinLevel"], qinshi["MaxLevel"], qinshi["Grades"]),
 			("SRO_CAP110_QINSHI", "cap110-qinshi.txt", (1,), 81, 110, (0, 3, 6, 8)))
+		# The Roc mountain's quest kinds are roc_import's (#5829).
+		spawns = [{"codename": code, "game_world_id": 1, "service": 1} for code in ("MOB_QT_RM_FEATHERMASK_01", "MOB_QT_GHOST")]
+		self.assertEqual(monsters.family_codes(spawns, qinshi), {"MOB_QT_GHOST"})
 		# The temple bands are god_import's, not a family here (its
 		# kinds and nests ride the 190000 shard, not this allocator).
 		self.assertNotIn("temple", by_name)
@@ -366,11 +373,23 @@ class Cap110MonstersTest(unittest.TestCase):
 		self.assertEqual([row["Codename"] for row in population["Rows"]], ["MOB_SD_FIELD"])
 
 	# ================
+	# test_field_population_leaves_dungeon_nests_to_their_dungeon
+	#
+	# A world-1 hive inside a dungeon region (v1.188's Osiris in the
+	# temple's 0x8010) belongs to its dungeon's import, not the field
+	# (#5839); the outdoor nest beside it stays.
+	# ================
+	def test_field_population_leaves_dungeon_nests_to_their_dungeon(self):
+		outdoor = {"Codename": "MOB_SD_FIELD", "RegionID": 25000}
+		dungeon = {"Codename": "MOB_SD_OSIRIS_3", "RegionID": 0x8010}
+		population = {"Version": 2, "Rows": [outdoor, dungeon]}
+		self.assertEqual(monsters.outdoor_population(population), {"Version": 2, "Rows": [outdoor]})
+		self.assertEqual(population["Rows"], [outdoor, dungeon], "the source population was changed")
+
+	# ================
 	# test_family_switches_require_the_field_flag
 	# ================
 	def test_family_switches_require_the_field_flag(self):
-		import os
-		from unittest import mock
 		with tempfile.TemporaryDirectory() as root:
 			base = Path(root)
 			# The temple switch's own pairing refusal is god_import's
@@ -389,8 +408,6 @@ class Cap110MonstersTest(unittest.TestCase):
 	# build, not these families - so the run is the plain off path.
 	# ================
 	def test_shipped_flags_at_their_defaults_do_not_gate_the_families(self):
-		import os
-		from unittest import mock
 		env = {"SRO_QINSHI_TOMB": "on", "SRO_PHARAOH_TOMB": "",
 			"SRO_CAP110_MONSTERS": "", "SRO_CAP110_QINSHI": "", "SRO_CAP110_TEMPLE": "on"}
 		with tempfile.TemporaryDirectory() as root:
@@ -481,8 +498,6 @@ class Cap110MonstersTest(unittest.TestCase):
 	# then reaps exactly those rows and shrinks both marker lists.
 	# ================
 	def test_family_off_rebuild_reaps_what_the_first_build_enrolled(self):
-		import os
-		from unittest import mock
 
 		with tempfile.TemporaryDirectory() as root:
 			vsro, native, output, source, text_root = self.family_trees(Path(root), [
@@ -522,8 +537,6 @@ class Cap110MonstersTest(unittest.TestCase):
 	# full-off reap leaves the pre-existing row standing (#3767).
 	# ================
 	def test_a_kind_reusing_a_base_name_keeps_that_row(self):
-		import os
-		from unittest import mock
 
 		with tempfile.TemporaryDirectory() as root:
 			vsro, native, output, source, text_root = self.family_trees(Path(root), [
@@ -649,7 +662,6 @@ class Cap110MonstersTest(unittest.TestCase):
 	# catalog is then the native compilation, classes and items unchanged.
 	# ================
 	def test_export_without_assignments_stages_the_native_catalog(self):
-		from unittest import mock
 		base = {"equipment.json": {"version": 2, "widths": {"normal": 2, "rare": 2},
 			"normal": [[0.0, 0.5]] * 180, "rare": [[0.25, 0.0]] * 180,
 			"items": [{"codename": "ITEM_NATIVE", "group": 1}]},
@@ -889,8 +901,6 @@ class Cap110MonstersTest(unittest.TestCase):
 	# converts and its outdoor placements become the nests.
 	# ================
 	def test_client_only_build_writes_the_field(self):
-		import os
-		from unittest import mock
 		with tempfile.TemporaryDirectory() as root:
 			vsro, native, output = self.build_fixture(Path(root))
 			env = {"SRO_CAP110_MONSTERS": "on", "SRO_PHARAOH_TOMB": "", "SRO_CAP110_QINSHI": "", "SRO_CAP110_TEMPLE": ""}
@@ -936,8 +946,6 @@ class Cap110MonstersTest(unittest.TestCase):
 	# though the client tables could build the field alone.
 	# ================
 	def test_export_still_wins_when_it_is_named(self):
-		import os
-		from unittest import mock
 		with tempfile.TemporaryDirectory() as root:
 			base = Path(root)
 			vsro, native, output = self.build_fixture(base)
@@ -969,8 +977,6 @@ class Cap110MonstersTest(unittest.TestCase):
 	# named they refuse by name before any archive is read.
 	# ================
 	def test_client_mode_refuses_the_other_families(self):
-		import os
-		from unittest import mock
 		with tempfile.TemporaryDirectory() as root:
 			base = Path(root)
 			with mock.patch.dict(os.environ, {"SRO_CAP110_MONSTERS": "on", "SRO_PHARAOH_TOMB": "on"}):

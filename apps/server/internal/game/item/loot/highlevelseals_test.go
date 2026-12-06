@@ -5,8 +5,10 @@ highlevelseals_test.go - the optional level 95-110 seal roll (#4393)
 
 Off, the native rare table is untouched (empty above 94). On, each empty
 row from 95 to 110 rolls the level's own Star and Moon (owner 2026-11-30)
-at the highest native row's mass; native rows and the ordinary table are
-shared unchanged, and the installed catalog is never mutated in place.
+at the highest native row's mass, and the native Star-only rows of 91-94
+take the same Moon slice at their own mass (owner 2026-12-06); other
+native rows and the ordinary table are shared unchanged, and the
+installed catalog is never mutated in place.
 
 ===========================================================================
 */
@@ -20,6 +22,11 @@ import (
 const (
 	nativeLastRareLevel = 94
 	firstFilledLevel    = 95
+	// firstStarOnlyLevel is the first native rare row holding only the
+	// degree-10 Star (91-94); 86-90 also carry a degree-9 Sun trace.
+	firstStarOnlyLevel = 91
+	// sunOfDegree10 is the degree-10 Seal of Sun class (3*(10-1)+2).
+	sunOfDegree10 = 29
 )
 
 /*
@@ -70,7 +77,7 @@ func TestHighLevelSealsFillOnlyTheEmptyRowsWithTheLevelsStarAndMoon(t *testing.T
 	if mass == 0 {
 		t.Fatal("the native template row carries no mass")
 	}
-	for level := 1; level <= nativeLastRareLevel; level++ {
+	for level := 1; level < firstStarOnlyLevel; level++ {
 		if !reflect.DeepEqual(filled.classes[1][level-1], native.classes[1][level-1]) {
 			t.Fatalf("native rare row %d changed", level)
 		}
@@ -120,6 +127,45 @@ func TestHighLevelSealsFillOnlyTheEmptyRowsWithTheLevelsStarAndMoon(t *testing.T
 	}
 	if !reflect.DeepEqual(native.classes[1], nativeRare) {
 		t.Fatal("the installed catalog was mutated in place")
+	}
+}
+
+/*
+================
+TestHighLevelSealsSplitTheNativeStarOnlyRows
+
+Owner 2026-12-06: an ordinary degree-10 monster drops its Moon as well as
+its Star, never a Sun. Each native Star-only row (91-94) keeps its total
+mass; the Moon takes the trace slice from its top.
+================
+*/
+func TestHighLevelSealsSplitTheNativeStarOnlyRows(t *testing.T) {
+	filled := withHighLevelSeals(equipment)
+	for level := firstStarOnlyLevel; level <= nativeLastRareLevel; level++ {
+		native := equipment.classes[1][level-1]
+		star, _ := equipment.sealGroupAt(uint8(level), sealTierStar)
+		moon, ok := equipment.sealGroupAt(uint8(level), sealTierMoon)
+		if !ok || len(native) != 1 || native[0].group != star {
+			t.Fatalf("level %d native row %+v is not the lone Star %d", level, native, star)
+		}
+		mass := native[0].threshold
+		want := []classThreshold{
+			{group: star, threshold: mass - highLevelSealMoonMass},
+			{group: moon, threshold: mass},
+		}
+		if got := filled.classes[1][level-1]; !reflect.DeepEqual(got, want) {
+			t.Fatalf("level %d rare row = %+v, want %+v", level, got, want)
+		}
+		if group, ok := filled.equipmentGroup(uint8(level), true, mass); !ok || group != moon {
+			t.Fatalf("level %d: a roll at the mass lands on %d (%t), want the Moon %d", level, group, ok, moon)
+		}
+	}
+	for _, row := range filled.classes[1] {
+		for _, class := range row {
+			if class.group == sunOfDegree10 {
+				t.Fatalf("an ordinary rare row rolls the degree-10 Sun: %+v", row)
+			}
+		}
 	}
 }
 

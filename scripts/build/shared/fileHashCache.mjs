@@ -22,9 +22,9 @@ fresh mtimes). Set SRO_BUILD_HASH_CACHE=0 to bypass cache reads and force full r
 ===========================================================================
 */
 
-import { readFile, stat } from "node:fs/promises";
+import { stat } from "node:fs/promises";
 import path from "node:path";
-import { sha256Hex } from "./hash.mjs";
+import { sha256File, sha256Hex } from "./hash.mjs";
 import { readJsonOrUndefined } from "./jsonOut.mjs";
 import { writeStateJson } from "./stateFile.mjs";
 import { GENERATED_ROOT, buildStatePath } from "../../lib/generatedRoot.mjs";
@@ -100,8 +100,9 @@ export async function openFileHashCache( cachePath = defaultCachePath, { roots =
 			const fileStat = knownStat ?? (await stat( absolutePath ));
 			const cached = hit( entries[keyOf( absolutePath )], fileStat );
 			if ( cached ) return cached;
-			const bytes = await readFile( absolutePath );
-			const sha256 = sha256Hex( bytes );
+			// Streamed, never read whole: an input past 2 GiB (the v1.696
+			// Data.pk2, 3.26 GB) is beyond a whole read and stopped the build (#5837).
+			const sha256 = await sha256File( absolutePath );
 			remember( absolutePath, fileStat, sha256 );
 			return sha256;
 		},

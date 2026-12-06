@@ -254,7 +254,9 @@ def stage_items(spec, variant, v1696_root, marker, prior, extras):
 		read_later = later_tables.Archive.media(media, index)
 		shared.refuse_standing_items(variant, spec.item_shard, [code for code, _ in spec.rows], f"{spec.label} row")
 		carried = carried_items(spec, variant)
-		wanted = [(code, spec.store_kinds) for code in store_items(spec, read_later) if code not in carried]
+		# A good of a degree the build leaves out stages no item (#5833).
+		wanted = [(code, spec.store_kinds) for code in store_items(spec, read_later)
+			if code not in carried and items.within_staged_degrees(code)]
 		rows = select_rows(spec, shared.read_item_tables(read_later), wanted)
 		codes = [row[items.CODENAME] for row in rows]
 		# Identities stand above every object row of the tree, items and

@@ -557,7 +557,7 @@ export const EXPERIMENTAL_TABS = [
 						key: "dungeonFootsteps",
 						id: "experimental-dungeon-footsteps",
 						label: "Dungeon floor footsteps",
-						description: "Footsteps sound the stone, wood or water underfoot in caves."
+						description: "Footsteps sound the stone, wood or water in caves."
 					},
 					{
 						key: "webTransport",
