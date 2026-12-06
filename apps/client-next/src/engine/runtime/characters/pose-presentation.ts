@@ -540,7 +540,11 @@ export function createPosePresentation() {
 			(revisionChanged && input.transition?.eligible === false) ||
 			(input.transition || walkingPath ?
 				!worldVector( row.latest.pose, target ) :
-				discontinuity( row.latest.pose, target ))
+				// A walking character's samples legitimately outrun the
+				// discontinuity bound at boosted speeds when ticks batch;
+				// its track survives and the correction is spent below
+				// (BR-261206-1855-4237). A stopped character still resets.
+				discontinuity( row.latest.pose, target ) && !input.moving)
 		) {
 			row = {
 				paths: [],
@@ -691,7 +695,15 @@ export function createPosePresentation() {
 				}
 			}
 			if ( jump ) row.offset = jump;
-			if ( !jump || !input.transition && !walkingPath && hypot3( ...row.offset ) > MAX_CORRECTION_DISTANCE ) {
+			// A walking character's correction is spent, never discarded in
+			// one frame: at boosted speeds a routine re-aim exceeds the
+			// correction bound, and zeroing the offset teleports the body
+			// (BR-261206-1855-4237). A stopped character keeps the bound -
+			// a correction past it there is a teleport, not a stride.
+			if (
+				!jump ||
+				!input.moving && !input.transition && !walkingPath && hypot3( ...row.offset ) > MAX_CORRECTION_DISTANCE
+			) {
 				row.offset = [ 0, 0, 0 ];
 				row.velocity = [ 0, 0, 0 ];
 			}
@@ -755,11 +767,17 @@ export function createPosePresentation() {
 			if ( recovered ) {
 				drawn = recovered;
 				row.offset = worldVector( drawn, model )!;
-			} else {
+			} else if ( !input.moving || input.displacement || input.transition ) {
 				row.offset = [ 0, 0, 0 ];
 				row.velocity = [ 0, 0, 0 ];
 				drawn = model;
 			}
+			// A walking peer (peers carry no transition envelope) whose
+			// correction fits no certified chain - its re-aim connector
+			// crossed ground the clip cannot certify - keeps the offset
+			// instead: the damped spring spends it over the next frames,
+			// where zeroing it teleported the body by the full correction
+			// (BR-261206-1855-4237).
 		}
 		if (
 			input.displacement && row === previousTrack && !displacementChanged && !revisionChanged && !stalled &&
