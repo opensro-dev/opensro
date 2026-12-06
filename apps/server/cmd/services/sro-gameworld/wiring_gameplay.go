@@ -262,6 +262,7 @@ func newGameplayPlane(
 	deps.RestoreEntryEffects = items.RestoreTimedSkillJobs
 	deps.AdmitCharacterSession = items.AdmitCharacterSession
 	deps.SpiritSkills = items.SpiritSkillsAt
+	deps.SpiritSocket = items.NasrunSocket
 	deps.RetireCharacterSession = items.ForgetCharacterSession
 	deps.EntryPopulationLease = items.EntryPopulationLease
 	deps.EntrySkills = items.EntrySkills

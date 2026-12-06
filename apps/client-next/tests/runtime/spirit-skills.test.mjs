@@ -106,6 +106,26 @@ test("a worn Spirit's lent skill casts and binds as learned until the server tak
 	game.command( { kind: "quickslot-bind", slot: 1, skillId: SPIRIT_SKILL }, 40, undefined, local );
 });
 
+test("the bootstrap names the Spirit switch: an empty lent list still opens the socket", () => {
+	const on = createGameplay( () => {} );
+	on.bootstrap( {
+		simulationProtocolVersion: 1,
+		character: { skills: [] },
+		refSkillSnapshot: [],
+		spiritSkills: []
+	} );
+	on.seed( local );
+	assert.equal( on.take()?.spiritSocket, true );
+	const off = createGameplay( () => {} );
+	off.bootstrap( {
+		simulationProtocolVersion: 1,
+		character: { skills: [] },
+		refSkillSnapshot: []
+	} );
+	off.seed( local );
+	assert.equal( off.take()?.spiritSocket, undefined );
+});
+
 test("a worn, awake Spirit's socket loops the later clients' sixteen-cell edge", async () => {
 	const { spiritActiveOverlay } = await import( "../../src/engine/foundation/ui/item-slot-effects.ts" );
 	const rect = /** @type {import("../../src/engine/contracts/ui.ts").UiRect} */ ([ 10, 20, 32, 32 ]);

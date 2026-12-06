@@ -1941,6 +1941,10 @@ attack can arrive in the same batch as the previous close and starve the walk.
 	// Port-only (SRO_NASRUN, #4384): the worn Spirit's lent skills, cast
 	// as if learned (spirit-skills.ts).
 	let spiritSkills: number[] = [];
+	// Port-only (SRO_NASRUN, #5933): the shard runs the Spirit feature
+	// (the bootstrap named spiritSkills, even empty), so the avatar tab
+	// lays out the fifth socket whether or not a Spirit is worn.
+	let spiritSocket = false;
 	const castableSkill = ( id: number ) => bindings.skills.includes( id ) || spiritSkills.includes( id );
 	let catalog: readonly SkillMetadata[] = [];
 	// The local cast's action-state-2 window (CIDecoSkill 8E0A23 / 877240).
@@ -2619,6 +2623,7 @@ clears it when another character enters.
 		musicMode = 0;
 		bindings = skillBindings( {} );
 		spiritSkills = [];
+		spiritSocket = false;
 		catalog = [];
 		castMotion.clear();
 		progression = { masteries: [] };
@@ -2958,6 +2963,7 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 				emptySocial( entryName );
 			bindings = skillBindings( value );
 			spiritSkills = spiritSkillList( (value as { spiritSkills?: unknown; }).spiritSkills );
+			spiritSocket = Array.isArray( (value as { spiritSkills?: unknown; }).spiritSkills );
 			catalog = nextCatalog;
 			castMotion.catalog( nextCatalog );
 			worldClock = undefined;
@@ -8075,6 +8081,7 @@ The published plane when something changed since the last take, else null.
 				}) ),
 				...bindings,
 				spiritSkills,
+				...(spiritSocket ? { spiritSocket: true } : {}),
 				...training.state(),
 				social,
 				fortress,
