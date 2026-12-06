@@ -909,6 +909,8 @@ import {
 import { chatScrollbar } from "@/engine/foundation/ui/chat-scrollbar";
 import {
 	companionOwnerNameplate,
+	CONTRIBUTOR_TITLE_COLOR,
+	nameLineSpans,
 	nameLineTitleFormat,
 	overheadLayout,
 	titledDisplayName,
@@ -26499,6 +26501,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						}
 					}
 					if ( !named ) continue;
+					const lineFormat = nameLineTitleFormat( entity, game?.contributorTitles, game?.localGid, options );
 					const name = staffBoardName(
 							entity,
 							titledDisplayName(
@@ -26507,7 +26510,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 									entity.boardName ?? entity.name ??
 										(entity.gid === game?.localGid ? next.session?.character : "") ?? ""
 								),
-								nameLineTitleFormat( entity, game?.contributorTitles, game?.localGid, options )
+								lineFormat
 							),
 							game?.staffRoster
 						),
@@ -26598,12 +26601,20 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					// CICUser 858810 gives the actual [GM] name prefix priority over player
 					// relation colors. This is presentation, never a privilege check.
 					const nameColor: UiQuad["color"] = nameColorRgba( entity.nameColor ?? 0xffffffff );
-					quads.push(
-						...text.quads( name, [ left, top, width, height ], full, nameColor, {
-							vAlign: 0,
-							fontStyle: selected ? 2 : 0
-						} ).map( q => ({ ...q, characterAnchor: entity.gid }) )
-					);
+					// Port-only (#3358): the Contributor title's lead keeps its
+					// yellow on the name line (overhead-layout.ts nameLineSpans).
+					let spanLeft = left;
+					for ( const span of nameLineSpans( name, lineFormat ) ) {
+						const spanWidth = text.run( span.text, selected ? 2 : 0 ).width;
+						const spanColor = span.title ? CONTRIBUTOR_TITLE_COLOR : nameColor;
+						quads.push(
+							...text.quads( span.text, [ spanLeft, top, spanWidth, height ], full, spanColor, {
+								vAlign: 0,
+								fontStyle: selected ? 2 : 0
+							} ).map( q => ({ ...q, characterAnchor: entity.gid }) )
+						);
+						spanLeft += spanWidth;
+					}
 					if ( staffFx ) quads.push( ...staffNameplateSparks( board, full, entity.gid ) );
 					// Only a companion's owner plate reads its owner; a scan of
 					// every row per player board was the HUD's largest cost.

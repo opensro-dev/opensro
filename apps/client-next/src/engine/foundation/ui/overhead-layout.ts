@@ -52,6 +52,12 @@ const CARAVAN_STAR_RISE = 20;
 // roster is the server's word (contributor-titles.ts); with
 // SRO_CONTRIBUTOR_TITLES off no frame arrives and no title ever shows.
 export const CONTRIBUTOR_TITLE_FORMAT = "<Contributor> %s";
+// The title's own colour on the name line: yellow (0xffff00) as the owner
+// asked (#3358, 2026-11-14), not the name's colour; #5791 lost it when the
+// title moved onto the name line (owner, 2026-12-06).
+export const CONTRIBUTOR_TITLE_COLOR = [ 1, 1, 0, 1 ] as const;
+// The name line's text ahead of the name under CONTRIBUTOR_TITLE_FORMAT.
+const CONTRIBUTOR_TITLE_LEAD = CONTRIBUTOR_TITLE_FORMAT.slice( 0, CONTRIBUTOR_TITLE_FORMAT.indexOf( "%s" ) );
 // The gap between the title and the name on the board, in pixels.
 export const TITLE_NAME_GAP = 4;
 // The Hwan title's colour on the name board: bold gold, the colour the
@@ -165,6 +171,27 @@ export function nameLineTitleFormat(
 	if ( !format ) return undefined;
 	const shown = entity.gid === localGid ? options.ownTitle : options.otherTitles;
 	return shown ? format : undefined;
+}
+
+/*
+================
+nameLineSpans
+
+The name line cut into its coloured runs: under the Contributor title
+format the "<Contributor> " lead is its own run, drawn in
+CONTRIBUTOR_TITLE_COLOR, and the name keeps its colour. Any other line
+(a worn title, no title, a staff board name that no longer starts with
+the lead) is one run in the name's colour.
+================
+*/
+export function nameLineSpans( line: string, format: string | undefined ): { text: string; title: boolean; }[] {
+	if ( format !== CONTRIBUTOR_TITLE_FORMAT || !line.startsWith( CONTRIBUTOR_TITLE_LEAD ) ) {
+		return [ { text: line, title: false } ];
+	}
+	return [
+		{ text: CONTRIBUTOR_TITLE_LEAD, title: true },
+		{ text: line.slice( CONTRIBUTOR_TITLE_LEAD.length ), title: false }
+	];
 }
 
 /*
