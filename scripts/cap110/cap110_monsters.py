@@ -48,6 +48,7 @@ from cap110 import cap110_skill_database as skill_database
 from cap110 import cap110_skill_effects as effects
 from vsro import import_vsro_alexandria as tables
 from core import published_ids
+from core import shard_switch
 from core import skilldata_enc as skill_tables
 from core import sro_pk2
 from content import later_tables
@@ -203,10 +204,14 @@ def select_references(later, claims):
 # tomb rows, characterdata_10000) keeps its native row and id, as the header
 # promises native records win; its nests still name it by codename. Staging
 # it again put its own pinned id in occupied and the allocator refused the
-# build ("published identities collide").
+# build ("published identities collide"). The server's own Qin-Shi tomb
+# overlay (shard_switch.server_characters, while SRO_QINSHI_TOMB runs) is
+# such a holder too: a second row of one of its kinds stopped the server's
+# tomb loader ("qinshi tomb monster ID ... collides", #5831).
 # ================
 def staged_references(tree, refs):
 	native = published_ids.object_codes(tree, (CHARACTER_SHARD,))
+	native |= {row[published_ids.CODE_COLUMN] for row in shard_switch.server_characters() if len(row) > published_ids.CODE_COLUMN}
 	return {code: row for code, row in refs.items() if code not in native}
 
 

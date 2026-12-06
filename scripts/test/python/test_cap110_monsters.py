@@ -12,6 +12,7 @@ import copy
 import json
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 from cap110 import cap110_monsters as monsters
@@ -300,6 +301,11 @@ class Cap110MonstersTest(unittest.TestCase):
 			refs = {"MOB_QT_01_ROCKY_CLON2": ["1", "0"], "MOB_TQ_OLD": ["1", "0"], "MOB_TQ_NEW": ["1", "0"]}
 			staged = monsters.staged_references(game_tree.files_tree(folder), refs)
 			self.assertEqual(sorted(staged), ["MOB_TQ_NEW", "MOB_TQ_OLD"])
+			# The server's tomb overlay holds a kind too (#5831).
+			overlay = [["1", "14799", "MOB_TQ_NEW"]]
+			with unittest.mock.patch.object(monsters.shard_switch, "server_characters", return_value=overlay):
+				staged = monsters.staged_references(game_tree.files_tree(folder), refs)
+			self.assertEqual(sorted(staged), ["MOB_TQ_OLD"])
 
 	# ================
 	# test_qinshi_family_admits_its_window_and_prefixes
