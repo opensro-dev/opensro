@@ -648,7 +648,7 @@ import { UNIQUE_HISTORY_HEIGHT, UNIQUE_HISTORY_WIDTH, uniqueHistoryView } from "
 import { createDynamicRankingHud } from "./hud/dynamic-ranking-hud";
 import { DYNAMIC_RANKING_HEIGHT, DYNAMIC_RANKING_WIDTH, dynamicRankingView } from "./hud/dynamic-ranking-view";
 import { createTitleWindowHud } from "./hud/title-window-hud";
-import { TITLE_WINDOW_HEIGHT, TITLE_WINDOW_WIDTH, titleWindowView } from "./hud/title-window-view";
+import { titleWindowPictures, titleWindowSize, titleWindowView } from "./hud/title-window-view";
 import {
 	createServerEventHud,
 	gaugeRatio,
@@ -12517,7 +12517,9 @@ export function createUi( ports: UiPorts ) {
 			// `skin` inside the step's frame scope.
 			const interfaceSkin = skin;
 			const v1696Ui = interfaceSkin.v1696();
-			if ( v1696Resources.step( v1696Ui ) ) dirty = true;
+			// The Title window draws the later client's own layout on either
+			// interface (#5856): its panel borrows the later art's index.
+			if ( v1696Resources.step( v1696Ui, panel === "Title" ) ) dirty = true;
 			// The native quest list window's layouts (issue #4245):
 			// demand while the world is up (the tracker can show at any
 			// time), build the owner once they decode, feed it the view.
@@ -19233,69 +19235,56 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				}
 				const titleWindowState = titleWindowHud.state();
 				if ( panel === "Title" && game ) {
-					// The Title window (#3502) is drawn from the operations
-					// title-window-view.ts shapes; this loop only paints
-					// them with the ordinary window primitives. The ask
-					// went out when the panel opened (setPanel); the
-					// wearer's own echo keeps the feed's worn id current.
+					// The Title window (#3502) in the later client's own layout,
+					// title_main.2dt (#5856, hud/title-window-view.ts), inside the
+					// HUD's window chrome; this loop only paints its shapes. The ask
+					// went out when the panel opened (setPanel); the wearer's own
+					// echo keeps the feed's worn id current.
 					const admission = beginWindow();
+					const titleImages = v1696Resources.images();
+					if ( titleImages ) resLayoutResources.request( "res-ui-v1696", "title_main", titleImages );
+					const titleLayout = titleImages ? resLayoutResources.take( "res-ui-v1696", "title_main" ) : null;
+					const [tw, th] = titleWindowSize( titleLayout );
+					const [tx, ty] = windowOrigin( "TitleWindow", [
+						(w - tw) / 2,
+						Math.max( 0, (h - th) / 3 ),
+						tw,
+						th
+					] );
+					windowBox( hudCopy( "UIIT_STT_TITLE_TITLE" ) || "Title", tx, ty, tw, th );
+					closeButton( tx + tw - 26, ty + 10, panelCloseId( "Title" ) );
+					const titleState = titleWindowHud.state();
 					const titleView = titleWindowView( {
-						origin: windowOrigin( "TitleWindow", [
-							(w - TITLE_WINDOW_WIDTH) / 2,
-							Math.max( 0, (h - TITLE_WINDOW_HEIGHT) / 3 ),
-							TITLE_WINDOW_WIDTH,
-							TITLE_WINDOW_HEIGHT
-						] ),
+						origin: [ tx, ty ],
 						feed: next.gameplay?.titleWindow ?? null,
-						selectedId: titleWindowState.selectedId,
-						firstRow: titleWindowState.firstRow
+						selectedId: titleState.selectedId,
+						category: titleState.category,
+						firstRow: titleState.firstRow,
+						layout: titleLayout,
+						copy: hudCopy
 					} );
 					titleWindowHud.noteDrawn( titleView.list, titleView.ids );
+					paths.push( ...titleWindowPictures( titleView.ops ) );
 					for ( const op of titleView.ops ) {
-						if ( op.kind === "box" ) {
-							windowBox( op.title, op.rect[0], op.rect[1], op.rect[2], op.rect[3] );
-							closeButton(
-								op.rect[0] + op.rect[2] - 26,
-								op.rect[1] + 10,
-								panelCloseId( "Title" )
-							);
-						} else if ( op.kind === "button" ) {
-							button( op.id, op.label, op.rect[0], op.rect[1], op.rect[2], false, op.selected );
-						} else if ( op.kind === "row" ) {
-							controls.push( {
-								id: op.id,
-								label: "",
-								kind: "button",
-								rect: op.rect,
-								selected: op.selected
-							} );
-						} else if ( op.kind === "text" ) {
-							quads.push(
-								...text.quads( op.value, op.rect, op.rect, op.color, {
-									hAlign: op.hAlign,
-									vAlign: op.vAlign,
-									overflow: "ellipsis"
-								} )
-							);
-						} else if ( op.kind === "rect" ) {
-							rect( op.rect, op.color );
-						} else if ( op.kind === "scrollbar" ) {
-							const bar = chatScrollbar(
-								op.id,
-								op.rect,
-								op.total,
-								op.page,
-								op.value,
-								resources.size,
-								full,
-								hover,
-								pressed
-							);
-							paths.push( ...bar.paths );
-							quads.push( ...bar.quads );
-							controls.push( ...bar.controls );
-							titleWindowHud.noteDrawn( titleView.list, titleView.ids, bar.travel );
+						if ( op.kind !== "scrollbar" ) {
+							paintWindowOps( [ op ] );
+							continue;
 						}
+						const bar = chatScrollbar(
+							op.id,
+							op.rect,
+							op.total,
+							op.page,
+							op.value,
+							resources.size,
+							full,
+							hover,
+							pressed
+						);
+						paths.push( ...bar.paths );
+						quads.push( ...bar.quads );
+						controls.push( ...bar.controls );
+						titleWindowHud.noteDrawn( titleView.list, titleView.ids, bar.travel );
 					}
 					endWindow( admission, "title-window" );
 				}

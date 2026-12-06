@@ -324,12 +324,16 @@ export function createV1696Resources(
 
 		Port-only, not native (v1.696 interface, #5118): arm on demand;
 		admission remains sticky and completions are collected while off.
+		`borrowed` arms the text, index and shared stems without turning
+		the skin on: a later window the default interface opens too (the
+		Title window, #5856) reads its art through images() while
+		window() and resUiWindow() stay null for every other caller.
 ================
 		*/
-		step( wanted: boolean ): boolean {
+		step( wanted: boolean, borrowed = false ): boolean {
 			if ( states[TEXT_SLOT]?.kind === "disposed" ) return false;
 			on = wanted;
-			if ( wanted ) armed = true;
+			if ( wanted || borrowed ) armed = true;
 			if ( !armed ) return false;
 			let changed = false, hudChanged = false;
 			for ( let i = 0; i < states.length; i++ ) {
