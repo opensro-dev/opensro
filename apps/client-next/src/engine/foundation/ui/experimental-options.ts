@@ -336,6 +336,11 @@ export interface ExperimentalOptions {
 	// a pulsing gold halo and rising sparks; the name itself is unchanged
 	// (staff-nameplate.ts). On unless turned off; off is the native board.
 	readonly staffNameplateFx: boolean;
+	// Port-only, not native: a closed Server Mission gauge leaves its snow
+	// icon, which opens it again. The v1.696 client keeps a closed gauge
+	// hidden until the next login (server-event-hud.ts). On unless turned
+	// off (owner, 2026-12-06); off is that native close.
+	readonly serverEventReopen: boolean;
 	// Port-only, not native (#2496): a rare item's seal line sits under the
 	// item name. 558FF0 appends it after the requirement rows (the 56B099
 	// call in FormatWeapon, after 568500). Off unless turned on; off is the
@@ -555,7 +560,7 @@ Only an explicit true enables a toggle, except smoothCamera, enchantSparks,
 compressedTextures, jobKillNotices, dropPlusNotices,
 breakNotices, highlightEventNotices, exchangeClickShortcuts, noticeLinks, chatItemLinks, shortNotices,
 petClickOpensWindow, touchInspect, uniqueSpawnPoints, phoneRenderCap, webTransport, eventChatTab, transportAutoPotion,
-christmasCarols, staffNameplateFx and sroMacro (owners, 2026-11-15, 2026-11-28 and 2026-11-21: on by default, off by the player's choice), attendanceCalendar (owner, 2026-12-05, #3255), and the Features menu's rows
+christmasCarols, staffNameplateFx and sroMacro (owners, 2026-11-15, 2026-11-28 and 2026-11-21: on by default, off by the player's choice), serverEventReopen (owner, 2026-12-06), attendanceCalendar (owner, 2026-12-05, #3255), and the Features menu's rows
 eventCalendar, uniqueStatus, uniqueHistory, dynamicRanking, jobHonor and mainMenu
 (owner, 2026-12-06, #5856), which only an explicit false turns off.
 The pickup filter's kinds (petFilterGold and its siblings) also only turn off
@@ -645,6 +650,7 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		christmasCarols: record.christmasCarols !== false,
 		dungeonFootsteps: enabled( "dungeonFootsteps" ),
 		staffNameplateFx: record.staffNameplateFx !== false,
+		serverEventReopen: record.serverEventReopen !== false,
 		sealUnderHeading: enabled( "sealUnderHeading" ),
 		setBonusTooltip: enabled( "setBonusTooltip" ),
 		silkHistory: enabled( "silkHistory" ),

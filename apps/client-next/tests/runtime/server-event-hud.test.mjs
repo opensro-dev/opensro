@@ -88,3 +88,21 @@ test("a new login forgets the close; the same session keeps it", () => {
 	hud.reconcile( GAUGE );
 	assert.deepEqual( hud.shown(), GAUGE );
 });
+
+test("a closed gauge offers its snow icon, which opens it again", () => {
+	// Port-only (serverEventReopen, owner 2026-12-06): the native close
+	// lasts until the next login; the icon brings the running mission back.
+	const hud = createServerEventHud();
+	hud.reconcile( GAUGE );
+	assert.equal( hud.closedIcon(), false, "an open gauge needs no icon" );
+	hud.close();
+	hud.reconcile( GAUGE );
+	assert.equal( hud.closedIcon(), true );
+	hud.reopen();
+	hud.reconcile( { ...GAUGE, count: 60 } );
+	assert.deepEqual( hud.shown(), { ...GAUGE, count: 60 } );
+	assert.equal( hud.closedIcon(), false );
+	hud.close();
+	hud.reconcile( undefined );
+	assert.equal( hud.closedIcon(), false, "no mission, no icon" );
+});
