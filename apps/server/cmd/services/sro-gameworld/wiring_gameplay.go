@@ -663,6 +663,10 @@ func newGameplayPlane(
 	if err := items.Fortresses.Restore(ownedShard.ID, deps.Fortresses); err != nil {
 		return nil, err
 	}
+	if unserved := items.Fortresses.Unserved(); len(unserved) > 0 {
+		log.Warnf("fortress: stored fortresses %v are not in this data; their rows are kept unread until they return (#5940)",
+			unserved)
+	}
 	items.FortressStore = deps.Fortresses
 	siegeRuntime, err := siege.NewLane(siege.LaneConfig{
 		Division:   ownedShard.ID,

@@ -67,9 +67,13 @@ type Paths struct {
 	ManifestDigest string
 	// The bundle identity the manifest declares (identity.go): which
 	// data this projection holds, for worlds that record it.
-	DataVersion           string
-	Imports               []string
-	ContentDigest         string
+	DataVersion   string
+	Imports       []string
+	ContentDigest string
+	// Pinned: the deployment named this exact manifest
+	// (EnvManifestDigest) and Open verified it, so the release chose
+	// this data deliberately (a world adopts its bundle, #5939).
+	Pinned                bool
 	CharacterAuthorityDir string
 	TextdataDir           string
 	WorldAuthorityDir     string
@@ -195,6 +199,7 @@ func resolveUncached(runtimeRoot, expectedManifestDigest string) (Paths, error) 
 		DataVersion:           bundle.Manifest.DataVersion,
 		Imports:               bundle.Manifest.Imports,
 		ContentDigest:         bundle.Manifest.ContentDigest,
+		Pinned:                strings.TrimSpace(expectedManifestDigest) != "",
 		CharacterAuthorityDir: bundle.CharacterAuthorityDir,
 		TextdataDir:           bundle.TextdataDir,
 		WorldAuthorityDir:     bundle.WorldAuthorityDir,

@@ -20,7 +20,12 @@ through state.db and resolves its GameWorld's data root from it
 (scripts/local/preboot.mjs). A world whose recorded bundle is gone
 is moved deliberately: start it with its recorded bundle, or clear
 the record (delete the meta row) to adopt the loaded one; the
-refusal names both so the choice is never a guess.
+refusal names both so the choice is never a guess. A release is the
+other deliberate move: its deployment pins the exact data manifest it
+ships (SRO_SERVER_GAME_DATA_MANIFEST_DIGEST, verified when the bundle
+opens), so a pinned bundle replaces the record and the boot logs both
+(#5939). Without that, every data release moved the content digest
+and the live world refused its own new data.
 
 No layout bump: the meta table and its upserts predate this record;
 an older binary simply never reads the key, and the store's read
@@ -34,6 +39,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	log "github.com/sirupsen/logrus"
 	"opensro.online/server/internal/domain"
 )
 
@@ -98,26 +104,36 @@ for the same data: it stands, with its root hint refreshed when the
 bundle moved. A record for other data: refused, both bundles named -
 the caller turns that into its startup refusal, so a stored row is
 never read against a foreign catalogue (the fortress a bundle does
-not serve is the symptom this replaces).
+not serve is the symptom this replaces). A pinned bundle (the
+release's own data, see the file banner) replaces a record for
+other data instead, and the boot log names the record it replaced.
 ================
 */
-func (s *Store) BindGameDataBundle(loaded domain.GameDataBundleIdentity, bundleRoot string) (GameDataBundleRecord, error) {
+func (s *Store) BindGameDataBundle(loaded domain.GameDataBundleIdentity, bundleRoot string, pinned bool) (GameDataBundleRecord, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	record, present, err := s.gameDataBundleLocked()
 	if err != nil {
 		return GameDataBundleRecord{}, err
 	}
+	fresh := GameDataBundleRecord{
+		DataVersion:   loaded.DataVersion,
+		Imports:       loaded.Imports,
+		ContentDigest: loaded.ContentDigest,
+		BundleRoot:    bundleRoot,
+	}
 	if !present {
-		fresh := GameDataBundleRecord{
-			DataVersion:   loaded.DataVersion,
-			Imports:       loaded.Imports,
-			ContentDigest: loaded.ContentDigest,
-			BundleRoot:    bundleRoot,
-		}
 		if err := s.writeGameDataBundleLocked(fresh); err != nil {
 			return GameDataBundleRecord{}, err
 		}
+		return fresh, nil
+	}
+	if !loaded.SameData(record.Identity()) && pinned {
+		if err := s.writeGameDataBundleLocked(fresh); err != nil {
+			return GameDataBundleRecord{}, err
+		}
+		log.Warnf("store: the release's pinned game data replaces the world's bundle record: was %s (#5939)",
+			record.Identity().Describe())
 		return fresh, nil
 	}
 	if !loaded.SameData(record.Identity()) {

@@ -28,10 +28,10 @@ import (
 Restore
 
 Loads a division's stored fortresses and requests over the fresh state
-New builds, and keeps the store for later saves. Rows naming a fortress
-this shard does not serve are an error: the catalog is the authority on
-which fortresses exist. A switched-off fortress's rows are parked: left
-in the store, unread, so switching it on again restores them (#5322).
+New builds, and keeps the store for later saves. A switched-off
+fortress's rows are parked: left in the store, unread, so switching it
+on again restores them (#5322). So are the rows of a fortress the
+catalogue does not list at all (parkUnservedLocked, #5940).
 ================
 */
 func (a *Authority) Restore(divisionID string, store domain.FortressStore) error {
@@ -51,7 +51,8 @@ func (a *Authority) Restore(divisionID string, store domain.FortressStore) error
 		}
 		record, ok := state.records[row.FortressID]
 		if !ok {
-			return fmt.Errorf("fortress: stored fortress %d is not served", row.FortressID)
+			a.parkUnservedLocked(row.FortressID)
+			continue
 		}
 		record.GuildID, record.TempGuildID = row.GuildID, row.TempGuildID
 		record.StaffFlags = row.StaffFlags
@@ -82,7 +83,8 @@ func (a *Authority) Restore(divisionID string, store domain.FortressStore) error
 		}
 		record, ok := state.records[row.FortressID]
 		if !ok {
-			return fmt.Errorf("fortress: stored request for fortress %d is not served", row.FortressID)
+			a.parkUnservedLocked(row.FortressID)
+			continue
 		}
 		if record.Applicants == nil {
 			record.Applicants = map[int64]RequestKind{}

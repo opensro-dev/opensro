@@ -279,7 +279,8 @@ func (a *Authority) restoreItemForgesLocked(divisionID string, state *division, 
 		}
 		record, ok := state.records[row.FortressID]
 		if !ok {
-			return fmt.Errorf("fortress: stored production for fortress %d is not served", row.FortressID)
+			a.parkUnservedLocked(row.FortressID)
+			continue
 		}
 		if len(record.forges) == 2 {
 			return fmt.Errorf("fortress: fortress %d holds more than two production orders", row.FortressID)
