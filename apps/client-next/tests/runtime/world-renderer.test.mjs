@@ -465,7 +465,12 @@ test("native residency follows target-cell changes even when the view matrix is 
 	world.dispose( geometry, textures );
 });
 
-test("pending indexes match full readiness scans through asset arrival, replacement, cancellation and device loss", () => {
+test("pending indexes match full readiness scans through asset arrival, replacement, cancellation and device loss", t => {
+	// Behind a loading screen admission spends a slice of wall-clock time
+	// (world-loading-slice.ts); a slow runner would cut it short and break
+	// the model's "every ready group" step. The model is about readiness,
+	// not timing, so the clock stands still.
+	t.mock.method( performance, "now", () => 0 );
 	fc.assert(
 		fc.property( fc.array( fc.integer( { min: 0, max: 9 } ), { minLength: 30, maxLength: 100 } ), steps => {
 			const world = createWorldRenderer(), images = new Set();
