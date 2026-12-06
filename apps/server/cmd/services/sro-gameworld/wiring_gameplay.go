@@ -380,7 +380,11 @@ func newGameplayPlane(
 	extraGoods = append(extraGoods, commerce.NasrunGoodsFromEnv()...)
 	// SRO_BATTLE_ARENA (port-only, not native, #3910): the arena coin
 	// store on its own two tabs (commerce/arenastore.go).
-	extraGoods = append(extraGoods, commerce.ArenaStoreGoodsFromEnv()...)
+	arenaGoods, err := commerce.ArenaStoreGoodsFromEnv()
+	if err != nil {
+		return nil, err
+	}
+	extraGoods = append(extraGoods, arenaGoods...)
 	// SRO_ALEXANDRIA_HIDE_D11_GOODS (port-only, not native, #2842):
 	// degree-11 goods leave Alexandria's own shops as ConfigureCommerce
 	// loads them, so it is set first. "off" (the default) is native:

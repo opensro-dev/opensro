@@ -20,6 +20,12 @@ short 0x180F, coin short 0x184D). So each good is the gold price with
 the coin price as its second row, the shape the guild and honor
 stores already use.
 
+The store sells that stock (owner, 2026-12-06, #5860 option A: the
+coin stays an item, as in v1.188). While SRO_ABOVE_DEGREE9_GOODS_OFF
+keeps degree 10+ goods off every shelf (the level 90 cap), the degree
+10 and 11 rows stay out here too, so the store sells the degree 9
+rows, nine per race.
+
 The two tabs are not in the shipped tables: registerArenaStoreTabs
 gives them ids above every authored tab (battlearena.StoreTabs'
 offsets), the ids the roster gives the exchanger's store groups.
@@ -30,6 +36,8 @@ package commerce
 
 import (
 	"fmt"
+	"strconv"
+	"strings"
 
 	"opensro.online/server/internal/game/world/battlearena"
 )
@@ -53,25 +61,20 @@ type arenaStoreGood struct {
 const (
 	chineseTab  = battlearena.ChineseTabName
 	europeanTab = battlearena.EuropeanTabName
-)
 
-// arenaStoreListing is the one owner of what the arena store lists. It
-// ships empty: the rewards the store sells are the project owner's to
-// decide (#3910), so the exchanger keeps its talk rows and both tabs,
-// which list nothing. Filling it from arenaStoreLaterStock (or any
-// other rows) stocks the store and changes nothing else. One caution
-// for that fill: the reference stock's degree 10 and 11 rows stand
-// outside the goods switch (SRO_ABOVE_DEGREE9_GOODS_OFF) that keeps
-// degree 10+ goods off every other shelf while the cap is 90, so a
-// fill under that posture must leave those rows out, as the shops do.
-var arenaStoreListing []arenaStoreGood
+	// arenaDegreeField is the codename field holding the degree in
+	// every stock row (ITEM_<race>_<kind>_<degree>_...).
+	arenaDegreeField = 3
+	// arenaDegreeWhileOff is the highest degree sold while
+	// SRO_ABOVE_DEGREE9_GOODS_OFF is on.
+	arenaDegreeWhileOff = 9
+)
 
 // arenaStoreLaterStock is the v1.696 client's stock exactly, every
 // refshopgoods row of both tabs with its refpricepolicyofitem prices
 // (device 1 gold, device 1024 coins), the degree-9 Seal of Sun goods
-// included (WithholdGoods leaves this store's tabs alone): the
-// reference a listing is filled from, and the stock the store's
-// payment and tab rules are tested with.
+// included (WithholdGoods leaves this store's tabs alone). The store
+// sells it through arenaStoreListing.
 var arenaStoreLaterStock = []arenaStoreGood{
 	{chineseTab, "ITEM_CH_RING_09_A_RARE", 4800000, 92},
 	{chineseTab, "ITEM_CH_RING_09_B_RARE", 5700000, 137},
@@ -143,16 +146,56 @@ The listing's goods: each item for its gold price with the coin price
 as the second row, in listing order.
 ================
 */
-func ArenaStoreGoods() []ExtraGood {
-	return arenaStoreGoodsOf(arenaStoreListing)
+func ArenaStoreGoods(goodsOff bool) []ExtraGood {
+	return arenaStoreGoodsOf(arenaStoreListing(goodsOff))
+}
+
+/*
+================
+arenaStoreListing
+
+The one owner of what the arena store lists: the later stock in its
+slot order, less the degree 10 and 11 rows while the degree 10+ goods
+are off (goodsOff, the posture every other shelf follows).
+================
+*/
+func arenaStoreListing(goodsOff bool) []arenaStoreGood {
+	var listing []arenaStoreGood
+	for _, good := range arenaStoreLaterStock {
+		if goodsOff && arenaGoodDegree(good.item) > arenaDegreeWhileOff {
+			continue
+		}
+		listing = append(listing, good)
+	}
+	return listing
+}
+
+/*
+================
+arenaGoodDegree
+
+A stock row's degree from its codename; 0 when the field is missing,
+which TestArenaStockDegreesParse refuses for every row.
+================
+*/
+func arenaGoodDegree(item string) int {
+	fields := strings.Split(item, "_")
+	if len(fields) <= arenaDegreeField {
+		return 0
+	}
+	degree, err := strconv.Atoi(fields[arenaDegreeField])
+	if err != nil {
+		return 0
+	}
+	return degree
 }
 
 /*
 ================
 ArenaStoreLaterGoods
 
-The v1.696 client's stock as goods, in its slot order: tooling and
-tests stock the store's tabs with it (the shipped listing is empty).
+The v1.696 client's whole stock as goods, in its slot order, whatever
+the degree switch says: tooling and tests stock the store's tabs with it.
 ================
 */
 func ArenaStoreLaterGoods() []ExtraGood {
@@ -177,15 +220,20 @@ func arenaStoreGoodsOf(listing []arenaStoreGood) []ExtraGood {
 ================
 ArenaStoreGoodsFromEnv
 
-ArenaStoreGoods while SRO_BATTLE_ARENA is on, else nil (the native
-stock).
+ArenaStoreGoods under SRO_ABOVE_DEGREE9_GOODS_OFF while SRO_BATTLE_ARENA
+is on, else nil (the native stock); a bad degree switch is the error
+naming it.
 ================
 */
-func ArenaStoreGoodsFromEnv() []ExtraGood {
+func ArenaStoreGoodsFromEnv() ([]ExtraGood, error) {
 	if !battlearena.Enabled() {
-		return nil
+		return nil, nil
 	}
-	return ArenaStoreGoods()
+	goodsOff, err := AboveDegree9GoodsOffFromEnv()
+	if err != nil {
+		return nil, err
+	}
+	return ArenaStoreGoods(goodsOff), nil
 }
 
 /*
