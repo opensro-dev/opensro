@@ -9,22 +9,50 @@ import (
 
 /*
 ================
+defaultFortressSwitches
+
+Clears the four fortress switches, so a test starts from the defaults
+whatever the shell's environment carries.
+================
+*/
+func defaultFortressSwitches(t *testing.T) {
+	t.Helper()
+	for _, env := range []string{monster.EnvJanganFortress, monster.EnvBanditFortress, monster.EnvHotanFortress, monster.EnvConstantinople} {
+		t.Setenv(env, "")
+	}
+}
+
+/*
+================
+siegeFortressCodes
+================
+*/
+func siegeFortressCodes() string {
+	var out []string
+	for _, row := range siegeFortressRows(nil) {
+		out = append(out, row.CodeName)
+	}
+	return strings.Join(out, " ")
+}
+
+/*
+================
 TestSiegeFortressRowsConstantinopleSwitch
 
 Port-only, not native (#3275): the Constantinople row joins the
 client-facing fortress list only while SRO_FORT_CONSTANTINOPLE is on.
-Off is the shipped Jangan row plus the Bandit fortress's, which is
-later-native content and always joins (#3586).
+Off is the shipped Jangan row alone, the default list (#5322).
 ================
 */
 func TestSiegeFortressRowsConstantinopleSwitch(t *testing.T) {
+	defaultFortressSwitches(t)
 	rows := siegeFortressRows(nil)
-	if len(rows) != 2 || rows[0].CodeName != "FORTRESS_JANGAN" || rows[1].CodeName != "FORTRESS_BIJEOKDAN" {
+	if len(rows) != 1 || rows[0].CodeName != "FORTRESS_JANGAN" {
 		t.Fatalf("switch off: rows %+v", rows)
 	}
 	t.Setenv(monster.EnvConstantinople, "on")
 	rows = siegeFortressRows(nil)
-	if len(rows) != 3 {
+	if len(rows) != 2 {
 		t.Fatalf("switch on: rows %+v", rows)
 	}
 	got := rows[1]
@@ -43,35 +71,32 @@ func TestSiegeFortressRowsConstantinopleSwitch(t *testing.T) {
 ================
 TestSiegeFortressRowsLaterFortresses
 
-The Bandit row (id 6) is later-native content: it joins with no switch
-set, and the retired SRO_FORT_BIJEOKDAN name in the environment no
-longer switches it (#3586). The Hotan row (id 3) stays port-only
-(#3886): it joins while its own switch is on. Rows keep fortress id
-order around Constantinople's.
+One switch per fortress (#5322): with none set only Jangan is listed.
+The Bandit row (id 6) joins only while SRO_FORT_BIJEOKDAN is on, so a
+shard still setting it off keeps it off; the Hotan row (id 3) joins
+while its own switch is on. Rows keep fortress id order around
+Constantinople's.
 ================
 */
 func TestSiegeFortressRowsLaterFortresses(t *testing.T) {
-	codes := func() string {
-		var out []string
-		for _, row := range siegeFortressRows(nil) {
-			out = append(out, row.CodeName)
-		}
-		return strings.Join(out, " ")
-	}
-	if got := codes(); got != "FORTRESS_JANGAN FORTRESS_BIJEOKDAN" {
+	defaultFortressSwitches(t)
+	if got := siegeFortressCodes(); got != "FORTRESS_JANGAN" {
 		t.Fatalf("no switches: %v", got)
 	}
-	// A shard still carrying the retired variable behaves natively.
-	t.Setenv("SRO_FORT_BIJEOKDAN", "off")
-	if got := codes(); got != "FORTRESS_JANGAN FORTRESS_BIJEOKDAN" {
-		t.Fatalf("retired switch off: %v", got)
+	t.Setenv(monster.EnvBanditFortress, "off")
+	if got := siegeFortressCodes(); got != "FORTRESS_JANGAN" {
+		t.Fatalf("bandit off: %v", got)
+	}
+	t.Setenv(monster.EnvBanditFortress, "on")
+	if got := siegeFortressCodes(); got != "FORTRESS_JANGAN FORTRESS_BIJEOKDAN" {
+		t.Fatalf("bandit on: %v", got)
 	}
 	t.Setenv(monster.EnvHotanFortress, "on")
-	if got := codes(); got != "FORTRESS_JANGAN FORTRESS_HOTAN FORTRESS_BIJEOKDAN" {
+	if got := siegeFortressCodes(); got != "FORTRESS_JANGAN FORTRESS_HOTAN FORTRESS_BIJEOKDAN" {
 		t.Fatalf("hotan on: %v", got)
 	}
 	t.Setenv(monster.EnvConstantinople, "on")
-	if got := codes(); got != "FORTRESS_JANGAN FORTRESS_HOTAN FORTRESS_CONSTANTINOPLE FORTRESS_BIJEOKDAN" {
+	if got := siegeFortressCodes(); got != "FORTRESS_JANGAN FORTRESS_HOTAN FORTRESS_CONSTANTINOPLE FORTRESS_BIJEOKDAN" {
 		t.Fatalf("all on: %v", got)
 	}
 	rows := siegeFortressRows(nil)
@@ -83,6 +108,33 @@ func TestSiegeFortressRowsLaterFortresses(t *testing.T) {
 	if bandit.FortressID != 6 || bandit.Icon != "etc/fort_bijeokdan.ddj" || bandit.NameStrID != "SN_FORTRESS_BIJEOKDAN" ||
 		bandit.OfficialNpcCode != "NPC_CH_FORTRESS_OFFICIAL" || bandit.RequestFee != 500000 || bandit.TaxTargets != 96 || bandit.Scale != 1 {
 		t.Fatalf("bandit row %+v", bandit)
+	}
+}
+
+/*
+================
+TestSiegeFortressRowsJanganSwitch
+
+Jangan is on unless its switch says off; with every fortress off the
+list is empty (#5322).
+================
+*/
+func TestSiegeFortressRowsJanganSwitch(t *testing.T) {
+	defaultFortressSwitches(t)
+	for _, word := range []string{"0", "off", "FALSE"} {
+		t.Setenv(monster.EnvJanganFortress, word)
+		if got := siegeFortressCodes(); got != "" {
+			t.Fatalf("jangan %q: %v", word, got)
+		}
+	}
+	t.Setenv(monster.EnvJanganFortress, "on")
+	if got := siegeFortressCodes(); got != "FORTRESS_JANGAN" {
+		t.Fatalf("jangan on: %v", got)
+	}
+	t.Setenv(monster.EnvJanganFortress, "off")
+	t.Setenv(monster.EnvHotanFortress, "on")
+	if got := siegeFortressCodes(); got != "FORTRESS_HOTAN" {
+		t.Fatalf("hotan alone: %v", got)
 	}
 }
 
@@ -127,6 +179,8 @@ CharacterRefByCodename left every row at 0 and the window empty.
 ================
 */
 func TestSiegeFortressRowsOfficialRefObjID(t *testing.T) {
+	defaultFortressSwitches(t)
+	t.Setenv(monster.EnvBanditFortress, "on")
 	deps := &Deps{Items: fortressOfficialSource{ids: map[string]uint32{
 		"NPC_CH_FORTRESS_OFFICIAL": 19520,
 	}}}

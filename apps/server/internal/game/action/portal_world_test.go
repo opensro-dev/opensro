@@ -552,3 +552,29 @@ func TestLoginCarriesOnlyTheEnteredFortressRegistry(t *testing.T) {
 		t.Fatalf("a field login during the war carried registries % X", got)
 	}
 }
+
+/*
+================
+TestASwitchedOffFortressIsNotRegistered
+
+#5322 (port-only): with Jangan's switch off the shard serves no
+fortress and its siege world refuses the gate; on again (the
+default), the same gate enters.
+================
+*/
+func TestASwitchedOffFortressIsNotRegistered(t *testing.T) {
+	t.Setenv(monster.EnvJanganFortress, "off")
+	rt, c, _ := fortressFixtureWithClock(t, testFieldFortGate)
+	if rt.Fortresses.Serves() {
+		t.Fatalf("jangan off: fortresses served %+v", rt.Fortresses.Records(testDivision))
+	}
+	if out := usePortal(rt, c, testFieldFortGate, 43); len(out.Frames) == 0 || out.Frames[0].Opcode == enterworld.OpcodeResetClient {
+		t.Fatalf("jangan off: the fortress gate entered: %+v", out)
+	}
+	t.Setenv(monster.EnvJanganFortress, "")
+	rt, c, _ = fortressFixtureWithClock(t, testFieldFortGate)
+	if !rt.Fortresses.Serves() {
+		t.Fatal("jangan on: no fortress served")
+	}
+	enterFortress(t, rt, c)
+}

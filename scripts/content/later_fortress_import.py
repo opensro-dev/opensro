@@ -12,11 +12,10 @@ each other's rows:
 	bandit_fortress_import.py  FORTRESS_BIJEOKDAN (v1.188)
 	hotan_fortress_import.py   FORTRESS_HOTAN (v1.188)
 
-A spec with a flag is port-only, not native to v1.150: off, add_fortress
-removes exactly what its marker records and reads no archive, and the
-flag-off build is byte-identical to the build without it. A spec with
-no flag is later-native content the game ships (the later client has
-it, so we do): add_fortress imports it on every run, with no off state.
+Every spec has a flag, one switch per fortress (#5322), port-only, not
+native to v1.150: off, add_fortress removes exactly what its marker
+records and reads no archive, and the flag-off build is byte-identical
+to the build without it.
 
 What a source authors, and what the engine does with it:
 
@@ -123,8 +122,8 @@ OBJECTSTRING_ENCODING = "latin1"
 class FortressSpec:
 	label: str
 	source_label: str
-	# None: later-native content, imported unconditionally (no off state).
-	flag: str | None
+	# The fortress switch (SRO_FORT_<CODENAME>, #5322): off, nothing is staged.
+	flag: str
 	marker: str
 	character_shard: str
 	portonly_ifo: str
@@ -154,12 +153,9 @@ class FortressSpec:
 # ================
 # enabled
 #
-# A flagged spec follows its switch. A spec with no flag is shipped
-# content and is always enabled, whatever the environment carries.
+# A spec follows its switch.
 # ================
 def enabled(spec, env=None):
-	if spec.flag is None:
-		return True
 	return build_env.switch(spec.flag, env)
 
 

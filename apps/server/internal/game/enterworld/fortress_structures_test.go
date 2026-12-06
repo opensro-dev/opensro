@@ -69,6 +69,71 @@ func TestJanganFortressStartsWithItsStructures(t *testing.T) {
 
 /*
 ================
+TestSwitchedOffFortressWorlds
+
+#5322: each fortress switch closes exactly its own siege world (the
+gameworld row naming its fortress codename); the defaults close every
+fortress world but Jangan's.
+================
+*/
+func TestSwitchedOffFortressWorlds(t *testing.T) {
+	defaultFortressSwitches(t)
+	off := switchedOffFortressWorlds()
+	if off["INS_FORT_JA"] || !off["INS_FORT_BJ"] || !off["INS_FORT_HT"] || !off["INS_FORT_CT"] {
+		t.Fatalf("defaults: closed worlds %v", off)
+	}
+	t.Setenv(monster.EnvJanganFortress, "off")
+	t.Setenv(monster.EnvBanditFortress, "on")
+	t.Setenv(monster.EnvHotanFortress, "on")
+	t.Setenv(monster.EnvConstantinople, "on")
+	off = switchedOffFortressWorlds()
+	if !off["INS_FORT_JA"] || off["INS_FORT_BJ"] || off["INS_FORT_HT"] || off["INS_FORT_CT"] {
+		t.Fatalf("switched: closed worlds %v", off)
+	}
+}
+
+/*
+================
+TestASwitchedOffFortressStandsNoStructures
+
+#5322: with Jangan's switch off its siege world stands no structure
+from the built tables; on again, every zone stands as before.
+================
+*/
+func TestASwitchedOffFortressStandsNoStructures(t *testing.T) {
+	clientdata.RequireGameData(t)
+	textdata := gamedatatest.TextdataDir(t)
+	zones := filepath.Join(gamedatatest.WorldAuthorityDir(t), "structure-zones.json")
+	janganStructures := func() int {
+		template, err := appendFortressStructures(monster.LoadTemplate(textdata), textdata, zones)
+		if err != nil {
+			t.Fatal(err)
+		}
+		count := 0
+		for _, nest := range template.Nests {
+			if nest.EventStructID != 0 && nest.WorldCode == "INS_FORT_JA" {
+				count++
+			}
+		}
+		return count
+	}
+	defaultFortressSwitches(t)
+	on := janganStructures()
+	if on == 0 {
+		t.Fatal("jangan on: no structures")
+	}
+	t.Setenv(monster.EnvJanganFortress, "off")
+	if got := janganStructures(); got != 0 {
+		t.Fatalf("jangan off: %d structures", got)
+	}
+	t.Setenv(monster.EnvJanganFortress, "on")
+	if got := janganStructures(); got != on {
+		t.Fatalf("jangan on again: %d structures, want %d", got, on)
+	}
+}
+
+/*
+================
 TestDefaultSiegeFortressRowsMatchShippedTextdata
 
 The bootstrap's fortress rows are a hand projection of siegefortress.txt

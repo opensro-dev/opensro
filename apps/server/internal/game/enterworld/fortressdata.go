@@ -44,13 +44,11 @@ var constantinopleSiegeFortressRow = SiegeFortressDataRow{
 }
 
 // banditSiegeFortressRow and hotanSiegeFortressRow are the v1.188
-// siegefortress.txt rows (ids 6 and 3), projected as Jangan's. The Bandit
-// row is later-native content the game ships (#3586): the import stages
-// it into every build, so it joins this list unconditionally. The Hotan
-// row is port-only, not native (#3886): it joins only while its switch
-// is on, the switch that also builds the fortress's zones and
-// structures. The Bandit row names the Chinese official, as the v1.188
-// table does.
+// siegefortress.txt rows (ids 6 and 3), projected as Jangan's. Each joins
+// only while its switch is on (SRO_FORT_BIJEOKDAN, later-native, #3586;
+// SRO_FORT_HOTAN, port-only, #3886), the switch that also builds the
+// fortress's zones and structures. The Bandit row names the Chinese
+// official, as the v1.188 table does.
 var banditSiegeFortressRow = SiegeFortressDataRow{
 	FortressID:      6,
 	Icon:            "etc/fort_bijeokdan.ddj",
@@ -82,10 +80,10 @@ type fortressOfficialIDs interface {
 ================
 siegeFortressRows
 
-The shipped rows with each official's RefObjID resolved from character
-data. The Bandit fortress joins unconditionally (later-native content,
-#3586); each port-only fortress whose switch is on joins too, in
-fortress id order as the later tables list them. The authority catalog
+The registered rows with each official's RefObjID resolved from
+character data: each fortress whose switch is on
+(monster.FortressEnabled, #5322), in fortress id order as the later
+tables list them. With every switch off the list is empty. The authority catalog
 and the world's structures come from the built tables, not from this
 projection.
 
@@ -97,14 +95,13 @@ the row with no id, which leaves the fortress war window's list empty
 ================
 */
 func siegeFortressRows(deps *Deps) []SiegeFortressDataRow {
-	rows := DefaultSiegeFortressDataRows()
-	if monster.HotanFortressEnabled() {
-		rows = append(rows, hotanSiegeFortressRow)
+	var rows []SiegeFortressDataRow
+	candidates := append(DefaultSiegeFortressDataRows(), hotanSiegeFortressRow, constantinopleSiegeFortressRow, banditSiegeFortressRow)
+	for _, row := range candidates {
+		if monster.FortressEnabled(row.CodeName) {
+			rows = append(rows, row)
+		}
 	}
-	if monster.ConstantinopleEnabled() {
-		rows = append(rows, constantinopleSiegeFortressRow)
-	}
-	rows = append(rows, banditSiegeFortressRow)
 	if deps == nil {
 		return rows
 	}

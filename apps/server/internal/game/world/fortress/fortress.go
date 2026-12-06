@@ -117,6 +117,9 @@ type Catalog struct {
 	// TownGate is the teleport code of the fortress's town gate (column 6),
 	// where the war's phases send the PCs that must leave.
 	TownGate string
+	// Off marks a fortress whose shard switch is off (#5322, port-only,
+	// not native): it is not served, and its stored rows are parked.
+	Off bool
 }
 
 /*
@@ -142,8 +145,11 @@ The per-division fortress table. One lock orders every read and change.
 ================
 */
 type Authority struct {
-	mu        sync.Mutex
-	catalog   []Catalog
+	mu      sync.Mutex
+	catalog []Catalog
+	// parked are the switched-off fortresses (Catalog.Off): Restore
+	// leaves their stored rows in the store, unread and untouched.
+	parked    map[uint32]bool
 	divisions map[string]*division
 	// war mirrors each division's warActive (division -> bool) so WarActive
 	// takes no lock: action code asks it while holding a character store
@@ -188,8 +194,26 @@ New
 ================
 */
 func New(catalog []Catalog) *Authority {
-	return &Authority{catalog: append([]Catalog(nil), catalog...), divisions: map[string]*division{}}
+	a := &Authority{divisions: map[string]*division{}, parked: map[uint32]bool{}}
+	for _, row := range catalog {
+		if row.Off {
+			a.parked[row.ID] = true
+			continue
+		}
+		a.catalog = append(a.catalog, row)
+	}
+	return a
 }
+
+/*
+================
+Serves
+
+Whether the shard serves any fortress; with every switch off there is no
+fortress war at all.
+================
+*/
+func (a *Authority) Serves() bool { return a != nil && len(a.catalog) > 0 }
 
 /*
 ================
