@@ -9,9 +9,9 @@ the later dispatcher's family on its 0x71E1 wire (siege.ActionDungeonQuery /
 ActionDungeonCreate / ActionDungeonEnter) with the v1.150 answer shape
 ([action][1]... or [action][2][the low byte of the native refusal], the
 notice category every fortress answer uses). Admission and ordering are
-the later server's handlers, read in full (the entry handler is the
-later server's manager action 0x1F, its conditions the teleport
-conditions of GS:0x609C30 as recorded for issue #5726):
+the later server's handlers, read in full (the entry is its manager
+action 0x1F, its conditions the teleport conditions recorded for
+issue #5726):
 
 	Query:  no fortress (0x03); no guild 0x280B; neither the holder nor
 	        its union 0x283D; no dungeon 0x2842. Before answering, the
