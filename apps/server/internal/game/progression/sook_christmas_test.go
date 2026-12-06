@@ -20,8 +20,8 @@ const sookTestWindow = "2026-12-26T00:00:00Z/2027-01-09T00:00:00Z"
 TestChristmasModePicksOneEvent
 
 Unset or "winter" runs the winter event alone (the posture of every
-shard before the mode existed); so_ok_2006 runs the 2006 event alone; an
-unknown mode runs neither. Off runs neither in any mode.
+shard before the mode existed); so_ok_2006 runs the 2006 event alone;
+full runs both; an unknown mode runs neither. Off runs neither in any mode.
 ================
 */
 func TestChristmasModePicksOneEvent(t *testing.T) {
@@ -36,6 +36,9 @@ func TestChristmasModePicksOneEvent(t *testing.T) {
 		{"winter", true, false},
 		{"WINTER", true, false},
 		{"so_ok_2006", false, true},
+		{"full", true, true},
+		{"FULL", true, true},
+		{"decoration", false, false},
 		{"santa", false, false},
 	} {
 		t.Setenv(EnvChristmasEventMode, tc.mode)

@@ -58,7 +58,7 @@ on; false without a valid window or in another Christmas mode.
 ================
 */
 func christmasGiftReportFromEnv() (economy.ChristmasGiftReport, bool) {
-	if progression.ChristmasModeFromEnv() != progression.ChristmasModeWinter {
+	if !progression.ChristmasModeFromEnv().RunsWinter() {
 		return economy.ChristmasGiftReport{}, false
 	}
 	event := progression.ChristmasEventFromEnv()

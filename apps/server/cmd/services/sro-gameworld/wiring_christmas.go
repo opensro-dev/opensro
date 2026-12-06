@@ -192,10 +192,10 @@ the event's defaults and says so: a typo never hands out nothing.
 func sookChristmasFromEnv(items enterworld.ItemRefSource) progression.SoOkChristmas {
 	mode := progression.ChristmasModeFromEnv()
 	if mode == progression.ChristmasModeUnknown {
-		log.Warnf("christmas: %s names no Christmas event (winter, so_ok_2006 or decoration); no Christmas event runs", progression.EnvChristmasEventMode)
+		log.Warnf("christmas: %s names no Christmas event (winter, so_ok_2006, decoration or full); no Christmas event runs", progression.EnvChristmasEventMode)
 	}
 	event := progression.SoOkChristmasFromEnv()
-	if mode != progression.ChristmasModeSoOk2006 {
+	if !mode.RunsSoOk() {
 		return event
 	}
 	if err := event.ConfigErr(); err != nil {
@@ -216,7 +216,7 @@ func sookChristmasFromEnv(items enterworld.ItemRefSource) progression.SoOkChrist
 	}
 	if event.Enabled() && event.WindowValid() {
 		log.Infof("christmas: So-Ok's Christmas Gift runs inside its configured window (%s=%s, box chance %.2f%%)",
-			progression.EnvChristmasEventMode, progression.ChristmasModeSoOk2006, event.BoxChancePercent())
+			progression.EnvChristmasEventMode, mode, event.BoxChancePercent())
 	}
 	return event
 }

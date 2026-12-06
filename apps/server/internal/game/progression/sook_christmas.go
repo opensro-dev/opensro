@@ -117,7 +117,7 @@ SoOkChristmasFromEnv
 */
 func SoOkChristmasFromEnv() SoOkChristmas {
 	event := seasonalEventFromEnv(EnvChristmasEvent, EnvChristmasEventWindow)
-	selected := ChristmasModeFromEnv() == ChristmasModeSoOk2006
+	selected := ChristmasModeFromEnv().RunsSoOk()
 	if !selected {
 		event.enabled = false
 	}

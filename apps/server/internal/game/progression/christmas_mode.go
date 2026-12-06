@@ -16,10 +16,15 @@ Christmas event" on; SRO_CHRISTMAS_EVENT_MODE picks which one:
   - "decoration": the towns' Christmas decoration and carols alone
     (christmas_decoration.go), for the whole window. No event snow,
     drops, gifts or Server Missions (owner, 2026-11-27).
+  - "full": the winter event and So-Ok's Christmas Gift together, with
+    the carols (owner, 2026-12-06: "snow, decoration, snow slaves, sook
+    random gifts"). The winter event owns the snowfalls and the
+    decoration; So-ok keeps both exchange rows (snow flakes and Jewel
+    Boxes), each with its own gift table (action/event_groups.go).
 
-Each event reads the one mode and runs only in its own, so the two can
-never run at once. An unknown mode runs neither; the composition root
-says so at boot.
+Each event asks the mode whether it runs (RunsWinter, RunsSoOk), so an
+event never runs outside a mode that names it. An unknown mode runs
+none; the composition root says so at boot.
 
 ===========================================================================
 */
@@ -47,6 +52,8 @@ const (
 	ChristmasModeSoOk2006 ChristmasMode = "so_ok_2006"
 	// ChristmasModeDecoration is the towns' decoration and carols alone.
 	ChristmasModeDecoration ChristmasMode = "decoration"
+	// ChristmasModeFull is the winter event and the 2006 event together.
+	ChristmasModeFull ChristmasMode = "full"
 	// ChristmasModeUnknown is any other value: no Christmas event runs.
 	ChristmasModeUnknown ChristmasMode = ""
 )
@@ -66,6 +73,30 @@ func ChristmasModeFromEnv() ChristmasMode {
 		return ChristmasModeSoOk2006
 	case string(ChristmasModeDecoration):
 		return ChristmasModeDecoration
+	case string(ChristmasModeFull):
+		return ChristmasModeFull
 	}
 	return ChristmasModeUnknown
+}
+
+/*
+================
+ChristmasMode.RunsWinter
+
+Whether the winter event (Winter Princess and Knights) runs in the mode.
+================
+*/
+func (mode ChristmasMode) RunsWinter() bool {
+	return mode == ChristmasModeWinter || mode == ChristmasModeFull
+}
+
+/*
+================
+ChristmasMode.RunsSoOk
+
+Whether So-Ok's Christmas Gift runs in the mode.
+================
+*/
+func (mode ChristmasMode) RunsSoOk() bool {
+	return mode == ChristmasModeSoOk2006 || mode == ChristmasModeFull
 }

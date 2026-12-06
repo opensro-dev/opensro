@@ -919,6 +919,12 @@ func christmasRule(now time.Time) publicstats.Rule {
 			Now:    "Christmas in the towns: while the season lasts, every city wears its Christmas decoration (trees, snowmen, wreaths and gift boxes) and plays Christmas carols. No event monsters, drops or snow come with it.",
 			Why:    "The later client's town decoration and the carols for the season, without an event."}
 	}
+	if progression.ChristmasModeFromEnv() == progression.ChristmasModeFull {
+		return publicstats.Rule{Flag: progression.EnvChristmasEvent, On: progression.ChristmasEventFromEnv().ActiveAt(now),
+			Native: native,
+			Now:    "The full Christmas event: while it runs, the towns wear their Christmas decoration and play Christmas carols, and it snows for one hour every two hours. Half of the champions born in the open world are Snow Slaves; every hit on one lands for 1, and it drops a Snow flake half the time. Ordinary monsters sometimes drop a Jewel Box. So-ok trades every 10 snow flakes for a winter gift, and each Jewel Box for a random gift: a buff scroll or, rarely, a party Monster Summon Scroll or a Pandora's Box (strong monsters to hunt, level 30 and up, outside towns) or Rudolph. The two Server Missions fill as the whole shard plays and summon the White Knights and the Princesses, as in Winter Princess and Knights. When the event ends, the snow flakes and the boxes leave every bag.",
+			Why:    "The v1.188 server's winter event and the December 2006 So-Ok's Christmas Gift together, for the season."}
+	}
 	if progression.ChristmasModeFromEnv() == progression.ChristmasModeSoOk2006 {
 		return publicstats.Rule{Flag: progression.EnvChristmasEvent, On: progression.SoOkChristmasFromEnv().ActiveAt(now),
 			Native: native,

@@ -154,6 +154,29 @@ func TestChristmasEntryListsSnowAndDecoration(t *testing.T) {
 
 /*
 ================
+TestFullChristmasDrivesEachGroupOnce
+
+Mode full runs the winter event and So-Ok's Christmas Gift together: an
+entry inside a snowfall lists the snow, the decoration and the carols
+once each, never a group the two events would both drive.
+================
+*/
+func TestFullChristmasDrivesEachGroupOnce(t *testing.T) {
+	t.Setenv(progression.EnvChristmasEventMode, "full")
+	rt, clock := christmasTestRuntime(t, true)
+	rt.SoOkChristmas = progression.SoOkChristmasFromEnv()
+	if !rt.Christmas.Enabled() || !rt.SoOkChristmas.Enabled() {
+		t.Fatal("mode full: both events must run")
+	}
+	*clock = time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+	want := []uint32{ChristmasEventGroup, ChristmasDecorationEventGroup, ChristmasTownCarolsEventGroup}
+	if groups := rt.EntryEventGroups(); !slices.Equal(groups, want) {
+		t.Fatalf("inside a snowfall: %v, want %v", groups, want)
+	}
+}
+
+/*
+================
 TestChristmasWindowEdgesSendBothGroups
 
 The open and the close each send both groups' changes once, in one
