@@ -25,7 +25,7 @@ load
 async function load( file ) {
 	return import( sourceFileUrl( path.join( root, file ) ).href );
 }
-const { createDeviceRecovery, isDeviceCreationRefusal } = await load(
+const { createDeviceRecovery, isDeviceCreationRefusal, newDeviceCures } = await load(
 	"src/engine/foundation/rendering/device-recovery.ts"
 );
 test("device recovery paces eight attempts and renews after a stable minute", () => {
@@ -87,4 +87,20 @@ test("the device-creation refusals are the ones only a browser restart cures", (
 	assert.equal( isDeviceCreationRefusal( "Device lost (destroyed): Device was destroyed." ), false );
 	assert.equal( isDeviceCreationRefusal( "OperationError: Not enough memory left." ), false );
 	assert.equal( isDeviceCreationRefusal( null ), false );
+});
+
+test("a readback rejected by a lost device is cured by a new device, like a memory refusal", () => {
+	// Owner, 2026-12-06: after a long hidden tab the renderer ended on this
+	// mapAsync rejection, which beat the device's lost promise to the
+	// first-failure slot. Both reports of the loss must take recovery.
+	assert.equal(
+		newDeviceCures(
+			"AbortError: Failed to execute 'mapAsync' on 'GPUBuffer': Device was lost before MapAsync completed."
+		),
+		true
+	);
+	assert.equal( newDeviceCures( new DOMException( "Device is lost.", "AbortError" ) ), true );
+	assert.equal( newDeviceCures( "OperationError: Not enough memory left." ), true );
+	assert.equal( newDeviceCures( "GPUValidationError: Invalid BindGroup" ), false );
+	assert.equal( newDeviceCures( "AbortError: The operation was aborted." ), false );
 });
