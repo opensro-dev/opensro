@@ -215,6 +215,46 @@ func (s StyriaSettings) participationOpen(now time.Time) bool {
 
 /*
 ================
+StyriaSettings.NextStart
+
+The daily start at or after now, and the sign-up that opens before it.
+Queue mode has no daily start: ok is false.
+================
+*/
+func (s StyriaSettings) NextStart(now time.Time) (signupAt, startsAt time.Time, ok bool) {
+	s = s.normalized()
+	if s.Queue {
+		return time.Time{}, time.Time{}, false
+	}
+	startsAt = s.startOn(now)
+	if !now.Before(startsAt) {
+		startsAt = startsAt.AddDate(0, 0, 1)
+	}
+	return startsAt.Add(-styriaParticipationMinutes * time.Minute), startsAt, true
+}
+
+/*
+================
+StyriaSettings.QueueOpen
+
+Whether applications are taken at any time (SRO_STYRIA_CLASH_SCHEDULE=queue).
+================
+*/
+func (s StyriaSettings) QueueOpen() bool { return s.normalized().Queue }
+
+/*
+================
+StyriaMatchLength
+
+How long one Styria Clash match runs (styriaMatchDurationMs).
+================
+*/
+func StyriaMatchLength() time.Duration {
+	return time.Duration(styriaMatchDurationMs) * time.Millisecond
+}
+
+/*
+================
 styriaSettings
 
 The runtime's schedule, defaulted when unwired.
