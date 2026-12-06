@@ -340,7 +340,7 @@ func newGameWorldApplication(
 	// bound to the game-data bundle that wrote it (store records the
 	// loaded bundle on a first bind, refuses a different one), so a
 	// world never opens against another bundle's catalogues (#5771).
-	bundleRecord, err := authority.store.BindGameDataBundle(dataPaths.Identity(), dataPaths.BundleRoot)
+	bundleRecord, err := authority.store.BindGameDataBundle(dataPaths.Identity(), dataPaths.BundleRoot, dataPaths.Pinned)
 	if err != nil {
 		return nil, fmt.Errorf("game-data bundle: %w", err)
 	}

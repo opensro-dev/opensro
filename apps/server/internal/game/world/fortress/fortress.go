@@ -147,9 +147,13 @@ The per-division fortress table. One lock orders every read and change.
 type Authority struct {
 	mu      sync.Mutex
 	catalog []Catalog
-	// parked are the switched-off fortresses (Catalog.Off): Restore
-	// leaves their stored rows in the store, unread and untouched.
-	parked    map[uint32]bool
+	// parked are the switched-off fortresses (Catalog.Off) and the
+	// stored ones the catalogue does not list at all: Restore leaves
+	// their stored rows in the store, unread and untouched.
+	parked map[uint32]bool
+	// unserved are the stored fortresses the catalogue does not list
+	// (parkUnservedLocked), named for the boot log.
+	unserved  []uint32
 	divisions map[string]*division
 	// war mirrors each division's warActive (division -> bool) so WarActive
 	// takes no lock: action code asks it while holding a character store
@@ -203,6 +207,45 @@ func New(catalog []Catalog) *Authority {
 		a.catalog = append(a.catalog, row)
 	}
 	return a
+}
+
+/*
+================
+parkUnservedLocked
+
+Parks a stored fortress the catalogue does not list. A fortress switch
+is a build input too: with SRO_FORT_HOTAN off the importer leaves Hotan
+out of the data, so its catalogue row is gone, not marked Off, and the
+holding #5884 promised to keep stopped the world at boot ("stored
+fortress 3 is not served", #5940). Its rows stay in the store unread,
+as a switched-off fortress's do, and come back with the fortress. A
+foreign catalogue, the case that refusal guarded, is the world's
+game-data bundle record's to refuse (#5776), before Restore runs.
+================
+*/
+func (a *Authority) parkUnservedLocked(id uint32) {
+	if a.parked[id] {
+		return
+	}
+	a.parked[id] = true
+	a.unserved = append(a.unserved, id)
+}
+
+/*
+================
+Unserved
+
+The stored fortresses Restore parked because the catalogue does not
+list them, in the order met.
+================
+*/
+func (a *Authority) Unserved() []uint32 {
+	if a == nil {
+		return nil
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return append([]uint32(nil), a.unserved...)
 }
 
 /*

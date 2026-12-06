@@ -50,7 +50,7 @@ func TestGameDataBundleAdoptsFirstBundleAndPersists(t *testing.T) {
 	if _, present, err := s.GameDataBundle(); err != nil || present {
 		t.Fatalf("fresh authority records a bundle: present=%v err=%v", present, err)
 	}
-	record, err := s.BindGameDataBundle(testBundleLoaded, "/data/retail")
+	record, err := s.BindGameDataBundle(testBundleLoaded, "/data/retail", false)
 	if err != nil {
 		t.Fatalf("first bind: %v", err)
 	}
@@ -80,10 +80,10 @@ record stands untouched afterwards.
 */
 func TestGameDataBundleRefusesOtherData(t *testing.T) {
 	s := openTest(t, t.TempDir(), newTestClock())
-	if _, err := s.BindGameDataBundle(testBundleOther, "/data/variant"); err != nil {
+	if _, err := s.BindGameDataBundle(testBundleOther, "/data/variant", false); err != nil {
 		t.Fatalf("first bind: %v", err)
 	}
-	_, err := s.BindGameDataBundle(testBundleLoaded, "/data/retail")
+	_, err := s.BindGameDataBundle(testBundleLoaded, "/data/retail", false)
 	if err == nil {
 		t.Fatal("binding other data over a recorded world was accepted")
 	}
@@ -114,16 +114,46 @@ func TestGameDataBundleSameDataRefreshesRootOnly(t *testing.T) {
 		Imports:       []string{"alpha", "beta"},
 		ContentDigest: testBundleOther.ContentDigest,
 	}
-	if _, err := s.BindGameDataBundle(loaded, "/data/before"); err != nil {
+	if _, err := s.BindGameDataBundle(loaded, "/data/before", false); err != nil {
 		t.Fatalf("first bind: %v", err)
 	}
 	moved := loaded
 	moved.Imports = []string{"beta", "alpha"}
-	record, err := s.BindGameDataBundle(moved, "/data/after")
+	record, err := s.BindGameDataBundle(moved, "/data/after", false)
 	if err != nil {
 		t.Fatalf("same-data bind: %v", err)
 	}
 	if record.BundleRoot != "/data/after" || !record.Identity().SameData(loaded) {
 		t.Fatalf("record = %+v", record)
+	}
+}
+
+/*
+================
+TestGameDataBundlePinnedReleaseAdoptsItsData
+
+#5939: a release pins the exact data manifest it ships, so its boot
+replaces a record written with other data. The same other data,
+unpinned, still refuses.
+================
+*/
+func TestGameDataBundlePinnedReleaseAdoptsItsData(t *testing.T) {
+	s := openTest(t, t.TempDir(), newTestClock())
+	if _, err := s.BindGameDataBundle(testBundleOther, "/data/variant", false); err != nil {
+		t.Fatalf("first bind: %v", err)
+	}
+	if _, err := s.BindGameDataBundle(testBundleLoaded, "/data/retail", false); err == nil {
+		t.Fatal("unpinned other data was adopted")
+	}
+	record, err := s.BindGameDataBundle(testBundleLoaded, "/data/retail", true)
+	if err != nil {
+		t.Fatalf("the pinned release refused its own data: %v", err)
+	}
+	stored, present, err := s.GameDataBundle()
+	if err != nil || !present || !stored.Identity().SameData(testBundleLoaded) || record.BundleRoot != "/data/retail" {
+		t.Fatalf("record after adoption = %+v present=%v err=%v", stored, present, err)
+	}
+	if again, err := s.BindGameDataBundle(testBundleLoaded, "/data/retail", true); err != nil || again.BundleRoot != "/data/retail" {
+		t.Fatalf("a second boot with the same data = %+v (err %v)", again, err)
 	}
 }
