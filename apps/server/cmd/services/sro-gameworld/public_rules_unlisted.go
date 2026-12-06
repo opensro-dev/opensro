@@ -122,10 +122,11 @@ var unlistedSettings = map[string]string{
 	"SRO_REFERRALS":             "the website's referral page shows its own numbers from the referral route",
 	"SRO_STYRIA_CLASH":          "Styria Clash: the arena ground (build) and its match engine; players cannot reach it until #3648",
 	"SRO_STYRIA_CLASH_SCHEDULE": "Styria Clash schedule: daily (a 10-minute sign-up before one UTC start) or queue (sign up any time; a match starts 60 s after both sides can field); reaches players with #3648",
-	// The Cave of Discipline (#5726): slice 1 registers the dungeon
-	// world behind the switch; players cannot reach it until the
-	// manager doors land.
-	"SRO_SIEGE_DUNGEON": "the Cave of Discipline's world registration and manager doors; players cannot reach it until #5726",
+	// The Cave of Discipline (#5726): the dungeon world and the fortress
+	// manager's query, create and enter actions run behind the switch
+	// (on for the shard, owner 2026-12-06); players reach it once the
+	// client's manager buttons send them (#5880).
+	"SRO_SIEGE_DUNGEON": "the Cave of Discipline's world registration and manager doors; players cannot reach it until #5880",
 	"SRO_CONSIGNMENT":   "the market pages state their own fee, duration and listing cap",
 	// Staff telemetry (#1639): name-free kill and EXP rates for the
 	// staff console; players never meet it.
