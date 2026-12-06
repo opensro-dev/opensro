@@ -600,7 +600,7 @@ test("the view needs a viewState with a model", () => {
 	} );
 	assert.deepEqual(
 		ops.filter( op => op.kind === "button" ).map( op => op.id ),
-		[ "close-window:Collection Book" ],
+		[ COLLECTION_BOOK_CLOSE_ID ],
 		"no theme or slot without a model; the window's own Close stays"
 	);
 	assert.ok( ops.some( op => op.kind === "text" && op.value === "Theme" ), "the headers still draw" );
