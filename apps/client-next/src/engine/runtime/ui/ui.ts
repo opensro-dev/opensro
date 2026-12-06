@@ -650,7 +650,7 @@ import { UNIQUE_HISTORY_HEIGHT, UNIQUE_HISTORY_WIDTH, uniqueHistoryView } from "
 import { createDynamicRankingHud } from "./hud/dynamic-ranking-hud";
 import { DYNAMIC_RANKING_HEIGHT, DYNAMIC_RANKING_WIDTH, dynamicRankingView } from "./hud/dynamic-ranking-view";
 import { createTitleWindowHud } from "./hud/title-window-hud";
-import { titleWindowPictures, titleWindowSize, titleWindowView } from "./hud/title-window-view";
+import { titleWindowPictures, titleWindowSize, titleWindowView, titleWindowWarmArt } from "./hud/title-window-view";
 import {
 	createServerEventHud,
 	gaugeRatio,
@@ -2376,6 +2376,31 @@ export function createUi( ports: UiPorts ) {
 	const mallNoticeStorage = extensions.mallNoticeStorage === undefined ? pageStorage() : extensions.mallNoticeStorage;
 	const mallNoticeRevision = extensions.clientRevision ?? stampedClientRevision();
 	const windowWarm = createWindowWarm();
+	/*
+	================
+	declareTitleWarmArt
+
+	The Title window's later-client chrome joins the warm demand (#5467)
+	once the later art's index is armed: by the v1.696 interface at world
+	entry, or by the window's own first open on the default interface,
+	which never requests later art before that (interface-skin-ui.test.mjs).
+	Its art is named by its layout, not by a static list (title-window-view.ts
+	titleWindowWarmArt). The layout lands after declare()'s one offer, so
+	it joins through add(), once per world session (titleWarmAdded,
+	cleared with the warm set).
+	================
+	*/
+	let titleWarmAdded = false;
+	function declareTitleWarmArt() {
+		if ( titleWarmAdded ) return;
+		const images = v1696Resources.images();
+		if ( !images ) return;
+		resLayoutResources.request( "res-ui-v1696", "title_main", images );
+		const layout = resLayoutResources.take( "res-ui-v1696", "title_main" );
+		if ( !layout ) return;
+		windowWarm.add( titleWindowWarmArt( layout ) );
+		titleWarmAdded = true;
+	}
 
 	let guideThumbTravel = 0, guideScrollMax = 0, guideIndexMax = 0;
 	let guideX: number | null = null, guideY: number | null = null;
@@ -14740,6 +14765,7 @@ export function createUi( ports: UiPorts ) {
 			const maintenanceLine = noticeOn ? maintenanceHud.notice() ?? undefined : undefined;
 			if ( !(phase === "world" || retainedWorld) ) {
 				windowWarm.reset();
+				titleWarmAdded = false;
 			}
 			// One unseen window build per idle frame; see window-warm.ts.
 			const warming = windowWarm.begin(
@@ -14755,6 +14781,7 @@ export function createUi( ports: UiPorts ) {
 				// Every window's declared chrome joins the session demand at
 				// world entry (#5467): no first open decodes its own art.
 				windowWarm.declare( windowWarmArt( hud.data()!.actions ) );
+				declareTitleWarmArt();
 				if ( chatFeedbackObserved < 0 ) {
 					chatFeedbackObserved = Math.max(
 						0,

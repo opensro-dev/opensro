@@ -40,7 +40,8 @@ the snapshot and is not drawn.
 */
 import type { UiRect } from "@/engine/contracts/ui";
 import type { TitleWindowFeed, TitleWindowRow } from "@/engine/contracts/title-window";
-import { imageFace } from "@/engine/foundation/assets/native-image-path";
+import { imageFace, nativeImage } from "@/engine/foundation/assets/native-image-path";
+import { frameParts } from "@/engine/foundation/ui/frame-ring";
 import { titleGrantedText, titleLabel } from "@/engine/foundation/gameplay/title-format";
 import { resLayoutImagePath, type ResLayout, type ResLayoutControl } from "@/engine/foundation/ui/res-layout";
 import type { BattleArenaOp } from "./battle-arena-view";
@@ -69,6 +70,8 @@ export const TITLE_CATEGORY_ALL = 6;
 // The face a held button draws: the chosen category and the picked slot
 // stay lit (_focus), so the choice reads at a glance.
 const HELD_FACE = "_focus";
+// A live button's pressed face.
+const PRESS_FACE = "_press";
 // The title column's category buttons, top to bottom, and the category
 // each chooses: 136 (title_button_ok) lists every title, 131-135 the
 // five categories (E26890 names them UIIT_STT_TITLE_CATEGORY_0..4).
@@ -453,19 +456,60 @@ export function titleWindowView( input: TitleWindowViewInput ): TitleWindowView 
 ================
 titleWindowPictures
 
-Every picture path the ops name, with each live button's faces, for the
-frame's asset admission.
+Every picture path the ops name, for the frame's asset admission: each
+live button's three faces (a held button draws its focus face, so its
+plain face is recovered first: no "_focus_focus" is ever asked for)
+and each frame ring's parts.
 ================
 */
 export function titleWindowPictures( ops: readonly TitleWindowOp[] ): string[] {
 	const out = new Set<string>();
 	for ( const op of ops ) {
 		if ( op.kind === "tile" || op.kind === "image" ) out.add( op.path );
-		else if ( op.kind === "button" && op.texture ) {
-			out.add( op.texture );
-			out.add( imageFace( op.texture, "_focus" ) );
-			out.add( imageFace( op.texture, "_press" ) );
+		else if ( op.kind === "frame" ) {
+			for ( const part of frameParts() ) out.add( nativeImage( op.prefix + part + ".ddj" ) );
+		} else if ( op.kind === "button" && op.texture ) {
+			const plain = op.selected ? plainFace( op.texture ) : op.texture;
+			out.add( plain );
+			out.add( imageFace( plain, HELD_FACE ) );
+			out.add( imageFace( plain, PRESS_FACE ) );
 		}
 	}
 	return [ ...out ];
+}
+
+/*
+================
+plainFace
+
+A held button's face with its held suffix taken off (imageFace's
+inverse for HELD_FACE).
+================
+*/
+function plainFace( texture: string ): string {
+	const at = texture.lastIndexOf( HELD_FACE );
+	return at < 0 ? texture : texture.slice( 0, at ) + texture.slice( at + HELD_FACE.length );
+}
+
+/*
+================
+titleWindowWarmArt
+
+The window's chrome, declared at world entry (#5467) so its first open
+decodes nothing: the pictures of the window as it first opens (no feed
+answer yet, every category), from the same view that draws it.
+================
+*/
+export function titleWindowWarmArt( layout: ResLayout ): string[] {
+	const view = titleWindowView( {
+		origin: [ 0, 0 ],
+		feed: null,
+		selectedId: 0,
+		category: TITLE_CATEGORY_ALL,
+		firstRow: 0,
+		layout,
+		copy: () => "",
+		measure: () => 0
+	} );
+	return titleWindowPictures( view.ops );
 }
