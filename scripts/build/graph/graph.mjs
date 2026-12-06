@@ -28,6 +28,9 @@ import { defineAction, discoveredRead, inputPath, outputPath } from "./action.mj
 import { dropRecord, keyOf, materialize, readRecord, storeOutputs } from "./store.mjs";
 import { replayReads, runDeclared, trackReads } from "./reads.mjs";
 
+// What a second counts in milliseconds (the waste report prices runs).
+const MS_PER_SECOND = 1000;
+
 /*
 ================
 orderActions
@@ -165,8 +168,13 @@ export async function runGraph( specs, options ) {
 			// discover roots, and from the game tree in every step. Its other
 			// files are its declared inputs.
 			const context = { action, key, env, outputRoot: action.outputRoot };
+			const runStartedAt = performance.now();
 			const { reads, result } = await trackReads( () => action.run( context ) );
-			await storeOutputs( store, action, key, { reads, result } );
+			// The run is priced and noted by name (store.mjs): a later rerun
+			// that writes the same bytes is reported with this cost and the
+			// key part that moved (wasteReport.mjs).
+			const seconds = (performance.now() - runStartedAt) / MS_PER_SECOND;
+			await storeOutputs( store, action, key, { reads, result, seconds, byName: true } );
 			return { hit: false, placed: action.outputs.length, result };
 		}, await declaredReads( store, action ) );
 		byKey.set( key, done );

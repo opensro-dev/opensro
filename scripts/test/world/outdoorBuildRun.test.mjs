@@ -50,7 +50,7 @@ test("a run opens a vouched publication, builds and commits, forcing nothing", a
 	const calls = [];
 	const options = parseOutdoorArguments( [] );
 	const result = await runOutdoorBuild( options, recordedSteps( calls ) );
-	assert.deepEqual( result, { built: 0, reused: 3 } );
+	assert.deepEqual( result, { built: 0, reused: 3, wasteRows: [] } );
 	assert.deepEqual( calls, [
 		[ "beginPublication", OUTDOOR_LEDGER_OWNER, { complete: true, vouched: true } ],
 		[ "build", options ],
@@ -164,7 +164,8 @@ test("a full run is one memo lane whose summary the report reads, committed afte
 		sectorCount: 3,
 		sharedObjectIndex: { bsrCount: 2, meshCount: 5 },
 		published: true,
-		missingBundlePaths: []
+		missingBundlePaths: [],
+		wasteRows: []
 	}, "plain data the memo records, without the phase times a replay did not take" );
 	assert.match( outdoorBuildReport( result, INDEX ).log[0], /0 built, 3 reused/ );
 });

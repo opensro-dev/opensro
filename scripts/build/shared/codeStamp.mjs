@@ -409,7 +409,25 @@ table its build_env reaches is no code of it (a new row reran it, 18 s,
 ================
 */
 export async function codeHash( entry, repositoryRoot = rebuildRoot, omit = [] ) {
+	return (await codeHashAndDigests( entry, repositoryRoot, omit )).hash;
+}
+
+/*
+================
+codeHashAndDigests
+
+codeHash with the digest of every file it counted, as [repository-relative
+path, digest] sorted by path: a whole file counts by its bytes' sha256, a
+reached script by its reach key's digest (scriptReach.mjs), and a file the
+reach keys as nothing (or an omitted one) is left out, as the hash leaves
+it out. The hash mixes exactly what codeHash always mixed; the digests
+exist so a record can name the file that moved when the hash did (the
+waste report, graph/wasteReport.mjs) instead of naming only the closure.
+================
+*/
+export async function codeHashAndDigests( entry, repositoryRoot = rebuildRoot, omit = [] ) {
 	const hash = createHash( "sha256" );
+	const digests = [];
 	const entryFile = path.resolve( String( entry ).startsWith( "file:" ) ? fileURLToPath( entry ) : entry );
 	const entries = new Set( [ entryFile ] );
 	const indexes = await sourceIndexes( repositoryRoot );
@@ -420,14 +438,38 @@ export async function codeHash( entry, repositoryRoot = rebuildRoot, omit = [] )
 		if ( omitted.has( file ) ) continue;
 		const relative = path.relative( repositoryRoot, file ).split( path.sep ).join( "/" );
 		if ( !Object.hasOwn( reached, file ) ) {
-			hash.update( relative ).update( "\0" ).update( await readFile( file ) ).update( "\0" );
+			const bytes = await readFile( file );
+			hash.update( relative ).update( "\0" ).update( bytes ).update( "\0" );
+			digests.push( [ relative, bytesDigest( bytes ) ] );
 			continue;
 		}
 		const key = reached[file];
 		if ( key === null ) continue;
 		hash.update( relative ).update( "\0" ).update( key.digest ).update( "\0" );
+		digests.push( [ relative, key.digest ] );
 	}
-	return hash.digest( "hex" );
+	digests.sort( ( left, right ) => (left[0] < right[0] ? -1 : left[0] > right[0] ? 1 : 0) );
+	return { hash: hash.digest( "hex" ), digests };
+}
+
+/*
+================
+codeFileDigests
+
+The [path, digest] pairs of codeHashAndDigests, without the hash.
+================
+*/
+export async function codeFileDigests( entry, repositoryRoot = rebuildRoot, omit = [] ) {
+	return (await codeHashAndDigests( entry, repositoryRoot, omit )).digests;
+}
+
+/*
+================
+bytesDigest
+================
+*/
+function bytesDigest( bytes ) {
+	return createHash( "sha256" ).update( bytes ).digest( "hex" );
 }
 
 /*
@@ -462,19 +504,49 @@ its seeds, one reason a module; stopping a seed file itself is refused
 ================
 */
 export async function exportsCodeHash( seeds, repositoryRoot = rebuildRoot, stopFiles = [] ) {
+	return (await exportsHashAndDigests( seeds, repositoryRoot, stopFiles )).hash;
+}
+
+/*
+================
+exportsHashAndDigests
+
+exportsCodeHash with the digest of every file it counted, as
+[repository-relative path, digest] sorted by path (codeHashAndDigests
+says how a file counts). A lane record keeps the digests beside the one
+code hash, so a rerun can name the file that moved (laneMemo.mjs).
+================
+*/
+export async function exportsHashAndDigests( seeds, repositoryRoot = rebuildRoot, stopFiles = [] ) {
 	const { files, reached } = await exportsClosure( seeds, repositoryRoot, stopFiles );
 	const hash = createHash( "sha256" );
+	const digests = [];
 	for ( const file of files ) {
 		const relative = path.relative( repositoryRoot, file ).split( path.sep ).join( "/" );
 		if ( !Object.hasOwn( reached, file ) ) {
-			hash.update( relative ).update( "\0" ).update( await readFile( file ) ).update( "\0" );
+			const bytes = await readFile( file );
+			hash.update( relative ).update( "\0" ).update( bytes ).update( "\0" );
+			digests.push( [ relative, bytesDigest( bytes ) ] );
 			continue;
 		}
 		const key = reached[file];
 		if ( key === null ) continue;
 		hash.update( relative ).update( "\0" ).update( key.digest ).update( "\0" );
+		digests.push( [ relative, key.digest ] );
 	}
-	return hash.digest( "hex" );
+	digests.sort( ( left, right ) => (left[0] < right[0] ? -1 : left[0] > right[0] ? 1 : 0) );
+	return { hash: hash.digest( "hex" ), digests };
+}
+
+/*
+================
+exportsFileDigests
+
+The [path, digest] pairs of exportsHashAndDigests, without the hash.
+================
+*/
+export async function exportsFileDigests( seeds, repositoryRoot = rebuildRoot, stopFiles = [] ) {
+	return (await exportsHashAndDigests( seeds, repositoryRoot, stopFiles )).digests;
 }
 
 /*

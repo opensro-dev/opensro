@@ -10,6 +10,7 @@ summary (build_sro_resources.mjs). Split from resourceBuild.mjs on
 ===========================================================================
 */
 import { formatOptimizationSummary } from "./jsonAssetCompression.mjs";
+import { formatWasteLines } from "./graph/wasteReport.mjs";
 
 /*
 ================
@@ -219,5 +220,9 @@ export function formatResourceBuildSummary( results ) {
 				.join( ", " )
 		}`
 	);
+	// The waste report: every step or lane that ran again and wrote the
+	// bytes the build already had, with the key part that moved and the
+	// total of their seconds (graph/wasteReport.mjs, #5568).
+	out.push( ...formatWasteLines( results.wasteRows ?? [] ) );
 	return out;
 }

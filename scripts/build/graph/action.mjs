@@ -237,3 +237,34 @@ export async function actionKey( action, { hashInput, codeHashOf } ) {
 		outputs: action.outputs
 	} ) );
 }
+
+/*
+================
+actionKeyParts
+
+The parts actionKey hashes, kept instead of hashed: every input's digest
+by name, every code entry's closure hash, the digest of each file those
+closures counted (codeDigestsOf, codeStamp.mjs codeFileDigests) and the
+params. A record stores them beside its key (store.mjs storeOutputs), so
+when a rerun writes the bytes the store already held, the waste report
+(graph/wasteReport.mjs) can name the part that moved; until now the
+record kept only the hash, and each moved part was traced by hand.
+================
+*/
+export async function actionKeyParts( action, { hashInput, codeHashOf, codeDigestsOf } ) {
+	const inputs = [];
+	for ( const name of action.inputs ) {
+		inputs.push( [ name, (await hashInput( inputPath( action, name ) )) ?? MISSING_DIGEST ] );
+	}
+	const code = [];
+	const filesByName = new Map();
+	for ( const entry of action.code ) {
+		code.push( [ entry, await codeHashOf( entry ) ] );
+		for ( const [file, digest] of await codeDigestsOf( entry ) ) filesByName.set( file, digest );
+	}
+	const codeFiles = [ ...filesByName ].sort( (
+		left,
+		right
+	) => (left[0] < right[0] ? -1 : left[0] > right[0] ? 1 : 0) );
+	return { inputs, code, codeFiles, params: action.params };
+}

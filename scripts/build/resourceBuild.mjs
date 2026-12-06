@@ -100,6 +100,8 @@ export {
 	laterWorldMapGuidePublicPaths
 } from "./laterV1696Imports.mjs";
 import { createLaneMemo, outputSignatures, signatureHash } from "./shared/laneMemo.mjs";
+import { DEFAULT_STORE_ROOT } from "./graph/store.mjs";
+import { collectGraphWaste } from "./graph/wasteReport.mjs";
 import {
 	audioLane,
 	cursorsLane,
@@ -343,6 +345,9 @@ later-lane test to its 120 s limit). The build passes none.
 */
 export async function buildSroResources( steps = RESOURCE_BUILD_STEPS, options = {} ) {
 	const log = options.log ?? console.log;
+	// The waste report (graph/wasteReport.mjs) counts the runs stored
+	// from here on: a rerun this build wrote over its last one.
+	const buildStartedAt = Date.now();
 	const keys = options.keys ?? { serverRoster: serverRosterKey };
 	const stepTimings = [];
 	const timed = timedStep( "resource-build", {
@@ -691,9 +696,17 @@ export async function buildSroResources( steps = RESOURCE_BUILD_STEPS, options =
 	// Every pass has read its caches: the shared action store keeps only
 	// what a build used in the retention period (cacheRetention.mjs).
 	const cachePrune = await timed( "pruneBuildCaches", () => steps.pruneBuildCaches() );
+	// The waste report: the lanes that ran over identical bytes, and the
+	// graph actions this build stored over their last runs the same way,
+	// slowest first (graph/wasteReport.mjs).
+	const wasteRows = [
+		...(memo?.wasted ?? []),
+		...await collectGraphWaste( DEFAULT_STORE_ROOT, buildStartedAt )
+	].sort( ( left, right ) => right.seconds - left.seconds );
 	return {
 		cachePrune,
 		laneMemo: memo,
+		wasteRows,
 		stepTimings,
 		fontCatalog,
 		cifResult,
