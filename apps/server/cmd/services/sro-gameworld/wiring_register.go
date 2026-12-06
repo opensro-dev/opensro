@@ -220,7 +220,10 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 		return err
 	}
 	game.items.Styria = styriaSettings
-	if styria.Enabled() {
+	if styria.Enabled() && styriaSettings.Queue {
+		log.Infof("styria clash: open queue, a match starts 60 s after both sides field, minimum %d per side (%s, %s)",
+			styriaSettings.MinPerSide, action.EnvStyriaSchedule, action.EnvStyriaMinPerSide)
+	} else if styria.Enabled() {
 		log.Infof("styria clash: daily start %02d:%02d UTC, minimum %d per side (%s, %s)",
 			styriaSettings.StartMinuteOfDay/60, styriaSettings.StartMinuteOfDay%60, styriaSettings.MinPerSide,
 			action.EnvStyriaStartUTC, action.EnvStyriaMinPerSide)
