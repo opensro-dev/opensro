@@ -5,8 +5,10 @@ missing-clip.test.mjs - a clip the model lacks plays the rest pose
 
 The live renderer_failed incident "Missing animation stand" ended the
 session because the pose evaluator threw on a clip the model's catalogue
-lacked. A missing clip now plays the rest pose, as an unnamed layer does,
-and is reported once through takeMissingClips.
+lacked. A missing clip now plays the model's idle loop ("stand") when the
+model has one, and the rest pose otherwise; either way it is reported once
+through takeMissingClips. Live 12-06 (gpu-pose-refused "no clip"): falling
+straight to the rest pose drew a T-pose for a model that had a stand.
 
 ===========================================================================
 */
@@ -65,4 +67,25 @@ test("an evaluator records at most MAX_MISSING_CLIPS names", () => {
 	const pose = createCharacterPose( model() );
 	for ( let i = 0; i < MAX_MISSING_CLIPS + 4; i++ ) pose.evaluate( `clip${i}`, 0 );
 	assert.equal( pose.takeMissingClips().length, MAX_MISSING_CLIPS );
+});
+
+/*
+================
+standingModel
+
+One bone whose "stand" moves it: a sampled stand is told from the rest
+pose by the bone's offset.
+================
+*/
+function standingModel() {
+	const base = model();
+	base.clips[0].name = "stand";
+	return base;
+}
+
+test("a clip the model lacks plays its stand when it has one", () => {
+	const pose = createCharacterPose( standingModel() );
+	pose.evaluate( "attack9", .5 );
+	assert.notEqual( pose.socket( "root" )?.[12] ?? 0, 0, "the stand loop, not the rest pose" );
+	assert.deepEqual( pose.takeMissingClips(), [ "attack9" ] );
 });

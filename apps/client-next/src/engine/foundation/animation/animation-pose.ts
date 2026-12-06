@@ -50,6 +50,10 @@ import { createBoneRotator, createPoseSkeleton } from "./pose-skeleton";
 import { createPosePalette, type MatrixAt } from "./pose-palette";
 import { createPoseSockets } from "./pose-sockets";
 
+// The clip a layer plays when the model lacks the one it asks for: every
+// character model's idle loop.
+const MISSING_CLIP_FALLBACK = "stand";
+
 // Floats in a rotation quaternion (the rotator's x y z w).
 const QUATERNION_FLOATS = 4;
 // How far, in seconds of clip time or units of weight, a later frame's
@@ -453,13 +457,18 @@ export function createCharacterPose( model: CharacterModel, nodeChannels: ClipNo
 		lineChanged = changed;
 		for ( let i = 0; i < count; i++ ) {
 			readLayerRequest( request, layers, i, single );
-			const clip = clips.get( request.clip );
-			if ( !clip ) clips.noteMissing( request.clip );
+			const named = clips.get( request.clip );
+			if ( !named ) clips.noteMissing( request.clip );
+			// A clip the model lacks stands in with its idle loop: with no
+			// clip the layer sampled nothing, and a pose of such layers drew
+			// the bind pose (a T-pose; live 12-06 gpu-pose-refused "no clip").
+			const clip = named ?? (request.clip ? clips.get( MISSING_CLIP_FALLBACK ) : undefined);
+			const loop = named ? request.loop : true;
 			candidate.clip = clip;
-			candidate.time = clipTime( clip, request.time, request.loop );
+			candidate.time = clipTime( clip, request.time, loop );
 			candidate.weight = request.weight;
 			candidate.lane = request.lane;
-			candidate.loop = request.loop;
+			candidate.loop = loop;
 			candidate.clock = clockLive ? request.clock : undefined;
 			if ( !sameLayer( resolved[i], candidate ) ) changed = true;
 			if ( drifted( resolved[i], candidate ) ) lineChanged = true;
