@@ -23,18 +23,23 @@ createGraphClocks
 
 graphs is the device's ParticleGraphs; ticks( stream ) is, for every row
 of a retained stream that names a live instance, that instance's last
-published clock in ticks (graph time and tick fraction together).
+published clock in ticks (graph time and tick fraction together); steps
+is every step taken, { id, last, target }, and created and released count
+the instances made and let go.
 ================
 */
 export function createGraphClocks() {
-	const times = new Map();
-	let next = 0, views = 0;
+	const times = new Map(), steps = [];
+	let next = 0, views = 0, released = 0;
 	const graphs = {
 		create() {
 			return next++;
 		},
-		step() {},
+		step( id, step ) {
+			steps.push( { id, last: step.last, target: step.target } );
+		},
 		release( id ) {
+			released++;
 			times.delete( id );
 		},
 		publish( id, time ) {
@@ -55,6 +60,9 @@ export function createGraphClocks() {
 	};
 	return {
 		graphs,
+		steps,
+		created: () => next,
+		released: () => released,
 		/*
 		================
 		ticks

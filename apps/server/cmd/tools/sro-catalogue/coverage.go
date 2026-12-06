@@ -209,6 +209,7 @@ var catalogueExempt = map[string]string{
 	"SRO_ANNOUNCE_GACHA_WIN":                   "a shard-wide Magic Pop win notice; the catalogue publishes no notices",
 	"SRO_ANNOUNCE_PLUS":                        "a shard-wide reinforcement notice; the catalogue publishes no notices",
 	"SRO_ANNOUNCE_PLUS_FAIL":                   "a shard-wide failed-reinforcement notice; the catalogue publishes no notices",
+	"SRO_ANNOUNCE_FAIL_NAMES":                  "how the failure notices name a character; the catalogue publishes no notices",
 	"SRO_ANNOUNCE_PLUS_FAIL_MIN":               "the threshold of the failed-reinforcement notice; the catalogue publishes no notices",
 	"SRO_ANNOUNCE_PLUS_TIERS":                  "the wording tiers of the reinforcement notice; the catalogue publishes no notices",
 	"SRO_ANNOUNCE_JOB_KILL":                    "a shard-wide job-kill notice; the catalogue publishes no notices",

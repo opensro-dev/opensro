@@ -334,10 +334,16 @@ options.laneCount overrides SRO_BUILD_JOBS (shared/buildParallelism.mjs); option
 progress lines (console.log by default). options.laneMemo ({ force }) lets a lane whose inputs did
 not change replay its last result (shared/laneMemo.mjs); the caller commits results.laneMemo
 after the publication. Without it every lane runs, as tests and focused callers need.
+options.keys names the functions behind the lane keys read from a function's output rather
+than from files, as computeResourceBuildFingerprint's keys do: the npc lane's serverRoster
+(serverRosterKey) builds and runs sro-evidence, so a test of the lane memo passes its own
+and no Go tool compiles (on CI's four cores beside the client check, that compile took the
+later-lane test to its 120 s limit). The build passes none.
 ================
 */
 export async function buildSroResources( steps = RESOURCE_BUILD_STEPS, options = {} ) {
 	const log = options.log ?? console.log;
+	const keys = options.keys ?? { serverRoster: serverRosterKey };
 	const stepTimings = [];
 	const timed = timedStep( "resource-build", {
 		log,
@@ -396,7 +402,7 @@ export async function buildSroResources( steps = RESOURCE_BUILD_STEPS, options =
 			{ seeds: laneSeeds( titleCharactersLane ) },
 			() => titleCharactersLane( run, steps )
 		),
-		lane( "npc", { seeds: laneSeeds( npcLane ), key: serverRosterKey }, () => npcLane( run, steps ) ),
+		lane( "npc", { seeds: laneSeeds( npcLane ), key: keys.serverRoster }, () => npcLane( run, steps ) ),
 		lane( "world", { seeds: laneSeeds( worldLane ) }, () => worldLane( run, steps ) )
 	] );
 	const titleRosterAssets = titleCharacterAssets.roster;

@@ -85,3 +85,68 @@ func TestCOSContainerHoldsShopTokensNotGoldHeaps(t *testing.T) {
 		}
 	}
 }
+
+/*
+================
+TestCOSContainerLeavesUncataloguedRowsOffTheWire
+
+Live 12-06: a pet bag holding a siege-engine scroll the published data
+no longer names refused its owner's world entry on every login. The row
+stays on the record and is left off the wire, so the record is the one a
+bag without it builds.
+================
+*/
+func TestCOSContainerLeavesUncataloguedRowsOffTheWire(t *testing.T) {
+	refs := tokenItemRefs{
+		"ITEM_ETC_SD_TOKEN_02": {RefObjID: 42864, Codename: "ITEM_ETC_SD_TOKEN_02", TypeIDs: [4]int64{3, 3, 5, 1}},
+	}
+	token := refs["ITEM_ETC_SD_TOKEN_02"]
+	known := domain.InventoryRow{Slot: 0, RefObjID: token.RefObjID, Codename: token.Codename, TypeFlags: token.TypeFlags(), StackCount: 3}
+	dropped := domain.InventoryRow{Slot: 1, RefObjID: 33750, Codename: "ITEM_COS_P_FORTRESS_BATTERING", TypeFlags: 4588, StackCount: 1}
+	cos := &CharacterCOS{GID: 7, RefObjID: 102, Name: "pet", InventorySlot: 14}
+	ref := &CharacterRef{RefObjID: 102, TidWord: 4<<11 | 0x1c6}
+	bag := &domain.COSContainer{Capacity: 4, Rows: []domain.InventoryRow{known, dropped}}
+	cos.Container = bag
+	withDropped, err := BuildCOSRecord(cos, ref, refs)
+	if err != nil {
+		t.Fatalf("a bag with an uncatalogued row: %v", err)
+	}
+	cos.Container = &domain.COSContainer{Capacity: 4, Rows: []domain.InventoryRow{known}}
+	without, err := BuildCOSRecord(cos, ref, refs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(withDropped) != string(without) {
+		t.Fatalf("record with the dropped row %x, without %x", withDropped, without)
+	}
+	if len(bag.Rows) != 2 || bag.Rows[1].Codename != dropped.Codename {
+		t.Fatalf("the stored bag changed: %+v", bag.Rows)
+	}
+}
+
+/*
+================
+TestEntryNeverRestoresABroodActor
+
+Live 12-06: a crow brood (port-only Stormbrood egg or clone) still alive
+when its owner re-entered failed the companion identity check and refused
+the whole entry. Only a summoned, living, non-brood companion restores.
+================
+*/
+func TestEntryNeverRestoresABroodActor(t *testing.T) {
+	cases := []struct {
+		cos  CharacterCOS
+		want bool
+	}{
+		{CharacterCOS{Summoned: true, CurrentHP: 10}, true},
+		{CharacterCOS{Summoned: true, CurrentHP: 10, BroodStage: 1}, false},
+		{CharacterCOS{Summoned: true, CurrentHP: 10, BroodStage: 2}, false},
+		{CharacterCOS{Summoned: false, CurrentHP: 10}, false},
+		{CharacterCOS{Summoned: true, CurrentHP: 0}, false},
+	}
+	for _, c := range cases {
+		if got := restoresAtEntry(&c.cos); got != c.want {
+			t.Errorf("%+v restores %v, want %v", c.cos, got, c.want)
+		}
+	}
+}

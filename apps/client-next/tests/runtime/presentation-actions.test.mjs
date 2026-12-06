@@ -225,13 +225,40 @@ test("swapping the caster model retires its cast motion for good: no corpse time
 ================
 TestAMissingPhaseTimelineDegradesOnce
 
-A model without the clip an action's phase names (production: transports,
-the westguardian, an adventurer body) skips that phase's motion and files
-one degraded report; it never fails the presentation, so the session lives.
-The cast's stages still dispatch (8DF480 runs them with no motion, #4507).
+A model with no motions at all (missing data) skips the phase's motion
+and files one degraded report; it never fails the presentation, so the
+session lives. The cast's stages still dispatch (8DF480 runs them with no
+motion, #4507).
 ================
 */
 test("a missing action phase timeline degrades once and still dispatches the cast's stages", () => {
+	const f = fixture();
+	f.setResource( {
+		...f.body,
+		clips: [],
+		clipFacts: clipFacts( [] ),
+		animationStates: undefined
+	} );
+	f.published.animationStates.set( "OTHER", {} );
+	const phases = [ ...f.step( 0, undefined ).triggers, ...f.step( 2, 1000 ).triggers ].map( trigger =>
+		trigger.phase
+	);
+	assert.equal( f.output.failure, null );
+	assert.deepEqual( f.output.degradations.map( d => d.code ), [ "presentation-action-timeline" ] );
+	assert.match( f.output.degradations[0].message, /CASTER \(skill 1\)/ );
+	assert.ok( phases.includes( "SHOT" ), "the motionless SHOT still dispatches its stage" );
+});
+
+/*
+================
+TestABodyLackingAStateIsNative
+
+A body with motions that lacks the phase's state plays that phase
+motionless, as native does (the Western Guardian's model has attack1-4 and
+no attack5, #4507): no report, and the stages still dispatch.
+================
+*/
+test("a body with motions that lacks the phase plays it motionless without a report", () => {
 	const f = fixture();
 	f.setResource( {
 		...f.body,
@@ -244,8 +271,7 @@ test("a missing action phase timeline degrades once and still dispatches the cas
 		trigger.phase
 	);
 	assert.equal( f.output.failure, null );
-	assert.deepEqual( f.output.degradations.map( d => d.code ), [ "presentation-action-timeline" ] );
-	assert.match( f.output.degradations[0].message, /CASTER \(skill 1\)/ );
+	assert.deepEqual( f.output.degradations, [] );
 	assert.ok( phases.includes( "SHOT" ), "the motionless SHOT still dispatches its stage" );
 });
 

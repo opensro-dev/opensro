@@ -299,7 +299,6 @@ export function createParticlePresentation( device: GPUDevice, retire: Retire = 
 			retained: !!particles.retained && !!pipeline,
 			frameDirty: true,
 			shownFrame: -1,
-			retainedAt: 0,
 			statePages: [],
 			initialized: false,
 			dirtyStart: 0,

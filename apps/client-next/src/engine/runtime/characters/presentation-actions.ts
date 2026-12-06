@@ -398,11 +398,17 @@ export function createPresentationActions() {
 						// The native motion catalogue (anim/manifest.json) can land
 						// after the first casts: until it does, ask again next frame.
 						if ( !published.animationStates.size ) continue;
-						recordDegradation(
-							output,
-							"presentation-action-timeline",
-							`Missing action phase timeline ${resource.codename} (skill ${cast.skill})`
-						);
+						// A body with motions that lacks the state is the native
+						// case above (#4507: the Western Guardian's model has
+						// attack1-4 and no attack5), not a defect; only a body
+						// with no motions at all is missing data.
+						if ( !resource.clips.length ) {
+							recordDegradation(
+								output,
+								"presentation-action-timeline",
+								`Missing action phase timeline ${resource.codename} (skill ${cast.skill})`
+							);
+						}
 					}
 					// 8E0440 stores the low byte of rand(); 8E06E0 shares it
 					// across READY/WAIT/SHOT, reducing by each authored count.

@@ -50,6 +50,12 @@ import { createBoneRotator, createPoseSkeleton } from "./pose-skeleton";
 import { createPosePalette, type MatrixAt } from "./pose-palette";
 import { createPoseSockets } from "./pose-sockets";
 
+// The clip a layer plays when the model lacks the one it asks for: every
+// character model's idle loop.
+const MISSING_CLIP_FALLBACK = "stand";
+// The name a refused layer request's error carries (invalidAnimationLayer).
+const INVALID_LAYER_ERROR = "InvalidAnimationLayer";
+
 // Floats in a rotation quaternion (the rotator's x y z w).
 const QUATERNION_FLOATS = 4;
 // How far, in seconds of clip time or units of weight, a later frame's
@@ -148,6 +154,26 @@ function createLayerRequest(): LayerRequest {
 
 /*
 ================
+invalidAnimationLayer / isInvalidAnimationLayer
+
+A layer request outside the pose's contract (a missing layer, a time or
+weight out of range, an unknown lane). It is thrown before anything is
+published, so the retained pose stays whole; the caller decides what one
+bad actor costs (character-poses.ts evaluateGuarded). Told apart by its
+name, not its text.
+================
+*/
+export function invalidAnimationLayer(): Error {
+	const error = new Error( "Invalid animation layer" );
+	error.name = INVALID_LAYER_ERROR;
+	return error;
+}
+export function isInvalidAnimationLayer( error: unknown ): boolean {
+	return error instanceof Error && error.name === INVALID_LAYER_ERROR;
+}
+
+/*
+================
 readLayerRequest
 
 The i-th layer evaluate asked for, into into; throws on an invalid one.
@@ -161,7 +187,7 @@ function readLayerRequest(
 	single: LayerRequest
 ) {
 	const source = layers?.[i];
-	if ( layers && !source ) throw new Error( "Invalid animation layer" );
+	if ( layers && !source ) throw invalidAnimationLayer();
 	const from = source ?? single;
 	into.clip = from.clip;
 	into.time = from.time;
@@ -172,7 +198,7 @@ function readLayerRequest(
 	if (
 		!Number.isFinite( into.time ) || into.time < 0 || !Number.isFinite( into.weight ) ||
 		into.weight < 0 || into.weight > 1 || (into.lane !== "event" && into.lane !== "timed")
-	) throw new Error( "Invalid animation layer" );
+	) throw invalidAnimationLayer();
 }
 
 /*
@@ -463,13 +489,18 @@ export function createCharacterPose( model: CharacterModel, nodeChannels: ClipNo
 		lineChanged = changed;
 		for ( let i = 0; i < count; i++ ) {
 			readLayerRequest( request, layers, i, single );
-			const clip = clips.get( request.clip );
-			if ( !clip ) clips.noteMissing( request.clip );
+			const named = clips.get( request.clip );
+			if ( !named ) clips.noteMissing( request.clip );
+			// A clip the model lacks stands in with its idle loop: with no
+			// clip the layer sampled nothing, and a pose of such layers drew
+			// the bind pose (a T-pose; live 12-06 gpu-pose-refused "no clip").
+			const clip = named ?? (request.clip ? clips.get( MISSING_CLIP_FALLBACK ) : undefined);
+			const loop = named ? request.loop : true;
 			candidate.clip = clip;
-			candidate.time = clipTime( clip, request.time, request.loop );
+			candidate.time = clipTime( clip, request.time, loop );
 			candidate.weight = request.weight;
 			candidate.lane = request.lane;
-			candidate.loop = request.loop;
+			candidate.loop = loop;
 			candidate.clock = clockLive ? request.clock : undefined;
 			if ( !sameLayer( resolved[i], candidate ) ) changed = true;
 			if ( drifted( resolved[i], candidate ) ) lineChanged = true;

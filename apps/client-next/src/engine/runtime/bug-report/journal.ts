@@ -39,6 +39,8 @@ const MAX_EVENTS = 6000;
 const MAX_SCRIPTS = 3;
 const FRAME_GROUP_MS = 1000;
 const MAX_ERROR_MESSAGE = 500;
+// An event type a rejection report may name: the engine's own lowercase words.
+const REJECTION_EVENT_TYPE = /^[a-z]{1,32}$/;
 const MAX_ERROR_STACK = 1600;
 // The location in a V8 frame ("    at fn (url:1:2)", "    at url:1:2") or a
 // SpiderMonkey/JavaScriptCore one ("fn@url:1:2"): the URL, line and column.
@@ -493,6 +495,27 @@ const ENGINE_ERRORS: ReadonlyMap<string, ErrorConstructor> = new Map( [
 
 /*
 ================
+rejectionShape
+
+What a non-Error rejection reason is, never what it says: its type and,
+for an object, the class name only when the class is the browser's own
+global (an Event also names its event type, which the engine sets). A
+bare "Rejection" (live 12-06: 21 events, no stack) gave triage nothing.
+================
+*/
+function rejectionShape( reason: unknown ): string {
+	if ( reason === null ) return "null";
+	if ( typeof reason !== "object" ) return typeof reason;
+	const ctor = (reason as { constructor?: unknown; }).constructor;
+	const name = typeof ctor === "function" ? ctor.name : "";
+	const native = name !== "" && (globalThis as Record<string, unknown>)[name] === ctor;
+	if ( !native ) return "object";
+	if ( reason instanceof Event && REJECTION_EVENT_TYPE.test( reason.type ) ) return `${name}: ${reason.type}`;
+	return name;
+}
+
+/*
+================
 uncaughtFailure
 ================
 */
@@ -510,7 +533,7 @@ function uncaughtFailure(
 			`${name}: ${(error as Error).message}`.slice( 0, MAX_ERROR_MESSAGE ) :
 			error instanceof Error ?
 			"Error" :
-			"Rejection",
+			`Rejection (${rejectionShape( error )})`,
 		// The page's own frames name the failure; with none, the classes of
 		// the frames that ran say whose code it was (foreignFrames).
 		frames: frames?.length ? frames : foreign ?? [],
