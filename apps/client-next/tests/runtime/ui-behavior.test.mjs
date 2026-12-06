@@ -3607,10 +3607,14 @@ test("party properties puts Auto Share above Distribution and OK keeps the chose
 			expSelf = control( dialog, "party-setting:1:1" ),
 			itemShare = control( dialog, "party-setting:2:0" ),
 			itemSelf = control( dialog, "party-setting:2:1" );
-		assert.equal( expShare.label, "Exp Auto Share", "row 0 is the EXP share option" );
-		assert.equal( expSelf.label, "Exp Distribution", "row 1 is the EXP self option" );
-		assert.equal( itemShare.label, "Item Auto Share", "row 0 is the item share option" );
-		assert.equal( itemSelf.label, "Item Distribution", "row 1 is the item self option" );
+		// The rows' words come from the published catalogue: an expanded
+		// build carries the later client's ("Exp Not Shared").
+		const text = readPublishedAssetJsonSync( "/assets/text/textuisystem.en.json" ).entries;
+		assert.equal( expShare.label, text.UIIT_STT_PARTY_EXP_SHARE, "row 0 is the EXP share option" );
+		assert.equal( expSelf.label, text.UIIT_STT_PARTY_EXP_SELF, "row 1 is the EXP self option" );
+		assert.equal( itemShare.label, text.UIIT_STT_PARTY_ITEM_SHARE, "row 0 is the item share option" );
+		assert.equal( itemSelf.label, text.UIIT_STT_PARTY_ITEM_SELF, "row 1 is the item self option" );
+		assert.notEqual( expShare.label, expSelf.label, "the two EXP rows say different things" );
 		assert.ok( expShare.rect[1] < expSelf.rect[1], "the share radio is the top row" );
 		assert.ok( itemShare.rect[1] < itemSelf.rect[1], "the share radio is the top row" );
 		// Default formation is invitation only, so Distribution is the chosen row.
