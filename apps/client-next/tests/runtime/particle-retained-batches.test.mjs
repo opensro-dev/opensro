@@ -126,7 +126,14 @@ function scenario() {
 	const writeBuffer = device.queue.writeBuffer.bind( device.queue );
 	device.queue.writeBuffer = ( buffer, byteOffset, data, dataOffset = 0, size ) => {
 		const bytes = size ?? data.byteLength - dataOffset;
-		writes.push( { buffer, byteOffset, floats: new Float32Array( data.slice( dataOffset, dataOffset + bytes ) ) } );
+		const source = ArrayBuffer.isView( data ) ?
+			new Uint8Array( data.buffer, data.byteOffset, data.byteLength ) :
+			new Uint8Array( /** @type {ArrayBuffer} */ (/** @type {unknown} */ (data)) );
+		writes.push( {
+			buffer,
+			byteOffset,
+			floats: new Float32Array( source.slice( dataOffset, dataOffset + bytes ).buffer )
+		} );
 		writeBuffer( buffer, byteOffset, data, dataOffset, size );
 	};
 	const fakeBuffer = label => device.createBuffer( { label, size: 4096, usage: 0 } );
@@ -155,7 +162,12 @@ function scenario() {
 		pipeline: () => ({}),
 		retire: () => {}
 	};
-	return { batches: createParticleBatches( ports ), device, writes, boundPages };
+	const batches = createParticleBatches(
+		/** @type {import("../../src/engine/runtime/renderer/device/particle-batches.ts").BatchPorts} */ (
+			/** @type {unknown} */ (ports)
+		)
+	);
+	return { batches, device, writes, boundPages };
 }
 
 /*
