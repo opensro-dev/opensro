@@ -403,6 +403,7 @@ import { createCollectionBookHud } from "./hud/collection-book-hud";
 import {
 	COLLECTION_BOOK_CLOSE_ID,
 	collectionBookPictures,
+	collectionBookStoryOrigin,
 	collectionBookStorySize,
 	collectionBookView,
 	collectionBookWindowSize,
@@ -15685,9 +15686,12 @@ export function createUi( ports: UiPorts ) {
 						let storyOrigin: readonly [number, number] | null = null;
 						if ( state.story !== null ) {
 							const [sw, sh] = collectionBookStorySize( layouts.story );
+							// Beside the book at the layouts' authored offset
+							// (collectionBookStoryOrigin), not the screen centre.
+							const [bx, by] = collectionBookStoryOrigin( layouts.window, layouts.story, [ px, py ] );
 							const [sx, sy] = windowOrigin( "Collection Book: story", [
-								Math.max( 0, (w - sw) / 2 ),
-								Math.max( 0, (h - sh) / 2 ),
+								Math.max( 0, bx ),
+								Math.max( 0, by ),
 								sw,
 								sh
 							] );

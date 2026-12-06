@@ -48,6 +48,7 @@ const view = await load( "src/engine/runtime/ui/hud/collection-book-view.ts" );
 const {
 	COLLECTION_BOOK_CLOSE_ID,
 	collectionBookPictures,
+	collectionBookStoryOrigin,
 	collectionBookStorySize,
 	collectionBookView,
 	collectionBookWindowSize
@@ -517,6 +518,12 @@ test("the window draws the themes, the cards and the count", () => {
 	assert.deepEqual( collectionBookWindowSize( window ), [ 683, 395 ] );
 	assert.deepEqual( collectionBookWindowSize( null ), [ 683, 395 ] );
 	assert.deepEqual( collectionBookStorySize( story ), [ 454, 568 ] );
+	// Both layouts share one authored coordinate space: window root 210
+	// stands at 245,139 and story root 212 at 467,118, so the story window
+	// opens 222 right of and 21 above the book wherever the book stands,
+	// beside it rather than over its middle.
+	assert.deepEqual( collectionBookStoryOrigin( window, story, [ 1000, 500 ] ), [ 1222, 479 ] );
+	assert.deepEqual( collectionBookStoryOrigin( window, story, [ 0, 21 ] ), [ 222, 0 ] );
 
 	const ops = collectionBookView( {
 		origin: [ 10, 20 ],

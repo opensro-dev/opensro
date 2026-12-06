@@ -2936,7 +2936,7 @@
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
 			"provider": "src/engine/runtime/ui/hud/collection-book-view.ts",
-			"functions": ["collectionBookView", "collectionBookPictures", "collectionBookWindowSize", "collectionBookStorySize"]
+			"functions": ["collectionBookView", "collectionBookPictures", "collectionBookWindowSize", "collectionBookStorySize", "collectionBookStoryOrigin"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/ui.ts",

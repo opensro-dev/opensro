@@ -188,6 +188,30 @@ export function collectionBookStorySize( story: ResLayout | null ): readonly [nu
 
 /*
 ================
+collectionBookStoryOrigin
+
+The story window's top left beside the main window. Both layouts share
+one authored coordinate space, so the story stands at the main window's
+origin plus the offset between the two authored roots (story root 212 at
+467,118 beside window root 210 at 245,139 in the published layouts). The
+renderer centres the main window and remembers drags; the companion
+rides that origin instead of the screen centre, where it would cover the
+book's own list and description (#5959).
+================
+*/
+export function collectionBookStoryOrigin(
+	window: ResLayout,
+	story: ResLayout,
+	mainOrigin: readonly [number, number]
+): readonly [number, number] {
+	return [
+		mainOrigin[0] + story.root.rect[0] - window.root.rect[0],
+		mainOrigin[1] + story.root.rect[1] - window.root.rect[1]
+	];
+}
+
+/*
+================
 control
 
 One authored control by its key path; a layout missing it is a broken
