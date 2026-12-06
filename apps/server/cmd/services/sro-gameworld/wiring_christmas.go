@@ -39,6 +39,10 @@ func wireChristmasEvent(items *action.Runtime, refs enterworld.ItemRefSource, mi
 	items.ChristmasDecoration = christmasDecorationFromEnv()
 	items.WinterMissionStore = missions
 	items.WinterMissionGoals = winterMissionGoalsFromEnv()
+	items.WinterBalance = progression.WinterSummonBalanceFromEnv()
+	if items.WinterBalance.On {
+		log.Infof("christmas: the winter summons run the small-shard balance (%s)", progression.EnvWinterSummonBalance)
+	}
 }
 
 /*

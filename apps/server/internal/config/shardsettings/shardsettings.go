@@ -367,6 +367,9 @@ var Settings = []Setting{
 	// Port-only, not native: the winter event's gift of the week
 	// (progression/christmas_weekly.go); off, So-ok rolls her table alone.
 	{Env: "SRO_CHRISTMAS_WEEKLY_GIFTS", NomadVar: "christmas_weekly_gifts", Default: "off"},
+	// Port-only, not native: the winter summons' small-shard balance
+	// (progression/winter_balance.go). Off is the v1.188 rows.
+	{Env: "SRO_WINTER_SUMMON_BALANCE", NomadVar: "winter_summon_balance", Default: "off"},
 	// The reference shard's climate weather (world/climate): every
 	// region's rain, snow and clear cycle. On by default, as natively; off
 	// sends no weather and every client stays clear.
