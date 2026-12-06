@@ -479,6 +479,20 @@ def outdoor_population(population):
 
 
 # ================
+# field_population
+#
+# The field family's nests from the database: its own MOB_SD_ species
+# only. refs holds every enabled family's admissions, and the Qin-Shi
+# family's MOB_QT_ quest clones stand in the field world too; projected
+# from refs alone they joined the field file, whose server loader admits
+# MOB_SD_ codes only, and the GameWorld refused to boot (#5841).
+# ================
+def field_population(spawns, refs, tactics, hives):
+	return project_population(spawns, refs, tactics, hives, FIELD_FAMILY["Worlds"],
+		codes=family_codes(spawns, FIELD_FAMILY))
+
+
+# ================
 # client_field_population
 #
 # The field nests from the client's placements alone, in the same
@@ -851,8 +865,7 @@ def stage_monsters(variant, vsro_root, source_root, marker, prior):
 		else:
 			for family in enabled:
 				if family is FIELD_FAMILY:
-					populations[family["Name"]] = outdoor_population(
-						project_population(spawns, refs, tactics, hives, family["Worlds"]))
+					populations[family["Name"]] = outdoor_population(field_population(spawns, refs, tactics, hives))
 				elif family is TOMB_FAMILY:
 					populations[family["Name"]] = project_population(spawns, refs, tactics, hives, family["Worlds"],
 						strict=True)

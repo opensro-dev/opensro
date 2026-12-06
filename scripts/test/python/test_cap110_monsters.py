@@ -13,6 +13,7 @@ import json
 import tempfile
 import unittest
 import unittest.mock
+from unittest import mock
 from pathlib import Path
 
 from cap110 import cap110_monsters as monsters
@@ -212,13 +213,7 @@ class Cap110MonstersTest(unittest.TestCase):
 				"tactics_id": 1, "hive_id": 1, "x": 1.0, "y": 0.0, "z": 2.0, "radius": 400, "generate_radius": 300,
 				"max_total_count": 4, "delay_min": 6, "delay_max": 8, "respawn": 1, "direction_unsigned": 0,
 				"champion_percent": 0, "nest_flag": 0, "hive_flag": 0, "spawn_type": 0}
-		tactics = {1: {"dwTacticsID": 1, "dwObjID": 7, "btAIQoS": 0, "nMaxStamina": 0, "btMaxStaminaVariance": 0,
-			"nSightRange": 130, "btAggressType": 0, "AggressData": 0, "btChangeTarget": 2, "btHelpRequestTo": 0,
-			"btHelpResponseTo": 0, "btBattleStyle": 0, "BattleStyleData": 0, "btDiversionBasis": 0, "btDiversionKeepBasis": 0,
-			"btKeepDistance": 0, "KeepDistanceData": 0, "btTraceType": 0, "btTraceBoundary": 0, "TraceData": 0,
-			"btHomingType": 0, "HomingData": 0, "btAggressTypeOnHoming": 0, "btFleeType": 0, "dwChampionTacticsID": 0,
-			"AdditionOptionFlag": 0, **{f"DiversionBasisData{i}": 0 for i in range(1, 9)},
-			**{f"DiversionKeepBasisData{i}": 0 for i in range(1, 9)}}}
+		tactics = self.tactics_fixture()
 		hives = {1: {"dwOverwriteMaxTotalCount": 0, "btKeepMonsterCountType": 0}}
 		spawns = [spawn(1, "MOB_SD_FIELD", 1, 100), spawn(2, "MOB_SD_TOMB", 57, 29631), spawn(3, "MOB_SD_TOMB", 58, 31423)]
 		refs = {"MOB_SD_FIELD": 1, "MOB_SD_TOMB": 2}
@@ -257,9 +252,6 @@ class Cap110MonstersTest(unittest.TestCase):
 	# test_tomb_regions_seed_terrain_only_when_asked
 	# ================
 	def test_tomb_regions_seed_terrain_only_when_asked(self):
-		import json
-		import tempfile
-		from pathlib import Path
 		rows = [{"game_world_id": 1, "service": 1, "codename": "MOB_SD_FIELD", "region_id_unsigned": (74 << 8) | 57},
 			{"game_world_id": 57, "service": 1, "codename": "MOB_SD_TOMB", "region_id_unsigned": 29631},
 			{"game_world_id": 5, "service": 1, "codename": "MOB_SD_OTHER", "region_id_unsigned": 1}]
@@ -356,13 +348,7 @@ class Cap110MonstersTest(unittest.TestCase):
 		legacy = monsters.select_field_references(later, {"MOB_SD_FIELD", "MOB_SD_TOMB", "MOB_SD_LOW"}, {"MOB_SD_TOMB"})
 		claims = self.family_claims(spawns, (monsters.FIELD_FAMILY, monsters.TOMB_FAMILY))
 		self.assertEqual(monsters.select_references(later, claims), legacy)
-		tactics = {1: {"dwTacticsID": 1, "dwObjID": 7, "btAIQoS": 0, "nMaxStamina": 0, "btMaxStaminaVariance": 0,
-			"nSightRange": 130, "btAggressType": 0, "AggressData": 0, "btChangeTarget": 2, "btHelpRequestTo": 0,
-			"btHelpResponseTo": 0, "btBattleStyle": 0, "BattleStyleData": 0, "btDiversionBasis": 0, "btDiversionKeepBasis": 0,
-			"btKeepDistance": 0, "KeepDistanceData": 0, "btTraceType": 0, "btTraceBoundary": 0, "TraceData": 0,
-			"btHomingType": 0, "HomingData": 0, "btAggressTypeOnHoming": 0, "btFleeType": 0, "dwChampionTacticsID": 0,
-			"AdditionOptionFlag": 0, **{f"DiversionBasisData{i}": 0 for i in range(1, 9)},
-			**{f"DiversionKeepBasisData{i}": 0 for i in range(1, 9)}}}
+		tactics = self.tactics_fixture()
 		hives = {1: {"dwOverwriteMaxTotalCount": 0, "btKeepMonsterCountType": 0}}
 		refs = {"MOB_SD_FIELD": 1, "MOB_SD_TOMB": 2, "MOB_SD_LOW": 3}
 		general_field = monsters.project_population(spawns, refs, tactics, hives, monsters.FIELD_FAMILY["Worlds"],
@@ -371,6 +357,20 @@ class Cap110MonstersTest(unittest.TestCase):
 		general_tomb = monsters.project_population(spawns, refs, tactics, hives, monsters.TOMB_FAMILY["Worlds"],
 			strict=True, codes=monsters.family_codes(spawns, monsters.TOMB_FAMILY))
 		self.assertEqual(general_tomb, monsters.project_population(spawns, refs, tactics, hives, monsters.TOMB_WORLDS, strict=True))
+
+	# ================
+	# test_field_population_keeps_its_own_species
+	#
+	# Another family's species standing in the field world (the Qin-Shi
+	# quest clones) stay out of the field file even when admitted (#5841).
+	# ================
+	def test_field_population_keeps_its_own_species(self):
+		spawns = [self.nest_fixture(1, "MOB_SD_FIELD"), self.nest_fixture(2, "MOB_QT_01_ROCKY_CLON2")]
+		tactics = self.tactics_fixture()
+		hives = {1: {"dwOverwriteMaxTotalCount": 0, "btKeepMonsterCountType": 0}}
+		refs = {"MOB_SD_FIELD": 1, "MOB_QT_01_ROCKY_CLON2": 2}
+		population = monsters.field_population(spawns, refs, tactics, hives)
+		self.assertEqual([row["Codename"] for row in population["Rows"]], ["MOB_SD_FIELD"])
 
 	# ================
 	# test_field_population_leaves_dungeon_nests_to_their_dungeon
@@ -390,8 +390,6 @@ class Cap110MonstersTest(unittest.TestCase):
 	# test_family_switches_require_the_field_flag
 	# ================
 	def test_family_switches_require_the_field_flag(self):
-		import os
-		from unittest import mock
 		with tempfile.TemporaryDirectory() as root:
 			base = Path(root)
 			# The temple switch's own pairing refusal is god_import's
@@ -410,8 +408,6 @@ class Cap110MonstersTest(unittest.TestCase):
 	# build, not these families - so the run is the plain off path.
 	# ================
 	def test_shipped_flags_at_their_defaults_do_not_gate_the_families(self):
-		import os
-		from unittest import mock
 		env = {"SRO_QINSHI_TOMB": "on", "SRO_PHARAOH_TOMB": "",
 			"SRO_CAP110_MONSTERS": "", "SRO_CAP110_QINSHI": "", "SRO_CAP110_TEMPLE": "on"}
 		with tempfile.TemporaryDirectory() as root:
@@ -502,8 +498,6 @@ class Cap110MonstersTest(unittest.TestCase):
 	# then reaps exactly those rows and shrinks both marker lists.
 	# ================
 	def test_family_off_rebuild_reaps_what_the_first_build_enrolled(self):
-		import os
-		from unittest import mock
 
 		with tempfile.TemporaryDirectory() as root:
 			vsro, native, output, source, text_root = self.family_trees(Path(root), [
@@ -543,8 +537,6 @@ class Cap110MonstersTest(unittest.TestCase):
 	# full-off reap leaves the pre-existing row standing (#3767).
 	# ================
 	def test_a_kind_reusing_a_base_name_keeps_that_row(self):
-		import os
-		from unittest import mock
 
 		with tempfile.TemporaryDirectory() as root:
 			vsro, native, output, source, text_root = self.family_trees(Path(root), [
@@ -670,7 +662,6 @@ class Cap110MonstersTest(unittest.TestCase):
 	# catalog is then the native compilation, classes and items unchanged.
 	# ================
 	def test_export_without_assignments_stages_the_native_catalog(self):
-		from unittest import mock
 		base = {"equipment.json": {"version": 2, "widths": {"normal": 2, "rare": 2},
 			"normal": [[0.0, 0.5]] * 180, "rare": [[0.25, 0.0]] * 180,
 			"items": [{"codename": "ITEM_NATIVE", "group": 1}]},
@@ -910,8 +901,6 @@ class Cap110MonstersTest(unittest.TestCase):
 	# converts and its outdoor placements become the nests.
 	# ================
 	def test_client_only_build_writes_the_field(self):
-		import os
-		from unittest import mock
 		with tempfile.TemporaryDirectory() as root:
 			vsro, native, output = self.build_fixture(Path(root))
 			env = {"SRO_CAP110_MONSTERS": "on", "SRO_PHARAOH_TOMB": "", "SRO_CAP110_QINSHI": "", "SRO_CAP110_TEMPLE": ""}
@@ -957,8 +946,6 @@ class Cap110MonstersTest(unittest.TestCase):
 	# though the client tables could build the field alone.
 	# ================
 	def test_export_still_wins_when_it_is_named(self):
-		import os
-		from unittest import mock
 		with tempfile.TemporaryDirectory() as root:
 			base = Path(root)
 			vsro, native, output = self.build_fixture(base)
@@ -990,8 +977,6 @@ class Cap110MonstersTest(unittest.TestCase):
 	# named they refuse by name before any archive is read.
 	# ================
 	def test_client_mode_refuses_the_other_families(self):
-		import os
-		from unittest import mock
 		with tempfile.TemporaryDirectory() as root:
 			base = Path(root)
 			with mock.patch.dict(os.environ, {"SRO_CAP110_MONSTERS": "on", "SRO_PHARAOH_TOMB": "on"}):
