@@ -55,7 +55,9 @@ func (s *MonsterState) RecordHostilitySequence(division string, gid uint32, even
 	instance, ok := state.instances.lookup(gid)
 	// Job war (jobwar_actor.go): the scripted Behemoth never turns on its
 	// attackers; a retaliation mode would lock its route walk.
-	if !ok || instance.CurrentHP == 0 || len(events) == 0 || instance.Ref.EventActor {
+	// A tacticsless instance (the spawn replace table's monster) was
+	// created with no tactics row: no opponent ledger ever arms for it.
+	if !ok || instance.CurrentHP == 0 || len(events) == 0 || instance.Ref.EventActor || instance.Nest.Tacticsless {
 		return false
 	}
 	for _, e := range events {
