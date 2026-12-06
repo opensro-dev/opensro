@@ -670,8 +670,21 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 // oldest (:1) key without its webTransport and sroMacro values. It
 // bumped again with the Attendance Calendar default flip (owner,
 // 2026-12-05, #3255): every older key also drops its attendanceCalendar
-// value. A choice stored under the current key is kept as written.
-export const EXPERIMENTAL_STORAGE_KEY = "sro:v1150:experimental-options:4";
+// value. It bumped again with the Features menu (owner, 2026-12-06,
+// #5856): every older key also drops the six rows that list its windows,
+// so they come up on for every saved profile. A choice stored under the
+// current key is kept as written.
+export const EXPERIMENTAL_STORAGE_KEY = "sro:v1150:experimental-options:5";
+export const FOURTH_EXPERIMENTAL_STORAGE_KEY = "sro:v1150:experimental-options:4";
+// The rows the Features menu's windows list from (#5856).
+const FEATURES_MENU_ROWS = [
+	"eventCalendar",
+	"uniqueStatus",
+	"uniqueHistory",
+	"dynamicRanking",
+	"jobHonor",
+	"mainMenu"
+] as const;
 export const PREVIOUS_EXPERIMENTAL_STORAGE_KEY = "sro:v1150:experimental-options:3";
 export const SECOND_EXPERIMENTAL_STORAGE_KEY = "sro:v1150:experimental-options:2";
 export const FIRST_EXPERIMENTAL_STORAGE_KEY = "sro:v1150:experimental-options:1";
@@ -728,8 +741,13 @@ export function storedExperimentalOptions( storage: Pick<Storage, "getItem"> | u
 		const raw: unknown = JSON.parse( stored );
 		return { options: experimentalOptions( raw ), raw };
 	}
+	const fourth = migratedExperimentalOptions( storage, FOURTH_EXPERIMENTAL_STORAGE_KEY, FEATURES_MENU_ROWS );
+	if ( fourth !== undefined ) {
+		return fourth;
+	}
 	const previous = migratedExperimentalOptions( storage, PREVIOUS_EXPERIMENTAL_STORAGE_KEY, [
-		"attendanceCalendar"
+		"attendanceCalendar",
+		...FEATURES_MENU_ROWS
 	] );
 	if ( previous !== undefined ) {
 		return previous;
@@ -737,7 +755,7 @@ export function storedExperimentalOptions( storage: Pick<Storage, "getItem"> | u
 	const second = migratedExperimentalOptions(
 		storage,
 		SECOND_EXPERIMENTAL_STORAGE_KEY,
-		[ "sroMacro", "attendanceCalendar" ]
+		[ "sroMacro", "attendanceCalendar", ...FEATURES_MENU_ROWS ]
 	);
 	if ( second !== undefined ) {
 		return second;
@@ -745,7 +763,7 @@ export function storedExperimentalOptions( storage: Pick<Storage, "getItem"> | u
 	const first = migratedExperimentalOptions(
 		storage,
 		FIRST_EXPERIMENTAL_STORAGE_KEY,
-		[ "webTransport", "sroMacro", "attendanceCalendar" ]
+		[ "webTransport", "sroMacro", "attendanceCalendar", ...FEATURES_MENU_ROWS ]
 	);
 	if ( first !== undefined ) {
 		return first;

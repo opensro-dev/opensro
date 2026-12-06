@@ -24,6 +24,11 @@ const ATTENDANCE_PANEL = "Attendance Calendar";
 export const ATTENDANCE_TOGGLE_ID = "toggle-window:" + ATTENDANCE_PANEL;
 export const MARKET_TOGGLE_ID = "market-toggle";
 const EVENT_CALENDAR_PANEL = "Event Calendar";
+// The calendar's entry reads as what it lists: every scheduled event, the
+// fortress war and its registration included (the #3520 schedule feed).
+// The original's fortress war schedule window stays with the fortress
+// official, the NPC it asks.
+const EVENT_SCHEDULE_LABEL = "Event Schedule";
 const UNIQUE_STATUS_PANEL = "Unique Status";
 const JOB_HONOR_PANEL = "Job Honor Rank";
 const UNIQUE_HISTORY_PANEL = "Unique History";
@@ -69,8 +74,13 @@ A panel window's entry: the click toggles it, and it reads open while
 the panel is up.
 ================
 */
-function toggleEntry( state: FeatureMenuState, panel: string, icon: UiFeatureMenuEntry["icon"] ): UiFeatureMenuEntry {
-	return { id: "toggle-window:" + panel, label: panel, icon, open: state.panel === panel };
+function toggleEntry(
+	state: FeatureMenuState,
+	panel: string,
+	icon: UiFeatureMenuEntry["icon"],
+	label = panel
+): UiFeatureMenuEntry {
+	return { id: "toggle-window:" + panel, label, icon, open: state.panel === panel };
 }
 
 /*
@@ -87,7 +97,9 @@ export function featureMenuEntries( state: FeatureMenuState ): readonly UiFeatur
 	if ( state.attendance ) {
 		entries.push( { ...toggleEntry( state, ATTENDANCE_PANEL, "attendance" ), due: state.attendance === "due" } );
 	}
-	if ( state.eventCalendar || state.news ) entries.push( toggleEntry( state, EVENT_CALENDAR_PANEL, "calendar" ) );
+	if ( state.eventCalendar || state.news ) {
+		entries.push( toggleEntry( state, EVENT_CALENDAR_PANEL, "calendar", EVENT_SCHEDULE_LABEL ) );
+	}
 	if ( state.consignment ) {
 		entries.push( { id: MARKET_TOGGLE_ID, label: "Consignment Market", icon: "market", open: state.marketOpen } );
 	}

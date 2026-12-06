@@ -43,6 +43,7 @@ import { createTouchCamera, type TouchCameraOutput } from "@/engine/foundation/r
 import {
 	EXPERIMENTAL_STORAGE_KEY,
 	FIRST_EXPERIMENTAL_STORAGE_KEY,
+	FOURTH_EXPERIMENTAL_STORAGE_KEY,
 	PREVIOUS_EXPERIMENTAL_STORAGE_KEY,
 	SECOND_EXPERIMENTAL_STORAGE_KEY,
 	experimentalOptions,
@@ -586,6 +587,7 @@ export function createPlatform(
 		experimental = experimentalOptions( value );
 		try {
 			localStorage.setItem( experimentalKey, JSON.stringify( experimental ) );
+			localStorage.removeItem( FOURTH_EXPERIMENTAL_STORAGE_KEY );
 			localStorage.removeItem( PREVIOUS_EXPERIMENTAL_STORAGE_KEY );
 			localStorage.removeItem( SECOND_EXPERIMENTAL_STORAGE_KEY );
 			localStorage.removeItem( FIRST_EXPERIMENTAL_STORAGE_KEY );
