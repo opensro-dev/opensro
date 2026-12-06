@@ -81,3 +81,62 @@ func TestSpawnReplacementTurnsAChampionIntoTheRowMonster(t *testing.T) {
 		}
 	}
 }
+
+/*
+================
+TestReplacedSpawnNeverAggroesOrRetaliates
+
+The replaced spawn is created with no tactics row, where the nest's
+unreplaced champion sight-aggroes with its champion tactics and
+pursues a player who hits it: the row's monster resolves passive,
+never arms a retaliation, and records no hostility.
+================
+*/
+func TestReplacedSpawnNeverAggroesOrRetaliates(t *testing.T) {
+	snowman := replacementMonster()
+	table := func(int64) []monster.SpawnReplacement {
+		return []monster.SpawnReplacement{{Ref: snowman, Grade: 1, NewGrade: 0, RatePercent: 50}}
+	}
+	world := func(word uint32) *lifecycleWorld {
+		nest := lifecycleNest(100)
+		nest.HasChampionTactics = true
+		nest.ChampionGenPercentage = 100
+		nest.ChampionTactics = monster.ChampionTactics{
+			Controls:    monster.TacticsControls{ID: 42, SightRange: 150},
+			HasControls: true,
+			Aggressive:  true,
+			SightRange:  150,
+		}
+		w := &lifecycleWorld{t: t, now: lifecycleBase}
+		w.s = NewMonsterState(monster.TemplateFromParts(map[uint32]monster.MonsterRef{1: lifecycleRef(1), replacementRef: replacementMonster()}, []monster.NestRow{nest}))
+		w.s.SetTimeSource(func() time.Time { return w.now })
+		w.s.SetRandomSource(constantWord(word))
+		w.s.SetSpawnReplacements(table)
+		return w
+	}
+	replacedWorld := world(16300)
+	replaced := replacedWorld.expectLive(0, 1)[0]
+	if replaced.Ref.RefObjID != replacementRef || !replaced.Nest.Tacticsless {
+		t.Fatalf("replaced spawn = ref %d tacticsless %v, want the row's tacticless monster", replaced.Ref.RefObjID, replaced.Nest.Tacticsless)
+	}
+	if tactics := monster.ResolveTactics(&replaced); tactics.Aggressive || tactics.SightRange != 0 {
+		t.Fatalf("replaced spawn resolves hostile tactics: %+v", tactics)
+	}
+	if replacedWorld.s.ArmRetaliation("division", replaced.Gid, 777) {
+		t.Fatal("a tacticsless spawn armed a retaliation")
+	}
+	if replacedWorld.s.RecordHostility("division", replaced.Gid, 777, 1, 1, [3]monster.OpponentCandidate{}, lifecycleBase.UnixMilli()) {
+		t.Fatal("a tacticsless spawn recorded hostility")
+	}
+	championWorld := world(16400)
+	champion := championWorld.expectLive(0, 1)[0]
+	if champion.Ref.RefObjID != 1 || champion.Nest.Tacticsless {
+		t.Fatalf("control spawn = ref %d tacticsless %v, want the nest's champion", champion.Ref.RefObjID, champion.Nest.Tacticsless)
+	}
+	if tactics := monster.ResolveTactics(&champion); !tactics.Aggressive || tactics.SightRange <= 0 {
+		t.Fatalf("control champion resolves passive tactics: %+v", tactics)
+	}
+	if !championWorld.s.ArmRetaliation("division", champion.Gid, 777) {
+		t.Fatal("the nest's champion refused a retaliation")
+	}
+}

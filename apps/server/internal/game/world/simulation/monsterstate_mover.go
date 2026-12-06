@@ -435,7 +435,9 @@ func (s *MonsterState) ArmRetaliation(divisionID string, gid, attackerGID uint32
 	state := s.populationForObject(divisionID, gid)
 	instance, ok := state.instances.lookup(gid)
 	// Job war (jobwar_actor.go): the scripted Behemoth never retaliates.
-	if !ok || instance.CurrentHP == 0 || instance.Ref.Structure || instance.Ref.EventActor {
+	// A tacticsless instance (the spawn replace table's monster) was
+	// created with no tactics row and never takes a target either.
+	if !ok || instance.CurrentHP == 0 || instance.Ref.Structure || instance.Ref.EventActor || instance.Nest.Tacticsless {
 		return false
 	}
 	if state.movers == nil {

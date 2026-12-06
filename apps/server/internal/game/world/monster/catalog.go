@@ -44,6 +44,12 @@ type NestRow struct {
 	WorldCode   string
 	Controls    TacticsControls
 	HasControls bool
+	// Tacticsless marks an instance the spawn replace table took: the
+	// reference server's hatch zeroes the tactics argument on a replace
+	// match, so the actor is created with no tactics row - it never
+	// latches an AggressType, sight-aggroes, or takes a target in
+	// retaliation (WithoutTactics). Template nests never carry it.
+	Tacticsless bool
 	// ConditionalSkills are the nest tactics' health-band AI-skill
 	// bindings (nestConditionalSkills, ai_skills.go); a promoted
 	// champion instance carries its champion tactics' bindings
@@ -168,6 +174,30 @@ func (nest NestRow) PromoteToChampionTactics(rarity uint8) NestRow {
 		// promoted row fires its own tactics' health-band skills.
 		nest.ConditionalSkills = nestConditionalSkills(nest.ChampionTactics.Controls.ID)
 	}
+	return nest
+}
+
+/*
+==================
+WithoutTactics
+
+The nest copy a replaced instance is created with: population and
+geometry fields stay, every tactics-owned field goes, and Tacticsless
+records why. The reference server's hatch does the same to its own
+creation arguments - on a spawn replace match it stores zero over the
+tactics row it had selected (the nest's ordinary row, or the champion
+row after a promotion) before the creation call makes the actor, so
+the winter Snow Slave is born with no AggressType and no sight.
+==================
+*/
+func (nest NestRow) WithoutTactics() NestRow {
+	nest.Controls, nest.HasControls = TacticsControls{}, false
+	nest.ConditionalSkills = [8]ConditionalSkill{}
+	nest.TargetPolicy = 0
+	nest.Aggressive = false
+	nest.SightRange = 0
+	nest.NativeTacticsFlags = 0
+	nest.Tacticsless = true
 	return nest
 }
 

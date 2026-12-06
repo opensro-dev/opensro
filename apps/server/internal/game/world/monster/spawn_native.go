@@ -170,7 +170,11 @@ The v1.188 nest spawn's replacement, applied only in a normal world (the
 caller's gate): the roll is
 ReplaceDraw / 32767 times the table's span, and the first row of the
 spawn's grade whose running rate reaches it replaces the monster and the
-grade's low nibble. ok is false when nothing replaces.
+grade's low nibble. A replacement also drops the spawn's tactics: the
+hatch zeroes the tactics argument on a match, so the replaced monster
+is created with no tactics row where the unreplaced spawn would have
+carried the nest's (or the champion's). ok is false when nothing
+replaces.
 ================
 */
 func ApplySpawnReplacement(roll NativeSpawnRoll, rows []SpawnReplacement) (MonsterRef, NativeSpawnRoll, bool) {
@@ -195,6 +199,7 @@ func ApplySpawnReplacement(roll NativeSpawnRoll, rows []SpawnReplacement) (Monst
 		reached += row.RatePercent
 		if reached >= threshold {
 			roll.Nest.RarityOverride = grade&0xf0 | row.NewGrade&0x0f
+			roll.Nest = roll.Nest.WithoutTactics()
 			return row.Ref, roll, true
 		}
 	}
