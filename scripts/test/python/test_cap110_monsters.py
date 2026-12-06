@@ -364,6 +364,31 @@ class Cap110MonstersTest(unittest.TestCase):
 		self.assertEqual(general_tomb, monsters.project_population(spawns, refs, tactics, hives, monsters.TOMB_WORLDS, strict=True))
 
 	# ================
+	# test_field_population_keeps_its_own_species
+	#
+	# Another family's species standing in the field world (the Qin-Shi
+	# quest clones) stay out of the field file even when admitted (#5841).
+	# ================
+	def test_field_population_keeps_its_own_species(self):
+		def spawn(nest, code):
+			return {"nest_id": nest, "codename": code, "game_world_id": monsters.FIELD_WORLD, "service": 1,
+				"region_id_unsigned": 100, "tactics_id": 1, "hive_id": 1, "x": 1.0, "y": 0.0, "z": 2.0, "radius": 400,
+				"generate_radius": 300, "max_total_count": 4, "delay_min": 6, "delay_max": 8, "respawn": 1,
+				"direction_unsigned": 0, "champion_percent": 0, "nest_flag": 0, "hive_flag": 0, "spawn_type": 0}
+		spawns = [spawn(1, "MOB_SD_FIELD"), spawn(2, "MOB_QT_01_ROCKY_CLON2")]
+		tactics = {1: {"dwTacticsID": 1, "dwObjID": 7, "btAIQoS": 0, "nMaxStamina": 0, "btMaxStaminaVariance": 0,
+			"nSightRange": 130, "btAggressType": 0, "AggressData": 0, "btChangeTarget": 2, "btHelpRequestTo": 0,
+			"btHelpResponseTo": 0, "btBattleStyle": 0, "BattleStyleData": 0, "btDiversionBasis": 0, "btDiversionKeepBasis": 0,
+			"btKeepDistance": 0, "KeepDistanceData": 0, "btTraceType": 0, "btTraceBoundary": 0, "TraceData": 0,
+			"btHomingType": 0, "HomingData": 0, "btAggressTypeOnHoming": 0, "btFleeType": 0, "dwChampionTacticsID": 0,
+			"AdditionOptionFlag": 0, **{f"DiversionBasisData{i}": 0 for i in range(1, 9)},
+			**{f"DiversionKeepBasisData{i}": 0 for i in range(1, 9)}}}
+		hives = {1: {"dwOverwriteMaxTotalCount": 0, "btKeepMonsterCountType": 0}}
+		refs = {"MOB_SD_FIELD": 1, "MOB_QT_01_ROCKY_CLON2": 2}
+		population = monsters.field_population(spawns, refs, tactics, hives)
+		self.assertEqual([row["Codename"] for row in population["Rows"]], ["MOB_SD_FIELD"])
+
+	# ================
 	# test_family_switches_require_the_field_flag
 	# ================
 	def test_family_switches_require_the_field_flag(self):
