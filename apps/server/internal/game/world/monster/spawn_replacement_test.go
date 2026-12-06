@@ -88,3 +88,28 @@ func TestSpawnReplacementDropsTheSpawnTactics(t *testing.T) {
 		t.Fatalf("unreplaced spawn lost its tactics: %+v", kept.Nest)
 	}
 }
+
+/*
+================
+TestSoloOnlySpawnReplacementLeavesPartyChampions
+
+Port-only: a SoloOnly row replaces a solo champion as the native row
+does, but a party champion (party nibble set) never matches it and
+hatches as rolled, whatever the draw.
+================
+*/
+func TestSoloOnlySpawnReplacementLeavesPartyChampions(t *testing.T) {
+	snowman := MonsterRef{RefObjID: 9001, Codename: "MOB_EV_WINTER_SNOWMAN"}
+	rows := []SpawnReplacement{{Ref: snowman, Grade: 1, NewGrade: 0, RatePercent: 50, SoloOnly: true}}
+	champion := func(grade uint8, draw uint32) NativeSpawnRoll {
+		return NativeSpawnRoll{Nest: NestRow{RefObjID: 7, HasRarityOverride: true, RarityOverride: grade}, ReplaceDraw: draw}
+	}
+	ref, roll, ok := ApplySpawnReplacement(champion(0x01, 0), rows)
+	if !ok || ref.RefObjID != snowman.RefObjID || roll.Grade() != 0 {
+		t.Fatalf("solo champion not replaced: ok=%v ref=%d grade=%#x", ok, ref.RefObjID, roll.Grade())
+	}
+	_, kept, ok := ApplySpawnReplacement(champion(0x11, 0), rows)
+	if ok || kept.Grade() != 0x11 {
+		t.Fatalf("party champion replaced: ok=%v grade=%#x", ok, kept.Grade())
+	}
+}

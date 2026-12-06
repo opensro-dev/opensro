@@ -171,3 +171,29 @@ func TestWinterMissionsStayQuietOutsideTheEvent(t *testing.T) {
 		t.Fatalf("event off: replace table %+v", rows)
 	}
 }
+
+/*
+================
+TestWinterSnowSlavesAreNeverParty
+
+While the event runs, the snowman row replaces solo champions only: a
+party champion stays the party champion it rolled, never a party Snow
+Slave.
+================
+*/
+func TestWinterSnowSlavesAreNeverParty(t *testing.T) {
+	c := testCharacter()
+	rt := winterMissionRuntime(t, c, &memoryWinterStore{})
+	rows := rt.WinterSpawnReplacements(monster.MonsterRef{RefObjID: 1}, true)(rt.Now().UnixMilli())
+	if len(rows) != 1 {
+		t.Fatalf("event on: replace table %+v, want the snowman row", rows)
+	}
+	party := monster.NativeSpawnRoll{Nest: monster.NestRow{HasRarityOverride: true, RarityOverride: 0x11}}
+	if _, _, ok := monster.ApplySpawnReplacement(party, rows); ok {
+		t.Fatal("a party champion became a party Snow Slave")
+	}
+	solo := monster.NativeSpawnRoll{Nest: monster.NestRow{HasRarityOverride: true, RarityOverride: 0x01}}
+	if ref, _, ok := monster.ApplySpawnReplacement(solo, rows); !ok || ref.RefObjID != 1 {
+		t.Fatal("a solo champion at the lowest draw did not become a Snow Slave")
+	}
+}

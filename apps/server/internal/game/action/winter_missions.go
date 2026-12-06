@@ -641,7 +641,11 @@ under the population lock); without it the table stays empty.
 ================
 */
 func (rt *Runtime) WinterSpawnReplacements(snowman monster.MonsterRef, found bool) func(nowMs int64) []monster.SpawnReplacement {
-	rows := []monster.SpawnReplacement{{Ref: snowman, Grade: winterReplaceGrade, NewGrade: 0, RatePercent: winterReplaceRate}}
+	// Port-only, not native: SoloOnly keeps party champions out of the
+	// roll. The v1.188 row turns them into party Snow Slaves, whose
+	// party HP every 1-damage hit has to chew through; here a party
+	// champion stays the party champion it rolled.
+	rows := []monster.SpawnReplacement{{Ref: snowman, Grade: winterReplaceGrade, NewGrade: 0, RatePercent: winterReplaceRate, SoloOnly: true}}
 	return func(nowMs int64) []monster.SpawnReplacement {
 		if !found || !rt.Christmas.ActiveAt(time.UnixMilli(nowMs)) {
 			return nil
