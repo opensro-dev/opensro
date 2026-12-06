@@ -58,6 +58,8 @@ func TestUniqueTuningFromEnvRefusesTypos(t *testing.T) {
 		{"", "moon=10,moon=5"},
 		{"", "moon=101,sun=5"},
 		{"", "moon:10,sun=5"},
+		// The unique knob stays whole percents.
+		{"", "moon=10,sun=2.5"},
 	} {
 		t.Setenv(EnvUniqueLootDegree, tc.degree)
 		t.Setenv(EnvUniqueSealChances, tc.chances)

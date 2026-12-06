@@ -24,11 +24,16 @@ import (
 )
 
 // EnvMagicPopSealChances names the port-only Magic Pop seal win chances
-// (owner 2026-12-01), as percents per tier: "star=50,moon=10,sun=5".
+// (owner 2026-12-01), as percents per tier with up to two decimals:
+// "star=50,moon=5,sun=2.5" (owner 2026-12-06: half the unique chances).
 // Unset keeps the shipped tables' chances; a named value is applied to
 // every sealed prize after the catalog loads
 // (gacha.Catalog.ApplySealChances).
 const EnvMagicPopSealChances = "SRO_MAGIC_POP_SEAL_CHANCES"
+
+// hundredthsOfAPercentScale is the hundredths in a whole roll: a chance
+// in hundredths of a percent scales to gachaRollDenominator by it.
+const hundredthsOfAPercentScale = 10000
 
 // magicPopSealTiers names each seal tier by its index (enterworld.SealStar,
 // SealMoon, SealSun) as the knob spells it.
@@ -45,16 +50,16 @@ pay the shipped chances.
 ================
 */
 func MagicPopSealChancesFromEnv() (chances [3]uint32, named bool, err error) {
-	percents, err := progression.SealPercents(EnvMagicPopSealChances, os.Getenv(EnvMagicPopSealChances), magicPopSealTiers[:]...)
-	if err != nil || len(percents) == 0 {
+	hundredthsByTier, err := progression.SealHundredths(EnvMagicPopSealChances, os.Getenv(EnvMagicPopSealChances), magicPopSealTiers[:]...)
+	if err != nil || len(hundredthsByTier) == 0 {
 		return chances, false, err
 	}
 	for tier, name := range magicPopSealTiers {
-		percent, ok := percents[name]
+		hundredths, ok := hundredthsByTier[name]
 		if !ok {
 			return chances, false, fmt.Errorf("%s: star, moon and sun must all be named", EnvMagicPopSealChances)
 		}
-		chances[tier] = percent * (gachaRollDenominator / 100)
+		chances[tier] = hundredths * (gachaRollDenominator / hundredthsOfAPercentScale)
 	}
 	return chances, true, nil
 }
