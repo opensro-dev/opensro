@@ -33,7 +33,7 @@ import { spawnSkillReferences, entrySpawnSkills } from "@/engine/foundation/game
 import { merchantBranches } from "@/engine/foundation/gameplay/merchant-branches";
 import { decodeCharacterSpawn } from "@/engine/foundation/gameplay/character-spawn";
 import { AUTOMOB_CODENAME, autoMobSpawn } from "@/engine/foundation/gameplay/automob";
-import { decodeGroundItem, sunSealDrop } from "@/engine/foundation/gameplay/ground-item";
+import { decodeGroundItem, isDropInAppear, sunSealDrop } from "@/engine/foundation/gameplay/ground-item";
 import { fortressStructureState } from "@/engine/foundation/gameplay/fortress";
 import { eventZoneState } from "@/engine/foundation/gameplay/god-trigger-notices";
 import {
@@ -1871,9 +1871,14 @@ export function createEntities(
 				}
 				apply( event );
 				// 86DC10 suppresses drop fanfare for grouped visibility lists.
-				// Every single item reaches ITEM/snd_dropitem. The authored
+				// A single spawn whose appear byte is clear is an item met
+				// already lying (the server's arrival form, #5900): no cue.
+				// Every drop-in reaches ITEM/snd_dropitem. The authored
 				// category lookup decides whether it has a sound (v1.150: GOLD).
-				if ( event.kind === "spawn" && event.entity.groundItem ) {
+				if (
+					event.kind === "spawn" && event.entity.groundItem &&
+					isDropInAppear( event.entity.groundItem.appear )
+				) {
 					append( {
 						kind: "item-sound",
 						cue: { handle: "SND_DROPITEM", typeFlags: event.entity.groundItem.typeFlags },
