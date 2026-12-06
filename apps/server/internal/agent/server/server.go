@@ -333,6 +333,11 @@ func (server *Server) Handler() http.Handler {
 		browser(server.requireRunning(http.HandlerFunc(server.handleLogin))),
 	)
 	mux.HandleFunc("/marks/", server.handleMark)
+	// The public schedule feed, relayed from the default shard's public API
+	// (#5856): the in-game Event Schedule and maintenance notice read it
+	// through the Agent origin they already call. A plain read like the
+	// marks, so no release protocol header is asked for.
+	mux.HandleFunc(publicSchedulePath, server.handlePublicSchedule)
 	mux.Handle("/title/session", browser(server.requireRunning(http.HandlerFunc(server.handleBrowserSession))))
 	// Leaving for character select and logging out forget the browser's
 	// cookies even for an outdated tab (ops #329).
