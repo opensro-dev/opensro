@@ -2,7 +2,8 @@
 ===========================================================================
 test_cap110_quest_items.py - the Blue Berserk chains' quest items.
 
-They follow the item switch and the level cap, not the quest switch.
+They follow the item switch and the max level at the Alexandria band,
+not the quest switch.
 
 	py -3 -B -m unittest discover -s scripts/test/python
 
@@ -56,6 +57,20 @@ class QuestItemsTest(unittest.TestCase):
 		self.assertFalse(quest_items.enabled({"SRO_CAP110_ITEMS": "on", "SRO_LEVEL_CAP": "90"}))
 		self.assertFalse(quest_items.enabled({"SRO_LEVEL_CAP": "110"}))
 		self.assertFalse(quest_items.enabled({}))
+
+	# ================
+	# test_the_alexandria_band_floor_decides
+	#
+	# The items serve the Alexandria steps (105 and 110): they import
+	# from a max of 105 up (#5013), by either spelling of the max.
+	# ================
+	def test_the_alexandria_band_floor_decides(self):
+		items_on = {"SRO_CAP110_ITEMS": "on"}
+		self.assertTrue(quest_items.enabled({**items_on, "SRO_MAX_LEVEL": "105"}))
+		self.assertTrue(quest_items.enabled({**items_on, "SRO_LEVEL_CAP": "105"}))
+		self.assertTrue(quest_items.enabled({**items_on, "SRO_MAX_LEVEL": "140"}))
+		self.assertFalse(quest_items.enabled({**items_on, "SRO_MAX_LEVEL": "104"}))
+		self.assertFalse(quest_items.enabled({**items_on, "SRO_MAX_LEVEL": "100"}))
 
 	# ================
 	# test_only_new_blue_berserk_quest_items_are_selected

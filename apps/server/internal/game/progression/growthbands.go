@@ -75,8 +75,10 @@ type GrowthBands struct {
 ParseGrowthBands
 
 Strict: bands must be ascending, non-overlapping, within level 1..
-ExpansionLevelCap, and each rule "pace" or a whole multiplier 1..
-maxBandMultiplier. An empty text is the all-pace default.
+MaxLevelMax (the installed curve's range, so a band list can follow
+a numeric max level past the expansion, #5013), and each rule "pace"
+or a whole multiplier 1.. maxBandMultiplier. An empty text is the
+all-pace default.
 ================
 */
 func ParseGrowthBands(text string) (GrowthBands, error) {
@@ -97,8 +99,8 @@ func ParseGrowthBands(text string) (GrowthBands, error) {
 		}
 		first, err1 := strconv.ParseInt(strings.TrimSpace(lo), 10, 64)
 		end, err2 := strconv.ParseInt(strings.TrimSpace(hi), 10, 64)
-		if err1 != nil || err2 != nil || first < 1 || end < first || end > ExpansionLevelCap || first <= last {
-			return GrowthBands{}, fmt.Errorf("%s: %q is not an ascending range within 1-%d", EnvBetaGrowthBands, part, ExpansionLevelCap)
+		if err1 != nil || err2 != nil || first < 1 || end < first || end > MaxLevelMax || first <= last {
+			return GrowthBands{}, fmt.Errorf("%s: %q is not an ascending range within 1-%d", EnvBetaGrowthBands, part, MaxLevelMax)
 		}
 		multiplier := int64(growthBandPace)
 		if rule = strings.ToLower(strings.TrimSpace(rule)); rule != "pace" {

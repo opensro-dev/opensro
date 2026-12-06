@@ -23,8 +23,9 @@ The v1.150 text table holds some of these symbols with a blank English column
 client's row, a row that has English keeps it: native text never changes.
 
 They are plain game data of the cap-110 expansion, so they follow the item
-switch and the level cap, not the quest switch: SRO_CAP110_ITEMS with
-SRO_LEVEL_CAP=110. Off, the tool removes what a previous on build left and
+switch and the max level, not the quest switch: SRO_CAP110_ITEMS with the
+max level at the Alexandria band (105 and up, the quest items' own gate,
+#5013). Off, the tool removes what a previous on build left and
 restores the replaced text lines, so a reused variant cannot retain it.
 
 The animation records of these items, and the icons and models, are native
@@ -80,7 +81,7 @@ TEXT_FILES = (("textdataname.txt", "textdata_object.txt", ITEM_SYMBOLS), ("textu
 # ================
 # enabled
 #
-# The item switch and the expansion level cap; the quest switch is not asked.
+# The item switch and the quest items' band; the quest switch is not asked.
 # ================
 enabled = quest_items.enabled
 

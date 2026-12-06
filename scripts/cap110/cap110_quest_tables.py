@@ -25,9 +25,10 @@ have; the quests' rewards are carried by the port's own quest specs) and
 worldmapguidedata.txt (not read by the port).
 
 These are the quests themselves, so they follow the quest switch:
-SRO_CAP110_QUESTS with SRO_LEVEL_CAP=110. Off, the tool removes the rows and
-restores the replaced text lines, so a reused variant cannot retain them. No
-retail table is committed to Git.
+SRO_CAP110_QUESTS with the max level at the chains' own band (95 and up,
+cap110_quest_monsters owns the one switch, #5013). Off, the tool removes the
+rows and restores the replaced text lines, so a reused variant cannot retain
+them. No retail table is committed to Git.
 
 ===========================================================================
 """

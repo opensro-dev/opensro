@@ -124,6 +124,30 @@ func admissionLevel(def *Definition) int64 {
 
 /*
 ================
+CountAboveLevel
+
+How many of defs no character capped at limit can take, and the
+highest level any of them asks: the boot warning's count (#5013).
+Content above the max stays loaded; this only measures it, on the
+same admission level the quest offer checks.
+================
+*/
+func CountAboveLevel(defs []*Definition, limit int64) (int, int64) {
+	count, highest := 0, int64(0)
+	for _, def := range defs {
+		if def == nil {
+			continue
+		}
+		if level := admissionLevel(def); level > limit {
+			count++
+			highest = max(highest, level)
+		}
+	}
+	return count, highest
+}
+
+/*
+================
 validateQuestChains
 
 Check both dependency families at load time, never recursively on NPC clicks.

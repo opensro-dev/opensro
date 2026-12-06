@@ -81,6 +81,7 @@ func TestPartyRegistrationWindowFollowsTheConfiguredCap(t *testing.T) {
 		{0, 90, false}, {0, 91, true},
 		{progression.LevelCap, 90, false}, {progression.LevelCap, 110, true},
 		{progression.ExpansionLevelCap, 110, false}, {progression.ExpansionLevelCap, 111, true},
+		{120, 120, false}, {120, 121, true},
 	} {
 		r := &Runtime{LevelLimit: tc.limit}
 		request := PartyMatchRequest{Purpose: 0, MinLevel: 1, MaxLevel: tc.maximum, Title: "Party"}

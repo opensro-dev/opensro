@@ -17,6 +17,7 @@ package enterworld
 
 import (
 	"os"
+	"strconv"
 	"strings"
 )
 
@@ -40,24 +41,65 @@ const (
 	sealedSetRarity = 6
 )
 
-// EnvLevelCap and ExpansionLevelCapValue mirror progression.EnvLevelCap and
-// progression.ExpansionLevelCap; progression imports this package, so it cannot be
-// imported here. progression's tests keep the two in step.
+// EnvMaxLevel, EnvLevelCap and the level bounds mirror progression's
+// (levelcap.go); progression imports this package, so they cannot be
+// imported here. progression's tests keep the two resolutions in step.
 const (
-	EnvLevelCap            = "SRO_LEVEL_CAP"
-	ExpansionLevelCapValue = "110"
+	EnvMaxLevel = "SRO_MAX_LEVEL"
+	EnvLevelCap = "SRO_LEVEL_CAP"
+	// nativeMaxLevel is progression.LevelCap, what either spelling's off
+	// words name.
+	nativeMaxLevel = 90
+	// highestMaxLevel is progression.MaxLevelMax, the installed curve's
+	// last row.
+	highestMaxLevel = 140
+	// expansionLevel is progression.ExpansionLevelCap: the expansion runs
+	// at this max and at every max above it (#5013).
+	expansionLevel = 110
 )
+
+/*
+================
+maxLevelOpinion
+
+One spelling's opinion of the shard max level, mirroring
+progression's without its refusal: a word the boot would refuse has
+no opinion here, so a process that never booted (the catalogue)
+falls back to the other spelling or the native cap.
+================
+*/
+func maxLevelOpinion(word string) (int64, bool) {
+	word = strings.TrimSpace(word)
+	switch strings.ToLower(word) {
+	case "":
+		return 0, false
+	case "0", "off", "false":
+		return nativeMaxLevel, true
+	}
+	level, err := strconv.ParseInt(word, 10, 64)
+	if err != nil || level < nativeMaxLevel || level > highestMaxLevel {
+		return 0, false
+	}
+	return level, true
+}
 
 /*
 ================
 ExpansionRuntime
 
-Whether this shard runs the cap-110 expansion (SRO_LEVEL_CAP=110), the runtime
-flag every later-client rule rides next to its build flag.
+Whether this shard runs the cap-110 expansion, read as the resolved
+max level (progression.MaxLevelFromEnv), the runtime flag every
+later-client rule rides next to its build flag: the tier's rules ride
+every max from the expansion level up (#5013), so a shard at 120
+runs them exactly as one at 110 does.
 ================
 */
 func ExpansionRuntime() bool {
-	return strings.TrimSpace(os.Getenv(EnvLevelCap)) == ExpansionLevelCapValue
+	if level, ok := maxLevelOpinion(os.Getenv(EnvMaxLevel)); ok {
+		return level >= expansionLevel
+	}
+	level, ok := maxLevelOpinion(os.Getenv(EnvLevelCap))
+	return ok && level >= expansionLevel
 }
 
 /*

@@ -97,7 +97,7 @@ func TestSealedSetPieceNeedsTheExpansionRuntime(t *testing.T) {
 	if tier, sealed := EquipmentSeal(piece(2)); !sealed || tier != SealSun {
 		t.Fatalf("native shard: rarity 2 = %d/%v", tier, sealed)
 	}
-	t.Setenv(EnvLevelCap, ExpansionLevelCapValue)
+	t.Setenv(EnvMaxLevel, "110")
 	if tier, sealed := EquipmentSeal(piece(6)); !sealed || tier != SealSun {
 		t.Fatalf("expansion shard: rarity 6 = %d/%v", tier, sealed)
 	}

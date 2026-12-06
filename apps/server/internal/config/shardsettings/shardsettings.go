@@ -122,7 +122,13 @@ var Settings = []Setting{
 	// Port-only, not native: the raised caps. Owner, 2026-10-27: the default
 	// is the native 90 (the non-native rule: the off value is native); the
 	// cap-110 expansion names 110 when it ships (#1751), and the degree-10
-	// stop names 100 (owner, 2026-11-30).
+	// stop names 100 (owner, 2026-11-30). Owner, 2026-12-06 (#5013): the
+	// max is a plain number - SRO_MAX_LEVEL names any level the installed
+	// curve carries (90..140) and SRO_LEVEL_CAP stays as its alias,
+	// speaking only when the numeric setting does not. The numeric row's
+	// default is empty (no opinion) so a shard that only ever set the
+	// alias keeps its cap; empty on both is the native 90.
+	{Env: "SRO_MAX_LEVEL", NomadVar: "max_level", Default: "", Catalogue: true},
 	{Env: "SRO_LEVEL_CAP", NomadVar: "level_cap", Default: "90", Catalogue: true},
 	// Port-only, not native: database-authored Alexandria field population.
 	{Env: "SRO_CAP110_MONSTERS", NomadVar: "cap110_monsters", Default: "off", Catalogue: true},
@@ -174,8 +180,9 @@ var Settings = []Setting{
 	// Port-only, not native: the Blue Berserk quest chains (the 95/100
 	// Army and Military Tests and the Alexandria 105/110 steps) with what
 	// exists only for them. Consumed at build time (cap110_quest_*.py read
-	// it with SRO_LEVEL_CAP=110); the built quest tables are the switch the
-	// GameWorld sees. Server only: the catalogue reads the built data.
+	// it with the max level at each tool's own band, #5013); the built quest
+	// tables are the switch the GameWorld sees. Server only: the catalogue
+	// reads the built data.
 	{Env: "SRO_CAP110_QUESTS", NomadVar: "cap110_quests", Default: "off"},
 	// Port-only, not native: operator knobs of those quests (quest/hwanknobs.go).
 	// Unset is the original behaviour; a malformed value refuses the boot.

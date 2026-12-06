@@ -24,6 +24,7 @@ var catalogueReaders = map[string]string{
 	"SRO_NASRUN_UNIQUE_DROPS":                "shardShops reads it (commerce.NasrunGoodsFromEnv) with SRO_NASRUN into the honor token shops",
 	"SRO_ATTACK_PET_EXPANSION":               "BuildItems and BuildPetGearRule read it (companion.AttackPetExpansionEnabled): items.json's petGear rows and droptables.json's petGear rule",
 	"SRO_BETA_MASTERY":                       "run passes it (progression.BetaMasteryFromEnv) to BuildLevels: levels.json's beta mastery allowance",
+	"SRO_MAX_LEVEL":                          "run passes it (progression.LevelCapFromEnv) to BuildLevels: levels.json's level cap",
 	"SRO_LEVEL_CAP":                          "run passes it (progression.LevelCapFromEnv) to BuildLevels: levels.json's level cap",
 	"SRO_CAP110_MONSTERS":                    "shardPopulation reads it (monster.Cap110Enabled) to append the cap-110 population",
 	"SRO_HIGH_LEVEL_SEALS":                   "main installs it (loot.InitHighLevelSeals) before the drop tables read the rare rows",

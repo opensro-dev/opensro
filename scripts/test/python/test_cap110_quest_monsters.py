@@ -2,7 +2,7 @@
 ===========================================================================
 test_cap110_quest_monsters.py - the monsters the Blue Berserk chains spawn.
 
-They follow the quest switch and the level cap.
+They follow the quest switch and the max level at their chains' own band.
 
 	py -3 -B -m unittest discover -s scripts/test/python
 
@@ -48,12 +48,23 @@ class QuestMonstersTest(unittest.TestCase):
 		self.assertTrue(quest_monsters.enabled(on))
 		self.assertFalse(quest_monsters.enabled({"SRO_CAP110_QUESTS": "on"}))
 		self.assertFalse(quest_monsters.enabled({"SRO_CAP110_QUESTS": "on", "SRO_LEVEL_CAP": "90"}))
-		# The degree-10 stop admits levels only; it lifts no expansion rule.
-		self.assertFalse(quest_monsters.enabled({"SRO_CAP110_QUESTS": "on", "SRO_LEVEL_CAP": "100"}))
 		self.assertFalse(quest_monsters.enabled({"SRO_LEVEL_CAP": "110"}))
 		# The item switch is not the quest switch.
 		self.assertFalse(quest_monsters.enabled({"SRO_CAP110_ITEMS": "on", "SRO_LEVEL_CAP": "110"}))
 		self.assertFalse(quest_monsters.enabled({}))
+
+	# ================
+	# test_the_chains_own_band_floor_decides
+	#
+	# The monsters serve the level 95 and 100 chains: they import from
+	# a max of 95 up (#5013), by either spelling of the max.
+	# ================
+	def test_the_chains_own_band_floor_decides(self):
+		quests_on = {"SRO_CAP110_QUESTS": "on"}
+		self.assertTrue(quest_monsters.enabled({**quests_on, "SRO_MAX_LEVEL": "95"}))
+		self.assertTrue(quest_monsters.enabled({**quests_on, "SRO_LEVEL_CAP": "100"}))
+		self.assertTrue(quest_monsters.enabled({**quests_on, "SRO_MAX_LEVEL": "140"}))
+		self.assertFalse(quest_monsters.enabled({**quests_on, "SRO_MAX_LEVEL": "94"}))
 
 	# ================
 	# test_every_listed_monster_is_selected_converted
