@@ -24,6 +24,7 @@ import type { ActionSlot } from "@/engine/foundation/ui/action-layout";
 import { offeredActions } from "@/engine/foundation/ui/action-layout";
 import { nativeImage, nativeImageState } from "@/engine/foundation/assets/native-image-path";
 import { stretchRingParts } from "@/engine/foundation/ui/stretch-ring";
+import { frameParts } from "@/engine/foundation/ui/frame-ring";
 import { cosCommandArt } from "@/engine/foundation/ui/cos-command";
 import { itemCountArt } from "@/engine/foundation/ui/item-count";
 
@@ -254,6 +255,10 @@ export const WINDOW_WARM_ART: Partial<Record<UiPanel, readonly string[]>> = {
 		nativeImage( "Media/interface/alchemy/alcm_effect_fail_1.ddj" )
 	],
 	"Attendance Calendar": [ OPT_KEY ],
+	// The Title window's message frame (title-window-view.ts, a "frame"
+	// op): the black-square ring's v1.150 parts. Its later-client art
+	// joins through ui.ts declareTitleWarmArt.
+	"Title": frameParts().map( part => nativeImage( IFCOMMON + "com_blacksquare_" + part + ".ddj" ) ),
 	"Auto Potion": [ ...LONG_TABS, ...DOWN_ARROW ],
 	// battle-arena-view.ts: the bar families, the message frame's black
 	// squares, the team marks, badges, verdicts and score digits.

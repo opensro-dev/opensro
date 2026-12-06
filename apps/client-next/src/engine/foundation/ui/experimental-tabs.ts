@@ -489,7 +489,7 @@ export const EXPERIMENTAL_TABS = [
 						key: "mainMenu",
 						id: "experimental-main-menu",
 						label: "Achievements and changelog",
-						description: "Features menu: schedule, achievements and changelog."
+						description: "Features menu: schedule, achievements, changelog."
 					},
 					{
 						// Port-only, not native (#3925): the title screens
@@ -506,7 +506,7 @@ export const EXPERIMENTAL_TABS = [
 						key: "jobHonor",
 						id: "experimental-job-honor",
 						label: "Job honor ranking",
-						description: "Features menu: the job honor ranking and your standing."
+						description: "Features menu: job honor ranking and your standing."
 					},
 					{
 						// Port-only, not native (#3255): the Attendance

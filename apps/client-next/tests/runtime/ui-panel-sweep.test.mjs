@@ -339,6 +339,19 @@ const WARMTH_CONTENT = [
 	/^\/assets\/images\/Media_extracted\/interface\/worldmap\/map\/(?!map_world_\d+x\d+\.texture$)[^/]+\.texture$/
 ];
 
+/*
+================
+LATER_ART_ON_OPEN
+
+Later-client art the default interface first requests when a window
+that borrows it opens (the Title window, #5856): later art is opt-in,
+so nothing requests it at world entry (interface-skin-ui.test.mjs), and
+the window's first open arms its index. Once armed, the art joins the
+warm set (ui.ts declareTitleWarmArt).
+================
+*/
+const LATER_ART_ON_OPEN = /^\/assets\/images\/v1696\//;
+
 test("every window's interface art is warm at world entry", t => {
 	const cold = [];
 	for ( const panel of [ ...uiPanels(), ...Object.keys( SERVICE_WINDOWS ) ] ) {
@@ -367,6 +380,7 @@ test("every window's interface art is warm at world entry", t => {
 			for ( const path of new Set( f.requested.filter( path => !warm.has( path ) ) ) ) {
 				if ( !path.endsWith( ".texture" ) ) continue;
 				if ( WARMTH_CONTENT.some( pattern => pattern.test( path ) ) ) continue;
+				if ( LATER_ART_ON_OPEN.test( path ) ) continue;
 				cold.push( `${panel}: ${path}` );
 			}
 		} finally {
