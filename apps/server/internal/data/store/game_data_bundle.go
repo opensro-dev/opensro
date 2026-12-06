@@ -39,6 +39,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	log "github.com/sirupsen/logrus"
 	"opensro.online/server/internal/domain"
 )
 
@@ -105,16 +106,15 @@ the caller turns that into its startup refusal, so a stored row is
 never read against a foreign catalogue (the fortress a bundle does
 not serve is the symptom this replaces). A pinned bundle (the
 release's own data, see the file banner) replaces a record for
-other data instead; the replaced record is the second result, nil
-when nothing was replaced.
+other data instead, and the boot log names the record it replaced.
 ================
 */
-func (s *Store) BindGameDataBundle(loaded domain.GameDataBundleIdentity, bundleRoot string, pinned bool) (GameDataBundleRecord, *GameDataBundleRecord, error) {
+func (s *Store) BindGameDataBundle(loaded domain.GameDataBundleIdentity, bundleRoot string, pinned bool) (GameDataBundleRecord, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	record, present, err := s.gameDataBundleLocked()
 	if err != nil {
-		return GameDataBundleRecord{}, nil, err
+		return GameDataBundleRecord{}, err
 	}
 	fresh := GameDataBundleRecord{
 		DataVersion:   loaded.DataVersion,
@@ -124,18 +124,20 @@ func (s *Store) BindGameDataBundle(loaded domain.GameDataBundleIdentity, bundleR
 	}
 	if !present {
 		if err := s.writeGameDataBundleLocked(fresh); err != nil {
-			return GameDataBundleRecord{}, nil, err
+			return GameDataBundleRecord{}, err
 		}
-		return fresh, nil, nil
+		return fresh, nil
 	}
 	if !loaded.SameData(record.Identity()) && pinned {
 		if err := s.writeGameDataBundleLocked(fresh); err != nil {
-			return GameDataBundleRecord{}, nil, err
+			return GameDataBundleRecord{}, err
 		}
-		return fresh, &record, nil
+		log.Warnf("store: the release's pinned game data replaces the world's bundle record: was %s (#5939)",
+			record.Identity().Describe())
+		return fresh, nil
 	}
 	if !loaded.SameData(record.Identity()) {
-		return record, nil, fmt.Errorf(
+		return record, fmt.Errorf(
 			"this authority was written with game-data bundle %s, but the loaded bundle is %s: "+
 				"open the world with its recorded bundle, or deliberately retire the record "+
 				"(meta key %q in state.db) to adopt the loaded one",
@@ -144,10 +146,10 @@ func (s *Store) BindGameDataBundle(loaded domain.GameDataBundleIdentity, bundleR
 	if record.BundleRoot != bundleRoot {
 		record.BundleRoot = bundleRoot
 		if err := s.writeGameDataBundleLocked(record); err != nil {
-			return GameDataBundleRecord{}, nil, err
+			return GameDataBundleRecord{}, err
 		}
 	}
-	return record, nil, nil
+	return record, nil
 }
 
 /*

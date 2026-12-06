@@ -340,14 +340,9 @@ func newGameWorldApplication(
 	// bound to the game-data bundle that wrote it (store records the
 	// loaded bundle on a first bind, refuses a different one), so a
 	// world never opens against another bundle's catalogues (#5771).
-	bundleRecord, replaced, err := authority.store.BindGameDataBundle(dataPaths.Identity(), dataPaths.BundleRoot,
-		dataPaths.Pinned)
+	bundleRecord, err := authority.store.BindGameDataBundle(dataPaths.Identity(), dataPaths.BundleRoot, dataPaths.Pinned)
 	if err != nil {
 		return nil, fmt.Errorf("game-data bundle: %w", err)
-	}
-	if replaced != nil {
-		log.Warnf("store: the release's pinned game data replaces the world's bundle record: was %s (#5939)",
-			replaced.Identity().Describe())
 	}
 	log.Infof("store: world bound to game-data bundle %s", bundleRecord.Identity().Describe())
 	journal, err := history.Open(filepath.Join(store.DirForShardFromEnv(ownedShard.ID), "history.sqlite"), "gameworld", ownedShard.ID, history.Build())
