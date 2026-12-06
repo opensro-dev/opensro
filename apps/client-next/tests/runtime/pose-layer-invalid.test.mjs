@@ -14,6 +14,7 @@ import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 const { createCharacters } = await import( "../../src/engine/runtime/renderer/characters/characters.ts" );
+const { geometryFake } = await import( "../helpers/geometry-commands.mjs" );
 
 /*
 ================
@@ -30,7 +31,7 @@ function fixture() {
 		clips: [ { name: "stand", duration: 1, channels: [] } ],
 		primitives: []
 	}, [] );
-	const gpu = /** @type {any} */ ({ upload: () => ({}), release() {}, presentParticles() {} });
+	const gpu = geometryFake();
 	const actor = ( gid, layers ) => ({
 		gid,
 		model: "m",
