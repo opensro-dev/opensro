@@ -8,13 +8,14 @@ blocks' own nav meshes, so the outdoor sampler has nothing to read
 indoors (#5802). What the shipped data carries is exactly which floor
 mesh covers each point and which texture that mesh is drawn with. This
 module rasterizes the placed block nav cells over the region frame at
-the native 20-unit tile size, stamps each covered tile with the
-covering mesh's floor texture, and classifies those textures through
-the catalog table below, so the client sampler can answer a dungeon
-floor's real surface. Tiles a dungeon water surface covers close
-above their floor take the water surface instead. Ground no cell
-covers stays unclassified, which the sampler already answers with
-the unclassified surface (#5538).
+the native 20-unit tile size, stamps each covered tile with one layer
+per distinct floor height (the covering mesh's floor texture at that
+height, #5822), and classifies those textures through the catalog
+table below, so the client sampler can answer the surface of the
+floor a pose stands on, not of the lowest floor under it. A tile's
+water layer takes the water surface when a dungeon water sheet sits
+on that layer. Ground no cell covers stays unclassified, which the
+sampler already answers with the unclassified surface (#5538).
 
 ===========================================================================
 */
@@ -36,6 +37,11 @@ const WATER_MAX_RISE = 6;
 // A water surface this far below the floor is under the floorboards,
 // not over them.
 const WATER_MAX_SINK = 0.5;
+// Two stamps this close in height are one authored floor read twice
+// (coplanar meshes tiling one plane); a stacked floor stands at least
+// a step above the one under it. Layers merge inside this band, and
+// the first stamp in the band keeps its texture.
+const LAYER_HEIGHT_BAND = 0.1;
 // The classification catalog: texture file-name fragments, first match
 // wins. The outdoor catalog (navmesh/tile2d.ifo) classifies each tile
 // texture by the game's authors; dungeon floor textures have no rows
@@ -140,15 +146,37 @@ export function buildDungeonSoundTiles( input ) {
 	const placements = floorPlacements( input, catalog );
 	if ( !placements.length ) return undefined;
 	const frame = gridFrame( placements );
-	const textureIds = new Uint16Array( frame.tilesX * frame.tilesZ );
-	const floorHeights = new Float32Array( frame.tilesX * frame.tilesZ ).fill( Infinity );
-	for ( const placement of placements ) stampPlacement( placement, frame, textureIds, floorHeights );
-	stampWater( input.waterSurfaces ?? [], frame, textureIds, floorHeights, catalog );
+	const tileCount = frame.tilesX * frame.tilesZ;
+	// One layer per distinct floor height over the tile, ascending:
+	// stacked floors each keep their own surface (#5822), where a
+	// single lowest-floor grid answered a walkway with the ground
+	// under it. tileTextureIds keeps the lowest layer's texture, the
+	// answer readers without the layers have always had.
+	const tileLayers = Array.from( { length: tileCount }, () => [] );
+	for ( const placement of placements ) stampPlacement( placement, frame, tileLayers );
+	stampWater( input.waterSurfaces ?? [], frame, tileLayers, catalog );
+	const textureIds = new Uint16Array( tileCount );
+	const layerOffsets = new Uint32Array( tileCount + 1 );
+	for ( let i = 0; i < tileCount; i++ ) {
+		textureIds[i] = tileLayers[i][0]?.textureId ?? 0;
+		layerOffsets[i + 1] = layerOffsets[i] + tileLayers[i].length;
+	}
+	const layerHeights = new Float32Array( layerOffsets[tileCount] );
+	const layerTextureIds = new Uint16Array( layerOffsets[tileCount] );
+	for ( let i = 0; i < tileCount; i++ ) {
+		for ( let j = 0; j < tileLayers[i].length; j++ ) {
+			layerHeights[layerOffsets[i] + j] = tileLayers[i][j].height;
+			layerTextureIds[layerOffsets[i] + j] = tileLayers[i][j].textureId;
+		}
+	}
 	return {
 		region: {
 			dx: 0,
 			dz: 0,
 			tileTextureIds: base64Uint16( textureIds ),
+			tileLayerOffsets: base64Uint32( layerOffsets ),
+			tileLayerHeights: base64Float32( layerHeights ),
+			tileLayerTextureIds: base64Uint16( layerTextureIds ),
 			tileOriginX: frame.originX,
 			tileOriginZ: frame.originZ,
 			tilesX: frame.tilesX,
@@ -369,12 +397,12 @@ function gridFrame( placements ) {
 ================
 stampPlacement
 
-Write one placement's cells into the grid: a tile takes the texture
-of the lowest floor cell covering its centre (stacked rooms answer
-with their ground floor; an upper deck over it is the rarer stand).
+Write one placement's cells into the grid: a tile collects one layer
+per distinct floor height covering its centre, so stacked floors each
+keep the surface a step on them lands on (#5822).
 ================
 */
-function stampPlacement( placement, frame, textureIds, floorHeights ) {
+function stampPlacement( placement, frame, tileLayers ) {
 	const { vertices, cells } = placement;
 	for ( let c = 0; c < cells.length; c += 3 ) {
 		const a = cells[c] * 3, b = cells[c + 1] * 3, d = cells[c + 2] * 3;
@@ -398,8 +426,7 @@ function stampPlacement( placement, frame, textureIds, floorHeights ) {
 				stampTile(
 					placement,
 					frame,
-					textureIds,
-					floorHeights,
+					tileLayers,
 					tx,
 					tz,
 					[ ax, ay, az ],
@@ -417,11 +444,13 @@ function stampPlacement( placement, frame, textureIds, floorHeights ) {
 stampTile
 
 One tile against one cell: barycentric coverage of the tile centre,
-with the floor height interpolated on the cell's plane. A lower
-floor than the tile already holds replaces it.
+with the floor height interpolated on the cell's plane. The stamp
+joins the tile's layer at its height: a layer already standing in
+the band keeps the texture it holds (one floor read twice), a new
+height takes its own layer in ascending order.
 ================
 */
-function stampTile( placement, frame, textureIds, floorHeights, tx, tz, a, b, d, area ) {
+function stampTile( placement, frame, tileLayers, tx, tz, a, b, d, area ) {
 	const cx = frame.originX + (tx + 0.5) * SOUND_TILE_SIZE;
 	const cz = frame.originZ + (tz + 0.5) * SOUND_TILE_SIZE;
 	const w0 = ((b[0] - cx) * (d[2] - cz) - (d[0] - cx) * (b[2] - cz)) / area;
@@ -429,23 +458,26 @@ function stampTile( placement, frame, textureIds, floorHeights, tx, tz, a, b, d,
 	const w2 = 1 - w0 - w1;
 	if ( w0 < 0 || w1 < 0 || w2 < 0 ) return;
 	const y = w0 * a[1] + w1 * b[1] + w2 * d[1];
-	const index = tz * frame.tilesX + tx;
-	if ( y >= floorHeights[index] ) return;
-	floorHeights[index] = y;
-	textureIds[index] = placement.textureId;
+	const layers = tileLayers[tz * frame.tilesX + tx];
+	let at = 0;
+	while ( at < layers.length && layers[at].height < y - LAYER_HEIGHT_BAND ) at++;
+	if ( at < layers.length && layers[at].height <= y + LAYER_HEIGHT_BAND ) return;
+	layers.splice( at, 0, { height: y, textureId: placement.textureId } );
 }
 
 /*
 ================
 stampWater
 
-Tiles a dungeon water surface covers take the water surface when the
-sheet sits on their floor: above it by no more than a wading rise,
-and not sunk under it. The water catalog row is the one textureless
-row of the catalog - a water tile's surface is the water itself.
+Tiles a dungeon water surface covers take the water surface on the
+floor layer the sheet sits on: above it by no more than a wading
+rise, and not sunk under it. A sheet over a lower floor leaves a
+dry deck above it dry; only the layer it wets answers water. The
+water catalog row is the one textureless row of the catalog - a
+water tile's surface is the water itself.
 ================
 */
-function stampWater( waterSurfaces, frame, textureIds, floorHeights, catalog ) {
+function stampWater( waterSurfaces, frame, tileLayers, catalog ) {
 	for ( const surface of waterSurfaces ) {
 		const v = surface.vertices;
 		if ( !Array.isArray( v ) || v.length < 12 ) continue;
@@ -458,13 +490,24 @@ function stampWater( waterSurfaces, frame, textureIds, floorHeights, catalog ) {
 		const tz1 = Math.min( frame.tilesZ - 1, Math.floor( (maxZ - frame.originZ) / SOUND_TILE_SIZE ) );
 		for ( let tz = tz0; tz <= tz1; tz++ ) {
 			for ( let tx = tx0; tx <= tx1; tx++ ) {
-				const index = tz * frame.tilesX + tx;
-				const floor = floorHeights[index];
-				if ( !Number.isFinite( floor ) ) continue;
-				if ( waterY < floor - WATER_MAX_SINK || waterY - floor > WATER_MAX_RISE ) continue;
-				textureIds[index] = catalog.waterTextureId();
+				stampWaterTile( tileLayers[tz * frame.tilesX + tx], waterY, catalog );
 			}
 		}
+	}
+}
+
+/*
+================
+stampWaterTile
+
+One tile's layers against one sheet: every layer the sheet sits on
+takes the water surface.
+================
+*/
+function stampWaterTile( layers, waterY, catalog ) {
+	for ( const layer of layers ) {
+		if ( waterY < layer.height - WATER_MAX_SINK || waterY - layer.height > WATER_MAX_RISE ) continue;
+		layer.textureId = catalog.waterTextureId();
 	}
 }
 
@@ -474,5 +517,23 @@ base64Uint16
 ================
 */
 function base64Uint16( values ) {
+	return Buffer.from( values.buffer, values.byteOffset, values.byteLength ).toString( "base64" );
+}
+
+/*
+================
+base64Uint32
+================
+*/
+function base64Uint32( values ) {
+	return Buffer.from( values.buffer, values.byteOffset, values.byteLength ).toString( "base64" );
+}
+
+/*
+================
+base64Float32
+================
+*/
+function base64Float32( values ) {
 	return Buffer.from( values.buffer, values.byteOffset, values.byteLength ).toString( "base64" );
 }

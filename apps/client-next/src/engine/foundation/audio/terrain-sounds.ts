@@ -26,6 +26,14 @@ export interface SoundTerrain {
 	readonly originZ: number;
 	readonly tilesX: number;
 	readonly tilesZ: number;
+	// Stacked floor layers (dungeon rows, #5822): per tile a run of
+	// layers ascending by height, tile i's run starting at
+	// layerOffsets[i]. Present only on rows the build stamped with
+	// layers; types then holds the lowest layer's surface, the answer
+	// a pose without a height still gets.
+	readonly layerOffsets?: Uint32Array;
+	readonly layerHeights?: Float32Array;
+	readonly layerTypes?: Uint8Array;
 }
 interface TerrainSoundBundle {
 	source: { sectorX: number; sectorY: number; };
@@ -34,6 +42,9 @@ interface TerrainSoundBundle {
 			dx: number;
 			dz: number;
 			tileTextureIds?: string;
+			tileLayerOffsets?: string;
+			tileLayerHeights?: string;
+			tileLayerTextureIds?: string;
 			tileOriginX?: number;
 			tileOriginZ?: number;
 			tilesX?: number;
@@ -113,8 +124,64 @@ export function decodeSoundTerrain( bundle: TerrainSoundBundle ): readonly Sound
 		if ( bytes.length !== tileCount * 2 ) throw Error( "Invalid terrain sound tiles" );
 		const view = new DataView( bytes.buffer ), types = new Uint8Array( tileCount );
 		for ( let i = 0; i < types.length; i++ ) types[i] = flags.get( view.getUint16( i * 2, true ) ) ?? 0;
-		return { regionId, types, originX, originZ, tilesX, tilesZ };
+		const layers = decodeSoundLayers( row, tileCount, flags );
+		return { regionId, types, originX, originZ, tilesX, tilesZ, ...(layers ?? {}) };
 	} );
+}
+/*
+================
+decodeSoundLayers
+
+The stacked floor layers of one region row (#5822): three parallel
+base64 arrays - per-tile run offsets into the layer runs, the layer
+heights (ascending inside each tile), and the layer texture ids read
+through the same classification as the tile grid. All three ride
+together or none do; a row that lies about their shapes is refused
+like a lying tile grid. A row the build stamped without layers
+decodes to undefined, and its tiles answer with the lowest layer.
+================
+*/
+function decodeSoundLayers(
+	row: { tileLayerOffsets?: string; tileLayerHeights?: string; tileLayerTextureIds?: string; },
+	tileCount: number,
+	flags: ReadonlyMap<number, number>
+): { layerOffsets: Uint32Array; layerHeights: Float32Array; layerTypes: Uint8Array; } | undefined {
+	if (
+		row.tileLayerOffsets === undefined && row.tileLayerHeights === undefined &&
+		row.tileLayerTextureIds === undefined
+	) return undefined;
+	if (
+		row.tileLayerOffsets === undefined || row.tileLayerHeights === undefined ||
+		row.tileLayerTextureIds === undefined
+	) throw Error( "Invalid terrain sound layers" );
+	const offsetBytes = base64Bytes( row.tileLayerOffsets );
+	if ( offsetBytes.length !== (tileCount + 1) * 4 ) throw Error( "Invalid terrain sound layers" );
+	const offsetView = new DataView( offsetBytes.buffer ), layerOffsets = new Uint32Array( tileCount + 1 );
+	for ( let i = 0; i <= tileCount; i++ ) layerOffsets[i] = offsetView.getUint32( i * 4, true );
+	if ( layerOffsets[0] !== 0 ) throw Error( "Invalid terrain sound layers" );
+	for ( let i = 1; i <= tileCount; i++ ) {
+		if ( layerOffsets[i]! < layerOffsets[i - 1]! ) throw Error( "Invalid terrain sound layers" );
+	}
+	const layerCount = layerOffsets[tileCount]!;
+	const heightBytes = base64Bytes( row.tileLayerHeights ), textureBytes = base64Bytes( row.tileLayerTextureIds );
+	if ( heightBytes.length !== layerCount * 4 || textureBytes.length !== layerCount * 2 ) {
+		throw Error( "Invalid terrain sound layers" );
+	}
+	const heightView = new DataView( heightBytes.buffer ), textureView = new DataView( textureBytes.buffer );
+	const layerHeights = new Float32Array( layerCount ), layerTypes = new Uint8Array( layerCount );
+	// Layer heights ascend inside a tile; a tile's run starts exactly
+	// at one of the offsets, which is how the flat pass knows a new
+	// tile's first layer may stand below the previous tile's last.
+	const starts = new Set( layerOffsets );
+	for ( let i = 0; i < layerCount; i++ ) {
+		const height = heightView.getFloat32( i * 4, true );
+		if ( !Number.isFinite( height ) || (i > 0 && !starts.has( i ) && height <= layerHeights[i - 1]!) ) {
+			throw Error( "Invalid terrain sound layers" );
+		}
+		layerHeights[i] = height;
+		layerTypes[i] = flags.get( textureView.getUint16( i * 2, true ) ) ?? 0;
+	}
+	return { layerOffsets, layerHeights, layerTypes };
 }
 /*
 ================
@@ -122,11 +189,13 @@ sampleSoundTerrain
 
 The surface under a pose, read on the row's own tile frame: outdoor
 poses are sector-local, dungeon poses are region-frame, and each
-row's origin/extent says which ground its grid covers. A pose the
-loaded world does not classify (no row for its region, or off the
-row's grid) is unclassified ground, not silence: the footstep
-selector keys on the surface, and an empty answer would mute every
-step there (#5538).
+row's origin/extent says which ground its grid covers. A tile the
+build stamped with stacked floor layers answers the layer nearest
+the pose's height (#5822); every other tile answers its one
+surface. A pose the loaded world does not classify (no row for its
+region, or off the row's grid) is unclassified ground, not silence:
+the footstep selector keys on the surface, and an empty answer
+would mute every step there (#5538).
 ================
 */
 export function sampleSoundTerrain( rows: readonly SoundTerrain[], pose: Pose ): string {
@@ -135,7 +204,22 @@ export function sampleSoundTerrain( rows: readonly SoundTerrain[], pose: Pose ):
 	const x = Math.floor( (pose.x - row.originX) / TILE_SIZE );
 	const z = Math.floor( (pose.z - row.originZ) / TILE_SIZE );
 	if ( x < 0 || x >= row.tilesX || z < 0 || z >= row.tilesZ ) return UNCLASSIFIED_SOUND_SURFACE;
-	return terrainSoundName( row.types[z * row.tilesX + x]! ) ?? UNCLASSIFIED_SOUND_SURFACE;
+	const index = z * row.tilesX + x;
+	if ( !row.layerOffsets || !row.layerHeights || !row.layerTypes ) {
+		return terrainSoundName( row.types[index]! ) ?? UNCLASSIFIED_SOUND_SURFACE;
+	}
+	// Stacked floors (#5822): the step lands on the layer nearest the
+	// pose's height, so an upper walkway answers its own surface. A
+	// pose carrying no height reads the lowest layer, the answer the
+	// grid gave before layers shipped.
+	const start = row.layerOffsets[index]!, end = row.layerOffsets[index + 1]!;
+	if ( start === end ) return UNCLASSIFIED_SOUND_SURFACE;
+	const height = pose.y ?? -Infinity;
+	let best = start;
+	for ( let i = start + 1; i < end; i++ ) {
+		if ( Math.abs( row.layerHeights[i]! - height ) < Math.abs( row.layerHeights[best]! - height ) ) best = i;
+	}
+	return terrainSoundName( row.layerTypes[best]! ) ?? UNCLASSIFIED_SOUND_SURFACE;
 }
 /*
 ================

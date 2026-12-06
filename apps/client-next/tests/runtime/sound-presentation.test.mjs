@@ -280,6 +280,64 @@ test("a dungeon bundle's region-frame tile grid answers its floors' surfaces (#5
 	short.navmesh.regions[0].tileTextureIds = Buffer.from( new Uint16Array( 3 ).buffer ).toString( "base64" );
 	assert.throws( () => decodeSoundTerrain( short ), /Invalid terrain sound tiles/ );
 });
+test("stacked dungeon floors answer the layer nearest the pose's height (#5822)", () => {
+	// The #5802 bundle's frame, with stacked layers: the stone tomb
+	// floor tile stands at height 2 with a wooden deck at height 10
+	// over it; the water tile holds a single layer at height 2; every
+	// other tile holds none.
+	const tiles = new Uint16Array( 4 * 3 );
+	tiles[1] = 1;
+	tiles[1 * 4 + 2] = 3;
+	tiles[2 * 4 + 0] = 2;
+	const offsets = new Uint32Array( [ 0, 0, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3 ] );
+	const bundle = {
+		source: { sectorX: 5, sectorY: 128 },
+		navmesh: {
+			regions: [ {
+				dx: 0,
+				dz: 0,
+				tileOriginX: -40,
+				tileOriginZ: 100,
+				tilesX: 4,
+				tilesZ: 3,
+				tileTextureIds: Buffer.from( tiles.buffer ).toString( "base64" ),
+				tileLayerOffsets: Buffer.from( offsets.buffer ).toString( "base64" ),
+				tileLayerHeights: Buffer.from( new Float32Array( [ 2, 10, 2 ] ).buffer ).toString( "base64" ),
+				tileLayerTextureIds: Buffer.from( new Uint16Array( [ 1, 4, 3 ] ).buffer ).toString( "base64" )
+			} ]
+		},
+		terrainTextures: {
+			tileCatalog: {
+				referencedTiles: [
+					{ textureId: 1, flags: 3 },
+					{ textureId: 2 },
+					{ textureId: 3, flags: 7 },
+					{ textureId: 4, flags: 5 }
+				]
+			}
+		}
+	};
+	const terrain = decodeSoundTerrain( bundle );
+	// On the stone floor under the deck, and on the deck itself.
+	assert.equal( sampleSoundTerrain( terrain, { regionId: 0x8005, x: -15, z: 105, y: 3 } ), "STONE" );
+	assert.equal( sampleSoundTerrain( terrain, { regionId: 0x8005, x: -15, z: 105, y: 9 } ), "WOOD" );
+	// Halfway between the layers the lower one answers; a pose
+	// carrying no height reads the lowest layer, as before layers.
+	assert.equal( sampleSoundTerrain( terrain, { regionId: 0x8005, x: -15, z: 105, y: 6 } ), "STONE" );
+	assert.equal( sampleSoundTerrain( terrain, { regionId: 0x8005, x: -15, z: 105 } ), "STONE" );
+	// The single-layer water tile answers water at any height.
+	assert.equal( sampleSoundTerrain( terrain, { regionId: 0x8005, x: 5, z: 125, y: 40 } ), "WATER" );
+	// A tile with no layers stays unclassified.
+	assert.equal( sampleSoundTerrain( terrain, { regionId: 0x8005, x: -35, z: 105, y: 2 } ), "DIRT" );
+	// A row whose layers lie is refused: one array without its kin,
+	// or a layer count the heights do not carry.
+	const partial = structuredClone( bundle );
+	delete partial.navmesh.regions[0].tileLayerHeights;
+	assert.throws( () => decodeSoundTerrain( partial ), /Invalid terrain sound layers/ );
+	const lying = structuredClone( bundle );
+	lying.navmesh.regions[0].tileLayerHeights = Buffer.from( new Float32Array( [ 2 ] ).buffer ).toString( "base64" );
+	assert.throws( () => decodeSoundTerrain( lying ), /Invalid terrain sound layers/ );
+});
 test("dungeon floor footsteps sound the grid only while the Experimental row is on (#5802)", () => {
 	// One dungeon row (0x8005, a single stone tile at the origin) and one
 	// outdoor row (region 0x0102, a single stone tile at the sector origin).
