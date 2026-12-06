@@ -25,6 +25,8 @@ vouched (publicationLedger.mjs), and the run passes no force of its own
 */
 
 import { fileURLToPath } from "node:url";
+import { DEFAULT_STORE_ROOT } from "../graph/store.mjs";
+import { collectGraphWaste, formatWasteLines } from "../graph/wasteReport.mjs";
 
 // The publication ledger's name for what this build writes.
 export const OUTDOOR_LEDGER_OWNER = "outdoor-world";
@@ -113,6 +115,9 @@ generated a region read inside its workers too, so it is not recorded
 */
 export async function runOutdoorBuild( options, steps ) {
 	if ( options.planOnly ) return steps.build( options );
+	// The waste report (graph/wasteReport.mjs) counts the runs stored
+	// from here on: a rerun this build wrote over its last one.
+	const buildStartedAt = Date.now();
 	steps.beginPublication( OUTDOOR_LEDGER_OWNER, { complete: options.regionIds.length === 0, vouched: true } );
 	const memo = passMemo( options, steps );
 	const result = memo ?
@@ -120,6 +125,14 @@ export async function runOutdoorBuild( options, steps ) {
 		await steps.build( options );
 	await steps.commitPublication();
 	await memo?.commit();
+	// The pass lane and the graph actions below it that ran again and
+	// wrote the bytes the build already had, slowest first. The report
+	// reads them off the result; a replayed pass's recorded summary is
+	// returned as it stands, with no rows of its own.
+	result.wasteRows = [
+		...(memo?.wasted ?? []),
+		...await collectGraphWaste( DEFAULT_STORE_ROOT, buildStartedAt )
+	].sort( ( left, right ) => right.seconds - left.seconds );
 	return result;
 }
 
@@ -178,10 +191,17 @@ export function outdoorBuildReport( result, indexPublicPath ) {
 		`${result.sectorCount} globally addressable; shared objects ` +
 		`${result.sharedObjectIndex.bsrCount} BSR / ${result.sharedObjectIndex.meshCount} BMS.`;
 	if ( result.published ) {
-		return { log: [ built, `Published ${indexPublicPath} and global catalog coverage.` ], warn: [] };
+		return {
+			log: [
+				built,
+				`Published ${indexPublicPath} and global catalog coverage.`,
+				...formatWasteLines( result.wasteRows ?? [] )
+			],
+			warn: []
+		};
 	}
 	return {
-		log: [ built ],
+		log: [ built, ...formatWasteLines( result.wasteRows ?? [] ) ],
 		warn: [
 			`Routing was not republished because ${result.missingBundlePaths.length} global bundle(s) remain missing.`
 		]
