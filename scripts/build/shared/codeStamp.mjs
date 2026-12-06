@@ -29,6 +29,7 @@ import { readdir, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { generatedPath } from "../../lib/generatedRoot.mjs";
+import { refuseKeyPart, refuseSharedTable } from "./keyRefusal.mjs";
 import { writeStateFile } from "./stateFile.mjs";
 import { rebuildRoot } from "../world/paths.mjs";
 import { reachScripts, scriptKeys } from "./scriptReach.mjs";
@@ -71,6 +72,9 @@ const SCRIPTS_DATA = path.join( "scripts", "data" );
 // the settings it reads passes it to codeHash's omit: the release's stage 1
 // import does (opensro-ops variant_build.code_hash_of).
 export const SETTINGS_TABLE = path.join( rebuildRoot, SCRIPTS_DATA, "build-settings.json" );
+// The name the shared key refusal (keyRefusal.mjs) reports for this
+// builder (#5569).
+const KEY_BUILDER = "codeStamp";
 
 /*
 ================
@@ -390,6 +394,28 @@ function resolveNamed( literal, { file, directory, repositoryRoot, index } ) {
 
 /*
 ================
+refuseStandInPart
+
+One file the closure counts, checked against the shared refusal
+(#5569): a file the walk reaches outside the repository can only be
+keyed by its checkout path, and a shared table declared as the code
+itself is refused - its answers are the key, never the whole table.
+The entries a caller declares are its own claim and are not refused
+for living outside; a table the walk merely reaches is the caller's
+omit/stop claim (the settings table's, codeHash's omit and laneMemo's
+CODE_STOPS), as its bytes are data the code reads. Files the reach
+keys as nothing never get here (the hash skips them), and neither do
+files a caller omitted or stopped.
+================
+*/
+function refuseStandInPart( file, relative, declared ) {
+	const outside = relative === ".." || relative.startsWith( "../" ) || path.isAbsolute( relative );
+	if ( outside && !declared.has( file ) ) refuseKeyPart( KEY_BUILDER, file );
+	if ( declared.has( file ) ) refuseSharedTable( KEY_BUILDER, file );
+}
+
+/*
+================
 codeHash
 
 The sha256 over what the entry (a file URL or path) can run, keyed by
@@ -420,11 +446,13 @@ export async function codeHash( entry, repositoryRoot = rebuildRoot, omit = [] )
 		if ( omitted.has( file ) ) continue;
 		const relative = path.relative( repositoryRoot, file ).split( path.sep ).join( "/" );
 		if ( !Object.hasOwn( reached, file ) ) {
+			refuseStandInPart( file, relative, entries );
 			hash.update( relative ).update( "\0" ).update( await readFile( file ) ).update( "\0" );
 			continue;
 		}
 		const key = reached[file];
 		if ( key === null ) continue;
+		refuseStandInPart( file, relative, entries );
 		hash.update( relative ).update( "\0" ).update( key.digest ).update( "\0" );
 	}
 	return hash.digest( "hex" );
@@ -463,15 +491,18 @@ its seeds, one reason a module; stopping a seed file itself is refused
 */
 export async function exportsCodeHash( seeds, repositoryRoot = rebuildRoot, stopFiles = [] ) {
 	const { files, reached } = await exportsClosure( seeds, repositoryRoot, stopFiles );
+	const declared = new Set( seeds.map( seed => path.resolve( seed.file ) ) );
 	const hash = createHash( "sha256" );
 	for ( const file of files ) {
 		const relative = path.relative( repositoryRoot, file ).split( path.sep ).join( "/" );
 		if ( !Object.hasOwn( reached, file ) ) {
+			refuseStandInPart( file, relative, declared );
 			hash.update( relative ).update( "\0" ).update( await readFile( file ) ).update( "\0" );
 			continue;
 		}
 		const key = reached[file];
 		if ( key === null ) continue;
+		refuseStandInPart( file, relative, declared );
 		hash.update( relative ).update( "\0" ).update( key.digest ).update( "\0" );
 	}
 	return hash.digest( "hex" );

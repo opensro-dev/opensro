@@ -68,6 +68,7 @@ import { mapWithConcurrency } from "./asyncUtils.mjs";
 import { exportsCodeHash, SETTINGS_TABLE } from "./codeStamp.mjs";
 import { openFileHashCache } from "./fileHashCache.mjs";
 import { claimKeptPublicPaths, recordClaims } from "./publicationLedger.mjs";
+import { refuseKeyPart } from "./keyRefusal.mjs";
 import { writeStateJson } from "./stateFile.mjs";
 import { hashRoots } from "./resourceBuildFingerprint.mjs";
 import { settingsDigest } from "../../lib/buildSettings.mjs";
@@ -77,6 +78,9 @@ const MEMO_VERSION = 5;
 const MEMO_ROOT = buildStatePath( "lane-memo" );
 const STAT_CONCURRENCY = 64;
 const KEY_PARTS = [ "startup", "settings", "roots" ];
+// The name the shared key refusal (keyRefusal.mjs) reports for this
+// builder (#5569).
+const KEY_BUILDER = "laneMemo";
 // The parts a read-keyed record compares: its reads stand in for the
 // data roots, the start-up outputs and the settings.
 const READ_KEY_PARTS = [ "roots" ];
@@ -293,9 +297,11 @@ with neither keeps the empty part older records hold.
 */
 async function rootsPart( roots, key ) {
 	const hashed = roots.length > 0 ? await hashRoots( roots ) : "";
-	return key ?
-		`${hashed}\nkey ${await key()}` :
-		hashed;
+	if ( !key ) return hashed;
+	const keyText = await key();
+	// A computed key keys what it read, never where (#5569).
+	refuseKeyPart( KEY_BUILDER, keyText );
+	return `${hashed}\nkey ${keyText}`;
 }
 
 /*
@@ -391,13 +397,18 @@ laneParts
 ================
 */
 async function laneParts( memo, { seeds, roots = [], key } ) {
-	return {
+	const parts = {
 		data: memo.upstream.data,
 		startup: memo.upstream.startup,
 		settings: memo.settings,
 		roots: await rootsPart( roots, key ),
 		code: { [LANE_CODE]: await exportsCodeHash( seeds, undefined, CODE_STOPS ) }
 	};
+	// Every part keys what the lane read, never where (#5569).
+	for ( const part of [ parts.startup, parts.settings, parts.roots, parts.code[LANE_CODE] ] ) {
+		refuseKeyPart( KEY_BUILDER, part );
+	}
+	return parts;
 }
 
 /*

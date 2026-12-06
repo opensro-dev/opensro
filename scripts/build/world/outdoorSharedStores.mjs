@@ -27,6 +27,7 @@ import { buildGameTree, EXTRACTED_LAYOUT, GAME_ARCHIVES, gameReadDigest } from "
 import { sha256Hex } from "../shared/hash.mjs";
 import { outdoorFileDigest } from "./outdoorFileDigests.mjs";
 import { claimKeptOutput, claimPublicFile } from "../shared/publicationLedger.mjs";
+import { refuseKeyPart } from "../shared/keyRefusal.mjs";
 import { writeIntoPublicTree } from "../shared/publicWrite.mjs";
 import {
 	commitSectorUsageDelta,
@@ -72,6 +73,9 @@ const WATER_NORMAL_BLOCK_TYPE = 0;
 // How many objects of a kept object store a build converts again to hold
 // the byte code's seed list to its claim (assertKeptObjectStoreRegenerates).
 const BYTE_CODE_SAMPLE_OBJECTS = 8;
+// The name the shared key refusal (keyRefusal.mjs) reports for this
+// builder: the outdoor file-set digest (contentDigestOfFileSet, #5569).
+const KEY_BUILDER = "outdoor file-set digest";
 // A tracked read that is a directory listing, and the digest of a file
 // that is not there (contentDigestOfFileSet).
 const LISTING_PREFIX = "list:";
@@ -161,7 +165,11 @@ export async function contentDigestOfFileSet( filePaths ) {
 	// the set's identity either.
 	const rows = new Set();
 	for ( const entry of entries ) rows.add( await fileSetRow( entry ) );
-	for ( const row of [ ...rows ].sort( compareText ) ) hash.update( row );
+	for ( const row of [ ...rows ].sort( compareText ) ) {
+		// A row keys what was read, never where (#5569).
+		refuseKeyPart( KEY_BUILDER, row );
+		hash.update( row );
+	}
 	return hash.digest( "hex" );
 }
 
