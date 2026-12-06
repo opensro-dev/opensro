@@ -17,6 +17,7 @@ import re
 
 from content import alexandria_npcs as text_tables
 from vsro import import_vsro_alexandria as tables
+from core import build_env
 from core import published_ids
 from content.alexandria_map_tables import native_text_row
 
@@ -47,6 +48,12 @@ SUMMONED_CHARACTER = PARAM_DESCRIPTION
 PARAM_STRIDE = 2
 PARAM_LAST = 156
 DEGREES = (10, 11)
+# Port-only, not native (owner 2026-12-06): the highest equipment degree a
+# build stages. Empty stages every degree of DEGREES; "10" leaves degree 11
+# out, so no degree-11 piece exists to drop, sell or reward.
+MAX_DEGREE_ENV = "SRO_MAX_ITEM_DEGREE"
+# An equipment codename's degree: ITEM_<race>_<kind>_<two digits>_...
+EQUIPMENT_DEGREE = re.compile(r"ITEM_(?:CH|EU)_[A-Z0-9]+_(\d{2})_")
 CLASSES_PER_DEGREE = 3
 RACES = ("0", "1")
 ARMOR_TYPES = ("1", "2", "3", "9", "10", "11")
@@ -125,6 +132,37 @@ def equipment_degree(row, roc=False):
 
 
 # ================
+# staged_degrees
+#
+# The degrees of DEGREES this build stages, below SRO_MAX_ITEM_DEGREE. A
+# value outside DEGREES refuses rather than staging nothing by surprise.
+# ================
+def staged_degrees(env=None):
+	value = build_env.setting(MAX_DEGREE_ENV, env)
+	if not value:
+		return DEGREES
+	if not value.isdigit() or int(value) not in DEGREES:
+		raise ValueError(f"{MAX_DEGREE_ENV} names one of {DEGREES}, not {value!r}")
+	return tuple(degree for degree in DEGREES if degree <= int(value))
+
+
+# ================
+# within_staged_degrees
+#
+# Whether an equipment codename's degree is one this build stages: degrees
+# outside DEGREES (the native ones) always are, and any other code is no
+# equipment of a degree at all. Another import that stages later equipment
+# (the Battle Arena store's accessories) asks here, so SRO_MAX_ITEM_DEGREE
+# leaves no degree-11 piece anywhere in the tree (#5833).
+# ================
+def within_staged_degrees(code, env=None):
+	match = EQUIPMENT_DEGREE.match(code)
+	if match is None or int(match.group(1)) not in DEGREES:
+		return True
+	return int(match.group(1)) in staged_degrees(env)
+
+
+# ================
 # convert_equipment
 #
 # Later degree-11 rare rows also name degree-12 items in parameter labels.
@@ -199,12 +237,12 @@ def plain_worn_models(equipment):
 # (#3815). Only the pieces this merge adds count as its own: a later code it
 # leaves out (another import's honor goods) keeps its id reserved here.
 # ================
-def merge_equipment(native_rows, later_rows, reserved_ids=(), previous_ids=None, roc=False, pinned=None):
+def merge_equipment(native_rows, later_rows, reserved_ids=(), previous_ids=None, roc=False, pinned=None, degrees=DEGREES):
 	native, later = index_items(native_rows), index_items(later_rows)
 	occupied = {int(row[IDENTITY]) for row in native_rows + later_rows} | set(reserved_ids)
 	previous_ids = previous_ids or {}
 	if pinned:
-		adding = [code for code, row in later.items() if code not in native and equipment_degree(row, roc) in DEGREES]
+		adding = [code for code, row in later.items() if code not in native and equipment_degree(row, roc) in degrees]
 		targets = {code: int(entry["target"]) for code, entry in previous_ids.items()}
 		held, targets = published_ids.overlay(pinned, adding, occupied, targets)
 		occupied = published_ids.Taken(occupied, held)
@@ -224,7 +262,7 @@ def merge_equipment(native_rows, later_rows, reserved_ids=(), previous_ids=None,
 	# Weapons precede the new families, preserving v1 import IDs even in a
 	# fresh overlay. A prior marker additionally preserves every published ID.
 	for code, row in sorted(later.items(), key=lambda entry: (entry[1][TYPE_THIRD] != "6", entry[0])):
-		if equipment_degree(row, roc) not in DEGREES:
+		if equipment_degree(row, roc) not in degrees:
 			continue
 		if code in native:
 			existing.append(code)

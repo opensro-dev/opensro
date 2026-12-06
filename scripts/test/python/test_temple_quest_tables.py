@@ -174,6 +174,9 @@ class QuestTablesTest(unittest.TestCase):
 	# ================
 	def test_a_quest_whose_giver_or_rewards_are_missing_stays_out(self):
 		self.assertEqual(tuple(quest.code for quest in quest_tables.selected(ON)), CODES)
+		capped_at_10 = dict(ON, SRO_MAX_ITEM_DEGREE="10")
+		self.assertEqual(tuple(quest.code for quest in quest_tables.selected(capped_at_10)),
+			("QNO_FW_RB1_001", "QNO_FW_BA1_001", "QNO_FW_GS1_001"), "a degree-11 reward the build caps out stays out")
 		without_items = dict(ON, SRO_CAP110_ITEMS="")
 		self.assertEqual(tuple(quest.code for quest in quest_tables.selected(without_items)), ("QNO_FW_RB1_001", "QNO_FW_BA1_001"))
 		without_city = dict(ON, SRO_ALEXANDRIA="")

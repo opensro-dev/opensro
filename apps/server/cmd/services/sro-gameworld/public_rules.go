@@ -56,6 +56,9 @@ import (
 	"opensro.online/server/internal/transport"
 )
 
+// chancePer10000PerPercent turns a chance in 10000 into a percent.
+const chancePer10000PerPercent = 100
+
 /*
 ================
 equipSwitchOn
@@ -83,6 +86,9 @@ machine, so the page must say so).
 ================
 */
 func publicRules(items *action.Runtime) publicstats.RulesResponse {
+	// The boot refuses a malformed unique tuning, so the zero values here
+	// are what a running shard with the settings empty means.
+	uniqueLootDegree, uniqueSealChances, _ := progression.UniqueTuningFromEnv()
 	silkRate, _ := action.BetaSilkFromEnv()
 	silkActiveOnly, _ := action.BetaSilkActiveOnlyFromEnv()
 	earnedTradable, _ := action.EarnedSilkTradableFromEnv()
@@ -132,6 +138,7 @@ func publicRules(items *action.Runtime) publicstats.RulesResponse {
 	if alchemyMaxPlus > 0 {
 		alchemyMaxPlusNow = fmt.Sprintf("Reinforcement stops at +%d.", alchemyMaxPlus)
 	}
+	magicPopSealNow := magicPopSealRuleNow()
 	eventBotNow := "Nobody answers to the name EventBot; no automated chat events run."
 	if eventbot.EnabledFromEnv() {
 		eventBotNow = "EventBot announces the schedule file's chat events, takes entries and answers by whisper, draws each round's winner and pays the file's item prize (audited, capped per account per day)."
@@ -348,12 +355,21 @@ func publicRules(items *action.Runtime) publicstats.RulesResponse {
 				Why:    "Opt-in beta tuning, so every unique pays the cap's table; off keeps the native equipment table for every unique."},
 			{Flag: loot.EnvHighLevelSeals, On: loot.HighLevelSealsEnabled(),
 				Native: "Monsters above level 94 never drop sealed (SoX) equipment: no rare row exists past level 94.",
-				Now:    "Monsters of level 95-110 can drop a Seal of Star item of the degree their level drops, at the level-94 rate (about 0.27% of equipment drops).",
-				Why:    "Opt-in tuning so the endgame field has a seal roll; off keeps the native table."},
+				Now: "Monsters of level 91-94 drop their degree-10 Seal of Moon beside the Seal of Star, and monsters of level 95-110 can drop the Seal of Star and Moon of the degree their level drops, " +
+					"at the level-94 rate (about 0.27% of equipment drops). A Seal of Sun stays a unique and alchemy reward.",
+				Why: "Opt-in tuning so the endgame field has a seal roll; off keeps the native table."},
 			{Flag: progression.EnvUniqueSealDrops, On: progression.UniqueRulesFromEnv().SealDrops,
 				Native: "A unique drops sealed (SoX) equipment only from its ordinary rare roll, without a guaranteed seal reward.",
 				Now:    "Every unique kill leaves one Seal of Star of the top degree and a Seal of Moon on a kill in five. A Seal of Sun drops at the unique's own chance: Tiger Girl and Cerberus 1%, Captain Ivy and Uruchi 5%, Isyutaru 8%, Lord Yarkan 10%, Demon Shaitan 15%, the White Viper 50% and the Black Viper 25% (STR and INT copies alike); other uniques guarantee no Sun.",
 				Why:    "Opt-in beta tuning to reward competition for uniques; off keeps ordinary rare rolls without a guaranteed seal reward."},
+			{Flag: progression.EnvUniqueLootDegree, On: uniqueLootDegree > 0,
+				Native: "A unique's equipment is rolled from the table of the unique's own level.",
+				Now:    fmt.Sprintf("Every unique's equipment and guaranteed seals roll at degree %d, whatever the level cap.", uniqueLootDegree),
+				Why:    "Owner-chosen for this release (2026-12-06); the cap's degree returns with one setting."},
+			{Flag: progression.EnvUniqueSealChances, On: uniqueSealChances.Named,
+				Native: "A unique drops sealed (SoX) equipment only from its ordinary rare roll, without a guaranteed seal reward.",
+				Now:    fmt.Sprintf("Every unique kill leaves a Seal of Moon at %d%% and a Seal of Sun at %d%%, the same for every unique; these replace the Moon and Sun chances above.", uniqueSealChances.Moon, uniqueSealChances.Sun),
+				Why:    "Owner-chosen for this release (2026-12-06); the shipped chances return with one setting."},
 			{Flag: monster.EnvStrIntUniques, On: monster.StrIntUniquesEnabled(),
 				Native: "Each field unique spawns once per species: one Tiger Girl, one Cerberus, one Uruchi, and so on.",
 				Now:    "Tiger Girl, Cerberus, Captain Ivy, Uruchi, Isyutaru, Lord Yarkan and Main Shaitan also have an STR copy and an INT copy on the species' own spawn points, so all three can be up at once on their usual timers and loot, though never two of them on the same spot. A strictly physical character can damage the STR copy only; everyone else, balanced characters included, can damage the INT copy only.",
@@ -694,7 +710,7 @@ func publicRules(items *action.Runtime) publicstats.RulesResponse {
 				Why:    "Owner-approved for the beta so a ticket can pay a Star weapon; the retail pool returns with one setting."},
 			{Flag: action.EnvMagicPopSealChances, On: action.MagicPopSealChancesActive(),
 				Native: "A Magic Pop seal prize wins at its table chance: at degree 9, 30 in 10000 for Star, 20 for Moon and 10 for Sun.",
-				Now:    "A picked Seal of Star wins 50 in 100, a Seal of Moon 10 in 100 and a Seal of Sun 5 in 100, at every degree. Every other prize keeps its table chance, and a lost roll pays the same consolation as before.",
+				Now:    magicPopSealNow,
 				Why:    "Owner-approved so the tickets uniques leave pay seals to players who play; the table chances return with one setting."},
 			{Flag: action.EnvTraderCargoDrop, On: action.TraderCargoDropFromEnv(),
 				Native: "A trader killed while riding a transport, or logging out with one, takes the goods with it; only the transport's own death drops them.",
@@ -913,4 +929,34 @@ func christmasRule(now time.Time) publicstats.Rule {
 		Native: native,
 		Now:    "Winter Princess and Knights: while the event runs, the towns wear their Christmas decoration and it snows for one hour every two hours. Half of the champions born in the open world are Snow Slaves; every hit on one lands for 1, and it drops a Snow flake half the time. So-ok trades every 10 snow flakes for a random gift. Two Server Missions fill as the whole shard plays: So-ok's exchanges complete the Snow Flake Event (18 per player online, plus 100), which gives everyone +20% EXP and skill EXP for an hour; Snow Slave kills complete the Snow Slave Hunting Event (360 per player online, plus 100), whose last hunter wins +100% EXP and skill EXP for three hours. Each hunt completed summons White Knights on 40 fixed points, and every fifth summons the Princesses. When the event ends, the snow flakes leave every bag.",
 		Why:    "The v1.188 server's winter event (Server Missions 30001-30004) with the original Christmas snow and the later client's town decoration, for its seasonal window."}
+}
+
+/*
+================
+magicPopSealRuleNow
+
+The Magic Pop seal rule's "Now" text, from the chances the knob names, so
+the page cannot drift from the setting (owner 2026-12-06: Star 50, Moon 5,
+Sun 2.5). Unset or malformed names the table chances.
+================
+*/
+func magicPopSealRuleNow() string {
+	chances, named, err := action.MagicPopSealChancesFromEnv()
+	if err != nil || !named {
+		return "Every Magic Pop prize wins at its table chance."
+	}
+	return fmt.Sprintf("A picked Seal of Star wins %s, a Seal of Moon %s and a Seal of Sun %s, at every degree. "+
+		"Every other prize keeps its table chance, and a lost roll pays the same consolation as before.",
+		chancePercentText(chances[0]), chancePercentText(chances[1]), chancePercentText(chances[2]))
+}
+
+/*
+================
+chancePercentText
+
+A chance in 10000 as a percent with no trailing zeros: 250 is "2.5%".
+================
+*/
+func chancePercentText(per10000 uint32) string {
+	return strconv.FormatFloat(float64(per10000)/chancePer10000PerPercent, 'f', -1, 64) + "%"
 }

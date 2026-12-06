@@ -25,6 +25,12 @@ installed that is degree 10 through 101 and degree 11 from 102 (its
 mirrored ordinary rows); without it, degree 10. "off" leaves every row
 native.
 
+Owner 2026-12-06: ordinary degree-10 monsters (Roc Mountain, the Jangan
+cave, Alexandria, the Forgotten World) drop their Seal of Moon too, never
+a Seal of Sun. The native rows of levels 91-94 hold only the degree-10
+Star; on, each such Star-only row takes the same Moon slice, again at an
+unchanged total mass.
+
 ===========================================================================
 */
 package loot
@@ -34,7 +40,8 @@ import (
 	"strings"
 )
 
-// EnvHighLevelSeals switches the level 95-110 seal roll on.
+// EnvHighLevelSeals switches the level 95-110 seal roll, and the Moon
+// slice of the native Star-only rows, on.
 const EnvHighLevelSeals = "SRO_HIGH_LEVEL_SEALS"
 
 const (
@@ -84,10 +91,11 @@ func InitHighLevelSeals(enabled bool) {
 ================
 withHighLevelSeals
 
-A copy of c whose empty rare rows above the highest native rare row, up to
-highLevelSealLastLevel, roll the level's Star at that row's mass less the
-Moon's trace slice, and its Moon at the rest. The native rows, and every
-row of the ordinary table, are shared unchanged.
+A copy of c in which every native rare row that holds only its level's
+Star rolls that Star at its own mass less the Moon's trace slice and the
+level's Moon at the rest, and every empty row above the highest native
+row, up to highLevelSealLastLevel, does the same at that row's mass. Other
+native rows, and every row of the ordinary table, are shared unchanged.
 ================
 */
 func withHighLevelSeals(c equipmentCatalog) equipmentCatalog {
@@ -104,23 +112,43 @@ func withHighLevelSeals(c equipmentCatalog) equipmentCatalog {
 	}
 	mass := rare[template][len(rare[template])-1].threshold
 	next := append([][]classThreshold(nil), rare...)
-	for level := template + 1; level < len(next) && level < highLevelSealLastLevel; level++ {
-		if len(next[level]) > 0 {
-			continue
+	for level := 0; level < len(next) && level < highLevelSealLastLevel; level++ {
+		if row, ok := c.sealRow(uint8(level+1), next[level], mass, level > template); ok {
+			next[level] = row
 		}
-		star, ok := c.sealGroupAt(uint8(level+1), sealTierStar)
-		if !ok {
-			continue
-		}
-		row := []classThreshold{{group: star, threshold: mass}}
-		if moon, ok := c.sealGroupAt(uint8(level+1), sealTierMoon); ok && mass > highLevelSealMoonMass {
-			row = []classThreshold{
-				{group: star, threshold: mass - highLevelSealMoonMass},
-				{group: moon, threshold: mass},
-			}
-		}
-		next[level] = row
 	}
 	c.classes[1] = next
 	return c
+}
+
+/*
+================
+sealRow
+
+The Star and Moon row for level, or false when the level keeps native: a
+row that is neither the level's lone Star nor (above the native rows) an
+empty one, or a level with no Star class. A Star-only row keeps its own
+mass; an empty row takes the template's.
+================
+*/
+func (c equipmentCatalog) sealRow(level uint8, native []classThreshold, mass uint32, above bool) ([]classThreshold, bool) {
+	star, ok := c.sealGroupAt(level, sealTierStar)
+	if !ok {
+		return nil, false
+	}
+	switch {
+	case above && len(native) == 0:
+	case len(native) == 1 && native[0].group == star:
+		mass = native[0].threshold
+	default:
+		return nil, false
+	}
+	moon, ok := c.sealGroupAt(level, sealTierMoon)
+	if !ok || mass <= highLevelSealMoonMass {
+		return []classThreshold{{group: star, threshold: mass}}, true
+	}
+	return []classThreshold{
+		{group: star, threshold: mass - highLevelSealMoonMass},
+		{group: moon, threshold: mass},
+	}, true
 }

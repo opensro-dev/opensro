@@ -12,6 +12,7 @@ import copy
 import json
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 from cap110 import cap110_monsters as monsters
@@ -300,6 +301,11 @@ class Cap110MonstersTest(unittest.TestCase):
 			refs = {"MOB_QT_01_ROCKY_CLON2": ["1", "0"], "MOB_TQ_OLD": ["1", "0"], "MOB_TQ_NEW": ["1", "0"]}
 			staged = monsters.staged_references(game_tree.files_tree(folder), refs)
 			self.assertEqual(sorted(staged), ["MOB_TQ_NEW", "MOB_TQ_OLD"])
+			# The server's tomb overlay holds a kind too (#5831).
+			overlay = [["1", "14799", "MOB_TQ_NEW"]]
+			with unittest.mock.patch.object(monsters.shard_switch, "server_characters", return_value=overlay):
+				staged = monsters.staged_references(game_tree.files_tree(folder), refs)
+			self.assertEqual(sorted(staged), ["MOB_TQ_OLD"])
 
 	# ================
 	# test_qinshi_family_admits_its_window_and_prefixes
@@ -325,6 +331,9 @@ class Cap110MonstersTest(unittest.TestCase):
 		qinshi = by_name["qinshi"]
 		self.assertEqual((qinshi["Flag"], qinshi["File"], qinshi["Worlds"], qinshi["MinLevel"], qinshi["MaxLevel"], qinshi["Grades"]),
 			("SRO_CAP110_QINSHI", "cap110-qinshi.txt", (1,), 81, 110, (0, 3, 6, 8)))
+		# The Roc mountain's quest kinds are roc_import's (#5829).
+		spawns = [{"codename": code, "game_world_id": 1, "service": 1} for code in ("MOB_QT_RM_FEATHERMASK_01", "MOB_QT_GHOST")]
+		self.assertEqual(monsters.family_codes(spawns, qinshi), {"MOB_QT_GHOST"})
 		# The temple bands are god_import's, not a family here (its
 		# kinds and nests ride the 190000 shard, not this allocator).
 		self.assertNotIn("temple", by_name)
@@ -362,6 +371,20 @@ class Cap110MonstersTest(unittest.TestCase):
 		general_tomb = monsters.project_population(spawns, refs, tactics, hives, monsters.TOMB_FAMILY["Worlds"],
 			strict=True, codes=monsters.family_codes(spawns, monsters.TOMB_FAMILY))
 		self.assertEqual(general_tomb, monsters.project_population(spawns, refs, tactics, hives, monsters.TOMB_WORLDS, strict=True))
+
+	# ================
+	# test_field_population_leaves_dungeon_nests_to_their_dungeon
+	#
+	# A world-1 hive inside a dungeon region (v1.188's Osiris in the
+	# temple's 0x8010) belongs to its dungeon's import, not the field
+	# (#5839); the outdoor nest beside it stays.
+	# ================
+	def test_field_population_leaves_dungeon_nests_to_their_dungeon(self):
+		outdoor = {"Codename": "MOB_SD_FIELD", "RegionID": 25000}
+		dungeon = {"Codename": "MOB_SD_OSIRIS_3", "RegionID": 0x8010}
+		population = {"Version": 2, "Rows": [outdoor, dungeon]}
+		self.assertEqual(monsters.outdoor_population(population), {"Version": 2, "Rows": [outdoor]})
+		self.assertEqual(population["Rows"], [outdoor, dungeon], "the source population was changed")
 
 	# ================
 	# test_family_switches_require_the_field_flag
