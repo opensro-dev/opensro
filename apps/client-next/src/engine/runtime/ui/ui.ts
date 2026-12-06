@@ -2354,7 +2354,7 @@ export function createUi( ports: UiPorts ) {
 	let academyForm = { recruit: ACADEMY_KIND_STUDENT, detail: "" };
 	let guideSidebar = false, guideTab: "general" | "events" | "quests" = "general", guideIndexScroll = 0;
 	const guideGroups = new Set<number>();
-	let guideEvent = 0, guideObserved = 0, guideRequested = 0, guidePending = 0, guideScroll = 0;
+	let guideEvent = 0, guideObserved = 0, guideRequested = 0, guidePending = 0, guideScroll = 0, guideBubbleTitle = "";
 	let guideOrigin: { regionId: number; x: number; z: number; } | null = null;
 	const compactHud = createCompactHud();
 	// Read once, as the renderer does for the phone display class: the primary
@@ -6647,6 +6647,15 @@ export function createUi( ports: UiPorts ) {
 		else if ( id === "skills-next" ) skillPage++;
 		else if ( id === "skills-prev" ) skillPage = Math.max( 0, skillPage - 1 );
 		else if ( id === "guide-indicator" ) {
+			guideTab = "events";
+			guideEvent = guidePending;
+			guidePending = 0;
+			guideScroll = 0;
+			setPanel( "Game Guide" );
+		} else if ( id === "guide-bubble" ) {
+			// Port-only beginner bubble (#5735): opening the article from
+			// its bubble is the dismissal; the ack rides its own lane.
+			if ( guidePending ) sendGameplay( { kind: "bubble-guide-dismiss", event: guidePending } );
 			guideTab = "events";
 			guideEvent = guidePending;
 			guidePending = 0;
@@ -26602,6 +26611,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 			}
 			if ( worldVisible && guideData && game?.guide ) {
 				if ( !guideOrigin && pose ) guideOrigin = { regionId: pose.regionId, x: pose.x, z: pose.z };
+				guideBubbleTitle = "";
 				const state = game.guide;
 				if ( state.event && state.event !== guideObserved ) {
 					guideObserved = state.event;
@@ -26652,12 +26662,49 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						guideRequested |= 1 << (event - 1);
 					}
 				}
+				// Port-only beginner bubble (#5735): the pending article's
+				// title rides its icon until the bubble's own bit is acked.
+				const bubbleMask = game.bubbleGuide?.seenMask;
+				if ( bubbleMask !== undefined && guidePending && !(bubbleMask & (1 << (guidePending - 1))) ) {
+					const article = guideData.articles.find( a => a.id === guidePending );
+					if ( article && (state.country === 0 || article.european !== null) ) {
+						guideBubbleTitle = article.title;
+					}
+				}
 			}
 			hudView.worldVisible = worldVisible;
 			hudView.guidePending = guidePending;
+			hudView.guideBubble = guideBubbleTitle ? { event: guidePending, title: guideBubbleTitle } : null;
 			hudView.options = options;
 			hudView.panel = panel;
 			guideIconsHud.drawEventGuide( drawFrame, hudView );
+			// Port-only beginner bubble (#5735): the pending article's title
+			// in a speech bubble beside its icon. Clicking it opens the
+			// article and acks the bubble's own seen bit, so each article's
+			// bubble shows once across relogs.
+			const guideBubble = hudView.guideBubble, guideIconRect = hudView.guideIconRect;
+			if ( guideBubble && guideIconRect && guideBubble.title ) {
+				const bubble = tooltipBubble(
+					[ { value: guideBubble.title, color: 0xffffffff, strong: true } ],
+					guideIconRect,
+					full,
+					( s, strong ) => text.run( s, strong ? 2 : 0 ).width
+				);
+				paths.push( ...bubble.paths );
+				if ( bubble.paths.every( resources.has ) ) {
+					quads.push( ...bubble.quads );
+					for ( const row of bubble.lines ) {
+						quads.push(
+							...text.quads( row.value, row.rect, full, tooltipColor( row.color ), {
+								fontStyle: row.strong ? 2 : 0
+							} )
+						);
+					}
+					const fill = bubble.quads[0]!.rect;
+					controls.push( { id: "guide-bubble", label: "Open Event Guide", kind: "button", rect: fill } );
+					blocks.push( fill );
+				}
+			}
 			if ( worldVisible && panel === "Game Guide" && guideData ) {
 				const admission = beginWindow();
 				const questLevel = game?.progression?.level ??

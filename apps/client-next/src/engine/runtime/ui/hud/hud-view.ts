@@ -174,6 +174,10 @@ export interface HudView {
 	guildTab: number;
 	/** Pending event guide id. */
 	guidePending: number;
+	/** Beginner bubble for the pending event (port-only, #5735), or null. */
+	guideBubble: { event: number; title: string; } | null;
+	/** Event guide icon rect this step, published by guide-icons-hud. */
+	guideIconRect: UiRect | null;
 	/** Whether the world is on screen this step. */
 	worldVisible: boolean;
 	/** Minimap corner rect this step, read by the macro guide. */
@@ -243,6 +247,8 @@ export function createHudView(): HudView {
 		inventorySortButton: () => undefined,
 		guildTab: 0,
 		guidePending: 0,
+		guideBubble: null,
+		guideIconRect: null,
 		worldVisible: false,
 		hudCorner: undefined
 	};

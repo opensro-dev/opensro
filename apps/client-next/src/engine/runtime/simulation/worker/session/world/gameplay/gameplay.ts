@@ -291,6 +291,8 @@ import { pkStatusBootstrap, pkStatusPacket } from "@/engine/foundation/gameplay/
 import {
 	guideBootstrap,
 	revealGuide,
+	bubbleGuideBootstrap,
+	dismissBubbleGuide,
 	queueGuide,
 	guideLevelEvents,
 	guideInventoryEvents,
@@ -876,6 +878,7 @@ export function createGameplay(
 	];
 	const guideSummons = new Map<number, number>();
 	let guide: GameplayState["guide"];
+	let bubbleGuide: GameplayState["bubbleGuide"];
 	let academy: GameplayState["academy"];
 	let pkStatus: GameplayState["pkStatus"];
 	let selectionDecal: GameplayState["selectionDecal"] = null;
@@ -2584,6 +2587,7 @@ clears it when another character enters.
 		notices = [];
 		crestUploadInFlight = false;
 		guide = undefined;
+		bubbleGuide = undefined;
 		guideSummons.clear();
 		academy = undefined;
 		pkStatus = undefined;
@@ -2886,6 +2890,7 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 				nextCatalog = skillCatalog( value ),
 				nextGuide = guideBootstrap( value );
 			guide = nextGuide;
+			bubbleGuide = bubbleGuideBootstrap( value );
 			guideSummons.clear();
 			for (
 				const row
@@ -4260,6 +4265,16 @@ state here before a command can claim a native wire conversation.
 				if ( !next ) return null;
 				send( next.frame );
 				guide = next.state;
+				return next.frame;
+			}
+			// Port-only beginner bubble (#5735): the dismissal acks the
+			// bubble mask only; the popup lane's bits never move here.
+			if ( command.kind === "bubble-guide-dismiss" ) {
+				if ( !bubbleGuide || !localGid ) throw Error( "Bubble guide session is not initialized" );
+				const next = dismissBubbleGuide( bubbleGuide, command.event );
+				if ( !next ) return null;
+				send( next.frame );
+				bubbleGuide = next.state;
 				return next.frame;
 			}
 			if (
@@ -7964,6 +7979,7 @@ The published plane when something changed since the last take, else null.
 				academy,
 				pkStatus,
 				guide,
+				bubbleGuide,
 				paramJobs: paramJobs.state(),
 				countJobs: countJobs.state(),
 				reverseReturnChoice: countJobs.choosing() !== null,

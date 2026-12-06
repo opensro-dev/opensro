@@ -180,6 +180,8 @@ export function createGuideIconsHud( deps: GuideIconsHudDeps ) {
 	function drawEventGuide( drawFrame: UiAuthoredFrame, view: HudView ) {
 		const { worldVisible, options, guidePending, panel } = view;
 		const { w, controls, blocks } = drawFrame;
+		// The beginner bubble (ui.ts) anchors on this icon, under either skin.
+		view.guideIconRect = null;
 		if ( worldVisible && options.eventGuide && guidePending && panel !== "Game Guide" ) {
 			const path = nativeImage( ROOT + "icon/etc/eventguide_1.ddj" ),
 				r = slot( "event", [
@@ -191,6 +193,7 @@ export function createGuideIconsHud( deps: GuideIconsHudDeps ) {
 			image( drawFrame, r, path );
 			controls.push( { id: "guide-indicator", label: "Open Event Guide", kind: "button", rect: r } );
 			blocks.push( r );
+			view.guideIconRect = r;
 		}
 	}
 
