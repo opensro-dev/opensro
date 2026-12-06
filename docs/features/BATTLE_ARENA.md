@@ -133,10 +133,10 @@ With the switch on, the arena exchanger (`NPC_BATTLE_ARENA_EXCHANGER`, v1.696 ch
 The store lists that stock exactly, its degree-9 Seal of Sun goods included: the permanent Sun shop rule
 (`action/sunevent.go`) leaves this store's tabs alone (owner 2026-11-26).
 
-**What the store lists has one owner:** the `arenaStoreListing` table in `arenastore.go`, and it ships empty: the rewards
-the store sells are the project owner's to decide. The exchanger keeps its talk rows and both tabs, which list nothing.
-The later client's stock above stays in the same file as `arenaStoreLaterStock`, the reference a listing is filled from
-and the stock the store's payment and tab rules are tested with; filling the listing changes nothing else.
+**What the store lists has one owner:** `arenaStoreListing` in `arenastore.go`. It sells the later client's stock above
+(`arenaStoreLaterStock`) in slot order, as the v1.188 server does (owner 2026-12-06, #5860 option A: the coin stays an
+item). While `SRO_ABOVE_DEGREE9_GOODS_OFF` is on, the degree 10 and 11 rows stay out, as on every other shelf: the store
+sells the nine degree 9 rings, earrings and necklaces per race.
 
 One coin stack holds 200 (the v1.696 row's MaxStack), but nothing caps the coins a character owns: a match reward past a
 full stack opens a new stack (a full bag loses the reward with `{0xFF, 0xF2}`), and a price above 200 is taken across

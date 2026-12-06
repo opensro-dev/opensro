@@ -201,7 +201,11 @@ func shardShops(dir string, items enterworld.ItemRefSource) (*commerce.Catalog, 
 	// The GameWorld appends the same Devil's Spirit token goods (SRO_NASRUN_UNIQUE_DROPS).
 	extra = append(extra, commerce.NasrunGoodsFromEnv()...)
 	// And the same Battle Arena coin store (SRO_BATTLE_ARENA).
-	extra = append(extra, commerce.ArenaStoreGoodsFromEnv()...)
+	arenaGoods, err := commerce.ArenaStoreGoodsFromEnv()
+	if err != nil {
+		return nil, err
+	}
+	extra = append(extra, arenaGoods...)
 	shops, err := commerce.LoadWithExtraGoods(dir, items, extra)
 	if err != nil {
 		return nil, err

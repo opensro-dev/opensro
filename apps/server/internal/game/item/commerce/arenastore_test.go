@@ -19,6 +19,10 @@ import (
 // arenaStoreGoodsPerTab is thirty packages per race (refshopgoods_150).
 const arenaStoreGoodsPerTab = 30
 
+// arenaDegree9PerTab is the degree 9 rings, earrings and necklaces,
+// grades A-C, per race.
+const arenaDegree9PerTab = 9
+
 /*
 ================
 arenaStoreCatalog
@@ -79,30 +83,63 @@ TestArenaStoreFollowsTheSwitch
 */
 func TestArenaStoreFollowsTheSwitch(t *testing.T) {
 	t.Setenv(battlearena.Env, "")
-	if goods := ArenaStoreGoodsFromEnv(); goods != nil {
-		t.Fatalf("off: %d goods, want the native stock (none)", len(goods))
+	if goods, err := ArenaStoreGoodsFromEnv(); err != nil || goods != nil {
+		t.Fatalf("off: %d goods (%v), want the native stock (none)", len(goods), err)
 	}
 	t.Setenv(battlearena.Env, "on")
-	if goods := ArenaStoreGoodsFromEnv(); len(goods) != len(arenaStoreListing) {
-		t.Fatalf("on: %d goods, want the listing's %d", len(goods), len(arenaStoreListing))
+	t.Setenv(EnvAboveDegree9GoodsOff, "")
+	if goods, err := ArenaStoreGoodsFromEnv(); err != nil || len(goods) != 2*arenaStoreGoodsPerTab {
+		t.Fatalf("on: %d goods (%v), want the later stock's %d", len(goods), err, 2*arenaStoreGoodsPerTab)
+	}
+	t.Setenv(EnvAboveDegree9GoodsOff, "bogus")
+	if _, err := ArenaStoreGoodsFromEnv(); err == nil {
+		t.Fatal("a bad degree switch stocked the store")
 	}
 }
 
 /*
 ================
-TestArenaStoreShipsEmpty
+TestArenaStoreSellsDegree9WhileHigherGoodsAreOff
 
-The rewards are the owner's to decide (#3910): the shipped listing
-sells nothing, while the later client's stock stays the reference.
+Owner, 2026-12-06 (#5860 option A): the store sells the later stock.
+Under SRO_ABOVE_DEGREE9_GOODS_OFF (the shipped posture) it keeps the
+degree 9 rows alone, nine per race, in their slot order, each still
+priced in gold and coins.
 ================
 */
-func TestArenaStoreShipsEmpty(t *testing.T) {
+func TestArenaStoreSellsDegree9WhileHigherGoodsAreOff(t *testing.T) {
 	t.Setenv(battlearena.Env, "on")
-	if goods := ArenaStoreGoodsFromEnv(); len(goods) != 0 {
-		t.Fatalf("the shipped arena store lists %d goods, want none", len(goods))
+	t.Setenv(EnvAboveDegree9GoodsOff, "on")
+	goods, err := ArenaStoreGoodsFromEnv()
+	if err != nil {
+		t.Fatal(err)
 	}
-	if goods := ArenaStoreLaterGoods(); len(goods) != 2*arenaStoreGoodsPerTab {
-		t.Fatalf("the later stock holds %d goods, want %d", len(goods), 2*arenaStoreGoodsPerTab)
+	if len(goods) != 2*arenaDegree9PerTab {
+		t.Fatalf("the store lists %d goods, want %d", len(goods), 2*arenaDegree9PerTab)
+	}
+	for _, good := range goods {
+		if arenaGoodDegree(good.Codename) != arenaDegreeWhileOff || good.ArenaCoinPrice == 0 {
+			t.Fatalf("listed %+v while degree 10+ goods are off", good)
+		}
+	}
+	if goods[0].Codename != "ITEM_CH_RING_09_A_RARE" || goods[arenaDegree9PerTab].Codename != "ITEM_EU_RING_09_A_RARE" {
+		t.Fatalf("slot order lost: %s, %s", goods[0].Codename, goods[arenaDegree9PerTab].Codename)
+	}
+}
+
+/*
+================
+TestArenaStockDegreesParse
+
+Every stock row names a degree the switch can read (9-11), so no row
+slips past the degree 10+ filter as degree 0.
+================
+*/
+func TestArenaStockDegreesParse(t *testing.T) {
+	for _, good := range arenaStoreLaterStock {
+		if degree := arenaGoodDegree(good.item); degree < 9 || degree > 11 {
+			t.Fatalf("%s parses as degree %d", good.item, degree)
+		}
 	}
 }
 
