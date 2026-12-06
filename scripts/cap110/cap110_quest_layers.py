@@ -6,9 +6,9 @@ cap110_quest_layers.py - the Blue Berserk and temple quest imports, in order
 Port-only, not native. build_alexandria_variant calls add_quest_layers once,
 after the later sources' layers and before the city services. Each import
 below follows its own switch (SRO_CAP110_ITEMS, SRO_CAP110_QUESTS and the
-level cap; the Collection Book quests follow SRO_CAP110_TEMPLE) and does
-nothing when that switch is off; this file only owns the order and the
-manifest keys.
+max level at its own band, #5013; the Collection Book quests follow
+SRO_CAP110_TEMPLE) and does nothing when that switch is off; this file
+only owns the order and the manifest keys.
 
 The temple layer's prior ownership is reaped first, before the four Blue
 Berserk imports, and the temple import itself still runs last: both layers

@@ -360,6 +360,7 @@ func TestModelledSettingsMoveTheOutput(t *testing.T) {
 		{"SRO_BETA_MASTERY", "on", nil, "levels", ""},
 		{"SRO_BETA_GROWTH_BANDS", "1-110:2", growth, "quests", ""},
 		{"SRO_LEVEL_CAP", "110", nil, "levels", ""},
+		{"SRO_MAX_LEVEL", "120", nil, "levels", ""},
 		{"SRO_STACK_SIZES", "off", nil, "items", ""},
 		{"SRO_TRADE_TIERS", "off", nil, "items", ""},
 		{"SRO_SHOP_EXTRA_GOODS", "off", nil, "shops", ""},

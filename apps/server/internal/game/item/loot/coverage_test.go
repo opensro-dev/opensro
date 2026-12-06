@@ -181,7 +181,7 @@ func TestSealedSetPieceRollsLikeSealedOnlyOnAnExpansionShard(t *testing.T) {
 	if _, _, ok := NonRepairOption(code, 0); !ok {
 		t.Fatal("native shard: a set piece lost the nonrepair option")
 	}
-	t.Setenv(enterworld.EnvLevelCap, enterworld.ExpansionLevelCapValue)
+	t.Setenv(enterworld.EnvLevelCap, "110")
 	if _, entered, err := EquipmentMagic(code, missed); err != nil || !entered {
 		t.Fatalf("expansion shard: a sealed set piece skipped its options: %v/%v", entered, err)
 	}

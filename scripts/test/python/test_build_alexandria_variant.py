@@ -619,6 +619,30 @@ class GateLevelCapTests(unittest.TestCase):
 	def test_110_lifts_the_cap(self):
 		self.assertEqual(variant_gates.gate_level_cap({variant_gates.LEVEL_CAP_FLAG: "110"}), variant_gates.EXPANSION_LEVEL_CAP)
 
+	def test_a_numeric_alias_value_reads_as_itself(self):
+		"""#5013: any whole level in the curve's range is a max now, not only 100 and 110."""
+		for value, want in (("99", 99), ("120", 120), ("140", 140)):
+			self.assertEqual(variant_gates.gate_level_cap({variant_gates.LEVEL_CAP_FLAG: value}), want, value)
+
+	def test_max_level_names_the_max_directly(self):
+		for value, want in (("95", 95), ("120", 120), ("140", 140), ("90", 90), ("off", 90), ("", 90)):
+			self.assertEqual(variant_gates.max_level({variant_gates.MAX_LEVEL_FLAG: value}), want, value)
+		self.assertEqual(variant_gates.max_level({}), variant_gates.NATIVE_LEVEL_CAP)
+
+	def test_max_level_wins_over_its_alias(self):
+		self.assertEqual(variant_gates.max_level(
+			{variant_gates.MAX_LEVEL_FLAG: "120", variant_gates.LEVEL_CAP_FLAG: "110"}), 120)
+		self.assertEqual(variant_gates.max_level(
+			{variant_gates.MAX_LEVEL_FLAG: "", variant_gates.LEVEL_CAP_FLAG: "100"}), variant_gates.DEGREE10_LEVEL_CAP)
+
+	def test_max_level_refuses_what_the_server_refuses(self):
+		for flag in (variant_gates.MAX_LEVEL_FLAG, variant_gates.LEVEL_CAP_FLAG):
+			for value in ("89", "141", "on", "yes", "1.5", "abc"):
+				with self.assertRaises(ValueError, msg=f"{flag}={value}"):
+					variant_gates.max_level({flag: value})
+		with self.assertRaises(ValueError):
+			variant_gates.max_level({variant_gates.MAX_LEVEL_FLAG: "120", variant_gates.LEVEL_CAP_FLAG: "junk"})
+
 	def test_port_stock_defaults_to_the_official_stock(self):
 		"""#2846: unset or off keeps each store's official goods."""
 		for value in ("", "0", "off", "OFF", "false", " off "):
@@ -635,7 +659,7 @@ class GateLevelCapTests(unittest.TestCase):
 				variant.port_stock_enabled({variant.PORT_STOCK_FLAG: value})
 
 	def test_a_value_the_server_refuses_is_refused(self):
-		for value in ("on", "true", "1", "99", "yes"):
+		for value in ("on", "true", "1", "yes"):
 			with self.assertRaises(ValueError, msg=value):
 				variant_gates.gate_level_cap({variant_gates.LEVEL_CAP_FLAG: value})
 

@@ -188,11 +188,11 @@ const CONTENTS_PROGRESS_CLEAR_COLUMN = 13;
 ================
 buildQuestDataAsset
 
-The guide publishes quests up to the shard's configured cap
+The guide publishes quests up to the shard's configured max level
 (levelCap.mjs, the server's own vocabulary): the native 90 keeps the
-v1.150 build's output unchanged; 110 admits the expansion's rows when
-a variant build supplies them (#1749). One step of the resource build;
-alone: pnpm task assets:step -- buildQuestDataAsset
+v1.150 build's output unchanged; a higher max admits the rows above
+90 when a variant build supplies them (#1749, #5013). One step of
+the resource build; alone: pnpm task assets:step -- buildQuestDataAsset
 ================
 */
 export function buildQuestDataAsset() {
@@ -531,7 +531,7 @@ export function buildQuestDataAsset() {
 		// The level cap the guide records were cut at: a quest above it is
 		// out of the guide by design (the Arabia quests, 121-130, on a cap-90
 		// shard), and a reader checks that against this, not against its own
-		// reading of SRO_LEVEL_CAP.
+		// reading of SRO_MAX_LEVEL.
 		guideLevelCap,
 		guideTextEntries,
 		textEntries

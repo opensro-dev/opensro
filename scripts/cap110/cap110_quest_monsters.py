@@ -19,8 +19,9 @@ links of multi-hit attacks) into shards of their own.
 The skill assignment is the later client's own, unchanged (the European level
 95 officer uses the level 100 officer's attacks, as the later data has it).
 They are part of the quest content, so they follow the quest switch:
-SRO_CAP110_QUESTS, with SRO_LEVEL_CAP at 110. Off, the tool removes what a
-previous on build left, so a reused variant cannot retain it.
+SRO_CAP110_QUESTS, with the max level at the chains' own band (95 and up,
+#5013). Off, the tool removes what a previous on build left, so a reused
+variant cannot retain it.
 
 Identities are fresh and kept in the marker so a rebuild never moves a row.
 Names and most animation records are native already; only animation records
@@ -49,6 +50,9 @@ from core.atomic_write import write_atomically
 from core import build_env
 
 FLAG = "SRO_CAP110_QUESTS"
+# The first chain level these monsters serve (the Army Test opens at 95,
+# cap110_quest_tables.py): they import once a character can reach it.
+FIRST_CHAIN_LEVEL = 95
 MARKER = ".opensro-cap110-quest-monsters.json"
 CHARACTER_SHARD = "characterdata_310000.txt"
 SKILL_SHARD = "skilldata_310000.txt"
@@ -67,10 +71,10 @@ MONSTERS = (
 # ================
 # enabled
 #
-# The quest switch and the expansion level cap.
+# The quest switch and the max level at the chains' own band.
 # ================
 def enabled(env=None):
-	return build_env.switch(FLAG, env) and variant_gates.gate_level_cap(env) == variant_gates.EXPANSION_LEVEL_CAP
+	return build_env.switch(FLAG, env) and variant_gates.max_level(env) >= FIRST_CHAIN_LEVEL
 
 
 # ================

@@ -118,18 +118,21 @@ TEXT_COLUMNS = 10
 # The v1.150 server's level cap (levels.json levelCap). The VSRO links need
 # level 95 for a cap of 110; clamped here so the city stays reachable.
 NATIVE_LEVEL_CAP = 90
-# The server's level-cap flag (progression/levelcap.go LevelCapFromEnv): the
-# gate conditions are clamped to the cap the shard runs, read with the same
-# values the server accepts so build and server can never disagree.
+# The server's max-level spellings (progression/levelcap.go MaxLevelFromEnv):
+# the gate conditions are clamped to the max the shard runs, read with the
+# same values the server accepts so build and server can never disagree.
+# SRO_MAX_LEVEL names the max directly; SRO_LEVEL_CAP is its kept alias and
+# speaks only when the numeric setting does not (owner 2026-12-06, #5013).
+MAX_LEVEL_FLAG = "SRO_MAX_LEVEL"
 LEVEL_CAP_FLAG = "SRO_LEVEL_CAP"
+# The highest level either spelling may name: the installed v1.150 curve's
+# last row (progression.MaxLevelMax).
+MAX_LEVEL_MAX = 140
 # The degree-10 stopping level (progression.Degree10LevelCap): it admits the
 # degree-10 levels of the same installed curve and lifts no expansion rule,
 # so conditions clamp to 100 while every cap-110 table stays off.
 DEGREE10_LEVEL_CAP = 100
 EXPANSION_LEVEL_CAP = 110
-LEVEL_CAP_NATIVE_VALUES = ("", "0", "off", "false", "90")
-LEVEL_CAP_DEGREE10_VALUES = ("100",)
-LEVEL_CAP_EXPANSION_VALUES = ("110",)
 
 
 # ================
@@ -500,22 +503,51 @@ def merge_gate_tables(
 
 
 # ================
+# _max_level_opinion
+#
+# One spelling's opinion of the max level: None when it does not speak,
+# the native cap for the off words, the number itself inside the curve's
+# range, and a refusal outside it (progression.maxLevelOpinion).
+# ================
+def _max_level_opinion(flag, value):
+	value = value.strip()
+	if not value:
+		return None
+	if value.lower() in ("0", "off", "false"):
+		return NATIVE_LEVEL_CAP
+	digits = value[1:] if value[:1] in ("+", "-") else value
+	level = int(value) if digits.isascii() and digits.isdigit() else None
+	if level is None or not NATIVE_LEVEL_CAP <= level <= MAX_LEVEL_MAX:
+		raise ValueError(f"{flag} must be off or a whole level from {NATIVE_LEVEL_CAP} to {MAX_LEVEL_MAX}, not {value!r}")
+	return level
+
+
+# ================
+# max_level
+# ================
+def max_level(environ=None):
+	"""
+	The shard's max level, from SRO_MAX_LEVEL with SRO_LEVEL_CAP as its
+	kept alias: the numeric setting wins when both speak, junk in either
+	spelling is refused, and neither speaking is the native 90 - exactly
+	the server's resolution (progression.MaxLevelFromEnv), so the build
+	and the server can never disagree about the max.
+	"""
+	numeric = _max_level_opinion(MAX_LEVEL_FLAG, build_env.setting(MAX_LEVEL_FLAG, environ))
+	alias = _max_level_opinion(LEVEL_CAP_FLAG, build_env.setting(LEVEL_CAP_FLAG, environ))
+	if numeric is not None:
+		return numeric
+	return alias if alias is not None else NATIVE_LEVEL_CAP
+
+
+# ================
 # gate_level_cap
+#
+# The level cap the gate conditions are clamped to: the resolved max
+# level, under the name the clamp callers already use.
 # ================
 def gate_level_cap(environ=None):
-	"""
-	The level cap the gate conditions are clamped to, from SRO_LEVEL_CAP with
-	the server's own values: 90 unless "100" (the degree-10 stop) or "110";
-	anything else is refused, as the server refuses to start on it.
-	"""
-	value = build_env.setting(LEVEL_CAP_FLAG, environ).lower()
-	if value in LEVEL_CAP_NATIVE_VALUES:
-		return NATIVE_LEVEL_CAP
-	if value in LEVEL_CAP_DEGREE10_VALUES:
-		return DEGREE10_LEVEL_CAP
-	if value in LEVEL_CAP_EXPANSION_VALUES:
-		return EXPANSION_LEVEL_CAP
-	raise ValueError(f"{LEVEL_CAP_FLAG} must be off, 90, 100 or 110, not {value!r}")
+	return max_level(environ)
 
 
 #============================================================================

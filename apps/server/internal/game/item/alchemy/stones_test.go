@@ -319,7 +319,7 @@ func TestSealedSetPieceDrawsTheExtraVarianceRollOnlyOnAnExpansionShard(t *testin
 	if got := draws(); got != 4 {
 		t.Fatalf("native shard: %d variance draws for a set piece, want 4", got)
 	}
-	t.Setenv(enterworld.EnvLevelCap, enterworld.ExpansionLevelCapValue)
+	t.Setenv(enterworld.EnvLevelCap, "110")
 	if got := draws(); got != 5 {
 		t.Fatalf("expansion shard: %d variance draws for a sealed set piece, want 5", got)
 	}

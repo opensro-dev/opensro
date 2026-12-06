@@ -34,7 +34,7 @@ from core import build_env
 
 # One of three switches that must agree (#1746): this one publishes the
 # client tier, SRO_CAP110_SKILL_DATABASE adds the 101-110 database tier,
-# and the server's SRO_LEVEL_CAP admits the levels. The gameworld warns
+# and the server's max level admits the levels. The gameworld warns
 # at startup when the published table outruns the cap.
 FLAG = "SRO_CAP110_SKILLS"
 REPORT_NAME = ".opensro-cap110-skills.json"
