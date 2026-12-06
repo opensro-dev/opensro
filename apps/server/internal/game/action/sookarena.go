@@ -600,11 +600,38 @@ func (rt *Runtime) endSookArena(run *sookArenaRun, c *enterworld.Character, win 
 
 /*
 ================
+sookChestHoldsNothing
+
+A chest with no rows whose stage gold is paid or worth nothing (the entry
+chest the door opens at stage 0) has nothing to claim. Offering it reopens
+an empty reward window at every login until the player takes "all" of
+nothing.
+================
+*/
+func sookChestHoldsNothing(chest *domain.ArenaChest) bool {
+	if chest == nil || chest.Checkpoint || len(chest.Items) > 0 {
+		return false
+	}
+	return chest.GoldPaid || sookarena.StageReward(chest.Stage) == 0
+}
+
+/*
+================
 recoverSookArena - persisted arena markers survive a disabled flag/restart.
+
+Runs at every admission. An interrupted run's unfinished chest becomes
+claimable; a chest that holds nothing is dropped instead, here and on a
+character whose run ended long ago.
 ================
 */
 func (rt *Runtime) recoverSookArena(division string, c *enterworld.Character) {
-	if c == nil || !c.SookArenaActive {
+	if c == nil {
+		return
+	}
+	if !c.SookArenaActive && sookChestHoldsNothing(c.SookChest) {
+		rt.deps.Update(c, "sook-empty-chest", func() bool { c.SookChest = nil; return true })
+	}
+	if !c.SookArenaActive {
 		return
 	}
 	stats, _, _ := rt.playerCombatStats(division, c)
@@ -628,6 +655,9 @@ func (rt *Runtime) recoverSookArena(division string, c *enterworld.Character) {
 		c.SookArenaActive = false
 		if c.SookChest != nil && !c.SookChest.Checkpoint {
 			c.SookChest.Pending = true
+		}
+		if sookChestHoldsNothing(c.SookChest) {
+			c.SookChest = nil
 		}
 		return true
 	}) {

@@ -87,6 +87,52 @@ func TestSookEntryRecoveredCheckpointIgnoresOldRun(t *testing.T) {
 
 /*
 ================
+TestSookEmptyChestNeverReopensAtLogin
+
+A run interrupted before its first checkpoint left the door's stage-0
+entry chest claimable with nothing in it, and its reward window opened at
+every login. Recovery drops it; a chest already stuck that way is dropped
+at the next admission; a chest with rows stays claimable.
+================
+*/
+func TestSookEmptyChestNeverReopensAtLogin(t *testing.T) {
+	c := instanceWorldTestCharacter(11, "EmptyChestLogin")
+	rt, _ := sookFixture(t, c)
+	rt.enterSookArena(testDivision, c)
+	if c.SookChest == nil || !c.SookArenaActive {
+		t.Fatal("entry opened no chest")
+	}
+	rt.recoverSookArena(testDivision, c)
+	if c.SookChest != nil {
+		t.Fatalf("recovery kept an empty chest: %+v", c.SookChest)
+	}
+	packets := rt.EntryEventFrames(testDivision, domain.CloneCharacter(c))
+	var chest arenaProjection
+	if err := json.Unmarshal(packets[len(packets)-1].Payload, &chest); err != nil || chest.Phase != "closed" {
+		t.Fatalf("login chest = %+v, want closed, error = %v", chest, err)
+	}
+
+	// The record a run interrupted before this fix left behind.
+	c.SookChest = &domain.ArenaChest{ID: "stuck", Pending: true}
+	rt.recoverSookArena(testDivision, c)
+	if c.SookChest != nil {
+		t.Fatalf("admission kept a stuck empty chest: %+v", c.SookChest)
+	}
+
+	c.SookChest = &domain.ArenaChest{ID: "rows", Pending: true, GoldPaid: true, Items: []domain.InventoryRow{chestTestReward()}}
+	rt.recoverSookArena(testDivision, c)
+	if c.SookChest == nil || !c.SookChest.Pending {
+		t.Fatal("admission dropped a chest that still holds rows")
+	}
+	c.SookChest = &domain.ArenaChest{ID: "gold", Stage: 1, Pending: true}
+	rt.recoverSookArena(testDivision, c)
+	if c.SookChest == nil {
+		t.Fatal("admission dropped a chest whose stage gold is unpaid")
+	}
+}
+
+/*
+================
 TestSookEntryComposesNoticesAndFlagOff
 ================
 */
