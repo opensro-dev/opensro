@@ -85,7 +85,7 @@ func (rt *Runtime) rollMonsterGoldAmount(monster monster.Instance) (uint32, bool
 	span := maximum - minimum
 	amount := minimum + uint32(float32(amountRoll)/float32(32767)*float32(span))
 
-	scaled := uint64(amount) * monsterGoldMultiplier(monster.Rarity())
+	scaled := uint64(amount) * monsterGoldMultiplier(rt.dropGrade(monster))
 	if scaled == 0 || scaled > math.MaxInt32 {
 		return 0, false
 	}
@@ -418,7 +418,7 @@ func (rt *Runtime) prepareEquipmentDrop(
 		return grounditem.Item{}, false
 	}
 	rare := rareEquipmentRoll(rarityRoll, rt.rareWindow())
-	_, _, attempts := loot.MonsterDropBudget(monster.Rarity(), monster.Ref.BaseCodename())
+	_, _, attempts := loot.MonsterDropBudget(rt.dropGrade(monster), monster.Ref.BaseCodename())
 	for attempt := 0; attempt < attempts; attempt++ {
 		if item, ok := rt.prepareEquipmentDropKind(monster, at, droppedBy, now, rare); ok {
 			return item, true
@@ -651,7 +651,12 @@ func (rt *Runtime) planMonsterKillLoot(
 	if flakes, only := rt.christmasSnowflakeOnly(snapshot, monster, at, now); only {
 		return flakes
 	}
-	capacity, passes, _ := loot.MonsterDropBudget(monster.Rarity(), monster.Ref.BaseCodename())
+	// Port-only (SRO_WINTER_SUMMON_BALANCE, winter_balance.go): a White
+	// Knight loots at a champion's grade plus its extra pass; dropGrade is
+	// the monster's own grade for everything else.
+	grade := rt.dropGrade(monster)
+	capacity, passes, _ := loot.MonsterDropBudget(grade, monster.Ref.BaseCodename())
+	passes += rt.WinterBalance.Loot(monster.Ref.Codename).ExtraPasses
 	// Port-only, not native: the beta rate scales a kill's drops, its
 	// assigned rewards and ordinary passes and the capacity bounding them, so
 	// testers see every item family (equipment to upgrade, alchemy materials)
@@ -679,9 +684,15 @@ func (rt *Runtime) planMonsterKillLoot(
 	nativePasses := passes
 	passes *= widest
 	capacity *= rate
-	prepared := rt.prepareUniqueDrops(uniqueDropContext{mob: monster, at: at, owner: snapshot.Name, now: now})
+	// Port-only (winter_balance.go): a winter summon runs the unique
+	// prepass on its chance; its knights' flakes ride the protected round.
+	var prepared []grounditem.Item
+	if rt.winterPrepassRuns(monster) {
+		prepared = rt.prepareUniqueDrops(uniqueDropContext{mob: monster, at: at, owner: snapshot.Name, now: now})
+	}
+	prepared = append(prepared, rt.winterKnightFlakes(snapshot, monster, at, now)...)
 	uniqueRound := len(prepared)
-	unique := RollsUniqueDrops(monster.Rarity())
+	unique := RollsUniqueDrops(grade)
 	// Port-only, not native, beta balance: while the beta drop rate is on,
 	// a Forgotten World treasure box or boss rolls its talismans once at
 	// three times the authored chance; at rate 1 the roll is native.

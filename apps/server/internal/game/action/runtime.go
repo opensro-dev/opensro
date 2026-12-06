@@ -874,6 +874,10 @@ type Runtime struct {
 	// WinterMissionGoals are the port-only fixed test goals
 	// (SRO_WINTER_MISSION_GOALS); nil is native.
 	WinterMissionGoals progression.WinterMissionGoals
+	// WinterBalance is the winter summons' small-shard balance
+	// (SRO_WINTER_SUMMON_BALANCE, port-only; progression/winter_balance.go).
+	// The zero value is off: the v1.188 rows as the port runs them.
+	WinterBalance progression.WinterSummonBalance
 	// weather is the climate cycle and its pending deliveries
 	// (weather.go); a nil cycle is SRO_WEATHER off.
 	weather weatherState

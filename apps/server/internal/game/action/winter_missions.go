@@ -103,10 +103,13 @@ the tick's alone.
 type winterMissionsState struct {
 	mu        sync.Mutex
 	divisions map[string]*winterDivision
-	pending   []winterReward
-	seen      bool
-	active    bool
-	savedAt   time.Time
+	// standing is each division's last summon per point, by point index
+	// (winter_balance.go); read and written on the tick goroutine.
+	standing map[string][]uint32
+	pending  []winterReward
+	seen     bool
+	active   bool
+	savedAt  time.Time
 	// gaugeOut holds the 0x34F2 frames drainWinterGauge sends.
 	gaugeOut []simulation.DivisionFrames
 }
@@ -120,9 +123,13 @@ bonus. dirty marks rows the store has not seen.
 ================
 */
 type winterDivision struct {
-	missions   *progression.WinterMissions
-	online     int
-	countedAt  time.Time
+	missions  *progression.WinterMissions
+	online    int
+	countedAt time.Time
+	// average and averaged are the day-long online average the balance's
+	// goal floor reads (progression.WinterOnlineAverage).
+	average    float64
+	averaged   bool
 	expUpUntil time.Time
 	dirty      bool
 	// gaugeSyncedAt and gaugeSynced are the gauge's last count
@@ -296,13 +303,16 @@ func (rt *Runtime) prepareWinterDivision(division string, now time.Time) {
 		for _, row := range kept.Rows {
 			rows = append(rows, progression.WinterMissionState{ID: row.ID, Completions: row.Completions, Goal: row.Goal, Count: row.Count})
 		}
-		state = &winterDivision{missions: progression.NewWinterMissions(rows, online, rt.WinterMissionGoals)}
+		state = &winterDivision{missions: progression.NewWinterMissions(rows, rt.WinterBalance.GoalOnline(online, 0), rt.WinterMissionGoals)}
 		if kept.ExpUpUntilMs > 0 {
 			state.expUpUntil = time.UnixMilli(kept.ExpUpUntilMs)
 		}
 		w.divisions[division] = state
 	}
-	state.online, state.countedAt = online, now
+	elapsed := now.Sub(state.countedAt)
+	state.average = progression.WinterOnlineAverage(state.average, state.averaged, online, elapsed)
+	state.averaged = true
+	state.online, state.countedAt = rt.WinterBalance.GoalOnline(online, state.average), now
 }
 
 /*
@@ -502,21 +512,32 @@ func (rt *Runtime) landWinterSummons(division string, mission uint32, now time.T
 	if population.Division == "" {
 		return
 	}
-	lifetime := rt.Christmas.EndsAt().Sub(now)
-	landed, refused := 0, 0
-	for _, point := range progression.WinterSummonPoints() {
+	lifetime := rt.WinterBalance.Lifetime(mission, rt.Christmas.EndsAt().Sub(now))
+	points := rt.WinterBalance.Points()
+	standing := rt.winterStanding(division, len(points))
+	landed, refused, occupied := 0, 0, 0
+	for i, point := range points {
+		// Port-only (winter_balance.go): a point whose last summon still
+		// stands takes no new one while the balance is on.
+		if winterPointHeld(rt.WinterBalance, standing[i], func(gid uint32) bool { return rt.Monsters.QuestMonsterAlive(division, gid) }) {
+			occupied++
+			continue
+		}
 		request := simulation.QuestMonsterSpawn{
 			Division: division, Population: population.Lease, Codename: progression.WinterSummonCodename(mission, point.Level),
 			Position:      simulation.Spawn{RegionID: point.RegionID, X: point.X, Y: point.Y, Z: point.Z},
 			FixedPosition: true, NowMs: now.UnixMilli(), LifetimeMs: lifetime.Milliseconds(),
 		}
-		if rt.Monsters.SpawnQuestMonster(request) {
-			landed++
-		} else {
+		gid, ok := rt.Monsters.SpawnQuestMonsterGID(request)
+		if !ok {
 			refused++
+			continue
 		}
+		standing[i] = gid
+		landed++
 	}
-	log.Infof("winter missions: %s landed %d monsters (%d refused) in %s", progression.WinterMissionName(mission), landed, refused, division)
+	log.Infof("winter missions: %s landed %d monsters (%d refused, %d points still held) in %s",
+		progression.WinterMissionName(mission), landed, refused, occupied, division)
 }
 
 /*

@@ -182,6 +182,7 @@ var catalogueExempt = map[string]string{
 	"SRO_CHRISTMAS_SOOK_BOX_CHANCE":            "So-Ok's Christmas Gift box chance; no catalogue file carries it",
 	"SRO_CHRISTMAS_SOOK_GIFTS":                 "So-Ok's Christmas Gift table; no catalogue file carries it",
 	"SRO_CHRISTMAS_WEEKLY_GIFTS":               "the winter event's gift of the week; no catalogue file carries it",
+	"SRO_WINTER_SUMMON_BALANCE":                "the winter summons' small-shard balance (loot, points, lifetime, goal); no catalogue file carries it",
 	"SRO_WEATHER":                              "the region weather sent at runtime; no catalogue file carries it",
 	"SRO_MOONLIT_THIEF_SUIT":                   "a worn suit's look; the catalogue publishes no rendering",
 	"SRO_DEN_NO_TRANSPORT_SUMMON":              "a summon refusal during a countdown; no catalogue file carries it",
