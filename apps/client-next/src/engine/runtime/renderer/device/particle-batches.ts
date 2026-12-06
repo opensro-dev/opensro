@@ -151,6 +151,12 @@ type RetainedBatch = {
 	// Members presented this frame, and those whose frame changed.
 	shown: number;
 	readonly dirty: Stream[];
+	// Where each member's frame sits in this batch's store, in floats. A
+	// stream in several batches sits at a different place in each: one
+	// offset on the stream was overwritten by the last batch laid out, and
+	// a dirty write into another batch landed out of bounds (live 12-06
+	// "RangeError: offset is out of bounds" in encodeRetained).
+	readonly at: Map<Stream, number>;
 	// Members that joined since the last dispatch.
 	readonly joined: Stream[];
 	binding: GPUBindGroup | undefined;
@@ -469,6 +475,7 @@ export function createParticleBatches( ports: BatchPorts ) {
 			packs: ports.materials.packs(),
 			shown: 0,
 			dirty: [],
+			at: new Map(),
 			joined: [],
 			binding: undefined,
 			bound: []
@@ -591,13 +598,30 @@ export function createParticleBatches( ports: BatchPorts ) {
 
 	The stream's frame into the batch's mirror, its table word with it. A
 	stream in several batches sits in each; it is clean once all took it.
+	False when the batch laid out no place for it or the frame outgrew its
+	place: the batch lays out again.
 	================
 	*/
-	function writeRetainedFrame( held: RetainedBatch, stream: Stream ) {
-		const at = stream.retainedAt;
+	function writeRetainedFrame( held: RetainedBatch, stream: Stream ): boolean {
+		const at = held.at.get( stream );
+		if ( at === undefined || at + stream.frame.length > held.store.floats().length ) return false;
 		held.store.floats().set( stream.frame, at );
 		held.store.words()[at + WORD_TABLE] = tableStart( stream );
 		held.store.mark( at, stream.frame.length );
+		return true;
+	}
+
+	/*
+	================
+	writeDirty
+
+	The changed members' frames; a member with no place lays the batch out.
+	================
+	*/
+	function writeDirty( held: RetainedBatch ) {
+		for ( const stream of held.dirty ) {
+			if ( !writeRetainedFrame( held, stream ) ) return layOut( held );
+		}
 	}
 
 	/*
@@ -615,15 +639,17 @@ export function createParticleBatches( ports: BatchPorts ) {
 		held.slots = 0;
 		let at = held.groups * GROUP_WORDS;
 		held.store.ensure( at + held.floats );
+		held.at.clear();
 		const words = held.store.words();
 		let group = 0;
 		for ( const stream of held.streams ) {
 			const size = streamSize( stream );
-			stream.retainedAt = at;
+			held.at.set( stream, at );
+			const start = at;
 			at += stream.frame.length;
 			held.slots += size;
 			for ( let offset = 0; offset < size; offset += WORKGROUP ) {
-				words[group++] = stream.retainedAt / VEC4_FLOATS;
+				words[group++] = start / VEC4_FLOATS;
 				words[group++] = held.page;
 				words[group++] = stream.outputStart;
 				words[group++] = offset;
@@ -695,7 +721,7 @@ export function createParticleBatches( ports: BatchPorts ) {
 		if ( !held.streams.length ) return dropRetained( held );
 		if ( held.packs !== ports.materials.packs() ) held.layoutDirty = true;
 		if ( held.layoutDirty ) layOut( held );
-		else for ( const stream of held.dirty ) writeRetainedFrame( held, stream );
+		else writeDirty( held );
 		held.dirty.length = 0;
 		ports.work?.noteUpload( held.store.upload() );
 		const target = ports.arenas.flush( encoder, held.arena ), tables = ports.materials.buffer( held.materials );

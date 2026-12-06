@@ -163,10 +163,8 @@ export type Stream = {
 	readonly retained: boolean;
 	frameDirty: boolean;
 	// The frame count (particle-batches.ts beginFrame) the stream last
-	// presented in its retained batch, and where its frame sits in that
-	// batch's resident store, in floats.
+	// presented in its retained batch.
 	shownFrame: number;
-	retainedAt: number;
 	// The graph state pages its rows read (particles.ts writeSources): it
 	// is a member of its arena's retained batch of each.
 	statePages: number[];
