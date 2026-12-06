@@ -22,6 +22,9 @@ export const FORTRESS_SERVICE_REPLY = 0xb1e1;
 // it at 0x1D..0x1F in the later dispatcher's numbering (#5880), which
 // the server already decodes and answers on this wire.
 const MAX_SERVICE_ACTION = 0x1f;
+// Between them sit the later doors the port does not speak (0x19..0x1C).
+const FIRST_UNSUPPORTED_ACTION = 0x19;
+const LAST_UNSUPPORTED_ACTION = 0x1c;
 const MIN_INT64 = "-9223372036854775808";
 const MAX_INT64 = "9223372036854775807";
 
@@ -106,6 +109,12 @@ export function fortressServiceRequest( request: FortressServiceRequest ): WireF
 	const action = request.action;
 	if ( !Number.isInteger( action ) || action < 0 || action > MAX_SERVICE_ACTION ) {
 		throw Error( "Invalid fortress request action" );
+	}
+	// 0x19..0x1C are the later dispatcher's own doors (the guild
+	// introduction, the GP history, the blessing): the port speaks
+	// none of them, so it composes none of them (#5880).
+	if ( action >= FIRST_UNSUPPORTED_ACTION && action <= LAST_UNSUPPORTED_ACTION ) {
+		throw Error( "Unsupported fortress request action" );
 	}
 	if ( action !== 0x0a ) uint( request.target, 4 );
 	uint( action, 1 );
@@ -218,6 +227,12 @@ export function fortressServiceReply( frame: WireFrame ): FortressServiceReply |
 	if ( result === 2 ) {
 		reply = { ...reply, error: u8() };
 	} else {
+		// A spoken action may answer with an empty body (0x16 dismisses);
+		// the doors the port does not speak (0x19..0x1C) may not, so they
+		// are not empty successes.
+		if ( action >= FIRST_UNSUPPORTED_ACTION && action <= LAST_UNSUPPORTED_ACTION ) {
+			throw Error( "Unsupported fortress reply action" );
+		}
 		switch ( action ) {
 			case 0:
 				reply = { ...reply, fortress: u32(), taxRate: view.getInt16( take( 2 ), true ), gold: i64() };
@@ -311,6 +326,9 @@ export function fortressServiceReply( frame: WireFrame ): FortressServiceReply |
 			}
 			case 0x1e:
 				reply = { ...reply, created: u8() !== 0 };
+				break;
+			case 0x1f:
+				// An entry answers nothing past the result.
 				break;
 		}
 	}
