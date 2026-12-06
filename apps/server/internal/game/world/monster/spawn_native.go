@@ -149,6 +149,11 @@ One row of the v1.188 server's spawn replace table. The winter event
 fills one: a nest spawn whose grade
 nibble is Grade may become Ref at grade NewGrade, RatePercent out of at
 least 100.
+
+SoloOnly is port-only, not native: the v1.188 roll matches the low
+nibble alone and keeps the party nibble, so a party champion becomes a
+party replacement. A SoloOnly row never matches a spawn carrying the
+party nibble; that spawn hatches as rolled.
 ================
 */
 type SpawnReplacement struct {
@@ -156,7 +161,12 @@ type SpawnReplacement struct {
 	Grade       uint8
 	NewGrade    uint8
 	RatePercent float32
+	SoloOnly    bool
 }
+
+// spawnPartyNibble is the spawn grade's party half (Grade: low nibble
+// monster grade, high nibble party).
+const spawnPartyNibble uint8 = 0xf0
 
 // spawnReplaceFloor is the replace roll's lowest span: a table whose rates
 // sum to 100 or less rolls out of 100.
@@ -193,7 +203,7 @@ func ApplySpawnReplacement(roll NativeSpawnRoll, rows []SpawnReplacement) (Monst
 	grade := roll.Grade()
 	reached := float32(0)
 	for _, row := range rows {
-		if grade&0x0f != row.Grade {
+		if grade&0x0f != row.Grade || row.SoloOnly && grade&spawnPartyNibble != 0 {
 			continue
 		}
 		reached += row.RatePercent
