@@ -672,6 +672,53 @@ func TestBehaviorQueueShrinkKeepsDrainedActors(t *testing.T) {
 
 /*
 ================
+TestBehaviorQueueShrinkRearmsEveryDrainedActor
+
+Re-arming every drained actor after the shrink lands each in its own
+row: no set indexes past the shrunk slice, no two actors share a row,
+byGID and slots stay in agreement, and the full set fires at its new
+dues (#5824's regression shape).
+================
+*/
+func TestBehaviorQueueShrinkRearmsEveryDrainedActor(t *testing.T) {
+	const actors, despawned = 9000, 6000
+	var q behaviorQueue
+	for gid := uint32(1); gid <= actors; gid++ {
+		q.set(gid, 0)
+	}
+	for gid := uint32(1); gid <= despawned; gid++ {
+		q.remove(gid)
+	}
+	if due := q.takeDue(0, nil); len(due) != actors-despawned {
+		t.Fatalf("drain fired %d, want %d", len(due), actors-despawned)
+	}
+	q.shrinkExcess()
+	for gid := uint32(despawned + 1); gid <= actors; gid++ {
+		q.set(gid, int64(gid))
+		slot, ok := q.byGID[gid]
+		if !ok || slot >= uint32(len(q.slots)) || q.slots[slot].gid != gid || !q.slots[slot].live {
+			t.Fatalf("gid %d landed outside its own row: slot %d of %d", gid, slot, len(q.slots))
+		}
+	}
+	if q.Len() != actors-despawned || len(q.slots) != actors-despawned {
+		t.Fatalf("queue holds %d actors in %d rows, want %d of each", q.Len(), len(q.slots), actors-despawned)
+	}
+	fired := make(map[uint32]bool, actors-despawned)
+	for _, ref := range q.takeDue(actors, nil) {
+		fired[ref.gid] = true
+	}
+	if len(fired) != actors-despawned {
+		t.Fatalf("drain fired %d actors, want %d", len(fired), actors-despawned)
+	}
+	for gid := uint32(despawned + 1); gid <= actors; gid++ {
+		if !fired[gid] {
+			t.Fatalf("gid %d never fired after its re-arm", gid)
+		}
+	}
+}
+
+/*
+================
 BenchmarkBehaviorQueueRescheduleUnchanged
 
 The commit-side reschedule pattern: rows already queued, each
