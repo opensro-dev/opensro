@@ -476,9 +476,23 @@
 			"after": "<sml2><font color=\"255,239,218,164\">[%s]</font> has asked to join your party.<br> Accept?</sml2>",
 			"why": "The Korean cell reads \"[%s] has requested to join the party. Will you accept?\"; the leader sees it about an applicant, so \"You have successfully joined this party\" told the leader the opposite (#3677)."
 		},
+		"UIIT_STT_PARTY_EXP_METHOD": {
+			"before": "Acuqire experience point",
+			"after": "Acquire experience points"
+		},
+		"UIIT_STT_PARTY_EXP_SELF": {
+			"before": "Exp Distribution",
+			"after": "Exp Not Shared",
+			"why": "The Korean cell reads \"each member gets their own experience\" (경험치 각자취득), the opposite of UIIT_STT_PARTY_EXP_SHARE's \"Exp Auto Share\"; \"Distribution\" read as sharing to players (owner, 2026-12-06)."
+		},
 		"UIIT_STT_PARTY_INFO": {
 			"before": "Party informaiton",
 			"after": "Party information"
+		},
+		"UIIT_STT_PARTY_ITEM_SELF": {
+			"before": "Item Distribution",
+			"after": "Item Not Shared",
+			"why": "The Korean cell reads \"each member keeps their own items\" (아이템 각자취득), the opposite of UIIT_STT_PARTY_ITEM_SHARE's \"Item Auto Share\"; \"Distribution\" read as sharing to players (owner, 2026-12-06)."
 		},
 		"UIIT_STT_PARTY_PROPOSAL_ASK": {
 			"before": "Party application success. Will you accept it?",
