@@ -550,6 +550,7 @@ export async function buildCrowdVatAssets( options = {} ) {
 	return {
 		built: result.built,
 		reused: result.reused,
+		linked: result.linked,
 		failed: result.failed,
 		precision: result.precision,
 		assetCount: result.assetCount
