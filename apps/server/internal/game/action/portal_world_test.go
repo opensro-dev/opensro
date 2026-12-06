@@ -62,19 +62,45 @@ The fortress fixture over a given monster template.
 */
 func fortressFixtureWithPopulation(t *testing.T, gateRef uint32, template monster.Template) (*Runtime, *enterworld.Character, *fakeClock) {
 	t.Helper()
-	// The fixture's world is Jangan's alone. The fortress set the portal
-	// catalog serves follows the machine's fortress switches (monster's
-	// later_fortresses.go) and the imported rows of the data build it
-	// resolves, and a second served fortress holds the structure restore
-	// shut (fortress_persist.go asks every served world to stand), so a
-	// machine with a later fortress on failed the demolition tests with
-	// a 0x282B that blamed the barricade (#5873). Pin the switches to
-	// the native set; tests of a later fortress set their own (the
-	// Constantinople application test replaces the authority outright).
+	pinNativeFortressSet(t)
+	return buildFortressFixture(t, gateRef, template)
+}
+
+/*
+================
+pinNativeFortressSet
+
+The fixture's world is Jangan's alone. The fortress set the portal
+catalog serves follows the machine's fortress switches (monster's
+later_fortresses.go) and the imported rows of the data build it
+resolves, and a second served fortress holds the structure restore
+shut (fortress_persist.go asks every served world to stand), so a
+machine with a later fortress on failed the demolition tests with
+a 0x282B that blamed the barricade (#5873). Pin the switches to
+the native set; tests of a later fortress set their own (the
+Constantinople application test replaces the authority outright).
+================
+*/
+func pinNativeFortressSet(t *testing.T) {
+	t.Helper()
 	t.Setenv(monster.EnvJanganFortress, "on")
 	t.Setenv(monster.EnvBanditFortress, "off")
 	t.Setenv(monster.EnvHotanFortress, "off")
 	t.Setenv(monster.EnvConstantinople, "off")
+}
+
+/*
+================
+buildFortressFixture
+
+The fortress fixture over a given monster template, with the fortress
+switches left to the caller. The switched-off registration test sets
+its own set; every other caller goes through
+fortressFixtureWithPopulation and its native pin.
+================
+*/
+func buildFortressFixture(t *testing.T, gateRef uint32, template monster.Template) (*Runtime, *enterworld.Character, *fakeClock) {
+	t.Helper()
 	clientdata.RequireGameData(t)
 	rt, c, clock, _ := returnFixture(t, 30000)
 	rt.Monsters = simulation.NewMonsterState(template)
@@ -577,7 +603,10 @@ default), the same gate enters.
 */
 func TestASwitchedOffFortressIsNotRegistered(t *testing.T) {
 	t.Setenv(monster.EnvJanganFortress, "off")
-	rt, c, _ := fortressFixtureWithClock(t, testFieldFortGate)
+	t.Setenv(monster.EnvBanditFortress, "off")
+	t.Setenv(monster.EnvHotanFortress, "off")
+	t.Setenv(monster.EnvConstantinople, "off")
+	rt, c, _ := buildFortressFixture(t, testFieldFortGate, monster.TemplateFromParts(nil, nil))
 	if rt.Fortresses.Serves() {
 		t.Fatalf("jangan off: fortresses served %+v", rt.Fortresses.Records(testDivision))
 	}
