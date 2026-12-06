@@ -3,12 +3,14 @@
 
 premiumupgrade_test.go - the port-only premium upgrade (SRO_PREMIUM_UPGRADE)
 
-With the flag on, any premium used while another runs replaces it,
-whatever its grade or family (owner 2026-12-03: players switch over;
-#1624 and #3146 allowed only a higher grade): the old ticket's
-remaining time moves the new ticket's end later, its board row ends,
-the new clock restarts today's grant. Off (default) keeps the native
-0x1894 refusal for every premium while one runs.
+With the flag on, a premium used while another runs replaces it
+(owner 2026-12-03: players switch over; #1624 and #3146 allowed only
+a higher grade): the old ticket's remaining time moves the new
+ticket's end later, its board row ends, the new clock restarts
+today's grant. A weaker ticket never cancels a stronger one, though:
+below the running grade the native refusal stands (owner 2026-12-07,
+#5962). Off (default) keeps the native 0x1894 refusal for every
+premium while one runs.
 
 ===========================================================================
 */
@@ -173,14 +175,17 @@ func TestPremiumUpgradeReplacesWithAHigherGrade(t *testing.T) {
 
 /*
 ================
-TestPremiumSwitchOverTakesEqualAndLowerGrades
+TestPremiumSwitchOverTakesEqualButNotLowerGrades
 
-The switch-over: a second ticket of the same grade, then a lower one,
-each replace the running premium and inherit its remaining time, so a
-switch never loses paid time. Flag off, both keep the native refusal.
+The switch-over: a second ticket of the same grade replaces the
+running premium and inherits its remaining time, so an equal switch
+never loses paid time. A lower grade (the 1-day ticket over the
+4-week one, same daily allotment, shorter course) keeps the native
+refusal instead: a weaker scroll must not cancel a stronger premium
+(owner 2026-12-07, #5962). Flag off, both keep the native refusal.
 ================
 */
-func TestPremiumSwitchOverTakesEqualAndLowerGrades(t *testing.T) {
+func TestPremiumSwitchOverTakesEqualButNotLowerGrades(t *testing.T) {
 	rt, c, clock := premiumUpgradeRuntime(t, true, gold1D, gold4W)
 	holdTicket(c, 25, gold4W)
 	holdTicket(c, 26, gold4W)
@@ -194,10 +199,8 @@ func TestPremiumSwitchOverTakesEqualAndLowerGrades(t *testing.T) {
 	}
 	// Four weeks fresh plus the three weeks the first ticket had left.
 	assertPremiumEnds(t, c, gold4W, clock.NowMs()+(2419200+1814400)*1000)
-	if out := useTicket(t, rt, c, 27, gold1D); out.Frames[0].Payload[0] != wire.ResultSuccess {
-		t.Fatalf("lower grade = %+v / %q", out.Frames, out.DiagnosticRefusal)
-	}
-	assertPremiumEnds(t, c, gold1D, clock.NowMs()+(86400+2419200+1814400)*1000)
+	assertItemUseRefusedUnchanged(t, rt, c, premiumUsePayload(27, gold1D), errCodePremiumActive)
+	assertPremiumEnds(t, c, gold4W, clock.NowMs()+(2419200+1814400)*1000)
 
 	rt, c, _ = premiumUpgradeRuntime(t, false, gold1D, gold4W)
 	holdTicket(c, 25, gold4W)
@@ -262,11 +265,12 @@ func TestPremiumSwitchOverCrossesFromFullToSkill(t *testing.T) {
 ================
 TestPremiumUpgradeCrossesFromSkillToFullPremium
 
-The #3146 crossing: with the flag on, a full premium used over a
-running skill-only ticket replaces it on the #1624 terms (remaining
-time credited, clock restarts in full) at any grade, so even a 1-day
-premium frees the 4-week skill ticket's owner; with the flag off the
-native 0x1894 refusal stands.
+The #3146 crossing: with the flag on, an equal-grade full premium
+used over a running skill-only ticket replaces it on the #1624 terms
+(remaining time credited, clock restarts in full). A lower grade no
+longer crosses in either direction - the weaker ticket keeps the
+native refusal and the running one stands (#5962); with the flag off
+the refusal stands for every use.
 ================
 */
 func TestPremiumUpgradeCrossesFromSkillToFullPremium(t *testing.T) {
@@ -301,20 +305,21 @@ func TestPremiumUpgradeCrossesFromSkillToFullPremium(t *testing.T) {
 	if exp, _ := paramJobRewardBonus(c, 1000, 0, now); exp != 2000 {
 		t.Fatalf("bonus after crossing = %d, want doubled", exp)
 	}
-	// A lower grade switches over after a crossing too.
-	if out := useTicket(t, rt, c, 27, gold1D); out.Frames[0].Payload[0] != wire.ResultSuccess {
-		t.Fatalf("lower grade after crossing = %+v / %q", out.Frames, out.DiagnosticRefusal)
-	}
+	// A lower grade no longer switches over after a crossing (#5962):
+	// the refusal leaves the crossed-to premium exactly as it stood.
+	assertItemUseRefusedUnchanged(t, rt, c, premiumUsePayload(27, gold1D), errCodePremiumActive)
+	assertPremiumEnds(t, c, gold4W, now+(2419200+2419200)*1000)
 
-	// A lower-grade full premium frees a longer skill ticket too.
-	rt, c, _ = premiumUpgradeRuntime(t, true, skill4W, gold1D)
+	// Nor does a lower-grade full premium free a longer skill ticket.
+	rt, c, clock = premiumUpgradeRuntime(t, true, skill4W, gold1D)
 	holdTicket(c, 25, skill4W)
 	holdTicket(c, 26, gold1D)
 	if out := useTicket(t, rt, c, 25, skill4W); out.Frames[0].Payload[0] != wire.ResultSuccess {
 		t.Fatalf("skill ticket = %+v", out.Frames)
 	}
-	if out := useTicket(t, rt, c, 26, gold1D); out.Frames[0].Payload[0] != wire.ResultSuccess {
-		t.Fatalf("short premium over skill ticket = %+v / %q", out.Frames, out.DiagnosticRefusal)
+	assertItemUseRefusedUnchanged(t, rt, c, premiumUsePayload(26, gold1D), errCodePremiumActive)
+	if c.PremiumClock == nil || c.PremiumClock.ItemRefObjID != skill4W.RefObjID || !premiumRunning(c, clock.NowMs()) {
+		t.Fatalf("the weaker ticket moved the running skill ticket: %+v", c.PremiumClock)
 	}
 
 	// Flag off, the same use keeps the native refusal and the skill
@@ -538,6 +543,47 @@ func TestPremiumSwitchOverPlusOverPlusOnShippedData(t *testing.T) {
 		// The first package's buff left with its ticket: one hand, not two.
 		if len(c.TimedSkillJobs) != 1 {
 			t.Fatalf("timed buffs after the switch = %+v, want only the second package's", c.TimedSkillJobs)
+		}
+	}
+}
+
+/*
+================
+TestPremiumUpgradeWeakerOverPlusRefusedOnShippedData
+
+Owner 2026-12-07 (#5962): a weaker scroll must not cancel a stronger
+premium. With the flag on, the shipped 1-day Gold Time ticket used
+while a Premium Plus runs keeps the native refusal: nothing is
+consumed and the Plus runs on untouched.
+================
+*/
+func TestPremiumUpgradeWeakerOverPlusRefusedOnShippedData(t *testing.T) {
+	rt, c, clock, _ := goldTimeRuntime(t)
+	rt.PremiumUpgrade = true
+	plus, found := rt.deps.ItemReferences().ItemRefByCodename("ITEM_MALL_PREMIUM_GLOBAL_GOLDTIME_PLUS")
+	if !found {
+		t.Fatal("shipped Premium Plus package missing")
+	}
+	inner, found := rt.deps.ItemReferences().ItemRefByCodename("ITEM_PRE_GOLTAM_4W_PLUS")
+	if !found {
+		t.Fatal("shipped Premium Plus ticket missing")
+	}
+	oneDay, found := rt.deps.ItemReferences().ItemRefByCodename("ITEM_MALL_GOLD_TIME_SERVICE_TICKET_1D")
+	if !found {
+		t.Fatal("shipped 1-day Gold Time ticket missing")
+	}
+	holdPackage(c, 41, plus)
+	holdTicket(c, 42, oneDay)
+	if out := rt.HandleItemUse(testDivision, c, premiumUsePayload(41, plus)); out.Frames[0].Payload[0] != wire.ResultSuccess {
+		t.Fatalf("Premium Plus = %+v / %q", out.Frames, out.DiagnosticRefusal)
+	}
+	assertItemUseRefusedUnchanged(t, rt, c, premiumUsePayload(42, oneDay), errCodePremiumActive)
+	if c.PremiumClock == nil || c.PremiumClock.ItemRefObjID != inner.RefObjID || !premiumRunning(c, clock.NowMs()) {
+		t.Fatalf("the weaker ticket moved the running Premium Plus: %+v", c.PremiumClock)
+	}
+	for _, job := range c.ParamJobs {
+		if job.Param == paramPremiumExpRate && job.ItemRefObjID != inner.RefObjID {
+			t.Fatalf("premium keeper after refusal = %+v, want only the Plus ticket's", job)
 		}
 	}
 }

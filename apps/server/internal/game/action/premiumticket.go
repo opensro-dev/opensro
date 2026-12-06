@@ -34,10 +34,11 @@ import (
 )
 
 // EnvPremiumUpgrade turns the port-only premium switch-over on ("on",
-// "1", "true"): any premium used while another runs replaces it and
+// "1", "true"): a premium used while another runs replaces it and
 // inherits its remaining time (premiumUpgradePlan), instead of the
-// native 0x1894 refusal. Default off is native (#1624, #3146, owner
-// 2026-12-03: players switch over).
+// native 0x1894 refusal - unless the new ticket is the weaker grade,
+// which keeps the refusal (owner 2026-12-07, #5962). Default off is
+// native (#1624, #3146, owner 2026-12-03: players switch over).
 const EnvPremiumUpgrade = "SRO_PREMIUM_UPGRADE"
 
 /*
@@ -137,26 +138,63 @@ func (rt *Runtime) runningPremium(c *enterworld.Character, nowMs int64) (*enterw
 
 /*
 ================
+premiumTicketGrade
+
+A premium ticket's grade: its daily allotment (Param3, milliseconds)
+first, then its course (Param1, seconds). Every shipped ticket's keeper
+rates are 100, so the allotment and the course are what make one
+ticket stronger than another (premiumupgrade_test.go).
+================
+*/
+func premiumTicketGrade(ref *enterworld.ItemRef) (dailyMs int64, seconds int64) {
+	daily, _ := ref.NativeFields.Lookup("itemParam3_2a4")
+	course, _ := ref.NativeFields.Lookup("itemParam1_29c")
+	return int64(daily), int64(course)
+}
+
+/*
+================
+premiumGradeBelow
+
+True when the incoming ticket is the weaker grade and so must not
+cancel the running one: a smaller daily allotment, or the same
+allotment over a shorter course. Equal is not weaker.
+================
+*/
+func premiumGradeBelow(incoming *enterworld.ItemRef, running *enterworld.ItemRef) bool {
+	inDaily, inSeconds := premiumTicketGrade(incoming)
+	runDaily, runSeconds := premiumTicketGrade(running)
+	if inDaily != runDaily {
+		return inDaily < runDaily
+	}
+	return inSeconds < runSeconds
+}
+
+/*
+================
 premiumUpgradePlan
 
 Port-only, not native (SRO_PREMIUM_UPGRADE): native refuses every
 premium ticket while one runs (0x1894; the item-use handler's cases 3
 and 4 and the package entry, 0049c2b0). With the flag on a player may
-switch over: any premium used while another runs replaces it, whatever
-its grade or family, and the replaced ticket's unused time is credited
-onto the new one (creditPremiumPlan), so a switch never costs paid time
-(owner 2026-12-03, Discord report "the yellow hand won't let me activate
-Premium Plus"; #1624 and #3146 allowed only a higher grade). Returns the
-running ticket to retire, or nil when the native refusal stands (flag
-off, or a running keeper whose ticket no longer resolves).
+switch over: a premium used while another runs replaces it and the
+replaced ticket's unused time is credited onto the new one
+(creditPremiumPlan), so a switch never costs paid time (owner
+2026-12-03, Discord report "the yellow hand won't let me activate
+Premium Plus"; #1624 and #3146 allowed only a higher grade). A weaker
+ticket never cancels a stronger one, though: below the running grade
+the native refusal stands and nothing is consumed (owner 2026-12-07,
+#5962). Returns the running ticket to retire, or nil when the native
+refusal stands (flag off, a weaker incoming ticket, or a running keeper
+whose ticket no longer resolves).
 ================
 */
-func (rt *Runtime) premiumUpgradePlan(c *enterworld.Character, nowMs int64) *enterworld.ItemRef {
+func (rt *Runtime) premiumUpgradePlan(c *enterworld.Character, nowMs int64, incoming *enterworld.ItemRef) *enterworld.ItemRef {
 	if !rt.PremiumUpgrade {
 		return nil
 	}
 	running, ok := rt.runningPremium(c, nowMs)
-	if !ok {
+	if !ok || premiumGradeBelow(incoming, running) {
 		return nil
 	}
 	return running
@@ -269,7 +307,7 @@ func (rt *Runtime) usePremiumTicket(use skillItemUse, c *enterworld.Character, t
 	// (premiumUpgradePlan). Off: any running premium refuses (0x1894).
 	var replaced *enterworld.ItemRef
 	if premiumRunning(c, use.nowMs) {
-		replaced = rt.premiumUpgradePlan(c, use.nowMs)
+		replaced = rt.premiumUpgradePlan(c, use.nowMs, use.ref)
 		if replaced == nil {
 			*result = itemUseFailure(errCodePremiumActive)
 			return false
