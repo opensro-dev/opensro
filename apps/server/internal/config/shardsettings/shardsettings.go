@@ -276,6 +276,7 @@ var Settings = []Setting{
 	// server read the same switch. Not a catalogue setting: the map
 	// adds no monsters. "off" is native.
 	{Env: "SRO_STYRIA_CLASH", NomadVar: "styria_clash", Default: "off"},
+	{Env: "SRO_STYRIA_CLASH_SCHEDULE", NomadVar: "styria_clash_schedule", Default: "daily"},
 	// Port-only, not native: the Battle Arena (#3910): the Score, Flag
 	// and Occupy regions' terrain and navmesh from the v1.696 client at
 	// build time, and the server's registration, matches, rewards and

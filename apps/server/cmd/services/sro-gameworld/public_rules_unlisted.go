@@ -119,8 +119,9 @@ var unlistedSettings = map[string]string{
 	// behind the same switch - the arena manager takes applications
 	// and matches move to world 107. The registration and score
 	// screens are the epic's last slice, so the setting is stated.
-	"SRO_REFERRALS":    "the website's referral page shows its own numbers from the referral route",
-	"SRO_STYRIA_CLASH": "Styria Clash: the arena ground (build) and its match engine; players cannot reach it until #3648",
+	"SRO_REFERRALS":             "the website's referral page shows its own numbers from the referral route",
+	"SRO_STYRIA_CLASH":          "Styria Clash: the arena ground (build) and its match engine; players cannot reach it until #3648",
+	"SRO_STYRIA_CLASH_SCHEDULE": "Styria Clash schedule: daily (a 10-minute sign-up before one UTC start) or queue (sign up any time; a match starts 60 s after both sides can field); reaches players with #3648",
 	// The Cave of Discipline (#5726): slice 1 registers the dungeon
 	// world behind the switch; players cannot reach it until the
 	// manager doors land.

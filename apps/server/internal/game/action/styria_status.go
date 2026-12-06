@@ -98,6 +98,12 @@ func (rt *Runtime) styriaStatusFor(division string, character *enterworld.Charac
 	rt.styria.mu.Unlock()
 
 	settings := rt.styriaSettings()
+	if settings.Queue {
+		// The open queue has no window: the clock is the gathering
+		// countdown, and none runs until both sides can field.
+		status.NextStartMs = rt.styriaQueueStart(division)
+		return status
+	}
 	for _, start := range settings.nearStarts(time.UnixMilli(nowMs)) {
 		if start.UnixMilli() > nowMs {
 			status.NextStartMs = start.UnixMilli()

@@ -87,12 +87,15 @@ StyriaSettings
 
 The Styria Clash schedule: the daily start as a UTC minute of day
 and the smallest side that starts a match. The zero value is the
-port default (20:00 UTC, one per side).
+port default (20:00 UTC, one per side). Queue swaps the daily window
+for the open queue (styria_queue.go); the start minute then goes
+unused.
 ================
 */
 type StyriaSettings struct {
 	StartMinuteOfDay int
 	MinPerSide       int
+	Queue            bool
 }
 
 /*
@@ -135,6 +138,14 @@ func StyriaSettingsFromEnv() (StyriaSettings, error) {
 				EnvStyriaMinPerSide, 1, styriaMinPerSideCeiling, value)
 		}
 		settings.MinPerSide = minimum
+	}
+	switch value := strings.TrimSpace(os.Getenv(EnvStyriaSchedule)); value {
+	case "", styriaScheduleDaily:
+	case styriaScheduleQueue:
+		settings.Queue = true
+	default:
+		return StyriaSettings{}, fmt.Errorf("%s must be %q or %q, got %q",
+			EnvStyriaSchedule, styriaScheduleDaily, styriaScheduleQueue, value)
 	}
 	return settings, nil
 }
@@ -191,6 +202,9 @@ minutes fall on the day before it (a start before 00:10 UTC).
 ================
 */
 func (s StyriaSettings) participationOpen(now time.Time) bool {
+	if s.Queue {
+		return true
+	}
 	for _, start := range s.nearStarts(now) {
 		if !now.Before(start.Add(-styriaParticipationMinutes*time.Minute)) && now.Before(start) {
 			return true
@@ -284,6 +298,10 @@ type styriaEvent struct {
 	// snapshot bytes pushed per viewer (styria_status.go).
 	matchSeq   uint32
 	statusSent map[string][]byte
+
+	// gatherUntil is the open queue's countdown end per division
+	// (styria_queue.go); empty under the daily schedule.
+	gatherUntil map[string]int64
 }
 
 /*
@@ -314,6 +332,7 @@ func (rt *Runtime) ConfigureStyria(value string) {
 		registrants: make(map[string]StyriaRegistrant),
 		matches:     make(map[string]*styriaMatch),
 		statusSent:  make(map[string][]byte),
+		gatherUntil: make(map[string]int64),
 	}
 }
 
@@ -494,8 +513,11 @@ func (rt *Runtime) advanceStyriaClash(nowMs int64) []simulation.DivisionFrames {
 	event.mu.Unlock()
 
 	settings := rt.styriaSettings()
+	if settings.Queue {
+		rt.styriaAdvanceQueue(nowMs)
+	}
 	for _, start := range settings.nearStarts(time.UnixMilli(nowMs)) {
-		if previous < start.UnixMilli() && start.UnixMilli() <= nowMs {
+		if !settings.Queue && previous < start.UnixMilli() && start.UnixMilli() <= nowMs {
 			rt.styriaStartMatches(start)
 		}
 	}
