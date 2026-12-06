@@ -56,6 +56,16 @@ test("an unchanged projection is kept with its recorded files", async ( t ) => {
 	assert.deepEqual( await keptProjection( outputRoot, KEY, [ OUTPUT_NAME ], memoRoot ), { files: FILES } );
 });
 
+test("the memo's digests live in the one shared hash cache, not beside its records", async ( t ) => {
+	const { memoRoot, outputRoot } = await withProjection( t );
+	await keptProjection( outputRoot, KEY, [ OUTPUT_NAME ], memoRoot );
+	const names = await readdir( memoRoot );
+	assert.ok(
+		!names.includes( "file-hash-cache.json" ),
+		`the memo root holds its own hash cache: ${names.join( ", " )}`
+	);
+});
+
 test("each moved part names itself", async ( t ) => {
 	const { root, memoRoot, outputRoot, input } = await withProjection( t );
 	const why = async ( key, listing = [ OUTPUT_NAME ] ) =>
@@ -114,8 +124,8 @@ test("a build keeps its own record and sweeps other roots' idle ones", async ( t
 	const removed = await sweepProjectionRecords( outputRoot, memoRoot );
 	assert.equal( removed.length, 1, "the idle staging record goes" );
 	const left = await readdir( memoRoot );
-	assert.ok( left.includes( "file-hash-cache.json" ), "the hash cache is never swept here" );
+	assert.equal( left.length, 1, "only the caller's record stays: the memo root holds no hash cache file" );
 	assert.deepEqual( await keptProjection( outputRoot, KEY, [ OUTPUT_NAME ], memoRoot ), { files: FILES } );
-	const own = left.find( name => name !== "file-hash-cache.json" );
+	const own = left[0];
 	assert.ok( (await stat( path.join( memoRoot, own ) )).mtimeMs > old.getTime(), "the own record is marked used" );
 });

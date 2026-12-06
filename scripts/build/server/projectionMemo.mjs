@@ -19,6 +19,9 @@ After a run, the record holds, per output root:
   (graph/readDigests.mjs), outside the temporary tree it wrote;
 - files: the manifest's file list, and each output file's size and
   mtime as published.
+The reads' digests come from the build's one hash cache
+(shared/fileHashCache.mjs, opened at its shared file): the memo keeps
+records, never a hash cache file of its own (#5038 step 4).
 The next build keeps the published tree while all three hold and the
 output folder holds exactly those files: it writes only the new manifest
 and the archive. Anything else runs the projection and says which part
@@ -49,8 +52,6 @@ const MEMO_FORMAT = "sro-server-projection-memo";
 // v2: the settings it read replace the build knobs' hash.
 const MEMO_VERSION = 2;
 const MEMO_ROOT = buildStatePath( "server-projection-memo" );
-// The memo's own hash cache, beside its records.
-const HASH_CACHE_NAME = "file-hash-cache.json";
 // The module whose exports build the projected tree and describe it.
 const PROJECTION_MODULE = fileURLToPath( new URL( "./buildServerGameDataBundle.mjs", import.meta.url ) );
 const PROJECTION_EXPORTS = [ "projectServerTree", "describeProjectionFiles" ];
@@ -96,7 +97,7 @@ export async function keptProjection( outputRoot, key, listing, memoRoot = MEMO_
 	const record = await readJsonOrUndefined( recordPath( outputRoot, memoRoot ) );
 	if ( record?.format !== MEMO_FORMAT || record.version !== MEMO_VERSION ) return { why: "no record" };
 	if ( record.code !== key.code ) return { why: "code changed" };
-	const hashCache = await openFileHashCache( path.join( memoRoot, HASH_CACHE_NAME ) );
+	const hashCache = await openFileHashCache();
 	const moved = await movedRead( record.reads, hashCache );
 	await hashCache.save();
 	if ( moved ) return { why: "read changed: " + moved };
@@ -177,7 +178,7 @@ digests now, and the published files' signatures.
 ================
 */
 export async function recordProjection( outputRoot, key, { reads, files }, memoRoot = MEMO_ROOT ) {
-	const hashCache = await openFileHashCache( path.join( memoRoot, HASH_CACHE_NAME ) );
+	const hashCache = await openFileHashCache();
 	const digests = await readDigests( reads, hashCache );
 	await hashCache.save();
 	const names = files.map( file => file.path ).filter( name => name !== MANIFEST_NAME );
@@ -196,14 +197,15 @@ export async function recordProjection( outputRoot, key, { reads, files }, memoR
 sweepProjectionRecords
 
 Marks outputRoot's record used and removes every other record idle past
-the shared retention (cacheRetention.mjs). The memo's hash cache is never
-swept here. Returns the removed names.
+the shared retention (cacheRetention.mjs). The folder holds records
+only, so every .json but the caller's own is sweepable. Returns the
+removed names.
 ================
 */
 export async function sweepProjectionRecords( outputRoot, memoRoot = MEMO_ROOT, now = Date.now() ) {
 	const own = path.basename( recordPath( outputRoot, memoRoot ) );
 	return removeIdleEntries( memoRoot, {
-		accept: name => name.endsWith( ".json" ) && name !== HASH_CACHE_NAME,
+		accept: name => name.endsWith( ".json" ),
 		keep: name => name === own,
 		touchKept: true,
 		now
