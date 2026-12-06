@@ -389,3 +389,59 @@ func TestShippedTemplateCanary(t *testing.T) {
 		t.Fatalf("dungeon-region nest rows = %d, want 172", dungeonRows)
 	}
 }
+
+/*
+================
+TestShippedTemplateCarriesAISkillBindings
+
+Slice 2 of #5697 over the same shipped population: no nest carries a
+timer binding in its slots, every carried binding keys to its own
+nest's tactics in the table's authored order, and Ivy's nest carries
+her resolved 50-percent attack.
+================
+*/
+func TestShippedTemplateCarriesAISkillBindings(t *testing.T) {
+	dir := ""
+	for _, candidate := range []string{
+		clientdata.RetailTextdataDir(t),
+	} {
+		if _, err := os.Stat(filepath.Join(candidate, "npcpos.txt")); err == nil {
+			dir = candidate
+			break
+		}
+	}
+	if dir == "" {
+		t.Skip("shipped textdata not present in this checkout")
+	}
+
+	template := LoadTemplate(dir)
+	ivyNests := 0
+	for _, nest := range template.Nests {
+		lastOffset := uint64(0)
+		for _, binding := range nest.ConditionalSkills {
+			if binding == (ConditionalSkill{}) {
+				continue
+			}
+			if binding.ConditionType != 0 {
+				t.Fatalf("nest %s carries a timer binding into the health-band slots: %+v", template.Refs[nest.RefObjID].Codename, binding)
+			}
+			if binding.SourceOffset <= lastOffset {
+				t.Fatalf("nest %s bindings lost the authored order: %+v", template.Refs[nest.RefObjID].Codename, binding)
+			}
+			lastOffset = binding.SourceOffset
+			if binding.TacticsID != nest.Controls.ID {
+				t.Fatalf("nest bindings keyed by tactics %d ride tactics %d", binding.TacticsID, nest.Controls.ID)
+			}
+		}
+		if nest.RetailEvidence && nest.Controls.ID == 26600 {
+			ivyNests++
+			first := nest.ConditionalSkills[0]
+			if first.Codename != "MSKILL_AM_IVY_ATTACK05" || first.SkillID != 10522 || first.Data != 50 {
+				t.Fatalf("Ivy nest binding = %+v, want her resolved 50-percent attack", first)
+			}
+		}
+	}
+	if ivyNests == 0 {
+		t.Fatal("no evidence nest carries Ivy's tactics 26600")
+	}
+}

@@ -41,9 +41,13 @@ type NestRow struct {
 	NestID uint32
 	// WorldCode joins the source hive's GameWorldID to the authored world
 	// definition by name; numeric IDs from another version are not portable.
-	WorldCode         string
-	Controls          TacticsControls
-	HasControls       bool
+	WorldCode   string
+	Controls    TacticsControls
+	HasControls bool
+	// ConditionalSkills are the nest tactics' health-band AI-skill
+	// bindings (nestConditionalSkills, ai_skills.go); a promoted
+	// champion instance carries its champion tactics' bindings
+	// instead (PromoteToChampionTactics).
 	ConditionalSkills [8]ConditionalSkill
 	TargetPolicy      uint8 // native tactics+20: 0 retain, 1 latest, 2 scored
 	SpawnPoint
@@ -159,6 +163,11 @@ func (nest NestRow) PromoteToChampionTactics(rarity uint8) NestRow {
 	nest.NativeTacticsFlags = nest.ChampionTactics.NativeTacticsFlags
 	nest.TargetPolicy = nest.ChampionTactics.TargetPolicy
 	nest.Controls, nest.HasControls = nest.ChampionTactics.Controls, nest.ChampionTactics.HasControls
+	if nest.ChampionTactics.HasControls {
+		// The bindings are tactics-owned like the controls: the
+		// promoted row fires its own tactics' health-band skills.
+		nest.ConditionalSkills = nestConditionalSkills(nest.ChampionTactics.Controls.ID)
+	}
 	return nest
 }
 
@@ -260,6 +269,7 @@ func LoadTemplate(textdataDir string) Template {
 			nest.SpawnType = evidence.SpawnType
 			if controls, ok := populationTacticsControls[evidenceKey(ref.Codename, point.RegionID, point.X, point.Y, point.Z)]; ok {
 				nest.Controls, nest.HasControls = controls.Normal, true
+				nest.ConditionalSkills = nestConditionalSkills(nest.Controls.ID)
 				if nest.HasChampionTactics && controls.HasChampion {
 					nest.ChampionTactics.Controls, nest.ChampionTactics.HasControls = controls.Champion, true
 				}
