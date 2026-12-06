@@ -35,6 +35,7 @@ import (
 	"opensro.online/server/internal/game/social/shadowmute"
 	"opensro.online/server/internal/game/tunables"
 	"opensro.online/server/internal/game/world/battlearena"
+	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/game/world/styria"
 	"opensro.online/server/internal/game/world/temple"
@@ -282,6 +283,8 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	if err = applyLevelCap(stats); err != nil {
 		return err
 	}
+	// Content above the max warns at boot and stays (#5013).
+	warnUnreachableContent(stats.LevelLimit, definitions.All(), monster.ArabiaEnabled())
 	// Guild GP hunting accrual (issue #4051): the SP mint notes each
 	// whole SP into the tracker; the tick drains it through the credit
 	// door and session close credits the remainder while still guilded.

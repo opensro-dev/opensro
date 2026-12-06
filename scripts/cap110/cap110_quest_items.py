@@ -10,9 +10,10 @@ that the native v1.150 item table lacks. This tool imports their rows from the
 later (VSRO) client into an item shard of their own and merges their names.
 
 The items are plain game data of the cap-110 expansion, so they follow the
-item switch and the level cap, not the quest switch: they are built when
-SRO_CAP110_ITEMS is on and SRO_LEVEL_CAP is 110, whether or not the quests
-themselves are (SRO_CAP110_QUESTS owns only the availability of the quests).
+item switch and the max level, not the quest switch: they are built when
+SRO_CAP110_ITEMS is on and the max level reaches the Alexandria steps
+(105 and up, #5013), whether or not the quests themselves are
+(SRO_CAP110_QUESTS owns only the availability of the quests).
 Off, the tool removes what a previous on build left, so a reused variant
 cannot retain it.
 
@@ -42,6 +43,10 @@ from content import variant_tables
 from core import game_tree
 from core.atomic_write import write_atomically
 
+# The first Alexandria chain level these items serve (the Alexandria steps
+# open at 105, cap110_quest_tables.py): they import once a character can
+# reach it.
+FIRST_CHAIN_LEVEL = 105
 MARKER = ".opensro-cap110-quest-items.json"
 OUTPUT_SHARD = "itemdata_110002.txt"
 FORMAT = "opensro-cap110-quest-items-v1"
@@ -53,10 +58,11 @@ QUEST_ITEM_KIND = ("3", "3", "9", "0")
 # ================
 # enabled
 #
-# The item switch and the expansion level cap; the quest switch is not asked.
+# The item switch and the max level at the Alexandria band; the quest
+# switch is not asked.
 # ================
 def enabled(env=None):
-	return item_import.enabled(env) and variant_gates.gate_level_cap(env) == variant_gates.EXPANSION_LEVEL_CAP
+	return item_import.enabled(env) and variant_gates.max_level(env) >= FIRST_CHAIN_LEVEL
 
 
 # ================

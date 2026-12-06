@@ -151,7 +151,7 @@ func publicRules(items *action.Runtime) publicstats.RulesResponse {
 				Now: fmt.Sprintf("AI traders, hunters and thieves use the three-town highway. Nearby Hunters can escort recruiting Traders for gold, staying close for nearly the whole run, with at most %d paid deliveries per Hunter per UTC day; hiring an AI agent costs %s gold.",
 					caravanai.MaxPaidEscortsPerDay, caravanai.GoldText(caravanCfg.HireFeeGold)),
 				Why: "Populates the trade roads with optional job encounters."},
-			{Flag: progression.EnvLevelCap, On: levelCap == progression.Degree10LevelCap || levelCap == progression.ExpansionLevelCap,
+			{Flag: progression.EnvMaxLevel, On: levelCap > progression.LevelCap,
 				Native: "The character level cap is 90.",
 				Now:    fmt.Sprintf("The character level cap is %d, using the installed v1.150 experience curve.", levelCap),
 				Why:    "Optional progression past the native cap."},

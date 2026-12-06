@@ -38,7 +38,7 @@ type MonsterSpawnConfig struct {
 	// Emission is scoped per viewer through the registry's interest
 	// seam - never spawn-everything.
 	Enabled bool
-	// LevelCap is the shard's SRO_LEVEL_CAP, which the composition layer
+	// LevelCap is the shard's max level, which the composition layer
 	// sets (progression imports this package, so it cannot be read here).
 	// Only SRO_MOB_LEVEL_CLAMP reads it (port-only, not native); zero is
 	// unset, and the clamp refuses to guess.

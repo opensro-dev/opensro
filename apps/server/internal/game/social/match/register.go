@@ -605,8 +605,7 @@ the port keys it to the configured cap instead (#1749).
 ================
 */
 func (r *Runtime) levelCap() int64 {
-	switch r.LevelLimit {
-	case progression.Degree10LevelCap, progression.ExpansionLevelCap:
+	if r.LevelLimit >= progression.LevelCap && r.LevelLimit <= progression.MaxLevelMax {
 		return r.LevelLimit
 	}
 	return progression.LevelCap

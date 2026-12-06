@@ -15,8 +15,9 @@ The Alexandria importer (import_vsro_alexandria) seeds its regions from the
 city and the monster fields; this module names the arenas as two more seeds,
 and the same variant build then copies their terrain, objects, navmesh and
 ground textures and enables them in the availability bitmap. They follow the
-quest switch: SRO_CAP110_QUESTS with SRO_LEVEL_CAP=110 (and the Alexandria
-variant, SRO_ALEXANDRIA, that carries every later-client region). The rituals
+quest switch: SRO_CAP110_QUESTS with the max level at the chains' own band
+(95 and up, cap110_quest_monsters owns the one switch, #5013) and the
+Alexandria variant, SRO_ALEXANDRIA, that carries every later-client region. The rituals
 need nothing here: they use native regions (the Shaman's house and the
 Witch's Lighthouse). Nothing here places a player or a monster.
 
