@@ -152,7 +152,7 @@ function moveFocus( list: HTMLElement, key: string ) {
 createFeaturesMenu
 
 The button goes first in the chip; the dropdown hangs below it, right
-aligned with the chip. choose receives an entry's activate id.
+aligned with the button so it opens leftward. choose receives an entry's activate id.
 ================
 */
 export function createFeaturesMenu(

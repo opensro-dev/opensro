@@ -636,7 +636,8 @@ Tall portrait phones and the desktop are untouched.
 /*
 The Features button and its dropdown (port-only, #5856): first in the FPS
 chip, gilded and fully opaque so it reads as a game button, not a developer
-tool. The dropdown hangs right-aligned below the chip in the native windows'
+tool. The dropdown hangs below the button, its right edge on the button's,
+so it opens leftward and never past the screen's right edge, in the native windows'
 dark bronze, one row per window, with a gold rail on the open ones and a red
 dot on the ones waiting for the player.
 */
@@ -683,8 +684,9 @@ dot on the ones waiting for the player.
 .sro-features-menu__list {
 	position: absolute;
 	top: calc(100% + 6px);
-	left: 0;
+	right: 0;
 	min-width: 196px;
+	max-width: calc(100vw - 16px);
 	padding: 4px;
 	border: 1px solid rgba(202, 165, 82, 0.7);
 	border-radius: 4px;
@@ -692,8 +694,9 @@ dot on the ones waiting for the player.
 	box-shadow: 0 6px 18px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 230, 160, 0.12);
 	color: #e8d9b0;
 	font: 12px/1.2 "Segoe UI", Tahoma, Verdana, sans-serif;
-	transform-origin: top left;
+	transform-origin: top right;
 	animation: sro-features-menu-in 110ms ease-out;
+	user-select: none;
 }
 .sro-features-menu__list[hidden] {
 	display: none;
