@@ -84,6 +84,25 @@ class LootCatalogMergeTest(unittest.TestCase):
 
 
 	# ================
+	# test_equipment_row_carries_its_own_group
+	#
+	# A rare equipment row records ownGroup, the item's own class less
+	# one, beside the bucket group class_for() placed it in: the
+	# compile-time rebinding can move the bucket, never the item's own
+	# class, and the runtime's per-class accounting reads ownGroup.
+	# ================
+	def test_equipment_row_carries_its_own_group(self):
+		items = {"ITEM_CH_SWORD_09_A_RARE": {"id": 1, "type": [3, 1, 6, 2], "rarity": 2,
+			"country": 0, "level": 76, "class": 25}}
+		row = {"class": -1, "weight": 100, "absolute": 100, "count": 1}
+		chosen = {"ITEM_CH_SWORD_09_A_RARE": ("vsro", [row])}
+		audit = {"unplacedAssignments": []}
+		equipment, consumables = catalog.project_assignments(chosen, items, audit)[:2]
+		self.assertEqual(equipment, [{"codename": "ITEM_CH_SWORD_09_A_RARE", "country": 0, "group": 24,
+			"ownGroup": 24, "rare": True, "type": "3:1:6:2", "weight": 100, "absolute": 100, "level": 76}])
+		self.assertEqual(consumables, [])
+
+	# ================
 	# test_mall_stones_never_drop
 	#
 	# Type 11/7 holds Luck and Steady, which drop with the magic stones, and

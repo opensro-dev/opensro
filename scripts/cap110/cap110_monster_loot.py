@@ -74,6 +74,9 @@ def compile_field_equipment(base, item_rows, assignments, normal, rare):
 		known.add(code)
 		equipment["items"].append({
 			"codename": code, "country": int(row[14]), "group": int(row[61]) - 1,
+			# The item joins its own class (row 61 less one), so its own
+			# group is the bucket group: no rebinding runs on this path.
+			"ownGroup": int(row[61]) - 1,
 			"rare": int(row[15]) > 0, "type": ":".join(row[9:13]), "weight": assignment["Prob_Relative"],
 			"absolute": assignment["Prob_Absolute"], "level": int(row[33]),
 		})

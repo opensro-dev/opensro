@@ -100,7 +100,8 @@ func TestWinterKnightLeavesItsFlakes(t *testing.T) {
 	flakes := func() (int, uint16) {
 		rt.DropRoll = func() (uint32, error) { return 32767, nil }
 		n, count := 0, uint16(0)
-		for _, drop := range rt.planMonsterKillLoot(c, knight, monster.Pose{}, rt.Now().UnixMilli()) {
+		drops, _ := rt.planMonsterKillLoot(c, knight, monster.Pose{}, rt.Now().UnixMilli())
+		for _, drop := range drops {
 			if drop.Codename == progression.ChristmasSnowflakeCodename && drop.OwnerJID == enterworld.ObjectIDForCharacter(c) {
 				n++
 				count += drop.StackCount

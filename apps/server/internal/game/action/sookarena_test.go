@@ -790,7 +790,7 @@ func TestSookPetExperienceAndNativeLootPlanner(t *testing.T) {
 		installSmallGoldRef(rt)
 		rt.deps.ItemReferences().(staticItemSource)["ITEM_CH_SWORD_01_A"] = &enterworld.ItemRef{RefObjID: 90000, Codename: "ITEM_CH_SWORD_01_A", TypeIDs: [4]int64{3, 1, 6, 2}}
 		rt.DropRoll = constantDropRoll(0)
-		drops := rt.planMonsterKillLoot(c, target, monster.Pose{RegionID: target.Spawn.RegionID, X: target.Spawn.X, Y: target.Spawn.Y, Z: target.Spawn.Z}, rt.Now().UnixMilli())
+		drops, _ := rt.planMonsterKillLoot(c, target, monster.Pose{RegionID: target.Spawn.RegionID, X: target.Spawn.X, Y: target.Spawn.Y, Z: target.Spawn.Z}, rt.Now().UnixMilli())
 		swords, goldCount := 0, 0
 		for _, drop := range drops {
 			if drop.IsGold() {

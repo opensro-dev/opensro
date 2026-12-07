@@ -680,6 +680,11 @@ type Runtime struct {
 	// not native, beta balance; owner 2026-10-20). The zero value is off.
 	SunRate progression.SunRate
 
+	// SealPity is the seal luck-debt rule (sealpity.go; port-only, not
+	// native; owner 2026-10-27, #1690). The zero value is off: no
+	// counters, no forced drops, native loot.
+	SealPity progression.SealPity
+
 	// SunCurveFix widens the degree-8 Sun class of the rare table to the
 	// degree-9 class's effective width (port-only, not native; owner
 	// 2026-12-01). The zero value is off.
@@ -862,6 +867,10 @@ type Runtime struct {
 	// exists. Installed by the cmd wiring; nil accrues nobody.
 	OnlineSessions func() []simulation.SessionView
 	killStats      killStatTracker
+	// SealPityStatsFlush receives the drained pity rollup (the economy
+	// history in the cmd wiring); nil keeps the rows in memory.
+	SealPityStatsFlush func(rows []SealPityStatRow) error
+	sealPityStats      sealPityStatTracker
 	// tradeOrigins is each trade good's home town, from the shops.
 	tradeOrigins map[uint32]tradeTown
 

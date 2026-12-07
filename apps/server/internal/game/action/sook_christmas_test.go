@@ -132,7 +132,8 @@ func TestSoOkChristmasBoxIgnoresTheDropRates(t *testing.T) {
 	rt.DropPassRate = 20
 	rt.DropRoll = func() (uint32, error) { return 0, nil }
 	boxes := 0
-	for _, item := range rt.planMonsterKillLoot(c, sookChristmasMob, monster.Pose{}, rt.Now().UnixMilli()) {
+	drops, _ := rt.planMonsterKillLoot(c, sookChristmasMob, monster.Pose{}, rt.Now().UnixMilli())
+	for _, item := range drops {
 		if item.Codename == progression.SoOkChristmasBoxCodename {
 			boxes++
 			if item.OwnerJID != enterworld.ObjectIDForCharacter(c) {

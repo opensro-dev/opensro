@@ -226,7 +226,7 @@ func TestUniqueSealsBypassTheDropCap(t *testing.T) {
 	rt.UniqueRules = progression.UniqueRules{MaxLevelLoot: true, SealDrops: true}
 	rt.DropCap = 1
 	rt.DropRoll = constantDropRoll(0)
-	drops := rt.planMonsterKillLoot(c, target, monster.Pose{
+	drops, _ := rt.planMonsterKillLoot(c, target, monster.Pose{
 		RegionID: target.Spawn.RegionID, X: target.Spawn.X, Y: target.Spawn.Y, Z: target.Spawn.Z,
 	}, rt.Now().UnixMilli())
 	got := sealSuffixCounts(drops, "_09_A_RARE", "_09_B_RARE", "_09_C_RARE")
@@ -454,9 +454,10 @@ func TestUniqueSealSwitchOffIsNative(t *testing.T) {
 	target.Nest.HasRarityOverride, target.Nest.RarityOverride = true, 3
 	rt.UniqueRules = progression.UniqueRules{MaxLevelLoot: true}
 	rt.DropRoll = constantDropRoll(7)
-	for _, drop := range rt.planMonsterKillLoot(c, target, monster.Pose{
+	drops, _ := rt.planMonsterKillLoot(c, target, monster.Pose{
 		RegionID: target.Spawn.RegionID, X: target.Spawn.X, Y: target.Spawn.Y, Z: target.Spawn.Z,
-	}, rt.Now().UnixMilli()) {
+	}, rt.Now().UnixMilli())
+	for _, drop := range drops {
 		if strings.HasSuffix(drop.Codename, "_RARE") {
 			t.Fatalf("seal switch off left %s", drop.Codename)
 		}

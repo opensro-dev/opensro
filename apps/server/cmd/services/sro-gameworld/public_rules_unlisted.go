@@ -140,4 +140,9 @@ var unlistedSettings = map[string]string{
 	// Staff telemetry (#2538): the Sun counting cycle measures supply
 	// before any Sun knob; players never meet it.
 	action.EnvSunDropCount: "staff Sun drop counting for one measurement cycle, not a rule players meet",
+	// The seal pity rule's bounds (#1690): the rule row states the
+	// behaviour; the exact thresholds and daily cap are operator-tuned
+	// balance numbers.
+	progression.EnvSealPityThresholds: "the seal pity rule's thresholds (the rule row states the rule itself)",
+	progression.EnvSealPityDailyCap:   "the seal pity rule's daily cap",
 }

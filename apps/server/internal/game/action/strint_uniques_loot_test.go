@@ -56,9 +56,10 @@ func TestUniqueSealRewardsApplyToACopy(t *testing.T) {
 	rt.DropRoll = constantDropRoll(0)
 
 	plan := func(instance monster.Instance) map[string]int {
-		return sealCounts(rt.planMonsterKillLoot(c, instance, monster.Pose{
+		drops, _ := rt.planMonsterKillLoot(c, instance, monster.Pose{
 			RegionID: instance.Spawn.RegionID, X: instance.Spawn.X, Y: instance.Spawn.Y, Z: instance.Spawn.Z,
-		}, rt.Now().UnixMilli()))
+		}, rt.Now().UnixMilli())
+		return sealCounts(drops)
 	}
 
 	base := target

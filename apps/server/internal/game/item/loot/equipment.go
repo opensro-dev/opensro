@@ -31,6 +31,16 @@ type equipmentRef struct {
 	Codename string
 	Country  uint8
 	Group    int
+	// OwnGroup is the class the item itself belongs to (its client
+	// itemClass less one). It differs from Group only for a rare chest
+	// piece the catalog generator rebound into the next class of its
+	// degree (its required level outlives its own class window, audit
+	// equipmentClassRebindings): the piece drops from Group's bucket
+	// but IS OwnGroup's seal, which is what per-class accounting
+	// (sealchance.go) must credit. Catalogs below version 3 record no
+	// own class; every item then sits in its own class and the loader
+	// copies Group (compileEquipment).
+	OwnGroup int
 	Rare     bool
 	Type     string
 	Weight   uint32
@@ -107,12 +117,17 @@ const (
 
 var equipment = mustEquipmentCatalog()
 
+// ownGroupCatalogVersion is the first equipment catalog version whose
+// items record their own class (equipmentRef.OwnGroup).
+const ownGroupCatalogVersion = 3
+
 /*
 ================
 equipmentSource
 
 Version 1 is vSRO's fixed 36/36 layout; version 2 names each table's
-width, which ISRO-R widens (its RareEquip table has 60 classes).
+width, which ISRO-R widens (its RareEquip table has 60 classes);
+version 3 adds each item's own class (ownGroup).
 ================
 */
 type equipmentSource struct {
@@ -189,7 +204,7 @@ func compileEquipment(source equipmentSource) (equipmentCatalog, error) {
 	switch source.Version {
 	case 1:
 		c.widths = [2]int{vsroEquipmentWidth, vsroEquipmentWidth}
-	case 2:
+	case 2, ownGroupCatalogVersion:
 		c.widths = [2]int{source.Widths["normal"], source.Widths["rare"]}
 	default:
 		return c, fmt.Errorf("equipment catalog version %d", source.Version)
@@ -209,6 +224,17 @@ func compileEquipment(source equipmentSource) (equipmentCatalog, error) {
 		}
 		if seen[r.Codename] || r.Codename == "" || r.Country > 1 || r.Group < 0 || r.Group >= width || r.Weight == 0 || r.Absolute > 100 {
 			return c, fmt.Errorf("invalid equipment assignment: %+v", r)
+		}
+		// A rebound item keeps its own class within its bucket's
+		// degree (the generator rebinds inside one degree); a wider
+		// split is a broken catalog. Older catalogs record no own
+		// class: the item sits in its own class by construction.
+		if source.Version >= ownGroupCatalogVersion {
+			if r.OwnGroup < 0 || r.OwnGroup >= width || r.OwnGroup/sealTiers != r.Group/sealTiers {
+				return c, fmt.Errorf("invalid equipment own class: %+v", r)
+			}
+		} else {
+			r.OwnGroup = r.Group
 		}
 		seen[r.Codename] = true
 		key := equipmentKey{r.Country, r.Group, r.Rare}

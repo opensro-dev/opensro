@@ -95,14 +95,15 @@ func TestSnowSlaveLeavesItsSnowflakeEveryTime(t *testing.T) {
 	rt := christmasLootRuntime(t, c, true)
 	for _, draw := range []uint32{0, 16384, 32767} {
 		rt.DropRoll = func() (uint32, error) { return draw, nil }
-		drops := rt.planMonsterKillLoot(c, slave, monster.Pose{}, rt.Now().UnixMilli())
+		drops, _ := rt.planMonsterKillLoot(c, slave, monster.Pose{}, rt.Now().UnixMilli())
 		if len(drops) != 1 || drops[0].Codename != progression.ChristmasSnowflakeCodename || drops[0].OwnerJID != enterworld.ObjectIDForCharacter(c) {
 			t.Fatalf("draw %d: Snow Slave left %+v, want its one flake", draw, drops)
 		}
 	}
 	off := christmasLootRuntime(t, c, false)
 	off.DropRoll = func() (uint32, error) { return 0, nil }
-	for _, drop := range off.planMonsterKillLoot(c, slave, monster.Pose{}, off.Now().UnixMilli()) {
+	offDrops, _ := off.planMonsterKillLoot(c, slave, monster.Pose{}, off.Now().UnixMilli())
+	for _, drop := range offDrops {
 		if drop.Codename == progression.ChristmasSnowflakeCodename {
 			t.Fatal("event off: a Snow Slave left a flake")
 		}

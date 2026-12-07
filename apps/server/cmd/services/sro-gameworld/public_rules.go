@@ -358,6 +358,7 @@ func publicRules(items *action.Runtime) publicstats.RulesResponse {
 				Native: "Degree-9 Seal of Sun gear almost never drops from monsters.",
 				Now:    fmt.Sprintf("It drops from monsters of level 76 to 90 at up to %d times its original chance, but never wider than the Moon class, so a Sun stays about twice as rare as a Moon.", progression.SunRateFromEnv().MassMultiplier()),
 				Why:    "Owner-approved for the beta so the top seal enters the economy from hunting; shops never sell it, and the original chance returns with one setting."},
+			sealPityPublicRule(),
 			{Flag: progression.EnvWinterSummonBalance, On: progression.WinterSummonBalanceFromEnv().On,
 				Native: "Each Snow Slave hunt completed summons 40 White Knights, one per point from level 20 to 100, standing until the event ends and piling on points still held; each loots as a full unique.",
 				Now:    "Knights land on the 20 points of levels 60 to 100, never on a point whose last knight or Princess still stands, and stay an hour (a Princess two). A White Knight loots as a champion with one more pass, drops one or two snow flakes, and pays a unique's special items on one kill in ten; a Princess keeps a unique's loot, its special items on one kill in two. The hunt's goal counts at least 20 players, or the day's average if more.",

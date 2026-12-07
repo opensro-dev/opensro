@@ -345,6 +345,19 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	if game.items.SunCurveFix {
 		log.Infof("loot: degree-8 Seal of Sun drops level with degree 9 (%s)", progression.EnvSunCurveFix)
 	}
+	// Port-only, not native (owner 2026-10-27, #1690): seal pity
+	// luck-debt counters for top-tier seals. Off is native loot; shadow
+	// counts and logs without forcing a drop; the rollup sink is
+	// wiring_sealpity.go.
+	game.items.SealPity, err = progression.SealPityFromEnv()
+	if err != nil {
+		return err
+	}
+	if game.items.SealPity.Enabled() {
+		log.Infof("loot: seal pity %s (%s): thresholds from %s (default %s), daily cap %d (%s)",
+			game.items.SealPity.Mode().Name(), progression.EnvSealPity, progression.EnvSealPityThresholds,
+			progression.DefaultSealPityThresholds, game.items.SealPity.DailyCap(), progression.EnvSealPityDailyCap)
+	}
 	game.items.SunRate = progression.SunRateFromEnv()
 	if game.items.SunRate.Active() {
 		log.Infof("loot: degree-9 Seal of Sun drops at class mass up to x%d on levels 76-90, capped at the Moon class (#1605 P1) (%s=%d)", game.items.SunRate.MassMultiplier(), progression.EnvSunDropRate, game.items.SunRate.Rate())

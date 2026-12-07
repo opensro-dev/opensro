@@ -27,7 +27,7 @@ func TestCap110EquipmentUsesInstalledExpansionBucket(t *testing.T) {
 		t.Fatal(err)
 	}
 	const code = "ITEM_CH_SWORD_11_A"
-	source.Equipment.Items = append(source.Equipment.Items, equipmentRef{Codename: code, Group: 30, Type: "3:1:6:2", Weight: 100, Absolute: 100, Level: 101})
+	source.Equipment.Items = append(source.Equipment.Items, equipmentRef{Codename: code, Group: 30, OwnGroup: 30, Type: "3:1:6:2", Weight: 100, Absolute: 100, Level: 101})
 	source.Properties.Items[code] = propertyItem{Codename: code, Type: [4]uint8{3, 1, 6, 2}, Class: 31, MaxMagic: 9}
 	source.Equipment.Normal[109] = make([]float32, source.Equipment.Widths["normal"])
 	source.Equipment.Normal[109][30] = 1
@@ -243,7 +243,7 @@ func TestCap110ExpansionBucketsStayAwayFromNativeLevels(t *testing.T) {
 		t.Fatal(err)
 	}
 	const code = "ITEM_CH_SWORD_10_A"
-	source.Equipment.Items = append(source.Equipment.Items, equipmentRef{Codename: code, Group: 30, Type: "3:1:6:2", Weight: 100, Absolute: 100, Level: 90})
+	source.Equipment.Items = append(source.Equipment.Items, equipmentRef{Codename: code, Group: 30, OwnGroup: 30, Type: "3:1:6:2", Weight: 100, Absolute: 100, Level: 90})
 	source.Properties.Items[code] = propertyItem{Codename: code, Type: [4]uint8{3, 1, 6, 2}, Class: 31, MaxMagic: 9}
 	data, err := json.Marshal(source)
 	if err != nil {

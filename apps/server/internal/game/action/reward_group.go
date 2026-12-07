@@ -575,7 +575,15 @@ func (rt *Runtime) settleMonsterInsideDoorCounted(division string, actor *enterw
 	if a, ok := roster.actors[winner]; ok && arena == nil {
 		// Loot generation's player-level admission and ownership both use the
 		// selected representative, never the actor who supplied the fatal hit.
-		planned := rt.planMonsterKillLoot(a.character, impact.Instance, pose, now)
+		planned, pity := rt.planMonsterKillLoot(a.character, impact.Instance, pose, now)
+		if !countSeals {
+			// The GM kill path (sealboard.go's exclusion): its loot is
+			// made, not hunted, so no pity counter moves and no forced
+			// drop lands. A GM-spawned monster never planned either
+			// (sealpity.go).
+			pity = sealPityDelta{}
+			planned = dropSealPityForced(planned)
+		}
 		// Port-only, not native (#2547): a Gourd pays one box to every
 		// character who damaged it, each under their own account's cap;
 		// the boxes join the plan here, after admission and the drop
@@ -584,7 +592,7 @@ func (rt *Runtime) settleMonsterInsideDoorCounted(division string, actor *enterw
 			simulation.Spawn{RegionID: pose.RegionID, X: pose.X, Y: pose.Y, Z: pose.Z, Angle: pose.Heading}, time.UnixMilli(now).UTC())...)
 		rt.applyMonsterGoldBonus(division, a.character, planned)
 		rt.applyThiefPartyGold(division, a.character, planned, settings)
-		frames, drops, _ := rt.applyMonsterKillInsideDoor(division, a.character, 0, 0, impact.Instance.Gid, planned)
+		frames, drops, _ := rt.applyMonsterKillInsideDoor(division, a.character, 0, 0, impact.Instance.Gid, planned, pity, now)
 		out.drops = drops
 		// The weekly seal board (sealboard.go) counts the committed loot
 		// here, before quest-supply drops join out.drops below: those
