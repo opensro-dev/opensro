@@ -3,9 +3,9 @@
 
 gears_stone_import.py - the later client's gears magic stones (port-only).
 
-Port-only, not native. Off unless SRO_MALL_CATEGORIES is "1", "on" or
-"true" (the same switch the server's mall layout reads; an unset or
-off build is byte-identical to today).
+Port-only, not native. On unless SRO_MALL_CATEGORIES is "0", "off" or
+"false" (the same switch the server's mall layout reads, standing by
+default since #3916; an off build is byte-identical to the shipped data).
 
 The Item Mall no longer lists the sixteen kinds of leveled magic
 stone, ITEM_ETC_ARCHEMY_LEVEL_MAGICSTONE_<kind>_<degree> at
@@ -77,7 +77,8 @@ STONE_TYPES = (["3", "3", "11", "1"], ["3", "3", "11", "7"])
 # flag_enabled
 # ================
 def flag_enabled(env=None):
-	"""True only when SRO_MALL_CATEGORIES names an on value; unset is native."""
+	"""Whether the stones stand: SRO_MALL_CATEGORIES, on unless it names
+	an off value; unset follows the registry default (on, #3916)."""
 	return build_env.switch(FLAG, env)
 
 
