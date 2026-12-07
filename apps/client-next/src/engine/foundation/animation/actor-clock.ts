@@ -15,7 +15,7 @@ made here keeps the clocks and drops the base (ownClock).
 
 ===========================================================================
 */
-import type { ActorClock, ActorClocks, CharacterActor } from "@/engine/contracts/character";
+import type { ActorClock, ActorClocks, CharacterActor, CharacterLayer } from "@/engine/contracts/character";
 
 // The frame's own table, written while the frame is presented. A new map
 // each frame, never one cleared and refilled (state-index.ts).
@@ -126,14 +126,64 @@ export function createRepublisher(): Republisher {
 
 /*
 ================
+validClockValue / validWeightValue
+
+Whether a clock value may reach pose evaluation: the contract
+animation-pose.ts readLayerRequest enforces (a finite, non-negative time;
+a weight in 0..1). The same values actor-snapshots.ts holds published
+actors to (#2407).
+================
+*/
+function validClockValue( value: number ) {
+	return Number.isFinite( value ) && value >= 0;
+}
+function validWeightValue( value: number ) {
+	return Number.isFinite( value ) && value >= 0 && value <= 1;
+}
+
+/*
+================
+heldLayer
+
+A query row's layer with any refused clock held to the values a layer
+starts from (its birth time, full weight), as a first snapshot admission
+holds them (actor-snapshots.ts copyLayers). The layer itself when it may
+reach evaluation as it stands; its lane passes through, as there too.
+================
+*/
+function heldLayer( layer: CharacterLayer ): CharacterLayer {
+	if ( validClockValue( layer.time ) && validWeightValue( layer.weight ) ) return layer;
+	return {
+		...layer,
+		time: validClockValue( layer.time ) ? layer.time : 0,
+		weight: validWeightValue( layer.weight ) ? layer.weight : 1
+	};
+}
+
+/*
+================
 clocked
 
 The actor with its clocks written in, for a pose query: the renderer poses
 the rows it is handed from their own fields. Only the rows a query walks
 are resolved (actor-query-rows.ts), never a whole table.
+
+A query row never reaches the snapshot hold (#2407), so an entry clock the
+evaluator would refuse is held here instead: a refused time to the actor's
+own clock, a refused layer time or weight as heldLayer holds them. A born
+actor's own clock is its birth frame, which is what a matrix query at its
+birth must pose (live 12-06 pose-layer-invalid on effect actors, whose
+reports named no layers: the single clip's entry time reached evaluation
+raw). Every entry that may reach evaluation is written in unchanged.
 ================
 */
 export function clocked( actor: CharacterActor, clocks: ActorClocks | undefined ): CharacterActor {
 	const clock = clocks?.get( actor );
-	return clock ? { ...actor, ...ownClock( clock ) } : actor;
+	if ( !clock ) return actor;
+	const own = ownClock( clock );
+	const time = own.time !== undefined && !validClockValue( own.time ) ? actor.time : own.time;
+	const layers = own.layers?.some( layer => !validClockValue( layer.time ) || !validWeightValue( layer.weight ) ) ?
+		own.layers.map( heldLayer ) :
+		own.layers;
+	return time === own.time && layers === own.layers ? { ...actor, ...own } : { ...actor, ...own, time, layers };
 }

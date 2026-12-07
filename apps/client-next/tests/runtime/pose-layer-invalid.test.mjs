@@ -14,6 +14,7 @@ import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 const { createCharacters } = await import( "../../src/engine/runtime/renderer/characters/characters.ts" );
+const { actorQueryRows } = await import( "../../src/engine/foundation/animation/actor-query-rows.ts" );
 const { geometryFake } = await import( "../helpers/geometry-commands.mjs" );
 
 /*
@@ -67,4 +68,41 @@ test("a refused layer keeps the actor's pose, reports once, and fails nothing", 
 	const reports = c.takeDegradations().filter( row => row.code === "pose-layer-invalid" );
 	assert.equal( reports.length, 1, "once per model" );
 	assert.match( reports[0].message, /on m: stand@0x1\/bogus/ );
+});
+
+/*
+================
+TestAQueryRowHoldsAPoisonedEntryClock
+
+Live 12-06 pose-layer-invalid on effect actors (dun/cristal_up_blue_b,
+dun/blue_flame_stonelantern), with no layers named: a matrix query poses
+the rows it is handed from their clock entries (actor-query-rows.ts),
+the one route around the snapshot hold (#2407), so an entry clock the
+evaluator refuses reached it raw. A query row now holds a refused entry
+time to the actor's own clock and a refused layer time or weight to the
+values a layer starts from, as a first snapshot admission does.
+================
+*/
+test("a query row holds a poisoned entry clock instead of reporting it", () => {
+	const { c, actor, step } = fixture();
+	step( [] );
+	const born = /** @type {import("../../src/engine/contracts/character.ts").CharacterActor} */ (
+		actor( 7, undefined )
+	);
+	const displayed = new Map( [ [ born.gid, born ] ] );
+	const poisonedTime =
+		/** @type {Map<import("../../src/engine/contracts/character.ts").CharacterActor, import("../../src/engine/contracts/character.ts").ActorClock>} */ (
+			new Map( [ [ born, { time: -5 } ] ] )
+		);
+	assert.ok( c.localMatrix( actorQueryRows( displayed, [ born ], poisonedTime ), born.gid, "root" ) );
+	const poisonedLayer =
+		/** @type {Map<import("../../src/engine/contracts/character.ts").CharacterActor, import("../../src/engine/contracts/character.ts").ActorClock>} */ (
+			new Map( [ [ born, {
+				time: 0,
+				layers: [ { clip: "stand", time: Number.NaN, weight: 2, lane: "timed", loop: true } ]
+			} ] ] )
+		);
+	assert.ok( c.localMatrix( actorQueryRows( displayed, [ born ], poisonedLayer ), born.gid, "root" ) );
+	const reports = c.takeDegradations().filter( row => row.code === "pose-layer-invalid" );
+	assert.deepEqual( reports, [] );
 });
