@@ -439,7 +439,7 @@ func TestClientIncidentDropsProvenForeignReports(t *testing.T) {
 
 	foreign := `{"kind":"runtime","code":"foreign_uncaught_error",` +
 		`"message":"RangeError: Maximum call stack size exceeded","stack":"    at <extension> x64",` +
-		`"phase":"world","character":"asd3","build":"abc123"}`
+		`"phase":"world","character":"asd3","build":"entry-test"}`
 	for i := 0; i < 3; i++ {
 		response := performJSON(t, fixture.handler, http.MethodPost, clientIncidentPath, foreign, token)
 		if response.Code != http.StatusOK {
