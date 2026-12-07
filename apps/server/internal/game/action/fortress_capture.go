@@ -263,14 +263,39 @@ func (rt *Runtime) FortressHolder(division string, guild int64) siege.FortressHo
 
 /*
 ================
+FortressHolderIntroduce
+
+A holding guild's About text for the tooltip rows (#3917); empty while
+the guild is unknown or wrote none.
+================
+*/
+func (rt *Runtime) FortressHolderIntroduce(division string, guild int64) string {
+	if rt.Guilds == nil {
+		return ""
+	}
+	if record, ok := rt.Guilds.GuildRecord(division, guild); ok {
+		return record.Introduce
+	}
+	return ""
+}
+
+/*
+================
 conquestFrames
 
-0x3887 subtype 8 to the whole division, naming the holding guild.
+0x3887 subtype 8 to the whole division, naming the holding guild. The
+new holder's About row (#3917) rides beside it: the conquest ends the
+old holder's text on every client, and a written one names the new
+holder's from this moment.
 ================
 */
 func (rt *Runtime) conquestFrames(division string, fortressID uint32, guild int64) []simulation.DivisionFrames {
-	payload := siege.EncodeConquest3887(fortressID, rt.FortressHolder(division, guild))
-	return []simulation.DivisionFrames{{DivisionID: division, Frames: []simulation.Frame{{Opcode: opFortressWarState, Payload: payload}}}}
+	frames := []simulation.Frame{{Opcode: opFortressWarState, Payload: siege.EncodeConquest3887(fortressID, rt.FortressHolder(division, guild))}}
+	if text := rt.FortressHolderIntroduce(division, guild); text != "" {
+		payload := siege.EncodeHolderIntroduces3887([]siege.HolderIntroduceRow{{FortressID: fortressID, Introduce: text}})
+		frames = append(frames, simulation.Frame{Opcode: opFortressWarState, Payload: payload})
+	}
+	return []simulation.DivisionFrames{{DivisionID: division, Frames: frames}}
 }
 
 /*
