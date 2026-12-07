@@ -112,8 +112,10 @@ func TestSealKillChanceScalesWithPassesAndKeep(t *testing.T) {
 ================
 TestPickEquipmentOfClassStaysInClass
 
-The forced pick always names an item of the bucket it was asked for,
-at either end of the weight range.
+The forced pick always names an item of the class it was asked for:
+across the whole roll range it never pays a rebound chest piece out of
+the bucket above its own class (the degree-9 Star bodies sitting in
+the Moon bucket), and it stays inside the bucket it was asked for.
 ================
 */
 func TestPickEquipmentOfClassStaysInClass(t *testing.T) {
@@ -122,14 +124,17 @@ func TestPickEquipmentOfClassStaysInClass(t *testing.T) {
 		if bucket == nil {
 			continue
 		}
-		members := map[string]bool{}
+		ownClass := map[string]int{}
 		for _, ref := range bucket.refs {
-			members[ref.Codename] = true
+			ownClass[ref.Codename] = ref.OwnGroup
 		}
-		for _, roll := range []uint32{0, 1, 32767} {
+		for roll := uint32(0); roll < 32768; roll++ {
 			got, ok := PickEquipmentOfClass(0, group, func() (uint32, error) { return roll, nil })
-			if !ok || !members[got] {
-				t.Fatalf("group %d roll %d: %q/%v, want a bucket member", group, roll, got, ok)
+			if !ok {
+				t.Fatalf("group %d roll %d: no pick", group, roll)
+			}
+			if ownClass[got] != group {
+				t.Fatalf("group %d roll %d: picked %s, whose own class is %d", group, roll, got, ownClass[got])
 			}
 		}
 	}
@@ -138,5 +143,49 @@ func TestPickEquipmentOfClassStaysInClass(t *testing.T) {
 	}
 	if _, ok := PickEquipmentOfClass(9, 26, func() (uint32, error) { return 0, nil }); ok {
 		t.Fatal("country 9 picked an item")
+	}
+}
+
+/*
+================
+TestReboundChestPieceAccruesAsItsOwnClass
+
+The degree-9 Moon bucket holds the rebound Star chest pieces: settled
+mass from a Moon class roll credits them to Star, the seal they are,
+not to Moon, the bucket they drop from. The shipped catalog carries
+the pieces (audit equipmentClassRebindings), so the split is real.
+================
+*/
+func TestReboundChestPieceAccruesAsItsOwnClass(t *testing.T) {
+	bucket := equipment.buckets[equipmentKey{0, 25, true}]
+	if bucket == nil {
+		t.Fatal("no degree-9 Moon bucket")
+	}
+	rebound := false
+	for _, ref := range bucket.refs {
+		if ref.OwnGroup == 24 {
+			rebound = true
+		}
+	}
+	if !rebound {
+		t.Fatal("the Moon bucket holds no rebound Star piece; the catalog lost its rebindings")
+	}
+	classes, total := rareClassAttemptChances(85, 0, false, 1, false)
+	if total <= 0 {
+		t.Fatal("no rare success at level 85")
+	}
+	// Star's share of the degree-9 mass exceeds the Star bucket's own:
+	// the rebound bodies land in it. Compare against the settled split
+	// of one Moon roll, where the Star share is exactly the rebound
+	// share (about a tenth of the bucket's settled mass).
+	byOwn := [sealDegrees][sealTiers]float64{}
+	equipment.selectionChances(0, 25, true, 85, 1, func(ref equipmentRef, mass float64) {
+		byOwn[ref.OwnGroup/sealTiers][ref.OwnGroup%sealTiers] += mass
+	})
+	if byOwn[8][0] <= 0 || byOwn[8][1] <= 0 {
+		t.Fatalf("one Moon roll settles star %g moon %g, want both", byOwn[8][0], byOwn[8][1])
+	}
+	if classes[8][0] <= classes[8][1] {
+		t.Fatalf("degree-9 chances star %g moon %g, want star ahead once the rebound bodies count as Star", classes[8][0], classes[8][1])
 	}
 }

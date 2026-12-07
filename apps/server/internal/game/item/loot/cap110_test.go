@@ -27,7 +27,7 @@ func TestCap110EquipmentUsesInstalledExpansionBucket(t *testing.T) {
 		t.Fatal(err)
 	}
 	const code = "ITEM_CH_SWORD_11_A"
-	source.Equipment.Items = append(source.Equipment.Items, equipmentRef{Codename: code, Group: 30, Type: "3:1:6:2", Weight: 100, Absolute: 100, Level: 101})
+	source.Equipment.Items = append(source.Equipment.Items, equipmentRef{Codename: code, Group: 30, OwnGroup: 30, Type: "3:1:6:2", Weight: 100, Absolute: 100, Level: 101})
 	source.Properties.Items[code] = propertyItem{Codename: code, Type: [4]uint8{3, 1, 6, 2}, Class: 31, MaxMagic: 9}
 	source.Equipment.Normal[109] = make([]float32, source.Equipment.Widths["normal"])
 	source.Equipment.Normal[109][30] = 1
@@ -102,7 +102,7 @@ func TestCap110RewardsJoinNewMonstersWithoutTouchingNative(t *testing.T) {
 	}
 	// Every roll succeeds: the boss gives its fixed material and two tokens.
 	always := func() (uint32, error) { return 0, nil }
-	got := joined.assigned("MOB_SD_TEST_BOSS", 60, always)
+	got := joined.assigned("MOB_SD_TEST_BOSS", 60, talismanPolicy{}, always)
 	var codes []string
 	for _, drop := range got {
 		codes = append(codes, drop.Codename)
@@ -110,7 +110,7 @@ func TestCap110RewardsJoinNewMonstersWithoutTouchingNative(t *testing.T) {
 	if len(got) != 3 || codes[0] != "ITEM_ETC_TEST_TOKEN" || codes[1] != "ITEM_ETC_TEST_TOKEN" || codes[2] != "ITEM_ETC_TEST_MATERIAL" {
 		t.Fatalf("rewards did not drop as authored: %v", codes)
 	}
-	if len(joined.assigned("MOB_SD_OTHER", 60, always)) != 0 {
+	if len(joined.assigned("MOB_SD_OTHER", 60, talismanPolicy{}, always)) != 0 {
 		t.Fatal("a monster without rules dropped a reward")
 	}
 }
@@ -168,10 +168,15 @@ func TestCap110RewardsRefuseWhatWouldChangeNativeOrDangle(t *testing.T) {
 
 /*
 ================
-TestInitCap110RequiresRewardsAndIsRepeatable
+TestInitCap110RewardsPostures
+
+No rewards file is the client-only build (#3246): the expansion admits
+and the native consumables stand. A present file must still parse and
+carry rules; with one, its rules install and a second call does not
+stack them.
 ================
 */
-func TestInitCap110RequiresRewardsAndIsRepeatable(t *testing.T) {
+func TestInitCap110RewardsPostures(t *testing.T) {
 	var source cap110Catalog
 	source.Version = 1
 	if err := json.Unmarshal(equipmentJSON, &source.Equipment); err != nil {
@@ -194,8 +199,17 @@ func TestInitCap110RequiresRewardsAndIsRepeatable(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, cap110EquipmentFile), equipmentData, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if err := InitCap110(dir, true); err != nil {
+		t.Fatalf("client-only build refused: %v", err)
+	}
+	if len(consumables.fixed["MOB_SD_TEST_BOSS"]) != 0 {
+		t.Fatal("native consumables replaced without a rewards file")
+	}
+	if err := os.WriteFile(filepath.Join(dir, cap110RewardsFile), []byte(`{"Version":1,"Fixed":[],"Random":[],"Groups":{}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if err := InitCap110(dir, true); err == nil {
-		t.Fatal("expansion admitted without its rewards")
+		t.Fatal("a rewards file with no rules admitted")
 	}
 	if err := os.WriteFile(filepath.Join(dir, cap110RewardsFile), rewardData, 0o600); err != nil {
 		t.Fatal(err)
@@ -229,7 +243,7 @@ func TestCap110ExpansionBucketsStayAwayFromNativeLevels(t *testing.T) {
 		t.Fatal(err)
 	}
 	const code = "ITEM_CH_SWORD_10_A"
-	source.Equipment.Items = append(source.Equipment.Items, equipmentRef{Codename: code, Group: 30, Type: "3:1:6:2", Weight: 100, Absolute: 100, Level: 90})
+	source.Equipment.Items = append(source.Equipment.Items, equipmentRef{Codename: code, Group: 30, OwnGroup: 30, Type: "3:1:6:2", Weight: 100, Absolute: 100, Level: 90})
 	source.Properties.Items[code] = propertyItem{Codename: code, Type: [4]uint8{3, 1, 6, 2}, Class: 31, MaxMagic: 9}
 	data, err := json.Marshal(source)
 	if err != nil {

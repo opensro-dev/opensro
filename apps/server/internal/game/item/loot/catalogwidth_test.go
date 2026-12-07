@@ -1,10 +1,11 @@
 /*
 ===========================================================================
 
-catalogwidth_test.go - version 2 catalogs: per-table class widths (#460)
+catalogwidth_test.go - versioned catalogs: widths and own classes
 
 ISRO-R widens RareEquip to 60 classes, the stones to 20 and Reinforce to 3;
 a version 2 file names each table's width and the loader enforces it.
+Version 3 adds each item's own class beside its bucket (#1690).
 
 ===========================================================================
 */
@@ -63,6 +64,44 @@ func TestVersion2EquipmentReadsItsWidths(t *testing.T) {
 
 /*
 ================
+TestVersion3EquipmentOwnClass
+
+A version 3 catalog keeps a rebound row's own class beside its bucket
+(the chest piece drops from class 25 but is class 24), refuses an own
+class outside the bucket's degree, and a version 2 catalog of the same
+rows reads the own class as the bucket.
+================
+*/
+func TestVersion3EquipmentOwnClass(t *testing.T) {
+	chest := equipmentRef{Codename: "ITEM_CHEST", Group: 25, OwnGroup: 24, Rare: true, Type: "armor", Weight: 1, Absolute: 100, Level: 1}
+	normal := equipmentRef{Codename: "ITEM_NORMAL", Group: 0, Type: "weapon", Weight: 1, Absolute: 100, Level: 1}
+	source := equipmentSource{Version: 3, Widths: map[string]int{"normal": 36, "rare": 36},
+		Items: []equipmentRef{chest, normal}, Normal: widthRows(36, 80, 0, 0.5), Rare: widthRows(36, 80, 25, 0.25)}
+	c, err := compileEquipment(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bucket := c.buckets[equipmentKey{0, 25, true}]
+	if bucket == nil || len(bucket.refs) != 1 || bucket.refs[0].OwnGroup != 24 {
+		t.Fatalf("bucket %+v, want the chest keeping own class 24", bucket)
+	}
+	source.Items[0].OwnGroup = 21
+	if _, err := compileEquipment(source); err == nil {
+		t.Fatal("an own class in another degree was accepted")
+	}
+	source.Version = 2
+	source.Items[0].OwnGroup = 0
+	c, err = compileEquipment(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := c.buckets[equipmentKey{0, 25, true}].refs[0].OwnGroup; got != 25 {
+		t.Fatalf("version 2 own class = %d, want its bucket 25", got)
+	}
+}
+
+/*
+================
 TestVersion2CatalogRejections
 
 Each table row has exactly its width, sums to at most 1, every item sits
@@ -81,7 +120,7 @@ func TestVersion2CatalogRejections(t *testing.T) {
 		"sum over one":  func(s *equipmentSource) { s.Normal[79][1] = 0.6 },
 		"item width":    func(s *equipmentSource) { s.Items[0].Group = 36 },
 		"no item below": func(s *equipmentSource) { s.Items[0].Group = 6 },
-		"version":       func(s *equipmentSource) { s.Version = 3 },
+		"version":       func(s *equipmentSource) { s.Version = 4 },
 	} {
 		source := base()
 		source.Items = append([]equipmentRef(nil), source.Items...)

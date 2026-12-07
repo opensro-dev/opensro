@@ -31,6 +31,16 @@ type equipmentRef struct {
 	Codename string
 	Country  uint8
 	Group    int
+	// OwnGroup is the class the item itself belongs to (its client
+	// itemClass less one). It differs from Group only for a rare chest
+	// piece the catalog generator rebound into the next class of its
+	// degree (its required level outlives its own class window, audit
+	// equipmentClassRebindings): the piece drops from Group's bucket
+	// but IS OwnGroup's seal, which is what per-class accounting
+	// (sealchance.go) must credit. Catalogs below version 3 record no
+	// own class; every item then sits in its own class and the loader
+	// copies Group (compileEquipment).
+	OwnGroup int
 	Rare     bool
 	Type     string
 	Weight   uint32
@@ -107,12 +117,17 @@ const (
 
 var equipment = mustEquipmentCatalog()
 
+// ownGroupCatalogVersion is the first equipment catalog version whose
+// items record their own class (equipmentRef.OwnGroup).
+const ownGroupCatalogVersion = 3
+
 /*
 ================
 equipmentSource
 
 Version 1 is vSRO's fixed 36/36 layout; version 2 names each table's
-width, which ISRO-R widens (its RareEquip table has 60 classes).
+width, which ISRO-R widens (its RareEquip table has 60 classes);
+version 3 adds each item's own class (ownGroup).
 ================
 */
 type equipmentSource struct {
@@ -189,7 +204,7 @@ func compileEquipment(source equipmentSource) (equipmentCatalog, error) {
 	switch source.Version {
 	case 1:
 		c.widths = [2]int{vsroEquipmentWidth, vsroEquipmentWidth}
-	case 2:
+	case 2, ownGroupCatalogVersion:
 		c.widths = [2]int{source.Widths["normal"], source.Widths["rare"]}
 	default:
 		return c, fmt.Errorf("equipment catalog version %d", source.Version)
@@ -209,6 +224,17 @@ func compileEquipment(source equipmentSource) (equipmentCatalog, error) {
 		}
 		if seen[r.Codename] || r.Codename == "" || r.Country > 1 || r.Group < 0 || r.Group >= width || r.Weight == 0 || r.Absolute > 100 {
 			return c, fmt.Errorf("invalid equipment assignment: %+v", r)
+		}
+		// A rebound item keeps its own class within its bucket's
+		// degree (the generator rebinds inside one degree); a wider
+		// split is a broken catalog. Older catalogs record no own
+		// class: the item sits in its own class by construction.
+		if source.Version >= ownGroupCatalogVersion {
+			if r.OwnGroup < 0 || r.OwnGroup >= width || r.OwnGroup/sealTiers != r.Group/sealTiers {
+				return c, fmt.Errorf("invalid equipment own class: %+v", r)
+			}
+		} else {
+			r.OwnGroup = r.Group
 		}
 		seen[r.Codename] = true
 		key := equipmentKey{r.Country, r.Group, r.Rare}
@@ -288,14 +314,25 @@ EquipmentGroup
 ================
 */
 func EquipmentGroup(level uint8, rare bool, roll uint32) (int, bool) {
+	return equipment.equipmentGroup(level, rare, roll)
+}
+
+/*
+================
+equipmentGroup
+
+EquipmentGroup against one catalog.
+================
+*/
+func (c equipmentCatalog) equipmentGroup(level uint8, rare bool, roll uint32) (int, bool) {
 	kind := 0
 	if rare {
 		kind = 1
 	}
-	if level == 0 || int(level) > len(equipment.classes[kind]) || roll >= 1_000_000 {
+	if level == 0 || int(level) > len(c.classes[kind]) || roll >= thresholdScale {
 		return 0, false
 	}
-	return groupAt(equipment.classes[kind][level-1], roll)
+	return groupAt(c.classes[kind][level-1], roll)
 }
 
 /*
@@ -329,7 +366,9 @@ func SpecialEquipmentGroup(level uint8) (int, bool) {
 
 // SelectEquipment implements the server's assigned-item selection:
 // weighted assignment, required-level fallback preserving the native type,
-// then inclusive absolute admission.
+// then inclusive absolute admission. A fallback that steps past the last
+// class keeps the last drawn piece even though it is still too high; the
+// absolute admission decides for it like for any other survivor.
 // Missing version-specific content is never replaced by an invented item ID.
 /*
 ================
@@ -355,6 +394,8 @@ func (c equipmentCatalog) selectEquipment(country uint8, group int, rare bool, l
 	}
 	typeKey := ""
 	step := equipmentClassStep(rare)
+	var last equipmentRef
+	drew := false
 	for ; group >= 0; group -= step {
 		b := c.buckets[equipmentKey{country, group, rare}]
 		if b == nil || (b.expansionOnly && level <= nativeMonsterLevelCap) {
@@ -380,6 +421,7 @@ func (c equipmentCatalog) selectEquipment(country uint8, group int, rare bool, l
 			}
 			chosen = b.refs[alternatives[r%uint32(len(alternatives))]]
 		}
+		last, drew = chosen, true
 		if chosen.Level > level {
 			typeKey = chosen.Type
 			continue
@@ -387,5 +429,11 @@ func (c equipmentCatalog) selectEquipment(country uint8, group int, rare bool, l
 		r, err := roll()
 		return chosen, err == nil && r%100 <= chosen.Absolute
 	}
-	return equipmentRef{}, false
+	if !drew {
+		return equipmentRef{}, false
+	}
+	// Past the last class: the last drawn piece is kept even though it
+	// is too high, and the absolute admission still decides.
+	r, err := roll()
+	return last, err == nil && r%100 <= last.Absolute
 }

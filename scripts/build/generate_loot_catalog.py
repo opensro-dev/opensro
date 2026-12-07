@@ -20,7 +20,7 @@ import copy
 import json
 from pathlib import Path
 
-from loot_class_map import class_for
+from build.loot_class_map import class_for
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "scripts/data/loot"
@@ -190,7 +190,12 @@ def select_assignments(drops, items, audit):
 #
 # The catalog rows of the chosen assignments: equipment joins its normal or
 # rare table by the client's rarity, consumables their family by client
-# type, each at the class class_for() places it in.
+# type, each at the class class_for() places it in. An equipment row also
+# carries ownGroup, the item's own class (client class less one): the
+# rebinding in compile_catalogs moves a rare chest piece into the next
+# class of its degree when its own class window closes first, so the
+# bucket a row drops from is not always the class the item belongs to,
+# and the runtime's per-class accounting reads ownGroup for that.
 # ================
 def project_assignments(chosen, items, audit):
 	equipment, consumables = [], []
@@ -216,8 +221,8 @@ def project_assignments(chosen, items, audit):
 				continue
 			type_name = ":".join(str(part) for part in ref["type"])
 			if kind == 1:
-				equipment.append({"codename": codename, "country": ref["country"], "group": group, "rare": rare,
-					"type": type_name, "weight": row["weight"], "absolute": row["absolute"], "level": ref["level"]})
+				equipment.append({"codename": codename, "country": ref["country"], "group": group, "ownGroup": ref["class"] - 1,
+					"rare": rare, "type": type_name, "weight": row["weight"], "absolute": row["absolute"], "level": ref["level"]})
 			else:
 				consumables.append({"codename": codename, "family": family, "group": group, "weight": row["weight"],
 					"absolute": row["absolute"], "level": 0, "type": type_name, "count": row["count"]})
@@ -295,7 +300,7 @@ def compile_catalogs():
 		tables[table], merge_audit["classRows"][table] = merge_class_table(drops, table)
 	chosen = select_assignments(drops, items, merge_audit)
 	equipment_items, consumable_items = project_assignments(chosen, items, merge_audit)
-	equipment = {"version": 2, "widths": {"normal": len(tables["Equip"][0]), "rare": len(tables["RareEquip"][0])},
+	equipment = {"version": 3, "widths": {"normal": len(tables["Equip"][0]), "rare": len(tables["RareEquip"][0])},
 		"normal": tables["Equip"], "rare": tables["RareEquip"], "items": equipment_items}
 	consumables = {"version": 2, "widths": {str(family): len(tables[table][0]) for family, table in FAMILY_TABLES.items()},
 		"classes": {str(family): copy.deepcopy(tables[table]) for family, table in FAMILY_TABLES.items()},
@@ -459,7 +464,3 @@ def main():
 			OUTPUT.mkdir(parents=True, exist_ok=True)
 			path.write_bytes(data)
 	print("Loot catalogs verified" if args.check else "Loot catalogs generated")
-
-
-if __name__ == "__main__":
-	main()

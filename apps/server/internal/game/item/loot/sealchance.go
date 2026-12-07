@@ -35,7 +35,6 @@ package loot
 
 import (
 	"math"
-	"sort"
 	"sync"
 )
 
@@ -74,6 +73,9 @@ type SealChanceSettings struct {
 	Band bool
 	// SunMultiplier widens the degree-9 Sun class (sunscale.go); 1 off.
 	SunMultiplier int
+	// SunCurveFix widens the degree-8 Sun class (suncurve), moving the
+	// composed row's later classes with it.
+	SunCurveFix bool
 	// SealKeep is the keep-seal probability of each (degree, tier):
 	// multiplier / widening, 1 where the seal rates are off or widest.
 	SealKeep [sealDegrees][sealTiers]float64
@@ -127,7 +129,7 @@ The composition itself; SealKillChance caches it.
 func sealKillChance(level uint8, rarity uint8, codename string, country uint8, settings SealChanceSettings) [sealDegrees][sealTiers]float64 {
 	var out [sealDegrees][sealTiers]float64
 	capacity, nativePasses, attempts := MonsterDropBudget(rarity, codename)
-	classes, rareSuccess := rareClassAttemptChances(level, country, settings.Band, settings.SunMultiplier)
+	classes, rareSuccess := rareClassAttemptChances(level, country, settings.Band, settings.SunMultiplier, settings.SunCurveFix)
 	if rareSuccess <= 0 || settings.RareChance <= 0 {
 		return out
 	}
@@ -181,22 +183,25 @@ rareClassAttemptChances
 One rare attempt's chances by (degree, tier) over the composed rare row
 (the seal band and Sun widening the planner rolls), and the attempt's
 total success. Mirrors ComposedRareChances walk for walk, attributing
-each settled item to its own class group instead of its codename.
+each settled item to its own class (equipmentRef.OwnGroup) instead of
+its codename: a chest piece the generator rebound into the next class
+of its degree drops from that bucket but IS the seal below it, and the
+counters accrue for the seal the player can receive.
 ================
 */
-func rareClassAttemptChances(level, country uint8, band bool, sunMultiplier int) ([sealDegrees][sealTiers]float64, float64) {
+func rareClassAttemptChances(level, country uint8, band bool, sunMultiplier int, sunCurveFix bool) ([sealDegrees][sealTiers]float64, float64) {
 	var classes [sealDegrees][sealTiers]float64
-	row, ok := composedRareRow(level, band, sunMultiplier)
+	row, ok := composedRareRow(level, band, sunMultiplier, sunCurveFix)
 	if !ok {
 		return classes, 0
 	}
 	total := 0.0
 	add := func(ref equipmentRef, mass float64) {
 		total += mass
-		if ref.Group < 0 || ref.Group >= sealDegrees*sealTiers {
+		if ref.OwnGroup < 0 || ref.OwnGroup >= sealDegrees*sealTiers {
 			return
 		}
-		classes[ref.Group/sealTiers][ref.Group%sealTiers] += mass
+		classes[ref.OwnGroup/sealTiers][ref.OwnGroup%sealTiers] += mass
 	}
 	for group, classMass := range classChances(row) {
 		for dropCountry, countryMass := range equipmentCountries(country) {
@@ -244,14 +249,32 @@ func assignedExpectation(codename string) float64 {
 
 /*
 ================
+bucketRefWeight
+
+One bucket member's authored weight: its step of the bucket's
+cumulative weights.
+================
+*/
+func bucketRefWeight(bucket *equipmentBucket, at int) uint32 {
+	if at == 0 {
+		return bucket.weights[0]
+	}
+	return bucket.weights[at] - bucket.weights[at-1]
+}
+
+/*
+================
 PickEquipmentOfClass
 
 A weighted pick inside one exact rare class bucket (degree and tier as
 a class group), by the bucket's native weights and the caller's roll:
 no step down to a lower class and no absolute admission, so the pick is
-always of the class named. The seal pity guarantee draws through this
-(action/sealpity.go) after resolving the country natively; false when
-the class holds nothing for the country.
+always of the class named. Only the bucket's true members of the class
+are drawn: a rebound chest piece drops from the bucket but belongs to
+the class below (equipmentRef.OwnGroup), and the guarantee must pay
+the class named, never the bucket's tenant. The seal pity guarantee
+draws through this (action/sealpity.go) after resolving the country
+natively; false when the class holds nothing for the country.
 ================
 */
 func PickEquipmentOfClass(country uint8, group int, roll func() (uint32, error)) (string, bool) {
@@ -262,11 +285,29 @@ func PickEquipmentOfClass(country uint8, group int, roll func() (uint32, error))
 	if bucket == nil || bucket.expansionOnly || len(bucket.refs) == 0 {
 		return "", false
 	}
+	total := uint32(0)
+	for at, ref := range bucket.refs {
+		if ref.OwnGroup == group {
+			total += bucketRefWeight(bucket, at)
+		}
+	}
+	if total == 0 {
+		return "", false
+	}
 	r, err := roll()
 	if err != nil {
 		return "", false
 	}
-	wanted := r % bucket.weights[len(bucket.weights)-1]
-	at := sort.Search(len(bucket.weights), func(i int) bool { return bucket.weights[i] >= wanted })
-	return bucket.refs[at].Codename, true
+	wanted := r % total
+	for at, ref := range bucket.refs {
+		if ref.OwnGroup != group {
+			continue
+		}
+		span := bucketRefWeight(bucket, at)
+		if wanted < span {
+			return ref.Codename, true
+		}
+		wanted -= span
+	}
+	return "", false
 }
