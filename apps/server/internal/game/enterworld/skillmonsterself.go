@@ -30,6 +30,19 @@ type SkillMonsterSelfEffect struct {
 
 /*
 ================
+parseSkillMonsterSelfCasts
+
+A monster's self-selected casts: its AI self buff, then the dummy attack
+the self-buff parse refuses.
+================
+*/
+func parseSkillMonsterSelfCasts(fields []string, row *SkillRow) {
+	parseSkillMonsterSelfEffect(fields, row)
+	parseSkillMonsterDummyAttack(fields, row)
+}
+
+/*
+================
 parseSkillMonsterSelfEffect
 ================
 */

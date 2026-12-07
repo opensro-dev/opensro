@@ -13,8 +13,8 @@ AggressType 1, a 500 trace boundary, no flight.
 Inference, recorded here instead of an open question: the reference
 server authors a row for an object only to have that object run it, so
 a replaced Snow Slave takes its own row where the nest's was dropped.
-The hatch's zeroed creation argument (5607B0, store at 560BD2) is read
-as "no nest tactics", not "no tactics at all"; how the factory finds the
+The hatch's zeroed tactics argument (ApplySpawnReplacement) is read as
+"no nest tactics", not "no tactics at all"; how the factory finds the
 object's row was not traced (owner decision, 2026-12-07: ship the
 row-40000 behaviour without further RE). Only the Snow Slave has a row
 here, so every other replaced monster stays tactics-less.

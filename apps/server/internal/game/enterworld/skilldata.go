@@ -203,17 +203,15 @@ type SkillRow struct {
 	Ck bool
 	// CkChance is ck's kill chance (copied to the target group's
 	// +0xF; the hit roll uses it).
-	CkChance          uint8
-	Recovery          SkillRecovery
-	TimedEffect       SkillTimedEffect
-	Concealment       SkillConcealment
-	MonsterCapture    SkillMonsterCapture
-	Duplicate         SkillDuplicate
-	DamageCancel      SkillDamageCancel
-	MonsterSelfEffect SkillMonsterSelfEffect
-	// MonsterDummyAttack is a monster's attack that strikes nobody
-	// (parseSkillMonsterDummyAttack, the winter Snow Slave's).
-	MonsterDummyAttack bool
+	CkChance           uint8
+	Recovery           SkillRecovery
+	TimedEffect        SkillTimedEffect
+	Concealment        SkillConcealment
+	MonsterCapture     SkillMonsterCapture
+	Duplicate          SkillDuplicate
+	DamageCancel       SkillDamageCancel
+	MonsterSelfEffect  SkillMonsterSelfEffect
+	MonsterDummyAttack bool // an attack that strikes nobody (parseSkillMonsterDummyAttack)
 	// DeferredVital is the row's pmhp block in its deferred mode
 	// (skilldeferred.go): queued on the caster at engage, self-applied
 	// after the swing.
@@ -897,8 +895,7 @@ func (t *TextdataSkills) parse(shards []string) {
 			}
 			parseSkillMonsterCapture(fields, &row)
 			parseSkillDuplicate(fields, &row)
-			parseSkillMonsterSelfEffect(fields, &row)
-			parseSkillMonsterDummyAttack(fields, &row)
+			parseSkillMonsterSelfCasts(fields, &row)
 			parseSkillDeferredVital(fields, &row)
 			parseSkillMonsterStackingEffect(fields, &row)
 			if row.Codename != "" {
