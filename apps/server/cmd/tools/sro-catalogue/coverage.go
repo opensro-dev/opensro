@@ -118,6 +118,7 @@ var catalogueExempt = map[string]string{
 	"SRO_PET_PACING":                           "pet movement speed at runtime; the catalogue publishes no movement speeds",
 	"SRO_PET_INVENTORY_PAGES":                  "a pet's inventory size at runtime; the catalogue publishes no pet state",
 	"SRO_FELLOW_RIDING":                        "whether a summoned Fellow may be mounted, a ride admission at runtime; the catalogue publishes the Fellow pets and items either way",
+	"SRO_ALCHEMY_BOX":                          "the tabbed Alchemy box's window rule and degree-12 dismantle tier at runtime; the catalogue publishes the staged Advanced Destroyer Rondo either way",
 	"SRO_FORT_CONSTANTINOPLE":                  "the Constantinople fortress's registration and structures at runtime; the catalogue publishes no fortress state",
 	"SRO_FORT_HOTAN":                           "the Hotan fortress's registration and structures at runtime; the catalogue publishes no fortress state",
 	"SRO_FORT_JANGAN":                          "the Jangan fortress's registration and structures at runtime; the catalogue publishes no fortress state",

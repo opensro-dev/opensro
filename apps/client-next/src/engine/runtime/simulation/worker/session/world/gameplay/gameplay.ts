@@ -849,6 +849,9 @@ export function createGameplay(
 	// The server's later-native (v1.696) Fellow riding rule
 	// (SRO_FELLOW_RIDING, #4796): a band-3 Fellow may be ridden.
 	let fellowRiding = false;
+	// The server's later-native (v1.696) Alchemy box rule
+	// (SRO_ALCHEMY_BOX, #3915): the tabbed window and its catalyst slot.
+	let alchemyBox = false;
 	// The shard runs the port-only Alexandria area (SRO_ALEXANDRIA): the M
 	// window may use the published wider overview and town pages.
 	let alexandria = false;
@@ -2841,6 +2844,7 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 			jobSuitHidesArmor = (value as { jobSuitHidesArmor?: unknown; } | null)?.jobSuitHidesArmor === true;
 			moonlitThiefSuit = (value as { moonlitThiefSuit?: unknown; } | null)?.moonlitThiefSuit === true;
 			fellowRiding = (value as { fellowRiding?: unknown; } | null)?.fellowRiding === true;
+			alchemyBox = (value as { alchemyBox?: unknown; } | null)?.alchemyBox === true;
 			alexandria = (value as { alexandria?: unknown; } | null)?.alexandria === true;
 			// Port-only (#3910): the shard's SRO_BATTLE_ARENA switch alone
 			// decides the arena. The lane reads 0x34D2, and the coin store's
@@ -8065,6 +8069,7 @@ The published plane when something changed since the last take, else null.
 				...(jobSuitHidesArmor ? { jobSuitHidesArmor } : {}),
 				...(moonlitThiefSuit ? { moonlitThiefSuit } : {}),
 				...(fellowRiding ? { fellowRiding } : {}),
+				...(alchemyBox ? { alchemyBox } : {}),
 				...(alexandria ? { alexandria } : {}),
 				...(battleArena.enabled() ? { battleArenaOn: true } : {}),
 				// The v1.188 Collection Book (#4898): the snapshot says in one

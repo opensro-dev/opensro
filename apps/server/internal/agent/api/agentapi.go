@@ -267,6 +267,10 @@ type Config struct {
 	// rule (#4796), published with the suit rules so the roster admits a
 	// Fellow ride exactly as the world does. False is native.
 	FellowRiding bool
+	// AlchemyBox is the shard's later-native (v1.696) SRO_ALCHEMY_BOX
+	// rule (#3915), published with the suit rules so the roster draws
+	// the tabbed Alchemy box exactly as the world does. False is native.
+	AlchemyBox bool
 }
 
 // API serves the agent HTTP surface.
@@ -316,6 +320,7 @@ type API struct {
 	jobSuitHidesArmor       bool
 	moonlitThiefSuit        bool
 	fellowRiding            bool
+	alchemyBox              bool
 
 	allowedOrigins map[string]struct{}
 	listener       httpLifecycle
@@ -400,6 +405,7 @@ func New(config Config) (*API, error) {
 		jobSuitHidesArmor:       config.JobSuitHidesArmor,
 		moonlitThiefSuit:        config.MoonlitThiefSuit,
 		fellowRiding:            config.FellowRiding,
+		alchemyBox:              config.AlchemyBox,
 		allowedOrigins:          allowedOrigins,
 		revocations:             newAccountRevoker(),
 	}

@@ -13,10 +13,13 @@ unset value is native; the log names the ones a shard turned on.
 package main
 
 import (
-	"opensro.online/server/internal/game/action"
-	"opensro.online/server/internal/game/tunables"
+	"os"
 
 	log "github.com/sirupsen/logrus"
+
+	"opensro.online/server/internal/game/action"
+	"opensro.online/server/internal/game/item/alchemy"
+	"opensro.online/server/internal/game/tunables"
 )
 
 /*
@@ -75,6 +78,13 @@ func (game *gameplayPlane) wireJobRules() error {
 	// Later-native (v1.696, #4796): the client admits a Fellow ride only
 	// while the shard runs it; the server's own gate is the runtime's.
 	game.deps.FellowRiding = action.FellowRidingFromEnv()
+	// Later-native (v1.696, #3915): the client draws the tabbed Alchemy
+	// box only while the shard runs it; the server's dismantle tier
+	// reads the same switch through the alchemy catalogue.
+	game.deps.AlchemyBox = alchemy.BoxEnabled(os.Getenv(alchemy.EnvAlchemyBox))
+	if game.deps.AlchemyBox {
+		log.Infof("alchemy: tabbed Alchemy box ON (%s): degree-12 dismantles charge the Advanced Destroyer Rondo", alchemy.EnvAlchemyBox)
+	}
 	game.deps.QuickFuse = action.QuickFuseFromEnv()
 	if game.deps.QuickFuse {
 		log.Infof("alchemy: Fuse sends at once, no effect wait (%s)", action.EnvQuickFuse)
