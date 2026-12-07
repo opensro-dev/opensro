@@ -10,7 +10,7 @@ finished are kept (the builder proves them, outdoorEndToEnd.test.mjs; the
 ledger records them, publicationLedger.test.mjs "a vouched owner keeps
 what its killed run finished"); a plan writes nothing; a failed build
 commits no publication. Images convert inside the build now, one archive
-image at a time (shared/convertedImages.mjs), so the run has no image
+image at a time (shared/clientImages.mjs), so the run has no image
 pass of its own.
 
 ===========================================================================

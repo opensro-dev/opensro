@@ -15,7 +15,7 @@ named roots differ byte for byte.
 
 ===========================================================================
 */
-import { convertedImageExists, writeConvertedImage } from "../../shared/convertedImages.mjs";
+import { clientImageExists, writeClientImage } from "../../shared/clientImages.mjs";
 import { copyFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 import { CPD_SIGNATURE, parseCompound } from "./compound.mjs";
@@ -175,7 +175,7 @@ export async function buildTitleSectorObjectResources( options ) {
 			const source = objectTextureSource( { textureSourcePath, blockFormat } );
 			sourcePresent.set(
 				textureSourcePath,
-				blockFormat ? dataAssetExists( textureSourcePath ) : await convertedImageExists( source )
+				blockFormat ? dataAssetExists( textureSourcePath ) : await clientImageExists( source )
 			);
 		}
 		return sourcePresent.get( textureSourcePath );
@@ -386,7 +386,7 @@ async function copyObjectMaterialTextures( options ) {
 		const target = path.join( publicRoot, record.imagePublicPath.replace( /^\/+/, "" ) );
 
 		if ( !blockFormat ) {
-			if ( !(await convertedImageExists( source )) ) {
+			if ( !(await clientImageExists( source )) ) {
 				missing.push( {
 					type: "ddj-image",
 					sourcePath: textureSourcePath,
@@ -395,7 +395,7 @@ async function copyObjectMaterialTextures( options ) {
 				continue;
 			}
 			if ( publishTextures ) {
-				await writeConvertedImage( source, target );
+				await writeClientImage( source, target );
 			}
 		} else if ( publishTextures ) {
 			published.push( publishBlockTextureFile( source, target ) );

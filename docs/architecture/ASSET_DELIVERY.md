@@ -196,7 +196,7 @@ and shipped in a data release next to their replacements.
   (`shared/publicWrite.mjs`, for copies, models, VAT payloads, sounds),
   `publishFileFromTemp` / `publishBytesAtomically` (`shared/atomicPublish.mjs`),
   `writeJsonIfChanged` and its sync twin (`shared/jsonOut.mjs`),
-  `publishConvertedImage` (`shared/convertedImages.mjs`), `writePublicFile`
+  `publishClientImage` (`shared/clientImages.mjs`), `writePublicFile`
   (`world/io.mjs`) and `publishBlockTextureFile`
   (`world/assets/blockTextures.mjs`). They claim a file whether they write it
   or find it already current. Never call `fs.writeFile` or `copyFile` on a

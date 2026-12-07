@@ -1,14 +1,15 @@
 /*
 ===========================================================================
 
-convertedImages.mjs - publish client images straight from the archives
+clientImages.mjs - publish client images straight from the archives
 
-A publisher names the public PNG the client requests, for example
+A publisher names the public image the client requests, for example
 "/assets/images/Media_extracted/icon/buf_effect.texture"; the image is
 read from its archive entry through the game tree and written as the
-native container (textures/gameImages.mjs gameImageTexture). There is no converted tree behind it any more:
-the name maps to its game path by gameImages' rule (a plain name prefers a
-TGA/BMP that shares the stem; "<stem>.ddj.texture" names that DDJ).
+native container (textures/gameImages.mjs gameImageTexture). There is
+no converted tree behind it: the name maps to its game path by
+gameImages' rule (a plain name prefers a TGA/BMP that shares the stem;
+"<stem>.ddj.texture" names that DDJ).
 
 ===========================================================================
 */
@@ -24,14 +25,14 @@ const IMAGE_SOURCES = /\.(ddj|dds|tga|dat|bmp)$/i;
 
 /*
 ================
-publishConvertedImage
+publishClientImage
 
 Write one client image to its public path. A required image no archive
 holds is an error: publishing without it would leave the client
 requesting a missing file.
 ================
 */
-export async function publishConvertedImage( publicPath ) {
+export async function publishClientImage( publicPath ) {
 	if ( !publicPath.startsWith( IMAGE_PUBLIC_PREFIX ) || !publicPath.endsWith( NATIVE_IMAGE_SUFFIX ) ) {
 		throw new Error( `Not a client image path: ${publicPath}` );
 	}
@@ -45,15 +46,15 @@ export async function publishConvertedImage( publicPath ) {
 
 /*
 ================
-convertedImageNames
+clientImageNames
 
-The PNG names, relative to a public image folder
+The published names, relative to a public image folder
 ("/assets/images/<Archive>_extracted/<folder>/"), of the images its archive
 folder holds: direct children only unless recursive. A DDJ whose stem a
 TGA/BMP shares is named "<stem>.ddj.texture", as gameImages reads that name.
 ================
 */
-export async function convertedImageNames( publicFolder, { recursive = false } = {} ) {
+export async function clientImageNames( publicFolder, { recursive = false } = {} ) {
 	if ( !publicFolder.startsWith( IMAGE_PUBLIC_PREFIX ) ) throw new Error( `Not an image folder: ${publicFolder}` );
 	const relative = publicFolder.slice( IMAGE_PUBLIC_PREFIX.length ).replace( /\/$/, "" );
 	const gameFolder = relative.replace( /^(\w+)_extracted\//, "$1/" );
@@ -80,25 +81,25 @@ function stemOf( name ) {
 
 /*
 ================
-convertedImageExists
+clientImageExists
 
-Whether an archive holds the image behind a converted-image name
+Whether an archive holds the image behind a client-image name
 ("<Archive>_extracted/<path>.texture", relative to the image root).
 ================
 */
-export async function convertedImageExists( relative ) {
+export async function clientImageExists( relative ) {
 	return (await gameImageSource( relative.replaceAll( "\\", "/" ) )) !== null;
 }
 
 /*
 ================
-writeConvertedImage
+writeClientImage
 
 Write the container behind a published image name to target; false when no
 archive holds it.
 ================
 */
-export async function writeConvertedImage( relative, target ) {
+export async function writeClientImage( relative, target ) {
 	const tree = buildGameTree();
 	const gamePath = await gameImageSource( relative.replaceAll( "\\", "/" ), tree );
 	if ( !gamePath ) return false;

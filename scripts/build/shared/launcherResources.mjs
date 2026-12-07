@@ -6,7 +6,7 @@ manifest (game files), skin definitions and the converted PNG copy pass
 
 ===========================================================================
 */
-import { convertedImageNames, publishConvertedImage } from "./convertedImages.mjs";
+import { clientImageNames, publishClientImage } from "./clientImages.mjs";
 import path from "node:path";
 
 import { gameRoot, publicRoot, readGameText, stripQuotes, MEDIA_FOLDER, writeJson } from "./resourceIo.mjs";
@@ -156,8 +156,8 @@ export async function copyLauncherAssets() {
 	let copied = 0;
 	for ( const folderName of [ "launcher", "launcher_europe" ] ) {
 		const folder = `/assets/images/Media_extracted/${folderName}/`;
-		for ( const name of await convertedImageNames( folder, { recursive: true } ) ) {
-			await publishConvertedImage( folder + name );
+		for ( const name of await clientImageNames( folder, { recursive: true } ) ) {
+			await publishClientImage( folder + name );
 			copied += 1;
 		}
 	}
