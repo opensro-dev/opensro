@@ -134,6 +134,57 @@ export function createActorMotion( owner: ActorOwner ) {
 	}
 	/*
 	================
+	clipAdmitted
+
+	Whether the actor's body holds clip now: a resident clip is in the
+	roster; a published BAN clip (native:<set>:<state>) counts only while
+	admitted on the body, re-checked (and its load re-armed) exactly as
+	the stance and stall gates check it. A body's admitted catalogue
+	turns over under residency retirement plus a fresh decode, which
+	holds only the resident clips again (the #4001 turnover): a clip
+	chosen under the old catalogue must not reach the pose evaluator
+	under the new one, as 8E7150 installs nothing for a branch the
+	model lacks.
+	================
+	*/
+	function clipAdmitted(
+		clip: string,
+		resource: ActorAppearance["resource"],
+		clips: ReadonlySet<string>
+	): boolean {
+		if ( clips.has( clip ) ) return true;
+		if ( !clip.startsWith( "native:" ) ) return false;
+		const url = owner.published.nativeMotionUrls.get( resource.codename )?.get( clip );
+		return url !== undefined && owner.resources.animation( resource.glb, clip, url );
+	}
+
+	/*
+	================
+	decisionAdmitted
+
+	Whether a retained decision's clips are still admitted on the
+	actor's body: its base clip, its locomotion clip and every outgoing
+	fade that has not ended. A catalogue turnover under a retained
+	decision ends its standing (present decides again), as a cast clock
+	re-checks its phases against the caster's current body (#4007).
+	================
+	*/
+	function decisionAdmitted(
+		decision: MotionDecision,
+		resource: ActorAppearance["resource"],
+		seconds: number
+	): boolean {
+		const clips = resource.clipFacts.names;
+		if ( decision.clip && !clipAdmitted( decision.clip, resource, clips ) ) return false;
+		const locomotion = decision.state.locomotion;
+		if ( !locomotion ) return true;
+		if ( locomotion.clip && !clipAdmitted( locomotion.clip, resource, clips ) ) return false;
+		return locomotion.outgoing.every(
+			row => row.ends <= seconds || clipAdmitted( row.layer.clip, resource, clips )
+		);
+	}
+	/*
+	================
 	decide
 
 	The actor's state, layers and published choices this frame (MotionDecision),
@@ -711,6 +762,22 @@ export function createActorMotion( owner: ActorOwner ) {
 			}
 		}
 		if ( previousLocomotion !== state.locomotion || previousLocomotion.clip === "" ) steady = false;
+		// A catalogue turnover since the locomotion was chosen (the body
+		// retired and decoded fresh, holding only its resident clips)
+		// strands its BAN clips: a stranded current clip falls back to
+		// this frame's gated clip and the stranded fades are dropped, as
+		// 8E7150 installs nothing for a branch the model lacks (#4001).
+		if ( state.locomotion.clip && !clipAdmitted( state.locomotion.clip, resource, clips ) ) {
+			state.locomotion = changeLocomotion( state.locomotion, clip, looping, seconds, baseRole );
+		}
+		if ( state.locomotion.outgoing.some( row => !clipAdmitted( row.layer.clip, resource, clips ) ) ) {
+			state.locomotion = {
+				...state.locomotion,
+				outgoing: state.locomotion.outgoing.filter(
+					row => clipAdmitted( row.layer.clip, resource, clips )
+				)
+			};
+		}
 		const layers: CharacterLayer[] = locomotionLayers(
 			state.locomotion,
 			seconds
@@ -990,8 +1057,10 @@ export function createActorMotion( owner: ActorOwner ) {
 				previous = retained?.frame === frameIndex - 1 ? retained : undefined,
 				stamp = previous && motionStamp( entity, resolved, frame );
 			// The rule sees every presented entity; one with nothing retained
-			// is always due.
-			const reused = !owner.due.motion( previous, stamp ) && !!previous;
+			// is always due. A retained decision also ends when its clips
+			// left the body's admitted catalogue (decisionAdmitted).
+			const reused = !!previous && !owner.due.motion( previous, stamp ) &&
+				decisionAdmitted( previous.decision, resolved.resource, frame.seconds );
 			// A steady decide reads what the stamp reads and changes none of
 			// it, so the stamp taken before it stands for it.
 			const taken = !reused && stamp ? { ...stamp } : undefined;
