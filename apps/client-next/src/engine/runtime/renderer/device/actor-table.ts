@@ -91,18 +91,35 @@ export function createActorTable( ports: ActorTablePorts ) {
 	================
 	own
 
-	slot's skeleton owner becomes owner.
+	slot's skeleton owner becomes owner. An owner left with no slot leaves
+	slotsOf: the key is the actor's pose evaluator, and every monster that
+	ever left the frame kept its pose, skeleton and samples alive through
+	an empty set (live 12-07, about 100 MB a minute while hunting).
 	================
 	*/
 	function own( slot: number, owner: object | null ) {
 		const before = owners[slot] ?? null;
 		if ( before === owner ) return;
-		if ( before ) slotsOf.get( before )?.delete( slot );
+		if ( before ) disown( before, slot );
 		owners[slot] = owner;
 		if ( !owner ) return;
 		let set = slotsOf.get( owner );
 		if ( !set ) slotsOf.set( owner, set = new Set() );
 		set.add( slot );
+	}
+
+	/*
+	================
+	disown
+
+	owner gives up slot; an owner with no slot left is forgotten.
+	================
+	*/
+	function disown( owner: object, slot: number ) {
+		const set = slotsOf.get( owner );
+		if ( !set ) return;
+		set.delete( slot );
+		if ( !set.size ) slotsOf.delete( owner );
 	}
 
 	/*
