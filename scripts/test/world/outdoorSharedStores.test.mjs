@@ -618,6 +618,40 @@ test("a record that kept a run-scratch read rebuilds once and never refuses it",
 	}
 });
 
+test("a record that kept a settings document read rebuilds once and never refuses it", async () => {
+	const fixture = await makeFixture();
+	// The other checkout stands outside every scratch-shaped folder:
+	// only the settings-document drop may spare its profile path.
+	const otherCheckout = await mkdtemp( path.join( os.tmpdir(), "other-checkout-" ) );
+	try {
+		await buildOutdoorSharedObjectResources( fixture.options );
+		assert.equal( fixture.calls.count, 1 );
+
+		// Spell the record the way a build from before the settings
+		// stamps ran untracked committed it: a read of the shard
+		// profile under another checkout, and a stored digest standing
+		// in for the one that build computed over its read set. A step
+		// keys settings by name, never by the table, so the store
+		// migrates instead of stopping on the refused path (#5569).
+		const record = readSharedRecord( fixture.recordsRoot, "object-index" );
+		const profile = path.join( otherCheckout, "apps", "server", "config", "shard-settings.json" );
+		commitSharedRecord( fixture.recordsRoot, {
+			...record,
+			inputDigest: sha256( Buffer.from( "the pre-fix digest", "utf8" ) ),
+			references: [ ...record.references, { read: profile } ]
+		} );
+
+		await buildOutdoorSharedObjectResources( fixture.options );
+		assert.equal( fixture.calls.count, 2, "the stale record rebuilds instead of refusing" );
+
+		await buildOutdoorSharedObjectResources( fixture.options );
+		assert.equal( fixture.calls.count, 2, "the rebuilt record reuses" );
+	} finally {
+		await rm( otherCheckout, { recursive: true, force: true } );
+		await cleanup( fixture );
+	}
+});
+
 test("a rebuild that rewrites a published file the last build read does not count as a foreign change", async () => {
 	const fixture = await makeFixture();
 	// This test's public tree stands under the generated root, as

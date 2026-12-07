@@ -25,6 +25,7 @@ import { GAME_READ, isNamedRead, trackReads } from "../graph/reads.mjs";
 import { readDigest } from "../graph/readDigests.mjs";
 import { decodeJmxText } from "../shared/jmxBinaryReader.mjs";
 import { buildGameTree, EXTRACTED_LAYOUT, GAME_ARCHIVES, gameReadDigest } from "../../lib/gameTree.mjs";
+import { isSettingsDocument } from "../../lib/buildSettings.mjs";
 import { isHearingSink } from "../../lib/heardSettings.mjs";
 import { isRunScratchFile } from "../../lib/runTemp.mjs";
 import { sha256Hex } from "../shared/hash.mjs";
@@ -342,10 +343,12 @@ recordedReads
 
 A shared record's dependency entries ({read}) resolved back to the
 reads they name under this call's tree. A read a record kept from
-before its reader ran untracked - a hearing sink (#5958), or any file
-under a run scratch folder, as the lens staging reads were - is
-dropped: it was never an input, and its absolute path is refused as
-a key part. The drop stales the record once, never refuses it.
+before its reader ran untracked - a hearing sink (#5958), any file
+under a run scratch folder, as the lens staging reads were, or a
+settings document (a step keys settings by name, never by the whole
+table: #5638) - is dropped: it was never an input, and its absolute
+path is refused as a key part. The drop stales the record once,
+never refuses it.
 ================
 */
 function recordedReads( record ) {
@@ -354,7 +357,7 @@ function recordedReads( record ) {
 			typeof reference === "object" && reference !== null && typeof reference.read === "string"
 		)
 		.map( ( reference ) => resolveReadKey( reference.read ) )
-		.filter( ( read ) => !isHearingSink( read ) && !isRunScratchFile( read ) );
+		.filter( ( read ) => !isHearingSink( read ) && !isRunScratchFile( read ) && !isSettingsDocument( read ) );
 }
 
 /*
