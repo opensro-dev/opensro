@@ -58,8 +58,8 @@ const (
 	baekryoung10NpcCodename = "NPC_CH_GENARAL_SP"
 	baekryoungNpcMamoje     = "NPC_KT_ACCESSORY"
 
-	// Sinmu waits inside step 10's hall (baekryoung10_layer.go).
-	baekryoung10SceneNpcCode = "NPC_CH_SINMU"
+	// Sinmu (NPC_CH_SINMU) waits inside step 10's hall as speech
+	// only (baekryoung10_layer.go); no spec names him as an NPC.
 
 	// The popups advertise 16,000 EXP for the chain's plain steps
 	// (step 10's reward row is the one generate_compiled_quests.py
