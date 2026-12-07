@@ -176,9 +176,6 @@ MALL_TAB = {
 LANE_KINDS = ("pickup", "attack", "transport", "vehicle", "fellow")
 # A skilldata row's identity and codename columns.
 SKILL_ID, SKILL_CODE = 1, 3
-# A characterinfo row's ride-model cell (the second BSR a ride
-# presents; characterInfo column 4, cap110_skill_effects joins rows).
-RIDE_MODEL_COLUMN = 4
 # A skilldata row's icon (Media icon/), the skill bar's and the pet
 # window's picture.
 SKILL_ICON = 61
@@ -432,35 +429,6 @@ def stage_pet_skills(client_skills, variant, skill_shard, char_rows, previous_sk
 	variant.write(variant_tables.text_path(skill_shard), cap110_monsters.encode_rows(added))
 	variant_tables.list_shard_last(variant, SKILL_INDEX, skill_shard)
 	return char_rows, {row[SKILL_CODE]: int(row[SKILL_ID]) for row in added}, added
-
-
-# ================
-# fellow_ride_rows
-#
-# The characterinfo rows the staged Fellow kinds ride with: the later
-# client's own row for the kind (its profile and size), its ride cell
-# naming the saddle BSR the kind's rows carry (characterdata column
-# 55), one row per level codename so every per-codename record the
-# server and the client keep resolves. A kind the later client holds
-# no characterinfo row for, or whose rows name no saddle, keeps the
-# fallback profile and no ride. Returns {codename: row} for
-# cap110_skill_effects.join_characterinfo.
-# ================
-def fellow_ride_rows(char_rows, later_info):
-	rides = {}
-	for row in char_rows:
-		code = row[characters.CODENAME_COLUMN]
-		if not pet_rows.is_fellow(code) or pet_rows.is_evolution(code):
-			continue
-		base = later_info.get(pet_rows.family_of(code)) or later_info.get(row[characters.FIRST_FORM_COLUMN])
-		saddle = row[characters.SADDLE_MODEL_COLUMN].strip() if len(row) > characters.SADDLE_MODEL_COLUMN else ""
-		if base is None or not saddle:
-			continue
-		ride = list(base)
-		ride[0] = code
-		ride[RIDE_MODEL_COLUMN] = "res\\" + saddle.replace("/", "\\")
-		rides[code] = ride
-	return rides
 
 
 def read_marker(output, source):
@@ -884,7 +852,7 @@ def add_pets(root, variant, source=VSRO_SOURCE, earlier_codes=(), env=None):
 		char_rows, skills, skill_rows = stage_pet_skills(client_skills, variant, source["skill_shard"], char_rows, prior.get("skills", {}))
 		report["skills"] = skills
 		if source.get("fellows"):
-			rides = fellow_ride_rows(char_rows, effects.later_characterinfo(read))
+			rides = pet_fellows.fellow_ride_rows(char_rows, effects.later_characterinfo(read))
 			if rides:
 				report["characterInfo"] = effects.join_characterinfo(variant, rides, set(rides))
 	if char_rows:

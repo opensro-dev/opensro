@@ -62,6 +62,9 @@ OWN_COLUMNS = (characters.NAME_STRING_COLUMN, characters.NAME_KEY_COLUMN) + char
 CAN_RIDE = "1"
 # An innate skill's code ends in the level its link unlocks at.
 SKILL_LINK = re.compile(r"^(?P<chain>P2SKILL_\w+)_(?P<level>\d{3})$")
+# A characterinfo row's ride-model cell (the second BSR a ride
+# presents; characterInfo column 4, cap110_skill_effects joins rows).
+RIDE_MODEL_COLUMN = 4
 SKILL_ID_COLUMN = 1
 SKILL_CODE_COLUMN = 3
 EMPTY_SKILL = "0"
@@ -155,6 +158,35 @@ def growth_scroll(scroll, template, family):
 	out[items.SUMMONED_CHARACTER] = level_code(family, 1)
 	out[items.SUMMONED_CHARACTER + 1:] = template[items.SUMMONED_CHARACTER + 1:]
 	return out
+
+
+# ================
+# fellow_ride_rows
+#
+# The characterinfo rows the staged kinds ride with: the later
+# client's own row for the kind (its profile and size), its ride cell
+# naming the saddle BSR the kind's rows carry (characterdata column
+# 55), one row per level codename so every per-codename record the
+# server and the client keep resolves. A kind the later client holds
+# no characterinfo row for, or whose rows name no saddle, keeps the
+# fallback profile and no ride. Returns {codename: row} for
+# cap110_skill_effects.join_characterinfo (pet_import stages them).
+# ================
+def fellow_ride_rows(char_rows, later_info):
+	rides = {}
+	for row in char_rows:
+		code = row[characters.CODENAME_COLUMN]
+		if not pet_rows.is_fellow(code) or pet_rows.is_evolution(code):
+			continue
+		base = later_info.get(pet_rows.family_of(code)) or later_info.get(row[characters.FIRST_FORM_COLUMN])
+		saddle = row[characters.SADDLE_MODEL_COLUMN].strip() if len(row) > characters.SADDLE_MODEL_COLUMN else ""
+		if base is None or not saddle:
+			continue
+		ride = list(base)
+		ride[0] = code
+		ride[RIDE_MODEL_COLUMN] = "res\\" + saddle.replace("/", "\\")
+		rides[code] = ride
+	return rides
 
 
 # ================

@@ -159,11 +159,11 @@ class FellowTablesTest(unittest.TestCase):
 	def test_the_ride_rows_name_the_saddle_for_every_level(self):
 		char_rows, _, _ = pet_import.select_pets([], [], set(), self.chars, self.items)
 		info = {KIND: [KIND, KIND, "4.5", "none", "none", "none", "none", "none", "0,14,-3.6", "hit_2_redblood", "none", "0"]}
-		rides = pet_import.fellow_ride_rows(char_rows, info)
+		rides = fellows.fellow_ride_rows(char_rows, info)
 		self.assertEqual(len(rides), fellows.MAX_LEVEL)
 		for level in (1, fellows.MAX_LEVEL):
 			row = rides[fellows.level_code(KIND, level)]
-			self.assertEqual(row[pet_import.RIDE_MODEL_COLUMN], "res\\pet2\\pet_bird_a_saddle.bsr")
+			self.assertEqual(row[fellows.RIDE_MODEL_COLUMN], "res\\pet2\\pet_bird_a_saddle.bsr")
 			self.assertEqual(row[1], KIND)
 		self.assertNotIn(EVOLUTION, rides)
 		converted = {row[characters.CODENAME_COLUMN]: row for row in char_rows}
