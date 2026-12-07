@@ -34,7 +34,7 @@ from content import temple_quest_tables as quest_tables
 from test_nasrun_import import archive_bytes, utf16
 
 ALL = ("SRO_CAP110_TEMPLE", "SRO_ALEXANDRIA", "SRO_CAP110_ITEMS", "SRO_CAP110_QUESTS", "SRO_LEVEL_CAP",
-	"SRO_FORGOTTEN_WORLD_ENTRY")
+	"SRO_FORGOTTEN_WORLD_ENTRY", "SRO_QINSHI_TOMB")
 # The temple switch set: the Collection Book quests complete, with the city and
 # the degree-10/11 items their givers and rewards need.
 ON = {"SRO_CAP110_TEMPLE": "on", "SRO_ALEXANDRIA": "on", "SRO_CAP110_ITEMS": "on"}
