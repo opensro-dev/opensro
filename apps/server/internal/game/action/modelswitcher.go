@@ -11,10 +11,10 @@ later-client import (the #3257 data line), as do the
 weapons' look-alike twins, ITEM_<CH|EU>_<TYPE>_09_<A|B|C>[_RARE]_HWSET:
 each twin is its native degree-9 row with only its identity, codename,
 model (AssocFileObj) and icon changed, so the switch is cosmetic and
-native balance stands. Behind SRO_MALL_CATEGORIES (default off) the
-mall lists the switchers in HOT shop > Halloween Models
-(commerce/mallcategories.go) and this file serves their use; off, the
-rows are dead stock.
+native balance stands. Behind SRO_MALL_CATEGORIES (on unless an
+operator opts out, #3916) the mall lists the switchers in HOT shop >
+Halloween Models (commerce/mallcategories.go) and this file serves
+their use; with the switch off, the rows are dead stock.
 
 The use is the armour gender change tool's (gendertool.go) on a
 weapon. The switchers ship as 3/3/13/8, the tool's own type, so the

@@ -350,18 +350,6 @@ export interface ExperimentalOptions {
 	// on a shard that applies set bonuses (SRO_CAP110_SET_BONUSES). Off unless turned on; the
 	// native client has no set rows.
 	readonly setBonusTooltip: boolean;
-	// Port-only, not native (#2269): the Item Mall's Buying list (native
-	// CIFSilkBuyList), listing recorded silk uses by period. The native
-	// window is never instantiated, its Inquire handler is an empty stub
-	// (0x6CE6F0) and its mall button is born disabled (0x6BC17E). Off
-	// unless turned on; off is the original.
-	readonly silkHistory: boolean;
-	// Port-only, not native (#3257): the later mall's category rail
-	// (Expendables, Avatar, Pet, Premium, Alchemy, HOT shop), its
-	// sub-category tabs, item search and the N/H/R badges. The server
-	// sides it with SRO_MALL_CATEGORIES; a client with the row off keeps
-	// the shipped mall exactly. Off unless turned on.
-	readonly mallCategories: boolean;
 	// Port-only, not native (#3907): the v1.696 SRO Macro (CNIFMacroMenuWnd
 	// and its option windows), which v1.150 does not have. The server sides
 	// it with SRO_AUTO_MACRO; a client with the row off never opens the
@@ -659,8 +647,6 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		serverEventReopen: record.serverEventReopen !== false,
 		sealUnderHeading: enabled( "sealUnderHeading" ),
 		setBonusTooltip: enabled( "setBonusTooltip" ),
-		silkHistory: enabled( "silkHistory" ),
-		mallCategories: enabled( "mallCategories" ),
 		sroMacro: record.sroMacro !== false,
 		eventCalendar: record.eventCalendar !== false,
 		mainMenu: record.mainMenu !== false,

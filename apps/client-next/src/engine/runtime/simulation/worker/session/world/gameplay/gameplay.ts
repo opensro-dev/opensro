@@ -5200,7 +5200,9 @@ state here before a command can claim a native wire conversation.
 				}
 				return inventory.purchaseMall( command.request, now );
 			}
-			if ( command.kind === "mall-silk-inquire" ) return inventory.inquireMallSilkHistory( command.period, now );
+			if ( command.kind === "mall-silk-inquire" ) {
+				return inventory.inquireMallSilkHistory( command.period, command.list, now );
+			}
 			if ( command.kind === "market" ) return inventory.requestMarket( command.request, now );
 			if ( command.kind === "shop-open" ) {
 				if (

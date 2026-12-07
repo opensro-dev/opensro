@@ -59,15 +59,16 @@ func configureItemMall(items *action.Runtime, textdataDir string, mallAuthority 
 	mallExtra = append(mallExtra, applyEquipSwitchScrolls(items, refs)...)
 	// The Magic Cubes (port-only, wiring_magiccube.go).
 	mallExtra = append(mallExtra, applyMagicCubeMall(items, refs)...)
-	// SRO_MALL_CATEGORIES (port-only, not native, #3257): the later
-	// mall's categories, HOT shop and goods badges; "off" (the
-	// default) is the shipped mall (commerce/mallcategories.go).
+	// SRO_MALL_CATEGORIES (#3257, #3916): the later mall's categories,
+	// HOT shop and goods badges are the v1.696 client's own layout and
+	// stand unless the operator opts out with "off", which is the
+	// shipped v1.150 mall (commerce/mallcategories.go).
 	mallCategories, err := commerce.MallCategoriesFromEnv()
 	if err != nil {
 		return err
 	}
-	if mallCategories {
-		log.Infof("mall: later category layout from %s (port-only, not native)", commerce.EnvMallCategories)
+	if !mallCategories {
+		log.Infof("mall: shipped category layout (%s=off, operator opt-out)", commerce.EnvMallCategories)
 	}
 	// SRO_EARNED_SILK_TRADABLE (port-only, not native, #4133): the mall
 	// purchase rule. On (the shipped default) a purchase paid wholly

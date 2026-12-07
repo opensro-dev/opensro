@@ -150,12 +150,8 @@ export const OFF = Object.freeze( {
 	sealUnderHeading: false,
 	// Off by default: the set tiers on an item tooltip are port-only.
 	setBonusTooltip: false,
-	// Off by default (#2269): the Item Mall's Buying list; the native
-	// window is inert and its mall button is born disabled.
-	silkHistory: false,
-	// Off by default (#3257): the later mall's categories, HOT shop and
-	// item search; the native mall stands.
-	mallCategories: false,
+	// The Item Mall's lists and later rail are native v1.696 (#3916):
+	// no Experimental rows remain for them.
 	// On by default (owner 2026-11-21, #3907): the v1.696 SRO Macro
 	// windows are port-only and ship on in the next release.
 	sroMacro: true,

@@ -9,13 +9,8 @@ and purchase completion. Closing a dialog never retries a purchase.
 ===========================================================================
 */
 
-import type { MallGender, MallOffer, MallState, MallPreviewState } from "@/engine/contracts/item-mall";
-import {
-	mallCategories,
-	mallCategoriesLater,
-	MALL_PAGE_SIZE_LIMIT,
-	MALL_ROWS_PER_PAGE
-} from "@/engine/foundation/ui/item-mall-layout";
+import type { MallGender, MallOffer, MallSilkList, MallState, MallPreviewState } from "@/engine/contracts/item-mall";
+import { mallCategoriesLater, MALL_PAGE_SIZE_LIMIT, MALL_ROWS_PER_PAGE } from "@/engine/foundation/ui/item-mall-layout";
 import { renewalGoodsCells } from "@/engine/foundation/ui/renewal-mall";
 import type { MallPurchase } from "@/engine/foundation/gameplay/item-mall-wire";
 import { MAGIC_CUBE_COPY } from "@/engine/foundation/gameplay/magic-cube";
@@ -33,11 +28,9 @@ export function createItemMall() {
 	// The first sub tab the renewal window's scrolled tab row draws
 	// (issue #4093); the view clamps it to the category's tabs.
 	let tabFirst = 0;
-	// Port-only (issue #3257): the later category rail is in force only
-	// while the Experimental mall categories row is on, and the item
-	// search text the rail's search field edits. Native browsing never
-	// touches either.
-	let categoriesLater = false;
+	// The later category rail (issue #3257) is the mall's standing rail
+	// (#3916: the v1.696 client's own layout, HOT shop included), and
+	// the item search text its search field edits.
 	let search = "";
 	// The renewal mall's gender filter (issue #4480, port-only): the
 	// chosen wearer sex, matched against each package's own gender (its
@@ -73,10 +66,13 @@ export function createItemMall() {
 	let question: { kind: "reserve" | "remove" | "worn" | "basket"; offers: readonly MallOffer[]; } | null = null;
 	let queue: readonly (MallOffer & MallPurchase)[] = [];
 	let awaiting: { revision: number; offer: MallOffer; } | null = null;
-	// The Buying list page (native CIFSilkBuyList): open, the period combo's
-	// selection (0..3) and whether its dropdown is open. The rows themselves
-	// are the worker's MallSilkHistoryState publication, never local state.
+	// The silk list pages (native CIFSilkBuyList; the Obtained list is
+	// its later-client sibling, #3916): open, which list is open, the
+	// period combo's selection (0..3) and whether its dropdown is open.
+	// The rows themselves are the worker's MallSilkHistoryState
+	// publication, never local state.
 	let silkOpen = false;
+	let silkList: MallSilkList = "buy";
 	let silkPeriod = 0;
 	let silkComboOpen = false;
 
@@ -131,12 +127,11 @@ export function createItemMall() {
 	================
 	categories
 
-	The rail list in force: the later one only while its Experimental
-	row is on.
+	The rail list in force: the later client's rail, always (#3916).
 	================
 	*/
 	function categories() {
-		return categoriesLater || renewal ? mallCategoriesLater() : mallCategories();
+		return mallCategoriesLater();
 	}
 
 	function reset() {
@@ -146,7 +141,6 @@ export function createItemMall() {
 		tab = 0;
 		tabFirst = 0;
 		page = 0;
-		categoriesLater = false;
 		search = "";
 		searchDraft = "";
 		renewal = false;
@@ -161,6 +155,7 @@ export function createItemMall() {
 		compactView = "shop";
 		compactBagPage = 0;
 		silkOpen = false;
+		silkList = "buy";
 		silkPeriod = 0;
 		silkComboOpen = false;
 		revision = 0;
@@ -239,31 +234,6 @@ export function createItemMall() {
 			pointDialog = false;
 			silkOpen = false;
 			silkComboOpen = false;
-		},
-		/*
-		================
-		setCategoriesLater
-
-		The Experimental mall categories row, as the renderer reads it
-		each frame. A switch restarts browsing at the rail: the two
-		rails' indices name different categories, and a search or a
-		tab from the other rail would point at nothing (issue #3257).
-		================
-		*/
-		setCategoriesLater( on: boolean ) {
-			if ( on === categoriesLater ) return;
-			const before = categories();
-			categoriesLater = on;
-			// Under the renewal window both settings name the later rail.
-			if ( categories() === before ) return;
-			category = -1;
-			tab = 0;
-			tabFirst = 0;
-			page = 0;
-			search = "";
-			searchDraft = "";
-			selected = null;
-			popup = -1;
 		},
 		/*
 		================
@@ -377,13 +347,15 @@ export function createItemMall() {
 		================
 		openSilk
 
-		The frame's Buying List button (child 6). The native button is born
-		disabled (0x6BC17E); the port enables it only behind the Experimental
-		silk history option, and the renderer owns that gate - opening the
-		page here is unconditional so the state stays testable.
+		The frame's Buying List and Obtained List buttons (children 6 and
+		7; the renewal window's BTN03/BTN04). The v1.150 retail buttons
+		are born disabled (0x6BC17E), but both lists are the later
+		client's own pages (#3916), so opening is unconditional: "buy"
+		lists recorded uses, "receive" recorded silk credits.
 		================
 		*/
-		openSilk() {
+		openSilk( list: MallSilkList = "buy" ) {
+			silkList = list;
 			silkOpen = true;
 			silkComboOpen = false;
 		},
@@ -514,6 +486,22 @@ export function createItemMall() {
 		},
 		/*
 		================
+		emptyBasket
+
+		The basket window's Empty button (UIIT_CTL_SILKMALL_DELETE_BASKET_ALL,
+		the Lump Buy button's pair in the later client, #3916). The basket
+		is this session's own list, so emptying it is local: no server
+		state exists to clear. A buy-all question still open referred to
+		the list as it stood, so it goes with the list.
+		================
+		*/
+		emptyBasket() {
+			basket.clear();
+			popup = -1;
+			if ( question?.kind === "basket" ) question = null;
+		},
+		/*
+		================
 		purchase
 		================
 		*/
@@ -562,8 +550,7 @@ export function createItemMall() {
 			// The Recommended tab is the later client's own (issue
 			// #3257): it lists no tab of the catalogue's, it gathers
 			// the offers badged "recommended" from every tab.
-			const later = categoriesLater || renewal;
-			const virtual = later && key === "MALL_HOT" && tabs.length > 0;
+			const virtual = key === "MALL_HOT" && tabs.length > 0;
 			const shown = virtual ?
 				[ ...tabs, { shop: -1, tab: -1, category: "MALL_HOT", label: "UIIT_STT_SILKMALL_FAVORITE" } ] :
 				tabs;
@@ -610,7 +597,7 @@ export function createItemMall() {
 			const grid = pageCells ? pageCells.map( index => index >= 0 ? next++ : -1 ) : null;
 			return {
 				question,
-				silk: { open: silkOpen, period: silkPeriod, comboOpen: silkComboOpen },
+				silk: { open: silkOpen, list: silkList, period: silkPeriod, comboOpen: silkComboOpen },
 				batchPending: queue.length > 0 || awaiting !== null,
 				questionReady: state ? questionReady( state ) : false,
 				pointLimit: pointLimit(),
@@ -623,7 +610,7 @@ export function createItemMall() {
 				pointDraft,
 				visible,
 				categories: list,
-				categoriesLater: later,
+				categoriesLater: true,
 				renewal,
 				popup,
 				search,

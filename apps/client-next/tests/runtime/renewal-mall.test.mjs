@@ -412,11 +412,8 @@ test("the renewal window browses the later rail and its switch restarts at the m
 	assert.equal( read.renewal, true );
 	assert.equal( read.categories, mallCategoriesLater() );
 	assert.equal( read.category, -1 );
-	// The classic categories row is redundant under the renewal window:
-	// turning it on or off leaves browsing where it is.
+	// The rail is one standing rail (#3916); browsing stays where it is.
 	mall.browse( 1 );
-	mall.setCategoriesLater( true );
-	mall.setCategoriesLater( false );
 	assert.equal( mall.read( state() ).category, 1 );
 	mall.setRenewal( false );
 	assert.equal( mall.read( state() ).renewal, false );
@@ -677,29 +674,42 @@ test("Buy buys what is worn, or the whole basket while the basket is open", () =
 	assert.equal( button( ops, "item-mall-root:4" ), undefined );
 });
 
-test("the lists, buy silk and coupon stay disabled as the classic window's are", () => {
+test("the two lists are live; buy silk and coupon stay disabled as the classic window's are", () => {
 	const ops = view( renewalMall() );
-	for (
-		const id of [
-			"item-mall-silk-open",
-			"item-mall-renewal-receive-list",
-			"item-mall-renewal-211",
-			"item-mall-renewal-212"
-		]
-	) {
+	// BTN03 and BTN04 are this window's native list buttons (#3916).
+	assert.equal( button( ops, "item-mall-silk-open" ).disabled, false );
+	assert.equal( button( ops, "item-mall-silk-receive" ).disabled, false );
+	for ( const id of [ "item-mall-renewal-211", "item-mall-renewal-212" ] ) {
 		assert.equal( button( ops, id ).disabled, true, id );
 	}
 });
 
-test("the Buying List opens under the silk-history option; the Obtained List stays disabled", () => {
+test("the Buying and Obtained lists open their sides of the one page (#3916)", () => {
 	const mall = renewalMall();
-	const ops = view( mall, { silkHistoryEnabled: true } );
-	// The renewal button sends the classic window's own open action,
-	// so the page state and its inquiry stay the mall owner's (#2269).
+	const ops = view( mall );
 	assert.equal( button( ops, "item-mall-silk-open" ).disabled, false );
-	assert.equal( button( ops, "item-mall-renewal-receive-list" ).disabled, true );
+	assert.equal( button( ops, "item-mall-silk-receive" ).disabled, false );
+	// The renewal buttons send the classic window's own open actions,
+	// so the page state and its inquiry stay the mall owner's (#2269).
 	mall.openSilk();
+	assert.equal( mall.read( state() ).silk.list, "buy" );
+	mall.openSilk( "receive" );
+	assert.equal( mall.read( state() ).silk.list, "receive" );
 	assert.equal( mall.read( state() ).silk.open, true );
+});
+
+test("the basket page carries Empty beside Buy All (#3916)", () => {
+	const mall = renewalMall();
+	mall.browse( mallCategoriesLater().findIndex( entry => entry.key === "basket" ) );
+	let ops = view( mall );
+	assert.equal( button( ops, "item-mall-basket-empty" ).disabled, true );
+	assert.equal( ops.some( op => op.kind === "text" && op.value === "Empty" ), true );
+	mall.reserve( state().offers[2] );
+	ops = view( mall );
+	assert.equal( button( ops, "item-mall-basket-empty" ).disabled, false );
+	// Off the basket page there is no Empty.
+	mall.browse( 0 );
+	assert.equal( button( view( mall ), "item-mall-basket-empty" ), undefined );
 });
 
 test("an empty main page says so, and the admission lists every picture and frame part once", () => {

@@ -517,7 +517,7 @@ func publicRules(items *action.Runtime) publicstats.RulesResponse {
 			{Flag: commerce.EnvMallCategories, On: mallCategoriesOn,
 				Native: "The Item Mall's categories are the v1.150 shops: Expendables, Avatar, Pet, Premium and Alchemy.",
 				Now:    "A HOT shop joins them with Halloween exclusives and recommended goods, Premium and Alchemy gain tabs of their own, and the Destruction Rondo is listed for silk.",
-				Why:    "Owner ask (#3257): the later mall's shape; clients without the Experimental categories row keep the shipped mall."},
+				Why:    "Owner ask (#3257): the later mall's shape. It is the v1.696 client's own layout (#3916), so it stands by default; SRO_MALL_CATEGORIES=off is the operator opt-out back to the shipped mall."},
 			{Flag: commerce.EnvMallP2WScrollsOff, On: mallP2WScrollsOff,
 				Native: "The Item Mall sells damage increase and absorption scrolls, resurrection scrolls and the instant return scroll.",
 				Now:    "The Item Mall no longer sells the combat and resurrection scrolls or the armor gender switch tools. Ones a player already owns still work; the EXP boosters and the reverse return and high-speed return scrolls are still sold.",

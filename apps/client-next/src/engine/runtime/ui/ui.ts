@@ -3368,6 +3368,9 @@ export function createUi( ports: UiPorts ) {
 		// the catalogue's own "Indicate ..." voice.
 		if ( key === "UIIT_STT_CHAR_TITLE_SIGN" ) return "Indicate own title";
 		if ( key === "UIIT_STT_OTHER_TITLE_SIGN" ) return "Indicate other titles";
+		// Later-native (#3916): the basket window's Empty button; the
+		// v1.150 catalogue has no row for the later key.
+		if ( key === "UIIT_CTL_SILKMALL_DELETE_BASKET_ALL" ) return "Empty";
 		// The Contributor login prompt (port-only, contributor-titles.ts).
 		const contributorCopy = CONTRIBUTOR_PROMPT_COPY[key];
 		if ( contributorCopy ) return contributorCopy;
@@ -5246,6 +5249,18 @@ export function createUi( ports: UiPorts ) {
 			dirty = true;
 			return;
 		}
+		// The Obtained list (#3916): the classic button 7 and the
+		// renewal BTN04 open the same page on its received side.
+		if ( id === "item-mall-silk-receive" ) {
+			itemMall.openSilk( "receive" );
+			dirty = true;
+			return;
+		}
+		if ( id === "item-mall-basket-empty" ) {
+			itemMall.emptyBasket();
+			dirty = true;
+			return;
+		}
 		if ( id === "item-mall-silk-combo" ) {
 			itemMall.toggleSilkCombo();
 			dirty = true;
@@ -5259,7 +5274,7 @@ export function createUi( ports: UiPorts ) {
 		if ( id === "item-mall-silk-inquire" && view?.gameplay ) {
 			const state = itemMall.read( view.gameplay.itemMall );
 			if ( !view.gameplay.inventoryPending ) {
-				sendGameplay( { kind: "mall-silk-inquire", period: state.silk.period } );
+				sendGameplay( { kind: "mall-silk-inquire", period: state.silk.period, list: state.silk.list } );
 			}
 			dirty = true;
 			return;
@@ -31763,10 +31778,8 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 			}
 			if ( worldVisible && game && itemMall.isOpen() && hud.data() ) {
 				const data = hud.data()!;
-				// Port-only (#3257): the Experimental mall categories row
-				// puts the later rail in force; the row off is the native
-				// rail, and switching rails restarts browsing there.
-				itemMall.setCategoriesLater( experimental.state().saved.mallCategories );
+				// The later rail is the mall's standing rail (#3916): the
+				// browse state names it directly, no option feeds it.
 				// The later client's renewal window is the desktop Item Mall
 				// whenever the later import published it (renewal-mall-view.ts;
 				// owner 2026-11-20, agreed with rptlee: default, not
@@ -31784,14 +31797,17 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 				================
 				drawMallSilkPage
 
-				The Buying list page (port-only, #2269): CIFSilkBuyList's
+				The silk list page (the wire is port-only, #2269): CIFSilkBuyList's
 				OnCreate (0x6CED10) builds these sections of the classic
 				shop layout but never fills a row; the rows are the
 				worker's recorded-history publication for the selected
-				period. Both mall windows draw it - the classic at its
-				shop origin, the renewal centred on its own window -
-				because the page state is the mall owner's, not either
-				window's. (sx, sy) is the shop layout's origin.
+				list and period - recorded uses on the Buying list,
+				recorded credits on the Obtained list (#3916), whose
+				title the later client's own key names. Both mall
+				windows draw it - the classic at its shop origin, the
+				renewal centred on its own window - because the page
+				state is the mall owner's, not either window's.
+				(sx, sy) is the shop layout's origin.
 				================
 				*/
 				function drawMallSilkPage( sx: number, sy: number ) {
@@ -31803,9 +31819,16 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						) authoredChrome( node, sx, sy );
 					}
 					const history = game?.itemMallSilkHistory;
-					const shown = history?.period === state.silk.period ? history : undefined;
+					const shown = history?.period === state.silk.period && history?.list === state.silk.list ?
+						history :
+						undefined;
 					authoredChrome(
-						{ ...mallControl( shop, 40 ), text: "UIIT_STT_SILK_INQUIRY_MONTH_SILK" },
+						{
+							...mallControl( shop, 40 ),
+							text: state.silk.list === "receive" ?
+								"UIIT_STT_SILKMALL_RECEIVE_LIST" :
+								"UIIT_STT_SILK_INQUIRY_MONTH_SILK"
+						},
 						sx,
 						sy
 					);
@@ -32397,10 +32420,20 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								touch
 							], state.page + 1 >= pages );
 							if ( state.categories[state.category]?.key === "basket" ) {
+								// Buy All and Empty side by side (the native
+								// zzim pair, #3916): Empty takes 90 px at the
+								// row's right, Buy basket the rest.
+								const rowWidth = contentWidth - 2 * (touch + gap);
 								mallButton( "item-mall-buy-all", "Buy basket", [
 									margin + touch + gap,
 									footerY,
-									contentWidth - 2 * (touch + gap),
+									rowWidth - 90 - gap,
+									touch
+								], !state.count || busy );
+								mallButton( "item-mall-basket-empty", "Empty", [
+									margin + touch + gap + rowWidth - 90,
+									footerY,
+									90,
 									touch
 								], !state.count || busy );
 							} else {mallText( `${state.page + 1} / ${Math.max( 1, pages )}`, [
@@ -32440,8 +32473,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							wearable: state.offers.map( offer =>
 								!!game.itemMall && itemMall.canWear( offer, game.itemMall )
 							),
-							searchFocused: focus === "item-mall-search",
-							silkHistoryEnabled: experimental.state().saved.silkHistory
+							searchFocused: focus === "item-mall-search"
 						} );
 						paths.push( ...renewalMallPictures( ops, PARTS ) );
 						for ( const op of ops ) {
@@ -32574,17 +32606,20 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						nativeFrame( frame, ox, oy, hudCopy( frame.text ), "item-mall-close" );
 						nativePage( root, ox, oy );
 						// 6BC17E..6BC197 explicitly disable Buying List and Obtained List
-						// through CIFButton_SetEnabled(false), even in the retail client.
-						// Port-only (#2269): the Experimental silk history option enables
-						// Buying List (6); Obtained List (7) stays native-disabled.
-						const silkHistoryEnabled = experimental.state().saved.silkHistory;
+						// through CIFButton_SetEnabled(false) in the v1.150 retail
+						// client. Both lists are the later client's live pages
+						// (#3916), so here 6 opens the Buying list and 7 the
+						// Obtained list, neither behind an option (#2269's gate
+						// is retired with it).
 						for ( const node of Object.values( root ) ) {
 							if ( node.type !== "CIFButton" ) continue;
 							// Control ids are unique: the frame X already owns "item-mall-close".
 							const id = node.id === 8 ? "item-mall-close-button" : node.id === 3 ?
 								"item-mall-home" :
-								node.id === 6 && silkHistoryEnabled ?
+								node.id === 6 ?
 								"item-mall-silk-open" :
+								node.id === 7 ?
+								"item-mall-silk-receive" :
 								"item-mall-root:" + node.id;
 							authoredLabeledButton(
 								node,
@@ -32594,9 +32629,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								hudCopy( node.text ),
 								node.id === 4 || node.id === 5 ?
 									state.worn.length === 0 || state.batchPending || !!game.inventoryPending :
-									node.id === 6 ?
-									!silkHistoryEnabled :
-									node.id !== 8 && node.id !== 3
+									node.id !== 8 && node.id !== 3 && node.id !== 6 && node.id !== 7
 							);
 						}
 						for ( let index = 0; index < state.categories.length; index++ ) {
@@ -32923,6 +32956,26 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 									sy,
 									"item-mall-buy-all",
 									hudCopy( buyAll.text ),
+									state.count === 0 || state.batchPending || !!game.inventoryPending
+								);
+								// Empty (UIIT_CTL_SILKMALL_DELETE_BASKET_ALL, #3916):
+								// the later zzim window pairs it with Lump Buy;
+								// this layout authors only Lump Buy (42), so the
+								// port stands Empty one button to its left on the
+								// same art. 100 px holds the caption; 4 px is
+								// the pair's gap, the tab row's own spacing.
+								const emptyRect: UiRect = [
+									buyAll.rect[0] - 104,
+									buyAll.rect[1],
+									100,
+									buyAll.rect[3]
+								];
+								authoredLabeledButton(
+									{ ...buyAll, rect: emptyRect },
+									sx,
+									sy,
+									"item-mall-basket-empty",
+									hudCopy( "UIIT_CTL_SILKMALL_DELETE_BASKET_ALL" ),
 									state.count === 0 || state.batchPending || !!game.inventoryPending
 								);
 							}
