@@ -20,12 +20,13 @@ The chain's plain steps land here too (#5983): the deliveries and
 talks 1, 2, 3, 5, 7, the tear collection 8, and the two hand-over
 deliveries 9 and 11, each following its class record or, for the
 script steps, its story and dialogue. Step 6's courtesan rounds
-run on the framework's visit missions (#5999). Steps 4 (the Sarin
-Yeom capture) and 12 (the ash-gem tear conversion) need mechanics
-the framework does not have yet, and steps 13..18 close the chain
-with the instance steps (#5985..#5987); their prerequisites stay
-external (definitions.go) until those slices land, so the chain
-registers now and unlocks in order.
+run on the framework's visit missions (#5999), and step 12's
+ash-gem tear conversion burns on the kill lane
+(baekryoung12_conversion.go, #6000). Step 4 (the Sarin Yeom
+capture) needs an item-use capture door, and steps 13..18 close
+the chain with the instance steps (#5985..#5987); their
+prerequisites stay external (definitions.go) until those slices
+land, so the chain registers now and unlocks in order.
 
 Reward scalars follow the v1.150 advertised reward strings (the
 popup's own numbers, the precedence generate_compiled_quests.py
@@ -49,6 +50,7 @@ const (
 	baekryoung9QuestCodename  = "QNO_TQ_BAEKRYOUNG_9"
 	baekryoung10QuestCodename = "QNO_TQ_BAEKRYOUNG_10"
 	baekryoung11QuestCodename = "QNO_TQ_BAEKRYOUNG_11"
+	baekryoung12QuestCodename = "QNO_TQ_BAEKRYOUNG_12"
 
 	// The chain's people: beggar Sochil, herbal doctor Yangyun,
 	// Moonshadow of the Rich Village, Lee Baekryong of Jangan, and
@@ -87,6 +89,16 @@ const (
 	baekryoung8MonsterCodename = "MOB_TQ_SNAKEDEMON"
 	baekryoung8CollectCount    = 20 // the objective's own count
 	baekryoung11AshGemCount    = 100
+
+	// Step 12 burns step 11's Ash Gems into Tears of the Sarin
+	// Tribe on Sarin Cheon kills (SN_MOB_TQ_SNAKEMAN), one for one;
+	// the accept line itself hands over the 100-gem stock
+	// (baekryoung12_conversion.go).
+	baekryoungItemSarinTears    = "ITEM_QNO_TQ_BAEKRYEONG_12_01"
+	baekryoung12MonsterCodename = "MOB_TQ_SNAKEMAN"
+	baekryoung12CollectCount    = 100
+	baekryoung12GemStock        = 100
+	baekryoung12RewardExp       = 2300000
 )
 
 // In Search of the White Snake dialogue and notice symbols
@@ -201,6 +213,14 @@ const (
 	baekryoung6SymJuryeongPrompt = "SN_TALK_QNO_TQ_BAEKRYEONG_6_17"
 	baekryoung6SymYumiPrompt     = "SN_TALK_QNO_TQ_BAEKRYEONG_6_19"
 	baekryoung6SymAskAgain       = "SN_TALK_QNO_TQ_BAEKRYEONG_6_07" // "Ask the other courtesans about the white snake."
+
+	baekryoung12SymOffer       = "SN_TALK_QNO_TQ_BAEKRYEONG_12_01" // "we can make the Tears of the Sarin Tribe"
+	baekryoung12SymAccept      = "SN_TALK_QNO_TQ_BAEKRYEONG_12_02" // "Here, take 100 Ash Gems"
+	baekryoung12SymDeny        = "SN_TALK_QNO_TQ_BAEKRYEONG_12_03"
+	baekryoung12SymNotAchieved = "SN_TALK_QNO_TQ_BAEKRYEONG_12_04"
+	baekryoung12SymBagFull     = "SN_TALK_QNO_TQ_BAEKRYEONG_12_05" // no room for the Ash Gems
+	baekryoung12SymComplete    = "SN_TALK_QNO_TQ_BAEKRYEONG_12_06" // "You really have worked hard"
+	baekryoung12SymAchievedNow = "SN_TALK_QNO_TQ_BAEKRYEONG_12_07" // "You have finished collecting 100 Tears"
 )
 
 var baekryoungSpecs = []QuestSpec{
@@ -371,6 +391,27 @@ var baekryoungSpecs = []QuestSpec{
 		InventoryFullSymbol: baekryoung11SymBagFull, CompletePromptSymbol: baekryoung11SymComplete,
 		AcceptNoticeSymbol: baekryoung11SymAcceptNotice, AchievedNowSymbol: baekryoung11SymAchievedNow,
 		RewardExp: baekryoungStepRewardExp,
+	},
+	{
+		// CQNO_TQ_BAEKRYOUNG_12 (its initializer and item check):
+		// three missions share the one contents line - a kill of
+		// Sarin Cheon (MOB_TQ_SNAKEMAN) x100, the conversion the
+		// item check runs on each kill (one held Ash Gem burns
+		// into one Tear of the Sarin Tribe, while tears stand
+		// under 100 and gems remain), and the collection the
+		// contents counts. The port's objective is the collection;
+		// the conversion burns on the kill lane
+		// (baekryoung12_conversion.go), and the accept line's own
+		// 100-gem stock replaces what step 11's completion swept.
+		Codename: baekryoung12QuestCodename, RequiredQuests: []string{baekryoung11QuestCodename},
+		KindByte: 2, Objective: ObjectiveCollect, MaxCompletions: 1,
+		CollectItemCodename: baekryoungItemSarinTears, CollectCount: baekryoung12CollectCount,
+		StartNpcCodename: baekryoung10NpcCodename, EndNpcCodename: baekryoung10NpcCodename,
+		OfferPromptSymbol: baekryoung12SymOffer, AcceptResponseSymbol: baekryoung12SymAccept,
+		DenyResponseSymbol: baekryoung12SymDeny, NotAchievedSymbol: baekryoung12SymNotAchieved,
+		InventoryFullSymbol: baekryoung12SymBagFull, CompletePromptSymbol: baekryoung12SymComplete,
+		AchievedNowSymbol: baekryoung12SymAchievedNow,
+		RewardExp:         baekryoung12RewardExp,
 	},
 	{
 		// CQNO_TQ_BAEKRYOUNG_10 (its initializer): prerequisite

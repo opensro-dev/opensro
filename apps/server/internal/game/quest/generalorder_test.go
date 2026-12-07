@@ -258,9 +258,8 @@ func (w *generalOrderWorld) enterLayer(leader, member *enterworld.Character) {
 TestGeneralOrderSpecsLoad
 
 The staged specs: step 1 a delivery at Kushan behind no prerequisite,
-step 4 the party kill of the East guardian behind step 3 (external
-until its own spec lands), each one completion, the advertised
-rewards on step 4.
+step 4 the party kill of the East guardian behind the specced
+step 3, each one completion, the advertised rewards on step 4.
 ================
 */
 func TestGeneralOrderSpecsLoad(t *testing.T) {
@@ -281,8 +280,8 @@ func TestGeneralOrderSpecsLoad(t *testing.T) {
 	if len(w.def4.RequiredQuestIDs) != 1 || w.def4.RequiredQuestIDs[0] != 293 {
 		t.Fatalf("step 4 prerequisite %v, want step 3's row id", w.def4.RequiredQuestIDs)
 	}
-	if _, loaded := w.rt.Defs.ByCodename("QNO_TQ_GENERALORDER_3"); loaded {
-		t.Fatal("step 3 carries a spec before its slice lands")
+	if _, loaded := w.rt.Defs.ByCodename("QNO_TQ_GENERALORDER_3"); !loaded {
+		t.Fatal("step 3 carries no spec after the field slice")
 	}
 }
 

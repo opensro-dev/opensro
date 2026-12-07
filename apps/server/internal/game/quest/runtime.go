@@ -502,6 +502,7 @@ func (rt *Runtime) StartQuest(character *enterworld.Character, codename string) 
 		acceptanceItems = append(acceptanceItems, easteu21AcceptanceItems(def)...)
 		acceptanceItems = append(acceptanceItems, ivy3AcceptanceItems(def)...)
 		acceptanceItems = append(acceptanceItems, specAcceptanceGrants(def)...)
+		acceptanceItems = append(acceptanceItems, baekryoung12AcceptanceItems(def)...)
 		supply, suppliesTraps := captureSupplyForQuest(def.Codename)
 		suppliesTraps = suppliesTraps && !supply.afterCompletion
 		if suppliesTraps {

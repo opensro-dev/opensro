@@ -60,6 +60,7 @@ var baekryoungChainContentsRows = []string{
 	"QNO_TQ_BAEKRYOUNG_9\tname\t3\tQNO_TQ_BAEKRYOUNG_10\t1\tSN_CON_QNO_TQ_BAEKRYOUNG_9_01\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
 	"QNO_TQ_BAEKRYOUNG_10\tname\t3\tQNO_TQ_BAEKRYOUNG_11\t1\tSN_CON_QNO_TQ_BAEKRYOUNG_10_01\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
 	"QNO_TQ_BAEKRYOUNG_11\tname\t3\tQNO_TQ_BAEKRYOUNG_12\t1\tSN_CON_QNO_TQ_BAEKRYOUNG_11_01\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
+	"QNO_TQ_BAEKRYOUNG_12\tname\t3\txxx\t0\tSN_CON_QNO_TQ_BAEKRYOUNG_12_01\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
 }
 
 /*
@@ -351,9 +352,72 @@ func TestBaekryoung11HandOverExchanges(t *testing.T) {
 		t.Fatalf("completion: quests %v exp %d", c.CompletedQuestIds, *c.Experience)
 	}
 	// The completion sweeps the quest's items, exchange included
-	// (the hand-over framework's shared rule); step 12's slice
-	// re-stocks the gems its conversion burns.
+	// (the hand-over framework's shared rule); step 12's
+	// acceptance re-stocks the gems its conversion burns.
 	if baekryoungHeldCount(c, baekryoungItemAshGems) != 0 {
 		t.Fatal("the report left the quest's gems behind")
+	}
+}
+
+/*
+================
+TestBaekryoung12ConversionBurns
+
+Accept at Baekryong behind step 11 (his own 100 Ash Gems land);
+each Sarin Cheon kill burns one gem into one Tear of the Sarin
+Tribe, other kills burn nothing, the hundredth tear arms the
+report, and the report pays the advertised 2,300,000 EXP and
+takes the tears.
+================
+*/
+func TestBaekryoung12ConversionBurns(t *testing.T) {
+	clientdata.RequireGameData(t)
+	rt, defs := newBaekryoungChainRuntime(t)
+	def, loaded := defs.ByCodename(baekryoung12QuestCodename)
+	if !loaded {
+		t.Fatal("step 12 is not loaded")
+	}
+	if def.RefID != 306 || def.Level != 99 || def.Objective != ObjectiveCollect ||
+		def.CollectItemCodename != baekryoungItemSarinTears || def.CollectCount != baekryoung12CollectCount ||
+		def.RewardExp != baekryoung12RewardExp || len(def.RequiredQuestIDs) != 1 || def.RequiredQuestIDs[0] != 305 {
+		t.Fatalf("step 12 spec %+v", def)
+	}
+	c := baekryoungChainCharacter(295, 296, 297, 298, 299, 300, 301, 302, 303, 304, 305)
+	if _, err := rt.StartQuest(c, baekryoung12QuestCodename); err != nil {
+		t.Fatal(err)
+	}
+	if baekryoungHeldCount(c, baekryoungItemAshGems) != baekryoung12GemStock {
+		t.Fatal("acceptance did not grant the Ash Gem stock")
+	}
+	kill := rt.KillUpdater()
+	kill(c, "MOB_TQ_SNAKEWOMAN", 0)
+	if baekryoungHeldCount(c, baekryoungItemAshGems) != baekryoung12GemStock ||
+		baekryoungHeldCount(c, baekryoungItemSarinTears) != 0 {
+		t.Fatal("a stranger's kill burned a gem")
+	}
+	kill(c, baekryoung12MonsterCodename, 0)
+	if baekryoungHeldCount(c, baekryoungItemAshGems) != baekryoung12GemStock-1 ||
+		baekryoungHeldCount(c, baekryoungItemSarinTears) != 1 {
+		t.Fatal("the first Sarin Cheon kill did not convert one gem")
+	}
+	for i := int64(1); i < baekryoung12CollectCount; i++ {
+		kill(c, baekryoung12MonsterCodename, 0)
+	}
+	if baekryoungHeldCount(c, baekryoungItemAshGems) != 0 ||
+		baekryoungHeldCount(c, baekryoungItemSarinTears) != baekryoung12CollectCount {
+		t.Fatal("the hundredth kill did not finish the tears")
+	}
+	kill(c, baekryoung12MonsterCodename, 0)
+	if baekryoungHeldCount(c, baekryoungItemSarinTears) != baekryoung12CollectCount {
+		t.Fatal("a kill past the goal converted again")
+	}
+	if _, err := rt.AdvanceNpcQuest(c, baekryoung12QuestCodename, baekryoung10NpcCodename); err != nil {
+		t.Fatal(err)
+	}
+	if len(c.CompletedQuestIds) != 12 || c.CompletedQuestIds[11] != 306 || *c.Experience != baekryoung12RewardExp {
+		t.Fatalf("completion: quests %v exp %d", c.CompletedQuestIds, *c.Experience)
+	}
+	if baekryoungHeldCount(c, baekryoungItemSarinTears) != 0 {
+		t.Fatal("the report left the tears behind")
 	}
 }

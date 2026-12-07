@@ -15,11 +15,14 @@ This file authors the chain's head and its instance finale:
 	4 - Removing the Danger: the instance programme of
 	    generalorder4_layer.go (the secret gate, the four guardians).
 
-Steps 2 (Collecting Tentacles) and 3 (Subjugating the Sarin Tribe) are
-plain field quests; their specs land with the chain's field slice, and
-step 4's prerequisite names step 3 as an external prerequisite until
-then (definitions.go), so the finale registers now and unlocks when
-the chain does.
+Steps 2 (Collecting Tentacles) and 3 (Subjugating the Sarin Tribe)
+are plain field quests of the tomb's fourth floor, repeatable five
+times each; neither has a compiled class, so their specs follow
+their popup texts, and step 4's prerequisite names the specced
+step 3 now (definitions.go). The Sarin mapping is the shipped name
+table's: Sarin Ho is MOB_TQ_SNAKEMAN_CLON2, Sarin Yeom is
+MOB_TQ_SNAKEMAN_CLON, Sarin Cheon is MOB_TQ_SNAKEMAN, and all three
+nest on the floor (region 32772 of the staged tomb nests).
 
 Reward scalars follow the v1.150 advertised reward strings (the
 popup's own numbers, the precedence generate_compiled_quests.py
@@ -35,6 +38,8 @@ package quest
 
 const (
 	generalOrder1QuestCodename  = "QNO_TQ_GENERALORDER_1"
+	generalOrder2QuestCodename  = "QNO_TQ_GENERALORDER_2"
+	generalOrder3QuestCodename  = "QNO_TQ_GENERALORDER_3"
 	generalOrder4QuestCodename  = "QNO_TQ_GENERALORDER_4"
 	generalOrderNpcCodename     = "NPC_CH_GENARAL"
 	generalOrder1EndNpcCodename = "NPC_CH_INDIA"
@@ -43,6 +48,21 @@ const (
 	// ITEM_QNO_TQ_GENERALORDER_1_01): step 1's collect objective and
 	// the completion's price at Sonhyeon.
 	generalOrder1ItemCodename = "ITEM_QNO_TQ_GENERALORDER_1_01"
+
+	// The Sharp Tentacles step 2 collects (the shipped item row
+	// ITEM_QNO_TQ_GENERALORDER_2_01), and the Sarin tribe of the
+	// fourth floor (the shipped name table's mapping; see banner).
+	generalOrder2ItemCodename = "ITEM_QNO_TQ_GENERALORDER_2_01"
+	generalOrderMonsterHo     = "MOB_TQ_SNAKEMAN_CLON2" // Sarin Ho
+	generalOrderMonsterYeom   = "MOB_TQ_SNAKEMAN_CLON"  // Sarin Yeom
+	generalOrderMonsterCheon  = "MOB_TQ_SNAKEMAN"       // Sarin Cheon
+	generalOrder2CollectCount = 100                     // the objective's own count
+	generalOrder3HoCount      = 100
+	generalOrder3YeomCount    = 200
+	generalOrder3CheonCount   = 300
+	generalOrderFieldMaxRuns  = 5 // "Available 5 Times" (both popups)
+	generalOrder2RewardExp    = 2200000
+	generalOrder3RewardExp    = 2530000
 
 	// Step 4's reward item row: five weapon-enhancement recipes (the
 	// later reward table's row for this quest; the item ships in the
@@ -62,6 +82,24 @@ const (
 	generalOrder1SymComplete    = "SN_TALK_QNO_TQ_GENERALORDER_1_08"
 	generalOrder1SymAchievedNow = "SN_TALK_QNO_TQ_GENERALORDER_1_09"
 	generalOrder1SymDelivery    = "SN_TALK_QNO_TQ_GENERALORDER_1_05" // Kushan's greeting, the delivery row's prompt
+
+	// Steps 2 and 3 share the script-quest dialogue shape; _02 is
+	// the repeat offer ("I ask again" / "once more?").
+	generalOrder2SymOffer       = "SN_TALK_QNO_TQ_GENERALORDER_2_01"
+	generalOrder2SymRepeatOffer = "SN_TALK_QNO_TQ_GENERALORDER_2_02"
+	generalOrder2SymAccept      = "SN_TALK_QNO_TQ_GENERALORDER_2_03"
+	generalOrder2SymDeny        = "SN_TALK_QNO_TQ_GENERALORDER_2_04"
+	generalOrder2SymNotAchieved = "SN_TALK_QNO_TQ_GENERALORDER_2_05"
+	generalOrder2SymComplete    = "SN_TALK_QNO_TQ_GENERALORDER_2_06"
+	generalOrder2SymAchievedNow = "SN_TALK_QNO_TQ_GENERALORDER_2_07"
+
+	generalOrder3SymOffer       = "SN_TALK_QNO_TQ_GENERALORDER_3_01"
+	generalOrder3SymRepeatOffer = "SN_TALK_QNO_TQ_GENERALORDER_3_02"
+	generalOrder3SymAccept      = "SN_TALK_QNO_TQ_GENERALORDER_3_03"
+	generalOrder3SymDeny        = "SN_TALK_QNO_TQ_GENERALORDER_3_04"
+	generalOrder3SymNotAchieved = "SN_TALK_QNO_TQ_GENERALORDER_3_05"
+	generalOrder3SymComplete    = "SN_TALK_QNO_TQ_GENERALORDER_3_06"
+	generalOrder3SymAchievedNow = "SN_TALK_QNO_TQ_GENERALORDER_3_07"
 
 	generalOrder4SymOffer       = "SN_TALK_QNO_TQ_GENERALORDER_4_01"
 	generalOrder4SymAccept      = "SN_TALK_QNO_TQ_GENERALORDER_4_02"
@@ -92,6 +130,48 @@ var generalOrderSpecs = []QuestSpec{
 		CompletePromptSymbol: generalOrder1SymComplete, InventoryFullSymbol: generalOrder1SymBagFull,
 		AchievedNowSymbol: generalOrder1SymAchievedNow,
 		RewardExp:         16000,
+	},
+	{
+		// Collecting Tentacles (script quest; its popup): 100 Sharp
+		// Tentacles from Sarin Ho and Sarin Yeom of the fourth
+		// floor, five runs. The epoch's script drop chance does not
+		// survive, so the port drops them whole, as its collect
+		// quests do; the completion at Sonhyeon takes the stack.
+		Codename: generalOrder2QuestCodename, RequiredQuests: []string{generalOrder1QuestCodename},
+		KindByte: 2, Objective: ObjectiveCollect, CollectItemCodename: generalOrder2ItemCodename,
+		CollectCount: generalOrder2CollectCount,
+		MonsterDrop: &MonsterDropRule{ItemCodename: generalOrder2ItemCodename,
+			MonsterCodenames: []string{generalOrderMonsterHo, generalOrderMonsterYeom}, ChancePercent: 100},
+		MaxCompletions:   generalOrderFieldMaxRuns,
+		StartNpcCodename: generalOrderNpcCodename, EndNpcCodename: generalOrderNpcCodename,
+		OfferPromptSymbol: generalOrder2SymOffer, RepeatOfferPromptSymbol: generalOrder2SymRepeatOffer,
+		AcceptResponseSymbol: generalOrder2SymAccept, DenyResponseSymbol: generalOrder2SymDeny,
+		NotAchievedSymbol: generalOrder2SymNotAchieved, CompletePromptSymbol: generalOrder2SymComplete,
+		AchievedNowSymbol: generalOrder2SymAchievedNow,
+		RewardExp:         generalOrder2RewardExp,
+	},
+	{
+		// Subjugating the Sarin Tribe (script quest; its popup and
+		// contents): three parallel hunts of the fourth floor -
+		// 100 Sarin Ho, 200 Sarin Yeom, 300 Sarin Cheon - in any
+		// order, five runs. Sonhyeon hears the report.
+		Codename: generalOrder3QuestCodename, RequiredQuests: []string{generalOrder2QuestCodename},
+		KindByte: 1, Objective: ObjectiveParallel,
+		Objectives: []MissionSpec{
+			{ContentsSymbol: "SN_CON_QNO_TQ_GENERALORDER_3_01", Objective: ObjectiveKill,
+				KillMonsterCodenames: []string{generalOrderMonsterHo}, KillCount: generalOrder3HoCount},
+			{ContentsSymbol: "SN_CON_QNO_TQ_GENERALORDER_3_02", Objective: ObjectiveKill,
+				KillMonsterCodenames: []string{generalOrderMonsterYeom}, KillCount: generalOrder3YeomCount},
+			{ContentsSymbol: "SN_CON_QNO_TQ_GENERALORDER_3_03", Objective: ObjectiveKill,
+				KillMonsterCodenames: []string{generalOrderMonsterCheon}, KillCount: generalOrder3CheonCount},
+		},
+		MaxCompletions:   generalOrderFieldMaxRuns,
+		StartNpcCodename: generalOrderNpcCodename, EndNpcCodename: generalOrderNpcCodename,
+		OfferPromptSymbol: generalOrder3SymOffer, RepeatOfferPromptSymbol: generalOrder3SymRepeatOffer,
+		AcceptResponseSymbol: generalOrder3SymAccept, DenyResponseSymbol: generalOrder3SymDeny,
+		NotAchievedSymbol: generalOrder3SymNotAchieved, CompletePromptSymbol: generalOrder3SymComplete,
+		AchievedNowSymbol: generalOrder3SymAchievedNow,
+		RewardExp:         generalOrder3RewardExp,
 	},
 	{
 		// CQNO_TQ_GENERALORDER_4 (its initializer): prerequisite
