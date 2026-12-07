@@ -73,13 +73,16 @@ export const CHECK_TASKS = [
 	} ),
 	commandTask( {
 		name: "check:client-preparation",
-		description: "Test the PK2 reader and the client preparation tool on synthetic archives",
+		description:
+			"Run the scripts Python suite (the PK2 reader, the client preparation tool and the rest), sharded across processes",
 		kind: "check",
 		ci: true,
 		requires: [],
 		timeoutClass: "short",
 		command: "python",
-		args: [ "-B", "-m", "unittest", "discover", "-s", "scripts/test/python" ]
+		// The suite shards by file across processes (python_shard_run.py);
+		// the serial discover it ran before measured 176 s of the gate.
+		args: [ "-B", "scripts/test/python_shard_run.py" ]
 	} ),
 	commandTask( {
 		name: "check:pipeline-contracts",

@@ -48,7 +48,8 @@ type NestRow struct {
 	// reference server's hatch zeroes the tactics argument on a replace
 	// match, so the actor is created with no tactics row - it never
 	// latches an AggressType, sight-aggroes, or takes a target in
-	// retaliation (WithoutTactics). Template nests never carry it.
+	// retaliation (WithoutTactics). Template nests never carry it, nor
+	// does a replaced monster with its own row (WithObjectTactics).
 	Tacticsless bool
 	// ConditionalSkills are the nest tactics' health-band AI-skill
 	// bindings (nestConditionalSkills, ai_skills.go); a promoted

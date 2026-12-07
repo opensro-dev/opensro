@@ -30,6 +30,19 @@ type SkillMonsterSelfEffect struct {
 
 /*
 ================
+parseSkillMonsterSelfCasts
+
+A monster's self-selected casts: its AI self buff, then the dummy attack
+the self-buff parse refuses.
+================
+*/
+func parseSkillMonsterSelfCasts(fields []string, row *SkillRow) {
+	parseSkillMonsterSelfEffect(fields, row)
+	parseSkillMonsterDummyAttack(fields, row)
+}
+
+/*
+================
 parseSkillMonsterSelfEffect
 ================
 */
@@ -71,6 +84,39 @@ func parseSkillMonsterSelfEffect(fields []string, row *SkillRow) {
 		return
 	}
 	row.MonsterSelfEffect = SkillMonsterSelfEffect{Pinned: true, Tag: effect.Tag, First: effect.Arguments[0], Second: effect.Arguments[1]}
+}
+
+/*
+================
+parseSkillMonsterDummyAttack
+
+A monster attack that strikes nobody: the winter Snow Slave's
+MSKILL_EV_DUMMY_ATTACK01 (the v1.696 row the winter import adds). It is
+authored as a self-selected cast with an action range, timing and a
+weight, whose only program is a duration over a defense buff with no
+values: the monster plays its attack at a target in reach and nothing
+lands, on the target or on itself. The self-buff parse above refuses it
+for its range and its empty buff.
+================
+*/
+func parseSkillMonsterDummyAttack(fields []string, row *SkillRow) {
+	if len(fields) != 118 || fields[0] != "1" || fields[26] != "1" || row.TargetRequired ||
+		row.Attack.Present || row.Summon.Present || row.MonsterSelfEffect.Pinned ||
+		!row.TimingPinned || row.CoolTimeMs == 0 || !row.ActionRangePinned || row.ActionRange <= 0 {
+		return
+	}
+	if lifecycle, pinned := row.ActionLifecycleMs(); !pinned || lifecycle == 0 {
+		return
+	}
+	program, err := CompileSkillProgram(fields)
+	if err != nil || program.Len() != 2 {
+		return
+	}
+	duration, buff := program.Instruction(0), program.Instruction(1)
+	if duration.Tag != tagDura || buff.Tag != tagTimedDefense || buff.Arguments != [6]uint32{} {
+		return
+	}
+	row.MonsterDummyAttack = true
 }
 
 // TagMonsterStacking is the mom program: a monster's persistent self buff

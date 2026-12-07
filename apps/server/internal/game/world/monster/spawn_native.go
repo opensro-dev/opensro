@@ -183,8 +183,9 @@ spawn's grade whose running rate reaches it replaces the monster and the
 grade's low nibble. A replacement also drops the spawn's tactics: the
 hatch zeroes the tactics argument on a match, so the replaced monster
 is created with no tactics row where the unreplaced spawn would have
-carried the nest's (or the champion's). ok is false when nothing
-replaces.
+carried the nest's (or the champion's). A monster with a tactics row of
+its own (the Snow Slave, object_tactics.go) runs that row instead. ok
+is false when nothing replaces.
 ================
 */
 func ApplySpawnReplacement(roll NativeSpawnRoll, rows []SpawnReplacement) (MonsterRef, NativeSpawnRoll, bool) {
@@ -210,6 +211,11 @@ func ApplySpawnReplacement(roll NativeSpawnRoll, rows []SpawnReplacement) (Monst
 		if reached >= threshold {
 			roll.Nest.RarityOverride = grade&0xf0 | row.NewGrade&0x0f
 			roll.Nest = roll.Nest.WithoutTactics()
+			// A monster with its own tactics row (the Snow Slave,
+			// object_tactics.go) runs it in place of the nest's.
+			if controls, own := ObjectTactics(row.Ref.Codename); own {
+				roll.Nest = roll.Nest.WithObjectTactics(controls)
+			}
 			return row.Ref, roll, true
 		}
 	}
