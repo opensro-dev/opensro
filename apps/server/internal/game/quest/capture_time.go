@@ -84,6 +84,11 @@ func (rt *Runtime) releaseCapture(c *enterworld.Character, at int, rule captureR
 	c.MissionInventory = rows
 	updates, _ := rt.applyInventoryChange(c)
 	frames = append(frames, updates...)
+	if rule.cos != "" && rt.DismissCapturedFollower != nil {
+		// An escort's prize is the follower itself: every release
+		// (expiry, death) retires it with the clock.
+		frames = append(frames, rt.DismissCapturedFollower(c)...)
+	}
 	frames = append(frames, clearCaptureClock(c, at), questNotification(symbol))
 	return frames, true
 }
@@ -100,6 +105,13 @@ func (rt *Runtime) advanceCaptureMinute(c *enterworld.Character, at int, rule ca
 	record := c.ActiveQuests[at]
 	if record.RemainingMinutes == 0 {
 		return nil, false
+	}
+	if rule.cos != "" && c.CapturedCOS == nil {
+		// The follower is runtime-only, so a saved clock whose snake
+		// is gone means the owner relogged without it (its death and
+		// the quest's end clear the clock in their own transactions):
+		// the capture is lost silently, with no escape line owed.
+		return []wire.Frame{clearCaptureClock(c, at)}, true
 	}
 	if rule.quest == "QNO_EU_IVY_1" && rt.SpawnQuestMonster != nil {
 		rt.SpawnQuestMonster(c, simulation.QuestMonsterSpawn{Codename: ivyGuardian, RadiusSpan: ivyGuardianRadius})

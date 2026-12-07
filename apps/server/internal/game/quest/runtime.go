@@ -736,7 +736,7 @@ func (rt *Runtime) OptionsForNpc(character *enterworld.Character, npcCodename st
 				continue
 			}
 		}
-		if active && rewardNpcMatches(def, npcCodename) && (def.Objective == ObjectiveTalk || objectiveMet(character, def, character.ActiveQuests[activeQuestIndex(character, def.RefID)])) && rt.baekryoung10TalkReady(character, def) {
+		if active && rewardNpcMatches(def, npcCodename) && (def.Objective == ObjectiveTalk || objectiveMet(character, def, character.ActiveQuests[activeQuestIndex(character, def.RefID)])) && rt.baekryoung10TalkReady(character, def) && rt.baekryoung4EscortReady(character, def) {
 			if len(def.RewardChoices) > 0 {
 				// A selection quest claims in the reward window, never
 				// at the NPC (the later client's CIFQuestReward).
@@ -869,7 +869,16 @@ func (rt *Runtime) CompleteTalkQuest(character *enterworld.Character, codename s
 	if !ok || def.Objective != ObjectiveTalk {
 		return OpResult{}, fmt.Errorf("quest talk complete: invalid objective %s", codename)
 	}
-	return rt.completeReward(character, def)
+	result, err := rt.completeReward(character, def)
+	if err != nil {
+		return result, err
+	}
+	if _, escort := escortCaptureRuleForQuest(def.Codename); escort && rt.DismissCapturedFollower != nil {
+		// The capture pays with its snake beside the player: the
+		// native pay releases it (its 0x1EC) in the same talk.
+		result.Frames = append(result.Frames, rt.DismissCapturedFollower(character)...)
+	}
+	return result, nil
 }
 
 /*
@@ -1045,7 +1054,7 @@ func (rt *Runtime) settleReward(character *enterworld.Character, def *Definition
 	if len(def.RewardChoices) == 0 && len(picks) > 0 {
 		return OpResult{}, fmt.Errorf("quest reward: %s offers no reward choice", def.Codename)
 	}
-	if (len(def.RewardItems) != 0 || len(def.RewardChoices) != 0 || collectsItems(def) || len(def.ClearOnEnd) != 0) && rt.PlanInventory == nil {
+	if (len(def.RewardItems) != 0 || len(def.RewardChoices) != 0 || collectsItems(def) || len(def.ClearOnEnd) != 0 || captureSupplyCompletionMovesItems(def)) && rt.PlanInventory == nil {
 		return OpResult{}, fmt.Errorf("quest reward: %s requires an item reward owner", def.Codename)
 	}
 	var refusal error
@@ -1085,7 +1094,7 @@ func (rt *Runtime) settleReward(character *enterworld.Character, def *Definition
 				return false
 			}
 		}
-		if (len(def.RewardItems) > 0 || len(def.RewardChoices) > 0 || collectsItems(def)) && rt.PlanInventory == nil {
+		if (len(def.RewardItems) > 0 || len(def.RewardChoices) > 0 || collectsItems(def) || captureSupplyCompletionMovesItems(def)) && rt.PlanInventory == nil {
 			refusal = fmt.Errorf("quest stage inventory owner unavailable")
 			return false
 		}
@@ -1115,7 +1124,7 @@ func (rt *Runtime) settleReward(character *enterworld.Character, def *Definition
 		var inventoryRows []enterworld.InventoryRow
 		// The gold the quest pays for held items is read before they are taken.
 		rewardGold := def.RewardGold + heldItemGold(character, def)
-		if len(def.RewardItems) > 0 || len(def.RewardChoices) > 0 || collectsItems(def) || len(def.ClearOnEnd) > 0 {
+		if len(def.RewardItems) > 0 || len(def.RewardChoices) > 0 || collectsItems(def) || len(def.ClearOnEnd) > 0 || captureSupplyCompletionMovesItems(def) {
 			consume, grants, changeErr := rewardInventoryChange(character, def, character.ActiveQuests[at], picks, force)
 			if changeErr != nil {
 				refusal = changeErr

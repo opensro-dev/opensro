@@ -73,6 +73,7 @@ const (
 	// (step 10's reward row is the one generate_compiled_quests.py
 	// documents); the collection pays its own advertised number.
 	baekryoungStepRewardExp = 16000 // the popup's advertised EXP (see banner)
+	baekryoung4RewardExp    = 930000
 	baekryoung8RewardExp    = 440000
 	baekryoung10RewardExp   = baekryoungStepRewardExp
 
@@ -81,6 +82,7 @@ const (
 	// step early and handed back by Baekryong with his letter.
 	baekryoungItemGourd       = "ITEM_QNO_TQ_BAEKRYEONG_1_01"
 	baekryoungItemBloodBottle = "ITEM_QNO_TQ_BAEKRYEONG_3_01"
+	baekryoungItemDreamPowder = "ITEM_QNO_TQ_BAEKRYEONG_4_01"
 	baekryoungItemRemedy      = "ITEM_QNO_TQ_BAEKRYEONG_5_01"
 	baekryoungItemTears       = "ITEM_QNO_TQ_BAEKRYEONG_9_03"
 	baekryoungItemLetter      = "ITEM_QNO_TQ_BAEKRYEONG_9_01"
@@ -179,6 +181,26 @@ const (
 	baekryoung3SymBagFull      = "SN_TALK_QNO_TQ_BAEKRYEONG_3_05"
 	baekryoung3SymComplete     = "SN_TALK_QNO_TQ_BAEKRYEONG_3_06" // Yangyun takes the blood
 	baekryoung3SymAcceptNotice = "SN_TALK_QNO_TQ_BAEKRYEONG_3_07"
+
+	baekryoung4SymOffer           = "SN_TALK_QNO_TQ_BAEKRYEONG_4_01" // Yangyun names the thousand-year snake
+	baekryoung4SymAccept          = "SN_TALK_QNO_TQ_BAEKRYEONG_4_02" // "take this Dream Powder"
+	baekryoung4SymDeny            = "SN_TALK_QNO_TQ_BAEKRYEONG_4_03"
+	baekryoung4SymNotAchieved     = "SN_TALK_QNO_TQ_BAEKRYEONG_4_04" // "You have not captured a Sarin Yeom yet"
+	baekryoung4SymSupplyPrompt    = "SN_TALK_QNO_TQ_BAEKRYEONG_4_05" // "Have you used up all the Dream Powder?"
+	baekryoung4SymSupplyRow       = "SN_TALK_QNO_TQ_BAEKRYEONG_4_06" // "Receive Dream Powder"
+	baekryoung4SymSupplyGranted   = "SN_TALK_QNO_TQ_BAEKRYEONG_4_07" // fresh powder given
+	baekryoung4SymSupplyExhausted = "SN_TALK_QNO_TQ_BAEKRYEONG_4_08" // "Come back tomorrow"
+	baekryoung4SymBagFull         = "SN_TALK_QNO_TQ_BAEKRYEONG_4_09" // no room for the Dream Powder
+	baekryoung4SymComplete        = "SN_TALK_QNO_TQ_BAEKRYEONG_4_10" // "Well done. I knew you could do it."
+	baekryoung4SymAchievedNow     = "SN_TALK_QNO_TQ_BAEKRYEONG_4_11" // "You have captured a Sarin Yeom"
+	baekryoung4SymCaptureFailed   = "SN_TALK_QNO_TQ_BAEKRYEONG_4_12" // "Failed to capture the Sarin Yeom"
+	baekryoung4SymEscaped         = "SN_TALK_QNO_TQ_BAEKRYEONG_4_13" // the powder wore off; the snake escaped
+	baekryoung4SymOwnerDied       = "SN_TALK_QNO_TQ_BAEKRYEONG_4_14" // the snake escaped because the player died
+	baekryoung4SymSnakeDied       = "SN_TALK_QNO_TQ_BAEKRYEONG_4_15" // "The captured Sarin Yeom died"
+	baekryoung4SymAlready         = "SN_TALK_QNO_TQ_BAEKRYEONG_4_17" // a Sarin Yeom is already captured
+	baekryoung4SymWrongTarget     = "SN_TALK_QNO_TQ_BAEKRYEONG_4_18" // the selected monster is no Sarin Yeom
+	baekryoung4SymTenMinutes      = "SN_TALK_QNO_TQ_BAEKRYEONG_4_19" // ten minutes of powder left
+	baekryoung4SymFiveMinutes     = "SN_TALK_QNO_TQ_BAEKRYEONG_4_20" // five minutes of powder left
 
 	baekryoung5SymOffer        = "SN_TALK_QNO_TQ_BAEKRYEONG_5_01" // Yangyun's temporary remedy
 	baekryoung5SymAccept       = "SN_TALK_QNO_TQ_BAEKRYEONG_5_02"
@@ -313,11 +335,26 @@ var baekryoungSpecs = []QuestSpec{
 		RewardExp:          baekryoungStepRewardExp,
 	},
 	{
+		// CQNO_TQ_BAEKRYOUNG_4 (its initializer): Yangyun's capture.
+		// Five Dream Powder at acceptance and again a day (the capture
+		// supply in capture_supply.go); the powder spent on a Sarin
+		// Yeom deep in the tomb raises it as a follower for sixty
+		// minutes (capture_escort.go), and Yangyun pays while it
+		// stands. Available once; its popup advertises 930,000 EXP
+		// where the later reward table's 4,930,100 loses.
+		Codename: baekryoung4QuestCodename, RequiredQuests: []string{baekryoung3QuestCodename},
+		KindByte: 1, Objective: ObjectiveTalk, MaxCompletions: 1,
+		StartNpcCodename: baekryoungNpcYangyun, EndNpcCodename: baekryoungNpcYangyun,
+		OfferPromptSymbol: baekryoung4SymOffer, AcceptResponseSymbol: baekryoung4SymAccept,
+		DenyResponseSymbol: baekryoung4SymDeny, NotAchievedSymbol: baekryoung4SymNotAchieved,
+		InventoryFullSymbol: baekryoung4SymBagFull, CompletePromptSymbol: baekryoung4SymComplete,
+		AchievedNowSymbol: baekryoung4SymAchievedNow,
+		RewardExp:         baekryoung4RewardExp,
+	},
+	{
 		// CQNO_TQ_BAEKRYOUNG_5 (its initializer): the temporary
 		// remedy, Yangyun to Sochil; the receipt pages through the
-		// warning (_06/_07) before Sochil closes it (_08). Its
-		// prerequisite is the capture (step 4), which lands with its
-		// own slice, so the step waits external until then.
+		// warning (_06/_07) before Sochil closes it (_08).
 		Codename: baekryoung5QuestCodename, RequiredQuests: []string{baekryoung4QuestCodename},
 		KindByte: 1, Objective: ObjectiveDelivery, MaxCompletions: 1,
 		StartNpcCodename: baekryoungNpcYangyun, EndNpcCodename: baekryoungNpcSochil,
