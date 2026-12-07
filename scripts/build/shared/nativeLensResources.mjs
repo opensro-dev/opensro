@@ -16,6 +16,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { buildGameTree } from "../../lib/gameTree.mjs";
+import { untracked } from "../graph/reads.mjs";
 import { runMipGenerator, selectMipGenerator } from "./nativeMipGenerator.mjs";
 
 const LENS_COUNT = 8;
@@ -79,7 +80,11 @@ generateNativeLensResources
 
 The eight validated containers by name (lens1..lens8), held in memory:
 the sky publisher writes the ones it ships. An explicit source folder and
-an injected compiler permit isolated tests.
+an injected compiler permit isolated tests. The staging folder is this
+run's own scratch: reading its output back (and removing it) runs
+untracked, because the generator and the archive lenses it read already
+decide those bytes - a recorded scratch path keyed the outdoor stores by
+where this run happened to stage them (#5569, #5958).
 ================
 */
 export async function generateNativeLensResources( options = {} ) {
@@ -88,16 +93,18 @@ export async function generateNativeLensResources( options = {} ) {
 	const sourceRoot = options.sourceRoot ?? await layLensSources();
 	try {
 		await compile( sourceRoot, stagingRoot );
-		const lenses = new Map();
-		for ( let index = 1; index <= LENS_COUNT; index++ ) {
-			const data = await readFile( path.join( stagingRoot, `lens${index}.texture` ) );
-			validateLensResource( data );
-			lenses.set( `lens${index}`, data );
-		}
-		return lenses;
+		return await untracked( async () => {
+			const lenses = new Map();
+			for ( let index = 1; index <= LENS_COUNT; index++ ) {
+				const data = await readFile( path.join( stagingRoot, `lens${index}.texture` ) );
+				validateLensResource( data );
+				lenses.set( `lens${index}`, data );
+			}
+			return lenses;
+		} );
 	} finally {
-		await rm( stagingRoot, { recursive: true, force: true } );
-		if ( !options.sourceRoot ) await rm( sourceRoot, { recursive: true, force: true } );
+		await untracked( () => rm( stagingRoot, { recursive: true, force: true } ) );
+		if ( !options.sourceRoot ) await untracked( () => rm( sourceRoot, { recursive: true, force: true } ) );
 	}
 }
 

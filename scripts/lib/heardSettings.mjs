@@ -19,7 +19,14 @@ through pythonRun.mjs, so the read scope can hear without importing it.
 */
 import { readFileSync, rmSync } from "node:fs";
 import path from "node:path";
-import { closeHearingSink, HEARD_ENV, hearSettings, noteSettingRead, openHearingSink } from "../build/graph/reads.mjs";
+import {
+	closeHearingSink,
+	HEARD_ENV,
+	hearSettings,
+	noteSettingRead,
+	openHearingSink,
+	untracked
+} from "../build/graph/reads.mjs";
 import { appendScratchLine, runScratchFolder } from "./runTemp.mjs";
 
 // One line of the file a hearing parent's children append their reads to
@@ -112,16 +119,32 @@ function restoreSink( outer ) {
 
 /*
 ================
+isHearingSink
+
+Whether a file is a hearing sink (childHearing's sro-heard-XXXXXX
+folder and heard.txt): a record written before sinkReads read untracked
+may list one as a read, and it never was an input.
+================
+*/
+export function isHearingSink( file ) {
+	return path.basename( file ) === HEARD_FILE && path.basename( path.dirname( file ) ).startsWith( SINK_PREFIX );
+}
+
+/*
+================
 sinkReads
 
 The reads a sink holds, in the order they were made; none for a sink
-the child never wrote.
+the child never wrote. Read outside every read scope: the sink is this
+run's bookkeeping, not an input, and recorded as a read its absolute
+path keyed the outdoor stores, which the key refusal (#5569) stopped
+the release build on (#5958).
 ================
 */
 function sinkReads( sink ) {
 	let text = "";
 	try {
-		text = readFileSync( sink, "utf8" );
+		text = untracked( () => readFileSync( sink, "utf8" ) );
 	} catch ( error ) {
 		if ( error.code !== "ENOENT" ) throw error;
 	}

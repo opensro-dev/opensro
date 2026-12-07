@@ -133,6 +133,22 @@ describe( "the test runner", { concurrency: true }, () => {
 		}
 	});
 
+	test("a path-shaped environment value is refused, naming the test cache", async () => {
+		const suite = path.join( root, "temp", `test-cache-refusal-${process.pid}` );
+		fs.mkdirSync( suite, { recursive: true } );
+		try {
+			fs.writeFileSync(
+				path.join( suite, "plain.test.mjs" ),
+				'import { test } from "node:test";\ntest( "plain", () => {} );\n'
+			);
+			const refused = await runRunner( suite, { TZ: "C:\\builds\\shared-tree" } );
+			assert.notEqual( refused.status, 0 );
+			assert.match( refused.stderr, /client test-cache: key part refused/ );
+		} finally {
+			fs.rmSync( suite, { recursive: true, force: true } );
+		}
+	});
+
 	test("a pass is reused until an input it read changes; a failure is never reused", async () => {
 		const suite = path.join( root, "temp", `test-cache-fixture-${process.pid}` );
 		fs.mkdirSync( suite, { recursive: true } );

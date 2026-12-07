@@ -128,6 +128,20 @@ test("an omitted file leaves the hash standing; any other still moves it", async
 	assert.notEqual( await codeHash( entryUrl, root, [ pins ] ), before );
 });
 
+test("a closure file outside the repository is refused, naming the code stamp", async () => {
+	const root = path.join( temporaryRoot, "outside" );
+	const repo = path.join( root, "repo" );
+	await mkdir( path.join( repo, "scripts" ), { recursive: true } );
+	await writeFile( path.join( root, "outside.mjs" ), "export const outside = 1;\n" );
+	const entry = path.join( repo, "scripts/entry.mjs" );
+	await writeFile( entry, 'import { outside } from "../../outside.mjs";\nexport const value = outside;\n' );
+	await assert.rejects( codeHash( entry, repo ), /codeStamp: key part refused - an absolute path/ );
+	await assert.rejects(
+		exportsCodeHash( [ { file: entry, names: [ "value" ] } ], repo ),
+		/codeStamp: key part refused - an absolute path/
+	);
+});
+
 test("the hash follows reached Node code: an unused export stands, a load-time statement moves it", async () => {
 	const root = path.join( temporaryRoot, "reach" );
 	await writeRepository( root );

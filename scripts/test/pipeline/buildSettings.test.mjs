@@ -24,6 +24,7 @@ import {
 	buildSettings,
 	deployedWord,
 	describeSettings,
+	isSettingsDocument,
 	readAnswer,
 	setting,
 	settingsDigest
@@ -73,6 +74,25 @@ function rewriteLater( file, text ) {
 	const later = new Date( before.getTime() + LATER_MS );
 	fs.utimesSync( file, later, later );
 }
+
+test("the three settings documents are named by their repository tail (#5569)", () => {
+	const root = path.join( "H:", "Projects", "OpenSRO", "build", "worktrees", "some-checkout" );
+	assert.equal( isSettingsDocument( path.join( root, "apps", "server", "config", "shard-settings.json" ) ), true );
+	assert.equal(
+		isSettingsDocument(
+			path.join( root, "apps", "server", "internal", "config", "shardsettings", "shardsettings.go" )
+		),
+		true
+	);
+	assert.equal( isSettingsDocument( path.join( root, "scripts", "data", "build-settings.json" ) ), true );
+	assert.equal( isSettingsDocument( path.join( root, "apps", "server", "config", "other.json" ) ), false );
+	assert.equal(
+		isSettingsDocument( path.join( root, "shard-settings.json" ) ),
+		false,
+		"the bare name names nothing"
+	);
+	assert.equal( isSettingsDocument( "generated:client-public/assets/x.json" ), false, "portable keys are not paths" );
+});
 
 test("a same-size profile rewrite changes the deployed word", t => {
 	const root = postureServerRoot( t, { [ENV]: "on" }, "off" );
