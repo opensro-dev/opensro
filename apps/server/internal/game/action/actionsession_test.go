@@ -19,6 +19,7 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/simulation"
+	"opensro.online/server/internal/testsupport/clientdata"
 )
 
 /*
@@ -590,6 +591,67 @@ func TestReadySkillPressQueuesDuringBasicSwing(t *testing.T) {
 		}
 	}
 	t.Fatal("queued Blade skill never started after the normal swing")
+}
+
+/*
+================
+TestSkillQueuedBehindChainStartsWithoutBasicSwing
+
+Auto-Skills presses the next entry of its list while a chain still runs.
+The server keeps that one press queued and starts it when the chain's tail
+closes, so no basic swing falls in between: the character never auto-hits
+while a listed skill is ready. A press that waited for the chain to end
+instead met the resumed basic swing and started a swing late.
+================
+*/
+func TestSkillQueuedBehindChainStartsWithoutBasicSwing(t *testing.T) {
+	rt, clock, character, target := newCombatTestRuntime(t, 2_000_000_000)
+	catalogue := enterworld.NewTextdataSkills(clientdata.RetailTextdataDir(t))
+	chain, ok := catalogue.SkillByCodename("SKILL_CH_SWORD_CHAIN_E_1S_20")
+	if !ok {
+		t.Fatal("missing chain root")
+	}
+	smash, ok := catalogue.SkillByCodename("SKILL_CH_SWORD_SMASH_D_10")
+	if !ok {
+		t.Fatal("missing smash")
+	}
+	for _, root := range []enterworld.SkillRow{chain, smash} {
+		for row, next := root, root.ID; next != 0; next = row.ChainNext {
+			row, _ = catalogue.SkillByID(next)
+			row.Consumption.MP = 0
+			rt.deps.SkillData().(staticSkillSource)[row.ID] = row
+		}
+		character.Skills = append(character.Skills, root.ID)
+	}
+
+	rt.HandleTargetInteract(testDivision, character, wire.SkillAction{ActionId: chain.ID, HasTarget: true, TargetGid: target.Gid}.Encode())
+	queued := wire.SkillAction{ActionId: smash.ID, HasTarget: true, TargetGid: target.Gid}.Encode()
+	var opened []uint32
+	for tick := 1; tick <= 120; tick++ {
+		now := clock.At(time.Duration(tick) * 100 * time.Millisecond).UnixMilli()
+		if tick == 10 {
+			rt.HandleTargetInteract(testDivision, character, queued)
+		}
+		for _, route := range rt.TickHook()(now) {
+			for _, frame := range route.Frames {
+				if frame.Opcode == wire.OpSkillCastResult && len(frame.Payload) >= 6 && frame.Payload[0] == 1 {
+					opened = append(opened, binary.LittleEndian.Uint32(frame.Payload[2:6]))
+				}
+			}
+		}
+	}
+	started := -1
+	for i, id := range opened {
+		if id == smash.ID {
+			started = i
+		}
+	}
+	if started < 1 {
+		t.Fatalf("queued skill never started after the chain: %v", opened)
+	}
+	if opened[started-1] == 2 {
+		t.Fatalf("a basic swing fell between the chain and the queued skill: %v", opened)
+	}
 }
 
 /*
