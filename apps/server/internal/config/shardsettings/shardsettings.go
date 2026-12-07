@@ -75,7 +75,8 @@ const (
 Setting
 
 One shard setting. Catalogue marks the settings sro-catalogue reads (what
-the site publishes depends on them); the rest are server only.
+the site publishes depends on them); the rest are server only. Origin
+says which spec a change to the row is held to (#5934).
 ================
 */
 type Setting struct {
@@ -85,6 +86,7 @@ type Setting struct {
 	Catalogue  bool
 	Source     Source
 	Validation ValueValidation
+	Origin     Origin
 }
 
 // Settings is the table, in the job file's order.

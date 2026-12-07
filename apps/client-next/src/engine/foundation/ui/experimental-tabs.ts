@@ -3,7 +3,7 @@
 
 experimental-tabs.ts - the Experimental window's tabs and rows (port-only)
 
-Port-only, not native. The catalogue the Experimental window lists:
+Port-only, custom (no version of the game has this window). The catalogue the Experimental window lists:
 six tabs by subject, each a scrolling list of titled sections of
 preference rows (experimental-hud.ts owns the window's draft state and
 behaviour over them; ui.ts draws them). A row names its preference
@@ -16,12 +16,26 @@ import type { ExperimentalKey } from "@/engine/foundation/ui/experimental-option
 
 /*
 ================
+ExperimentalOrigin
+
+Where a row's feature comes from (#5934), spelled as the server's
+shardsettings.Origin spells it: "later-native:v1.696" follows that
+later original client's data and behaviour, "custom" has no original,
+"tuning" changes a native number (the native value is the off value),
+"port-fix" covers a problem only the port has.
+================
+*/
+export type ExperimentalOrigin = "custom" | "tuning" | "port-fix" | `later-native:v${string}`;
+
+/*
+================
 ExperimentalRow
 
 A checkbox or numeric selection: its preference key, control id, label
-and one-line help. Numeric preferences never pass through toggle(). A row
-with a parent only acts while its parent is on (the pickup filter's
-kinds): it is drawn indented, and dimmed while the parent is off.
+and one-line help, and the origin a new row names (#5934). Numeric
+preferences never pass through toggle(). A row with a parent only
+acts while its parent is on (the pickup filter's kinds): it is drawn
+indented, and dimmed while the parent is off.
 ================
 */
 export interface ExperimentalRow {
@@ -29,6 +43,10 @@ export interface ExperimentalRow {
 	readonly id: string;
 	readonly label: string;
 	readonly description: string;
+	// The origin a new row sets (#5934): which spec a change to this row
+	// is held to. Rows without one predate the field and stay pinned
+	// unclassified by the origin test until the follow-up labels them.
+	readonly origin?: ExperimentalOrigin;
 	readonly parent?: ExperimentalKey;
 }
 

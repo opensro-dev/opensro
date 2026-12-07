@@ -54,6 +54,7 @@ Ideas that the original game does not have are welcome: quality-of-life features
 
 Also:
 
+- 🏷️ **Name the origin.** A port-only feature that exists in a later original client or server follows that version's data and behaviour, cited like native evidence (version, address or file). Only `custom` features are designed from scratch. Every switch records its origin — server rows set `Origin` in `apps/server/internal/config/shardsettings/shardsettings.go`, Experimental rows set `origin` in `apps/client-next/src/engine/foundation/ui/experimental-tabs.ts` — one of `later-native:<version>`, `custom`, `tuning` (it changes a native number; the native value is the off value) or `port-fix` (it covers a problem only the port has). Banners and issue titles write it the same way: "port-only, later-native (v1.696)" or "port-only, custom".
 - 🙋 **Non-native behaviour needs the project owner's approval** before it merges, and each visual or gameplay deviation is approved on its own. Say clearly in the pull request what differs from the original and why.
 - 🧪 **Test both settings:** flag off must behave exactly like the original; flag on must behave as described.
 - 🚫 **No dev-only shortcuts.** Never use flags to fake a result: no response rewriting, no special localhost paths, no "skip this check in dev". localhost, LAN and production run one code path.
