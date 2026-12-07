@@ -364,9 +364,11 @@ type Character struct {
 	ModelCodename string `json:"modelCodename"`
 	ModelRef      *int64 `json:"modelRef"`
 
+	// Pack the selection flags together so the optional macro loadout pointer
+	// does not move the staged character clone into a larger allocator class.
 	WeaponSelected bool   `json:"weaponSelected"`
-	WeaponIndex    *int64 `json:"weaponIndex"`
 	ArmorSelected  bool   `json:"armorSelected"`
+	WeaponIndex    *int64 `json:"weaponIndex"`
 	ProtectorIndex *int64 `json:"protectorIndex"`
 
 	BodyShapeByte *int64   `json:"bodyShapeByte"`
@@ -770,7 +772,8 @@ type Character struct {
 	AutoPotion  AutoPotionSettings `json:"autoPotion"`
 	Macro       MacroSettings      `json:"macro,omitzero"`
 	// Keep new macro fields at the top level so older stores in the read window can round-trip them.
-	MacroGearRefs [MacroGearRefs]uint32 `json:"macroGearRefs,omitzero"`
+	// Publish by replacing the pointer, never mutating its array in place.
+	MacroGearRefs *[MacroGearRefs]uint32 `json:"macroGearRefs,omitempty"`
 
 	// Additional persisted presentation fields carried by the full snapshot.
 	CreatedAt string `json:"createdAt,omitempty"`

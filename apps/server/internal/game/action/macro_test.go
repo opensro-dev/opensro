@@ -55,7 +55,7 @@ func TestMacroLaneStoresIndependentGear(t *testing.T) {
 			t.Fatalf("save answer = %+v", result.Frames)
 		}
 	}
-	if c.MacroGearRefs != [4]uint32{11233, 0, 10991, 0} {
+	if c.MacroGearRefs == nil || *c.MacroGearRefs != [4]uint32{11233, 0, 10991, 0} {
 		t.Fatalf("independent loadouts = %v", c.MacroGearRefs)
 	}
 	packets := rt.macroEntryFrames(c)
