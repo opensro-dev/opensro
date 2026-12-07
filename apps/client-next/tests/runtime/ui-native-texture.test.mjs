@@ -117,11 +117,18 @@ test("the UI budget counts the blocks a native texture occupies", async () => {
 	// Two 4096x2048 DXT1 tiles hold 8 MiB; as RGBA8 they need 64 MiB, which
 	// with the resident 1x1 white texture exceeds the 64 MiB budget.
 	await withUi( fakeDevice( true ), ui => {
-		ui.texture( "/a.texture", bc1( 4096, 2048 ) );
-		ui.texture( "/b.texture", bc1( 4096, 2048 ) );
+		assert.equal( ui.texture( "/a.texture", bc1( 4096, 2048 ) ), true );
+		assert.equal( ui.texture( "/b.texture", bc1( 4096, 2048 ) ), true );
 	} );
-	await withUi( fakeDevice( false ), ui => {
-		ui.texture( "/a.texture", bc1( 4096, 2048 ) );
-		assert.throws( () => ui.texture( "/b.texture", bc1( 4096, 2048 ) ), /residency budget exceeded/ );
+	const device = fakeDevice( false );
+	await withUi( device, ui => {
+		assert.equal( ui.texture( "/a.texture", bc1( 4096, 2048 ) ), true );
+		const allocated = device.created.length;
+		// A residency refusal is an absent texture, not a failure: it
+		// allocates nothing, and releasing the first tile admits it later.
+		assert.equal( ui.texture( "/b.texture", bc1( 4096, 2048 ) ), false );
+		assert.equal( device.created.length, allocated );
+		ui.texture( "/a.texture", null );
+		assert.equal( ui.texture( "/b.texture", bc1( 4096, 2048 ) ), true );
 	} );
 });

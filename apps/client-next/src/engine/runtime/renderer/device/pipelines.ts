@@ -9,6 +9,7 @@ mip generation, and the samplers they bind.
 ===========================================================================
 */
 import { NATIVE_CHARACTER_LIGHTING } from "@/engine/foundation/rendering/video-options";
+import { fullscreenImageShader, skyShaderCode } from "./fullscreen-shaders";
 import { MSAA_SAMPLE_COUNT } from "./msaa";
 import { PARTICLE_WORDS as WEATHER_PARTICLE_WORDS } from "@/engine/foundation/rendering/gpu-record-layouts";
 import { WEATHER_CAPACITY_WORD, WEATHER_COUNT_WORD, WEATHER_HEADER_WORDS } from "./weather-particles";
@@ -262,19 +263,10 @@ names (stage-0 ops in texture-stage.ts, lighting, fog, alpha test).
 export function createPipelines( created: GPUDevice, format: GPUTextureFormat ) {
 	let mipPipeline: GPURenderPipeline | null = null;
 	let pipeline: GPURenderPipeline | null = null, sampler: GPUSampler | null = null;
-	const shader = created.createShaderModule( {
-		code: `
-@group(0) @binding(0) var imageSampler:sampler;
-@group(0) @binding(1) var imageTexture:texture_2d<f32>;
-struct Out {@builtin(position) position:vec4f,@location(0) uv:vec2f}
-@vertex fn vs(@builtin(vertex_index) i:u32)->Out {
- let positions=array<vec2f,6>(vec2f(-1,1),vec2f(-1,-1),vec2f(1,-1),vec2f(-1,1),vec2f(1,-1),vec2f(1,1));
- var out:Out;let p=positions[i];out.position=vec4f(p,0,1);out.uv=vec2f((p.x+1)*0.5,(1-p.y)*0.5);return out;
-}
-@fragment fn fs(input:Out)->@location(0) vec4f {return textureSample(imageTexture,imageSampler,input.uv);}`
-	} );
+	const shader = created.createShaderModule( { label: "fullscreen-image", code: fullscreenImageShader } );
 	sampler = created.createSampler( { minFilter: "nearest", magFilter: "nearest" } );
 	const prepared = created.createRenderPipelineAsync( {
+		label: "fullscreen-image",
 		layout: "auto",
 		vertex: { module: shader, entryPoint: "vs" },
 		fragment: { module: shader, entryPoint: "fs", targets: [ { format: format } ] },
@@ -282,6 +274,7 @@ struct Out {@builtin(position) position:vec4f,@location(0) uv:vec2f}
 		depthStencil: { format: "depth24plus", depthWriteEnabled: false, depthCompare: "always" }
 	} );
 	const preparedMips = created.createRenderPipelineAsync( {
+		label: "fullscreen-mips",
 		layout: "auto",
 		vertex: { module: shader, entryPoint: "vs" },
 		fragment: { module: shader, entryPoint: "fs", targets: [ { format: "rgba8unorm" } ] },
@@ -294,43 +287,9 @@ struct Out {@builtin(position) position:vec4f,@location(0) uv:vec2f}
 	const SCENE_FLOAT_FORMAT: GPUTextureFormat = "rgba16float";
 	const environmentStruct =
 		`struct Environment {zenith:vec4f,horizon:vec4f,diffuse:vec4f,ambient:vec4f,forward:vec4f,right:vec4f,up:vec4f,fog:vec4f,settings:vec4f,water:vec4f,shadow:vec4f,scatter:vec4f,skyTime:vec4f,sun:vec4f,lunar:vec4f,stars:array<vec4f,3>,terrainFog:vec4f,terrainBand:vec4f,reflection:vec4f,sunDirection:vec4f,stages:vec4f,stages2:vec4f,shadowMatrix:mat4x4f}`;
-	const skyShader = created.createShaderModule( {
-		code: environmentStruct + `
-@group(0) @binding(0) var<uniform> env:Environment;
-struct SkyOut {@builtin(position) position:vec4f,@location(0) ray:vec3f}
-@vertex fn vs(@builtin(vertex_index) i:u32)->SkyOut {
- let p=array<vec2f,6>(vec2f(-1,1),vec2f(-1,-1),vec2f(1,-1),vec2f(-1,1),vec2f(1,-1),vec2f(1,1))[i];
- var o:SkyOut;o.position=vec4f(p,1,1);o.ray=env.forward.xyz+p.x*env.right.xyz+p.y*env.up.xyz;return o;
-}
-fn skyHash(p:vec2f)->f32{
- let q=fract(p*vec2f(123.34,456.21));
- return fract(q.x*q.y*(q.x+q.y)*7857.13);
-}
-fn skyNoise(p:vec2f)->f32{
- let i=floor(p);
- let f=fract(p);
- let u=f*f*(3.0-2.0*f);
- return mix(mix(skyHash(i),skyHash(i+vec2f(1,0)),u.x),mix(skyHash(i+vec2f(0,1)),skyHash(i+vec2f(1,1)),u.x),u.y);
-}
-@fragment fn fs(o:SkyOut)->@location(0) vec4f{
- let ray=normalize(o.ray);
- var colour=mix(env.horizon.rgb,env.zenith.rgb,clamp(ray.y*env.zenith.w,0,1));
- // Port-only sky detail (stages.w): drifting procedural clouds and the
- // sun's atmospheric glow, off the native gradient and the authored disc.
- if(env.stages.w>0.5){
-  if(ray.y>0.01){
-   let at=ray.xz/ray.y*3.0+vec2f(env.skyTime.y*0.02,0.0);
-   let cloud=skyNoise(at)*0.5+skyNoise(at*2.3)*0.3+skyNoise(at*5.1)*0.2;
-   let cover=smoothstep(0.55,0.75,cloud)*smoothstep(0.42,0.12,ray.y);
-   colour=mix(colour,mix(colour*0.9+vec3f(0.1),clamp(env.sun.rgb,vec3f(0),vec3f(1))*0.4+vec3f(0.6),0.5),cover*0.75);
-  }
-  let sunAmount=pow(max(0.0,dot(ray,normalize(env.sunDirection.xyz))),64.0);
-  colour+=clamp(env.sun.rgb,vec3f(0),vec3f(1))*sunAmount*0.35;
- }
- return vec4f(colour,1);
-}`
-	} );
+	const skyShader = created.createShaderModule( { label: "sky", code: skyShaderCode( environmentStruct ) } );
 	const preparedSky = created.createRenderPipelineAsync( {
+		label: "sky",
 		layout: "auto",
 		vertex: { module: skyShader, entryPoint: "vs" },
 		fragment: { module: skyShader, entryPoint: "fs", targets: [ { format } ] },
@@ -356,12 +315,14 @@ fn skyNoise(p:vec2f)->f32{
 	function stageSibling(
 		family: Map<string, GPURenderPipeline>,
 		module: GPUShaderModule,
+		label: string,
 		{ sceneFloat = false, msaa = false }: SceneSurface
 	) {
 		const key = sceneStageKey( { sceneFloat, msaa } );
 		let selected = family.get( key );
 		if ( !selected ) {
 			selected = created.createRenderPipeline( {
+				label,
 				layout: "auto",
 				vertex: { module, entryPoint: "vs" },
 				fragment: {
@@ -805,9 +766,25 @@ ${
  let color=shadeGeometry(input,frontFacing);return vec4f(color.rgb,1.0);
 }`;
 	};
-	const geometryShader = created.createShaderModule( { code: geometrySource() } );
+	const geometryShader = created.createShaderModule( { label: "geometry", code: geometrySource() } );
 	// The variants' modules, compiled when the first draw of each asks.
 	const variantShaders = new Map<GeometryVariant, GPUShaderModule>();
+	/*
+	================
+	compiled
+
+	The startup modules' own verdicts, read before a pipeline built on
+	them is trusted: a browser whose validator refuses a module (the
+	flare and particle-query owners read theirs the same way) fails the
+	start with the shader's error, not an invalid pipeline's later one.
+	================
+	*/
+	const compiled = Promise.all(
+		[ shader, skyShader, geometryShader ].map( module => module.getCompilationInfo() )
+	).then( infos => {
+		const errors = infos.flatMap( info => info.messages ).filter( message => message.type === "error" );
+		if ( errors.length ) throw Error( errors.map( message => message.message ).join( "\n" ) );
+	} );
 	/*
 	================
 	geometryDescriptor
@@ -838,6 +815,7 @@ ${
 			blend.alpha = { srcFactor: "zero", dstFactor: "one", operation: "add" };
 		}
 		return {
+			label: "geometry",
 			layout: "auto",
 			vertex: {
 				module,
@@ -942,12 +920,12 @@ ${
 		},
 		sky( surface: SceneSurface = {} ) {
 			if ( !surface.sceneFloat && !surface.msaa ) return skyPipeline!;
-			return stageSibling( skyStagePipelines, skyShader, surface );
+			return stageSibling( skyStagePipelines, skyShader, "sky", surface );
 		},
 		mips: () => mipPipeline!,
 		image( surface: SceneSurface = {} ) {
 			if ( !surface.sceneFloat && !surface.msaa ) return pipeline!;
-			return stageSibling( imageStagePipelines, shader, surface );
+			return stageSibling( imageStagePipelines, shader, "fullscreen-image", surface );
 		},
 		/*
 ================
@@ -971,7 +949,7 @@ the same rule, and so does each one's shader variant (GeometryVariant).
 				let module = geometryShader;
 				if ( variant ) {
 					module = variantShaders.get( variant ) ??
-						created.createShaderModule( { code: geometrySource( variant ) } );
+						created.createShaderModule( { label: "geometry", code: geometrySource( variant ) } );
 					variantShaders.set( variant, module );
 				}
 				const descriptor = geometryDescriptor(
@@ -989,8 +967,8 @@ the same rule, and so does each one's shader variant (GeometryVariant).
 		},
 		sampler: sampler!,
 		worldSampler,
-		ready: Promise.all( [ prepared, preparedGeometry, preparedMips, preparedSky ] ).then(
-			( [image, , mips, sky] ) => {
+		ready: Promise.all( [ compiled, prepared, preparedGeometry, preparedMips, preparedSky ] ).then(
+			( [, image, , mips, sky] ) => {
 				skyPipeline = sky;
 				mipPipeline = mips;
 				pipeline = image;

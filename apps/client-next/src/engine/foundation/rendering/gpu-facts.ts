@@ -44,7 +44,7 @@ export function reportedGpuFeatures(): readonly string[] {
 ================
 reportedDegradedPipelines
 
-Optional compute pipelines that degrade to CPU or no-op paths when a driver
+Optional pipelines that degrade to CPU or no-op paths when a driver
 fails to compile them.
 ================
 */
@@ -52,7 +52,8 @@ export function reportedDegradedPipelines(): readonly string[] {
 	return [
 		"skeletal-animation",
 		"particle-presentation",
-		"flare-visibility"
+		"flare-visibility",
+		"weather-thunder"
 	];
 }
 

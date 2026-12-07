@@ -47,7 +47,26 @@ const DEFAULT_TEXTURE_DETAIL = 2;
 // stages vec4s and the sun shadow cascade matrix.
 const FULLSCREEN_VERTEX_COUNT = 6;
 const OPTIONAL_PIPELINE_ERROR =
-	/\[(ComputePipeline|ShaderModule|RenderPipeline) (particle-presentation|skeletal-animation|flare-visibility|flare-over|flare-add|flare-chain)\]/;
+	/\[(ComputePipeline|ShaderModule|RenderPipeline) (particle-presentation|skeletal-animation|flare-visibility|flare-over|flare-add|flare-chain|weather-thunder)\]/;
+// The same refusal in Firefox's words: an invalid pipeline object whose
+// bind-group layout was asked for names itself by its label alone.
+const OPTIONAL_PIPELINE_LABEL = /RenderPipeline with '(weather-thunder)' label is invalid/;
+
+/*
+================
+optionalPipelineLabel
+
+The degraded owner's name when an uncaptured error names a pipeline the
+device can run without (the OPTIONAL_* patterns above), in either
+browser's phrasing; null when the error is the device's own. The flare
+family reports as its one visibility owner.
+================
+*/
+function optionalPipelineLabel( message: string ): string | null {
+	const label = OPTIONAL_PIPELINE_ERROR.exec( message )?.[2] ?? OPTIONAL_PIPELINE_LABEL.exec( message )?.[1];
+	if ( !label ) return null;
+	return label.startsWith( "flare-" ) ? "flare-visibility" : label;
+}
 // The compression formats a device may serve (texture-variants.ts): BC is
 // the native path; the variant formats let a device without BC be served.
 const COMPRESSION_FEATURES = [
@@ -347,10 +366,9 @@ export function createDevice(
 			} );
 			created.addEventListener( "uncapturederror", event => {
 				const message = event.error?.message || "Uncaptured WebGPU error";
-				const match = OPTIONAL_PIPELINE_ERROR.exec( message );
-				if ( match ) {
-					const label = match[2]!;
-					degradedPipelines.add( label.startsWith( "flare-" ) ? "flare-visibility" : label );
+				const degraded = optionalPipelineLabel( message );
+				if ( degraded ) {
+					degradedPipelines.add( degraded );
 					return;
 				}
 				// Out of GPU memory is the one uncaptured error a new device can
@@ -870,7 +888,7 @@ export function createDevice(
 		Transfer a UI image to the UI texture owner.
 		================
 		*/
-		uiTexture: ( id, image ) => ui?.texture( id, image ),
+		uiTexture: ( id, image ) => ui?.texture( id, image ) ?? false,
 		/*
 		================
 		ui
