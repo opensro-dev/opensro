@@ -394,6 +394,7 @@ func buildCharacterProjection(deps *Deps, divisionID string, character *Characte
 		TradeTiers:              deps.TradeTiers,
 		Consignment:             deps.Consignment,
 		JobSuitHidesArmor:       deps.JobSuitHidesArmor,
+		FellowRiding:            deps.FellowRiding,
 		QuickFuse:               deps.QuickFuse,
 		MoonlitThiefSuit:        deps.MoonlitThiefSuit,
 		InventorySort:           deps.InventorySort,

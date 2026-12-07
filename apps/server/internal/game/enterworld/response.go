@@ -343,6 +343,9 @@ type BootstrapResult struct {
 	// JobSuitHidesArmor tells the client that trader and hunter suits hide
 	// worn armour as thief suits do (port-only, not native; false is native).
 	JobSuitHidesArmor bool
+	// FellowRiding tells the client the shard admits riding a Fellow pet
+	// (later-native v1.696, #4796; false is the v1.150 baseline).
+	FellowRiding bool
 	// QuickFuse tells the client's alchemy window to send Fuse at once and
 	// not wait out its effects (action/quickfuse.go; port-only, not native;
 	// false is native).
@@ -468,6 +471,7 @@ type bootstrapSuccessView struct {
 	TradeTiers              bool                     `json:"tradeTiers,omitempty"`
 	Consignment             bool                     `json:"consignment,omitempty"`
 	JobSuitHidesArmor       bool                     `json:"jobSuitHidesArmor,omitempty"`
+	FellowRiding            bool                     `json:"fellowRiding,omitempty"`
 	QuickFuse               bool                     `json:"quickFuse,omitempty"`
 	MoonlitThiefSuit        bool                     `json:"moonlitThiefSuit,omitempty"`
 	InventorySort           bool                     `json:"inventorySort,omitempty"`
@@ -577,6 +581,7 @@ type bootstrapBlobSuccessView struct {
 	TradeTiers              bool                     `json:"tradeTiers,omitempty"`
 	Consignment             bool                     `json:"consignment,omitempty"`
 	JobSuitHidesArmor       bool                     `json:"jobSuitHidesArmor,omitempty"`
+	FellowRiding            bool                     `json:"fellowRiding,omitempty"`
 	QuickFuse               bool                     `json:"quickFuse,omitempty"`
 	MoonlitThiefSuit        bool                     `json:"moonlitThiefSuit,omitempty"`
 	InventorySort           bool                     `json:"inventorySort,omitempty"`
@@ -643,6 +648,7 @@ type bootstrapReferenceBlobSuccessView struct {
 	TradeTiers              bool                     `json:"tradeTiers,omitempty"`
 	Consignment             bool                     `json:"consignment,omitempty"`
 	JobSuitHidesArmor       bool                     `json:"jobSuitHidesArmor,omitempty"`
+	FellowRiding            bool                     `json:"fellowRiding,omitempty"`
 	QuickFuse               bool                     `json:"quickFuse,omitempty"`
 	MoonlitThiefSuit        bool                     `json:"moonlitThiefSuit,omitempty"`
 	InventorySort           bool                     `json:"inventorySort,omitempty"`
@@ -737,6 +743,7 @@ func (r *BootstrapResult) blobView() any {
 		TradeTiers:                r.TradeTiers,
 		Consignment:               r.Consignment,
 		JobSuitHidesArmor:         r.JobSuitHidesArmor,
+		FellowRiding:              r.FellowRiding,
 		QuickFuse:                 r.QuickFuse,
 		MoonlitThiefSuit:          r.MoonlitThiefSuit,
 		InventorySort:             r.InventorySort,
@@ -820,6 +827,7 @@ func (r *BootstrapResult) referenceBlobView() any {
 		TradeTiers:                r.TradeTiers,
 		Consignment:               r.Consignment,
 		JobSuitHidesArmor:         r.JobSuitHidesArmor,
+		FellowRiding:              r.FellowRiding,
 		QuickFuse:                 r.QuickFuse,
 		MoonlitThiefSuit:          r.MoonlitThiefSuit,
 		InventorySort:             r.InventorySort,
@@ -917,6 +925,7 @@ func (r *BootstrapResult) MarshalJSON() ([]byte, error) {
 		TradeTiers:                r.TradeTiers,
 		Consignment:               r.Consignment,
 		JobSuitHidesArmor:         r.JobSuitHidesArmor,
+		FellowRiding:              r.FellowRiding,
 		QuickFuse:                 r.QuickFuse,
 		MoonlitThiefSuit:          r.MoonlitThiefSuit,
 		InventorySort:             r.InventorySort,

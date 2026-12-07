@@ -71,7 +71,7 @@ func (rt *Runtime) handleCosCommand(divisionID string, character *enterworld.Cha
 	}
 
 	snapshot, ref := rt.commandCOSSnapshot(divisionID, character, command.CosGid)
-	if snapshot == nil || (ref.TidWord>>11 != 1 && ref.TidWord>>11 != 2) {
+	if snapshot == nil || !rt.cosRideAdmitted(ref) {
 		return OpResult{}
 	}
 

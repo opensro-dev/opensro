@@ -208,6 +208,9 @@ export interface CosCommandContext {
 	readonly reference: CosReference | undefined;
 	readonly ownerDead: boolean;
 	readonly mounted: boolean;
+	// The shard runs SRO_FELLOW_RIDING (later-native v1.696, #4796), as
+	// world entry published it; absent is the v1.150 baseline.
+	readonly fellowRiding?: boolean;
 }
 
 /*
@@ -225,7 +228,11 @@ export function cosCommandEnabled( command: number, context: CosCommandContext )
 	if ( ownerDead ) return false;
 	switch ( command ) {
 		case COS_COMMAND_RIDE:
-			return !!reference?.rideable;
+			// The reference's rideable byte gates every class; an attack
+			// pet's Ride row lights only for a Fellow while the shard
+			// runs SRO_FELLOW_RIDING (#4796) — a Fellow's rows are the
+			// band's only rideable ones, so the byte still gates.
+			return !!reference?.rideable && (cls !== COS_CLASS_ATTACK || context.fellowRiding === true);
 		case COS_COMMAND_ATTACK:
 		case COS_COMMAND_STANCE:
 			return cls === COS_CLASS_ATTACK;
