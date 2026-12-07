@@ -74,10 +74,10 @@ func (rt *Runtime) HandleGiveUp(character *enterworld.Character, payload []byte)
 			return false
 		}
 		inventoryFrames = frames
-		// The escort step's Sinmu walks with his traveller: giving
-		// the step up retires him in the same transaction (the
-		// programme's own endings dismiss him the same way).
-		if def.Codename == baekryoung14QuestCodename && rt.DismissCapturedFollower != nil {
+		// The escort steps' followers walk with their traveller:
+		// giving the step up retires them in the same transaction
+		// (the programmes' own endings dismiss them the same way).
+		if (def.Codename == baekryoung14QuestCodename || def.Codename == baekryoung16QuestCodename) && rt.DismissCapturedFollower != nil {
 			inventoryFrames = append(inventoryFrames, rt.DismissCapturedFollower(character)...)
 		}
 		// The class's give-up handler (slot 0x74) runs on the player's

@@ -142,7 +142,12 @@ func (rt *Runtime) NoteCapturedFollowerDeath(c *enterworld.Character) []wire.Fra
 	}
 	// Sinmu's death is the escort step's own failure: the step
 	// fails and step 13 reopens (baekryoung14_layer.go).
-	return rt.failBaekryoung14Locked(c)
+	if frames := rt.failBaekryoung14Locked(c); frames != nil {
+		return frames
+	}
+	// Moonshadow's death fails The Truth 2 the same way, and
+	// The Truth 1 reopens (baekryoung16_layer.go).
+	return rt.failBaekryoung16Locked(c)
 }
 
 /*

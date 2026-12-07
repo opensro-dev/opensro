@@ -122,6 +122,11 @@ type Runtime struct {
 	// (baekryoung14_layer.go).
 	baekryoung13 baekryoung13Programme
 	baekryoung14 baekryoung14Programme
+	// baekryoung15 is The Truth 1 programme's state
+	// (baekryoung15_layer.go), baekryoung16 The Truth 2 escort's
+	// (baekryoung16_layer.go).
+	baekryoung15 baekryoung15Programme
+	baekryoung16 baekryoung16Programme
 	// baekryoung17 is the Blood of the White Snake programme's
 	// state (baekryoung17_layer.go).
 	baekryoung17 baekryoung17Programme
@@ -703,10 +708,14 @@ func (rt *Runtime) OptionsForNpc(character *enterworld.Character, npcCodename st
 	sharingParty := rt.inSharingParty(character)
 	var completes, offers []NpcOption
 	for _, def := range rt.Defs.All() {
-		if def.StartNpcCodename == "" || (def.CountryByte != 3 && int(def.CountryByte) != country) {
+		active := activeQuestIndex(character, def.RefID) >= 0
+		// A quest no NPC offers (its start NPC is empty: the escort
+		// steps begin in another quest's hands) still talks at its
+		// end NPC - its passage and completion rows live there.
+		if (def.StartNpcCodename == "" && !(active && def.EndNpcCodename == npcCodename)) ||
+			(def.CountryByte != 3 && int(def.CountryByte) != country) {
 			continue
 		}
-		active := activeQuestIndex(character, def.RefID) >= 0
 		if active {
 			def = branchDefinition(def, character.ActiveQuests[activeQuestIndex(character, def.RefID)])
 		}
@@ -745,7 +754,7 @@ func (rt *Runtime) OptionsForNpc(character *enterworld.Character, npcCodename st
 				continue
 			}
 		}
-		if active && rewardNpcMatches(def, npcCodename) && (def.Objective == ObjectiveTalk || objectiveMet(character, def, character.ActiveQuests[activeQuestIndex(character, def.RefID)])) && rt.baekryoung10TalkReady(character, def) && rt.baekryoung4EscortReady(character, def) && rt.baekryoung14TalkReady(character, def) {
+		if active && rewardNpcMatches(def, npcCodename) && (def.Objective == ObjectiveTalk || objectiveMet(character, def, character.ActiveQuests[activeQuestIndex(character, def.RefID)])) && rt.baekryoung10TalkReady(character, def) && rt.baekryoung4EscortReady(character, def) && rt.baekryoung14TalkReady(character, def) && rt.baekryoung15TalkReady(character, def) && rt.baekryoung16TalkReady(character, def) {
 			if len(def.RewardChoices) > 0 {
 				// A selection quest claims in the reward window, never
 				// at the NPC (the later client's CIFQuestReward).
@@ -819,6 +828,10 @@ func (rt *Runtime) OptionsForNpc(character *enterworld.Character, npcCodename st
 				completes = append(completes, travel)
 				continue
 			}
+			if travel, offered := rt.baekryoung16TravelOption(character, def, npcCodename); offered {
+				completes = append(completes, travel)
+				continue
+			}
 			if grant, offered := rt.easteu21GrantOption(character, def, npcCodename); offered {
 				completes = append(completes, grant)
 				continue
@@ -843,6 +856,13 @@ func (rt *Runtime) OptionsForNpc(character *enterworld.Character, npcCodename st
 			completes = append(completes, NpcOption{Codename: def.Codename, TitleSymbol: def.TitleSymbol, PromptSymbol: prompt, Informational: true})
 		}
 		if travel, offered := rt.baekryoung13TravelOption(character, def, npcCodename); offered {
+			completes = append(completes, travel)
+			continue
+		}
+		// The Truth 1's follow-me row stands outside the
+		// not-achieved chain above: its class carries no
+		// not-achieved line, so that chain never opens for it.
+		if travel, offered := rt.baekryoung15TravelOption(character, def, npcCodename); offered {
 			completes = append(completes, travel)
 			continue
 		}

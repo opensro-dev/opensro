@@ -25,8 +25,9 @@ ash-gem tear conversion burns on the kill lane
 (baekryoung12_conversion.go, #6000). Step 4 escorts its captured
 Sarin Yeom to Yangyun (capture_escort.go, #5998); steps 13 and 14
 run their instance programmes (baekryoung13_layer.go,
-baekryoung14_layer.go, #5985), steps 15 and 16 close the chain
-with theirs (#5986), step 17 runs its three-stage hunt
+baekryoung14_layer.go, #5985), steps 15 and 16 close the escort
+arc with theirs (baekryoung15_layer.go, baekryoung16_layer.go,
+#5986), step 17 runs its three-stage hunt
 (baekryoung17_layer.go, #5987), and step 18 ends it with the blood
 delivery (#6008); the prerequisites of steps not yet landed stay
 external (definitions.go), so the chain registers now and unlocks
@@ -57,6 +58,7 @@ const (
 	baekryoung12QuestCodename = "QNO_TQ_BAEKRYOUNG_12"
 	baekryoung13QuestCodename = "QNO_TQ_BAEKRYOUNG_13"
 	baekryoung14QuestCodename = "QNO_TQ_BAEKRYOUNG_14"
+	baekryoung15QuestCodename = "QNO_TQ_BAEKRYOUNG_15"
 	baekryoung16QuestCodename = "QNO_TQ_BAEKRYOUNG_16"
 	baekryoung17QuestCodename = "QNO_TQ_BAEKRYOUNG_17"
 	baekryoung18QuestCodename = "QNO_TQ_BAEKRYOUNG_18"
@@ -121,9 +123,13 @@ const (
 	// and agrees on SP.
 	baekryoungItemWhiteSnakeBlood = "ITEM_QNO_TQ_BAEKRYEONG_17_02"
 	// Baekryong's letter to Sinmu, carried through step 13's hall.
-	baekryoungItemSinmuLetter  = "ITEM_QNO_TQ_BAEKRYEONG_13_01"
-	baekryoung18RewardExp      = 865000
-	baekryoung18RewardSkillExp = 10000
+	baekryoungItemSinmuLetter = "ITEM_QNO_TQ_BAEKRYEONG_13_01"
+	// Moonshadow's thanks: the Instant Recovery Potions the
+	// escort's popup advertises (5 of them).
+	baekryoungItemRecoveryPotion = "ITEM_QNO_TQ_BAEKRYEONG_16_01"
+	baekryoung16PotionCount      = 5 // the popup's own count
+	baekryoung18RewardExp        = 865000
+	baekryoung18RewardSkillExp   = 10000
 
 	// Step 17's quarry and its bottles: the kill fills the empty
 	// bottle (_17_01) the stage passages hand out, and the filled
@@ -310,6 +316,22 @@ const (
 	baekryoung14SymEscort       = "SN_TALK_QNO_TQ_BAEKRYEONG_14_18" // "Go with Sinmu to the entrance leading to the fourth underground floor."
 	baekryoung14SymFailed       = "SN_TALK_QNO_TQ_BAEKRYEONG_14_19" // "The quest failed. Talk to Lee Baekryong and start again"
 	baekryoung14SymNotAchieved  = "SN_TALK_QNO_TQ_BAEKRYEONG_14_20" // "I don't know what you are talking about."
+
+	// The Truth steps (15 and 16): Baekryong's apology and gift,
+	// Moonshadow's plea and her escort to Sinmu.
+	baekryoung15SymOffer        = "SN_TALK_QNO_TQ_BAEKRYEONG_15_01" // "You're safe?! What a relief!"
+	baekryoung15SymAccept       = "SN_TALK_QNO_TQ_BAEKRYEONG_15_02" // "talk to me again to receive the gift"
+	baekryoung15SymDeny         = "SN_TALK_QNO_TQ_BAEKRYEONG_15_16" // the refused gift
+	baekryoung15SymComplete     = "SN_TALK_QNO_TQ_BAEKRYEONG_15_09" // "Sinmu?! How could that name..."
+	baekryoung15SymCompleteNote = "SN_TALK_QNO_TQ_BAEKRYEONG_15_15" // "The Truth quest is complete."
+	baekryoung16SymGuide        = "SN_TALK_QNO_TQ_BAEKRYEONG_16_09" // "Now that we're here, guide me to Sinmu."
+	baekryoung16SymComplete     = "SN_TALK_QNO_TQ_BAEKRYEONG_16_19" // "The truth is revealed. Thank you."
+	baekryoung16SymBagFull      = "SN_TALK_QNO_TQ_BAEKRYEONG_16_20" // no room for the potions
+	baekryoung16SymTenMinutes   = "SN_TALK_QNO_TQ_BAEKRYEONG_16_38" // "The quest will be terminated in 10 minutes."
+	baekryoung16SymFiveMinutes  = "SN_TALK_QNO_TQ_BAEKRYEONG_16_39" // five minutes left
+	baekryoung16SymEscort       = "SN_TALK_QNO_TQ_BAEKRYEONG_16_40" // "Go to the Hall of Blazing Fire with Moonshadow."
+	baekryoung16SymNotAchieved  = "SN_TALK_QNO_TQ_BAEKRYEONG_16_41" // "I don't know what you are talking about."
+	baekryoung16SymFailed       = "SN_TALK_QNO_TQ_BAEKRYEONG_16_42" // "The quest failed. Talk to Lee Baekryong and start again"
 
 	baekryoung17SymOffer       = "SN_TALK_QNO_TQ_BAEKRYEONG_17_01" // "all that remains is to get the white snake's blood"
 	baekryoung17SymAccept      = "SN_TALK_QNO_TQ_BAEKRYEONG_17_02" // "Use the secret passage to meet Sinmu"
@@ -633,5 +655,44 @@ var baekryoungSpecs = []QuestSpec{
 		EndNpcCodename:    baekryoung10NpcCodename,
 		NotAchievedSymbol: baekryoung14SymNotAchieved, CompletePromptSymbol: baekryoung14SymFailed,
 		GiveUpForgetsQuests: []string{baekryoung13QuestCodename},
+	},
+	{
+		// CQNO_TQ_BAEKRYOUNG_15 (its initializer): The Truth 1.
+		// Baekryong's apology gift waits inside the Hall of
+		// Blazing Fire (INS_QNO_TQ_BAEKRYEONG_15, definition 22),
+		// where the confrontation scene plays; the update holds
+		// its 202 s and then pays and accepts step 16 in the
+		// world, with Baekryong's own talk as the claim. The
+		// popup advertises no reward and one running (the later
+		// row's EXP loses). Its programme is
+		// baekryoung15_layer.go; the completion talk waits for
+		// the scene's latch, as step 10's report does.
+		Codename: baekryoung15QuestCodename, RequiredQuests: []string{baekryoung14QuestCodename},
+		KindByte: 1, Objective: ObjectiveTalk, MaxCompletions: 1,
+		StartNpcCodename: baekryoung10NpcCodename, EndNpcCodename: baekryoung10NpcCodename,
+		OfferPromptSymbol: baekryoung15SymOffer, AcceptResponseSymbol: baekryoung15SymAccept,
+		DenyResponseSymbol: baekryoung15SymDeny, CompletePromptSymbol: baekryoung15SymComplete,
+		CompleteNoticeSymbol: baekryoung15SymCompleteNote,
+	},
+	{
+		// CQNO_TQ_BAEKRYOUNG_16 (its initializer): The Truth 2,
+		// Moonshadow's escort to Sinmu. The class is never
+		// offered: step 15's scene accepts it as the truth pays
+		// (baekryoung15_layer.go), and its own programme
+		// (baekryoung16_layer.go) raises Moonshadow, walks the
+		// thirty-minute clock past the Sarin Cheon ambushes,
+		// and latches the arrival at the hall; her thanks in
+		// Jangan then pays the popup's five Instant Recovery
+		// Potions (the bag-full line refuses a full claim). The
+		// failure line names the restart, and the give-up
+		// forgets step 15 with it, as the native fail handler
+		// resets both quests. No start NPC: never offered.
+		Codename: baekryoung16QuestCodename, RequiredQuests: []string{baekryoung15QuestCodename},
+		KindByte: 1, Objective: ObjectiveTalk, MaxCompletions: 1,
+		EndNpcCodename:    baekryoungNpcMoonshadow,
+		NotAchievedSymbol: baekryoung16SymNotAchieved, CompletePromptSymbol: baekryoung16SymComplete,
+		RewardFullSymbol:    baekryoung16SymBagFull,
+		RewardItems:         []RewardItemLead{{ItemCodename: baekryoungItemRecoveryPotion, Count: baekryoung16PotionCount}},
+		GiveUpForgetsQuests: []string{baekryoung15QuestCodename},
 	},
 }
