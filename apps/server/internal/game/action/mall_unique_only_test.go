@@ -53,7 +53,7 @@ func TestUniqueOnlyGoodsLeaveTheMall(t *testing.T) {
 	}
 	for _, tc := range cases {
 		rt, _ := newTestRuntime(testCharacter(), gmItemSource{items})
-		rt.NasrunTokens = tc.nasrun
+		rt.NasrunUniqueRewards = tc.nasrun
 		rt.UniqueRules = progression.UniqueRules{PopTicket: tc.popTicket}
 		mall := &commerce.MallCatalog{Offers: []commerce.MallPackage{
 			{Code: "CARD", ItemIDs: []uint32{900}},

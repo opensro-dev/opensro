@@ -67,8 +67,9 @@ func TestEnabledIsOffUnlessNamed(t *testing.T) {
 ================
 TestUniqueDropsEnabledRequiresBothSwitches
 
-The same predicate wires Runtime.NasrunTokens, the honor goods and the
-mall restriction. An unset or unknown value in either switch stays off.
+The same predicate wires Runtime.NasrunUniqueRewards, the honor goods
+and the mall restriction. An unset or unknown value in either switch
+stays off.
 ================
 */
 func TestUniqueDropsEnabledRequiresBothSwitches(t *testing.T) {

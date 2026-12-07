@@ -928,10 +928,12 @@ type Runtime struct {
 	// NasrunSocket opens the Devil's Spirit's fifth avatar socket
 	// (SRO_NASRUN; game/nasrun; port-only, not native). False is native.
 	NasrunSocket bool
-	// NasrunTokens enables unique tokens, lucky drops and mall withholding
-	// (SRO_NASRUN && SRO_NASRUN_UNIQUE_DROPS; port-only, not native).
-	// False pays no rewards and leaves the system's mall goods available.
-	NasrunTokens bool
+	// NasrunUniqueRewards enables the unique-kill rewards: the Activity
+	// Honor source (SRO_ACTIVITY_HONOR too since the #5860 fold), the
+	// lucky drops and mall withholding (SRO_NASRUN &&
+	// SRO_NASRUN_UNIQUE_DROPS; port-only, not native). False pays no
+	// rewards and leaves the system's mall goods available.
+	NasrunUniqueRewards bool
 	// MagicCube admits deposit/withdraw and the non-empty sell /
 	// consignment refusals (SRO_MAGIC_CUBE; game/magiccube; port-only,
 	// not native, #3906). False is native: no Magic Cube ops.
@@ -1511,4 +1513,8 @@ was already credited.
 */
 type HonorAwarder interface {
 	Award(a honor.Award) (honor.AwardResult, error)
+	// AwardedBetween reads one source's credited points for one
+	// character in a window: a source's daily cap counts itself
+	// (the unique-kill cap, #5860).
+	AwardedBetween(source string, charID, fromMs, toMs int64) (int64, error)
 }

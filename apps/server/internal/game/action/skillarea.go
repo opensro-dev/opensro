@@ -405,6 +405,7 @@ func (rt *Runtime) settleAreaFatalities(division string, c *enterworld.Character
 		// would credit nobody for a sharing party's area kill.
 		settlements.questShares = append(settlements.questShares, s.questShares...)
 		settlements.achievementKills = append(settlements.achievementKills, s.achievementKills...)
+		settlements.uniqueHonor = append(settlements.uniqueHonor, s.uniqueHonor...)
 		if len(s.drops) > 0 {
 			if drops == nil {
 				drops = make(map[uint32][]grounditem.Item)
@@ -452,8 +453,14 @@ run now that it has closed: each fan-out's frames join the strike's
 progression and its drops its victim's drop set (#4883).
 ================
 */
-func (rt *Runtime) settleAreaQuestKillShares(division string, commit *areaCommit) {
+func (rt *Runtime) settleAreaQuestKillShares(division string, commit *areaCommit, caster *enterworld.Character, now int64) {
 	rt.trackAchievementKills(division, &commit.settlements)
+	// The folded unique-kill honor (#5860) pays here too; its cap
+	// notices for the caster join the progression, the lane that
+	// publishes the strike's own frames.
+	rt.payNasrunUniqueHonor(caster, &commit.settlements, now)
+	commit.progression = append(commit.progression, commit.settlements.actorFrames...)
+	commit.settlements.actorFrames = nil
 	for _, job := range commit.settlements.questShares {
 		frames, drops := rt.runQuestKillShare(division, job)
 		commit.progression = append(commit.progression, frames...)
@@ -470,7 +477,7 @@ func (rt *Runtime) settleAreaQuestKillShares(division string, commit *areaCommit
 func (rt *Runtime) publishArea(division string, caster *enterworld.Character, skill enterworld.SkillRow, impactCount int, plan areaStrikePlan, commit areaCommit, now int64, doors characterDoors) areaPublication {
 	// publishArea composes after the strike's door: the settlements'
 	// deferred quest-kill shares run first (#4883).
-	rt.settleAreaQuestKillShares(division, &commit)
+	rt.settleAreaQuestKillShares(division, &commit, caster, now)
 	var out areaPublication
 	source := enterworld.ObjectIDForCharacter(caster)
 	var deaths []wire.Frame

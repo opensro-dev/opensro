@@ -141,6 +141,7 @@ func (rt *Runtime) commitCredited(in creditedHitRequest) (creditedMonsterHit, bo
 	// runs now, before the settlement is published (#4883).
 	rt.settleQuestKillShares(division, &hit.settlement)
 	rt.trackAchievementKills(division, &hit.settlement)
+	rt.payNasrunUniqueHonor(c, &hit.settlement, now)
 	attacker := in.attacker
 	if attacker == 0 {
 		attacker = enterworld.ObjectIDForCharacter(c)

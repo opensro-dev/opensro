@@ -80,10 +80,6 @@ type commerceSettlement struct {
 	collected      int64
 	guildPointCost uint64
 	honorCost      uint64
-	// tokenCost is the Devil's Spirit tokens a token offer spends
-	// (port-only, SRO_NASRUN_UNIQUE_DROPS; commerce/nasrungoods.go). The balance is the
-	// buyer's own record, so it is spent inside the door, with the goods.
-	tokenCost uint64
 	// credit is the gold the sale in flight pays the seller.
 	credit       uint64
 	payouts      []tradePayout
@@ -142,7 +138,6 @@ func (s *commerceSettlement) settle(pool *domain.TradeRewardPool) bool {
 	s.collected = 0
 	s.guildPointCost = 0
 	s.honorCost = 0
-	s.tokenCost = 0
 	s.jobWarSold = jobWarSale{}
 	if rt.HonorWallet != nil {
 		// Port-only (SRO_ACTIVITY_HONOR): the live balance, read behind the
@@ -197,7 +192,6 @@ func (s *commerceSettlement) settle(pool *domain.TradeRewardPool) bool {
 		c.MissionInventory = rowsFromInvItems(s.inv.Items())
 	}
 	setGold(c, s.balance)
-	c.NasrunTokens -= int64(s.tokenCost)
 	if s.honorCost > 0 && rt.HonorWallet != nil {
 		// Port-only (SRO_ACTIVITY_HONOR): the debit rides this door with the
 		// goods. The balance was checked above against the live record,
@@ -279,15 +273,6 @@ func (s *commerceSettlement) buy() bool {
 			return false
 		}
 		s.guildPointCost = cost
-		cost = 0
-	case commerce.PaymentNasrunToken:
-		// Port-only, not native: no v1.150 refusal names tokens, so
-		// a short balance is the native silent refusal. The browser
-		// client shows the balance and never sends such a buy.
-		if s.c.NasrunTokens < 0 || cost > uint64(s.c.NasrunTokens) {
-			return false
-		}
-		s.tokenCost = cost
 		cost = 0
 	default:
 		if cost > s.balance {

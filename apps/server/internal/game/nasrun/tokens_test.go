@@ -4,8 +4,8 @@
 tokens_test.go - tests for tokens.go
 
 The table pays the owner's easy and hard families with their _L2/_L3
-rows and nothing else; the cap restarts each token day and cuts an award
-to what is left; the balance never passes its bound.
+rows and nothing else; the day restarts at the reset hour and the band
+is the unique's own level plus TokenLevelBand.
 
 ===========================================================================
 */
@@ -45,29 +45,6 @@ func TestUniqueTokensPaysTheTable(t *testing.T) {
 
 /*
 ================
-TestGrantTokensCapsTheDay
-================
-*/
-func TestGrantTokensCapsTheDay(t *testing.T) {
-	t.Parallel()
-
-	g := GrantTokens(5, 100, 9, TokensHard, 100)
-	if g.Granted != 1 || g.Balance != 6 || g.DayCount != TokenDailyCap || !g.Reached {
-		t.Fatalf("the last token of the day: %+v", g)
-	}
-	if g = GrantTokens(6, 100, TokenDailyCap, TokensEasy, 100); g.Granted != 0 || g.Balance != 6 || g.Reached {
-		t.Fatalf("a capped day: %+v", g)
-	}
-	if g = GrantTokens(6, 100, TokenDailyCap, TokensHard, 101); g.Granted != TokensHard || g.Day != 101 || g.DayCount != TokensHard || g.Reached {
-		t.Fatalf("a new day: %+v", g)
-	}
-	if g = GrantTokens(TokensMax-1, 100, 0, TokensHard, 100); g.Granted != 1 || g.Balance != TokensMax {
-		t.Fatalf("the bound: %+v", g)
-	}
-}
-
-/*
-================
 TestTokenDayStartsAtTheResetHour
 ================
 */
@@ -78,6 +55,29 @@ func TestTokenDayStartsAtTheResetHour(t *testing.T) {
 	after := time.Date(2026, 11, 16, 4, 0, 0, 0, time.UTC)
 	if TokenDay(after) != TokenDay(before)+1 {
 		t.Fatalf("day %d at 03:59:59, %d at 04:00", TokenDay(before), TokenDay(after))
+	}
+}
+
+/*
+================
+TestTokenDayWindowCoversTheTokenDay
+
+The cap counts the honor ledger over this window (#5860): a whole day,
+opening at the reset hour, tiling with its neighbours.
+================
+*/
+func TestTokenDayWindowCoversTheTokenDay(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
+	from, to := TokenDayWindow(TokenDay(now))
+	open := time.Date(2026, 11, 16, 4, 0, 0, 0, time.UTC).UnixMilli()
+	if from != open || to != open+24*60*60*1000 {
+		t.Fatalf("window %d..%d, want %d..%d", from, to, open, open+24*60*60*1000)
+	}
+	nextFrom, _ := TokenDayWindow(TokenDay(now) + 1)
+	if nextFrom != to {
+		t.Fatalf("the next day opens at %d, this one closes at %d", nextFrom, to)
 	}
 }
 

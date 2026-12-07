@@ -1,27 +1,33 @@
 /*
 ===========================================================================
 
-nasrungoods.go - the Devil's Spirit token shop's goods
+nasrungoods.go - the Devil's Spirit goods, priced in Activity Honor
 
-Port-only, not native (#3456 step 3b), on with both Nasrun switches; off ships the
-v1.150 stock exactly. Tokens are earned on unique kills (step 3a,
-game/nasrun/tokens.go) and spent here.
+Port-only, not native. The goods were earned with a per-character token
+balance and spent here (#3456 step 3b); the #5860 fold (owner
+2026-12-07) removed that balance whole: unique kills now pay Activity
+Honor (game/nasrun/tokens.go) and these goods price in PaymentHonor, the
+one port-only reward currency. A new currency needs a recorded owner
+decision on its issue.
 
 v1.150 has no token item and no token shop. The closest native shape is
-the Training Camp honor shop: a per-character point balance spent at an
-NPC shop row priced in that point. So the token goods are offers priced
-in PaymentNasrunToken on the second tab of every town's honor shop
-(STORE_*_HONOR_TAB2), the tab whose authored stock is a single package
+the Training Camp honor shop, so the goods are offers priced in
+PaymentHonor on the second tab of every town's honor shop
+(STORE_*_HONOR_TAB2) — the tab whose authored stock is a single package
 (inferred placement; recorded on #3456).
 
-The owner's prices (2026-11-16, #3456): the Spirit 60 tokens, Sabakun's
-jewel 20, and the extension gear at the awakening upkeep, "10 tokens or
-5,000,000 gold for 7 days": the gear is listed twice, once in each. Only
-goods whose use is built are listed: the jewel since Nasrun alchemy (step
-3c, item/alchemy/nasrun.go), the gear since its use (slice 4,
-action/spiritextend.go), so the shop never sells an item that does
-nothing. The A grade Spirits are the plain, yellow and blue rows; the
-_UNIQUE pair is the S grade and is not sold.
+The owner's prices (2026-11-16, #3456, unchanged by the fold): the
+Spirit 60 honor, Sabakun's jewel 20, and the extension gear at the
+awakening upkeep, "10 honor or 5,000,000 gold for 7 days": the gear is
+listed twice, once in each. Only goods whose use is built are listed:
+the jewel since Nasrun alchemy (step 3c, item/alchemy/nasrun.go), the
+gear since its use (slice 4, action/spiritextend.go), so the shop never
+sells an item that does nothing. The A grade Spirits are the plain,
+yellow and blue rows; the _UNIQUE pair is the S grade and is not sold.
+
+The goods list while the Nasrun switches are on AND Activity Honor runs
+(SRO_ACTIVITY_HONOR): an honor price nothing could pay would be a dead
+shop, so the listing rides the currency's own switch.
 
 ===========================================================================
 */
@@ -30,16 +36,17 @@ package commerce
 import (
 	"os"
 
+	"opensro.online/server/internal/game/honor"
 	"opensro.online/server/internal/game/nasrun"
 )
 
-// The owner's prices in tokens: a Spirit and Sabakun's jewel.
+// The owner's prices in Activity Honor: a Spirit and Sabakun's jewel.
 const (
-	nasrunSpiritTokenPrice = 60
-	nasrunJewelTokenPrice  = 20
+	nasrunSpiritHonorPrice = 60
+	nasrunJewelHonorPrice  = 20
 
 	// The awakening upkeep for seven days, the extension gear's price.
-	nasrunGearTokenPrice = 10
+	nasrunGearHonorPrice = 10
 	nasrunGearGoldPrice  = 5_000_000
 )
 
@@ -72,19 +79,19 @@ var nasrunSpirits = []string{
 ================
 NasrunGoods
 
-The token goods: every A grade Spirit, Sabakun's jewel and the extension
-gear on every honor shop's second tab, priced in tokens, and the gear
-again for gold.
+The Devil's Spirit goods: every A grade Spirit, Sabakun's jewel and
+the extension gear on every honor shop's second tab, priced in Activity
+Honor, and the gear again for gold.
 ================
 */
 func NasrunGoods() []ExtraGood {
 	var goods []ExtraGood
 	for _, tab := range nasrunShopTabs {
 		for _, spirit := range nasrunSpirits {
-			goods = append(goods, ExtraGood{Tab: tab, Codename: spirit, Price: nasrunSpiritTokenPrice, Currency: PaymentNasrunToken})
+			goods = append(goods, ExtraGood{Tab: tab, Codename: spirit, Price: nasrunSpiritHonorPrice, Currency: PaymentHonor})
 		}
-		goods = append(goods, ExtraGood{Tab: tab, Codename: nasrunJewel, Price: nasrunJewelTokenPrice, Currency: PaymentNasrunToken},
-			ExtraGood{Tab: tab, Codename: nasrunGear, Price: nasrunGearTokenPrice, Currency: PaymentNasrunToken},
+		goods = append(goods, ExtraGood{Tab: tab, Codename: nasrunJewel, Price: nasrunJewelHonorPrice, Currency: PaymentHonor},
+			ExtraGood{Tab: tab, Codename: nasrunGear, Price: nasrunGearHonorPrice, Currency: PaymentHonor},
 			ExtraGood{Tab: tab, Codename: nasrunGear, Price: nasrunGearGoldPrice, Currency: PaymentGold})
 	}
 	return goods
@@ -94,11 +101,15 @@ func NasrunGoods() []ExtraGood {
 ================
 NasrunGoodsFromEnv
 
-NasrunGoods while both Nasrun switches are on, else nil (the native stock).
+NasrunGoods while the Nasrun switches are on and Activity Honor runs,
+else nil (the native stock).
 ================
 */
 func NasrunGoodsFromEnv() []ExtraGood {
 	if !nasrun.UniqueDropsEnabled(os.Getenv) {
+		return nil
+	}
+	if !honor.Enabled(os.Getenv(honor.EnvEnabled)) {
 		return nil
 	}
 	return NasrunGoods()

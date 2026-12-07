@@ -1,40 +1,49 @@
 /*
 ===========================================================================
 
-nasrun_tokens.go - Devil's Spirit tokens paid in a unique's settlement
+nasrun_tokens.go - Devil's Spirit honor paid in a unique's settlement
 
-Port-only, not native (#3456 step 3a), on with both SRO_NASRUN and
-SRO_NASRUN_UNIQUE_DROPS. The rules are
-game/nasrun/tokens.go; this file decides who earns and writes the award.
-Off, the default, is native: no kill pays a token and nothing is sent.
+Port-only, not native (#3456 step 3a), on with SRO_NASRUN and
+SRO_NASRUN_UNIQUE_DROPS and, since the #5860 fold, SRO_ACTIVITY_HONOR:
+the points are Activity Honor (source nasrun-unique, permanent balance
+only, owner 2026-12-07), not a character token balance. The rules are
+game/nasrun/tokens.go; this file decides who earns, plans the award
+inside the kill's door and pays it after the door closes, because the
+honor engine takes its own store door (a door inside this door would
+deadlock). Off in any switch, a kill pays no honor and nothing is sent.
 
-It runs inside the fatal hit's UpdateMany door (settleMonsterInsideDoor),
-whose participants are every roster character, so the ledger write lands
-in the same transaction as the kill's experience and loot.
+The eligibility snapshot runs inside the fatal hit's UpdateMany door
+(settleMonsterInsideDoor), whose participants are every roster
+character; the payment lands right after, in the lane that held the
+door (payNasrunUniqueHonor), one engine award per earner under the
+kill's reference, so a repeated settlement of the same kill pays once.
 
 ===========================================================================
 */
 package action
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 	"time"
 
+	log "github.com/sirupsen/logrus"
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/honor"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/nasrun"
 	"opensro.online/server/internal/game/world/simulation"
 )
 
-// The notices travel as the native subtype-7 chat notice, through
-// sookBanner, which keeps its 96-unit length contract.
-const (
-	nasrunTokenNotice    = "Devil's Spirit tokens +%d (balance %d, today %d/%d)."
-	nasrunTokenCapNotice = "You have earned today's %d Devil's Spirit tokens; the count restarts at 04:00 UTC."
-	// nasrunTokenSpentNotice tells a token shop purchase (step 3b).
-	nasrunTokenSpentNotice = "Devil's Spirit tokens -%d (balance %d)."
-)
+// nasrunUniqueHonorSource names the source in the honor ledger and in
+// SRO_ACTIVITY_HONOR_REWARDS' company: the one name a reviewer greps.
+const nasrunUniqueHonorSource = "nasrun-unique"
+
+// The cap notice travels as the native subtype-7 chat notice, through
+// sookBanner, which keeps its 96-unit length contract. The award's own
+// notice is the honor engine's (wiring_honor.go's Notify).
+const nasrunHonorCapNotice = "You have earned today's %d Activity Honor from unique kills; the count restarts at 04:00 UTC."
 
 /*
 ================
@@ -130,45 +139,104 @@ func orderNasrunEarners(earners []nasrunTokenEarner) {
 
 /*
 ================
-payNasrunTokensInsideDoor
+nasrunUniqueHonorPlan
 
-Pays each eligible contributor of a fatal unique hit and returns the
-notices: the actor's travel on the reply, the others' as recipient
-frames. The owner's codename table (nasrun.UniqueTokens) alone names
-the paying uniques, at either grade: Black Snake is a grade-8 boss on
-its hard list (#4921), and a monster outside it pays nothing. A
-GM-spawned unique is conjured, not hunted, and pays nothing,
-as for the seal board; an arena kill pays nothing either.
+One earner's planned credit of a kill: who, how many points, and the
+kill's reference. Planned inside the door from its roster snapshot;
+paid after it by payNasrunUniqueHonor.
 ================
 */
-func (rt *Runtime) payNasrunTokensInsideDoor(division string, actor *enterworld.Character, roster rewardRoster, impact simulation.MonsterDamageResult, at simulation.Spawn, arena bool, now int64) ([]wire.Frame, []RecipientFrames) {
-	if !rt.NasrunTokens || arena || !impact.Fatal || impact.Instance.GMSpawned {
-		return nil, nil
+type nasrunUniqueHonorPlan struct {
+	character *enterworld.Character
+	points    int64
+	ref       string
+}
+
+/*
+================
+planNasrunUniqueHonor
+
+The honor a fatal unique hit plans for its eligible contributors,
+measured from where the unique died. The owner's codename table
+(nasrun.UniqueTokens) alone names the paying uniques, at either grade:
+Black Snake is a grade-8 boss on its hard list (#4921), and a monster
+outside it pays nothing. A GM-spawned unique is conjured, not hunted,
+and pays nothing, as for the seal board; an arena kill pays nothing
+either. No frames and no writes: the door's transaction stays the
+kill's own.
+================
+*/
+func (rt *Runtime) planNasrunUniqueHonor(division string, roster rewardRoster, impact simulation.MonsterDamageResult, at simulation.Spawn, arena bool, now int64) []nasrunUniqueHonorPlan {
+	if !rt.NasrunUniqueRewards || arena || !impact.Fatal || impact.Instance.GMSpawned {
+		return nil
 	}
 	award := nasrun.UniqueTokens(impact.Instance.Ref.BaseCodename())
 	if award == 0 {
-		return nil, nil
+		return nil
 	}
-	today := nasrun.TokenDay(time.UnixMilli(now).UTC())
 	earners, _ := rt.nasrunTokenEarners(division, roster, impact, at, now)
-	var actorFrames []wire.Frame
-	var others []RecipientFrames
+	if len(earners) == 0 {
+		return nil
+	}
+	ref := fmt.Sprintf("unique:%s:%d:%d", impact.Instance.Ref.BaseCodename(), impact.Instance.Gid, now)
+	plans := make([]nasrunUniqueHonorPlan, 0, len(earners))
 	for _, earner := range earners {
-		c := earner.character
-		grant := nasrun.GrantTokens(c.NasrunTokens, c.NasrunTokenDay, c.NasrunTokenDayCount, award, today)
-		if grant.Granted == 0 {
+		plans = append(plans, nasrunUniqueHonorPlan{character: earner.character, points: award, ref: ref})
+	}
+	return plans
+}
+
+/*
+================
+payNasrunUniqueHonor
+
+Pays a settlement's planned unique-kill honor, after its door closed:
+one Unranked award per earner (permanent balance only, #5860 decision
+4), cut to what the source's daily cap leaves, counted in the honor
+ledger over the token day. The cap notice goes to an earner whose
+award fills the day. A refused award is logged and dropped: a kill has
+no unpaid row to retry from, and the engine's own catch-up makes the
+schedule-behind refusal a breath, not a loss worth a queue.
+================
+*/
+func (rt *Runtime) payNasrunUniqueHonor(actor *enterworld.Character, settlement *monsterSettlement, now int64) {
+	plans := settlement.uniqueHonor
+	if len(plans) == 0 {
+		return
+	}
+	settlement.uniqueHonor = nil
+	if rt.HonorAwards == nil {
+		return
+	}
+	fromMs, toMs := nasrun.TokenDayWindow(nasrun.TokenDay(time.UnixMilli(now).UTC()))
+	for _, plan := range plans {
+		c := plan.character
+		today, err := rt.HonorAwards.AwardedBetween(nasrunUniqueHonorSource, c.ID, fromMs, toMs)
+		if err != nil {
+			log.WithError(err).Warn("nasrun: unique-kill honor count failed; the award is dropped")
 			continue
 		}
-		c.NasrunTokens, c.NasrunTokenDay, c.NasrunTokenDayCount = grant.Balance, grant.Day, grant.DayCount
-		frames := []wire.Frame{sookBanner(fmt.Sprintf(nasrunTokenNotice, grant.Granted, grant.Balance, grant.DayCount, nasrun.TokenDailyCap))}
-		if grant.Reached {
-			frames = append(frames, sookBanner(fmt.Sprintf(nasrunTokenCapNotice, nasrun.TokenDailyCap)))
+		grant := min(plan.points, nasrun.TokenDailyCap-today)
+		if grant <= 0 {
+			continue
 		}
-		if c == actor {
-			actorFrames = append(actorFrames, frames...)
+		result, err := rt.HonorAwards.Award(honor.Award{
+			CharacterID: c.ID, Source: nasrunUniqueHonorSource, Ref: plan.ref, Points: grant, Unranked: true,
+		})
+		if err != nil {
+			if !errors.Is(err, honor.ErrScheduleBehind) {
+				log.WithError(err).Warn("nasrun: unique-kill honor refused; the award is dropped")
+			}
+			continue
+		}
+		if result.Granted == 0 || today+result.Granted < nasrun.TokenDailyCap {
+			continue
+		}
+		frame := sookBanner(fmt.Sprintf(nasrunHonorCapNotice, nasrun.TokenDailyCap))
+		if actor != nil && c.ID == actor.ID {
+			settlement.actorFrames = append(settlement.actorFrames, frame)
 		} else {
-			others = append(others, RecipientFrames{CharacterID: c.ID, Frames: frames})
+			settlement.others = append(settlement.others, RecipientFrames{CharacterID: c.ID, Frames: []wire.Frame{frame}})
 		}
 	}
-	return actorFrames, others
 }

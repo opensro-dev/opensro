@@ -33736,9 +33736,6 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 									point: lookup( "UIIT_STT_SILKMALL_P_POINT" ),
 									guildPoint: lookup( "UIIT_STT_GUILD_POINT" ),
 									guildPointUnit: lookup( "UIIT_STT_GUILD_POINT_GP" ),
-									// Port-only (SRO_NASRUN): no native string names the token.
-									nasrunToken: "Devil's Spirit tokens",
-									nasrunTokenHeld: "You hold",
 									// Port-only (#3910): the arena coin row's word.
 									arenaCoin: BATTLE_ARENA_COPY.UIIT_MSG_ARENA_HONORMEDAL,
 									arenaCoinUnit: lookup( "UIIT_STT_UNIT" )

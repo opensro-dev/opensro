@@ -11,11 +11,7 @@ price quote, including honor-priced packages.
 */
 import type { InventoryItem } from "@/engine/contracts/gameplay";
 import type { ShopState, ShopOffer, BuybackOffer } from "@/engine/foundation/gameplay/commerce";
-import {
-	SHOP_CURRENCY_GOLD,
-	SHOP_CURRENCY_HONOR,
-	SHOP_CURRENCY_NASRUN_TOKEN
-} from "@/engine/foundation/gameplay/commerce";
+import { SHOP_CURRENCY_GOLD, SHOP_CURRENCY_HONOR } from "@/engine/foundation/gameplay/commerce";
 import { isMagicCube } from "@/engine/foundation/gameplay/magic-cube";
 import type { AuthoredLayout } from "./authored-layout";
 
@@ -247,14 +243,10 @@ export function merchantQuote(
 		BigInt( unit ) * BigInt( selection.kind === "buyback" ? 1 : quantity );
 	// Honor is not a balance this client holds; the server answers a short
 	// honor balance with the native UIIT_MSG_TC_LACK_HONOR_POINT refusal.
+	// The Devil's Spirit goods price in honor since the #5860 fold, so
+	// they take this same road.
 	const honor = "currency" in item && item.currency === SHOP_CURRENCY_HONOR;
-	// Port-only (SRO_NASRUN): a token offer is paid from the balance the
-	// shop sent, never from gold; the server refuses a short one silently.
-	const token = "currency" in item && item.currency === SHOP_CURRENCY_NASRUN_TOKEN;
-	const tokens = shop?.nasrunTokens;
-	const affordable = token ?
-		tokens !== undefined && total !== null && total <= BigInt( tokens ) :
-		honor || gold !== undefined && total !== null && total <= BigInt( gold );
+	const affordable = honor || gold !== undefined && total !== null && total <= BigInt( gold );
 	const valid = quantity >= 1 && quantity <= maximum && total !== null && total <= 0x7fffffffffffffffn &&
 		(selection.kind === "sell" || affordable);
 	return { item, quantity, maximum, total, valid, quantityMode: merchantQuantityMode( selection.kind, item ) };

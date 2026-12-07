@@ -240,10 +240,9 @@ currencyName
 func currencyName(currency uint8) string {
 	switch currency {
 	case commerce.PaymentHonor:
+		// The Devil's Spirit goods price in honor since the #5860 fold;
+		// no "nasrun token" kind remains to name.
 		return "honor"
-	case commerce.PaymentNasrunToken:
-		// Port-only (SRO_NASRUN_UNIQUE_DROPS): the Devil's Spirit token goods.
-		return "nasrun token"
 	}
 	return "gold"
 }

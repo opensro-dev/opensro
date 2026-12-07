@@ -20,8 +20,8 @@ package main
 // catalogueReaders names, for every shard setting the catalogue build
 // reads, the catalogue function whose output the setting changes.
 var catalogueReaders = map[string]string{
-	"SRO_NASRUN":                             "shardShops reads it (commerce.NasrunGoodsFromEnv) with SRO_NASRUN_UNIQUE_DROPS into the honor token shops",
-	"SRO_NASRUN_UNIQUE_DROPS":                "shardShops reads it (commerce.NasrunGoodsFromEnv) with SRO_NASRUN into the honor token shops",
+	"SRO_NASRUN":                             "shardShops reads it (commerce.NasrunGoodsFromEnv) with SRO_NASRUN_UNIQUE_DROPS and SRO_ACTIVITY_HONOR into the honor shops' Devil's Spirit goods",
+	"SRO_NASRUN_UNIQUE_DROPS":                "shardShops reads it (commerce.NasrunGoodsFromEnv) with SRO_NASRUN and SRO_ACTIVITY_HONOR into the honor shops' Devil's Spirit goods",
 	"SRO_ATTACK_PET_EXPANSION":               "BuildItems and BuildPetGearRule read it (companion.AttackPetExpansionEnabled): items.json's petGear rows and droptables.json's petGear rule",
 	"SRO_BETA_MASTERY":                       "run passes it (progression.BetaMasteryFromEnv) to BuildLevels: levels.json's beta mastery allowance",
 	"SRO_MAX_LEVEL":                          "run passes it (progression.LevelCapFromEnv) to BuildLevels: levels.json's level cap",

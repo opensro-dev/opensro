@@ -265,20 +265,21 @@ test("a package priced in gold and honor or guild points checks only its gold ro
 
 /*
 ================
-token offers
+honor offers
 
-Port-only (SRO_NASRUN, #3456 step 3b): a token offer is checked against the
-token balance the shop sent, never against gold, and is refused while the
-balance is unknown.
+The Devil's Spirit goods price in honor since the #5860 fold (they were
+token offers, #3456 step 3b): honor is not a balance this client holds,
+so the quote never checks gold; the server refuses a short honor
+balance itself.
 ================
 */
-test("a token offer checks the shop's token balance, not gold", () => {
+test("an honor offer never checks a client-held balance", () => {
 	const shop = fixture();
-	shop.offers[0] = { ...shop.offers[0], price: "60", currency: 64 };
+	shop.offers[0] = { ...shop.offers[0], price: "60", currency: 32 };
 	const selection = merchantSelection( "buy", 0, shop, inventory );
-	assert.equal( merchantQuote( selection, { ...shop, nasrunTokens: 60 }, inventory, "1", "0" ).valid, true );
-	assert.equal( merchantQuote( selection, { ...shop, nasrunTokens: 59 }, inventory, "1", "0" ).valid, false );
-	assert.equal( merchantQuote( selection, shop, inventory, "1", "1000000" ).valid, false, "no balance sent" );
+	assert.equal( merchantQuote( selection, shop, inventory, "1", "0" ).valid, true, "no gold held" );
+	assert.equal( merchantQuote( selection, shop, inventory, "1", "1000000" ).valid, true, "gold is not the price" );
+	assert.equal( merchantQuote( selection, shop, inventory, "0", "0" ).valid, false, "no quantity" );
 });
 
 /*
