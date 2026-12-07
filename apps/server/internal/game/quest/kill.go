@@ -50,7 +50,8 @@ func (rt *Runtime) KillUpdater() func(*enterworld.Character, string, uint8) ([]w
 NoteKillChains
 
 The authored chains' watchers on one kill (the Rahid, General's Order,
-East-EU, Goria and Hwan chains and Ivy's blood grant). These belong to the killing
+East-EU, Goria and Hwan chains, Ivy's blood grant and Baekryoung 12's
+gem burn). These belong to the killing
 character's own event: when a party shares the kill (CreditKillQuests
 under a DivideType), the chains still watch only the killer's blow.
 ================
@@ -62,6 +63,7 @@ func (rt *Runtime) NoteKillChains(character *enterworld.Character, codename stri
 	rt.noteGoria7Kill(character, codename)
 	rt.noteHwanKill(character, codename)
 	frames := rt.noteIvy3Kill(character, codename)
+	frames = append(frames, rt.noteBaekryoung12Kill(character, codename)...)
 	return append(frames, rt.ivy3BloodGrant(character, codename)...)
 }
 
