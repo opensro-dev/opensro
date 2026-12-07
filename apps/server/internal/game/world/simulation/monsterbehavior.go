@@ -189,7 +189,7 @@ func (ops *MonsterMoverOps) advanceInstanceStep(divisionID string, instance *mon
 			from := mover.LivePoseAt(nowMs, ops.GroundHeight)
 			if target, found := ops.acquireSightTarget(divisionID, instance, from, divisionPlayers, tactics); found {
 				mustMoverTransition(&mover, monster.MoverEventAggroAcquired, target.Gid)
-				if plan, planned := ops.selectMonsterAttack(divisionID, instance, 0, from, target); planned {
+				if plan, planned := ops.selectMonsterAttack(divisionID, instance, 0, from, target, nowMs); planned {
 					ops.adoptMonsterAttack(&mover, plan)
 					if frames, targeted, handled := ops.tryMonsterAttack(divisionID, instance, tactics, mover, divisionPlayers, nowMs); handled {
 						return frames, targeted
@@ -254,7 +254,7 @@ func (ops *MonsterMoverOps) advanceInstanceStep(divisionID string, instance *mon
 			if tactics.Aggressive && ops.acquisitionReady(divisionID, instance, nowMs) {
 				if target, ok := ops.acquireSightTarget(divisionID, instance, live, divisionPlayers, tactics); ok {
 					mustMoverTransition(&mover, monster.MoverEventAggroAcquired, target.Gid)
-					if plan, planned := ops.selectMonsterAttack(divisionID, instance, 0, live, target); planned {
+					if plan, planned := ops.selectMonsterAttack(divisionID, instance, 0, live, target, nowMs); planned {
 						ops.adoptMonsterAttack(&mover, plan)
 						if frames, targeted, handled := ops.tryMonsterAttack(
 							divisionID, instance, tactics, mover, divisionPlayers, nowMs,
@@ -459,7 +459,7 @@ func (ops *MonsterMoverOps) advanceIdle(divisionID string, instance *monster.Ins
 		from := mover.LivePoseAt(nowMs, ops.GroundHeight)
 		if target, ok := ops.acquireSightTarget(divisionID, instance, from, divisionPlayers, tactics); ok {
 			mustMoverTransition(&mover, monster.MoverEventAggroAcquired, target.Gid)
-			if plan, planned := ops.selectMonsterAttack(divisionID, instance, 0, from, target); planned {
+			if plan, planned := ops.selectMonsterAttack(divisionID, instance, 0, from, target, nowMs); planned {
 				ops.adoptMonsterAttack(&mover, plan)
 				if frames, targeted, handled := ops.tryMonsterAttack(
 					divisionID, instance, tactics, mover, divisionPlayers, nowMs,

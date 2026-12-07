@@ -60,9 +60,10 @@ func TestAISkillBindingsCarryTheWholeTable(t *testing.T) {
 TestNestConditionalSkillsCarriesOnlyTheHealthBand
 
 A nest carries the table's kind-0 (health-band) rows in authored
-order and nothing else: timer rows stay unpublished for their own
-lane, unresolved bindings ride along skill-0, slots past the last
-row stay zero, and a tactics the table does not name carries eight
+order and nothing else: timer rows publish beside them on their
+own lane (TestNestConditionalTimersCarriesOnlyTheTimers),
+unresolved bindings ride along skill-0, slots past the last row
+stay zero, and a tactics the table does not name carries eight
 empty slots.
 ================
 */
@@ -95,10 +96,88 @@ func TestNestConditionalSkillsCarriesOnlyTheHealthBand(t *testing.T) {
 		lastOffset = binding.SourceOffset
 	}
 	if filled != 6 {
-		t.Fatalf("Seth nest bindings = %d, want 6 (its timer rows stay unpublished)", filled)
+		t.Fatalf("Seth nest bindings = %d, want 6 (its timer rows ride the timer lane)", filled)
 	}
 	if got := nestConditionalSkills(999999); got != ([8]ConditionalSkill{}) {
 		t.Fatalf("unknown tactics = %v, want eight empty slots", got)
+	}
+}
+
+/*
+================
+TestNestConditionalTimersCarriesOnlyTheTimers
+
+The timer lane's publication: a nest carries the table's kind-1
+rows in authored order beside the health slots, unresolved like
+the rest of the later uniques' rows. The champion rebind and the
+tactics-less copy treat them as tactics-owned, as the health
+bindings are treated.
+================
+*/
+func TestNestConditionalTimersCarriesOnlyTheTimers(t *testing.T) {
+	// Seth (38690): three timer rows among its nine bindings,
+	// each 120 s, in the table's authored order.
+	seth := nestConditionalTimers(38690)
+	want := []string{"MSKILL_SD_SETH_ATTACK03", "MSKILL_SD_SETH_ATTACK09", "MSKILL_SD_SETH_ATTACK15"}
+	for slot, codename := range want {
+		binding := seth[slot]
+		if binding.Codename != codename || binding.ConditionType != 1 || binding.Data != 120000 || binding.SkillID != 0 {
+			t.Fatalf("Seth timer slot %d = %+v, want %s at 120000 unresolved", slot, binding, codename)
+		}
+	}
+	if seth[3] != (ConditionalSkill{}) {
+		t.Fatalf("Seth carries a fourth timer: %+v", seth[3])
+	}
+	// Ivy has no timer rows; an unnamed tactics carries none.
+	if got := nestConditionalTimers(26600); got != ([MaxConditionalTimers]ConditionalSkill{}) {
+		t.Fatalf("Ivy timers = %v, want none", got)
+	}
+	if got := nestConditionalTimers(999999); got != ([MaxConditionalTimers]ConditionalSkill{}) {
+		t.Fatalf("unknown tactics timers = %v, want none", got)
+	}
+	// A retail population nest reads its timers off its controls'
+	// tactics, as the catalog joined its health bindings.
+	population := NestRow{
+		Controls:       TacticsControls{ID: 38690},
+		HasControls:    true,
+		RetailEvidence: true,
+	}
+	if got := population.TimerBindings(); got == nil || *got != seth {
+		t.Fatalf("population timers = %+v, want the Seth set", got)
+	}
+	// The same row without the population join carries none, and
+	// neither does a tactics-less copy.
+	if got := (NestRow{Controls: TacticsControls{ID: 38690}, HasControls: true}).TimerBindings(); got != nil {
+		t.Fatalf("unjoined nest timers = %+v, want nil", *got)
+	}
+	if got := population.WithoutTactics().TimerBindings(); got != nil {
+		t.Fatalf("tactics-less copy kept timers: %+v", *got)
+	}
+	// A promoted row follows its champion controls; a control-less
+	// champion keeps the nest's own, as the health bindings keep.
+	nest := NestRow{
+		Controls:           TacticsControls{ID: 26000},
+		HasControls:        true,
+		RetailEvidence:     true,
+		ConditionalSkills:  nestConditionalSkills(26000),
+		HasChampionTactics: true,
+		ChampionTactics: ChampionTactics{
+			Controls:    TacticsControls{ID: 38690},
+			HasControls: true,
+		},
+	}
+	if got := nest.PromoteToChampionTactics(2).TimerBindings(); got == nil || *got != seth {
+		t.Fatalf("promoted timers = %+v, want the champion tactics' Seth timers", got)
+	}
+	bare := NestRow{
+		Controls:           TacticsControls{ID: 38690},
+		HasControls:        true,
+		RetailEvidence:     true,
+		ConditionalSkills:  nestConditionalSkills(38690),
+		HasChampionTactics: true,
+	}
+	if got := bare.PromoteToChampionTactics(2).TimerBindings(); got == nil || *got != seth {
+		t.Fatalf("control-less champion changed the timers: %+v", got)
 	}
 }
 

@@ -354,7 +354,7 @@ func TestLegPlanConditionalSpentOnlyAtCommit(t *testing.T) {
 		plan := &legPlan{actor: behaviorActorSnapshot{instance: actor, mover: mover, moverGen: gen, ok: true}}
 		planOps := *ops
 		planOps.plan = plan
-		skill, selected := planOps.selectStepConditionalSkill(monsterTestDivision, actor.Gid)
+		skill, selected := planOps.selectStepConditionalSkill(monsterTestDivision, actor.Gid, 0)
 		if !selected || skill != 22 {
 			t.Fatalf("stale=%v: selection = %d, %v, want the conditional skill", stale, skill, selected)
 		}

@@ -87,7 +87,7 @@ func TestRetiredSummonBuffReachesViewerAfterSeveralShownTicks(t *testing.T) {
 	if _, ok := s.ApplyDamage("summon", child, childActor.CurrentHP/2+1); !ok {
 		t.Fatal("child damage refused")
 	}
-	if selected, ok := s.SelectConditionalSkill("summon", child); !ok || selected != 10498 {
+	if selected, ok := s.SelectConditionalSkill("summon", child, 0); !ok || selected != 10498 {
 		t.Fatal("child condition", selected, ok)
 	}
 	until := now + 400

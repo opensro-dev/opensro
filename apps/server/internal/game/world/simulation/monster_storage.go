@@ -70,6 +70,7 @@ const (
 	sparseSelf
 	sparseTarget
 	sparseOwner
+	sparseTimer
 )
 
 /*
@@ -116,11 +117,14 @@ type monsterStorage struct {
 	linkedEffects  map[uint32]*monster.EffectSnapshot
 	selfEffects    map[uint32]monster.SelfEffects
 	targetEffects  map[uint32]monster.TargetEffects
-	hot            []monsterHotSlot
-	byGID          map[uint32]uint32
-	abnormal       map[uint32]*abnormal.Block         // immutable non-nil blocks
-	owners         map[uint32]*monster.StructureOwner // a camp's guild
-	cold           map[uint32]archivedMonster
+	// conditionalTimers holds an armed timer lane's last-fire
+	// times; most actors never arm one (#5697 slice 3).
+	conditionalTimers map[uint32][monster.MaxConditionalTimers]int64
+	hot               []monsterHotSlot
+	byGID             map[uint32]uint32
+	abnormal          map[uint32]*abnormal.Block         // immutable non-nil blocks
+	owners            map[uint32]*monster.StructureOwner // a camp's guild
+	cold              map[uint32]archivedMonster
 	// hurtQueue holds the gids set wrote alive and below their maximum
 	// since the recovery pass last took it (noteHurt).
 	hurtQueue []uint32
@@ -202,6 +206,12 @@ func (s *monsterStorage) set(gid uint32, row monster.Instance) {
 		s.owners[gid] = row.Owner
 	} else {
 		delete(s.owners, gid)
+	}
+	// The timer lane's state is storage-owned, like the pillar
+	// death latch below: set never writes it, only keeps the
+	// sparse bit honest about the map (setTimerLast owns both).
+	if _, ok := s.conditionalTimers[gid]; ok {
+		sparse |= sparseTimer
 	}
 	if s.byGID == nil {
 		s.byGID = make(map[uint32]uint32)
@@ -829,6 +839,7 @@ func (s *monsterStorage) remove(gid uint32) {
 	delete(s.linkedEffects, gid)
 	delete(s.selfEffects, gid)
 	delete(s.targetEffects, gid)
+	delete(s.conditionalTimers, gid)
 	s.removeHot(gid)
 	delete(s.abnormal, gid)
 	delete(s.owners, gid)
@@ -874,7 +885,8 @@ retire them.
 */
 func (s *monsterStorage) freeze(gid uint32) {
 	if s.linkedEffects[gid] != nil || s.selfEffects[gid] != (monster.SelfEffects{}) ||
-		s.targetEffects[gid] != (monster.TargetEffects{}) {
+		s.targetEffects[gid] != (monster.TargetEffects{}) ||
+		s.conditionalTimers[gid] != ([monster.MaxConditionalTimers]int64{}) {
 		return
 	}
 	if s.archive == nil || s.abnormal[gid] != nil || s.owners[gid] != nil {

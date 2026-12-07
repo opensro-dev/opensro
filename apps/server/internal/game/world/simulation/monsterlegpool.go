@@ -140,12 +140,16 @@ type legPlanOp struct {
 legPlanConditional
 
 One conditional-skill selection the step made (monsterattack.go):
-the once-only spend is recorded, not taken, and lands at commit.
+the spend is recorded, not taken, and lands at commit. A timer
+selection's slot indexes the timer bindings, not the health
+slots, and its spend is the step time it fired at.
 ================
 */
 type legPlanConditional struct {
 	skill uint32
 	slot  int
+	timer bool
+	nowMs int64
 }
 
 /*
@@ -264,9 +268,34 @@ step's already-spent row would.
 func (plan *legPlan) conditionalUsed() uint32 {
 	used := uint32(0)
 	for _, burn := range plan.conditionals {
-		used |= 1 << burn.slot
+		if !burn.timer {
+			used |= 1 << burn.slot
+		}
 	}
 	return used
+}
+
+/*
+================
+legPlan.conditionalTimerMarks
+
+The timer fires this plan recorded, as the marks a repeated probe
+masks with: each fired slot at the step time it fired. Plans that
+recorded no timer fire have none.
+================
+*/
+func (plan *legPlan) conditionalTimerMarks() *conditionalTimerMarks {
+	var marks *conditionalTimerMarks
+	for _, burn := range plan.conditionals {
+		if !burn.timer {
+			continue
+		}
+		if marks == nil {
+			marks = &conditionalTimerMarks{}
+		}
+		marks.fired[burn.slot] = burn.nowMs
+	}
+	return marks
 }
 
 //============================================================================
@@ -639,6 +668,10 @@ func (ops *MonsterMoverOps) commitLegPlan(work legBatchWork, plan *legPlan, stat
 		ops.Monsters.consumeAIEvents(work.division, gid, plan.aiEvents)
 	}
 	for _, burn := range plan.conditionals {
+		if burn.timer {
+			ops.Monsters.consumeConditionalTimer(work.division, gid, burn.skill, burn.slot, burn.nowMs)
+			continue
+		}
 		ops.Monsters.consumeConditionalSkill(work.division, gid, burn.skill, burn.slot)
 	}
 	if plan.attack != nil {
