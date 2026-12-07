@@ -16,10 +16,16 @@ chain's specs as their slices land:
 	    baekryoung10_layer.go runs the meeting, and Baekryong hears
 	    the report.
 
-The chain's plainer steps (1..9, 11, 12, 18) and the later instance
-steps (13..17) land with their own slices; step 10's prerequisite
-names step 9 as an external prerequisite until then (definitions.go),
-so it registers now and unlocks when the chain does.
+The chain's plain steps land here too (#5983): the deliveries and
+talks 1, 2, 3, 5, 7, the tear collection 8, and the two hand-over
+deliveries 9 and 11, each following its class record or, for the
+script steps, its story and dialogue. Step 12's ash-gem tear
+conversion burns on the kill lane (baekryoung12_conversion.go,
+#6000). Step 4 (the Sarin Yeom capture) needs an item-use capture
+door, step 6 needs a visit-mission kind, and steps 13..18 close
+the chain with the instance steps (#5985..#5987); their
+prerequisites stay external (definitions.go) until those slices
+land, so the chain registers now and unlocks in order.
 
 Reward scalars follow the v1.150 advertised reward strings (the
 popup's own numbers, the precedence generate_compiled_quests.py
@@ -32,14 +38,66 @@ scalar and agrees on the rest.
 package quest
 
 const (
-	baekryoung10QuestCodename = "QNO_TQ_BAEKRYOUNG_10"
+	baekryoung1QuestCodename  = "QNO_TQ_BAEKRYOUNG_1"
+	baekryoung2QuestCodename  = "QNO_TQ_BAEKRYOUNG_2"
+	baekryoung3QuestCodename  = "QNO_TQ_BAEKRYOUNG_3"
+	baekryoung4QuestCodename  = "QNO_TQ_BAEKRYOUNG_4"
+	baekryoung5QuestCodename  = "QNO_TQ_BAEKRYOUNG_5"
+	baekryoung6QuestCodename  = "QNO_TQ_BAEKRYOUNG_6"
+	baekryoung7QuestCodename  = "QNO_TQ_BAEKRYOUNG_7"
+	baekryoung8QuestCodename  = "QNO_TQ_BAEKRYOUNG_8"
 	baekryoung9QuestCodename  = "QNO_TQ_BAEKRYOUNG_9"
+	baekryoung10QuestCodename = "QNO_TQ_BAEKRYOUNG_10"
+	baekryoung11QuestCodename = "QNO_TQ_BAEKRYOUNG_11"
+	baekryoung12QuestCodename = "QNO_TQ_BAEKRYOUNG_12"
 
-	// Baekryong gives the quest and hears its report; Sinmu waits
-	// inside the hall (the scene of baekryoung10_layer.go).
-	baekryoung10NpcCodename  = "NPC_CH_GENARAL_SP"
-	baekryoung10SceneNpcCode = "NPC_CH_SINMU"
-	baekryoung10RewardExp    = 16000 // the popup's advertised EXP (see banner)
+	// The chain's people: beggar Sochil, herbal doctor Yangyun,
+	// Moonshadow of the Rich Village, Lee Baekryong of Jangan, and
+	// Mamoje the Hotan jewel lapidary.
+	baekryoungNpcSochil     = "NPC_CH_BEGGARBOY"
+	baekryoungNpcYangyun    = "NPC_CH_POTION"
+	baekryoungNpcMoonshadow = "NPC_CH_MOONSHADOW"
+	baekryoung10NpcCodename = "NPC_CH_GENARAL_SP"
+	baekryoungNpcMamoje     = "NPC_KT_ACCESSORY"
+
+	// Sinmu (NPC_CH_SINMU) waits inside step 10's hall as speech
+	// only (baekryoung10_layer.go); no spec names him as an NPC.
+
+	// The popups advertise 16,000 EXP for the chain's plain steps
+	// (step 10's reward row is the one generate_compiled_quests.py
+	// documents); the collection pays its own advertised number.
+	baekryoungStepRewardExp = 16000 // the popup's advertised EXP (see banner)
+	baekryoung8RewardExp    = 440000
+	baekryoung10RewardExp   = baekryoungStepRewardExp
+
+	// Quest items the later client ships and the chain moves: the
+	// tears the Serpent Beasts drop are step 9's item, collected a
+	// step early and handed back by Baekryong with his letter.
+	baekryoungItemGourd       = "ITEM_QNO_TQ_BAEKRYEONG_1_01"
+	baekryoungItemBloodBottle = "ITEM_QNO_TQ_BAEKRYEONG_3_01"
+	baekryoungItemRemedy      = "ITEM_QNO_TQ_BAEKRYEONG_5_01"
+	baekryoungItemTears       = "ITEM_QNO_TQ_BAEKRYEONG_9_03"
+	baekryoungItemLetter      = "ITEM_QNO_TQ_BAEKRYEONG_9_01"
+	baekryoungItemReplyLetter = "ITEM_QNO_TQ_BAEKRYEONG_9_02"
+	baekryoungItemRequest     = "ITEM_QNO_TQ_BAEKRYEONG_11_01"
+	baekryoungItemMamojeNote  = "ITEM_QNO_TQ_BAEKRYEONG_11_02"
+	baekryoungItemAshGems     = "ITEM_QNO_TQ_BAEKRYEONG_11_03"
+
+	// Step 8's quarry: SN_MOB_TQ_SNAKEDEMON is the Flame Serpent
+	// Beast, and the payload the collection counts.
+	baekryoung8MonsterCodename = "MOB_TQ_SNAKEDEMON"
+	baekryoung8CollectCount    = 20 // the objective's own count
+	baekryoung11AshGemCount    = 100
+
+	// Step 12 burns step 11's Ash Gems into Tears of the Sarin
+	// Tribe on Sarin Cheon kills (SN_MOB_TQ_SNAKEMAN), one for one;
+	// the accept line itself hands over the 100-gem stock
+	// (baekryoung12_conversion.go).
+	baekryoungItemSarinTears    = "ITEM_QNO_TQ_BAEKRYEONG_12_01"
+	baekryoung12MonsterCodename = "MOB_TQ_SNAKEMAN"
+	baekryoung12CollectCount    = 100
+	baekryoung12GemStock        = 100
+	baekryoung12RewardExp       = 2300000
 )
 
 // In Search of the White Snake dialogue and notice symbols
@@ -59,7 +117,247 @@ const (
 	baekryoung10SymReport4 = "SN_TALK_QNO_TQ_BAEKRYEONG_10_12" // "He clearly gave his name as Sinmu."
 )
 
+// The plain steps share the script-quest dialogue shape (offer,
+// accept, deny, doing, bag-full, complete, received); each block
+// below quotes its first line. Step 2's offer pages through the
+// player's question before its offer closes. (SN_TALK_QNO_TQ_
+// BAEKRYEONG_<step>_<line>.)
+const (
+	baekryoung1SymOffer        = "SN_TALK_QNO_TQ_BAEKRYEONG_1_01" // Sochil asks for the gourd's delivery
+	baekryoung1SymAccept       = "SN_TALK_QNO_TQ_BAEKRYEONG_1_02"
+	baekryoung1SymDeny         = "SN_TALK_QNO_TQ_BAEKRYEONG_1_03"
+	baekryoung1SymNotAchieved  = "SN_TALK_QNO_TQ_BAEKRYEONG_1_04"
+	baekryoung1SymBagFull      = "SN_TALK_QNO_TQ_BAEKRYEONG_1_05"
+	baekryoung1SymComplete     = "SN_TALK_QNO_TQ_BAEKRYEONG_1_06" // Yangyun receives the gourd
+	baekryoung1SymAcceptNotice = "SN_TALK_QNO_TQ_BAEKRYEONG_1_07" // "You received the gourd from Sochil"
+
+	baekryoung2SymOfferPage   = "SN_TALK_QNO_TQ_BAEKRYEONG_2_01" // Yangyun tells who Moonshadow is
+	baekryoung2SymOfferReply  = "SN_TALK_QNO_TQ_BAEKRYEONG_2_02" // "Who is the person who survived?"
+	baekryoung2SymOffer       = "SN_TALK_QNO_TQ_BAEKRYEONG_2_03" // "A woman named Moonshadow. That's it."
+	baekryoung2SymAccept      = "SN_TALK_QNO_TQ_BAEKRYEONG_2_04" // "You can find Moonshadow in the Rich Village"
+	baekryoung2SymDeny        = "SN_TALK_QNO_TQ_BAEKRYEONG_2_05"
+	baekryoung2SymNotAchieved = "SN_TALK_QNO_TQ_BAEKRYEONG_2_06"
+	baekryoung2SymComplete    = "SN_TALK_QNO_TQ_BAEKRYEONG_2_07" // Moonshadow names herself
+	baekryoung2SymAchievedNow = "SN_TALK_QNO_TQ_BAEKRYEONG_2_08"
+
+	baekryoung3SymOffer        = "SN_TALK_QNO_TQ_BAEKRYEONG_3_01" // Moonshadow gives the bottle of blood
+	baekryoung3SymAccept       = "SN_TALK_QNO_TQ_BAEKRYEONG_3_02"
+	baekryoung3SymDeny         = "SN_TALK_QNO_TQ_BAEKRYEONG_3_03"
+	baekryoung3SymNotAchieved  = "SN_TALK_QNO_TQ_BAEKRYEONG_3_04"
+	baekryoung3SymBagFull      = "SN_TALK_QNO_TQ_BAEKRYEONG_3_05"
+	baekryoung3SymComplete     = "SN_TALK_QNO_TQ_BAEKRYEONG_3_06" // Yangyun takes the blood
+	baekryoung3SymAcceptNotice = "SN_TALK_QNO_TQ_BAEKRYEONG_3_07"
+
+	baekryoung5SymOffer        = "SN_TALK_QNO_TQ_BAEKRYEONG_5_01" // Yangyun's temporary remedy
+	baekryoung5SymAccept       = "SN_TALK_QNO_TQ_BAEKRYEONG_5_02"
+	baekryoung5SymDeny         = "SN_TALK_QNO_TQ_BAEKRYEONG_5_03"
+	baekryoung5SymNotAchieved  = "SN_TALK_QNO_TQ_BAEKRYEONG_5_04"
+	baekryoung5SymBagFull      = "SN_TALK_QNO_TQ_BAEKRYEONG_5_05"
+	baekryoung5SymThanks       = "SN_TALK_QNO_TQ_BAEKRYEONG_5_06" // Sochil receives the medicine
+	baekryoung5SymWarning      = "SN_TALK_QNO_TQ_BAEKRYEONG_5_07" // the player relays the three-day warning
+	baekryoung5SymComplete     = "SN_TALK_QNO_TQ_BAEKRYEONG_5_08" // Sochil's parting line
+	baekryoung5SymAcceptNotice = "SN_TALK_QNO_TQ_BAEKRYEONG_5_09" // "You received the temporary antidote"
+
+	baekryoung7SymOffer       = "SN_TALK_QNO_TQ_BAEKRYEONG_7_01" // Sochil sends the player to Baekryong
+	baekryoung7SymAccept      = "SN_TALK_QNO_TQ_BAEKRYEONG_7_02"
+	baekryoung7SymDeny        = "SN_TALK_QNO_TQ_BAEKRYEONG_7_03"
+	baekryoung7SymNotAchieved = "SN_TALK_QNO_TQ_BAEKRYEONG_7_04"
+	baekryoung7SymComplete    = "SN_TALK_QNO_TQ_BAEKRYEONG_7_05" // Baekryong introduces himself
+	baekryoung7SymAchievedNow = "SN_TALK_QNO_TQ_BAEKRYEONG_7_06"
+
+	baekryoung8SymOffer       = "SN_TALK_QNO_TQ_BAEKRYEONG_8_01" // twenty Serpent Beast's Tears
+	baekryoung8SymAccept      = "SN_TALK_QNO_TQ_BAEKRYEONG_8_02"
+	baekryoung8SymDeny        = "SN_TALK_QNO_TQ_BAEKRYEONG_8_03"
+	baekryoung8SymNotAchieved = "SN_TALK_QNO_TQ_BAEKRYEONG_8_04"
+	baekryoung8SymComplete    = "SN_TALK_QNO_TQ_BAEKRYEONG_8_05" // Baekryong takes the tears
+	baekryoung8SymAchievedNow = "SN_TALK_QNO_TQ_BAEKRYEONG_8_06" // "You have finished collecting the Tears"
+
+	baekryoung9SymOffer        = "SN_TALK_QNO_TQ_BAEKRYEONG_9_01" // the tears and a letter for Moonshadow
+	baekryoung9SymAccept       = "SN_TALK_QNO_TQ_BAEKRYEONG_9_02"
+	baekryoung9SymDeny         = "SN_TALK_QNO_TQ_BAEKRYEONG_9_03"
+	baekryoung9SymNotAchieved  = "SN_TALK_QNO_TQ_BAEKRYEONG_9_04"
+	baekryoung9SymBagFull      = "SN_TALK_QNO_TQ_BAEKRYEONG_9_05" // "Free up 2 or more slots"
+	baekryoung9SymHandOver     = "SN_TALK_QNO_TQ_BAEKRYEONG_9_06" // Moonshadow takes Baekryong's letter
+	baekryoung9SymExchangeFull = "SN_TALK_QNO_TQ_BAEKRYEONG_9_10"
+	baekryoung9SymComplete     = "SN_TALK_QNO_TQ_BAEKRYEONG_9_11" // Baekryong reads the reply
+	baekryoung9SymAcceptNotice = "SN_TALK_QNO_TQ_BAEKRYEONG_9_12" // "You received the Serpent Beast's Tears and a letter"
+	baekryoung9SymAchievedNow  = "SN_TALK_QNO_TQ_BAEKRYEONG_9_13" // "You obtained Moonshadow's letter"
+
+	baekryoung11SymOffer        = "SN_TALK_QNO_TQ_BAEKRYEONG_11_01" // a letter asking Mamoje for help
+	baekryoung11SymAccept       = "SN_TALK_QNO_TQ_BAEKRYEONG_11_02"
+	baekryoung11SymDeny         = "SN_TALK_QNO_TQ_BAEKRYEONG_11_03"
+	baekryoung11SymNotAchieved  = "SN_TALK_QNO_TQ_BAEKRYEONG_11_04"
+	baekryoung11SymBagFull      = "SN_TALK_QNO_TQ_BAEKRYEONG_11_05"
+	baekryoung11SymHandOver     = "SN_TALK_QNO_TQ_BAEKRYEONG_11_06" // Mamoje reads the letter
+	baekryoung11SymExchangeFull = "SN_TALK_QNO_TQ_BAEKRYEONG_11_08"
+	baekryoung11SymComplete     = "SN_TALK_QNO_TQ_BAEKRYEONG_11_09" // Baekryong reads Mamoje's answer
+	baekryoung11SymAcceptNotice = "SN_TALK_QNO_TQ_BAEKRYEONG_11_10" // "You received a letter from Lee Baekryong"
+	baekryoung11SymAchievedNow  = "SN_TALK_QNO_TQ_BAEKRYEONG_11_11" // "You received the Ash Gems and Mamoje's letter"
+
+	baekryoung12SymOffer       = "SN_TALK_QNO_TQ_BAEKRYEONG_12_01" // "we can make the Tears of the Sarin Tribe"
+	baekryoung12SymAccept      = "SN_TALK_QNO_TQ_BAEKRYEONG_12_02" // "Here, take 100 Ash Gems"
+	baekryoung12SymDeny        = "SN_TALK_QNO_TQ_BAEKRYEONG_12_03"
+	baekryoung12SymNotAchieved = "SN_TALK_QNO_TQ_BAEKRYEONG_12_04"
+	baekryoung12SymBagFull     = "SN_TALK_QNO_TQ_BAEKRYEONG_12_05" // no room for the Ash Gems
+	baekryoung12SymComplete    = "SN_TALK_QNO_TQ_BAEKRYEONG_12_06" // "You really have worked hard"
+	baekryoung12SymAchievedNow = "SN_TALK_QNO_TQ_BAEKRYEONG_12_07" // "You have finished collecting 100 Tears"
+)
+
 var baekryoungSpecs = []QuestSpec{
+	{
+		// Deliver Sochil's gourd to Herbal Doctor Yangyun: the
+		// chain's script opening (no class; its story and dialogue
+		// name both ends). "Available Once".
+		Codename: baekryoung1QuestCodename,
+		KindByte: 1, Objective: ObjectiveDelivery, MaxCompletions: 1,
+		StartNpcCodename: baekryoungNpcSochil, EndNpcCodename: baekryoungNpcYangyun,
+		DeliveryItems:     []RewardItemLead{{ItemCodename: baekryoungItemGourd, Count: 1}},
+		OfferPromptSymbol: baekryoung1SymOffer, AcceptResponseSymbol: baekryoung1SymAccept,
+		DenyResponseSymbol: baekryoung1SymDeny, NotAchievedSymbol: baekryoung1SymNotAchieved,
+		InventoryFullSymbol: baekryoung1SymBagFull, CompletePromptSymbol: baekryoung1SymComplete,
+		AcceptNoticeSymbol: baekryoung1SymAcceptNotice,
+		RewardExp:          baekryoungStepRewardExp,
+	},
+	{
+		// CQNO_TQ_BAEKRYOUNG_2 (its initializer): Yangyun sends the
+		// player to Moonshadow; the class's offer pages through the
+		// player's question (_01/_02) before the offer closes (_03),
+		// so the accept answers with where she lives (_04).
+		Codename: baekryoung2QuestCodename, RequiredQuests: []string{baekryoung1QuestCodename},
+		KindByte: 1, Objective: ObjectiveTalk, MaxCompletions: 1,
+		StartNpcCodename: baekryoungNpcYangyun, EndNpcCodename: baekryoungNpcMoonshadow,
+		OfferPages:        []OfferPage{{PromptSymbol: baekryoung2SymOfferPage, ReplySymbol: baekryoung2SymOfferReply}},
+		OfferPromptSymbol: baekryoung2SymOffer, AcceptResponseSymbol: baekryoung2SymAccept,
+		DenyResponseSymbol: baekryoung2SymDeny, NotAchievedSymbol: baekryoung2SymNotAchieved,
+		CompletePromptSymbol: baekryoung2SymComplete, AchievedNowSymbol: baekryoung2SymAchievedNow,
+		RewardExp: baekryoungStepRewardExp,
+	},
+	{
+		// Deliver the bottle of blood to Yangyun: Moonshadow's
+		// script answer to step 2, the gourd run in reverse.
+		Codename: baekryoung3QuestCodename, RequiredQuests: []string{baekryoung2QuestCodename},
+		KindByte: 1, Objective: ObjectiveDelivery, MaxCompletions: 1,
+		StartNpcCodename: baekryoungNpcMoonshadow, EndNpcCodename: baekryoungNpcYangyun,
+		DeliveryItems:     []RewardItemLead{{ItemCodename: baekryoungItemBloodBottle, Count: 1}},
+		OfferPromptSymbol: baekryoung3SymOffer, AcceptResponseSymbol: baekryoung3SymAccept,
+		DenyResponseSymbol: baekryoung3SymDeny, NotAchievedSymbol: baekryoung3SymNotAchieved,
+		InventoryFullSymbol: baekryoung3SymBagFull, CompletePromptSymbol: baekryoung3SymComplete,
+		AcceptNoticeSymbol: baekryoung3SymAcceptNotice,
+		RewardExp:          baekryoungStepRewardExp,
+	},
+	{
+		// CQNO_TQ_BAEKRYOUNG_5 (its initializer): the temporary
+		// remedy, Yangyun to Sochil; the receipt pages through the
+		// warning (_06/_07) before Sochil closes it (_08). Its
+		// prerequisite is the capture (step 4), which lands with its
+		// own slice, so the step waits external until then.
+		Codename: baekryoung5QuestCodename, RequiredQuests: []string{baekryoung4QuestCodename},
+		KindByte: 1, Objective: ObjectiveDelivery, MaxCompletions: 1,
+		StartNpcCodename: baekryoungNpcYangyun, EndNpcCodename: baekryoungNpcSochil,
+		DeliveryItems:     []RewardItemLead{{ItemCodename: baekryoungItemRemedy, Count: 1}},
+		OfferPromptSymbol: baekryoung5SymOffer, AcceptResponseSymbol: baekryoung5SymAccept,
+		DenyResponseSymbol: baekryoung5SymDeny, NotAchievedSymbol: baekryoung5SymNotAchieved,
+		InventoryFullSymbol:  baekryoung5SymBagFull,
+		TalkPages:            []OfferPage{{PromptSymbol: baekryoung5SymThanks, ReplySymbol: baekryoung5SymWarning}},
+		CompletePromptSymbol: baekryoung5SymComplete, AcceptNoticeSymbol: baekryoung5SymAcceptNotice,
+		RewardExp: baekryoungStepRewardExp,
+	},
+	{
+		// Talk to Lee Baekryong: Sochil's script pointer once the
+		// courtesan rounds (step 6) are done; the step waits on
+		// that slice's visit-mission kind.
+		Codename: baekryoung7QuestCodename, RequiredQuests: []string{baekryoung6QuestCodename},
+		KindByte: 1, Objective: ObjectiveTalk, MaxCompletions: 1,
+		StartNpcCodename: baekryoungNpcSochil, EndNpcCodename: baekryoung10NpcCodename,
+		OfferPromptSymbol: baekryoung7SymOffer, AcceptResponseSymbol: baekryoung7SymAccept,
+		DenyResponseSymbol: baekryoung7SymDeny, NotAchievedSymbol: baekryoung7SymNotAchieved,
+		CompletePromptSymbol: baekryoung7SymComplete, AchievedNowSymbol: baekryoung7SymAchievedNow,
+		RewardExp: baekryoungStepRewardExp,
+	},
+	{
+		// Collect 20 Serpent Beast's Tears: Baekryong's script
+		// price for the white snake's story. The tears are step 9's
+		// item, dropped whole by the Flame Serpent Beast (the
+		// name table's SN_MOB_TQ_SNAKEDEMON) that nests round the
+		// tomb; the epoch's script drop chance does not survive, so
+		// the port drops them whole, as its collect quests do.
+		Codename: baekryoung8QuestCodename, RequiredQuests: []string{baekryoung7QuestCodename},
+		KindByte: 2, Objective: ObjectiveCollect, MaxCompletions: 1,
+		CollectItemCodename: baekryoungItemTears, CollectCount: baekryoung8CollectCount,
+		MonsterDrop: &MonsterDropRule{ItemCodename: baekryoungItemTears,
+			MonsterCodenames: []string{baekryoung8MonsterCodename}, ChancePercent: 100},
+		StartNpcCodename: baekryoung10NpcCodename, EndNpcCodename: baekryoung10NpcCodename,
+		OfferPromptSymbol: baekryoung8SymOffer, AcceptResponseSymbol: baekryoung8SymAccept,
+		DenyResponseSymbol: baekryoung8SymDeny, NotAchievedSymbol: baekryoung8SymNotAchieved,
+		CompletePromptSymbol: baekryoung8SymComplete, AchievedNowSymbol: baekryoung8SymAchievedNow,
+		RewardExp: baekryoung8RewardExp,
+	},
+	{
+		// CQNO_TQ_BAEKRYOUNG_9 (its initializer): Baekryong hands
+		// over the tears and his letter (the mission's two delivery
+		// items, one each); Moonshadow answers with her own letter,
+		// and Baekryong hears the report. The class's second-leg
+		// doing line (her "you haven't given the letter yet") has no
+		// spec home - the one doing slot carries the first leg - a
+		// presentation gap the hand-over shares with step 11.
+		Codename: baekryoung9QuestCodename, RequiredQuests: []string{baekryoung8QuestCodename},
+		KindByte: 1, Objective: ObjectiveDelivery, MaxCompletions: 1,
+		StartNpcCodename: baekryoung10NpcCodename, EndNpcCodename: baekryoung10NpcCodename,
+		DeliveryItems: []RewardItemLead{
+			{ItemCodename: baekryoungItemTears, Count: 1},
+			{ItemCodename: baekryoungItemLetter, Count: 1},
+		},
+		HandOverNpcCodename: baekryoungNpcMoonshadow, HandOverSymbol: baekryoung9SymHandOver,
+		ExchangeItems:      []RewardItemLead{{ItemCodename: baekryoungItemReplyLetter, Count: 1}},
+		ExchangeFullSymbol: baekryoung9SymExchangeFull,
+		OfferPromptSymbol:  baekryoung9SymOffer, AcceptResponseSymbol: baekryoung9SymAccept,
+		DenyResponseSymbol: baekryoung9SymDeny, NotAchievedSymbol: baekryoung9SymNotAchieved,
+		InventoryFullSymbol: baekryoung9SymBagFull, CompletePromptSymbol: baekryoung9SymComplete,
+		AcceptNoticeSymbol: baekryoung9SymAcceptNotice, AchievedNowSymbol: baekryoung9SymAchievedNow,
+		RewardExp: baekryoungStepRewardExp,
+	},
+	{
+		// CQNO_TQ_BAEKRYOUNG_11 (its initializer): Baekryong's
+		// letter goes to Mamoje in Hotan; she answers with her
+		// letter and 100 Ash Gems (the class's two exchange items),
+		// the stock step 12 burns. The report closes at Baekryong.
+		Codename: baekryoung11QuestCodename, RequiredQuests: []string{baekryoung10QuestCodename},
+		KindByte: 1, Objective: ObjectiveDelivery, MaxCompletions: 1,
+		StartNpcCodename: baekryoung10NpcCodename, EndNpcCodename: baekryoung10NpcCodename,
+		DeliveryItems:       []RewardItemLead{{ItemCodename: baekryoungItemRequest, Count: 1}},
+		HandOverNpcCodename: baekryoungNpcMamoje, HandOverSymbol: baekryoung11SymHandOver,
+		ExchangeItems: []RewardItemLead{
+			{ItemCodename: baekryoungItemMamojeNote, Count: 1},
+			{ItemCodename: baekryoungItemAshGems, Count: baekryoung11AshGemCount},
+		},
+		ExchangeFullSymbol: baekryoung11SymExchangeFull,
+		OfferPromptSymbol:  baekryoung11SymOffer, AcceptResponseSymbol: baekryoung11SymAccept,
+		DenyResponseSymbol: baekryoung11SymDeny, NotAchievedSymbol: baekryoung11SymNotAchieved,
+		InventoryFullSymbol: baekryoung11SymBagFull, CompletePromptSymbol: baekryoung11SymComplete,
+		AcceptNoticeSymbol: baekryoung11SymAcceptNotice, AchievedNowSymbol: baekryoung11SymAchievedNow,
+		RewardExp: baekryoungStepRewardExp,
+	},
+	{
+		// CQNO_TQ_BAEKRYOUNG_12 (its initializer and item check):
+		// three missions share the one contents line - a kill of
+		// Sarin Cheon (MOB_TQ_SNAKEMAN) x100, the conversion the
+		// item check runs on each kill (one held Ash Gem burns
+		// into one Tear of the Sarin Tribe, while tears stand
+		// under 100 and gems remain), and the collection the
+		// contents counts. The port's objective is the collection;
+		// the conversion burns on the kill lane
+		// (baekryoung12_conversion.go), and the accept line's own
+		// 100-gem stock replaces what step 11's completion swept.
+		Codename: baekryoung12QuestCodename, RequiredQuests: []string{baekryoung11QuestCodename},
+		KindByte: 2, Objective: ObjectiveCollect, MaxCompletions: 1,
+		CollectItemCodename: baekryoungItemSarinTears, CollectCount: baekryoung12CollectCount,
+		StartNpcCodename: baekryoung10NpcCodename, EndNpcCodename: baekryoung10NpcCodename,
+		OfferPromptSymbol: baekryoung12SymOffer, AcceptResponseSymbol: baekryoung12SymAccept,
+		DenyResponseSymbol: baekryoung12SymDeny, NotAchievedSymbol: baekryoung12SymNotAchieved,
+		InventoryFullSymbol: baekryoung12SymBagFull, CompletePromptSymbol: baekryoung12SymComplete,
+		AchievedNowSymbol: baekryoung12SymAchievedNow,
+		RewardExp:         baekryoung12RewardExp,
+	},
 	{
 		// CQNO_TQ_BAEKRYOUNG_10 (its initializer): prerequisite
 		// QNO_TQ_BAEKRYOUNG_9, start and end NPC_CH_GENARAL_SP, the

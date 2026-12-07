@@ -391,6 +391,7 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	game.items.TrainingCampKill = game.mentorInvites.CampKillGrant
 	game.items.RefundExperience = stats.ExperienceRefundUpdater()
 	game.items.GrantFixedSkillExperience = stats.FixedSkillExperienceUpdater()
+	game.items.GrantFixedExperience = stats.UnscaledExperienceUpdater()
 	game.items.RecallStatPoints = stats.StatRecallUpdater()
 	game.items.RecallSkills = stats.SkillRecallUpdater()
 	game.items.ApplyDeathPenalty = stats.DeathPenaltyUpdater()

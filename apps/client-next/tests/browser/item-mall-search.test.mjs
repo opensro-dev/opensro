@@ -27,10 +27,8 @@ test( "Item Mall search field deletes with Backspace and Delete", { timeout: 120
 			document.querySelector( "output" )?.textContent?.includes( "runtime: running" )
 		);
 		await page.evaluate( async () => {
-			localStorage.setItem(
-				"sro:v1150:experimental-options:4",
-				JSON.stringify( { mallCategories: true } )
-			);
+			// The later rail (and its search field) stands by default
+			// (#3916); no Experimental seed turns it on any more.
 			const { runtime } = await import( "/src/bootstrap.ts" );
 			runtime.dispose();
 			const { createAssets } = await import( "/src/engine/runtime/assets/assets.ts" ),

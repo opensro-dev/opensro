@@ -312,6 +312,13 @@ var Settings = []Setting{
 	// the cave's monsters already ship in the hive caps. "off" is
 	// native.
 	{Env: "SRO_SIEGE_DUNGEON", NomadVar: "siege_dungeon", Default: "off"},
+	// Later-native (v1.188, #4978): at a fortress's war end the holding
+	// guild is paid from the operator's reward table beside the siege
+	// data (an item to its online master; level-scaled experience to
+	// the holder's - or its alliance's - members inside the fortress
+	// world). The table ships empty, so "off" is the baseline: a war
+	// end pays nothing. Owner, 2026-12-07: implement behind the switch.
+	{Env: "SRO_FORTRESS_WAR_REWARD", NomadVar: "fortress_war_reward", Default: "off", Origin: LaterNativeOrigin("v1.188")},
 	// Port-only, not native: AI caravan and thief agents on the Jangan -
 	// Donwhang - Hotan highway (#3650, epic #3704): server-owned
 	// Traders, Hunters and Thieves players meet, rob and hire, with the
@@ -778,11 +785,12 @@ var Settings = []Setting{
 	// tiers sell by default beside the avatar outfits ("statrecall",
 	// commerce/mallextra.go); "on" alone is the avatar-only mall.
 	{Env: "SRO_MALL_EXTRA_GOODS", NomadVar: "mall_extra_goods", Default: "on,statrecall"},
-	// Owner ask, 2026-11-12 (#3257): the later mall's categories, HOT
-	// shop and goods badges. Build and server read the same switch:
-	// the gears stone import stages its shard behind it, and off is
-	// the shipped mall exactly (commerce/mallcategories.go).
-	{Env: "SRO_MALL_CATEGORIES", NomadVar: "mall_categories", Default: "off"},
+	// Owner ask, 2026-11-12 (#3257), finished by #3916: the later
+	// mall's categories, HOT shop and goods badges are the v1.696
+	// client's own layout, so they stand by default; this switch is
+	// the operator opt-out back to the shipped v1.150 catalogue
+	// (commerce/mallcategories.go).
+	{Env: "SRO_MALL_CATEGORIES", NomadVar: "mall_categories", Default: "on"},
 	// Owner, 2026-11-28: the damage and resurrection scrolls leave
 	// the Item Mall (port-only, not native; "off" is the shipped mall;
 	// commerce/mallp2wscrolls.go). Owned scrolls keep their use.

@@ -309,6 +309,15 @@ func (w *fakeSilkWallet) SilkHistory(*domain.Character, int, int) ([]domain.Silk
 
 /*
 ================
+SilkReceived
+================
+*/
+func (w *fakeSilkWallet) SilkReceived(*domain.Character, int, int) ([]domain.SilkHistoryRow, uint32, error) {
+	return nil, 0, nil
+}
+
+/*
+================
 TestBetaSilkStartsAtFirstObservationAndRetriesCredit
 ================
 */

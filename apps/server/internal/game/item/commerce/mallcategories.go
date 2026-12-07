@@ -3,16 +3,19 @@
 
 mallcategories.go - the later client's Item Mall categories (SRO_MALL_CATEGORIES)
 
-Port-only, not native (owner ask 2026-11-12, issue #3257). The v2.355
-mall's left rail - Expendables, Avatar, Pet, Premium, Alchemy and the
-HOT shop - with sub-category tabs (HOT: Halloween Exclusive, Halloween
-Models, Recommended; Premium: Premium, Awakening Item, Others when the
-v1.696 Nasrun tabs are carried, otherwise Premium, Others; Alchemy: Astral,
-Immortal, Others), item search and the N/H/R goods badges. v1.150's mall
-has no HOT shop, one Premium tab and two Alchemy tabs, so the category
+The v1.696 mall's own layout (owner ask 2026-11-12, issue #3257;
+native standing since #3916 - the earlier "port-only" note measured
+against v1.150 alone). The later mall's left rail - Expendables,
+Avatar, Pet, Premium, Alchemy and the HOT shop - with sub-category
+tabs (HOT: Halloween Exclusive, Halloween Models, Recommended;
+Premium: Premium, Awakening Item, Others when the v1.696 Nasrun tabs
+are carried, otherwise Premium, Others; Alchemy: Astral, Immortal,
+Others), item search and the N/H/R goods badges. v1.150's mall has no
+HOT shop, one Premium tab and two Alchemy tabs, so the category
 structure is authored here as the shipped data would carry it, exactly
-like SRO_MALL_EXTRA_GOODS authors its rows (mallextra.go). "off" (the
-default) adds no category rows or badges. The separately gated Nasrun
+like SRO_MALL_EXTRA_GOODS authors its rows (mallextra.go). The layout
+stands by default; an operator's "off" adds no category rows or
+badges and keeps the shipped catalogue. The separately gated Nasrun
 shelves and authored jewel still apply.
 
 The layout below is the whole authored structure. The HOT shop is
@@ -69,8 +72,12 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 )
 
-// EnvMallCategories names the setting: "on" authors the later mall's
-// categories into the catalogue; "off" and unset are the shipped mall.
+// EnvMallCategories names the setting: "off" keeps the v1.150 mall's
+// catalogue (its goods still list under the five category codes the
+// two rails share; the native HOT and bundle tabs list nothing in the
+// later rail); "on" and unset author the later mall's categories (the
+// v1.696 mall's own rail, HOT shop included - #3916), so the switch is
+// an operator opt-out, not a feature gate.
 const EnvMallCategories = "SRO_MALL_CATEGORIES"
 
 // The badges a catalogue row may carry (client contracts/item-mall.ts).
@@ -282,11 +289,12 @@ func petScrollGoods() []mallCategoryGood {
 ================
 MallCategoriesFromEnv
 
-"off" and unset are the shipped mall; "on" authors the categories.
+The later categories are the mall's standing layout (#3916): "on" and
+unset author them; only an explicit "off" keeps the shipped mall.
 ================
 */
 func MallCategoriesFromEnv() (bool, error) {
-	return switchFromEnv(EnvMallCategories, false)
+	return switchFromEnv(EnvMallCategories, true)
 }
 
 /*

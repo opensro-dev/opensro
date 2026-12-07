@@ -97,6 +97,9 @@ const PAGER_HEIGHT = 12;
 const GENDER_WIDTHS = [ 28, 38, 48 ] as const;
 const GENDER_GAP = 2;
 const GENDER_HEIGHT = 16;
+// The basket page's Empty button width (#3916): the "Empty" caption at
+// the gender segments' height, on the pager row's right end.
+const EMPTY_BASKET_WIDTH = 64;
 // A pair key holding a male (bit 0) and a female (bit 1) package.
 const BOTH_SIDES = 3;
 // The scrolled row's arrows (the pager's 36x12 art): centred on the
@@ -435,6 +438,26 @@ export function renewalGenderRects(): readonly UiRect[] {
 		left += width + GENDER_GAP;
 	}
 	return rects;
+}
+
+/*
+================
+renewalBasketEmptyRect
+
+The basket page's Empty button rect, window-relative: right-aligned
+to the goods grid on the pager row, clear of the gender segments at
+its left and the pager between them. The placement is the port's; the
+button is the later client's own (UIIT_CTL_SILKMALL_DELETE_BASKET_ALL,
+the Lump Buy button's pair, #3916).
+================
+*/
+export function renewalBasketEmptyRect(): UiRect {
+	return [
+		GOODS_LEFT + GOODS_PITCH_X + GOODS_WIDTH - EMPTY_BASKET_WIDTH,
+		PAGER_TOP - 2,
+		EMPTY_BASKET_WIDTH,
+		GENDER_HEIGHT
+	];
 }
 
 /*

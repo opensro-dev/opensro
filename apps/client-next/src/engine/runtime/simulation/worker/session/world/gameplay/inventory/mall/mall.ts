@@ -8,7 +8,7 @@ receipt matches. A timed-out purchase requires resynchronization, never retry.
 
 ===========================================================================
 */
-import type { MallSilkHistoryState, MallState } from "@/engine/contracts/item-mall";
+import type { MallSilkHistoryState, MallSilkList, MallState } from "@/engine/contracts/item-mall";
 import { INVENTORY_TRANSACTION_TIMEOUT } from "@/engine/contracts/network";
 import { MALL_CATALOG_CONTROL, MALL_SILK_HISTORY_CONTROL } from "@/engine/foundation/gameplay/commerce-controls";
 import { mallProjection } from "@/engine/foundation/gameplay/item-mall-catalog";
@@ -67,9 +67,12 @@ const SILK_HISTORY_MAX_ROWS = 100;
 ================
 decodeSilkHistory
 
-Strictly decode a history answer: exactly version, period, total and rows,
-each row exactly at and charged. The caller drops answers that do not
-match the outstanding inquiry.
+Strictly decode a history answer. Version 1 is the shipped frame:
+exactly period, rows, total and version, and it belongs to the Buying
+list. Version 2 (#3916) adds the list the answer belongs to, exactly
+list, period, rows, total and version. Each row is exactly at and
+charged. The caller drops answers that do not match the outstanding
+inquiry.
 ================
 */
 function decodeSilkHistory( payload: Uint8Array ): MallSilkHistoryState {
@@ -79,10 +82,13 @@ function decodeSilkHistory( payload: Uint8Array ): MallSilkHistoryState {
 	const keys = Object.keys( row ).sort().join( "," );
 	const uint = ( value: unknown ) =>
 		typeof value === "number" && Number.isInteger( value ) && value >= 0 && value <= MAX_BALANCE;
+	const listed = row.version === 2;
 	if (
-		keys !== "period,rows,total,version" || row.version !== 1 || !uint( row.period ) ||
+		(listed ? keys !== "list,period,rows,total,version" : keys !== "period,rows,total,version") ||
+		(row.version !== 1 && row.version !== 2) || !uint( row.period ) ||
 		(row.period as number) >= SILK_HISTORY_PERIODS || !uint( row.total ) || !Array.isArray( row.rows ) ||
-		row.rows.length > SILK_HISTORY_MAX_ROWS
+		row.rows.length > SILK_HISTORY_MAX_ROWS ||
+		(listed && row.list !== "buy" && row.list !== "receive")
 	) throw Error( "Invalid silk history" );
 	const rows = row.rows.map( entry => {
 		if ( !entry || typeof entry !== "object" || Array.isArray( entry ) ) throw Error( "Invalid silk history" );
@@ -92,7 +98,8 @@ function decodeSilkHistory( payload: Uint8Array ): MallSilkHistoryState {
 		}
 		return { at: use.at as number, charged: use.charged as number };
 	} );
-	return { period: row.period as number, total: row.total as number, rows, pending: false };
+	const list = listed ? row.list as MallSilkList : "buy";
+	return { list, period: row.period as number, total: row.total as number, rows, pending: false };
 }
 
 /*
@@ -112,9 +119,10 @@ export function createMall() {
 	let firstHeldAt: number | undefined;
 	let revision = 0;
 	let expired = false;
-	// The Buying list's last inquiry. Its lane is deliberately outside the
-	// purchase request above: a lost history answer must never expire the
-	// session, so step() only unpends it.
+	// The history lists' last inquiry (Buying or Obtained, #3916). Its
+	// lane is deliberately outside the purchase request above: a lost
+	// history answer must never expire the session, so step() only
+	// unpends it.
 	let silk: MallSilkHistoryState | undefined;
 	let silkDeadline = 0;
 
@@ -261,19 +269,21 @@ export function createMall() {
   ================
   inquireSilkHistory
 
-  Ask for one period's recorded uses. Re-asking supersedes the outstanding
-  inquiry; the answer's period echo is what accepts it. Asking again for
-  the same period keeps its rows on screen while it pends.
+  Ask for one period of one list's recorded movements. Re-asking supersedes
+  the outstanding inquiry; the answer's list and period echo is what
+  accepts it. Asking again for the same list and period keeps its rows on
+  screen while it pends.
   ================
   */
-		inquireSilkHistory( period: number, now: number ) {
+		inquireSilkHistory( period: number, list: MallSilkList, now: number ) {
 			if ( !Number.isInteger( period ) || period < 0 || period >= SILK_HISTORY_PERIODS ) {
 				throw Error( "Invalid silk history period" );
 			}
-			const keep = silk?.period === period ? silk : undefined;
-			silk = { period, total: keep?.total ?? 0, rows: keep?.rows ?? [], pending: true };
+			if ( list !== "buy" && list !== "receive" ) throw Error( "Invalid silk history list" );
+			const keep = silk?.period === period && silk?.list === list ? silk : undefined;
+			silk = { list, period, total: keep?.total ?? 0, rows: keep?.rows ?? [], pending: true };
 			silkDeadline = now + REQUEST_TIMEOUT_MS;
-			const payload = new TextEncoder().encode( JSON.stringify( { period } ) );
+			const payload = new TextEncoder().encode( JSON.stringify( { period, list } ) );
 			return { opcode: MALL_SILK_HISTORY_CONTROL, payload };
 		},
 		/*
@@ -288,7 +298,7 @@ export function createMall() {
   */
 		silkHistoryAnswer( payload: Uint8Array ) {
 			const answer = decodeSilkHistory( payload );
-			if ( !silk?.pending || answer.period !== silk.period ) return;
+			if ( !silk?.pending || answer.period !== silk.period || answer.list !== silk.list ) return;
 			silk = answer;
 			silkDeadline = 0;
 		},

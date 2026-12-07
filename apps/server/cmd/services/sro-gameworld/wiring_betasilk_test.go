@@ -132,6 +132,15 @@ func (w *betaWiringWallet) SilkHistory(*domain.Character, int, int) ([]domain.Si
 
 /*
 ================
+SilkReceived
+================
+*/
+func (w *betaWiringWallet) SilkReceived(*domain.Character, int, int) ([]domain.SilkHistoryRow, uint32, error) {
+	return nil, 0, nil
+}
+
+/*
+================
 betaWiringSource
 ================
 */

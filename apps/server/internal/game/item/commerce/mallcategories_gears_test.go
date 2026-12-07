@@ -3,8 +3,9 @@
 
 mallcategories_gears_test.go - Premium's v1.696 tabs and excluded gears stones
 
-Port-only, not native (issue #3257): the 112 gears stones stay
-unlisted even when their imported rows stand. The layout keeps its
+The later mall's layout (issue #3257, native v1.696 standing #3916):
+the 112 gears stones stay unlisted even when their imported rows
+stand. The layout keeps its
 93 offers without Nasrun goods, with only Premium and Others. Carried
 v1.696 tabs hold the Nasrun goods and share Others with summon scrolls,
 with one listing per package. Bought stones still use the alchemy path.

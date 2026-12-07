@@ -119,7 +119,7 @@ test("a balance snapshot before worker admission cannot acknowledge a basket pur
 		assert.ok( initial );
 		hud.open();
 		hud.observe( initial );
-		hud.browse( 7 );
+		hud.browse( 6 );
 		for ( const offer of initial.offers ) hud.reserve( offer );
 		hud.askBatch( "basket", initial );
 		hud.confirmQuestion( initial );

@@ -176,7 +176,7 @@ class GearsStoneImportTest(unittest.TestCase):
 			with pin_file.stand_in_pins(pin_file.V1696.pin_file, pins):
 				with mock.patch.dict(os.environ, {"SRO_MALL_CATEGORIES": "on"}):
 					gears.add_stones(native, output, v1696)
-				with mock.patch.dict(os.environ, {"SRO_MALL_CATEGORIES": ""}):
+				with mock.patch.dict(os.environ, {"SRO_MALL_CATEGORIES": "off"}):
 					self.assertEqual(gears.add_stones(native, output, v1696), {"enabled": False})
 			self.assertFalse((text_root / gears.ITEM_SHARD).exists())
 			self.assertFalse((output / gears.MARKER).exists())

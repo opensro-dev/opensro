@@ -5,8 +5,10 @@ button-captions.test.mjs - button captions stay inside their plates
 
 The party and academy windows' "Dismiss" ran past both sides of its
 44-pixel plate, the blocking window's "Block Registration" wrapped out of
-its 24-pixel plate, and the Item Mall's "Buy Item Worn" and "Bundle goods"
-wrapped out of theirs (#3675). Port-only, not native (owner 2026-11-21:
+its 24-pixel plate, and the Item Mall's "Buy Item Worn" and "Expendables"
+wrapped out of theirs (#3675; the mall's rail is the later client's
+since #3916, and its two list buttons carry "Buying list" and "Obtained
+list" on 76-pixel plates). Port-only, not native (owner 2026-11-21:
 the default, no row): each caption is drawn whole inside its plate, in
 the ui-small face or on two lines.
 
@@ -32,7 +34,9 @@ const CASES = [
 	{ scene: "panel-blocking", id: "blocking-add", caption: "Block Registration" },
 	{ scene: "panel-blocking", id: "blocking-remove", caption: "Block Removal" },
 	{ scene: "item-mall", id: "item-mall-root:4", caption: "Buy Item Worn" },
-	{ scene: "item-mall", id: "item-mall-category:4", caption: "Bundle goods" }
+	{ scene: "item-mall", id: "item-mall-category:0", caption: "Expendables" },
+	{ scene: "item-mall", id: "item-mall-silk-open", caption: "Buying list" },
+	{ scene: "item-mall", id: "item-mall-silk-receive", caption: "Obtained list" }
 ];
 
 /*

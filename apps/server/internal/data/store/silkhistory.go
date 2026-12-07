@@ -3,12 +3,16 @@
 
 silkhistory.go - one row per silk wallet movement (layout 12)
 
-Port-only, not native: the v1.150 client ships the Item Mall's silk history
-window (its "Buying list") but the original never records a
-charge, so the window can never list anything. This append-only table is
-the record the port's window reads: every durable silk credit (a charge)
-and every mall debit (a use) lands here in the same transaction that moves
-the wallet, so a movement and its row are durable together or not at all.
+The record is port-side: the v1.150 client ships the Item Mall's silk
+history window (its "Buying list") but the original never records a
+movement, so the window can never list anything. The later client
+(v1.696, #3916; research/investigations/ui-lifecycle/
+v1696-renewed-item-mall-3916.md) runs both lists natively - the Buying
+list over recorded uses and the Obtained list over recorded receives -
+so this append-only table feeds both: every durable silk credit (a
+charge) and every mall debit (a use) lands here in the same transaction
+that moves the wallet, so a movement and its row are durable together
+or not at all.
 
 Rows are account-scoped because the wallet is: any character of the account
 sees the same history. Silk gifted between players has no flow in the port
@@ -103,6 +107,31 @@ so the window's Total line is the period's whole spending.
 ================
 */
 func (s *Store) SilkHistory(character *domain.Character, periodDays int, limit int) ([]domain.SilkHistoryRow, uint32, error) {
+	return s.silkMovements(character, periodDays, limit, silkHistoryUse)
+}
+
+/*
+================
+SilkReceived
+
+The Buying list's mirror (#3916): the account's silk credits inside the
+last periodDays days, newest first, with the period's whole received
+total. The later client's Obtained list reads these rows; a credit's
+Charged field carries the silk it granted.
+================
+*/
+func (s *Store) SilkReceived(character *domain.Character, periodDays int, limit int) ([]domain.SilkHistoryRow, uint32, error) {
+	return s.silkMovements(character, periodDays, limit, silkHistoryCharge)
+}
+
+/*
+================
+silkMovements
+
+One movement kind's recorded rows for the account inside the period.
+================
+*/
+func (s *Store) silkMovements(character *domain.Character, periodDays int, limit int, kind int) ([]domain.SilkHistoryRow, uint32, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if character == nil || character.AccountID == "" || s.db == nil {
@@ -117,14 +146,14 @@ func (s *Store) SilkHistory(character *domain.Character, periodDays int, limit i
 	since := s.now().UnixMilli() - int64(periodDays)*silkHistoryDayMs
 	var total uint64
 	err := s.syncDBLocked().QueryRow(`SELECT COALESCE(SUM(silk + gift_silk), 0) FROM silk_history
-WHERE account_id = ? AND kind = ? AND at_ms >= ?`, character.AccountID, silkHistoryUse, since).Scan(&total)
+WHERE account_id = ? AND kind = ? AND at_ms >= ?`, character.AccountID, kind, since).Scan(&total)
 	if err != nil {
 		return nil, 0, err
 	}
 	found, err := s.syncDBLocked().Query(`SELECT h.at_ms, h.silk, h.gift_silk, COALESCE(e.earned_silk, 0) FROM silk_history h
 LEFT JOIN silk_history_earned e ON e.seq = h.seq
 WHERE h.account_id = ? AND h.kind = ? AND h.at_ms >= ? ORDER BY h.at_ms DESC, h.seq DESC LIMIT ?`,
-		character.AccountID, silkHistoryUse, since, limit)
+		character.AccountID, kind, since, limit)
 	if err != nil {
 		return nil, 0, err
 	}

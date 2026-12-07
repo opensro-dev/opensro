@@ -17,10 +17,12 @@ shared ones the classic window opens.
 Every action id is one the classic window already dispatches
 (item-mall-category, item-mall-tab, item-mall-buy, item-mall-wear,
 item-mall-reserve, item-mall-root:4/5, item-mall-buy-all, item-mall-page,
-item-mall-home, item-mall-search, item-mall-close), plus the card popup's
+item-mall-home, item-mall-search, item-mall-close, item-mall-silk-open,
+item-mall-silk-receive), plus the card popup's
 item-mall-popup:<index> and item-mall-popup-close, the scrolled tab
-row's item-mall-tab-scroll:<first> (issue #4093), and the gender
-filter's item-mall-gender:<sex> (issue #4480).
+row's item-mall-tab-scroll:<first> (issue #4093), the gender
+filter's item-mall-gender:<sex> (issue #4480), and the basket page's
+item-mall-basket-empty (issue #3916).
 
 ===========================================================================
 */
@@ -44,6 +46,7 @@ import {
 	RENEWAL_MALL_WIDTH,
 	RENEWAL_WINDOW_FRAME,
 	renewalBadgeArt,
+	renewalBasketEmptyRect,
 	renewalGenderRects,
 	renewalGoodsRect,
 	renewalMallControl,
@@ -161,9 +164,8 @@ RenewalMallInput
 Everything the window reads, in one struct: the published layouts, the
 browsing state, the balances and character, the screen origin, the
 client's text table (the later client's strings fill the keys it
-lacks), whether an inventory change is in flight, which offers on
-the page can be tried on (parallel to browse.offers), and whether
-the Experimental silk history option is on (#2269).
+lacks), whether an inventory change is in flight, and which offers on
+the page can be tried on (parallel to browse.offers).
 ================
 */
 export interface RenewalMallInput {
@@ -185,9 +187,6 @@ export interface RenewalMallInput {
 	// Whether the search field has the keyboard focus: its prompt gives
 	// way to the caret.
 	readonly searchFocused: boolean;
-	// The Buying List's gate: the renderer owns the Experimental silk
-	// history option, as it does for the classic window's button 6.
-	readonly silkHistoryEnabled: boolean;
 }
 
 const WHITE: Color = [ 1, 1, 1, 1 ];
@@ -196,6 +195,10 @@ const MUTED: Color = [ 0.62, 0.6, 0.55, 1 ];
 // The window title the outer frame carries: the classic window's own
 // (ginterface GDR_ITEM_MALL's Text, "Item Mall").
 const TITLE_KEY = "UIIT_STT_SILKMALL";
+// The basket page's Empty caption: the later client's button is
+// UIIT_CTL_SILKMALL_DELETE_BASKET_ALL, whose text the shipped table
+// does not carry, so the port captions it as the native button reads.
+const EMPTY_BASKET_CAPTION = "Empty";
 // The authored wallet rows of ifnewitemmallmyinfo: caption, value and the
 // unit mark after the value.
 const WALLET_SILK = {
@@ -526,18 +529,33 @@ export function renewalMallView( input: RenewalMallInput ): RenewalMallOp[] {
 		"item-mall-root:5",
 		browse.worn.length === 0
 	);
-	// The Buying List sends the classic window's own open action under
-	// the same Experimental silk-history gate (#2269): the classic
-	// button is born disabled (6BC17E..6BC197), and so is this one
-	// while the option is off. The Obtained List stays disabled: the
-	// classic window's is native-disabled, and no recorded item
-	// source exists for it (the silk history rows carry amounts).
-	button(
-		control( "GDR_RENEWAL_ITEM_MALL_RIGHT_SILKBUYLIST_BTN03" ),
-		"item-mall-silk-open",
-		!input.silkHistoryEnabled
-	);
-	button( control( "GDR_RENEWAL_ITEM_MALL_RIGHT_SILKRECIEVELIST_BTN04" ), "item-mall-renewal-receive-list", true );
+	// The Buying and Obtained lists send the classic window's own open
+	// actions (#3916): both are this window's native buttons - the
+	// v1.150 classic pair is born disabled (6BC17E..6BC197), but the
+	// later client's BTN03/BTN04 are live, and the Obtained list's
+	// content is recorded silk credits, not items: the amounts are
+	// what the native receive notices carry (SILK_BUY_RECEIVE and its
+	// kin). Neither button waits on an option any more.
+	button( control( "GDR_RENEWAL_ITEM_MALL_RIGHT_SILKBUYLIST_BTN03" ), "item-mall-silk-open", false );
+	button( control( "GDR_RENEWAL_ITEM_MALL_RIGHT_SILKRECIEVELIST_BTN04" ), "item-mall-silk-receive", false );
+	// The basket page's Empty (the later zzim window's
+	// UIIT_CTL_SILKMALL_DELETE_BASKET_ALL, Lump Buy's pair, #3916):
+	// a port-placed segment on the pager row clearing the session's
+	// reserved list. The caption is the port's own - the shipped text
+	// table holds no later key for it.
+	if ( basketOpen ) {
+		const rect = at( renewalBasketEmptyRect() );
+		ops.push( {
+			kind: "button",
+			id: "item-mall-basket-empty",
+			label: "",
+			rect,
+			texture: nativeImageState( RENEWAL_ART + "mall_sub_tab.ddj", "_off" ),
+			disabled: browse.count === 0 || input.busy || browse.batchPending,
+			selected: false
+		} );
+		label( EMPTY_BASKET_CAPTION, rect, WHITE, 1 );
+	}
 	for ( const c of [ "GDR_RENEWAL_ITEM_MALL_RIGHT_BTN01", "GDR_RENEWAL_ITEM_MALL_RIGHT_BTN02" ] ) {
 		const node = control( c );
 		label( copy( node.text ), at( node.rect ), node.fontColor, 1 );
@@ -549,8 +567,7 @@ export function renewalMallView( input: RenewalMallInput ): RenewalMallOp[] {
 		]
 	) {
 		const node = control( c );
-		const lit = c === "GDR_RENEWAL_ITEM_MALL_RIGHT_SILKBUYLIST_BTN03" && input.silkHistoryEnabled;
-		label( copy( node.text ), at( node.rect ), lit ? node.fontColor : MUTED, 1 );
+		label( copy( node.text ), at( node.rect ), node.fontColor, 1 );
 	}
 
 	// My info, at the window's MyInfo section origin.
