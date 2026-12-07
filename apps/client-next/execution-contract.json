@@ -102,6 +102,11 @@
 			"functions": ["hudCopy"]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/fortress-intro-view.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": ["hudCopy"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/event-calendar-view.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
 			"functions": ["measure"]

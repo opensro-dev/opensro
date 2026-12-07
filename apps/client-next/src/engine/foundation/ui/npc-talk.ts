@@ -225,6 +225,9 @@ export interface NpcTalkInput {
 	// 5D7AD0 action 0x33: the manager's rows, only for the holding guild and
 	// its allies (canFortressManager); canFortressHire is the holder alone.
 	readonly canFortressManager?: boolean;
+	// Port-only (#5341): the manager's introduction row joins the list
+	// only while the player's Fortress introduction row is on.
+	readonly fortressIntroduction?: boolean;
 	readonly guildSoldierRows?: readonly { id: string; label: string; }[] | null;
 	readonly fortressStaffRows?: readonly { id: string; label: string; disabled?: boolean; }[] | null;
 	readonly canFortressHire?: boolean;
@@ -389,7 +392,12 @@ export function npcTalkLayout( input: NpcTalkInput ) {
 							{ id: "npc-fortress-schedule", label: copy( "SN_FORTRESS_MANAGER_SERVICE" ) },
 							// Port-only (#5880): the cave row under the same
 							// manager grant; the stock window lists three.
-							{ id: "npc-fortress-dungeon", label: copy( "UIIT_PORT_FORTRESS_DUNGEON" ) }
+							{ id: "npc-fortress-dungeon", label: copy( "UIIT_PORT_FORTRESS_DUNGEON" ) },
+							// Port-only (#5341): the introduction row under
+							// the same grant, behind its Experimental row.
+							...(input.fortressIntroduction ?
+								[ { id: "npc-fortress-intro", label: copy( "UIIT_PORT_FORTRESS_INTRO" ) } ] :
+								[])
 						] :
 						[]),
 					// 5D7AD0 action 0x34: the official's one row.

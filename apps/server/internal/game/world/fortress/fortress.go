@@ -54,6 +54,17 @@ type Record struct {
 	// local day (dungeon.go), so a create always reads it as stored.
 	CreatedDungeonCount   int
 	CreatedDungeonStampMs int64
+	// Introduction is the holder guild's fortress introduction text
+	// (_SiegeFortress.Introduction, at most MaxIntroductionBytes
+	// bytes), written by the guild master through the manager
+	// (introduction.go, port-only #5341). It rides the fortress row,
+	// so it survives a restart; a war end resets it.
+	Introduction string
+	// IntroductionPermission mirrors the stored
+	// IntroductionModificationPermission flag (default 1): while
+	// false the master may not rewrite the introduction. Nothing in
+	// the game writes it; it stands at the database default here.
+	IntroductionPermission bool
 	// dungeon is the cave's live state (dungeon.go). It is never
 	// persisted: the native open layer dies with the server process,
 	// and a restart finds every cave shut with its counter intact.
@@ -272,7 +283,10 @@ func (a *Authority) divisionLocked(divisionID string) *division {
 	state := &division{records: make(map[uint32]*Record, len(a.catalog))}
 	for _, row := range a.catalog {
 		state.records[row.ID] = &Record{ID: row.ID, CodeName: row.CodeName, MaxEntrance: row.MaxEntrance,
-			MaxGuards: row.MaxGuards, MaxBarricades: row.MaxBarricades, RequestFee: row.RequestFee, OfficialNpc: row.OfficialNpc, TownGate: row.TownGate, EntryOpen: true}
+			MaxGuards: row.MaxGuards, MaxBarricades: row.MaxBarricades, RequestFee: row.RequestFee, OfficialNpc: row.OfficialNpc, TownGate: row.TownGate, EntryOpen: true,
+			// The stored IntroductionModificationPermission defaults
+			// to 1 (allowed); no writer turns it off.
+			IntroductionPermission: true}
 	}
 	a.divisions[divisionID] = state
 	return state

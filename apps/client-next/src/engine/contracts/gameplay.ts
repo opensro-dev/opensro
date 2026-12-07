@@ -350,6 +350,10 @@ export type GameplayCommand =
 	}
 	| { readonly kind: "fortress-tax-rate"; readonly gid: number; readonly fortress: number; readonly rate: number; }
 	| { readonly kind: "fortress-tax-collect"; readonly gid: number; readonly fortress: number; readonly gold: string; }
+	// 0x71E1 actions 0x19 (read) and 0x1A (write) from the manager's
+	// introduction window (#5341).
+	| { readonly kind: "fortress-intro-query"; readonly gid: number; readonly fortress: number; }
+	| { readonly kind: "fortress-intro-set"; readonly gid: number; readonly fortress: number; readonly text: string; }
 	// 0x71E1 actions 0x1D (query), 0x1E (create) and 0x1F (enter) from the
 	// manager's cave window (#5880).
 	| { readonly kind: "fortress-dungeon-query"; readonly gid: number; readonly fortress: number; }

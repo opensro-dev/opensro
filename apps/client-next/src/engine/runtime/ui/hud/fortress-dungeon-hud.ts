@@ -17,7 +17,7 @@ import {
 	FORTRESS_DUNGEON_CREATE,
 	FORTRESS_DUNGEON_ENTER,
 	FORTRESS_DUNGEON_QUERY
-} from "@/engine/foundation/gameplay/fortress";
+} from "@/engine/foundation/gameplay/fortress-services";
 
 /*
 ================

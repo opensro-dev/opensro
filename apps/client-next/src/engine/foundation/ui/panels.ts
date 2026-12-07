@@ -43,6 +43,7 @@ export function uiPanels() {
 		"Experimental",
 		"Fortress war application",
 		"Fortress war schedule",
+		"Fortress Introduction",
 		"Fortress tax",
 		"Fortress map",
 		"Fortress production",
