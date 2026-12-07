@@ -39,7 +39,8 @@ native default. It ships off behind a flag and needs the owner's approval:
 client features as a row in the Experimental window
 (`apps/client-next/src/engine/foundation/ui/experimental-options.ts`), server
 rules behind an `SRO_<FEATURE>` environment flag whose off value is native
-(as `SRO_BETA_GROWTH`), with the code marked "port-only, not native". Test
+(as `SRO_BETA_GROWTH`), with the code marked by its origin
+("port-only, later-native (v1.696)" or "port-only, custom"; #5934). Test
 both settings. [CONTRIBUTING.md](.github/CONTRIBUTING.md) has the contributor version.
 
 ## Reading the original binaries (revtool, no Binary Ninja needed)
