@@ -102,19 +102,21 @@ class TombQuest:
 GENERALORDER_NPCS = ("NPC_CH_GENARAL",)
 # The Baekryoung quests whose specs are authored, with the NPCs their
 # dialogue touches: step 10 is Lee Baekryong's (NPC_CH_GENARAL_SP), and
-# Sinmu waits inside its hall. The courtesan steps (6), the capture (4),
-# the tear conversion (12) and the finale steps (13..18) join as their
-# slices land.
+# Sinmu waits inside its hall. The capture (4) and the finale steps
+# (13..17) join as their slices land.
 BAEKRYOUNG_NPCS = {
 	1: ("NPC_CH_BEGGARBOY", "NPC_CH_POTION"),
 	2: ("NPC_CH_POTION", "NPC_CH_MOONSHADOW"),
 	3: ("NPC_CH_MOONSHADOW", "NPC_CH_POTION"),
 	5: ("NPC_CH_POTION", "NPC_CH_BEGGARBOY"),
+	6: ("NPC_CH_BEGGARBOY", "NPC_CH_KISAENG1", "NPC_CH_KISAENG2", "NPC_CH_KISAENG3",
+		"NPC_CH_KISAENG4", "NPC_CH_KISAENG5", "NPC_CH_KISAENG6"),
 	7: ("NPC_CH_BEGGARBOY", "NPC_CH_GENARAL_SP"),
 	8: ("NPC_CH_GENARAL_SP",),
 	9: ("NPC_CH_GENARAL_SP", "NPC_CH_MOONSHADOW"),
 	10: ("NPC_CH_GENARAL_SP", "NPC_CH_SINMU"),
 	11: ("NPC_CH_GENARAL_SP", "NPC_KT_ACCESSORY"),
+	18: ("NPC_CH_MOONSHADOW", "NPC_CH_BEGGARBOY"),
 }
 QUESTS = (
 	TombQuest("QNO_TQ_GENERALORDER_1", GENERALORDER_NPCS + ("NPC_CH_INDIA",)),

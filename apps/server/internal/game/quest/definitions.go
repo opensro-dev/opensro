@@ -525,6 +525,9 @@ type Definition struct {
 	endNpcRef      uint32
 	deliveryNpcRef uint32
 	missionIndex   uint8
+	// repeatSymbol is a visit mission's post-talk line, carried from
+	// MissionSpec.RepeatSymbol by missionDefinition.
+	repeatSymbol string
 	QuestSpec
 	// RefID/Level resolve from the shipped questdata row (grade A).
 	RefID uint32
