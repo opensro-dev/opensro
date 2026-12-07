@@ -553,6 +553,47 @@ func TestAttackAfterMovementCancelResumesAttacking(t *testing.T) {
 
 /*
 ================
+TestReadySkillPressQueuesDuringBasicSwing
+
+A ready attack pressed while the resumed normal swing is open is queued
+(B2CD count two) and the server casts it once the swing closes. The
+port's Auto-Skills relies on this: after a combo stage it keeps pressing
+its list instead of waiting for the basic attack to finish.
+================
+*/
+func TestReadySkillPressQueuesDuringBasicSwing(t *testing.T) {
+	rt, clock, character, target := newCombatTestRuntime(t, 100_000)
+	skill := shippedOffense(t, "SKILL_CH_SWORD_SMASH_A_01")
+	rt.deps.SkillData().(staticSkillSource)[skill.ID] = skill
+	character.Skills = append(character.Skills, skill.ID)
+	character.CurrentMP = testInt64(10_000)
+
+	rt.HandleTargetInteract(testDivision, character, wire.BasicAttackEngage{TargetGid: target.Gid}.Encode())
+	if !rt.hasOpenSkillCast(testDivision, character.Name) || skillCoolingDown(character, skill, clock.NowMs()) {
+		t.Fatal("expected an open normal swing and a ready Blade skill")
+	}
+
+	press := wire.SkillAction{ActionId: skill.ID, HasTarget: true, TargetGid: target.Gid}.Encode()
+	result := rt.HandleTargetInteract(testDivision, character, press)
+	if len(result.Frames) == 0 || !bytes.Equal(result.Frames[len(result.Frames)-1].Payload, []byte{1, 2}) {
+		t.Fatalf("expected a queued skill press, got %+v", result.Frames)
+	}
+	for range 30 {
+		clock.Advance(100 * time.Millisecond)
+		for _, route := range rt.TickHook()(clock.NowMs()) {
+			for _, frame := range route.Frames {
+				if frame.Opcode == wire.OpSkillCastResult && len(frame.Payload) >= 6 &&
+					frame.Payload[0] == 1 && binary.LittleEndian.Uint32(frame.Payload[2:6]) == skill.ID {
+					return
+				}
+			}
+		}
+	}
+	t.Fatal("queued Blade skill never started after the normal swing")
+}
+
+/*
+================
 TestCoolingDownSkillPressNeverStopsAutoAttack
 
 Ice River Force pressed again on cooldown dropped every attack: the press
