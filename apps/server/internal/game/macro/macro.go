@@ -39,6 +39,8 @@ const (
 	OpRequest uint16 = 0x7554
 	OpAnswer  uint16 = 0xB554
 	OpConfig  uint16 = 0x3555
+	// OpGearConfig is ignored by clients that predate independent loadouts.
+	OpGearConfig uint16 = 0x3FDF
 
 	KindPotion uint8 = 0
 	KindSkill  uint8 = 1
@@ -61,7 +63,9 @@ const (
 
 	potionVersion uint16 = 3
 	skillVersion  uint16 = 2
-	huntVersion   uint16 = 2
+	// Port-only, custom: independent attack and buff loadouts under SRO_MACRO.
+	skillGearVersion uint16 = 3
+	huntVersion      uint16 = 2
 
 	// skillRecordBytes is one list entry on the wire: u8 slot, u32 skill.
 	skillRecordBytes = 5
@@ -72,8 +76,21 @@ const (
 // The save's skill record tags (client 00694170): four flag bytes and two lists.
 var skillFlagTags = [domain.MacroSkillFlags]uint8{0, 1, 3, 4}
 var skillListTags = [domain.MacroSkillLists]uint8{2, 5}
+var skillGearTags = [domain.MacroGearRefs]uint8{6, 7, 8, 9}
 
 var errMalformed = errors.New("macro: malformed request")
+
+/*
+================
+Settings
+
+The character's macro fields read and written in one save transaction.
+================
+*/
+type Settings struct {
+	domain.MacroSettings
+	GearRefs [domain.MacroGearRefs]uint32
+}
 
 /*
 ================
@@ -98,7 +115,7 @@ to name an action and kind and so has no conversation to answer.
 ================
 */
 type Answer struct {
-	Settings domain.MacroSettings
+	Settings Settings
 	Changed  bool
 	Payload  []byte
 }
@@ -111,19 +128,20 @@ Applies one 0x7554 payload to current. A refused request still answers,
 with the failure word the client prints, and leaves the settings alone.
 ================
 */
-func Apply(current domain.MacroSettings, payload []byte) Answer {
+func Apply(current Settings, payload []byte) Answer {
 	if len(payload) < 2 {
 		return Answer{Settings: current}
 	}
 	action, kind := payload[0], payload[1]
 	switch action {
 	case actionSwitch:
-		next, err := applySwitch(current, kind, payload[2:])
+		next, err := applySwitch(current.MacroSettings, kind, payload[2:])
 		if err != nil {
 			return Answer{Settings: current, Payload: answer(action, kind, resultSwitchFailed)}
 		}
 		state := payload[2]
-		return Answer{Settings: next, Changed: next != current, Payload: append(answer(action, kind, resultOK), state)}
+		saved := Settings{MacroSettings: next, GearRefs: current.GearRefs}
+		return Answer{Settings: saved, Changed: saved != current, Payload: append(answer(action, kind, resultOK), state)}
 	case actionSave:
 		next, err := applySave(current, kind, payload[2:])
 		if err != nil {
@@ -198,7 +216,7 @@ read, so it is accepted and not stored), then the whole block. The skill
 save carries u16 version and only the records that changed.
 ================
 */
-func applySave(s domain.MacroSettings, kind uint8, body []byte) (domain.MacroSettings, error) {
+func applySave(s Settings, kind uint8, body []byte) (Settings, error) {
 	if len(body) < 2 {
 		return s, errMalformed
 	}
@@ -217,10 +235,10 @@ func applySave(s domain.MacroSettings, kind uint8, body []byte) (domain.MacroSet
 		copy(s.Hunt[:], rest[1:])
 		s.HasHunt = true
 	case KindSkill:
-		if version != skillVersion {
+		if version != skillVersion && version != skillGearVersion {
 			return s, errMalformed
 		}
-		return applySkillRecords(s, rest)
+		return applySkillRecords(s, rest, version == skillGearVersion)
 	default:
 		return s, errMalformed
 	}
@@ -234,7 +252,7 @@ applySkillRecords
 Merges tagged records onto s; a malformed record refuses the whole save.
 ================
 */
-func applySkillRecords(s domain.MacroSettings, body []byte) (domain.MacroSettings, error) {
+func applySkillRecords(s Settings, body []byte, gear bool) (Settings, error) {
 	next := s
 	for len(body) > 0 {
 		tag := body[0]
@@ -245,6 +263,14 @@ func applySkillRecords(s domain.MacroSettings, body []byte) (domain.MacroSetting
 			}
 			next.SkillFlags[i] = body[0]
 			body = body[1:]
+			continue
+		}
+		if i, ok := tagIndex(skillGearTags[:], tag); ok {
+			if !gear || len(body) < 4 {
+				return s, errMalformed
+			}
+			next.GearRefs[i] = binary.LittleEndian.Uint32(body)
+			body = body[4:]
 			continue
 		}
 		i, ok := tagIndex(skillListTags[:], tag)
@@ -348,6 +374,22 @@ func ConfigPayload(s domain.MacroSettings) []byte {
 	} else {
 		out = appendU16(out, 0)
 		out = appendU16(out, 0)
+	}
+	return out
+}
+
+/*
+================
+GearConfigPayload
+
+Four RefItem IDs in order: attack weapon and offhand, then buff weapon
+and offhand. Kept separate from 0x3555 for older clients on the shard.
+================
+*/
+func GearConfigPayload(refs [domain.MacroGearRefs]uint32) []byte {
+	out := make([]byte, 0, len(refs)*4)
+	for _, ref := range refs {
+		out = binary.LittleEndian.AppendUint32(out, ref)
 	}
 	return out
 }

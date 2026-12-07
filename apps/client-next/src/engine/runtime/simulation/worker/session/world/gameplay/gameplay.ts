@@ -380,7 +380,7 @@ import {
 import { createCastMotionLock } from "@/engine/foundation/gameplay/cast-motion-lock";
 import { createSkillPressQueue, decidePress } from "@/engine/foundation/gameplay/skill-queue";
 import { combatAdmissionRadius, combatStopPoint, refBodyRadius } from "@/engine/foundation/gameplay/combat-spacing";
-import { equippedWeaponKind, pressAdmission } from "@/engine/foundation/gameplay/press-admission";
+import { equippedWeaponKind, NO_AMMUNITION, pressAdmission } from "@/engine/foundation/gameplay/press-admission";
 import { movementHeading } from "@/engine/foundation/gameplay/native-movement";
 import {
 	bootstrapProgression,
@@ -448,8 +448,11 @@ import {
 	MACRO_SKILL_QUEUE_HOLD_MS,
 	MACRO_SKILL_SWAP_MS,
 	macroBuffAlreadyOn,
+	macroBuffSwapCandidates,
+	macroInventoryAfterEquipmentMove,
 	macroInventoryAfterSwap,
 	macroSkillCast,
+	macroSkillLoadout,
 	macroSkillSwapCandidates,
 	macroSkillSwapHelps,
 	pickMacroSkill
@@ -2061,6 +2064,10 @@ pending copy, and the next settings replay repairs what it commits.
 	// keeps one and a newer press replaces it). It holds the attack step until
 	// that skill starts, so the list keeps its order (checkMacroSkill).
 	let macroQueuedAttack: { skill: number; atMs: number; } | undefined;
+	// Inventory owns the outstanding move. Attribute its response to the
+	// macro entry that sent it (0 is the return to the attack loadout).
+	let macroSwapPending: number | undefined;
+	const macroSwapRetries = new Map<number, number>();
 	// Port-only (#4697): per skill, the worn loadout (the refObjIds on the
 	// weapon and shield sockets) at the moment the Auto-Skills swap went
 	// out for it. A swap the server refuses never changes the bag, and the
@@ -2076,6 +2083,7 @@ pending copy, and the next settings replay repairs what it commits.
 			readonly weapon: number | undefined;
 			readonly shield: number | undefined;
 			readonly source: number;
+			readonly ref: number | undefined;
 		}
 	>();
 	let macroHuntStartedAtMs = 0;
@@ -2577,6 +2585,8 @@ clears it when another character enters.
 		macroSkillLoop = emptyMacroSkillLoop();
 		macroSwapWaits.clear();
 		macroQueuedAttack = undefined;
+		macroSwapPending = undefined;
+		macroSwapRetries.clear();
 		macroHuntStartedAtMs = 0;
 		macroHuntWasOn = false;
 		macroHuntLastAction = "";
@@ -7293,6 +7303,23 @@ Packet handling must not depend on which HUD panel is currently open.
 					} ),
 					target = targeting.receive( frame.opcode, frame.payload ),
 					fight = combat.receive( frame.opcode, frame.payload, now );
+				if (
+					macroSwapPending !== undefined && frame.opcode === ITEM_MOVE_RESPONSE_OPCODE && item &&
+					!inventory.state().inventoryPending
+				) {
+					const entry = macroSwapPending;
+					macroSwapPending = undefined;
+					// 0x34: equipment is locked by an in-flight server action.
+					if ( frame.payload[0] === 2 && frame.payload[1] === 0x34 ) {
+						const retries = macroSwapRetries.get( entry ) ?? 0;
+						if ( retries < 3 ) {
+							macroSwapRetries.set( entry, retries + 1 );
+							macroSwapWaits.delete( entry );
+						}
+					} else {
+						macroSwapRetries.delete( entry );
+					}
+				}
 				// Port-only (#3529): a consignment market event is the centre
 				// notice, a message-list line and a (Notice) line in every chat tab.
 				for ( const notice of inventory.takeMarketNotices() ) {
@@ -8412,8 +8439,12 @@ loop (sro-macro-skill.ts), while the Experimental row is on and the
 		if ( !live || !sroMacroEnabled || !settings?.skillOn || !potionFacts.alive || !local ) {
 			macroSkillLoop = emptyMacroSkillLoop();
 			macroSwapWaits.clear();
+			macroSwapPending = undefined;
+			macroSwapRetries.clear();
 			return;
 		}
+		// Keep the cursor on this skill until the equipment transaction resolves.
+		if ( inventory.state().inventoryPending ) return;
 		// selectionIntent: the clicked monster even before its B45A grant, as
 		// a hotbar press does (targeting.ts). state().target alone lagged the
 		// grant and left the attack step idle after a fresh click.
@@ -8425,8 +8456,11 @@ loop (sro-macro-skill.ts), while the Experimental row is on and the
 		// until that skill starts (its own cast opens), the cast ends, or the
 		// hold times out: a second press would replace the queued one and
 		// break the list order.
-		const ownCasts = combat.state().casts.filter(
-			cast => cast.caster === localGid && cast.cancelledAtMs === undefined
+		// Persistent auras keep their cast record until the effect expires.
+		// A released cast only blocks the macro for its actual action window.
+		const ownCasts = combat.state().casts.filter( cast =>
+			cast.caster === localGid && cast.cancelledAtMs === undefined && !cast.resultOnly &&
+			(cast.shotAtMs === undefined || castMotion.locked( [ cast ], localGid, now, !actionSession.released() ))
 		);
 		const queued = macroQueuedAttack;
 		if (
@@ -8439,6 +8473,35 @@ loop (sro-macro-skill.ts), while the Experimental row is on and the
 		// the next usable entry of the list goes out in the same tick.
 		const looks = settings.buff.length + settings.attack.length + 1;
 		for ( let look = 0; look < looks; look++ ) {
+			// Restoration belongs to the buff/attack boundary, not to the next attack's admission.
+			if ( now >= macroSkillLoop.readyAt && macroSkillLoop.buff >= settings.buff.length ) {
+				const worn = inventory.state().inventory;
+				const restore = macroSkillLoadout( settings, "attack", worn )?.[0];
+				if ( restore ) {
+					if ( ownCasts.length > 0 || macroQueuedAttack ) return;
+					const weapon = worn.find( row => row.slot === WEAPON_SOCKET )?.refObjId;
+					const shield = worn.find( row => row.slot === SHIELD_SOCKET )?.refObjId;
+					const ref = worn.find( row => row.slot === restore.source )?.refObjId;
+					const wait = macroSwapWaits.get( 0 );
+					if (
+						!wait || wait.weapon !== weapon || wait.shield !== shield || wait.source !== restore.source ||
+						wait.ref !== ref
+					) {
+						try {
+							if ( !api.command( restore, now, undefined, local ) ) return;
+							macroSwapPending = 0;
+							macroSwapWaits.set( 0, { weapon, shield, source: restore.source, ref } );
+							macroSkillLoop = macroSkillCast( macroSkillLoop, now, MACRO_SKILL_SWAP_MS );
+							return;
+						} catch {
+							return;
+						}
+					}
+				} else {
+					macroSwapRetries.delete( 0 );
+					macroSwapWaits.delete( 0 );
+				}
+			}
 			const pick = pickMacroSkill(
 				macroSkillLoop,
 				{ buff: settings.buff, attack: settings.attack },
@@ -8528,32 +8591,59 @@ equip was attempted, false when the next entry may be tried immediately.
 				casting: castRunning
 			} );
 		const admission = admissionFor( bag, casting );
-		// Wrong weapon: try both bag binds (0068ede0). Native equips
-		// whichever weapon/shield sits in those slots — after a shield
-		// buff the primary often rests in the Shield bind and must come
-		// back from there. Each candidate is judged with an after-press
-		// check so a useless shield equip cannot clear a weaponKinds
-		// refuse and oscillate.
-		if ( admission.kind === "refuse" && macroSkillSwapHelps( admission.code ) ) {
-			// A swap already went out for this entry and the worn loadout
-			// reads exactly as it did then, so the swap never landed (the
-			// server refused it, #4697). Re-issuing that swap cannot clear
-			// this refusal, and the rewind below would wedge the whole step
-			// table on this entry forever, so its bag slot is skipped for as
-			// long as the loadout stays as it is. A candidate from another
-			// slot (the player rebound the Weapon/Shield bind) is judged
-			// as usual.
+		const needsBuffGear = pick.list === "buff" && admission.kind === "refuse" &&
+			macroSkillSwapHelps( admission.code );
+		const loadout = pick.list === "buff" ?
+			(needsBuffGear ?
+				macroBuffSwapCandidates( settings, bag ).find( moves => {
+					const after = moves.reduce( ( rows, move ) => macroInventoryAfterEquipmentMove( rows, move ), [
+						...bag
+					] );
+					// Equipment gates run before replacement. An aura's party-state
+					// prediction is unknown, not an equipment refusal; let the server
+					// decide the cast after the required weapon is confirmed.
+					return admissionFor( after, false ).kind !== "refuse";
+				} ) ?? [] :
+				[]) :
+			[];
+		if ( pick.list === "attack" && macroSkillLoadout( settings, "attack", bag )?.length !== 0 ) return false;
+		const configuredSwap = loadout[0];
+		const legacySwap = !settings.gearRefs.some( Boolean ) &&
+			admission.kind === "refuse" && macroSkillSwapHelps( admission.code );
+		if ( configuredSwap || legacySwap ) {
 			const wornWeapon = bag.find( row => row.slot === WEAPON_SOCKET )?.refObjId;
 			const wornShield = bag.find( row => row.slot === SHIELD_SOCKET )?.refObjId;
 			const wait = macroSwapWaits.get( skillId );
-			const refusedSource = wait && wait.weapon === wornWeapon && wait.shield === wornShield ?
-				wait.source :
-				undefined;
-			for ( const swap of macroSkillSwapCandidates( settings.skillFlags, bag ) ) {
-				if ( swap.source === refusedSource ) continue;
-				const after = admissionFor( macroInventoryAfterSwap( bag, swap.source, swap.destination ), casting );
-				// Only equip when this candidate clears the wrong-weapon gate.
-				if ( after.kind === "refuse" && macroSkillSwapHelps( after.code ) ) continue;
+			const retry = pick.list === "attack" ?
+				{ ...macroSkillLoop, buff: settings.buff.length, attack: Math.max( 0, macroSkillLoop.attack - 1 ) } :
+				{ ...macroSkillLoop, buff: Math.max( 0, macroSkillLoop.buff - 1 ) };
+			const moves = configuredSwap ? [ configuredSwap ] : macroSkillSwapCandidates( settings.skillFlags, bag );
+			for ( const swap of moves ) {
+				const ref = bag.find( row => row.slot === swap.source )?.refObjId;
+				if (
+					wait && wait.weapon === wornWeapon && wait.shield === wornShield &&
+					wait.source === swap.source && wait.ref === ref
+				) continue;
+				const afterBag = (configuredSwap ? loadout : [ swap ]).reduce(
+					( rows, move ) =>
+						configuredSwap ?
+							macroInventoryAfterEquipmentMove( rows, move ) :
+							macroInventoryAfterSwap( rows, move.source, move.destination ),
+					bag
+				);
+				const after = admissionFor( afterBag, false );
+				// Weapon equip can load the correct ammunition in the same server transaction.
+				// Recheck the real offhand before casting after the swap.
+				if (
+					after.kind === "refuse" && (configuredSwap ?
+						after.code !== NO_AMMUNITION || swap.destination !== WEAPON_SOCKET :
+						macroSkillSwapHelps( after.code ))
+				) continue;
+				// The server locks weapon and shield moves during an open skill cast.
+				if ( configuredSwap && casting ) {
+					macroSkillLoop = retry;
+					return true;
+				}
 				try {
 					if ( !api.command( swap, now, undefined, local ) ) return true;
 				} catch {
@@ -8561,11 +8651,10 @@ equip was attempted, false when the next entry may be tried immediately.
 				}
 				// Native does not advance the list cursor on a swap
 				// (00687af5); rewind the picker's already-advanced entry.
-				macroSwapWaits.set( skillId, { weapon: wornWeapon, shield: wornShield, source: swap.source } );
-				const cursor = pick.list === "attack" ?
-					{ attack: Math.max( 0, macroSkillLoop.attack - 1 ) } :
-					{ buff: Math.max( 0, macroSkillLoop.buff - 1 ) };
-				macroSkillLoop = macroSkillCast( { ...macroSkillLoop, ...cursor }, now, MACRO_SKILL_SWAP_MS );
+				macroSwapWaits.set( skillId, { weapon: wornWeapon, shield: wornShield, source: swap.source, ref } );
+				// The legacy slot binding intentionally skips a refused move (#4697).
+				if ( configuredSwap ) macroSwapPending = skillId;
+				macroSkillLoop = macroSkillCast( retry, now, MACRO_SKILL_SWAP_MS );
 				dirty = true;
 				return true;
 			}
@@ -8854,6 +8943,9 @@ native combat step's own fallback (006de280, #5170).
 					return;
 				}
 				case "basic-attack": {
+					// Do not start a Cleric Rod swing while Auto-Skills owes a
+					// return to the configured Wizard Staff (or other main hand).
+					if ( settings.skillOn && macroSkillLoadout( settings, "attack", bag )?.length ) return;
 					const monster = readEntity( action.gid );
 					if ( !monster || !api.command( { kind: "attack", gid: action.gid }, now, monster, local ) ) {
 						return;

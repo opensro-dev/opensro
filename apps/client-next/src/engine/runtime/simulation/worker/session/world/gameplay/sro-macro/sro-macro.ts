@@ -22,6 +22,7 @@ import {
 	commitMacroSave,
 	decodeMacroAnswer,
 	decodeMacroConfig,
+	decodeMacroGearConfig,
 	defaultMacroSettings,
 	encodeMacroSave,
 	encodeMacroSwitch,
@@ -48,6 +49,8 @@ const SWITCH_ERROR_TEXT = "ON/OFF Error";
 const SWITCH_ERROR_OTHER_TEXT = "ON/OFF Error!";
 const SAVE_ERROR_TEXT = "Save Error";
 const NOTICE_TYPE_SYSTEM = 5;
+// Port-only, custom: older clients ignore this additional settings frame.
+const OP_MACRO_GEAR_CONFIG = 0x3fdf;
 
 /*
 ================
@@ -81,6 +84,10 @@ malformed frame is a protocol error.
 ================
 		*/
 		receive( frame: WireFrame ): boolean {
+			if ( frame.opcode === OP_MACRO_GEAR_CONFIG ) {
+				settings = { ...settings, gearRefs: decodeMacroGearConfig( frame.payload ) };
+				return true;
+			}
 			if ( frame.opcode === OP_MACRO_CONFIG ) {
 				settings = decodeMacroConfig( frame.payload, settings );
 				received = true;

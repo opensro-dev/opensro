@@ -183,7 +183,10 @@ asked, and an optional living monster already selected.
  *   selectMonster?: boolean,
  *   refs?: object[],
  *   known?: number[],
- *   attack?: object
+ *   attack?: object,
+ *   items?: {refObjId: number, typeFlags: number}[],
+ *   equipped?: {slot: number, refObjId: number, body: number[]}[],
+ *   buffs?: {slot: number, skill: number}[]
  * }} setup
  */
 function macroWorld( setup ) {
@@ -231,7 +234,9 @@ function macroWorld( setup ) {
 			skillRef( BUFF, { actionMs: 100 } ),
 			skillRef( ATTACK, { targetRequired: true, actionMs: 100, ...setup.attack } ),
 			...(setup.refs ?? [])
-		]
+		],
+		refItemSnapshot: setup.items,
+		equipItems: setup.equipped
 	} );
 	g.worldReady();
 	// seed's last entity owns localGid; the monster must not overwrite it.
@@ -241,7 +246,7 @@ function macroWorld( setup ) {
 	g.receive(
 		macroReplay( {
 			skillOn: setup.skillOn,
-			buff: [ { slot: 0, skill: BUFF } ],
+			buff: setup.buffs ?? [ { slot: 0, skill: BUFF } ],
 			attack: [ { slot: 0, skill: ATTACK } ]
 		} ),
 		0
@@ -257,6 +262,481 @@ function macroWorld( setup ) {
 	}
 	return { sent, g, local, monster };
 }
+
+for ( const [ranged, ammoKind] of [ [ 12, 2 ], [ 6, 1 ] ] ) {
+	test(`macro buffs on harp then waits for ${ranged === 12 ? "bolt" : "arrow"} equip before attack`, () => {
+		const rangedRef = 150, harpRef = 151, ammoRef = 152, buff2 = 153;
+		const harp = { weaponKinds: [ 14, 14 ] };
+		const buffs = [ { slot: 0, skill: buff2 }, { slot: 1, skill: buff2 + 1 } ];
+		const { sent, g, local } = macroWorld( {
+			row: true,
+			skillOn: 1,
+			selectMonster: true,
+			known: [ ATTACK, buff2, buff2 + 1 ],
+			buffs,
+			refs: [
+				skillRef( buff2, { actionMs: 100, admit: harp } ),
+				skillRef( buff2 + 1, { actionMs: 100, admit: harp } )
+			],
+			attack: { admit: { weaponKinds: [ ranged, ranged ], ammunition: true } },
+			items: [ { refObjId: rangedRef, typeFlags: 0x32c | ranged << 11 }, {
+				refObjId: harpRef,
+				typeFlags: 0x32c | 14 << 11
+			}, { refObjId: ammoRef, typeFlags: 0x26c | ammoKind << 11 } ],
+			equipped: [ { slot: 6, refObjId: rangedRef, body: weaponBody( rangedRef ) }, {
+				slot: 14,
+				refObjId: harpRef,
+				body: weaponBody( harpRef )
+			}, { slot: 7, refObjId: ammoRef, body: [ ...u32le( ammoRef ), 100, 0 ] } ]
+		} );
+		g.receive( { opcode: 0x3fdf, payload: Uint8Array.from( [ rangedRef, 0, harpRef, 0 ].flatMap( u32le ) ) }, 0 );
+		const presses = () => sent.filter( x => x.opcode === SKILL_PRESS_OPCODE );
+		const moves = () => sent.filter( x => x.opcode === ITEM_MOVE_OPCODE );
+		g.step( 0, local );
+		assert.equal( moves().length, 1, "request harp first" );
+		g.step( 2050, local );
+		assert.equal( moves().length, 1, "do not repeat pending harp swap" );
+		assert.equal( presses().length, 0 );
+		g.receive( { opcode: 0xb06d, payload: Uint8Array.of( 1, 0, 14, 6, 0, 0, 1, 0, 7, 16, 0, 0 ) }, 2100 );
+		g.step( 2200, local );
+		g.step( 2800, local );
+		assert.equal( presses().length, 2, "both buffs use the harp" );
+		g.step( 3400, local );
+		assert.equal( moves().length, 2, "request ranged weapon after both buffs" );
+		g.receive( { opcode: 0xb06d, payload: Uint8Array.of( 1, 0, 14, 6, 0, 0, 1, 0, 16, 7, 0, 0 ) }, 3450 );
+		g.step( 5600, local );
+		assert.equal( presses().length, 3, "attack after weapon and matching ammo are confirmed" );
+		assert.equal( moves().length, 2 );
+		g.dispose();
+	});
+}
+
+test("an unrestricted buff does not equip the configured buff bow", () => {
+	const blade = 150, bow = 151;
+	const { sent, g, local } = macroWorld( {
+		row: true,
+		skillOn: 1,
+		items: [ { refObjId: blade, typeFlags: 0x1b2c }, { refObjId: bow, typeFlags: 0x332c } ],
+		equipped: [ { slot: 6, refObjId: blade, body: weaponBody( blade ) }, {
+			slot: 14,
+			refObjId: bow,
+			body: weaponBody( bow )
+		} ]
+	} );
+	g.receive( { opcode: 0x3fdf, payload: Uint8Array.from( [ blade, 0, bow, 0 ].flatMap( u32le ) ) }, 0 );
+	g.step( 0, local );
+	assert.deepEqual(
+		sent.filter( x => [ ITEM_MOVE_OPCODE, SKILL_PRESS_OPCODE ].includes( x.opcode ) ).map( x => x.opcode ),
+		[ SKILL_PRESS_OPCODE ]
+	);
+	g.dispose();
+});
+
+for ( const mode of [ "bow/shield", "staff/rod/shield" ] ) {
+	test(`${mode} restores the main weapon after a shield buff with no target`, () => {
+		const main = 150, rod = 151, shield = 152, buff = 153;
+		const bow = mode === "bow/shield";
+		const mainKind = bow ? 6 : 11;
+		const required = bow ? [ [ 4, 1 ] ] : [ [ 6, 15 ], [ 4, 1 ] ];
+		const { sent, g, local } = macroWorld( {
+			row: true,
+			skillOn: 1,
+			known: [ buff ],
+			buffs: [ { slot: 0, skill: buff } ],
+			refs: [
+				skillRef( buff, {
+					actionMs: 100,
+					admit: { weaponKinds: [ 255, 255 ], reqi: { all: true, pairs: required } }
+				} )
+			],
+			items: [ { refObjId: main, typeFlags: 0x32c | mainKind << 11 }, {
+				refObjId: rod,
+				typeFlags: 0x32c | 15 << 11
+			}, { refObjId: shield, typeFlags: SHIELD_TYPE } ],
+			equipped: [ { slot: 6, refObjId: main, body: weaponBody( main ) }, {
+				slot: 14,
+				refObjId: shield,
+				body: weaponBody( shield )
+			}, ...(bow ? [] : [ { slot: 15, refObjId: rod, body: weaponBody( rod ) } ]) ]
+		} );
+		g.receive( {
+			opcode: 0x3fdf,
+			payload: Uint8Array.from( [ main, 0, bow ? main : rod, shield ].flatMap( u32le ) )
+		}, 0 );
+		const moves = () =>
+			sent.filter( x => x.opcode === ITEM_MOVE_OPCODE ).map( x => Array.from( x.payload ).slice( 1, 3 ) );
+		g.step( 0, local );
+		if ( !bow ) {
+			assert.deepEqual( moves(), [ [ 15, 6 ] ] );
+			g.receive( { opcode: 0xb06d, payload: Uint8Array.of( 1, 0, 15, 6, 0, 0, 0 ) }, 1 );
+			g.step( 2000, local );
+		}
+		assert.deepEqual( moves().at( -1 ), [ 14, 7 ] );
+		g.receive( {
+			opcode: 0xb06d,
+			payload: Uint8Array.of( 1, 0, 14, 7, 0, 0, ...(bow ? [ 1, 0, 6, 15, 0, 0 ] : [ 0 ]) )
+		}, 2001 );
+		g.step( 4100, local );
+		assert.equal( sent.filter( x => x.opcode === SKILL_PRESS_OPCODE ).length, 1, "cast with an actual shield" );
+		g.step( 4700, local );
+		assert.deepEqual( moves().at( -1 ), [ 15, 6 ], "restore the main weapon without an attack target" );
+		g.dispose();
+	});
+}
+
+for ( const recovery of [ 0, 10235, 10236 ] ) {
+	test(`WizardCleric saved loadout restores Staff after Holy Spell and recovery ${recovery || "off"}`, () => {
+		const staff = 10981, rod = 11053, shield = 11413, holy = 10376, fire = 8769, ice = 8640;
+		const buffs = [ holy, ...(recovery ? [ recovery ] : []) ].map( ( skill, slot ) => ({ slot, skill }) );
+		const attack = [ { slot: 0, skill: fire }, { slot: 1, skill: ice } ];
+		const weaponAdmit = kind => ({ weaponKinds: [ kind, 255 ] });
+		const { sent, g, local } = macroWorld( {
+			row: true,
+			skillOn: 1,
+			selectMonster: true,
+			known: [ ...buffs.map( s => s.skill ), fire, ice ],
+			refs: [
+				skillRef( holy, { actionMs: 500, cooldownMs: 60000, admit: weaponAdmit( 15 ) } ),
+				...(recovery ?
+					[ skillRef( recovery, { actionMs: 2500, cooldownMs: 20000, admit: weaponAdmit( 15 ) } ) ] :
+					[]),
+				skillRef( fire, { actionMs: 2334, targetRequired: true, admit: weaponAdmit( 11 ) } ),
+				skillRef( ice, { actionMs: 2334, targetRequired: true, admit: weaponAdmit( 11 ) } )
+			],
+			items: [ { refObjId: staff, typeFlags: 0x5b2c }, { refObjId: rod, typeFlags: 0x7b2c }, {
+				refObjId: shield,
+				typeFlags: SHIELD_TYPE
+			} ],
+			equipped: [ { slot: 6, refObjId: staff, body: weaponBody( staff ) }, {
+				slot: 13,
+				refObjId: rod,
+				body: weaponBody( rod )
+			}, { slot: 14, refObjId: shield, body: weaponBody( shield ) } ]
+		} );
+		g.receive( { opcode: 0x3fdf, payload: Uint8Array.from( [ staff, 0, rod, shield ].flatMap( u32le ) ) }, 0 );
+		g.receive(
+			macroReplay( { skillOn: 1, huntOn: 1, hunt: [ 2, 1, ...Array( 10 ).fill( 0 ) ], attack, buff: buffs } ),
+			0
+		);
+		const moves = () =>
+			sent.filter( x => x.opcode === ITEM_MOVE_OPCODE ).map( x => Array.from( x.payload ).slice( 1, 3 ) );
+		g.step( 0, local );
+		assert.deepEqual( moves(), [ [ 13, 6 ] ], "only Cleric Rod required" );
+		g.receive( { opcode: 0xb06d, payload: Uint8Array.of( 1, 0, 13, 6, 0, 0, 0 ) }, 1 );
+		g.step( 2000, local );
+		assert.deepEqual( pressedSkills( sent ), [ holy ] );
+		g.receive( castOpen( holy, 90 ), 2001 );
+		g.receive( castClose( 90 ), 2400 );
+		g.step( 2500, local );
+		let restoreAt = 2500;
+		if ( recovery ) {
+			assert.deepEqual( pressedSkills( sent ), [ holy, recovery ] );
+			g.receive( castOpen( recovery, 91 ), 2501 );
+			// Self aura sends B505 mode 1 only: it is not finalized until it expires.
+			g.receive( { opcode: 0xb505, payload: Uint8Array.from( [ 1, ...u32le( 91 ), ...u32le( 0 ), 0 ] ) }, 3835 );
+			g.step( 5000, local );
+			assert.equal( moves().length, 1, "respect the animation window" );
+			restoreAt = 5001;
+			g.step( restoreAt, local );
+		}
+		assert.deepEqual( moves(), [ [ 13, 6 ], [ 13, 6 ] ], "restore Staff while recovery aura is still active" );
+		g.receive( { opcode: 0xb06d, payload: Uint8Array.of( 1, 0, 13, 6, 0, 0, 0 ) }, restoreAt + 1 );
+		g.step( restoreAt + 2000, local );
+		assert.deepEqual( pressedSkills( sent ), [ ...buffs.map( s => s.skill ), fire ] );
+		g.receive( castOpen( fire, 92 ), restoreAt + 2001 );
+		g.receive( castClose( 92 ), restoreAt + 4200 );
+		g.step( restoreAt + 4500, local );
+		assert.deepEqual( pressedSkills( sent ), [ ...buffs.map( s => s.skill ), fire, ice ] );
+		if ( recovery ) {
+			// No aura retirement: the next attack pass must still work without swapping.
+			g.receive( castOpen( ice, 93 ), restoreAt + 4501 );
+			g.receive( castClose( 93 ), restoreAt + 6500 );
+			g.step( restoreAt + 7000, local );
+			g.step( restoreAt + 7001, local );
+			assert.equal( pressedSkills( sent ).at( -1 ), fire );
+			assert.equal( moves().length, 2, "preserve Staff across attack passes while the aura stays active" );
+		}
+		g.dispose();
+	});
+}
+
+for ( const recovery of [ 10235, 10236, 10207 ] ) {
+	const bless = recovery === 10207;
+	const cooldown = bless ? 180000 : 20000;
+	const ready = cooldown + 1000;
+	for ( const cancelHoly of [ false, true ] ) {
+		test(`WizardCleric recasts cancelled ${bless ? "Bless Spell" : `recovery ${recovery}`} with Holy Spell ${cancelHoly ? "also cancelled" : "still active"}`, () => {
+			const staff = 10981, rod = 11053, shield = 11413, holy = 10376, fire = 8769, ice = 8640;
+			const replace = { ...REPLACE_ADMIT.replace, category: 3, group: 80, undecided: true };
+			const { sent, g, local } = macroWorld( {
+				row: true,
+				skillOn: 1,
+				selectMonster: true,
+				known: [ holy, recovery, fire, ice ],
+				refs: [
+					skillRef( holy, { actionMs: 500, admit: { weaponKinds: [ 15, 255 ] } } ),
+					skillRef( recovery, {
+						actionMs: 2500,
+						cooldownMs: cooldown,
+						admit: {
+							weaponKinds: [ 15, 255 ],
+							replace: bless ? { ...replace, group: 651, undecided: false } : replace
+						}
+					} ),
+					...(bless ? [ skillRef( 10236, { admit: { weaponKinds: [ 15, 255 ], replace } } ) ] : []),
+					...([ fire, ice ].map( id =>
+						skillRef( id, { actionMs: 2000, targetRequired: true, admit: { weaponKinds: [ 11, 255 ] } } )
+					))
+				],
+				items: [ { refObjId: staff, typeFlags: 0x5b2c }, { refObjId: rod, typeFlags: 0x7b2c }, {
+					refObjId: shield,
+					typeFlags: SHIELD_TYPE
+				} ],
+				equipped: [ { slot: 6, refObjId: staff, body: weaponBody( staff ) }, {
+					slot: 13,
+					refObjId: rod,
+					body: weaponBody( rod )
+				}, { slot: 14, refObjId: shield, body: weaponBody( shield ) } ]
+			} );
+			g.receive( { opcode: 0x3fdf, payload: Uint8Array.from( [ staff, 0, rod, shield ].flatMap( u32le ) ) }, 0 );
+			g.receive(
+				macroReplay( {
+					skillOn: 1,
+					huntOn: 1,
+					hunt: [ 2, 1, ...Array( 10 ).fill( 0 ) ],
+					attack: [ { slot: 0, skill: fire }, { slot: 1, skill: ice } ],
+					buff: [ { slot: 0, skill: holy }, ...(bless ? [ { slot: 1, skill: 10236 } ] : []), {
+						slot: bless ? 2 : 1,
+						skill: recovery
+					} ]
+				} ),
+				0
+			);
+			const attach = ( skill, token ) => ({
+				opcode: 0xb419,
+				payload: Uint8Array.from( [ LOCAL_GID, skill, token ].flatMap( u32le ) )
+			});
+			const end = token => ({ opcode: 0xb6a0, payload: Uint8Array.from( [ 1, ...u32le( token ) ] ) });
+			const moves = () => sent.filter( x => x.opcode === ITEM_MOVE_OPCODE );
+			g.receive( attach( holy, 90 ), 0 );
+			g.receive( castOpen( recovery, 91 ), 0 );
+			g.receive( attach( recovery, 91 ), 0 );
+			g.receive( { opcode: 0xb505, payload: Uint8Array.from( [ 1, ...u32le( 91 ), ...u32le( 0 ), 0 ] ) }, 1334 );
+			g.receive( end( 91 ), 4000 );
+			g.step( 5000, local );
+			assert.equal( moves().length, 0, "do not switch while the buff is on cooldown" );
+			if ( bless ) g.receive( attach( 10236, 96 ), ready - 100 );
+			if ( cancelHoly ) g.receive( end( 90 ), ready );
+			g.step( ready, local );
+			assert.equal( moves().length, 1, "restore Rod for eligible cancelled buff" );
+			g.receive( { opcode: 0xb06d, payload: Uint8Array.of( 1, 0, 13, 6, 0, 0, 0 ) }, ready + 1 );
+			g.step( ready + 2000, local );
+			if ( cancelHoly ) g.step( ready + 2500, local );
+			assert.deepEqual(
+				pressedSkills( sent ).filter( id => id === holy || id === recovery ),
+				cancelHoly ? [ holy, recovery ] : [ recovery ]
+			);
+			const recastAt = ready + (cancelHoly ? 2500 : 2000);
+			g.receive( castOpen( recovery, 95 ), recastAt + 1 );
+			g.receive( attach( recovery, 95 ), recastAt + 1 );
+			g.receive(
+				{ opcode: 0xb505, payload: Uint8Array.from( [ 1, ...u32le( 95 ), ...u32le( 0 ), 0 ] ) },
+				recastAt + 1335
+			);
+			if ( bless ) g.receive( castClose( 95 ), recastAt + 2499 );
+			g.step( recastAt + 2501, local );
+			assert.equal( moves().length, 2, "restore Staff after the renewed aura's action window" );
+			g.receive( { opcode: 0xb06d, payload: Uint8Array.of( 1, 0, 13, 6, 0, 0, 0 ) }, recastAt + 2502 );
+			g.step( recastAt + 4501, local );
+			const last = pressedSkills( sent ).at( -1 );
+			assert.ok( last === fire || last === ice, "the wizard resumes its attack list" );
+			g.dispose();
+		});
+	}
+}
+
+test("mixed Cleric buffs and Life Turnover can use the configured attack staff mid-list", () => {
+	const staff = 10981, rod = 11053, shield = 11413, holy = 10376, recovery = 10236, life = 8479, bless = 10207;
+	const { sent, g, local } = macroWorld( {
+		row: true,
+		skillOn: 1,
+		known: [ holy, recovery, life, bless ],
+		refs: [
+			skillRef( holy, { actionMs: 500, admit: { weaponKinds: [ 15, 255 ] } } ),
+			skillRef( recovery, { actionMs: 3000, admit: { weaponKinds: [ 15, 255 ] } } ),
+			skillRef( life, {
+				actionMs: 3666,
+				admit: { weaponKinds: [ 11, 255 ], reqi: { all: false, pairs: [ [ 6, 11 ] ] } }
+			} ),
+			skillRef( bless, { actionMs: 2500, admit: { weaponKinds: [ 15, 255 ] } } )
+		],
+		items: [ { refObjId: staff, typeFlags: 0x5b2c }, { refObjId: rod, typeFlags: 0x7b2c }, {
+			refObjId: shield,
+			typeFlags: SHIELD_TYPE
+		} ],
+		equipped: [ { slot: 6, refObjId: rod, body: weaponBody( rod ) }, {
+			slot: 13,
+			refObjId: staff,
+			body: weaponBody( staff )
+		}, { slot: 14, refObjId: shield, body: weaponBody( shield ) } ]
+	} );
+	g.receive( { opcode: 0x3fdf, payload: Uint8Array.from( [ staff, 0, rod, shield ].flatMap( u32le ) ) }, 0 );
+	g.receive(
+		macroReplay( {
+			skillOn: 1,
+			buff: [ holy, recovery, life, bless ].map( ( skill, slot ) => ({ slot, skill }) ),
+			attack: []
+		} ),
+		0
+	);
+	const attach = ( skill, token, when ) =>
+		g.receive( { opcode: 0xb419, payload: Uint8Array.from( [ LOCAL_GID, skill, token ].flatMap( u32le ) ) }, when );
+	attach( holy, 90, 0 );
+	attach( recovery, 91, 0 );
+	const moves = () => sent.filter( x => x.opcode === ITEM_MOVE_OPCODE );
+	g.step( 0, local );
+	assert.equal( moves().length, 0, "do not cast Life Turnover and immediately lose it to the pending Cleric buff" );
+	assert.deepEqual( pressedSkills( sent ), [ bless ], "skip the later phase's buff, not Bless Spell" );
+	attach( bless, 92, 1 );
+	g.step( 2500, local );
+	assert.equal( moves().length, 1, "restore the attack Staff after Cleric buffs" );
+	g.receive( { opcode: 0xb06d, payload: Uint8Array.of( 1, 0, 13, 6, 0, 0, 0 ) }, 2501 );
+	g.step( 4500, local );
+	g.step( 4501, local );
+	assert.deepEqual( pressedSkills( sent ), [ bless, life ], "cast Life Turnover with Staff after Cleric buffs" );
+	g.dispose();
+});
+
+test("Holy Spell retries the Rod equip after a temporary server cast lock", () => {
+	const staff = 10981, rod = 11053, shield = 11413, holy = 10376, recovery = 10236, life = 8479, bless = 10207;
+	const { sent, g, local } = macroWorld( {
+		row: true,
+		skillOn: 1,
+		known: [ holy, recovery, life, bless ],
+		refs: [
+			skillRef( holy, {
+				actionMs: 500,
+				cooldownMs: 60000,
+				admit: { weaponKinds: [ 15, 255 ], replace: { category: 3, group: 672, rank: 2, states: 3289908 } }
+			} ),
+			skillRef( recovery, {
+				admit: { weaponKinds: [ 15, 255 ], replace: { category: 3, group: 655, rank: 1, undecided: true } }
+			} ),
+			skillRef( life, { admit: { weaponKinds: [ 11, 255 ], reqi: { all: false, pairs: [ [ 6, 11 ] ] } } } ),
+			skillRef( bless, { admit: { weaponKinds: [ 15, 255 ] } } )
+		],
+		items: [ { refObjId: staff, typeFlags: 0x5b2c }, { refObjId: rod, typeFlags: 0x7b2c }, {
+			refObjId: shield,
+			typeFlags: SHIELD_TYPE
+		} ],
+		equipped: [ { slot: 6, refObjId: staff, body: weaponBody( staff ) }, {
+			slot: 13,
+			refObjId: rod,
+			body: weaponBody( rod )
+		}, { slot: 14, refObjId: shield, body: weaponBody( shield ) } ]
+	} );
+	g.receive( { opcode: 0x3fdf, payload: Uint8Array.from( [ staff, 0, rod, shield ].flatMap( u32le ) ) }, 0 );
+	g.receive(
+		macroReplay( {
+			skillOn: 1,
+			buff: [ holy, recovery, life, bless ].map( ( skill, slot ) => ({ slot, skill }) ),
+			attack: []
+		} ),
+		0
+	);
+	for ( const [skill, token] of [ [ recovery, 91 ], [ life, 92 ], [ bless, 93 ] ] ) {
+		g.receive( { opcode: 0xb419, payload: Uint8Array.from( [ LOCAL_GID, skill, token ].flatMap( u32le ) ) }, 0 );
+	}
+	const moves = () => sent.filter( x => x.opcode === ITEM_MOVE_OPCODE );
+	g.step( 0, local );
+	assert.equal( moves().length, 1 );
+	g.receive( { opcode: 0xb06d, payload: Uint8Array.of( 1, 6, 15, ...weaponBody( shield ) ) }, 0.5 );
+	g.receive( { opcode: 0xb06d, payload: Uint8Array.of( 2, 0x34 ) }, 1 );
+	g.step( 2, local );
+	assert.equal( moves().length, 1, "honor swap backoff" );
+	g.step( 2000, local );
+	assert.equal( moves().length, 2, "same equipment must be retryable after a temporary refusal" );
+	g.receive( { opcode: 0xb06d, payload: Uint8Array.of( 1, 0, 13, 6, 0, 0, 0 ) }, 2001 );
+	g.step( 4000, local );
+	assert.deepEqual(
+		pressedSkills( sent ),
+		[ holy ],
+		"Holy Spell reaches the server with the confirmed Rod despite the Recovery aura"
+	);
+	g.dispose();
+});
+
+test("WizardCleric retries staff restoration after the server's temporary cast lock", () => {
+	const staff = 10981, rod = 11053, recovery = 10235;
+	const { sent, g, local } = macroWorld( {
+		row: true,
+		skillOn: 1,
+		selectMonster: true,
+		known: [ recovery, ATTACK ],
+		buffs: [ { slot: 0, skill: recovery } ],
+		refs: [ skillRef( recovery, { actionMs: 100, cooldownMs: 60000, admit: { weaponKinds: [ 15, 255 ] } } ) ],
+		attack: { admit: { weaponKinds: [ 11, 255 ] } },
+		items: [ { refObjId: staff, typeFlags: 0x5b2c }, { refObjId: rod, typeFlags: 0x7b2c } ],
+		equipped: [ { slot: 6, refObjId: rod, body: weaponBody( rod ) }, {
+			slot: 13,
+			refObjId: staff,
+			body: weaponBody( staff )
+		} ]
+	} );
+	g.receive( { opcode: 0x3fdf, payload: Uint8Array.from( [ staff, 0, rod, 0 ].flatMap( u32le ) ) }, 0 );
+	const moves = () =>
+		sent.filter( x => x.opcode === ITEM_MOVE_OPCODE ).map( x => Array.from( x.payload ).slice( 1, 3 ) );
+	g.step( 0, local );
+	assert.deepEqual( pressedSkills( sent ), [ recovery ] );
+	g.step( 500, local );
+	assert.deepEqual( moves(), [ [ 13, 6 ] ] );
+	g.receive( { opcode: 0xb06d, payload: Uint8Array.of( 2, 0x34 ) }, 501 );
+	g.step( 510, local );
+	assert.equal( moves().length, 1, "do not hammer a locked socket" );
+	g.step( 2500, local );
+	assert.deepEqual( moves(), [ [ 13, 6 ], [ 13, 6 ] ], "retry when the server lock can have cleared" );
+	g.receive( { opcode: 0xb06d, payload: Uint8Array.of( 1, 0, 13, 6, 0, 0, 0 ) }, 2501 );
+	g.step( 4500, local );
+	assert.deepEqual( pressedSkills( sent ), [ recovery, ATTACK ] );
+	g.dispose();
+});
+
+test("Fire Shield can borrow the attack shield while the buff bow is worn", () => {
+	const blade = 150, bow = 151, shield = 152, fire = 153;
+	const { sent, g, local } = macroWorld( {
+		row: true,
+		skillOn: 1,
+		known: [ fire ],
+		buffs: [ { slot: 0, skill: fire } ],
+		refs: [ skillRef( fire, {
+			actionMs: 100,
+			admit: {
+				weaponKinds: [ 255, 255 ],
+				reqi: { all: false, pairs: [ [ 4, 1 ] ] }
+			}
+		} ) ],
+		items: [ { refObjId: blade, typeFlags: 0x1b2c }, { refObjId: bow, typeFlags: 0x332c }, {
+			refObjId: shield,
+			typeFlags: SHIELD_TYPE
+		} ],
+		equipped: [ { slot: 6, refObjId: bow, body: weaponBody( bow ) }, {
+			slot: 14,
+			refObjId: shield,
+			body: weaponBody( shield )
+		}, { slot: 15, refObjId: blade, body: weaponBody( blade ) } ]
+	} );
+	g.receive( { opcode: 0x3fdf, payload: Uint8Array.from( [ blade, shield, bow, 0 ].flatMap( u32le ) ) }, 0 );
+	g.step( 0, local );
+	const moves = () =>
+		sent.filter( x => x.opcode === ITEM_MOVE_OPCODE ).map( x => Array.from( x.payload ).slice( 1, 3 ) );
+	assert.deepEqual( moves(), [ [ 14, 7 ] ], "only the shield is needed for Fire Shield" );
+	g.receive( { opcode: 0xb06d, payload: Uint8Array.of( 1, 0, 14, 7, 0, 0, 1, 0, 6, 16, 0, 0 ) }, 1 );
+	g.step( 2000, local );
+	assert.equal( sent.filter( x => x.opcode === SKILL_PRESS_OPCODE ).length, 1 );
+	g.step( 2500, local );
+	assert.deepEqual( moves(), [ [ 14, 7 ], [ 15, 6 ] ], "restore Blade without swapping the already equipped shield" );
+	g.dispose();
+});
 
 test("the worker casts the buff only with the row on and Auto-Skills ON", () => {
 	for (
@@ -862,41 +1342,73 @@ test("68ede0 equips weapon or shield from either bind slot (restore after shield
 	);
 });
 
-test("scrubMacroGear clears an empty or wrong-class bag bind", () => {
+test("an already worn attack weapon satisfies its binding even with a bag duplicate", () => {
+	const settings = codec.withMacroGearRef( codec.defaultMacroSettings(), "attack", "weapon", WEAPON_REF );
+	const worn = { slot: 6, refObjId: WEAPON_REF, typeFlags: WEAPON_TYPE };
+	const bag = { ...worn, slot: 14 };
+	assert.deepEqual( loop.macroSkillLoadout( settings, "attack", [ worn, bag ] ), [] );
+	assert.equal( loop.macroSkillLoadout( settings, "attack", [ bag, { ...bag, slot: 15 } ] ), null );
+});
+
+test("a legacy shared weapon slot migrates to the Attack page only", () => {
 	const base = {
 		...codec.defaultMacroSettings(),
 		skillFlags: codec.withMacroGearSlot( codec.defaultMacroSettings().skillFlags, "weapon", 14 )
 	};
-	assert.deepEqual( loop.scrubMacroGear( base, [ { slot: 14, typeFlags: WEAPON_TYPE } ] ), base );
+	const valid = loop.migrateMacroGear( base, [ { slot: 14, typeFlags: WEAPON_TYPE, refObjId: WEAPON_REF } ] );
+	assert.deepEqual( valid.gearRefs, [ WEAPON_REF, 0, 0, 0 ] );
+	assert.equal( valid.skillFlags[2], 0 );
 	assert.deepEqual(
-		loop.scrubMacroGear( base, [ { slot: 14, typeFlags: CONSUMABLE_TYPE } ] ).skillFlags[2],
-		0
+		loop.migrateMacroGear( base, [ { slot: 14, typeFlags: CONSUMABLE_TYPE, refObjId: 99 } ] ).gearRefs,
+		[ 0, 0, 0, 0 ]
 	);
-	assert.deepEqual( loop.scrubMacroGear( base, [] ).skillFlags[2], 0 );
 });
 
-test("the Auto-Skills tab binds and clears Weapon / Shield bag slots", () => {
+test("the Auto-Skills gear pages save and clear independent loadouts", () => {
 	const live = { ...codec.defaultMacroSettings(), available: 7 };
 	const hud = createSroMacroHud();
-	hud.click( "sro-macro:options:1", live );
-	assert.equal(
-		hud.bindGear( "sro-macro:gear:weapon", { slot: 14, typeFlags: WEAPON_TYPE } ),
-		true
+	const weapon = "sro-macro:gear:weapon";
+	const shield = "sro-macro:gear:shield";
+	const primary = { slot: 6, typeFlags: WEAPON_TYPE, refObjId: WEAPON_REF };
+	const secondary = { slot: 14, typeFlags: OTHER_WEAPON_TYPE, refObjId: OTHER_WEAPON_REF };
+	const offhand = { slot: 15, typeFlags: SHIELD_TYPE, refObjId: 99 };
+	const inventory = [ primary, secondary, offhand ];
+	hud.click( "sro-macro:options:1", live, [], inventory );
+	assert.equal( hud.bindGear( weapon, primary ), true );
+	assert.equal( hud.bindGear( weapon, offhand ), false );
+	assert.equal( hud.bindGear( shield, offhand ), true );
+	hud.click( "sro-macro:skill-page:buff", live );
+	assert.equal( hud.gearItem( weapon, inventory ), undefined );
+	assert.equal( hud.gearItem( shield, inventory ), undefined );
+	assert.equal( hud.bindGear( weapon, secondary ), true );
+	assert.equal( hud.bindGear( shield, offhand ), true );
+	assert.equal( hud.clearGear( shield ), true );
+	const saved = hud.click( "sro-macro:save", live, [], inventory ).find(
+		command => command.kind === "macro-save" && command.macro === codec.MACRO_SKILL
 	);
-	assert.equal( hud.gearBagSlot( "sro-macro:gear:weapon" ), 14 );
-	assert.equal(
-		hud.bindGear( "sro-macro:gear:weapon", { slot: 14, typeFlags: SHIELD_TYPE } ),
-		false
+	assert.ok( saved?.kind === "macro-save" );
+	assert.deepEqual( saved.settings.gearRefs, [ WEAPON_REF, 99, OTHER_WEAPON_REF, 0 ] );
+	hud.click( "sro-macro:options:1", saved.settings, [], inventory );
+	assert.equal( hud.gearItem( weapon, inventory ), secondary );
+	hud.click( "sro-macro:skill-page:attack", saved.settings );
+	const swapped = loop.macroInventoryAfterSwap( inventory, secondary.slot, primary.slot );
+	assert.equal( hud.gearItem( weapon, swapped )?.slot, secondary.slot );
+	assert.equal( hud.gearItem( shield, swapped )?.refObjId, offhand.refObjId );
+});
+
+test("an incompatible two-handed weapon and shield do not start an equip loop", () => {
+	const settings = codec.withMacroGearRef(
+		codec.withMacroGearRef( codec.defaultMacroSettings(), "buff", "weapon", WEAPON_REF ),
+		"buff",
+		"shield",
+		99
 	);
-	assert.equal(
-		hud.bindGear( "sro-macro:gear:shield", { slot: 15, typeFlags: SHIELD_TYPE } ),
-		true
-	);
-	assert.equal( hud.bindGear( "sro-macro:gear:shield", { slot: 6, typeFlags: SHIELD_TYPE } ), false );
-	assert.equal( hud.clearGear( "sro-macro:gear:weapon" ), true );
-	assert.equal( hud.gearBagSlot( "sro-macro:gear:weapon" ), 0 );
-	assert.equal( hud.isGearItemSlot( "sro-macro:gear:shield" ), true );
-	assert.equal( hud.isGearItemSlot( "sro-macro:item:0" ), false );
+	const weapon = { slot: 14, refObjId: WEAPON_REF, typeFlags: 0x32c | (12 << 11) };
+	const shield = { slot: 15, refObjId: 99, typeFlags: SHIELD_TYPE };
+	assert.deepEqual( loop.macroSkillLoadout( settings, "buff", [ weapon, shield ] )?.map( move => move.destination ), [
+		6
+	] );
+	assert.deepEqual( loop.macroSkillLoadout( settings, "buff", [ { ...weapon, slot: 6 }, shield ] ), [] );
 });
 
 test("macroSkillSwapHelps only for wrong-weapon refusals", () => {
@@ -1463,6 +1975,7 @@ test("currentMacroSkills moves an entry off a rank the character no longer knows
 		[ ATTACK_NEXT, { group: ATTACK, level: 2 } ],
 		[ BUFF, { group: BUFF, level: 1 } ]
 	] );
+	/** @type {Parameters<typeof codec.currentMacroSkills>[0]} */
 	const settings = {
 		available: 7,
 		potionOn: false,
@@ -1471,6 +1984,7 @@ test("currentMacroSkills moves an entry off a rank the character no longer knows
 		potion: [],
 		hunt: [],
 		skillFlags: [ 0, 0, 0, 0 ],
+		gearRefs: [ 0, 0, 0, 0 ],
 		attack: [ { slot: 0, skill: ATTACK } ],
 		buff: [ { slot: 0, skill: BUFF }, { slot: 1, skill: 99 } ]
 	};

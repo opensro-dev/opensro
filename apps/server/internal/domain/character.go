@@ -769,6 +769,8 @@ type Character struct {
 	PCRoomEvent bool               `json:"pcRoomEvent,omitempty"`
 	AutoPotion  AutoPotionSettings `json:"autoPotion"`
 	Macro       MacroSettings      `json:"macro,omitzero"`
+	// Keep new macro fields at the top level so older stores in the read window can round-trip them.
+	MacroGearRefs [MacroGearRefs]uint32 `json:"macroGearRefs,omitzero"`
 
 	// Additional persisted presentation fields carried by the full snapshot.
 	CreatedAt string `json:"createdAt,omitempty"`

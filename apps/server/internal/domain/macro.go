@@ -24,6 +24,8 @@ const (
 	MacroSkillFlags = 4
 	// MacroSkillLists are the attack (tag 2) and buff (tag 5) lists.
 	MacroSkillLists = 2
+	// MacroGearRefs stores weapon and offhand RefItem IDs for each skill list.
+	MacroGearRefs = 4
 	// MacroSkillsPerList caps one list. The client grows a vector without
 	// a visible bound; 32 is the inferred limit, above the slot grid of
 	// res_ui\macro_2.2dt, so a native-sized list always fits.

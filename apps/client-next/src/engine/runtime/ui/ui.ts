@@ -10411,10 +10411,7 @@ export function createUi( ports: UiPorts ) {
 							icon: (() => {
 								if ( !view?.gameplay ) return undefined;
 								if ( sroMacroHud.isGearItemSlot( event.id ) ) {
-									const bag = sroMacroHud.gearBagSlot( event.id );
-									const item = bag ?
-										view.gameplay.inventory?.find( row => row.slot === bag ) :
-										undefined;
+									const item = sroMacroHud.gearItem( event.id, view.gameplay.inventory ?? [] );
 									return item ? iconPath( item.icon ) ?? undefined : undefined;
 								}
 								const ref = sroMacroHud.potionItemRef( event.id );

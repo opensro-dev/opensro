@@ -42,19 +42,19 @@ func (rt *Runtime) HandleMacroRequest(_ string, c *enterworld.Character, payload
 	if !rt.macro || c == nil {
 		return OpResult{}
 	}
-	result := macro.Apply(c.Macro, payload)
+	result := macro.Apply(macro.Settings{MacroSettings: c.Macro, GearRefs: c.MacroGearRefs}, payload)
 	if result.Payload == nil {
 		return OpResult{DiagnosticRefusal: "macro request without an action and kind"}
 	}
 	if result.Changed {
 		next := result.Settings
 		if !rt.deps.Update(c, "macro-settings", func() bool {
-			if c.DeletePending || c.Macro == next {
+			if c.DeletePending || (c.Macro == next.MacroSettings && c.MacroGearRefs == next.GearRefs) {
 				return false
 			}
-			c.Macro = next
+			c.Macro, c.MacroGearRefs = next.MacroSettings, next.GearRefs
 			return true
-		}) && c.Macro != next {
+		}) && (c.Macro != next.MacroSettings || c.MacroGearRefs != next.GearRefs) {
 			return OpResult{Frames: []wire.Frame{{Opcode: macro.OpAnswer, Payload: macro.RefusalPayload(payload)}}}
 		}
 	}
@@ -72,5 +72,9 @@ func (rt *Runtime) macroEntryFrames(c *enterworld.Character) []enterworld.Packet
 	if !rt.macro || c == nil {
 		return nil
 	}
-	return []enterworld.Packet{enterworld.NewPacket(macro.OpConfig, macro.ConfigPayload(c.Macro))}
+	var out []enterworld.Packet
+	if c.MacroGearRefs != [len(c.MacroGearRefs)]uint32{} {
+		out = append(out, enterworld.NewPacket(macro.OpGearConfig, macro.GearConfigPayload(c.MacroGearRefs)))
+	}
+	return append(out, enterworld.NewPacket(macro.OpConfig, macro.ConfigPayload(c.Macro)))
 }
