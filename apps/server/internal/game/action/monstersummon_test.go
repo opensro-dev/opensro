@@ -253,6 +253,57 @@ func TestMonsterSummonCastHasNoDamageAndClosesOnce(t *testing.T) {
 	}
 }
 
+/*
+================
+TestMonsterSummonPlanAgreesWithAttackPlan
+
+The standalone summon plan the mover's class-order probe asks
+(#5697 slice 4) is the full attack plan's own summon answer: for a
+gate-tripped Ivy both name her band's summon skill, and below the
+gate both decline the summon (the plan falls to its weighted pick).
+================
+*/
+func TestMonsterSummonPlanAgreesWithAttackPlan(t *testing.T) {
+	clientdata.RequireNativeGameData(t)
+	dir := gamedatatest.TextdataDir(t)
+	refs := monster.LoadMonsterRefs(dir)
+	skills := enterworld.NewTextdataSkills(dir)
+	rt := NewRuntime(&enterworld.Deps{Skills: skills}, nil)
+	var ivy monster.MonsterRef
+	for _, ref := range refs {
+		if ref.Codename == "MOB_AM_IVY" {
+			ivy = ref
+		}
+	}
+	if ivy.RefObjID == 0 {
+		t.Fatal("shipped refs carry no Captain Ivy")
+	}
+	state := simulation.NewMonsterState(monster.TemplateFromParts(refs, []monster.NestRow{{SpawnPoint: monster.SpawnPoint{RefObjID: ivy.RefObjID, RegionID: 0x62aa, X: 960, Z: 960}}}))
+	state.SetTimeSource(func() time.Time { return time.UnixMilli(1000) })
+	state.SetRandomSource(func() float64 { return 0 })
+	state.StartDivision("summon-plan")
+	state.AdvancePopulation(state.CurrentTimeMillis())
+	instance := state.InstancesInRegions("summon-plan", []uint16{0x62aa})[0]
+	// Undamaged: the gate is down, no summon from either door.
+	if plan, ok := rt.MonsterSummonPlan(instance, 0); ok || plan.Summon {
+		t.Fatalf("undamaged summon plan = %+v ok=%v, want decline", plan, ok)
+	}
+	// Half her HP in one hit: the gate trips and the band answers.
+	hit, _ := state.ApplyDamage("summon-plan", instance.Gid, instance.EffectiveMaxHP()/2)
+	summon, ok := rt.MonsterSummonPlan(hit.Instance, 0)
+	if !ok || !summon.Summon {
+		t.Fatalf("gate summon plan = %+v ok=%v, want a summon", summon, ok)
+	}
+	full, ok := rt.MonsterAttackPlan(hit.Instance, 0, simulation.AttackPick{Sample: 0})
+	if !ok || full.SkillID != summon.SkillID {
+		t.Fatalf("attack plan = %+v ok=%v, want the summon plan's skill %d", full, ok, summon.SkillID)
+	}
+	row, known := skills.SkillByID(summon.SkillID)
+	if !known || !row.Summon.Present {
+		t.Fatalf("summon plan named non-summon skill %d", summon.SkillID)
+	}
+}
+
 // Packet transport is outside this test; production visibility/order has its
 // own simulation regression. No synthetic action plan is injected here.
 type summonTickPusher struct{}

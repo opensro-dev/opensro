@@ -199,6 +199,13 @@ type MonsterMoverOps struct {
 	// and they carry the target the native conditional-then-weighted
 	// choice measures.
 	AttackPlan func(instance monster.Instance, requestedSkillID uint32, pick AttackPick) (MonsterAttackPlan, bool)
+	// SummonPlan resolves only the damage-triggered summon choice (the
+	// band/ordered pick of the A/B tactics classes), never the weighted
+	// plain pick. The native A/B selector runs it before its conditional
+	// entries once the damage gate trips, so selectMonsterAttack asks
+	// it first for those classes; nil keeps the conditional lane first
+	// for every class (detached fixtures).
+	SummonPlan func(instance monster.Instance, sample float64) (MonsterAttackPlan, bool)
 	// BasicAttack commits one monster->player hit and returns the same B245
 	// action bracket the browser already uses for player attacks.
 	BasicAttack func(divisionID string, instance monster.Instance, targetGid, skillID uint32, nowMs int64) MonsterAttackResult

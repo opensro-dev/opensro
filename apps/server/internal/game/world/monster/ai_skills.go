@@ -191,6 +191,90 @@ func (nest NestRow) TimerBindings() *[MaxConditionalTimers]ConditionalSkill {
 
 /*
 ================
+TacticsSkillClass
+
+The skill-handler class a tactics fights with. The reference
+server's tactics init keys the choice on the tactics ID alone:
+every tactics gets the basic handler unless its ID names one of
+the three unique classes below. The classes share the conditional
+vector and the plain lists; they differ in how a summon skill
+registers (a health band slot, an ordered list, or a target-class
+vector) and in which selection runs first (simulation's attack
+selection).
+================
+*/
+type TacticsSkillClass uint8
+
+const (
+	// TacticsSkillClassBasic is the factory default: first eligible
+	// conditional entry, then the weighted plain pick.
+	TacticsSkillClassBasic TacticsSkillClass = iota
+	// TacticsSkillClassBandSummon (the A class): summon skills hold
+	// one health-band slot each, first registration wins.
+	TacticsSkillClassBandSummon
+	// TacticsSkillClassOrderedSummon (the B class): summon skills
+	// keep registration order in a seven-slot list.
+	TacticsSkillClassOrderedSummon
+	// TacticsSkillClassTargetClass (the C class): conditional and
+	// plain skills split by the monster's own transform class into
+	// main/X/Y sets. No v1.150 nest carries these tactics; the lane
+	// lands with their population.
+	TacticsSkillClassTargetClass
+)
+
+/*
+================
+TacticsSkillClassFor
+
+The factory's dispatch table: the tactics IDs each unique class is
+constructed for, basic for everything else. The A set's tomb
+guardians (32900..33500) and both C tactics have no shipped
+v1.150 nest; they are named so the class is the tactics' own fact,
+not the population's.
+================
+*/
+func TacticsSkillClassFor(tacticsID uint32) TacticsSkillClass {
+	switch tacticsID {
+	case 38670, 38690: // Seth and Haroeris
+		return TacticsSkillClassTargetClass
+	case 33, 63, 229, 26600, // Tiger Girl, Uruchi, Cerberus, Captain Ivy
+		32900, 33000, 33100, 33200, 33268, 33500: // tomb guardians and snakes
+		return TacticsSkillClassBandSummon
+	case 113, 154, 185: // Isyutaru, Bonelord, Tahomet
+		return TacticsSkillClassOrderedSummon
+	}
+	return TacticsSkillClassBasic
+}
+
+/*
+================
+NestRow.SkillClass
+
+The skill-handler class this nest's tactics fights with, read off
+the nest exactly as TimerBindings reads the timer set: only a
+retail population nest joins a class - a promoted row follows its
+champion controls, and a control-less promotion keeps the class its
+health bindings name. A tactics-less or port-only row fights with
+the basic handler, the factory default.
+================
+*/
+func (nest NestRow) SkillClass() TacticsSkillClass {
+	if !nest.RetailEvidence {
+		return TacticsSkillClassBasic
+	}
+	if nest.HasControls {
+		return TacticsSkillClassFor(nest.Controls.ID)
+	}
+	for _, binding := range nest.ConditionalSkills {
+		if binding.TacticsID != 0 {
+			return TacticsSkillClassFor(binding.TacticsID)
+		}
+	}
+	return TacticsSkillClassBasic
+}
+
+/*
+================
 loadAISkillBindings
 
 Parses the published table by tactics ID. Anything but the exact
