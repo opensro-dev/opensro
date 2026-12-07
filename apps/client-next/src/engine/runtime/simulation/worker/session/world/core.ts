@@ -21,7 +21,8 @@ import { OP_STAFF_ROSTER } from "@/engine/foundation/gameplay/staff-roster";
 import type { EntityState, WorldEvent } from "@/engine/contracts/world";
 import type { ItemFieldValues } from "@/engine/contracts/item-wire-fields";
 import { travelMode, resetTravelRegion, gateRequest, isReturnScroll } from "@/engine/foundation/gameplay/travel";
-import { commerceReferences } from "@/engine/foundation/gameplay/commerce";
+import { commerceReferences, type CommerceItemReference } from "@/engine/foundation/gameplay/commerce";
+import { isDamagedFrame } from "@/engine/foundation/gameplay/json-envelope";
 import { SKILL_RECALL_CONTROL } from "@/engine/foundation/gameplay/commerce-controls";
 import { skillRecallFrame } from "@/engine/foundation/gameplay/skill-recall";
 import {
@@ -41,7 +42,7 @@ import { createEntities } from "./entities/entities";
 import { createGameplay } from "./gameplay/gameplay";
 import { decodeMovementSpeeds } from "@/engine/foundation/gameplay/native-movement";
 import { speedFrameRoute } from "@/engine/foundation/gameplay/speed-journal";
-import type { WireFrame } from "@/engine/contracts/network";
+import type { Degradation, WireFrame } from "@/engine/contracts/network";
 import type { GameplayCommand } from "@/engine/contracts/gameplay";
 import {
 	CHAT_BROADCAST_OPCODE,
@@ -64,6 +65,9 @@ import {
 } from "@/engine/contracts/opcodes";
 import { viewOf } from "@/engine/foundation/binary/byte-view";
 
+// Skipped steps held between world takes (degrade), the bound every
+// owner uses (entities.ts, inventory.ts).
+const MAX_PENDING_DEGRADATIONS = 64;
 // PLAYER_ATTACK_LEVEL_NOTICE is 693F1A's ShowSystemNotification(4, 0x16).
 const PLAYER_ATTACK_LEVEL_NOTICE = 0x16;
 // MOUNT_LIFE_DEAD is the life-state byte (+0x263) of a dead object; 775B50
@@ -104,6 +108,8 @@ export function createWorldCore( send: ( frame: WireFrame ) => void ) {
 	} );
 
 	const capeTeams = new Map<number, number>();
+	// Skipped steps since the world owner last took them (Degradation).
+	let degradations: Degradation[] = [];
 	let nameTimer: number | undefined, nameClock = 0;
 	// Port-only, not native: the Experimental portal-arrival cue's switch
 	// (experimental-options.ts); off is the native silent arrival.
@@ -365,6 +371,44 @@ rider's mount (entities.placeMount puts the vehicle where the ride ended).
 	}
 	/*
 ================
+degrade
+
+Records a skipped step; the queue is bounded so an undrained owner
+cannot grow it (the world reports each code once anyway).
+================
+	*/
+	function degrade( degradation: Degradation ) {
+		if ( degradations.length < MAX_PENDING_DEGRADATIONS ) degradations.push( degradation );
+	}
+	/*
+================
+applyReferences
+
+One commerce references frame (0x000E): the item references gameplay
+and entities resolve names and capes against. A damaged one
+(json-envelope.ts: its bytes are not the JSON the server sent) is
+dropped and reported degraded instead of ending the session: the rows
+are a refresh, later frames publish them again, and nothing parses
+relative to them. References well-formed but wrong still throw, as
+every other packet failure does.
+================
+	*/
+	function applyReferences( frame: WireFrame, now: number ) {
+		gameplay.referenceProgress( now );
+		let refs: readonly CommerceItemReference[];
+		try {
+			refs = commerceReferences( frame.payload );
+		} catch ( error ) {
+			if ( !isDamagedFrame( error ) ) throw error;
+			degrade( { code: "commerce-references-damaged", message: String( error ), frame } );
+			return;
+		}
+		gameplay.references( refs );
+		entities.references( refs );
+		for ( const row of refs ) admitCape( row.refObjId, row.typeFlags, row.tooltip?.fields.itemParam2_2a0 );
+	}
+	/*
+================
 receive
 One server frame: travel resets, gameplay, then entities, then the
 cross-owner follow-ups (name colours, displacements, cancellations).
@@ -373,11 +417,7 @@ cross-owner follow-ups (name colours, displacements, cancellations).
 	function receive( frame: WireFrame, now: number ) {
 		nameClock = now;
 		if ( frame.opcode === 14 ) {
-			gameplay.referenceProgress( now );
-			const refs = commerceReferences( frame.payload );
-			gameplay.references( refs );
-			entities.references( refs );
-			for ( const row of refs ) admitCape( row.refObjId, row.typeFlags, row.tooltip?.fields.itemParam2_2a0 );
+			applyReferences( frame, now );
 			return;
 		}
 		if ( frame.opcode === SKILL_RECALL_CONTROL ) {
@@ -763,8 +803,12 @@ Advances entities and gameplay, then publishes the changed gameplay state.
 			const event = gameplayEvent();
 			if ( event ) entities.publish( event );
 		},
-		// The owners' skipped cosmetic steps, for the world's degraded reports.
-		takeDegradations: () => [ ...entities.takeDegradations(), ...gameplay.takeDegradations() ],
+		// The owners' skipped steps, for the world's degraded reports.
+		takeDegradations: () => [
+			...degradations.splice( 0 ),
+			...entities.takeDegradations(),
+			...gameplay.takeDegradations()
+		],
 		readyRevision: () => pendingTravel?.revision ?? 0,
 		/*
 ================
