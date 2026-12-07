@@ -137,6 +137,18 @@ type Runtime struct {
 	// character has selected (the Mountain Essence acts on it); the composition
 	// root wires it to the action lane. Nil refuses the tool.
 	SelectedMonster func(c *enterworld.Character) (string, simulation.Spawn, bool)
+	// RetireSelectedMonster retires the selected monster where it stands
+	// (taken, not killed: no loot, no kill credit); the composition root
+	// wires it to the action lane. Nil refuses the capture.
+	RetireSelectedMonster func(c *enterworld.Character) bool
+	// RaiseCapturedFollower raises a capture-escort quest's captured
+	// monster beside its captor and answers the frames that publish it;
+	// the composition root wires it to the action lane. Nil refuses.
+	RaiseCapturedFollower func(c *enterworld.Character, codename string) []wire.Frame
+	// DismissCapturedFollower retires the captured follower for good and
+	// answers its removal frames; the composition root wires it to the
+	// action lane.
+	DismissCapturedFollower func(c *enterworld.Character) []wire.Frame
 	// hwanGM holds the levels /SETBERSERK set (hwan_level.go).
 	hwanGM hwanOverrides
 	// Hwan holds the operator knobs of the Blue Berserk quests (hwanknobs.go).

@@ -58,6 +58,15 @@ func (game *gameplayPlane) wireQuestDoors(quests *quest.Runtime) {
 	quests.SelectedMonster = func(character *enterworld.Character) (string, simulation.Spawn, bool) {
 		return game.items.SelectedMonster(game.divisionID, character)
 	}
+	quests.RetireSelectedMonster = func(character *enterworld.Character) bool {
+		return game.items.RetireSelectedMonster(game.divisionID, character)
+	}
+	quests.RaiseCapturedFollower = func(character *enterworld.Character, codename string) []wire.Frame {
+		return game.items.RaiseCapturedFollower(game.divisionID, character, codename)
+	}
+	quests.DismissCapturedFollower = func(character *enterworld.Character) []wire.Frame {
+		return game.items.DismissCapturedFollower(game.divisionID, character)
+	}
 	quests.InSharingParty = func(character *enterworld.Character) bool {
 		return game.items.CharacterInSharingParty(game.divisionID, character)
 	}
