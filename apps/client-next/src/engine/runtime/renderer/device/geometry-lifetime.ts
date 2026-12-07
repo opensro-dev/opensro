@@ -388,6 +388,7 @@ export function createGeometryLifetime( ports: LifetimePorts ) {
 				vertices: streams.vertexStore,
 				indices: streams.indexStore
 			},
+			dynamic: !!data.dynamicVertices,
 			...(data.dynamicVertices ? { vertices: streams.interleaved } : {}),
 			vertexFloats: data.positions.length / POSITION_FLOATS * VERTEX_FLOATS,
 			bones: skinning.bones,

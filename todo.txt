@@ -50,7 +50,7 @@ P1 - supporting resource and pose work
     Also: initial-state templates (initialState(), 14.16 MB of surviving
     backing storage, repeated identical sizes e.g. 409,196 B x17) become
     shared automatically once graph images are shared - verify.
-[ ] pose-local.ts:57 + pose-skeleton.ts:83: pack per-node pose arrays.
+[x] pose-local.ts:57 + pose-skeleton.ts:83: pack per-node pose arrays.
     Every skeletal node gets 3 (pass) + 2 (matrix) separate Float32Arrays
     per pose evaluator (36,500 constructions per 100 poses at 73 nodes).
     One packed Float32Array per family per pose, offsets instead of
@@ -60,7 +60,7 @@ P1 - supporting resource and pose work
     recreation when the skeleton topology is compatible even if the model
     identity changed. createCharacterPose() created 717k allocations /
     135k surviving nodes in the window.
-[ ] geometry-lifetime.ts registry.metadata: release CPU vertex mirrors
+[x] geometry-lifetime.ts registry.metadata: release CPU vertex mirrors
     where safe. 9 large backing stores (59.5 MB) are DrawMeta.vertices
     Float32Arrays for dynamicVertices draws. Audit which draws actually
     read previous CPU contents; use dropMirror() for the rest.

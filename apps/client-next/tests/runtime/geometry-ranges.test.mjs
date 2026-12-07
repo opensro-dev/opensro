@@ -165,6 +165,27 @@ test("a layer member updates its slot, the first slot included; a whole-mesh upd
 	f.resources.dispose();
 });
 
+test("a draw fully overwritten through writeVertices lands its bytes and gives up its mirror", () => {
+	const f = fixture(), packed = new Float32Array( 1400 ).fill( 3 );
+	f.resources.commands.writeVertices( f.draw, 0, packed );
+	assert.deepEqual( new Float32Array( f.draw.vertices.bytes.buffer, 0, 1400 ), packed );
+	assert.throws(
+		() => f.resources.commands.updatePositions( f.draw, f.data.positions ),
+		/dynamicVertices/,
+		"a fully streamed draw keeps no mirror for partial updates"
+	);
+	f.resources.commands.writeVertices( f.draw, 0, packed );
+	assert.deepEqual( new Float32Array( f.draw.vertices.bytes.buffer, 0, 1400 ), packed );
+	f.resources.dispose();
+});
+
+test("writeVertices refuses a mesh uploaded without dynamicVertices", () => {
+	const f = fixture( false );
+	assert.throws( () => f.resources.commands.writeVertices( f.draw, 0, new Float32Array( 1400 ) ), /dynamicVertices/ );
+	assert.equal( f.writes.length, 0 );
+	f.resources.dispose();
+});
+
 test("a mesh uploaded without dynamicVertices keeps no vertex mirror and refuses a position update", () => {
 	const f = fixture( false );
 	assert.throws(

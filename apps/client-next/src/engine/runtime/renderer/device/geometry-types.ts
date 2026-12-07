@@ -103,6 +103,11 @@ export type DrawMeta = {
 	stores: DrawStores;
 	image?: ImageDraw;
 	environmentImage?: ImageDraw;
+	// Uploaded dynamicVertices: its vertices may be written after upload.
+	// The retained mirror below serves position updates, which preserve
+	// the attributes they do not rewrite; a draw fully overwritten
+	// through writeVertices gives it up (geometry-streams.ts).
+	dynamic: boolean;
 	vertices?: Float32Array;
 	// The vertex buffer's length in floats (14 a vertex), the bound of a
 	// streamVertices write.
