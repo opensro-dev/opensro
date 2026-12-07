@@ -86,11 +86,7 @@ func (rt *Runtime) MonsterAttackPlan(instance monster.Instance, requestedSkillID
 			continue
 		}
 		skill, ok := rt.deps.SkillData().SkillByID(skillID)
-		actionLifecycleMs, actionLifecyclePinned := skill.ActionLifecycleMs()
-		if !ok || !skill.CombatPinned || !skill.Attack.Present ||
-			!skill.TargetRequired || !actionLifecyclePinned || actionLifecycleMs == 0 ||
-			!skill.TimingPinned || skill.CoolTimeMs == 0 ||
-			!skill.ActionRangePinned || skill.ActionRange <= 0 {
+		if !ok || !monsterAttackRowUsable(instance, skill) {
 			continue
 		}
 		valid = append(valid, skill)
@@ -295,6 +291,9 @@ func (rt *Runtime) monsterAttackStage(divisionID string, instance monster.Instan
 	}
 	if ok && skill.Summon.Present {
 		return rt.monsterSummon(divisionID, instance, skill, nowMs)
+	}
+	if ok && skill.MonsterDummyAttack && instance.Ref.DummyAttacks() {
+		return rt.playMonsterDummyAttack(divisionID, instance, snapshot, skill, nowMs)
 	}
 	if ok && skill.MonsterSelfEffect.Pinned {
 		mover, exists := rt.Monsters.Mover(divisionID, instance.Gid)
