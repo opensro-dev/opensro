@@ -3,7 +3,7 @@
 
 capture_escort.go - the Dream Powder capture (QNO_TQ_BAEKRYOUNG_4)
 
-CQNO_TQ_BAEKRYOUNG_4's OnUseItem (0x8E1030), its minute and its COS
+CQNO_TQ_BAEKRYOUNG_4's powder handler, its minute and its COS
 event, ported onto the capture family's clock (capture_time.go): the
 powder works on the selected Sarin Yeom within reach 300, is spent on
 either roll, and on success converts the snake into the player's one
@@ -30,14 +30,15 @@ import (
 
 const (
 	// The wild Sarin Yeom and the follower it becomes (the kind
-	// tomb_escort_cos_import stages; its initializer (0x8E0390)
-	// resolves the COS row by name).
+	// tomb_escort_cos_import stages; its initializer resolves
+	// the COS row by name).
 	baekryoung4WildSnake     = "MOB_TQ_SNAKEMAN_CLON"
 	baekryoung4CapturedSnake = "MOB_QT_TQ_SNAKEMAN_CLON_COS"
-	// The escort clock: 0x3C minutes, written by OnUseItem and
-	// promised by the quest popup ("lasts 60 minutes").
+	// The escort clock: 0x3C minutes, written by the powder
+	// handler and promised by the quest popup ("lasts 60 minutes").
 	baekryoung4CaptureMinutes = 60
-	// OnUseItem refuses a target past 0x12C (300) with the too-far line.
+	// The powder handler refuses a target past 0x12C (300) with
+	// the too-far line.
 	escortCaptureRange = 300
 )
 

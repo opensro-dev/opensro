@@ -76,7 +76,7 @@ var captureSupplies = []captureSupply{
 		full: "SN_TALK_QNO_CA_GORIA_6_09",
 	},
 	{
-		// CQNO_TQ_BAEKRYOUNG_4's talk (0x8E09A0): five Dream Powder at
+		// CQNO_TQ_BAEKRYOUNG_4's talk: five Dream Powder at
 		// acceptance and again once a day while none is held: _05 with
 		// the _06 row, _07 on the grant, _08 when today's powder is
 		// made, _09 when the bag is full.

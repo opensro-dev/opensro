@@ -91,8 +91,8 @@ var captureRules = []captureRule{
 // and capture tests never see a rule with no skill of its own.
 var escortCaptureRules = []captureRule{
 	{
-		// CQNO_TQ_BAEKRYOUNG_4's OnUseItem (0x8E1030): the Dream
-		// Powder is spent on either roll; success converts the Sarin
+		// CQNO_TQ_BAEKRYOUNG_4's powder handler: the Dream Powder
+		// is spent on either roll; success converts the Sarin
 		// Yeom for sixty minutes and says the achieved-now line.
 		quest: baekryoung4QuestCodename, monster: baekryoung4WildSnake,
 		cos: baekryoung4CapturedSnake, minutes: baekryoung4CaptureMinutes,
