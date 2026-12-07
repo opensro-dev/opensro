@@ -43,13 +43,60 @@ func replacementWorld(t *testing.T, word uint32, table func(int64) []monster.Spa
 /*
 ================
 replacementMonster
+
+A replace-table monster with no tactics row of its own
+(monster.ObjectTactics).
 ================
 */
 func replacementMonster() monster.MonsterRef {
 	ref := lifecycleRef(1)
 	ref.RefObjID = replacementRef
+	ref.Codename = "MOB_EV_TEST_REPLACEMENT"
+	return ref
+}
+
+/*
+================
+snowSlaveMonster
+
+The winter Snow Slave, which carries its own tactics row.
+================
+*/
+func snowSlaveMonster() monster.MonsterRef {
+	ref := replacementMonster()
 	ref.Codename = "MOB_EV_WINTER_SNOWMAN"
 	return ref
+}
+
+/*
+================
+championReplacementWorld
+
+A world whose single nest always hatches a sight-aggressive champion,
+which the table replaces with ref when the draw word falls under its
+rate.
+================
+*/
+func championReplacementWorld(t *testing.T, word uint32, ref monster.MonsterRef) *lifecycleWorld {
+	t.Helper()
+	table := func(int64) []monster.SpawnReplacement {
+		return []monster.SpawnReplacement{{Ref: ref, Grade: 1, NewGrade: 0, RatePercent: 50}}
+	}
+	nest := lifecycleNest(100)
+	nest.HasChampionTactics = true
+	nest.ChampionGenPercentage = 100
+	nest.ChampionTactics = monster.ChampionTactics{
+		Controls:    monster.TacticsControls{ID: 42, SightRange: 150},
+		HasControls: true,
+		Aggressive:  true,
+		SightRange:  150,
+	}
+	w := &lifecycleWorld{t: t, now: lifecycleBase}
+	w.s = NewMonsterState(monster.TemplateFromParts(map[uint32]monster.MonsterRef{1: lifecycleRef(1), replacementRef: ref}, []monster.NestRow{nest}))
+	w.s.SetTimeSource(func() time.Time { return w.now })
+	w.s.SetRandomSource(constantWord(word))
+	w.s.SetSpawnReplacements(table)
+	return w
 }
 
 /*
@@ -93,28 +140,7 @@ never arms a retaliation, and records no hostility.
 ================
 */
 func TestReplacedSpawnNeverAggroesOrRetaliates(t *testing.T) {
-	snowman := replacementMonster()
-	table := func(int64) []monster.SpawnReplacement {
-		return []monster.SpawnReplacement{{Ref: snowman, Grade: 1, NewGrade: 0, RatePercent: 50}}
-	}
-	world := func(word uint32) *lifecycleWorld {
-		nest := lifecycleNest(100)
-		nest.HasChampionTactics = true
-		nest.ChampionGenPercentage = 100
-		nest.ChampionTactics = monster.ChampionTactics{
-			Controls:    monster.TacticsControls{ID: 42, SightRange: 150},
-			HasControls: true,
-			Aggressive:  true,
-			SightRange:  150,
-		}
-		w := &lifecycleWorld{t: t, now: lifecycleBase}
-		w.s = NewMonsterState(monster.TemplateFromParts(map[uint32]monster.MonsterRef{1: lifecycleRef(1), replacementRef: replacementMonster()}, []monster.NestRow{nest}))
-		w.s.SetTimeSource(func() time.Time { return w.now })
-		w.s.SetRandomSource(constantWord(word))
-		w.s.SetSpawnReplacements(table)
-		return w
-	}
-	replacedWorld := world(16300)
+	replacedWorld := championReplacementWorld(t, 16300, replacementMonster())
 	replaced := replacedWorld.expectLive(0, 1)[0]
 	if replaced.Ref.RefObjID != replacementRef || !replaced.Nest.Tacticsless {
 		t.Fatalf("replaced spawn = ref %d tacticsless %v, want the row's tacticless monster", replaced.Ref.RefObjID, replaced.Nest.Tacticsless)
@@ -128,7 +154,7 @@ func TestReplacedSpawnNeverAggroesOrRetaliates(t *testing.T) {
 	if replacedWorld.s.RecordHostility("division", replaced.Gid, 777, 1, 1, [3]monster.OpponentCandidate{}, lifecycleBase.UnixMilli()) {
 		t.Fatal("a tacticsless spawn recorded hostility")
 	}
-	championWorld := world(16400)
+	championWorld := championReplacementWorld(t, 16400, replacementMonster())
 	champion := championWorld.expectLive(0, 1)[0]
 	if champion.Ref.RefObjID != 1 || champion.Nest.Tacticsless {
 		t.Fatalf("control spawn = ref %d tacticsless %v, want the nest's champion", champion.Ref.RefObjID, champion.Nest.Tacticsless)
@@ -138,5 +164,35 @@ func TestReplacedSpawnNeverAggroesOrRetaliates(t *testing.T) {
 	}
 	if !championWorld.s.ArmRetaliation("division", champion.Gid, 777) {
 		t.Fatal("the nest's champion refused a retaliation")
+	}
+}
+
+/*
+================
+TestReplacedSnowSlaveFightsBackOnlyWhenHit
+
+The Snow Slave runs its own tactics row (Tab_RefTactics 40000) in place
+of the champion's it replaced: no sight aggression, but a hit arms a
+retaliation and records hostility, as for any passive monster.
+================
+*/
+func TestReplacedSnowSlaveFightsBackOnlyWhenHit(t *testing.T) {
+	w := championReplacementWorld(t, 16300, snowSlaveMonster())
+	slave := w.expectLive(0, 1)[0]
+	if slave.Ref.RefObjID != replacementRef || slave.Nest.Tacticsless || slave.Nest.Controls.ID != 40000 {
+		t.Fatalf("replaced snow slave = ref %d tacticsless %v tactics %d, want its own row", slave.Ref.RefObjID, slave.Nest.Tacticsless, slave.Nest.Controls.ID)
+	}
+	if tactics := monster.ResolveTactics(&slave); tactics.Aggressive || tactics.SightRange <= 0 {
+		t.Fatalf("snow slave tactics = %+v, want passive with sight", tactics)
+	}
+	if !w.s.RecordHostility("division", slave.Gid, 777, 1, 1, [3]monster.OpponentCandidate{}, lifecycleBase.UnixMilli()) {
+		t.Fatal("a hit snow slave recorded no hostility")
+	}
+	if !w.s.ArmRetaliation("division", slave.Gid, 777) {
+		t.Fatal("a hit snow slave refused its retaliation")
+	}
+	mover, ok := w.s.Mover("division", slave.Gid)
+	if !ok || mover.TargetGID() != 777 || !mover.Retaliating() || mover.Mode() != monster.MoverChasing {
+		t.Fatalf("snow slave mover = target %d retaliating %v mode %v, want chasing its attacker", mover.TargetGID(), mover.Retaliating(), mover.Mode())
 	}
 }

@@ -51,8 +51,9 @@ misses keeps the tactics it hatched with.
 ================
 */
 func TestSpawnReplacementDropsTheSpawnTactics(t *testing.T) {
-	snowman := MonsterRef{RefObjID: 9001, Codename: "MOB_EV_WINTER_SNOWMAN"}
-	rows := []SpawnReplacement{{Ref: snowman, Grade: 1, NewGrade: 0, RatePercent: 50}}
+	// A monster with no tactics row of its own (object_tactics.go).
+	replacement := MonsterRef{RefObjID: 9002, Codename: "MOB_EV_TEST_REPLACEMENT"}
+	rows := []SpawnReplacement{{Ref: replacement, Grade: 1, NewGrade: 0, RatePercent: 50}}
 	nest := NestRow{
 		SpawnPoint:         SpawnPoint{RefObjID: 7},
 		HasRarityOverride:  true,
@@ -86,6 +87,49 @@ func TestSpawnReplacementDropsTheSpawnTactics(t *testing.T) {
 	}
 	if kept.Nest.Tacticsless || !kept.Nest.HasControls || !kept.Nest.Aggressive || kept.Nest.SightRange != 115 {
 		t.Fatalf("unreplaced spawn lost its tactics: %+v", kept.Nest)
+	}
+}
+
+/*
+================
+TestSnowSlaveReplacementRunsItsOwnTactics
+
+The Snow Slave has its own tactics row (Tab_RefTactics 40000): where
+the nest's row is dropped, the replaced copy takes that one. It never
+aggroes on sight (AggressType 1), keeps the row's 500 trace boundary
+and never flees, and is no longer tactics-less, so retaliation and
+pursuit run the shared machinery.
+================
+*/
+func TestSnowSlaveReplacementRunsItsOwnTactics(t *testing.T) {
+	snowman := MonsterRef{RefObjID: 9001, Codename: "MOB_EV_WINTER_SNOWMAN"}
+	rows := []SpawnReplacement{{Ref: snowman, Grade: 1, NewGrade: 0, RatePercent: 50}}
+	nest := NestRow{
+		SpawnPoint:        SpawnPoint{RefObjID: 7},
+		HasRarityOverride: true,
+		RarityOverride:    0x11,
+		Controls:          TacticsControls{ID: 42, AggressType: 0, SightRange: 115, TraceData: 900},
+		HasControls:       true,
+		Aggressive:        true,
+		SightRange:        115,
+		Radius:            66,
+	}
+	_, roll, ok := ApplySpawnReplacement(NativeSpawnRoll{Nest: nest, ReplaceDraw: 0}, rows)
+	if !ok {
+		t.Fatal("the champion draw did not replace")
+	}
+	got := roll.Nest
+	if got.Tacticsless || !got.HasControls || got.Controls.ID != 40000 {
+		t.Fatalf("snow slave did not take its own tactics row: %+v", got)
+	}
+	if got.Aggressive || got.Controls.AggressType != 1 || got.SightRange != 130 {
+		t.Fatalf("snow slave sight-aggressive: aggressive %v type %d sight %v", got.Aggressive, got.Controls.AggressType, got.SightRange)
+	}
+	if got.Controls.TraceBoundary != 1 || got.Controls.TraceData != 500 || got.Controls.FleeType != 0 {
+		t.Fatalf("snow slave pursuit row: boundary %d data %d flee %d", got.Controls.TraceBoundary, got.Controls.TraceData, got.Controls.FleeType)
+	}
+	if got.TargetPolicy != 2 || got.Radius != 66 || roll.Grade() != 0x10 {
+		t.Fatalf("snow slave nest: policy %d radius %v grade %#x", got.TargetPolicy, got.Radius, roll.Grade())
 	}
 }
 

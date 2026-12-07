@@ -80,6 +80,7 @@ type residentSkill struct {
 	OffensiveStagePinned    bool
 	StatusCast              bool
 	CreatureStatusCast      bool
+	MonsterDummyAttack      bool
 	AreaBurst               bool
 	FixedDamage             SkillFixedDamage
 	RatioDamage             SkillRatioDamage
@@ -201,6 +202,7 @@ func compactSkill(row SkillRow) residentSkill {
 		OffensiveStagePinned:    row.OffensiveStagePinned,
 		StatusCast:              row.StatusCast,
 		CreatureStatusCast:      row.CreatureStatusCast,
+		MonsterDummyAttack:      row.MonsterDummyAttack,
 		AreaBurst:               row.AreaBurst,
 		FixedDamage:             row.FixedDamage,
 		RatioDamage:             row.RatioDamage,
@@ -325,6 +327,7 @@ func (r residentSkill) value() SkillRow {
 		OffensiveStagePinned:    r.OffensiveStagePinned,
 		StatusCast:              r.StatusCast,
 		CreatureStatusCast:      r.CreatureStatusCast,
+		MonsterDummyAttack:      r.MonsterDummyAttack,
 		AreaBurst:               r.AreaBurst,
 		FixedDamage:             r.FixedDamage,
 		RatioDamage:             r.RatioDamage,
