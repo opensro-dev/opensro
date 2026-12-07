@@ -677,6 +677,9 @@ func newGameplayPlane(
 		Holder: func(guildID int64) siege.FortressHolder {
 			return items.FortressHolder(ownedShard.ID, guildID)
 		},
+		GuildIntroduce: func(guildID int64) string {
+			return items.FortressHolderIntroduce(ownedShard.ID, guildID)
+		},
 		WarChanged: func(nowMs int64, active bool) []simulation.DivisionFrames {
 			return items.FortressWarChanged(ownedShard.ID, nowMs, active)
 		},
@@ -692,6 +695,7 @@ func newGameplayPlane(
 	items.FortressDungeonAllowed = siegeRuntime.DungeonAllowed
 	items.FortressList = siegeRuntime.FortressList
 	items.WarGuilds = siegeRuntime.WarGuilds
+	items.FortressIntroduces = siegeRuntime.HolderIntroduces
 
 	game := &gameplayPlane{
 		divisionID:    ownedShard.ID,

@@ -22,6 +22,7 @@ Subtypes this file writes:
 	0x0B  a structure's state changed (destroyed)
 	0x0F  every structure of a fortress world (the zone roster)
 	0x10  the guilds registered for the war (clear and replace)
+	0x13  port-only (#3917): the holder guilds' About texts by fortress
 	0x31/0x32  tax period on/off          0x33/0x34  request period on/off
 
 Strings are the sized narrow layout (u16 byte length, the bytes).
@@ -38,20 +39,24 @@ import (
 const OpFortressWarState uint16 = 0x3887
 
 const (
-	SubtypeFortressList      uint8 = 0x00
-	SubtypeWarSoon           uint8 = 0x01
-	SubtypeWarBegin          uint8 = 0x02
-	SubtypeWarEnds30         uint8 = 0x03
-	SubtypeWarEnds20         uint8 = 0x04
-	SubtypeWarEnds10         uint8 = 0x05
-	SubtypeWarEnd            uint8 = 0x06
-	SubtypeTaxRate           uint8 = 0x07
-	SubtypeConquest          uint8 = 0x08
-	SubtypeWarEnds1          uint8 = 0x09
-	SubtypeTowersFallen      uint8 = 0x0a
-	SubtypeStructureState    uint8 = 0x0b
-	SubtypeStructureRoster   uint8 = 0x0f
-	SubtypeWarGuildRegistry  uint8 = 0x10
+	SubtypeFortressList     uint8 = 0x00
+	SubtypeWarSoon          uint8 = 0x01
+	SubtypeWarBegin         uint8 = 0x02
+	SubtypeWarEnds30        uint8 = 0x03
+	SubtypeWarEnds20        uint8 = 0x04
+	SubtypeWarEnds10        uint8 = 0x05
+	SubtypeWarEnd           uint8 = 0x06
+	SubtypeTaxRate          uint8 = 0x07
+	SubtypeConquest         uint8 = 0x08
+	SubtypeWarEnds1         uint8 = 0x09
+	SubtypeTowersFallen     uint8 = 0x0a
+	SubtypeStructureState   uint8 = 0x0b
+	SubtypeStructureRoster  uint8 = 0x0f
+	SubtypeWarGuildRegistry uint8 = 0x10
+	// SubtypeHolderIntroduce (0x13) is port-only (#3917): the holder guilds'
+	// About texts by fortress. The v1.150 client has no case 0x13; it
+	// returns null and ignores the frame.
+	SubtypeHolderIntroduce   uint8 = 0x13
 	SubtypeTaxPeriodBegin    uint8 = 0x31
 	SubtypeTaxPeriodEnd      uint8 = 0x32
 	SubtypeRequestPeriodOpen uint8 = 0x33
@@ -212,6 +217,43 @@ is that fortress, so its SN_FORTRESS_SHOP_TAX line shows the new rate
 */
 func EncodeTaxRate3887(fortressID uint32, rate int16) []byte {
 	return wire.NewWriter(7).U8(SubtypeTaxRate).U32(fortressID).U16(uint16(rate)).Payload()
+}
+
+/*
+================
+HolderIntroduceRow
+
+One holder's About text for a fortress (#3917): the string caps itself
+at GuildIntroduceMaxChars in the editor and store, so a row rides
+whole.
+================
+*/
+type HolderIntroduceRow struct {
+	FortressID uint32
+	Introduce  string
+}
+
+/*
+================
+EncodeHolderIntroduces3887
+
+Subtype 0x13 (#3917, port-only): u8 count, then per fortress a u32 id
+and a sized About text. The list and conquest frames are unchanged, so
+older and newer clients sit side by side. Texts reach a viewer at the
+same moments holder names and crests already do (world entry and a
+conquest), never on a division push: the introduce-edit op fans out
+presence-only, and a fortress tooltip is for looking at, not watching.
+================
+*/
+func EncodeHolderIntroduces3887(rows []HolderIntroduceRow) []byte {
+	writer := wire.NewWriter(64)
+	writer.U8(SubtypeHolderIntroduce)
+	writer.U8(uint8(len(rows)))
+	for _, row := range rows {
+		writer.U32(row.FortressID)
+		writeSizedString(writer, row.Introduce)
+	}
+	return writer.Payload()
 }
 
 /*
