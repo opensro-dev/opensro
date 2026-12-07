@@ -46,7 +46,6 @@ from content import temple_talisman_import
 from content import temple_trigger_import
 from content import tomb_box_import
 from content import tomb_general_skills_import
-from content import tomb_reward_items_import
 from content import tomb_escort_cos_import
 from content import winter_event_import
 
@@ -132,10 +131,10 @@ LATER_LAYERS = (
 	# v1.150: its eight sets stage from the pinned VSRO client whenever the
 	# build names it (#5009); the tomb switch decides at boot what casts.
 	("tombGeneralSkills", tomb_general_skills_import.add_tomb_general_skills),
-	# The Qin-Shi tomb quests' reward rings (#6011): SRO_QINSHI_TOMB
-	# stages the two degree-10 rings Baekryoung step 17 pays, in their
-	# own item shard in the tomb band.
-	("tombRewardItems", tomb_reward_items_import.add_tomb_reward_items),
+	# No tomb reward-items layer: Baekryoung step 17's two rings are
+	# ordinary degree-10 accessories the cap110 items step already
+	# stages in itemdata_110000.txt, and one codename has one owner.
+	# A second stager here refused every build (#6011).
 	# The Qin-Shi capture escorts' kinds (#5998): SRO_QINSHI_TOMB stages
 	# the three follower kinds the Baekryoung capture and escort steps
 	# raise, from the pinned VSRO client, in the next tomb band
