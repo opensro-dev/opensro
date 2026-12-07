@@ -90,9 +90,6 @@ func publicRules(items *action.Runtime) publicstats.RulesResponse {
 	// The boot refuses a malformed unique tuning, so the zero values here
 	// are what a running shard with the settings empty means.
 	uniqueLootDegree, uniqueSealChances, _ := progression.UniqueTuningFromEnv()
-	// Boot refuses a malformed SRO_SEAL_PITY before this page serves,
-	// so the error cannot reach here; a bad value reads as off.
-	sealPityRule, _ := progression.SealPityFromEnv()
 	silkRate, _ := action.BetaSilkFromEnv()
 	silkActiveOnly, _ := action.BetaSilkActiveOnlyFromEnv()
 	earnedTradable, _ := action.EarnedSilkTradableFromEnv()
@@ -361,10 +358,7 @@ func publicRules(items *action.Runtime) publicstats.RulesResponse {
 				Native: "Degree-9 Seal of Sun gear almost never drops from monsters.",
 				Now:    fmt.Sprintf("It drops from monsters of level 76 to 90 at up to %d times its original chance, but never wider than the Moon class, so a Sun stays about twice as rare as a Moon.", progression.SunRateFromEnv().MassMultiplier()),
 				Why:    "Owner-approved for the beta so the top seal enters the economy from hunting; shops never sell it, and the original chance returns with one setting."},
-			{Flag: progression.EnvSealPity, On: sealPityRule.ForcesDrops(),
-				Native: "A seal drops only when its own roll wins; dry spells run as long as luck runs.",
-				Now:    "Every hunted kill is worth its own chance at a degree-9 Moon or Sun as progress: once your misses add up to one and a half expected drops (only kills close to your level count), the next monster of a tier you are owed pays that Moon or Sun itself, at most one of each per day, and the count starts again.",
-				Why:    "Owner decision 2026-10-27 (#1690), so a long dry spell at the top tier ends in a drop the player earned; the original luck returns with one setting."},
+			sealPityPublicRule(),
 			{Flag: progression.EnvWinterSummonBalance, On: progression.WinterSummonBalanceFromEnv().On,
 				Native: "Each Snow Slave hunt completed summons 40 White Knights, one per point from level 20 to 100, standing until the event ends and piling on points still held; each loots as a full unique.",
 				Now:    "Knights land on the 20 points of levels 60 to 100, never on a point whose last knight or Princess still stands, and stay an hour (a Princess two). A White Knight loots as a champion with one more pass, drops one or two snow flakes, and pays a unique's special items on one kill in ten; a Princess keeps a unique's loot, its special items on one kill in two. The hunt's goal counts at least 20 players, or the day's average if more.",
