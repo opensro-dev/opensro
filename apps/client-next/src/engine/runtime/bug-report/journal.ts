@@ -470,9 +470,10 @@ when the engine itself wrote it (ENGINE_ERRORS), and only the stack's
 own frames (stackFrames: script path, line and column). foreign marks a
 failure whose stack names none of the page's scripts but ran code from
 somewhere else (an extension, eval'd or other-origin code): the live
-stack overflows of #3425 / #3684 were all of that kind, and they file
-under their own code (contracts/network uncaughtIncidentCode) so triage never chases them
-as ours.
+stack overflows of #3425 / #3684 were all of that kind. A proven foreign
+failure files no incident at all (recordError): it filed under its own
+code for a while (#5166) and still filled the incident history with
+hundreds of rows nobody could act on.
 ================
 */
 export interface UncaughtFailure {
@@ -569,9 +570,6 @@ export function createJournal( canvas: HTMLCanvasElement, options: JournalOption
 	// signature -> the failure's first throw, its count and its last time.
 	let keptErrors = new Map<string, JournalEvent>();
 	let overflowRepeats = new Map<string, number>(), overflowFiled = new Set<string>();
-	// Signatures of proven foreign failures already filed as incidents;
-	// bounded like the kept errors, and the journal's only trace of them.
-	let foreignFiled = new Set<string>();
 
 	/*
 	================
@@ -630,25 +628,19 @@ export function createJournal( canvas: HTMLCanvasElement, options: JournalOption
 	A ring failure is still counted, and one that reaches
 	STORM_FILE_REPEATS files its incident late: a storm that begins in a
 	session already carrying eight failures must not read as silence
-	(#3684). A proven foreign failure (uncaughtFailure) files its
-	incident under its own code and is kept nowhere: an extension's
-	storm is not the client's failure to count (#5166).
-	================
+	(#3684). A proven foreign failure (uncaughtFailure) files nothing
+	and is kept nowhere: an extension's storm is not the client's
+	failure to report or to count (#5166).
+================
 	*/
 	function recordError( error: unknown, fallback: string, source?: ErrorSource ) {
 		const fields = errorEventFields( error, fallback, scriptPaths(), source ),
 			signature = errorSignature( fields ),
 			atMs = performance.now();
-		// Proven foreign: the incident files once, under its own code,
-		// and the journal keeps none of it (#5166).
+		// Proven foreign: not the client's failure - nothing files and
+		// the journal keeps none of it (#5166).
 		const failure = uncaughtFailure( error, fields.frames, fields.foreign );
-		if ( failure.foreign ) {
-			if ( !foreignFiled.has( signature ) && foreignFiled.size < MAX_KEPT_ERRORS ) {
-				foreignFiled.add( signature );
-				options.firstError?.( failure );
-			}
-			return;
-		}
+		if ( failure.foreign ) return;
 		const kept = keptErrors.get( signature );
 		if ( kept ) {
 			keptErrors.set( signature, { ...kept, count: Number( kept.count ) + 1, lastAtMs: atMs } );
