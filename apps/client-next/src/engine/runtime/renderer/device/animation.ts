@@ -72,6 +72,12 @@ const STREAM_BYTES = 8 * MIB;
 // The Configuration uniform of animation-shader.ts and its node count word.
 const CONFIGURATION_BYTES = 48;
 const CONFIGURATION_NODES = 0;
+// The data of a plan whose packed bytes the GPU buffer now holds: the
+// CPU keeps the plan's metadata (index, eligibility, nodes) and rebuilds
+// the bytes only if the set is admitted again after retiring. Identity
+// marks the light plan; a real plan for zero clips is indistinguishable
+// by length alone.
+const NO_PLAN_DATA = new Float32Array( 0 );
 
 type Sample = CharacterGpuSample;
 type AnimationRequest = GpuBonesRequest;
@@ -197,6 +203,25 @@ function validLayer( layer: Sample["layers"][number] ): boolean {
 
 /*
 ================
+lightClipPlan / lightSkeletonPlan
+
+A plan without its packed bytes (NO_PLAN_DATA): everything the CPU
+reads after the upload - the clip index and eligibility, the skeleton
+configurations - over none of the bulk. The retained per-body source in
+latestClipPlans keeps its bytes: a catalog extension packs against
+them. Any other plan the caches hold is light once its buffer exists.
+================
+*/
+function lightClipPlan( plan: GpuClipPlan ): GpuClipPlan {
+	return { data: NO_PLAN_DATA, nodes: plan.nodes, index: plan.index, eligible: plan.eligible };
+}
+
+function lightSkeletonPlan( plan: GpuSkeletonPlan ): GpuSkeletonPlan {
+	return { data: NO_PLAN_DATA, configurations: plan.configurations };
+}
+
+/*
+================
 createGpuAnimationResources
 
 Device owns every GPU reference. Geometry owns output palettes; this owner
@@ -281,7 +306,10 @@ export function createGpuAnimationResources( device: GPUDevice, retire: Retire =
 	*/
 	function clipPlanFor( clips: readonly CharacterClip[] ): GpuClipPlan | null {
 		let plan = clipPlans.get( clips );
-		if ( plan !== undefined ) return plan;
+		// A light plan (its bytes uploaded, then given up) rebuilds when a
+		// caller needs the bytes again: an admission after retirement.
+		if ( plan && plan.data !== NO_PLAN_DATA ) return plan;
+		if ( plan === null ) return null;
 		const first = clips[0];
 		plan = createGpuClipPlan( clips, first ? latestClipPlans.get( first ) : undefined );
 		clipPlans.set( clips, plan );
@@ -296,10 +324,10 @@ export function createGpuAnimationResources( device: GPUDevice, retire: Retire =
 	*/
 	function skeletonPlanFor( model: CharacterModel, clipNodes: number ): GpuSkeletonPlan | null {
 		let plan = skeletonPlans.get( model );
-		if ( plan === undefined ) {
-			plan = createGpuSkeletonPlan( model, clipNodes );
-			skeletonPlans.set( model, plan );
-		}
+		if ( plan && plan.data !== NO_PLAN_DATA ) return plan;
+		if ( plan === null ) return null;
+		plan = createGpuSkeletonPlan( model, clipNodes );
+		skeletonPlans.set( model, plan );
 		return plan;
 	}
 
@@ -376,6 +404,12 @@ export function createGpuAnimationResources( device: GPUDevice, retire: Retire =
 		};
 		clipSets.set( model.clips, clips );
 		staticBytes += clips.bytes;
+		// The bytes live in the GPU buffer now; the CPU copies in this set
+		// and the plan cache keep only the metadata. The latest-plan
+		// source keeps its bytes for the next catalog extension.
+		const light = lightClipPlan( plan );
+		clips.plan = light;
+		clipPlans.set( model.clips, light );
 		return clips;
 	}
 
@@ -425,6 +459,9 @@ export function createGpuAnimationResources( device: GPUDevice, retire: Retire =
 		clips.refs++;
 		models.set( model, entry );
 		staticBytes += entry.bytes;
+		// The skeleton bytes are in the model's buffer; keep the cached
+		// plan's configurations only.
+		skeletonPlans.set( model, lightSkeletonPlan( skeletonPlan ) );
 		return entry;
 	}
 
@@ -784,6 +821,10 @@ export function createGpuAnimationResources( device: GPUDevice, retire: Retire =
 				clipSets: clipSets.size,
 				streams: streams.size,
 				skeletons: skeletal.skeletons,
+				// CPU bytes held in live clip sets' plan data: zero since
+				// the sets keep metadata only (their buffers hold the
+				// bytes); a regression here is retained plan bulk.
+				clipPlanBytes: [ ...clipSets.values() ].reduce( ( sum, set ) => sum + set.plan.data.byteLength, 0 ),
 				staticBytes,
 				streamBytes,
 				boneBytes: skeletal.boneBytes,

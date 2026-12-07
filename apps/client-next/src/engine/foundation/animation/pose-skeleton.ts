@@ -80,8 +80,13 @@ createPoseSkeleton
 */
 export function createPoseSkeleton( model: CharacterModel, local: LocalPose, rotator: BoneRotator ) {
 	const nodes = model.nodes.length;
-	const locals = model.nodes.map( () => new Float32Array( MATRIX_FLOATS ) ),
-		globals = model.nodes.map( () => new Float32Array( MATRIX_FLOATS ) );
+	// One packed array per family, a view per node (pose-local.ts packs
+	// the same way): one matrix array per node was two of the five
+	// per-node allocations in pose creation (2026-12-07 heap window).
+	const localData = new Float32Array( nodes * MATRIX_FLOATS ),
+		globalData = new Float32Array( nodes * MATRIX_FLOATS );
+	const locals = model.nodes.map( ( _, n ) => localData.subarray( n * MATRIX_FLOATS, (n + 1) * MATRIX_FLOATS ) ),
+		globals = model.nodes.map( ( _, n ) => globalData.subarray( n * MATRIX_FLOATS, (n + 1) * MATRIX_FLOATS ) );
 	const order = parentFirstOrder( model ), chain = new Int32Array( nodes );
 	const animatedLocal = new Uint8Array( nodes ), changedGlobal = new Uint8Array( nodes );
 	const ready = new Uint8Array( nodes );

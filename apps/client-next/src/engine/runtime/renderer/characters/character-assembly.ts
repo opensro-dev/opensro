@@ -185,6 +185,15 @@ export function assembleCharacter(
 	parts: readonly CharacterAttachment[],
 	source: ReadonlyMap<string, Source>
 ): { model: CharacterModel; images: WorldTexture[]; } {
+	// No parts: the assembly draws the body exactly. Give it its own model
+	// object but the body's own topology arrays: plan caches (palette
+	// bindings, compiled graph images) key on those arrays, and a copy per
+	// assembly recompiled the graph image for every effect instance over
+	// the same body (2026-12-07 heap window: the engine's largest
+	// allocation source).
+	if ( !parts.length ) {
+		return { model: { ...body.model }, images: [ ...body.images ] };
+	}
 	const assembly = createAssembly( body, parts );
 	for ( const part of parts ) {
 		const resource = source.get( part.model );

@@ -258,18 +258,24 @@ export function createGeometryStreams( ports: StreamPorts ) {
 		/*
 		================
 		writeVertices
+
+		An interleaved overwrite (the cloth solvers' per-frame write):
+		the caller's words upload as they are, with no staging through
+		the mirror. A partial write still composes into the mirror, so a
+		later position update (which preserves the attributes it does
+		not rewrite) sees it. A write covering the whole draw replaces
+		every attribute, so the mirror has nothing left to preserve and
+		is given up; a position update after one is refused like a
+		static draw's.
 		================
 		*/
 		writeVertices( draw: GeometryDraw, base: number, vertices: Float32Array ) {
-			const mirror = registry.metadata.get( draw )?.vertices;
-			if ( !mirror ) throw Error( "Geometry was uploaded without dynamicVertices" );
-			checkVertexWrite( base, vertices, mirror.length );
-			mirror.set( vertices, base * VERTEX_FLOATS );
-			stores.writeStream(
-				draw.vertices,
-				vertexOffset( draw, base ),
-				mirror.subarray( base * VERTEX_FLOATS, base * VERTEX_FLOATS + vertices.length )
-			);
+			const meta = registry.metadata.get( draw );
+			if ( !meta?.dynamic ) throw Error( "Geometry was uploaded without dynamicVertices" );
+			checkVertexWrite( base, vertices, meta.vertexFloats );
+			stores.writeStream( draw.vertices, vertexOffset( draw, base ), vertices );
+			if ( base === 0 && vertices.length === meta.vertexFloats ) meta.vertices = undefined;
+			else if ( meta.vertices ) meta.vertices.set( vertices, base * VERTEX_FLOATS );
 		},
 		/*
 		================

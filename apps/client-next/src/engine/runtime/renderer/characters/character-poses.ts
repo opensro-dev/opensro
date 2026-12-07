@@ -55,6 +55,9 @@ const NEVER_SAMPLED = -1;
 
 type OwnedPose = {
 	model: string;
+	// The model object the evaluator was built for; a later model over
+	// the same topology arrays reuses it (reusablePose).
+	source: CharacterModel;
 	pose: CharacterPose;
 	lod: ReturnType<typeof createPoseLod>;
 	clips: CharacterModel["clips"];
@@ -198,7 +201,7 @@ export function createCharacterPoses(
 	// The pose each actor of the frame being prepared already resolved to.
 	// A body is asked once to draw and once more by every effect it holds.
 	let framePosed: Map<CharacterActor, CharacterPose> | null = null;
-	let poseRequests = 0, poseEvaluations = 0, poseSharingHits = 0, poseCreations = 0;
+	let poseRequests = 0, poseEvaluations = 0, poseSharingHits = 0, poseCreations = 0, poseReuses = 0;
 	// CPU pose evaluations of owned evaluators that have since retired. The
 	// stats add the live ones, so cpuEvaluations only grows: a measurement
 	// window may subtract two readings even when peers leave or change model.
@@ -244,19 +247,47 @@ export function createCharacterPoses(
 
 	/*
 	================
+	reusablePose
+
+	Whether state's evaluator serves model: it was built from the model's
+	own skeleton and primitive list (part-less assemblies share their
+	body's), and the admitted catalogue is model's or a prefix of it, so
+	the ordinary tail admission below completes it.
+	================
+	*/
+	function reusablePose( state: OwnedPose, model: CharacterModel ): boolean {
+		if ( state.source.nodes !== model.nodes || state.source.primitives !== model.primitives ) return false;
+		if ( state.clips === model.clips ) return true;
+		if ( model.clips.length < state.clips.length ) return false;
+		for ( let index = 0; index < state.clips.length; index++ ) {
+			if ( model.clips[index] !== state.clips[index] ) return false;
+		}
+		return true;
+	}
+
+	/*
+	================
 	ownedPose
 
 	The actor's own evaluator for model: a new one when it has none or its
-	model changed, its clip catalogue extended to model's. Returns whether
-	the catalogue changed.
+	model changed incompatibly, its clip catalogue extended to model's.
+	Returns whether the catalogue changed. A model change over the same
+	topology (a staged effect's or part-less assembly's new id) keeps the
+	evaluator and its samples instead of recreating them.
 	================
 	*/
 	function ownedPose( actor: CharacterActor, model: CharacterModel ): { state: OwnedPose; catalogChanged: boolean; } {
 		let state = ownedPoses.get( actor.gid );
+		if ( state && state.model !== actor.model && reusablePose( state, model ) ) {
+			state.model = actor.model;
+			state.source = model;
+			poseReuses++;
+		}
 		if ( !state || state.model !== actor.model ) {
 			if ( state ) retireOwned( state );
 			state = {
 				model: actor.model,
+				source: model,
 				pose: createCharacterPose( model, planCaches.nodeChannels ),
 				lod: createPoseLod(),
 				clips: model.clips
@@ -637,6 +668,7 @@ export function createCharacterPoses(
 				poseEvaluations =
 				poseSharingHits =
 				poseCreations =
+				poseReuses =
 					0;
 			framePoses = new Map();
 			framePosed = new Map();
@@ -774,6 +806,7 @@ export function createCharacterPoses(
 				poseEvaluations,
 				poseSharingHits,
 				poseCreations,
+				poseReuses,
 				liveOwnedCpuEvaluations,
 				cpuEvaluations: retiredCpuEvaluations + liveOwnedCpuEvaluations,
 				cpuReasons,

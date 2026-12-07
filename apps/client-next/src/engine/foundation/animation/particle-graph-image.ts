@@ -223,6 +223,11 @@ export const SLOT_RELEASED = 4;
 export const SLOT_SNAPSHOT = 8;
 // The identity's diagonal words.
 const DIAGONAL = [ 0, 5, 10, 15 ] as const;
+// The bits of 1.0 as a single-precision float: identity diagonals and
+// the root's unit scale write it directly, no conversion needed.
+const FLOAT_ONE_BITS = 0x3f800000;
+// Bytes in one single-precision float word (the f32Bits scratch).
+const FLOAT_BYTES = 4;
 
 /*
 ================
@@ -241,21 +246,69 @@ export interface ParticleGraphImage {
 ================
 Writer
 
-The plan words being laid out: fixed records first, tables appended.
+The plan words being laid out in their final typed storage: fixed
+records first, tables appended. The scratch is two views of one word,
+so reading a float's bits through it allocates nothing; it belongs to
+the writer because a layout pass is synchronous and never re-enters
+another.
 ================
 */
-type Writer = { words: number[]; };
+type Writer = {
+	words: Uint32Array;
+	length: number;
+	scratchFloat: Float32Array;
+	scratchBits: Uint32Array;
+};
+
+// Words a fresh writer holds before it grows. Growth doubles, so the
+// largest authored graphs (tens of thousands of words) cost a few
+// copies of the final size, never a per-word allocation.
+const INITIAL_WORDS = 8192;
+
+/*
+================
+createWriter
+
+A fresh layout pass over no words.
+================
+*/
+function createWriter(): Writer {
+	const scratch = new ArrayBuffer( FLOAT_BYTES );
+	return {
+		words: new Uint32Array( INITIAL_WORDS ),
+		length: 0,
+		scratchFloat: new Float32Array( scratch ),
+		scratchBits: new Uint32Array( scratch )
+	};
+}
+
+/*
+================
+grow
+
+Room for count more words at the end, doubling the storage.
+================
+*/
+function grow( writer: Writer, count: number ): void {
+	const needed = writer.length + count;
+	if ( needed <= writer.words.length ) return;
+	let capacity = writer.words.length * 2;
+	while ( capacity < needed ) capacity *= 2;
+	const words = new Uint32Array( capacity );
+	words.set( writer.words.subarray( 0, writer.length ) );
+	writer.words = words;
+}
 
 /*
 ================
 f32Bits
 
-A float's single-precision bits. Images are written once per model, so
-the conversion's buffer is not shared module state.
+A float's single-precision bits, read through the writer's scratch.
 ================
 */
-function f32Bits( value: number ): number {
-	return new Uint32Array( new Float32Array( [ value ] ).buffer )[0]!;
+function f32Bits( writer: Writer, value: number ): number {
+	writer.scratchFloat[0] = value;
+	return writer.scratchBits[0]!;
 }
 
 /*
@@ -275,8 +328,9 @@ floats at the end of the image; their offset.
 ================
 */
 function append( writer: Writer, values: readonly number[] ): number {
-	const at = writer.words.length;
-	for ( const value of values ) writer.words.push( f32Bits( value ) );
+	const at = writer.length;
+	grow( writer, values.length );
+	for ( const value of values ) writer.words[writer.length++] = f32Bits( writer, value );
 	return at;
 }
 
@@ -286,8 +340,9 @@ appendInts
 ================
 */
 function appendInts( writer: Writer, values: readonly number[] ): number {
-	const at = writer.words.length;
-	for ( const value of values ) writer.words.push( i32Bits( value ) );
+	const at = writer.length;
+	grow( writer, values.length );
+	for ( const value of values ) writer.words[writer.length++] = i32Bits( value );
 	return at;
 }
 
@@ -299,8 +354,9 @@ count zero words at the end of the image; their offset.
 ================
 */
 function reserve( writer: Writer, count: number ): number {
-	const at = writer.words.length;
-	for ( let i = 0; i < count; i++ ) writer.words.push( 0 );
+	const at = writer.length;
+	grow( writer, count );
+	writer.length += count;
 	return at;
 }
 
@@ -370,7 +426,7 @@ function writeVectors( writer: Writer, vectors: readonly ParticleVectorCommand[]
 		const kind = op.name === "SetPosition" ? VK_POSITION : op.name === "SetVelocity" ? VK_VELOCITY : VK_FORCE;
 		writer.words[to + V_KIND] = kind;
 		writer.words[to + V_FLAGS] = op.flags;
-		for ( let i = 0; i < VECTOR3; i++ ) writer.words[to + V_VALUE + i] = f32Bits( op.value[i]! );
+		for ( let i = 0; i < VECTOR3; i++ ) writer.words[to + V_VALUE + i] = f32Bits( writer, op.value[i]! );
 		writer.words[to + V_FRAMES] = frameTable( writer, membershipTable( op.frames ) );
 	}
 	return at;
@@ -394,9 +450,9 @@ function writeProgram( writer: Writer, program: ParticleProgram | undefined ): n
 	let mask = 0;
 	for ( const frame of program.scaleFrames ?? [] ) mask |= 1 << frame;
 	words[at + P_SCALE_FRAMES] = mask;
-	words[at + P_ATTRACTION] = f32Bits( program.attraction ?? 0 );
+	words[at + P_ATTRACTION] = f32Bits( writer, program.attraction ?? 0 );
 	const vector3 = ( field: number, value: readonly number[] | undefined ) => {
-		for ( let i = 0; value && i < VECTOR3; i++ ) words[at + field + i] = f32Bits( value[i]! );
+		for ( let i = 0; value && i < VECTOR3; i++ ) words[at + field + i] = f32Bits( writer, value[i]! );
 	};
 	vector3( P_SPHERE, program.sphere );
 	vector3( P_CONE, program.cone );
@@ -536,7 +592,7 @@ function writeEmitter( writer: Writer, plan: ParticleGraphPlan, n: number ): voi
 		[ E_ROTATION_COUNT, def.rotations.length ]
 	];
 	for ( const [field, value] of ints ) words[record + field] = i32Bits( value );
-	words[record + E_EMIT_RATE] = f32Bits( emission?.rate ?? 0 );
+	words[record + E_EMIT_RATE] = f32Bits( writer, emission?.rate ?? 0 );
 	writeTables( writer, plan, n, record );
 }
 
@@ -591,7 +647,7 @@ function stateLayout( plan: ParticleGraphPlan ): StateLayout {
 writeHeader
 ================
 */
-function writeHeader( words: number[], plan: ParticleGraphPlan, layout: StateLayout ): void {
+function writeHeader( words: Uint32Array, plan: ParticleGraphPlan, layout: StateLayout ): void {
 	const header: [number, number][] = [
 		[ PLAN_EMITTERS, plan.graph.length ],
 		[ PLAN_TOTAL, plan.total ],
@@ -617,7 +673,7 @@ setIdentity
 ================
 */
 function setIdentity( state: Uint32Array, at: number ): void {
-	for ( const d of DIAGONAL ) state[at + d] = f32Bits( 1 );
+	for ( const d of DIAGONAL ) state[at + d] = FLOAT_ONE_BITS;
 }
 
 /*
@@ -648,7 +704,7 @@ function initialState( plan: ParticleGraphPlan, layout: StateLayout ): Uint32Arr
 	state[root + SL_FLAGS] = SLOT_OCCUPIED | SLOT_ALIVE;
 	state[root + SL_PARENT] = ROOT_SLOT;
 	for ( const block of [ SL_MATRIX, SL_DELTA, SL_LOCAL, SL_SHAPE, SL_ROTATION ] ) setIdentity( state, root + block );
-	for ( let axis = 0; axis < VECTOR3; axis++ ) state[root + SL_SCALE + axis] = f32Bits( 1 );
+	for ( let axis = 0; axis < VECTOR3; axis++ ) state[root + SL_SCALE + axis] = FLOAT_ONE_BITS;
 	return state;
 }
 
@@ -661,11 +717,11 @@ image carries every table the kernel reads, so a plan is uploaded once.
 ================
 */
 export function createParticleGraphImage( plan: ParticleGraphPlan ): ParticleGraphImage {
-	const layout = stateLayout( plan ), writer: Writer = { words: [] };
+	const layout = stateLayout( plan ), writer = createWriter();
 	reserve( writer, PLAN_HEADER + plan.graph.length * EMITTER_WORDS );
 	writeHeader( writer.words, plan, layout );
 	for ( let n = 0; n < plan.graph.length; n++ ) writeEmitter( writer, plan, n );
-	return { plan: Uint32Array.from( writer.words ), state: initialState( plan, layout ), horizon: plan.horizon };
+	return { plan: writer.words.slice( 0, writer.length ), state: initialState( plan, layout ), horizon: plan.horizon };
 }
 
 /*

@@ -17,6 +17,8 @@ import {
 	type ClipTimelineCache
 } from "./animation-timelines";
 import { paletteBindings } from "./palette-bindings";
+import { createParticleGraphImage, type ParticleGraphImage } from "./particle-graph-image";
+import { createParticleGraphPlan } from "./particle-graph-plan";
 import { CLOTH_STREAM_WORDS, clothStreamJoints, clothStreamSlots } from "./cloth-stream";
 import type { CharacterModel } from "@/engine/contracts/character";
 import type { NativeTexture } from "@/engine/contracts/texture";
@@ -76,7 +78,7 @@ CharacterPlanCaches
 What a render plan derives from a model's immutable parts, owned by the
 character renderer: per-clip timeline charges and channel-by-node indexes
 (every pose of the renderer shares the clip's one), per-primitive-list
-palette bindings, and per-cloth-piece stream slots and the palette entries
+palette bindings, compiled particle graph images, and per-cloth-piece stream slots and the palette entries
 they read. Admitting a clip keeps a model's primitive list, and with it
 each primitive's cloth data and mesh, which an assembly shares with every
 other wearer of the part (characters.ts assembly spreads the part's
@@ -89,6 +91,13 @@ export type CharacterPlanCaches = {
 	readonly timelines: ClipTimelineCache;
 	readonly nodeChannels: ClipNodeChannelCache;
 	readonly bindings: WeakMap<CharacterModel["primitives"], ReturnType<typeof paletteBindings>>;
+	// Compiled particle graph images by (authored graph, primitive list):
+	// the plan an image is written from depends on both, so neither alone
+	// may key it.
+	readonly graphImages: WeakMap<
+		NonNullable<CharacterModel["particleGraph"]>,
+		WeakMap<CharacterModel["primitives"], ParticleGraphImage>
+	>;
 	readonly clothSlots: WeakMap<ClothData, Int32Array>;
 	// With the mesh they were read from: the entries depend on it too.
 	readonly clothJoints: WeakMap<
@@ -106,10 +115,56 @@ export function createCharacterPlanCaches(): CharacterPlanCaches {
 		timelines: createClipTimelineCache(),
 		nodeChannels: new WeakMap(),
 		bindings: new WeakMap(),
+		graphImages: new WeakMap(),
 		clothSlots: new WeakMap(),
 		clothJoints: new WeakMap()
 	};
 }
+/*
+================
+cacheGraphImage
+
+Remember a compiled graph image under its (graph, topology) pair.
+================
+*/
+function cacheGraphImage(
+	caches: CharacterPlanCaches,
+	model: CharacterModel,
+	image: ParticleGraphImage
+): void {
+	let byTopology = caches.graphImages.get( model.particleGraph! );
+	if ( !byTopology ) {
+		byTopology = new WeakMap();
+		caches.graphImages.set( model.particleGraph!, byTopology );
+	}
+	byTopology.set( model.primitives, image );
+}
+
+/*
+================
+characterGraphImage
+
+A model's compiled particle graph image: the plan it is written from
+depends on the authored graph and on the primitive list, so the caches
+key it by both, and every plan over the same pair compiles it once.
+Assemblies that borrow a body's topology (characters.ts) name the same
+pair and so share the one image; their instances still start from its
+state template independently (particle-graphs.ts copies it per graph).
+Without caches the caller compiles its own, as before.
+================
+*/
+export function characterGraphImage(
+	model: CharacterModel,
+	caches?: CharacterPlanCaches
+): ParticleGraphImage | undefined {
+	if ( !model.particleGraph ) return undefined;
+	const cached = caches?.graphImages.get( model.particleGraph )?.get( model.primitives );
+	if ( cached ) return cached;
+	const image = createParticleGraphImage( createParticleGraphPlan( model.particleGraph, model.primitives ) );
+	if ( caches ) cacheGraphImage( caches, model, image );
+	return image;
+}
+
 /*
 ================
 characterClothSlots
