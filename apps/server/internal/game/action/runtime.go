@@ -407,6 +407,10 @@ type Runtime struct {
 	// Fortresses is the fortress occupation and war-mode authority
 	// (ConfigurePortals installs it from siegefortress.txt).
 	Fortresses *fortress.Authority
+	// FortressRewardRows is the operator's war-end reward table by
+	// fortress (ConfigureFortressRewards, fortress_reward.go), installed
+	// only while SRO_FORTRESS_WAR_REWARD is on. Nil pays nothing.
+	FortressRewardRows map[uint32][]FortressRewardRow
 	// fortressForges are the forge rows by fortress and item
 	// (loadFortressForges, set by ConfigurePortals; fortress_production.go
 	// prices orders).
@@ -1153,6 +1157,12 @@ type Runtime struct {
 	// fixed skill-EXP reward paid as the server names it (the Battle Arena
 	// result): the growth rates never scale it. Nil pays no such reward.
 	GrantFixedSkillExperience func(character *enterworld.Character, skillExp int64) ([]wire.Frame, bool)
+
+	// GrantFixedExperience is the stat authority's door-free grant of a
+	// fixed EXP reward paid as the server names it (the fortress war-end
+	// reward): the growth rates never scale it. Call it from inside
+	// Dependencies.Update. Nil pays no such reward.
+	GrantFixedExperience func(character *enterworld.Character, exp int64) ([]wire.Frame, bool)
 
 	// RefundExperience is the stat authority's door-free refund of EXP lost
 	// at death (a resurrection's share). Unlike UpdateExperience it is not a

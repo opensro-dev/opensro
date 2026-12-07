@@ -312,6 +312,13 @@ var Settings = []Setting{
 	// the cave's monsters already ship in the hive caps. "off" is
 	// native.
 	{Env: "SRO_SIEGE_DUNGEON", NomadVar: "siege_dungeon", Default: "off"},
+	// Later-native (v1.188, #4978): at a fortress's war end the holding
+	// guild is paid from the operator's reward table beside the siege
+	// data (an item to its online master; level-scaled experience to
+	// the holder's - or its alliance's - members inside the fortress
+	// world). The table ships empty, so "off" is the baseline: a war
+	// end pays nothing. Owner, 2026-12-07: implement behind the switch.
+	{Env: "SRO_FORTRESS_WAR_REWARD", NomadVar: "fortress_war_reward", Default: "off", Origin: LaterNativeOrigin("v1.188")},
 	// Port-only, not native: AI caravan and thief agents on the Jangan -
 	// Donwhang - Hotan highway (#3650, epic #3704): server-owned
 	// Traders, Hunters and Thieves players meet, rob and hire, with the

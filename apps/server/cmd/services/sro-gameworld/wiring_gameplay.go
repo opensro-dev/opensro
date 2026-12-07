@@ -246,6 +246,15 @@ func newGameplayPlane(
 	if err := items.ConfigurePortals(devPaths.TextdataDir); err != nil {
 		return nil, fmt.Errorf("portal catalogue: %w", err)
 	}
+	// Later-native (v1.188, #4978): the fortress war-end rewards. Off
+	// reads nothing and installs nothing; on, the operator's reward
+	// table beside the siege data loads or the boot fails.
+	if action.FortressWarRewardEnabled() {
+		if err := items.ConfigureFortressRewards(devPaths.TextdataDir); err != nil {
+			return nil, fmt.Errorf("fortress war rewards: %w", err)
+		}
+		log.Infof("fortress war rewards ON (%s): the holder is paid from the configured table at each war end", action.EnvFortressWarReward)
+	}
 	// Port-only, not native: the reverse return scroll's map destinations.
 	if err := configureReverseReturnMap(items, devPaths.TextdataDir); err != nil {
 		return nil, err
