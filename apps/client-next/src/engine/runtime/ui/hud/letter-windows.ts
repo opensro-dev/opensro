@@ -9,8 +9,10 @@ MultiLetter recipient picker (CIFMultiLetter), the read window
 screen as its own popup, and the delete confirmation box. The letter
 owner (letter-hud.ts) owns the tab's state and logic and lends this
 module the state record, the text measurer, the copy lookup, the media
-root and the list's scroll geometry; the coordinator lends the frame,
-the edit painter and the layout data per draw.
+root and the list's scroll geometry for the windows' life; the frame
+primitives and the text measurer reach here through that lend (see
+LetterPaint and LetterText below). Per draw, the coordinator still
+lends the edit painter and the layout data.
 
 Every body below moved token-identically from letter-hud.ts (and ui.ts
 before it), proved with tools/move-identity.mjs; the one change is the
@@ -31,10 +33,9 @@ import {
 import { authoredRect, type AuthoredControl, type AuthoredLayout } from "@/engine/foundation/ui/authored-layout";
 import { chatScrollbar } from "@/engine/foundation/ui/chat-scrollbar";
 import { frameParts, frameRing } from "@/engine/foundation/ui/frame-ring";
+import type { GlyphStyle } from "@/engine/foundation/rendering/ui-glyphs";
 import { textBoxLines } from "@/engine/foundation/ui/text-lines";
-import * as frameDraw from "../frame/frame";
 import type { HudData, UiAuthoredFrame } from "../frame/frame-contract";
-import { createUiText } from "../text/text";
 import type { LetterState } from "./letter-hud";
 
 // The read and write windows (ifletter.txt ids 55 and 51): 439 x 271
@@ -67,23 +68,126 @@ export type LetterHudPaint = {
 
 /*
 ================
+LetterText
+
+The text measurer ui.ts lends the letter owner (text.ts's createUiText,
+narrowed to what the letter windows read: a run's width and a line's
+quads). The letter modules never import text.ts themselves.
+================
+*/
+export interface LetterText {
+	run( value: string, fontStyle?: number, fontIndex?: number ): { width: number; };
+	quads(
+		value: string,
+		rect: UiRect,
+		clip: UiRect,
+		color: UiQuad["color"],
+		style?: GlyphStyle
+	): UiQuad[];
+}
+
+/*
+================
+LetterMessageBox
+
+A simple message box's caption, body lines and buttons, as the frame
+owner's simpleMessageBox reads them (frame.ts's MessageBox, mirrored:
+the letter modules never import frame.ts themselves).
+================
+*/
+export interface LetterMessageBox {
+	readonly title: string;
+	readonly lines: readonly string[];
+	readonly yes: string;
+	readonly no: string;
+	readonly yesDisabled?: boolean;
+	readonly single?: "confirm" | "cancel";
+	readonly colors?: readonly UiQuad["color"][];
+	readonly position?: readonly [number, number] | null;
+}
+
+/*
+================
+LetterPaint
+
+The frame primitives ui.ts lends the letter owner for its life, through
+the coordinator's own frame.ts import: the authored widgets, the native
+page, the leaf rect and image, the window ring and the message box.
+The letter modules draw only through this lend; the market window's
+MarketPaint is the same pattern.
+================
+*/
+export interface LetterPaint {
+	authoredText(
+		frame: UiAuthoredFrame,
+		spec: {
+			node: AuthoredControl;
+			ox: number;
+			oy: number;
+			value: string;
+			clipToControl?: boolean | "clip";
+			fontStyle?: number;
+			label?: boolean;
+		}
+	): void;
+	authoredImage(
+		frame: UiAuthoredFrame,
+		spec: {
+			node: AuthoredControl;
+			ox: number;
+			oy: number;
+			path?: string;
+			fraction?: number;
+			tint?: UiQuad["color"];
+		}
+	): void;
+	authoredLabeledButton(
+		frame: UiAuthoredFrame,
+		spec: { node: AuthoredControl; ox: number; oy: number; id: string; caption: string; disabled?: boolean; }
+	): void;
+	nativePage(
+		frame: UiAuthoredFrame,
+		spec: { layout: AuthoredLayout; px: number; py: number; exclude?: readonly number[]; }
+	): void;
+	rect(
+		frame: UiAuthoredFrame,
+		spec: { r: UiRect; color: UiQuad["color"]; textureId?: string; uv?: UiRect; clip?: UiRect; }
+	): void;
+	image(
+		frame: UiAuthoredFrame,
+		spec: { r: UiRect; path: string; color?: UiQuad["color"]; uv?: UiRect; clip?: UiRect; }
+	): void;
+	beginWindow( frame: UiAuthoredFrame ): readonly [number, number, number, number];
+	endWindow(
+		frame: UiAuthoredFrame,
+		mark: readonly [number, number, number, number],
+		owner?: string,
+		source?: UiRect
+	): void;
+	simpleMessageBox( frame: UiAuthoredFrame, box: LetterMessageBox ): void;
+}
+
+/*
+================
 LetterWindowsDeps
 
 What the letter owner lends for the child windows' life: the shared
 state record, the text measurer, the copy lookup, the media root, the
-write window's body edit id, and the mailbox list's scroll geometry
-(the picker scrolls the same list).
+write window's body edit id, the mailbox list's scroll geometry
+(the picker scrolls the same list), and the coordinator's frame
+primitives (LetterPaint).
 ================
 */
 export type LetterWindowsDeps = {
 	state: LetterState;
-	text: ReturnType<typeof createUiText>;
+	text: LetterText;
 	hudCopy: ( key: string ) => string;
 	root: string;
 	bodyEdit: string;
 	visibleRows: number;
 	rowStep: number;
 	scrollTrack: number;
+	paint: LetterPaint;
 	pickerEntries: () => readonly { name: string; model: number; }[];
 };
 
@@ -98,6 +202,7 @@ record arrives from the owner.
 */
 export function createLetterWindows( deps: LetterWindowsDeps ) {
 	const { state, text, hudCopy } = deps;
+	const frameDraw = deps.paint;
 	const letterPickerEntries = deps.pickerEntries;
 	const ROOT = deps.root;
 	const LETTER_BODY_EDIT = deps.bodyEdit;
@@ -389,7 +494,7 @@ export function createLetterWindows( deps: LetterWindowsDeps ) {
 		const beginWindow = () => frameDraw.beginWindow( drawFrame );
 		const endWindow = ( mark: readonly [number, number, number, number], owner = "primary", source?: UiRect ) =>
 			frameDraw.endWindow( drawFrame, mark, owner, source );
-		const simpleMessageBox = ( box: frameDraw.MessageBox ) => frameDraw.simpleMessageBox( drawFrame, box );
+		const simpleMessageBox = ( box: LetterMessageBox ) => frameDraw.simpleMessageBox( drawFrame, box );
 		const mark = beginWindow();
 		drawFrame.controls = [];
 		blocks.push( full );

@@ -47,11 +47,9 @@ import {
 import { type AuthoredControl, type AuthoredLayout } from "@/engine/foundation/ui/authored-layout";
 import { chatScrollbar } from "@/engine/foundation/ui/chat-scrollbar";
 import { containsPoint } from "@/engine/foundation/ui/hit-test";
-import * as frameDraw from "../frame/frame";
 import type { HudData, UiAuthoredFrame } from "../frame/frame-contract";
-import { createUiText } from "../text/text";
 import { V1696_MAIL_VISIBLE_ROWS } from "./v1696-community-window";
-import { createLetterWindows, type LetterHudPaint } from "./letter-windows";
+import { createLetterWindows, type LetterHudPaint, type LetterPaint, type LetterText } from "./letter-windows";
 
 // The letter list shares the Friends list's scroll manager (ifletter.txt
 // id 30, 328 x 256): eleven 23-pixel rows. The write window's contents
@@ -128,16 +126,19 @@ export type LetterState = {
 LetterHudDeps
 
 What the coordinator lends the owner for its life: the gameplay port,
-the text measurer, the copy lookup, the media root, and the two focus
+the text measurer, the copy lookup, the media root, the frame
+primitives (LetterPaint, through the coordinator's own frame.ts
+import; the owner never imports frame.ts), and the two focus
 ports the letter logic writes through (the coordinator owns focus,
 selection and the focus request; the owner never touches them).
 ================
 */
 export type LetterHudDeps = {
 	sendGameplay: ( command: GameplayCommand ) => void;
-	text: ReturnType<typeof createUiText>;
+	text: LetterText;
 	hudCopy: ( key: string ) => string;
 	root: string;
+	paint: LetterPaint;
 	focusEdit: ( id: string | null ) => void;
 	resetSelection: () => void;
 };
@@ -152,6 +153,7 @@ the tab logic, then the painters the coordinator calls per frame.
 */
 export function createLetterHud( deps: LetterHudDeps ) {
 	const { sendGameplay, text, hudCopy, focusEdit, resetSelection } = deps;
+	const frameDraw = deps.paint;
 	const ROOT = deps.root;
 	let view: UiView | null = null;
 
@@ -189,6 +191,7 @@ export function createLetterHud( deps: LetterHudDeps ) {
 		text,
 		hudCopy,
 		root: ROOT,
+		paint: deps.paint,
 		bodyEdit: LETTER_BODY_EDIT,
 		pickerEntries: letterPickerEntries,
 		visibleRows: LETTER_VISIBLE_ROWS,

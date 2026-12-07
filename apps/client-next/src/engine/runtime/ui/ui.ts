@@ -2353,6 +2353,7 @@ export function createUi( ports: UiPorts ) {
 		text,
 		hudCopy,
 		root: ROOT,
+		paint: frameDraw,
 		focusEdit: ( id: string | null ) => {
 			focus = id;
 			focusRequest = { id, revision: ++focusRevision, caret: 0 };

@@ -53,6 +53,11 @@
 		},
 		{
 			"consumer": "src/engine/foundation/ui/text-lines.ts",
+			"provider": "src/engine/runtime/ui/hud/letter-windows.ts",
+			"functions": ["callback:textBoxLines:2"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/text-lines.ts",
 			"provider": "src/engine/runtime/ui/frame/frame.ts",
 			"functions": ["measure", "callback:messageBoxLines:1"]
 		},
@@ -6806,6 +6811,258 @@
 			"function": "draw",
 			"kind": "callback",
 			"reason": "main-popup-hud.ts calls text.quads, which ui.ts lends it (through its deps, the frame or the HUD view); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/letter-hud.ts",
+			"expression": "sendGameplay",
+			"function": "letterSendDraft",
+			"kind": "callback",
+			"reason": "letter-hud.ts calls sendGameplay, which ui.ts lends it through its deps (LetterHudDeps); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/letter-hud.ts",
+			"expression": "focusEdit",
+			"function": "letterSendDraft",
+			"kind": "callback",
+			"reason": "letter-hud.ts calls focusEdit, which ui.ts lends it through its deps (LetterHudDeps); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/letter-hud.ts",
+			"expression": "sendGameplay",
+			"function": "letterActivate",
+			"kind": "callback",
+			"reason": "letter-hud.ts calls sendGameplay, which ui.ts lends it through its deps (LetterHudDeps); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/letter-hud.ts",
+			"expression": "focusEdit",
+			"function": "letterActivate",
+			"kind": "callback",
+			"reason": "letter-hud.ts calls focusEdit, which ui.ts lends it through its deps (LetterHudDeps); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/letter-hud.ts",
+			"expression": "resetSelection",
+			"function": "letterActivate",
+			"kind": "callback",
+			"reason": "letter-hud.ts calls resetSelection, which ui.ts lends it through its deps (LetterHudDeps); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/letter-hud.ts",
+			"expression": "hudCopy",
+			"function": "letterTimeText",
+			"kind": "callback",
+			"reason": "letter-hud.ts calls hudCopy, which ui.ts lends it through its deps (LetterHudDeps); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/letter-hud.ts",
+			"expression": "frameDraw.authoredText",
+			"function": "authoredText",
+			"kind": "callback",
+			"reason": "letter-hud.ts calls frameDraw.authoredText, the frame primitives ui.ts lends it through its deps (LetterPaint, bound locally as frameDraw); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/letter-hud.ts",
+			"expression": "frameDraw.authoredImage",
+			"function": "authoredImage",
+			"kind": "callback",
+			"reason": "letter-hud.ts calls frameDraw.authoredImage, the frame primitives ui.ts lends it through its deps (LetterPaint, bound locally as frameDraw); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/letter-hud.ts",
+			"expression": "frameDraw.authoredLabeledButton",
+			"function": "authoredLabeledButton",
+			"kind": "callback",
+			"reason": "letter-hud.ts calls frameDraw.authoredLabeledButton, the frame primitives ui.ts lends it through its deps (LetterPaint, bound locally as frameDraw); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/letter-hud.ts",
+			"expression": "frameDraw.nativePage",
+			"function": "nativePage",
+			"kind": "callback",
+			"reason": "letter-hud.ts calls frameDraw.nativePage, the frame primitives ui.ts lends it through its deps (LetterPaint, bound locally as frameDraw); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/letter-hud.ts",
+			"expression": "frameDraw.rect",
+			"function": "rect",
+			"kind": "callback",
+			"reason": "letter-hud.ts calls frameDraw.rect, the frame primitives ui.ts lends it through its deps (LetterPaint, bound locally as frameDraw); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/letter-hud.ts",
+			"expression": "hudCopy",
+			"function": "page",
+			"kind": "callback",
+			"reason": "letter-hud.ts calls hudCopy, which ui.ts lends it through its deps (LetterHudDeps); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/letter-hud.ts",
+			"expression": "resources.has",
+			"function": "page",
+			"kind": "callback",
+			"reason": "letter-hud.ts calls resources.has, which the coordinator's frame lends it per draw (the draw frame's resources); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/letter-hud.ts",
+			"expression": "put",
+			"function": "compactGuild",
+			"kind": "callback",
+			"reason": "letter-hud.ts calls put, which ui.ts lends it through the compact ctx (LetterHudCompact) it hands compactGuild per draw; the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/letter-hud.ts",
+			"expression": "hudCopy",
+			"function": "compactGuild",
+			"kind": "callback",
+			"reason": "letter-hud.ts calls hudCopy, which ui.ts lends it through its deps (LetterHudDeps); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/letter-hud.ts",
+			"expression": "memberRow",
+			"function": "callback:array:0",
+			"kind": "callback",
+			"reason": "letter-hud.ts calls memberRow, which ui.ts lends it through the compact ctx (LetterHudCompact) it hands compactGuild per draw; the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/letter-hud.ts",
+			"expression": "image",
+			"function": "callback:array:0",
+			"kind": "callback",
+			"reason": "letter-hud.ts calls image, which ui.ts lends it through the compact ctx (LetterHudCompact) it hands compactGuild per draw; the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/letter-hud.ts",
+			"expression": "put",
+			"function": "callback:array:0",
+			"kind": "callback",
+			"reason": "letter-hud.ts calls put, which ui.ts lends it through the compact ctx (LetterHudCompact) it hands compactGuild per draw; the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/letter-hud.ts",
+			"expression": "button",
+			"function": "compactGuild",
+			"kind": "callback",
+			"reason": "letter-hud.ts calls button, which ui.ts lends it through the compact ctx (LetterHudCompact) it hands compactGuild per draw; the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/letter-windows.ts",
+			"expression": "frameDraw.authoredText",
+			"function": "authoredText",
+			"kind": "callback",
+			"reason": "letter-windows.ts calls frameDraw.authoredText, the frame primitives ui.ts lends the letter owner through its deps (LetterPaint, bound locally as frameDraw); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/letter-windows.ts",
+			"expression": "frameDraw.authoredImage",
+			"function": "authoredImage",
+			"kind": "callback",
+			"reason": "letter-windows.ts calls frameDraw.authoredImage, the frame primitives ui.ts lends the letter owner through its deps (LetterPaint, bound locally as frameDraw); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/letter-windows.ts",
+			"expression": "frameDraw.authoredLabeledButton",
+			"function": "authoredLabeledButton",
+			"kind": "callback",
+			"reason": "letter-windows.ts calls frameDraw.authoredLabeledButton, the frame primitives ui.ts lends the letter owner through its deps (LetterPaint, bound locally as frameDraw); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/letter-windows.ts",
+			"expression": "frameDraw.rect",
+			"function": "rect",
+			"kind": "callback",
+			"reason": "letter-windows.ts calls frameDraw.rect, the frame primitives ui.ts lends the letter owner through its deps (LetterPaint, bound locally as frameDraw); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/letter-windows.ts",
+			"expression": "frameDraw.image",
+			"function": "image",
+			"kind": "callback",
+			"reason": "letter-windows.ts calls frameDraw.image, the frame primitives ui.ts lends the letter owner through its deps (LetterPaint, bound locally as frameDraw); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/letter-windows.ts",
+			"expression": "hudCopy",
+			"function": "pickerList",
+			"kind": "callback",
+			"reason": "letter-windows.ts calls hudCopy, which the letter owner lends it through its deps (LetterWindowsDeps), itself lent by ui.ts; the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/letter-windows.ts",
+			"expression": "resources.has",
+			"function": "pickerList",
+			"kind": "callback",
+			"reason": "letter-windows.ts calls resources.has, which the coordinator's frame lends it per draw (the draw frame's resources); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/letter-windows.ts",
+			"expression": "frameDraw.nativePage",
+			"function": "nativePage",
+			"kind": "callback",
+			"reason": "letter-windows.ts calls frameDraw.nativePage, the frame primitives ui.ts lends the letter owner through its deps (LetterPaint, bound locally as frameDraw); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/letter-windows.ts",
+			"expression": "resources.size",
+			"function": "callback:array:0",
+			"kind": "callback",
+			"reason": "letter-windows.ts calls resources.size, which the coordinator's frame lends it per draw (the draw frame's resources); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/letter-windows.ts",
+			"expression": "text.run",
+			"function": "callback:textBoxLines:2",
+			"kind": "callback",
+			"reason": "letter-windows.ts calls text.run, the text measurer ui.ts lends the letter owner through its deps (LetterText); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/letter-windows.ts",
+			"expression": "text.quads",
+			"function": "callback:array:0",
+			"kind": "callback",
+			"reason": "letter-windows.ts calls text.quads, the text measurer ui.ts lends the letter owner through its deps (LetterText); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/letter-windows.ts",
+			"expression": "hudCopy",
+			"function": "childWindow",
+			"kind": "callback",
+			"reason": "letter-windows.ts calls hudCopy, which the letter owner lends it through its deps (LetterWindowsDeps), itself lent by ui.ts; the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/letter-windows.ts",
+			"expression": "partyEdit",
+			"function": "childWindow",
+			"kind": "callback",
+			"reason": "letter-windows.ts calls partyEdit, which the coordinator lends it per draw (LetterHudPaint); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/letter-windows.ts",
+			"expression": "frameDraw.beginWindow",
+			"function": "beginWindow",
+			"kind": "callback",
+			"reason": "letter-windows.ts calls frameDraw.beginWindow, the frame primitives ui.ts lends the letter owner through its deps (LetterPaint, bound locally as frameDraw); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/letter-windows.ts",
+			"expression": "frameDraw.endWindow",
+			"function": "endWindow",
+			"kind": "callback",
+			"reason": "letter-windows.ts calls frameDraw.endWindow, the frame primitives ui.ts lends the letter owner through its deps (LetterPaint, bound locally as frameDraw); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/letter-windows.ts",
+			"expression": "frameDraw.simpleMessageBox",
+			"function": "simpleMessageBox",
+			"kind": "callback",
+			"reason": "letter-windows.ts calls frameDraw.simpleMessageBox, the frame primitives ui.ts lends the letter owner through its deps (LetterPaint, bound locally as frameDraw); the flow cannot follow a value lent across the owner boundary."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/letter-windows.ts",
+			"expression": "hudCopy",
+			"function": "dialogBox",
+			"kind": "callback",
+			"reason": "letter-windows.ts calls hudCopy, which the letter owner lends it through its deps (LetterWindowsDeps), itself lent by ui.ts; the flow cannot follow a value lent across the owner boundary."
 		},
 		{
 			"file": "src/engine/runtime/ui/hud/minimap-hud.ts",

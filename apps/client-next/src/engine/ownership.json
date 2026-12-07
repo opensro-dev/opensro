@@ -366,6 +366,8 @@
     "src/engine/runtime/renderer/characters/animation/animation.ts": "src/engine/runtime/renderer/characters/characters.ts",
     "src/engine/runtime/ui/hud/market-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/market-window.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/letter-hud.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/letter-windows.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/sro-macro-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/sro-macro-window.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/caravan-hire-hud.ts": "src/engine/runtime/ui/ui.ts",
