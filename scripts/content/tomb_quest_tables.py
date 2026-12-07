@@ -100,12 +100,16 @@ class TombQuest:
 # The General's Order chain is Grand General Sonhyeon's (NPC_CH_GENARAL);
 # its first quest ends at the Indian monk Kushan (NPC_CH_INDIA).
 GENERALORDER_NPCS = ("NPC_CH_GENARAL",)
+# The Baekryoung quests whose specs are authored, with their givers:
+# step 10 is Lee Baekryong's (NPC_CH_GENARAL_SP), and Sinmu waits
+# inside its hall. The rest join as their slices land.
+BAEKRYOUNG_NPCS = {10: ("NPC_CH_GENARAL_SP", "NPC_CH_SINMU")}
 QUESTS = (
 	TombQuest("QNO_TQ_GENERALORDER_1", GENERALORDER_NPCS + ("NPC_CH_INDIA",)),
 	TombQuest("QNO_TQ_GENERALORDER_2", GENERALORDER_NPCS),
 	TombQuest("QNO_TQ_GENERALORDER_3", GENERALORDER_NPCS),
 	TombQuest("QNO_TQ_GENERALORDER_4", GENERALORDER_NPCS),
-) + tuple(TombQuest(f"QNO_TQ_BAEKRYOUNG_{n}") for n in range(1, 19))
+) + tuple(TombQuest(f"QNO_TQ_BAEKRYOUNG_{n}", BAEKRYOUNG_NPCS.get(n, ())) for n in range(1, 19))
 
 
 # ================

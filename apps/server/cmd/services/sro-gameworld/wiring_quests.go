@@ -238,6 +238,7 @@ func (game *gameplayPlane) wireQuestProgrammes(quests *quest.Runtime) {
 	}
 	quests.RegisterRahid6Programme()
 	quests.RegisterGeneralOrder4Programme()
+	quests.RegisterBaekryoung10Programme()
 	quests.RegisterEasteu21Programme()
 	quests.RegisterIvy3Programme()
 	quests.RegisterGoria7Programme()
