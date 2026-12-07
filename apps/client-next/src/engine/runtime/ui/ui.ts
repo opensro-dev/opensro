@@ -1398,6 +1398,7 @@ const GUILD_HISTORY_COPY: Readonly<Record<string, string>> = {
 	UIIT_STT_GUILD_INTRODUCE_LIMIT: "Max. number of characters (%d/%d)",
 	UIIT_MSG_GUILD_INTRODUCE_CHANGE: "About Guild has been updated.",
 	UIIT_MSG_GUILD_INTRODUCE_ERR: "Cannot edit About Guild",
+	UIIT_STT_MAP_FORTRESS_GUILD_INTRODUCE: "About Guild: %s",
 	UIIT_STT_GUILD_GP_HISTORY: "GP Usage History",
 	UIIT_MSG_GUILD_GP_HISTORY: "[%s] has spent [%d] GP for [%s]. (%d/%d/%d %d:%d)",
 	UIIT_STT_FORTRESS_GP_HISTORY_STRUCTURE: "Fortress Structures",
