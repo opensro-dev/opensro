@@ -46,6 +46,7 @@ from content import temple_talisman_import
 from content import temple_trigger_import
 from content import tomb_box_import
 from content import tomb_general_skills_import
+from content import tomb_reward_items_import
 from content import winter_event_import
 
 # (variant manifest key, layer entry point taking (native, out)), in
@@ -130,6 +131,10 @@ LATER_LAYERS = (
 	# v1.150: its eight sets stage from the pinned VSRO client whenever the
 	# build names it (#5009); the tomb switch decides at boot what casts.
 	("tombGeneralSkills", tomb_general_skills_import.add_tomb_general_skills),
+	# The Qin-Shi tomb quests' reward rings (#6011): SRO_QINSHI_TOMB
+	# stages the two degree-10 rings Baekryoung step 17 pays, in their
+	# own item shard in the tomb band.
+	("tombRewardItems", tomb_reward_items_import.add_tomb_reward_items),
 	# The Item Mall reset scrolls (port-only): each its own switch
 	# (SRO_STAT_RESET_SCROLL, SRO_SKILL_RESET_SCROLL) stages its v1.696
 	# item in its own shard (300000).

@@ -119,12 +119,16 @@ const (
 	// bottle (_17_02, baekryoungItemWhiteSnakeBlood above) is what
 	// the report - and step 18's delivery - hold. The scenario
 	// text advertises Exp 2740000 and one 10th Degree Class C
-	// Ring, where the later reward row's own 6,740,100 EXP loses;
-	// the rings are later items the v1.150 itemdata does not
-	// carry, so the ring choice waits on their staging (#6011)
-	// and the step pays its EXP alone until then.
+	// Ring, where the later reward row's own 6,740,100 EXP loses.
+	// The rings are degree-10 items the v1.150 itemdata does not
+	// carry; tomb_reward_items_import.py stages the two rows
+	// behind the tomb switch (#6011), and the report offers the
+	// completer's own country's ring, as the later reward row's
+	// country-checked one-of selection names them.
 	baekryoung17MonsterCodename = "MOB_QT_TQ_WHITESNAKE"
 	baekryoungItemEmptyBottle   = "ITEM_QNO_TQ_BAEKRYEONG_17_01"
+	baekryoungItemChineseRing   = "ITEM_CH_RING_10_C"
+	baekryoungItemEuropeanRing  = "ITEM_EU_RING_10_C"
 	baekryoung17RewardExp       = 2740000
 )
 
@@ -516,7 +520,12 @@ var baekryoungSpecs = []QuestSpec{
 		OfferPromptSymbol: baekryoung17SymOffer, AcceptResponseSymbol: baekryoung17SymAccept,
 		DenyResponseSymbol: baekryoung17SymDeny, NotAchievedSymbol: baekryoung17SymNotAchieved,
 		InventoryFullSymbol: baekryoung17SymBagFull, CompletePromptSymbol: baekryoung17SymComplete,
-		AchievedNowSymbol: baekryoung17SymAchievedNow,
-		RewardExp:         baekryoung17RewardExp,
+		AchievedNowSymbol:    baekryoung17SymAchievedNow,
+		RewardExp:            baekryoung17RewardExp,
+		RewardSelectionCount: 1, RewardChoiceCheckCountry: true,
+		RewardChoices: []RewardChoice{
+			{Items: []RewardItemLead{{ItemCodename: baekryoungItemChineseRing, Count: 1}}},
+			{Items: []RewardItemLead{{ItemCodename: baekryoungItemEuropeanRing, Count: 1}}},
+		},
 	},
 }

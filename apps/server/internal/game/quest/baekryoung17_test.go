@@ -59,7 +59,7 @@ stubbed and a roster of characters in one division.
 func newBaekryoung17World(t *testing.T) *baekryoung17World {
 	t.Helper()
 	staged := baekryoungStagedDir(t)
-	items := enterworld.NewTextdataItems(gamedatatest.TextdataDir(t))
+	items := baekryoungTestItems{enterworld.NewTextdataItems(gamedatatest.TextdataDir(t))}
 	defs, err := LoadDefinitions(NewCatalog(staged), items)
 	if err != nil {
 		t.Fatal(err)
@@ -186,10 +186,15 @@ func TestBaekryoung17SpecLoads(t *testing.T) {
 	if len(def.RequiredQuestIDs) != 1 || def.RequiredQuestIDs[0] != 310 {
 		t.Fatalf("Baekryoung 17 prerequisite: %v", def.RequiredQuestIDs)
 	}
-	// The advertised ring choice waits on the rings' own staging
-	// (#6011): until then the step carries no reward choices.
-	if len(def.RewardChoices) != 0 {
-		t.Fatalf("Baekryoung 17 reward choices before #6011: %d", len(def.RewardChoices))
+	// The advertised ring: one pick of the two staged degree-10
+	// rings (#6011), gated on the completer's own country.
+	if len(def.RewardChoices) != 2 || def.RewardSelectionCount != 1 || !def.RewardChoiceCheckCountry {
+		t.Fatalf("Baekryoung 17 reward choices: %d pick %d country %v",
+			len(def.RewardChoices), def.RewardSelectionCount, def.RewardChoiceCheckCountry)
+	}
+	if def.RewardChoices[0].Items[0].ItemCodename != baekryoungItemChineseRing ||
+		def.RewardChoices[1].Items[0].ItemCodename != baekryoungItemEuropeanRing {
+		t.Fatalf("Baekryoung 17 ring choices: %+v", def.RewardChoices)
 	}
 }
 
@@ -266,12 +271,36 @@ func TestBaekryoung17ThreeStages(t *testing.T) {
 	if len(w.returned) != 2 || len(w.closed) != 3 {
 		t.Fatalf("the hunt's end: returned %v closed %v", w.returned, w.closed)
 	}
-	if _, err := w.rt.AdvanceNpcQuest(leader, baekryoung17QuestCodename, baekryoungNpcMoonshadow); err != nil {
+	// A selection quest claims in the reward window, never at the
+	// NPC: Moonshadow offers the leader no completion row.
+	for _, option := range w.rt.OptionsForNpc(leader, baekryoungNpcMoonshadow) {
+		if option.Codename == baekryoung17QuestCodename && option.Complete {
+			t.Fatal("Moonshadow offers a completion row for a selection quest")
+		}
+	}
+	// The Chinese leader's pick is the Chinese ring; the European
+	// ring is refused him.
+	chinese, european := -1, -1
+	for i, choice := range w.def.RewardChoices {
+		if choice.Items[0].ItemCodename == baekryoungItemChineseRing {
+			chinese = i
+		}
+		if choice.Items[0].ItemCodename == baekryoungItemEuropeanRing {
+			european = i
+		}
+	}
+	if _, err := w.rt.completeRewardPicks(leader, w.def, []int{european}); err == nil {
+		t.Fatal("the European ring was paid to a Chinese character")
+	}
+	if _, err := w.rt.completeRewardPicks(leader, w.def, []int{chinese}); err != nil {
 		t.Fatal(err)
 	}
 	if len(leader.CompletedQuestIds) != 2 || leader.CompletedQuestIds[1] != 311 ||
 		*leader.Experience != baekryoung17RewardExp {
 		t.Fatalf("completion: quests %v exp %d", leader.CompletedQuestIds, *leader.Experience)
+	}
+	if captureItemCount(leader, baekryoungItemChineseRing) != 1 {
+		t.Fatal("the report did not pay the country's ring")
 	}
 	if captureItemCount(leader, baekryoungItemWhiteSnakeBlood) != 1 {
 		t.Fatal("the report did not keep the blood for step 18")

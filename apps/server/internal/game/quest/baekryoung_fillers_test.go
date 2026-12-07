@@ -109,6 +109,41 @@ func baekryoungChainStagedDir(t *testing.T) string {
 	return dir
 }
 
+// Step 17's reward rings in the fixture, with the countries the
+// v1.696 rows carry (China 0, Europe 1) and fixture identities of
+// their own: the build stages the real rows (tomb reward items,
+// #6011), the test stages these by hand like the chain rows above.
+const (
+	baekryoungChineseRingRefID  = 990001
+	baekryoungEuropeanRingRefID = 990002
+)
+
+/*
+================
+baekryoungTestItems
+
+The shipped item source with step 17's two reward rings resolved
+(baekryoungItemChineseRing / baekryoungItemEuropeanRing): the
+variant build lays the real degree-10 rows beside the chain's, and
+the specs resolve their choices against them.
+================
+*/
+type baekryoungTestItems struct {
+	enterworld.ItemRefSource
+}
+
+func (items baekryoungTestItems) ItemRefByCodename(codename string) (*enterworld.ItemRef, bool) {
+	switch codename {
+	case baekryoungItemChineseRing:
+		return &enterworld.ItemRef{RefObjID: baekryoungChineseRingRefID, Codename: codename,
+			TypeIDs: [4]int64{3, 1, 5, 3}, Country: 0, NameStrID: "SN_" + codename}, true
+	case baekryoungItemEuropeanRing:
+		return &enterworld.ItemRef{RefObjID: baekryoungEuropeanRingRefID, Codename: codename,
+			TypeIDs: [4]int64{3, 1, 12, 3}, Country: 1, NameStrID: "SN_" + codename}, true
+	}
+	return items.ItemRefSource.ItemRefByCodename(codename)
+}
+
 /*
 ================
 newBaekryoungChainRuntime
@@ -120,7 +155,7 @@ resolved, for the steps that carry specs.
 func newBaekryoungChainRuntime(t *testing.T) (*Runtime, *Definitions) {
 	t.Helper()
 	staged := baekryoungChainStagedDir(t)
-	items := enterworld.NewTextdataItems(gamedatatest.TextdataDir(t))
+	items := baekryoungTestItems{enterworld.NewTextdataItems(gamedatatest.TextdataDir(t))}
 	defs, err := LoadDefinitions(NewCatalog(staged), items)
 	if err != nil {
 		t.Fatal(err)
