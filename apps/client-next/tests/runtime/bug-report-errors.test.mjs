@@ -494,17 +494,20 @@ test("an error our code builds files its class name, never its text", t => {
 	sub.stack = `RangeError: PlayerName's stall
     at chat (${ORIGIN}/src/chat.ts:3:1)`;
 	throwNow( page, sub );
-	// A renamed error's name is text as well.
+	// A renamed error's name is text as well. Its stack names only the
+	// harness, never a page script, so it files nothing at all.
 	const renamed = new TypeError( "x" );
 	renamed.name = "TypeError PlayerName";
 	throwNow( page, renamed );
-	assert.deepEqual( filed.map( failure => failure.message ), [ "Error", "Error", "Error" ] );
+	assert.deepEqual( filed.map( failure => failure.message ), [ "Error", "Error" ] );
 	assert.ok( !JSON.stringify( filed ).includes( "PlayerName" ), "no thrown free text leaves the page" );
 	assert.deepEqual( filed[0]?.frames, [ "    at /src/stall.ts:10:5" ] );
 });
 
-test("an overflow with no page frame files its frames' location classes, never their names or URLs", t => {
-	// 2026-11-25: seven live stack overflows filed with no frame at all.
+test("an overflow that ran only outside code files nothing and keeps nothing", t => {
+	// 2026-11-25: seven live stack overflows arrived with no page frame
+	// at all and once filed with their frames' location classes. Proven
+	// foreign, they file nothing now.
 	const { page, filed } = incidentPage( t );
 	const deep = Array.from( { length: 6 }, () => "    at secretWalk (chrome-extension://abcdef/inject.js:3:9)" );
 	const error = new RangeError( "Maximum call stack size exceeded" );
@@ -517,22 +520,12 @@ test("an overflow with no page frame files its frames' location classes, never t
 		"    at lure (https://elsewhere.example/assets/index-abc.js:5:6)"
 	].join( "\n" );
 	throwNow( page, error );
-	assert.deepEqual( filed, [ {
-		message: "RangeError: Maximum call stack size exceeded",
-		frames: [
-			"    at <extension> x6",
-			"    at <anonymous>",
-			"    at <native>",
-			"    at <blob>",
-			"    at <other-origin>"
-		],
-		foreign: true
-	} ] );
+	assert.deepEqual( filed, [] );
+	assert.deepEqual( page.errors(), [] );
 	const text = JSON.stringify( page.journal.since( 0 ) );
 	for ( const secret of [ "secretWalk", "abcdef", "evalPlayerName", "elsewhere", "0f3c" ] ) {
-		assert.ok( !JSON.stringify( filed ).includes( secret ), `the incident carried ${secret}` );
+		assert.ok( !text.includes( secret ), `the journal carried ${secret}` );
 	}
-	assert.ok( !text.includes( "<extension>" ), "the journal's own events gained the incident-only classes" );
 });
 
 test("an overflow with a page frame files only the page frames", t => {
@@ -621,12 +614,11 @@ test("a failure storming past the kept eight files once it proves a storm", t =>
 foreign failures
 
 The live overflows of #3425 / #3684 (33 stacks, 2026-11-28) ran only
-extension and eval'd frames. Such a failure files as foreign; a page
-frame, or a stack of bare native frames, keeps the failure ours.
+extension and eval'd frames. Such a failure files nothing at all; a
+page frame, or a stack of bare native frames, keeps the failure ours.
 ================
 */
-test("a failure that ran only another origin's code files as foreign, under its own code", async t => {
-	const { uncaughtIncidentCode } = await import( "../../src/engine/contracts/network.ts" );
+test("a failure that ran only another origin's code files nothing; bare native frames still file as ours", t => {
 	const { page, filed } = incidentPage( t );
 	const extension = new RangeError( "Maximum call stack size exceeded" );
 	extension.stack = [
@@ -635,15 +627,13 @@ test("a failure that ran only another origin's code files as foreign, under its 
 		"    at Array.map (<anonymous>)"
 	].join( "\n" );
 	throwNow( page, extension );
+	assert.equal( filed.length, 0 );
 	const native = new RangeError( "Maximum call stack size exceeded" );
 	native.stack =
 		"RangeError: Maximum call stack size exceeded\n    at Array.map (<anonymous>)\n    at JSON.parse (<anonymous>)";
 	throwNow( page, native );
-	assert.equal( filed.length, 2 );
-	assert.equal( filed[0].foreign, true );
-	assert.equal( uncaughtIncidentCode( filed[0] ), "foreign_uncaught_error" );
-	assert.equal( filed[1].foreign, false, "bare native frames prove nothing" );
-	assert.equal( uncaughtIncidentCode( filed[1] ), "uncaught_error" );
+	assert.equal( filed.length, 1 );
+	assert.equal( filed[0].foreign, false, "bare native frames prove nothing" );
 });
 
 /*
@@ -706,31 +696,28 @@ test("a stackless error names its source: our script by path, another by class",
 	assert.equal( filed[0].foreign, false );
 });
 
-test("a foreign stackless error filed first never swallows one of ours", t => {
+test("a foreign stackless error files nothing and never swallows one of ours", t => {
 	const { page, filed } = incidentPage( t );
 	throwStackless( page, "chrome-extension://abcdef/inject.js" );
 	page.advance( 1000 );
 	throwStackless( page, ORIGIN + "/src/stall.ts" );
-	assert.equal( filed.length, 2, "each source files its own failure" );
-	assert.equal( filed[0].foreign, true );
-	assert.deepEqual( filed[1].frames, [ "    at /src/stall.ts:7:3" ] );
-	assert.equal( filed[1].foreign, false );
+	assert.equal( filed.length, 1, "only our own failure files" );
+	assert.deepEqual( filed[0].frames, [ "    at /src/stall.ts:7:3" ] );
+	assert.equal( filed[0].foreign, false );
 });
 
-test("a stackless error thrown by an extension files as foreign", t => {
+test("a stackless error thrown by an extension files nothing", t => {
 	const { page, filed } = incidentPage( t );
 	throwStackless( page, "chrome-extension://abcdef/inject.js" );
-	assert.deepEqual( filed[0].frames, [ "    at <extension>" ] );
-	assert.equal( filed[0].foreign, true );
+	assert.deepEqual( filed, [] );
 });
 
-test("a proven foreign failure files once and is never the journal's to count", t => {
+test("a proven foreign failure files nothing and is never the journal's to count", t => {
 	// #5166: a player's report carried two counted RangeError buckets
 	// whose stacks named none of the page's scripts, so the report read
 	// as the client overflowing and the buckets took kept slots from
-	// real failures. A proven foreign failure is not ours to count: the
-	// incident files once, under its own code, and the journal keeps
-	// nothing of it.
+	// real failures. A proven foreign failure is not ours to report or
+	// to count: nothing files, and the journal keeps nothing of it.
 	const { page, filed } = incidentPage( t );
 	const extension = new RangeError( "Maximum call stack size exceeded" );
 	extension.stack = [
@@ -743,10 +730,10 @@ test("a proven foreign failure files once and is never the journal's to count", 
 		page.advance( 1000 );
 	}
 	assert.deepEqual( page.errors(), [], "the journal kept a foreign failure" );
-	assert.equal( filed.length, 1, "the incident files once" );
-	assert.equal( filed[0]?.foreign, true );
+	assert.deepEqual( filed, [], "a foreign failure filed" );
 	// The slots the foreign storm would have filled stay free for ours.
 	throwNow( page, failWith( "Maximum call stack size exceeded" ) );
+	assert.equal( filed.length, 1 );
 	assert.equal( page.errors().length, 1 );
 	assert.equal( page.errors()[0]?.count, 1 );
 });

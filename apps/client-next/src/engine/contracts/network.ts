@@ -153,21 +153,10 @@ export const DEGRADED_CODES_PER_SESSION = 16;
 export const INCIDENT_DUMP_BYTES = 512;
 // The Agent's bound on the message length.
 export const INCIDENT_MESSAGE_LENGTH = 500;
-// The incident codes of an uncaught failure: ours, or one whose stack ran
-// only code the page did not load (journal.ts UncaughtFailure.foreign).
+// The incident code an uncaught failure of ours files under. A failure
+// proven foreign (journal.ts UncaughtFailure.foreign: it ran only code
+// the page did not load) files nothing, so it has no code.
 export const UNCAUGHT_ERROR_CODE = "uncaught_error";
-export const FOREIGN_UNCAUGHT_ERROR_CODE = "foreign_uncaught_error";
-
-/*
-================
-uncaughtIncidentCode
-
-The incident code an uncaught failure files under.
-================
-*/
-export function uncaughtIncidentCode( failure: { readonly foreign: boolean; } ): string {
-	return failure.foreign ? FOREIGN_UNCAUGHT_ERROR_CODE : UNCAUGHT_ERROR_CODE;
-}
 
 // A missing movement receipt invalidates prediction; the session must resume
 // through fresh server state without replaying the unacknowledged command.
@@ -185,3 +174,9 @@ export const TARGET_RELEASE_TIMEOUT = "target_release_timeout";
 // timeouts above would fire later for the same loss and blame the request;
 // this resumes the session sooner and names the link.
 export const TRANSPORT_STALLED = "transport_stalled";
+// The error cause of a frame whose bytes are not the message the server
+// sent (json-envelope.ts): a server JSON envelope is always well-formed,
+// so bytes the strict decoder cannot read are damage in delivery, not a
+// refusal. The applier drops that one frame and reports it degraded
+// instead of ending the session (prod incident 264354, 2026-12-07).
+export const DAMAGED_FRAME = "damaged_frame";

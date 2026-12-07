@@ -13,6 +13,7 @@ duplicate is dropped by its id before its world is examined.
 import type { Pose } from "@/engine/contracts/gameplay";
 import { featuresAt } from "@/engine/foundation/world/plane";
 import { REGION_SIZE } from "@/engine/foundation/world/world-space";
+import { decodeJsonEnvelope } from "./json-envelope";
 
 /*
 ================
@@ -74,7 +75,7 @@ is known to be current.
 ================
 */
 export function decodeMovementReceipt( payload: Uint8Array, expectedGid?: number ): MovementReceipt {
-	const r = JSON.parse( new TextDecoder( "utf-8", { fatal: true } ).decode( payload ) ) as MovementReceipt & {
+	const r = decodeJsonEnvelope( payload ) as MovementReceipt & {
 		v: number;
 	};
 	if (

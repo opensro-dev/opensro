@@ -3393,6 +3393,107 @@ test("a cosmetic failure is reported once as degraded and the session stays in t
 	);
 });
 
+/*
+================
+a damaged movement receipt degrades instead of ending the session
+
+Prod incident 264354 (2026-12-07): a receipt arrived with its valid JSON
+prefix ending mid-object and the next frame's wire bytes in its tail.
+The server only emits well-formed receipts, so those bytes are damage in
+delivery: the frame is dropped and reported degraded, and the session -
+which would have reconciled on the next receipt anyway - stays up.
+================
+*/
+test("a damaged movement receipt is dropped and reported; the session stays in the world", async t => {
+	const { world, sockets, incidents } = await lostAnswerWorld( t );
+	const destination = { ...bootstrap.localPlayerEntry.startProfile, x: 10 };
+	const good = Buffer.from( JSON.stringify( {
+		v: 1,
+		id: 1,
+		gid: 123,
+		accepted: true,
+		serverTimeMs: 6,
+		world: { spawn: destination }
+	} ) );
+	const damagedReceipt = Buffer.concat( [
+		good.subarray( 0, 24 ),
+		Buffer.from( [ 0x82, 0x3f, 0xc1, 0x3f, 6, 0 ] ),
+		Buffer.from( "BeastMode" )
+	] );
+	sockets[0].receive( 10, damagedReceipt );
+	world.step( 100 );
+	assert.equal( world.status().phase, "world", "a damaged receipt keeps the session" );
+	assert.equal( incidents.length, 1 );
+	assert.equal( incidents[0].kind, "degraded" );
+	assert.equal( incidents[0].category, "degraded" );
+	assert.equal( incidents[0].code, "movement-receipt-damaged" );
+	assert.equal( incidents[0].opcode, 10 );
+	// Once per code per session, however many arrive damaged.
+	sockets[0].receive( 10, damagedReceipt );
+	world.step( 200 );
+	assert.equal( incidents.length, 1 );
+	// A valid receipt still applies.
+	world.command( { kind: "move", destination } );
+	sockets[0].receive( 10, good );
+	world.step( 300 );
+	assert.equal( world.status().phase, "world" );
+	assert.equal( incidents.length, 1, "the applied receipt reports nothing" );
+	// A well-formed receipt the client refuses is still a packet failure.
+	sockets[0].receive(
+		10,
+		Buffer.from( JSON.stringify( {
+			v: 2,
+			id: 2,
+			gid: 123,
+			accepted: true,
+			serverTimeMs: 400,
+			world: { spawn: destination }
+		} ) )
+	);
+	world.step( 400 );
+	assert.equal( incidents.length, 2 );
+	assert.equal( incidents[1].kind, "packet" );
+	assert.equal( incidents[1].code, "packet_application_failed" );
+});
+
+/*
+================
+damaged commerce references degrade instead of ending the session
+
+The same damage on the other JSON envelope a player met in prod (smaddy,
+2026-11): the references are a refresh later frames publish again, so a
+damaged one is dropped and reported; a well-formed one of the wrong
+version is a contract breach and stays fatal.
+================
+*/
+test("damaged commerce references are dropped and reported; wrong ones stay fatal", async t => {
+	const { world, sockets, incidents } = await lostAnswerWorld( t );
+	const good = Buffer.from( JSON.stringify( { version: 1, items: [] } ) );
+	const damagedReferences = Buffer.concat( [
+		good.subarray( 0, 12 ),
+		Buffer.from( [ 0x82, 0x3f, 0xc1, 0x3f, 6, 0 ] ),
+		Buffer.from( "BeastMode" )
+	] );
+	sockets[0].receive( 14, damagedReferences );
+	world.step( 100 );
+	assert.equal( world.status().phase, "world", "damaged references keep the session" );
+	assert.equal( incidents.length, 1 );
+	assert.equal( incidents[0].kind, "degraded" );
+	assert.equal( incidents[0].code, "commerce-references-damaged" );
+	assert.equal( incidents[0].opcode, 14 );
+	// A valid references frame applies clean.
+	sockets[0].receive( 14, good );
+	world.step( 200 );
+	assert.equal( world.status().phase, "world" );
+	assert.equal( incidents.length, 1, "the applied references report nothing" );
+	// A well-formed answer of the wrong version is still a packet failure.
+	sockets[0].receive( 14, Buffer.from( JSON.stringify( { version: 2, items: [] } ) ) );
+	world.step( 300 );
+	assert.equal( incidents.length, 2 );
+	assert.equal( incidents[1].kind, "packet" );
+	assert.equal( incidents[1].code, "packet_application_failed" );
+});
+
 for ( const queuedReceipt of [ true, false ] ) {
 	test(`movement after a CPU stall: queued receipt ${queuedReceipt}`, async t => {
 		const sockets = socketHarness( t ), incidents = [];

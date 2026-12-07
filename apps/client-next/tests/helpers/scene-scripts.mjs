@@ -30,6 +30,40 @@ function item( slot, name, icon, quantity = 1 ) {
 	return { slot, refObjId: 1, typeFlags: (3 << 2) | (3 << 5) | (13 << 7) | (9 << 11), quantity, name, icon };
 }
 
+/*
+================
+letterBox
+
+The guild mailbox behind the letter scenes: a guild (the group-letter
+gates read its level) and two letters, the read one with its body
+fetched. Receive times pack as letterTime reads them (year, month,
+day, hour, minute in low-to-high bit fields).
+================
+*/
+function letterBox( ctx ) {
+	guildTalk( ctx );
+	ctx.state.gameplay.letters = {
+		rows: [
+			{
+				sender: "Master",
+				modelRefId: 1,
+				received: 26 | (11 << 6) | (4 << 10) | (15 << 15) | (30 << 20),
+				read: true,
+				body: "See you at the fortress gate."
+			},
+			{
+				sender: "Member",
+				modelRefId: 2,
+				received: 26 | (11 << 6) | (5 << 10) | (9 << 15) | (5 << 20),
+				read: false,
+				body: null
+			}
+		],
+		reading: -1,
+		alarm: false
+	};
+}
+
 const POTION = () => item( 13, "HP potion", "item/etc/hp_potion_01.ddj", 20 );
 const ELIXIR = () => item( 14, "Elixir", "item/etc/archemy_reinforce_recipe_weapon_a.ddj" );
 
@@ -227,6 +261,34 @@ export const SCENE_SCRIPTS = [
 	{ name: "panel-party-matching", guard: true, beats: openPanel( "Party Matching" ) },
 	{ name: "panel-guild", guard: true, beats: openPanel( "Guild" ) },
 	{ name: "panel-guild-tools", guard: true, beats: openPanel( "Guild tools" ) },
+	{
+		name: "panel-guild-letter",
+		guard: true,
+		beats: [
+			...openPanel( "Guild", ctx => letterBox( ctx ) ),
+			beat( "letter-tab", ctx => ctx.event( { kind: "activate", id: "guild-tab:5" } ) )
+		]
+	},
+	{
+		name: "panel-guild-letter-read",
+		guard: true,
+		beats: [
+			...openPanel( "Guild", ctx => letterBox( ctx ) ),
+			beat( "letter-tab", ctx => ctx.event( { kind: "activate", id: "guild-tab:5" } ) ),
+			beat( "read", ctx => {
+				ctx.state.gameplay.letters = { ...ctx.state.gameplay.letters, reading: 0 };
+			} )
+		]
+	},
+	{
+		name: "panel-guild-letter-write",
+		guard: true,
+		beats: [
+			...openPanel( "Guild", ctx => letterBox( ctx ) ),
+			beat( "letter-tab", ctx => ctx.event( { kind: "activate", id: "guild-tab:5" } ) ),
+			beat( "write", ctx => ctx.event( { kind: "activate", id: "letter-write" } ) )
+		]
+	},
 	{ name: "panel-academy", guard: true, beats: openPanel( "Academy" ) },
 	{
 		name: "panel-alchemy",

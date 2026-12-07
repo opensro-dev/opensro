@@ -445,8 +445,14 @@ export function createRenderer(
 			uiProduct?.scene.damageText ? damageTextures : []
 		);
 		for ( const id of demand.release ) device.uiTexture( id, null );
-		for ( const id of demand.upload ) device.uiTexture( id, uiTextures.get( id )! );
-		residentUi = demand.needed;
+		// A texture residency refuses stays out of the resident set: its
+		// quads draw absent, and the next UI change asks for it again once
+		// room may have freed, instead of the refusal ending the session.
+		const resident = new Set( demand.needed );
+		for ( const id of demand.upload ) {
+			if ( !device.uiTexture( id, uiTextures.get( id )! ) ) resident.delete( id );
+		}
+		residentUi = resident;
 		residentUiProduct = uiProduct;
 		dirtyUi.clear();
 	}

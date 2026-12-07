@@ -418,7 +418,11 @@ export function createCharacterPoses(
 		reportedInvalidLayers.add( actor.model );
 		if ( degradations.length >= MAX_POSE_DEGRADATIONS ) return;
 		const layers = (actor.layers ?? []).map( layer => `${layer.clip}@${layer.time}x${layer.weight}/${layer.lane}` );
-		const message = `Invalid animation layer on ${actor.model}: ${layers.join( " " )}`.slice( 0, MAX_LAYER_REPORT );
+		// With no layers the refused input is the single clip at the actor's own
+		// time; name it too, or the report carries nothing a producer can be
+		// found from (the live 12-06 reports ended at the colon).
+		const refused = layers.length ? layers.join( " " ) : `${actor.clip}@${actor.time}`;
+		const message = `Invalid animation layer on ${actor.model}: ${refused}`.slice( 0, MAX_LAYER_REPORT );
 		degradations.push( { code: "pose-layer-invalid", message } );
 	}
 
