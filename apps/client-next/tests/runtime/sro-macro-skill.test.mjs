@@ -303,8 +303,10 @@ for ( const [ranged, ammoKind] of [ [ 12, 2 ], [ 6, 1 ] ] ) {
 		assert.equal( presses().length, 2, "both buffs use the harp" );
 		g.step( 3400, local );
 		assert.equal( moves().length, 2, "request ranged weapon after both buffs" );
+		g.step( 3449, local );
+		assert.equal( presses().length, 2, "no attack before the ranged loadout is confirmed" );
 		g.receive( { opcode: 0xb06d, payload: Uint8Array.of( 1, 0, 14, 6, 0, 0, 1, 0, 16, 7, 0, 0 ) }, 3450 );
-		g.step( 5600, local );
+		g.step( 3451, local );
 		assert.equal( presses().length, 3, "attack after weapon and matching ammo are confirmed" );
 		assert.equal( moves().length, 2 );
 		g.dispose();
@@ -368,17 +370,23 @@ for ( const mode of [ "bow/shield", "staff/rod/shield" ] ) {
 		g.step( 0, local );
 		if ( !bow ) {
 			assert.deepEqual( moves(), [ [ 15, 6 ] ] );
+			g.step( 1, local );
+			assert.equal( moves().length, 1, "do not send the shield move while the weapon move is pending" );
 			g.receive( { opcode: 0xb06d, payload: Uint8Array.of( 1, 0, 15, 6, 0, 0, 0 ) }, 1 );
-			g.step( 2000, local );
+			g.step( 2, local );
 		}
 		assert.deepEqual( moves().at( -1 ), [ 14, 7 ] );
+		g.step( 19, local );
+		assert.deepEqual( pressedSkills( sent ), [], "do not cast before the shield move is confirmed" );
 		g.receive( {
 			opcode: 0xb06d,
 			payload: Uint8Array.of( 1, 0, 14, 7, 0, 0, ...(bow ? [ 1, 0, 6, 15, 0, 0 ] : [ 0 ]) )
-		}, 2001 );
-		g.step( 4100, local );
+		}, 20 );
+		g.step( 21, local );
 		assert.equal( sent.filter( x => x.opcode === SKILL_PRESS_OPCODE ).length, 1, "cast with an actual shield" );
-		g.step( 4700, local );
+		g.step( 520, local );
+		assert.deepEqual( moves().at( -1 ), [ 14, 7 ], "keep the cast rearm delay" );
+		g.step( 521, local );
 		assert.deepEqual( moves().at( -1 ), [ 15, 6 ], "restore the main weapon without an attack target" );
 		g.dispose();
 	});
@@ -657,7 +665,7 @@ test("Holy Spell retries the Rod equip after a temporary server cast lock", () =
 	g.step( 2000, local );
 	assert.equal( moves().length, 2, "same equipment must be retryable after a temporary refusal" );
 	g.receive( { opcode: 0xb06d, payload: Uint8Array.of( 1, 0, 13, 6, 0, 0, 0 ) }, 2001 );
-	g.step( 4000, local );
+	g.step( 2002, local );
 	assert.deepEqual(
 		pressedSkills( sent ),
 		[ holy ],

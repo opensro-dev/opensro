@@ -7318,6 +7318,11 @@ Packet handling must not depend on which HUD panel is currently open.
 						}
 					} else {
 						macroSwapRetries.delete( entry );
+						// Explicit loadouts already wait for the committed inventory move.
+						// Keep the swap delay on refusals, not after a confirmed equip.
+						if ( frame.payload[0] === 1 ) {
+							macroSkillLoop = { ...macroSkillLoop, readyAt: Math.min( macroSkillLoop.readyAt, now ) };
+						}
 					}
 				}
 				// Port-only (#3529): a consignment market event is the centre
