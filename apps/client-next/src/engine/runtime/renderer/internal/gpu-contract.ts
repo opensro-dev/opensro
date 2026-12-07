@@ -248,7 +248,8 @@ export interface DeviceOwner extends Disposable {
 	portraitTarget( id?: string, width?: number, height?: number ): GPUTextureView;
 	/** A portrait target's last frame as packed RGBA (the 3D viewer's still). */
 	readPortrait( id: string ): Promise<{ width: number; height: number; rgba: Uint8ClampedArray; }>;
-	uiTexture( id: string, image: UiTexture | null ): void;
+	/** Transfer a UI image to the device; false when residency refuses it (ui.ts). */
+	uiTexture( id: string, image: UiTexture | null ): boolean;
 	// targetWidth: the frame's physical width, so the UI pass knows its pixels per UI unit.
 	// anchors: the rows and view placed labels name (world-labels.ts).
 	ui( scene: UiScene | null, targetWidth?: number, anchors?: UiAnchors ): readonly UiDraw[];
@@ -263,7 +264,7 @@ export interface DeviceOwner extends Disposable {
 		directional?: boolean
 	): void;
 	sky(): ImageDraw | null;
-	thunder( color: readonly number[] ): ImageDraw;
+	thunder( color: readonly number[] ): ImageDraw | undefined;
 	flares( input: FlareInput, depth: GPUTextureView ): FlareDraw | undefined;
 	geometry(): GeometryCommands | null;
 	images(): ImageCommands | null;

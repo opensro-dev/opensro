@@ -166,7 +166,7 @@ test("ground decals disable depth writes without changing selection or ordinary 
 	// Opaque geometry writes depth.
 	assert.equal( geometryPipelineState( { ...base, blend: false } ).depthWrite, true );
 	const device = {
-		createShaderModule: x => x,
+		createShaderModule: x => ({ ...x, getCompilationInfo: async () => ({ messages: [] }) }),
 		createSampler: x => x,
 		createRenderPipelineAsync: async x => x,
 		createRenderPipeline: x => x

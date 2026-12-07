@@ -548,15 +548,19 @@ fs
 	(as device/images.ts does); elsewhere the level is decoded to RGBA8.
 	================
 	*/
-	function texture( id: string, image: UiTexture | null ) {
-		if ( disposed ) return;
+	function texture( id: string, image: UiTexture | null ): boolean {
+		if ( disposed ) return false;
 		if ( !image ) {
 			const released = textures.get( id );
 			if ( released ) retire( released.texture );
 			if ( textures.delete( id ) ) resourceRevision++;
-			return;
+			return true;
 		}
-		if ( image.width > 4096 || image.height > 4096 ) throw new Error( "UI texture budget exceeded" );
+		// A texture the residency budget cannot hold is refused, not fatal:
+		// its quads draw absent, like one that has not loaded, and the
+		// renderer retries it when the UI next changes (live 12-07: one
+		// oversized custom plate ended the session as renderer_failed).
+		if ( image.width > 4096 || image.height > 4096 ) return false;
 		const native = "kind" in image ? image : null;
 		if ( native ) validateNativeTexture( native );
 		const blockBytes = native ? nativeTextureBlockBytes( native.format ) : 0;
@@ -574,12 +578,7 @@ fs
 			// for composed windows while retaining the independent 64 MiB limit.
 			const resident = [ ...textures.values() ].reduce( ( sum, row ) => sum + row.bytes, 0 ) -
 				(slot ? slot.bytes : 0);
-			if ( (!slot && textures.size >= 512) || resident + bytes > UI_TEXTURE_BUDGET_BYTES ) {
-				throw new Error(
-					"UI texture residency budget exceeded: count=" + textures.size + " bytes=" + (resident + bytes) +
-						" path=" + id
-				);
-			}
+			if ( (!slot && textures.size >= 512) || resident + bytes > UI_TEXTURE_BUDGET_BYTES ) return false;
 			if ( slot ) retire( slot.texture );
 			slot = {
 				texture: device.createTexture( {
@@ -628,6 +627,7 @@ fs
 				] );
 			}
 		}
+		return true;
 	}
 	texture( "", { data: new Uint8ClampedArray( [ 255, 255, 255, 255 ] ), width: 1, height: 1, colorSpace: "srgb" } );
 	return {

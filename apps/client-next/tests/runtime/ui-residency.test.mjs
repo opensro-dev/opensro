@@ -216,16 +216,19 @@ test("composed native windows fit the descriptor budget without bypassing memory
 		for ( let i = 0; i < 300; i++ ) ui.texture( "sprite:" + i, pixel );
 		ui.texture( "large", { ...pixel, width: 2048, height: 4096 } );
 		const before = allocated;
-		assert.throws(
-			() => ui.texture( "too-many-bytes", { ...pixel, width: 2048, height: 4096 } ),
-			/residency budget/
-		);
+		// A residency refusal is an absent texture, not a failure: it
+		// allocates nothing, and the room a release frees admits it later.
+		assert.equal( ui.texture( "too-many-bytes", { ...pixel, width: 2048, height: 4096 } ), false );
 		assert.equal( allocated, before );
 		ui.texture( "large", null );
+		assert.equal( ui.texture( "too-many-bytes", { ...pixel, width: 2048, height: 4096 } ), true );
+		ui.texture( "too-many-bytes", null );
 		for ( let i = 300; i < 511; i++ ) ui.texture( "sprite:" + i, pixel );
-		assert.throws( () => ui.texture( "too-many-descriptors", pixel ), /residency budget/ );
+		const full = allocated;
+		assert.equal( ui.texture( "too-many-descriptors", pixel ), false );
+		assert.equal( allocated, full );
 		ui.texture( "sprite:0", null );
-		ui.texture( "replacement", pixel );
+		assert.equal( ui.texture( "replacement", pixel ), true );
 	} finally {
 		ui.dispose();
 	}

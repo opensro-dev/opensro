@@ -186,6 +186,21 @@ test("optional compute pipeline failures degrade without killing the device and 
 	device.dispose();
 });
 
+test("an invalid thunder pipeline degrades in Firefox's words instead of killing the device", async () => {
+	const gpu = installGpu();
+	const device = createDevice();
+	for ( let i = 0; i < 20 && device.phase() !== "running"; i++ ) await settle();
+	assert.equal( device.phase(), "running", device.error() ?? undefined );
+	// Firefox reports an invalid pipeline object by label, without the
+	// bracketed form Chrome prints (live 12-07, signed-out).
+	gpu.uncaptured(
+		"Validation Error\n\nCaused by:\n  In RenderPipeline::get_bind_group_layout\n    RenderPipeline with 'weather-thunder' label is invalid"
+	);
+	assert.equal( device.phase(), "running" );
+	assert.deepEqual( device.adapterFacts().degradedPipelines, [ "weather-thunder" ] );
+	device.dispose();
+});
+
 test("a requestDevice rejected after a GPU reset can be tried again", async () => {
 	installGpu( { rejectDevice: "OperationError: ID3D12Device::CreateCommandQueue failed" } );
 	const device = createDevice( false, true, true );
