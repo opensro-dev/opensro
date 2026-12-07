@@ -59,6 +59,7 @@ under a DivideType), the chains still watch only the killer's blow.
 func (rt *Runtime) NoteKillChains(character *enterworld.Character, codename string) []wire.Frame {
 	rt.noteRahid6Kill(character, codename)
 	rt.noteGeneralOrder4Kill(character, codename)
+	rt.noteBaekryoung17Kill(character, codename)
 	rt.noteEasteu21Kill(character, codename)
 	rt.noteGoria7Kill(character, codename)
 	rt.noteHwanKill(character, codename)

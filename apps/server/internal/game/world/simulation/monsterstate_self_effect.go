@@ -18,56 +18,177 @@ import (
 	"sort"
 )
 
-// SelectConditionalSkill consumes a health entry before command admission,
-// in RefObjChar default-slot registration order. No RNG.
+// SelectConditionalSkill consumes a conditional entry before command
+// admission, in RefObjChar default-slot registration order: the
+// health arm first, then a due timer (selectConditionalSkill). The
+// probe runs on the step clock nowMs. No RNG.
 // No active archive scan: caller names the live actor it is deciding for.
-func (s *MonsterState) SelectConditionalSkill(division string, gid uint32) (uint32, bool) {
-	skill, _, selected := s.selectConditionalSkill(division, gid, 0, true)
+func (s *MonsterState) SelectConditionalSkill(division string, gid uint32, nowMs int64) (uint32, bool) {
+	skill, _, _, selected := s.selectConditionalSkill(division, gid, conditionalProbe{nowMs: nowMs, consume: true})
 	return skill, selected
+}
+
+/*
+================
+conditionalProbe
+
+One conditional probe's inputs: the health bits the caller has
+already spent this step (a planning step's recorded selections,
+#2205), the step clock the timer arm reads, whether spends and
+fires land on the stored row at once (the serial step), and the
+timer fires the caller already recorded this step - they mask a
+repeated probe exactly as the stored row's advanced last-fire
+would.
+================
+*/
+type conditionalProbe struct {
+	extraUsed uint32
+	nowMs     int64
+	consume   bool
+	timers    *conditionalTimerMarks
+}
+
+// The timer fires recorded this step, by timer slot (0 = none).
+type conditionalTimerMarks struct {
+	fired [monster.MaxConditionalTimers]int64
 }
 
 /*
 ================
 selectConditionalSkill
 
-The selection itself. With consume set, the chosen entry's
-once-only bit is spent on the row at once (the serial step).
-Without it the selection is only read and extraUsed masks bits
-the caller has already chosen elsewhere - a planning step's
-recorded selections (#2205) - and the spend lands at commit via
-consumeConditionalSkill.
+The selection itself. The timers arm first (native's first check
+only starts a timer, even on a step whose health entry fires),
+then the health arm in default-slot registration order, then a
+due timer in binding order. With consume set, spends, armings and
+fires land on the row at once (the serial step). Without it the
+selection is only read: extraUsed and timers mask what the caller
+has already chosen, and the spends land at commit via
+consumeConditionalSkill / consumeConditionalTimer. The returned
+slot indexes the health slots, or the timer bindings when timer
+is set.
 ================
 */
-func (s *MonsterState) selectConditionalSkill(division string, gid uint32, extraUsed uint32, consume bool) (uint32, int, bool) {
+func (s *MonsterState) selectConditionalSkill(division string, gid uint32, probe conditionalProbe) (uint32, int, bool, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	state := s.populationForObject(division, gid)
 	r, ok := state.instances.hotRow(gid)
 	if !ok {
-		return 0, 0, false
+		return 0, 0, false, false
 	}
 	instance := state.instances.hotValue(gid, r)
 	if instance.CurrentHP == 0 {
-		return 0, 0, false
+		return 0, 0, false, false
 	}
+	var timers [monster.MaxConditionalTimers]monster.ConditionalSkill
+	if set := instance.Nest.TimerBindings(); set != nil {
+		timers = *set
+	}
+	last, armed := armConditionalTimers(instance.Ref.DefaultSkillIDs[:], timers, state.instances.timerLast(gid), probe)
 	for _, skill := range instance.Ref.DefaultSkillIDs {
 		if skill == 0 {
 			continue
 		}
 		for slot, condition := range instance.Nest.ConditionalSkills {
-			if condition.SkillID != skill || condition.ConditionType != 0 || instance.ConditionalUsed&(1<<slot) != 0 || extraUsed&(1<<slot) != 0 {
+			if condition.SkillID != skill || condition.ConditionType != 0 || instance.ConditionalUsed&(1<<slot) != 0 || probe.extraUsed&(1<<slot) != 0 {
 				continue
 			}
 			if monster.ConditionalHealthEligible(instance.CurrentHP, instance.EffectiveMaxHP(), condition.Data) {
-				if consume {
+				if probe.consume {
 					instance.ConditionalUsed |= 1 << slot
 					state.instances.set(gid, instance)
+					if armed {
+						state.instances.setTimerLast(gid, last)
+					}
 				}
-				return skill, slot, true
+				return skill, slot, false, true
 			}
 		}
 	}
+	if skill, slot, due := conditionalTimerDue(instance.Ref.DefaultSkillIDs[:], timers, last, probe); due {
+		if probe.consume {
+			last[slot] = probe.nowMs
+			state.instances.setTimerLast(gid, last)
+		}
+		return skill, slot, true, true
+	}
+	if armed && probe.consume {
+		state.instances.setTimerLast(gid, last)
+	}
+	return 0, 0, false, false
+}
+
+/*
+================
+armConditionalTimers
+
+Start every carried timer the row has never checked (CheckInterval
+step 1: the first check stores now and fires nothing), in the
+row's storage-owned last-fire record. A timer a recorded fire
+already advanced this step is not armed again. Only a consuming
+probe's armings persist; they ride whichever write the probe ends
+with, or their own when nothing is selected.
+================
+*/
+func armConditionalTimers(defaults []uint32, timers [monster.MaxConditionalTimers]monster.ConditionalSkill, last [monster.MaxConditionalTimers]int64, probe conditionalProbe) ([monster.MaxConditionalTimers]int64, bool) {
+	armed := false
+	for slot, condition := range timers {
+		if condition.SkillID == 0 || last[slot] != 0 ||
+			probe.timers != nil && probe.timers.fired[slot] != 0 ||
+			!skillCarried(defaults, condition.SkillID) {
+			continue
+		}
+		last[slot] = probe.nowMs
+		armed = true
+	}
+	return last, armed
+}
+
+/*
+================
+conditionalTimerDue
+
+The due timer, in binding order: a full interval past its last
+fire (CheckInterval's firing step; a timer armed by this same
+probe is a full interval away, so never due). Timers fire only
+skills the monster itself carries, as the health arm only fires
+its own.
+================
+*/
+func conditionalTimerDue(defaults []uint32, timers [monster.MaxConditionalTimers]monster.ConditionalSkill, last [monster.MaxConditionalTimers]int64, probe conditionalProbe) (uint32, int, bool) {
+	for slot, condition := range timers {
+		if condition.SkillID == 0 {
+			continue
+		}
+		fired := last[slot]
+		if probe.timers != nil && probe.timers.fired[slot] != 0 {
+			fired = probe.timers.fired[slot]
+		}
+		if fired == 0 || probe.nowMs-int64(condition.Data) < fired ||
+			!skillCarried(defaults, condition.SkillID) {
+			continue
+		}
+		return condition.SkillID, slot, true
+	}
 	return 0, 0, false
+}
+
+/*
+================
+skillCarried
+
+Whether the monster itself carries a skill, in its RefObjChar
+default slots - the only skills the conditional lane ever fires.
+================
+*/
+func skillCarried(defaults []uint32, skill uint32) bool {
+	for _, carried := range defaults {
+		if carried == skill {
+			return true
+		}
+	}
+	return false
 }
 
 /*
@@ -97,6 +218,35 @@ func (s *MonsterState) consumeConditionalSkill(division string, gid uint32, skil
 	}
 	instance.ConditionalUsed |= 1 << slot
 	state.instances.set(gid, instance)
+}
+
+/*
+================
+consumeConditionalTimer
+
+Land one timer fire a planning step recorded (#2205), at commit:
+the binding's last-fire becomes the step's now, so it comes due
+one interval later and keeps repeating. A row that no longer
+names the entry keeps its time, as the health spend above keeps
+its bits.
+================
+*/
+func (s *MonsterState) consumeConditionalTimer(division string, gid uint32, skill uint32, slot int, nowMs int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	state := s.populationForObject(division, gid)
+	r, ok := state.instances.hotRow(gid)
+	if !ok {
+		return
+	}
+	instance := state.instances.hotValue(gid, r)
+	set := instance.Nest.TimerBindings()
+	if slot < 0 || slot >= monster.MaxConditionalTimers || set == nil || set[slot].SkillID != skill {
+		return
+	}
+	last := state.instances.timerLast(gid)
+	last[slot] = nowMs
+	state.instances.setTimerLast(gid, last)
 }
 
 func (s *MonsterState) InstallMonsterSelfEffect(division string, gid uint32, effect monster.SelfEffect, now int64) bool {

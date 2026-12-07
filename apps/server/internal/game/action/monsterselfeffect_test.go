@@ -42,7 +42,7 @@ func childBuffFixture(t *testing.T, id uint32, skills *enterworld.TextdataSkills
 	}
 	m = actors[0]
 	rt.Monsters.ApplyDamage(testDivision, m.Gid, 40)
-	if selected, ok := rt.Monsters.SelectConditionalSkill(testDivision, m.Gid); !ok || selected != id {
+	if selected, ok := rt.Monsters.SelectConditionalSkill(testDivision, m.Gid, 0); !ok || selected != id {
 		t.Fatal("conditional gate", selected, ok)
 	}
 	m, _ = rt.Monsters.Get(testDivision, m.Gid)
@@ -148,7 +148,7 @@ func TestConditionalChildBuffsCastInstallExpireAndScope(t *testing.T) {
 			if restored.PhysicalDefense != before.PhysicalDefense || restored.CriticalRate != before.CriticalRate || restored.PhysicalBasicRate != 0 {
 				t.Fatal("effect stats leaked", restored)
 			}
-			if _, selected := rt.Monsters.SelectConditionalSkill(testDivision, m.Gid); selected {
+			if _, selected := rt.Monsters.SelectConditionalSkill(testDivision, m.Gid, 0); selected {
 				t.Fatal("expiry re-enabled health condition")
 			}
 			if got := rt.retireMonsterSelfEffects(e.UntilMs + 2); len(got) != 0 {

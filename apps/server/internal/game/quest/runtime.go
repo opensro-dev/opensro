@@ -117,6 +117,9 @@ type Runtime struct {
 	// baekryoung10 is the White Snake programme's state
 	// (baekryoung10_layer.go).
 	baekryoung10 baekryoung10Programme
+	// baekryoung17 is the Blood of the White Snake programme's
+	// state (baekryoung17_layer.go).
+	baekryoung17 baekryoung17Programme
 	// easteu21 is the EASTEU 21 programme's state (easteu21.go).
 	easteu21 easteu21Programme
 	// ivy3 is the IVY 3 programme's state (ivy3.go).
@@ -313,8 +316,17 @@ func objectiveMet(c *enterworld.Character, def *Definition, record enterworld.Ac
 			return false
 		}
 		for i := range def.Objectives {
+			if def.Objectives[i].Optional {
+				continue
+			}
 			m := missionDefinition(def, i)
-			if !def.Objectives[i].Optional && !objectiveMet(c, m, missionRecord(record, m)) {
+			met := objectiveMet(c, m, missionRecord(record, m))
+			if def.Objectives[i].Objective == ObjectiveTalk {
+				// A visit stands on its talk's latch, not on the talk
+				// objective's standing truth.
+				met = handedOver(missionRecord(record, m))
+			}
+			if !met {
 				return false
 			}
 		}
@@ -775,6 +787,10 @@ func (rt *Runtime) OptionsForNpc(character *enterworld.Character, npcCodename st
 				continue
 			}
 			if travel, offered := rt.baekryoung10TravelOption(character, def, npcCodename); offered {
+				completes = append(completes, travel)
+				continue
+			}
+			if travel, offered := rt.baekryoung17TravelOption(character, def, npcCodename); offered {
 				completes = append(completes, travel)
 				continue
 			}

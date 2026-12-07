@@ -124,20 +124,25 @@ selectStepConditionalSkill
 
 The step's conditional-skill selection: SelectConditionalSkill's
 consuming call outside a plan; inside one, the selection is only
-read and recorded - the once-only spend lands at commit, so a
-dropped plan keeps the entry (#2205). Repeated selections in one
-step mask the recorded bits, as the serial step's spent row does.
+read and recorded - the once-only spend (or the timer's re-arm)
+lands at commit, so a dropped plan keeps the entry (#2205).
+Repeated selections in one step mask the recorded selections, as
+the serial step's spent row does.
 ================
 */
-func (ops *MonsterMoverOps) selectStepConditionalSkill(divisionID string, gid uint32) (uint32, bool) {
+func (ops *MonsterMoverOps) selectStepConditionalSkill(divisionID string, gid uint32, nowMs int64) (uint32, bool) {
 	if ops.plan == nil {
-		return ops.Monsters.SelectConditionalSkill(divisionID, gid)
+		return ops.Monsters.SelectConditionalSkill(divisionID, gid, nowMs)
 	}
-	skill, slot, selected := ops.Monsters.selectConditionalSkill(divisionID, gid, ops.plan.conditionalUsed(), false)
+	skill, slot, timer, selected := ops.Monsters.selectConditionalSkill(divisionID, gid, conditionalProbe{
+		extraUsed: ops.plan.conditionalUsed(),
+		nowMs:     nowMs,
+		timers:    ops.plan.conditionalTimerMarks(),
+	})
 	if !selected {
 		return 0, false
 	}
-	ops.plan.conditionals = append(ops.plan.conditionals, legPlanConditional{skill: skill, slot: slot})
+	ops.plan.conditionals = append(ops.plan.conditionals, legPlanConditional{skill: skill, slot: slot, timer: timer, nowMs: nowMs})
 	return skill, true
 }
 
@@ -146,7 +151,7 @@ func (ops *MonsterMoverOps) selectStepConditionalSkill(divisionID string, gid ui
 selectMonsterAttack
 ================
 */
-func (ops *MonsterMoverOps) selectMonsterAttack(divisionID string, instance *monster.Instance, requestedSkillID uint32, from monster.Pose, target playerPose) (MonsterAttackPlan, bool) {
+func (ops *MonsterMoverOps) selectMonsterAttack(divisionID string, instance *monster.Instance, requestedSkillID uint32, from monster.Pose, target playerPose, nowMs int64) (MonsterAttackPlan, bool) {
 	if ops.AttackPlan == nil {
 		return MonsterAttackPlan{}, false
 	}
@@ -157,7 +162,7 @@ func (ops *MonsterMoverOps) selectMonsterAttack(divisionID string, instance *mon
 		return ops.AttackPlan(*instance, requestedSkillID, AttackPick{})
 	}
 	if ops.Monsters != nil {
-		if skill, selected := ops.selectStepConditionalSkill(divisionID, instance.Gid); selected {
+		if skill, selected := ops.selectStepConditionalSkill(divisionID, instance.Gid, nowMs); selected {
 			return ops.AttackPlan(*instance, skill, AttackPick{})
 		}
 	}
@@ -220,7 +225,7 @@ func (ops *MonsterMoverOps) tryMonsterAttack(
 	if monster.SummonDue(*instance) && nowMs < mover.NextAttackMs {
 		return nil, nil, true
 	}
-	plan, planned := ops.selectMonsterAttack(divisionID, instance, mover.AttackSkillID, live, target)
+	plan, planned := ops.selectMonsterAttack(divisionID, instance, mover.AttackSkillID, live, target, nowMs)
 	if !planned || (!plan.Summon && ((!plan.SelfEffect && plan.Reach <= 0) || plan.Reach < 0 || plan.ActionLifecycleMs <= 0)) || plan.CooldownMs <= 0 {
 		if mover.Retaliating() || mover.Mode() == monster.MoverAttacking {
 			// A malformed/missing authored action may never strand a

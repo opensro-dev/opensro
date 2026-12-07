@@ -47,6 +47,12 @@ var baekryoungChainQuestRows = []string{
 	"1\t304\tQNO_TQ_BAEKRYOUNG_10\t98\tdesc\tSN_QNO_TQ_BAEKRYOUNG_10\tSN_PAY_QNO_TQ_BAEKRYOUNG_10\txxx\tSN_PAYCON_QNO_TQ_BAEKRYOUNG_10\tSN_NN_QNO_TQ_BAEKRYOUNG_10\tSN_NC_QNO_TQ_BAEKRYOUNG_10",
 	"1\t305\tQNO_TQ_BAEKRYOUNG_11\t98\tdesc\tSN_QNO_TQ_BAEKRYOUNG_11\tSN_PAY_QNO_TQ_BAEKRYOUNG_11\txxx\tSN_PAYCON_QNO_TQ_BAEKRYOUNG_11\tSN_NN_QNO_TQ_BAEKRYOUNG_11\tSN_NC_QNO_TQ_BAEKRYOUNG_11",
 	"1\t306\tQNO_TQ_BAEKRYOUNG_12\t99\tdesc\tSN_QNO_TQ_BAEKRYOUNG_12\tSN_PAY_QNO_TQ_BAEKRYOUNG_12\txxx\tSN_PAYCON_QNO_TQ_BAEKRYOUNG_12\tSN_NN_QNO_TQ_BAEKRYOUNG_12\tSN_NC_QNO_TQ_BAEKRYOUNG_12",
+	"1\t307\tQNO_TQ_BAEKRYOUNG_13\t99\tdesc\tSN_QNO_TQ_BAEKRYOUNG_13\tSN_PAY_QNO_TQ_BAEKRYOUNG_13\txxx\tSN_PAYCON_QNO_TQ_BAEKRYOUNG_13\tSN_NN_QNO_TQ_BAEKRYOUNG_13\tSN_NC_QNO_TQ_BAEKRYOUNG_13",
+	"1\t308\tQNO_TQ_BAEKRYOUNG_14\t99\tdesc\tSN_QNO_TQ_BAEKRYOUNG_14\tSN_PAY_QNO_TQ_BAEKRYOUNG_14\txxx\tSN_PAYCON_QNO_TQ_BAEKRYOUNG_14\tSN_NN_QNO_TQ_BAEKRYOUNG_14\tSN_NC_QNO_TQ_BAEKRYOUNG_14",
+	"1\t309\tQNO_TQ_BAEKRYOUNG_15\t99\tdesc\tSN_QNO_TQ_BAEKRYOUNG_15\tSN_PAY_QNO_TQ_BAEKRYOUNG_15\txxx\tSN_PAYCON_QNO_TQ_BAEKRYOUNG_15\tSN_NN_QNO_TQ_BAEKRYOUNG_15\tSN_NC_QNO_TQ_BAEKRYOUNG_15",
+	"1\t310\tQNO_TQ_BAEKRYOUNG_16\t100\tdesc\tSN_QNO_TQ_BAEKRYOUNG_16\tSN_PAY_QNO_TQ_BAEKRYOUNG_16\txxx\tSN_PAYCON_QNO_TQ_BAEKRYOUNG_16\tSN_NN_QNO_TQ_BAEKRYOUNG_16\tSN_NC_QNO_TQ_BAEKRYOUNG_16",
+	"1\t311\tQNO_TQ_BAEKRYOUNG_17\t100\tdesc\tSN_QNO_TQ_BAEKRYOUNG_17\tSN_PAY_QNO_TQ_BAEKRYOUNG_17\txxx\tSN_PAYCON_QNO_TQ_BAEKRYOUNG_17\tSN_NN_QNO_TQ_BAEKRYOUNG_17\tSN_NC_QNO_TQ_BAEKRYOUNG_17",
+	"1\t312\tQNO_TQ_BAEKRYOUNG_18\t100\tdesc\tSN_QNO_TQ_BAEKRYOUNG_18\tSN_PAY_QNO_TQ_BAEKRYOUNG_18\txxx\tSN_PAYCON_QNO_TQ_BAEKRYOUNG_18\tSN_NN_QNO_TQ_BAEKRYOUNG_18\tSN_NC_QNO_TQ_BAEKRYOUNG_18",
 }
 
 var baekryoungChainContentsRows = []string{
@@ -54,12 +60,15 @@ var baekryoungChainContentsRows = []string{
 	"QNO_TQ_BAEKRYOUNG_2\tname\t3\tQNO_TQ_BAEKRYOUNG_3\t1\tSN_CON_QNO_TQ_BAEKRYOUNG_2_01\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
 	"QNO_TQ_BAEKRYOUNG_3\tname\t3\tQNO_TQ_BAEKRYOUNG_4\t1\tSN_CON_QNO_TQ_BAEKRYOUNG_3_01\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
 	"QNO_TQ_BAEKRYOUNG_5\tname\t3\tQNO_TQ_BAEKRYOUNG_6\t1\tSN_CON_QNO_TQ_BAEKRYOUNG_5_01\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
+	"QNO_TQ_BAEKRYOUNG_6\tname\t3\tQNO_TQ_BAEKRYOUNG_7\t1\tSN_CON_QNO_TQ_BAEKRYOUNG_6_01\tSN_CON_QNO_TQ_BAEKRYOUNG_6_02\tSN_CON_QNO_TQ_BAEKRYOUNG_6_03\tSN_CON_QNO_TQ_BAEKRYOUNG_6_04\tSN_CON_QNO_TQ_BAEKRYOUNG_6_05\tSN_CON_QNO_TQ_BAEKRYOUNG_6_06\txxx\txxx",
 	"QNO_TQ_BAEKRYOUNG_7\tname\t3\tQNO_TQ_BAEKRYOUNG_8\t1\tSN_CON_QNO_TQ_BAEKRYOUNG_7_01\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
 	"QNO_TQ_BAEKRYOUNG_8\tname\t3\tQNO_TQ_BAEKRYOUNG_9\t1\tSN_CON_QNO_TQ_BAEKRYOUNG_8_01\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
 	"QNO_TQ_BAEKRYOUNG_9\tname\t3\tQNO_TQ_BAEKRYOUNG_10\t1\tSN_CON_QNO_TQ_BAEKRYOUNG_9_01\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
 	"QNO_TQ_BAEKRYOUNG_10\tname\t3\tQNO_TQ_BAEKRYOUNG_11\t1\tSN_CON_QNO_TQ_BAEKRYOUNG_10_01\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
 	"QNO_TQ_BAEKRYOUNG_11\tname\t3\tQNO_TQ_BAEKRYOUNG_12\t1\tSN_CON_QNO_TQ_BAEKRYOUNG_11_01\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
 	"QNO_TQ_BAEKRYOUNG_12\tname\t3\txxx\t0\tSN_CON_QNO_TQ_BAEKRYOUNG_12_01\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
+	"QNO_TQ_BAEKRYOUNG_17\tname\t3\tQNO_TQ_BAEKRYOUNG_18\t1\tSN_CON_QNO_TQ_BAEKRYOUNG_17_01\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
+	"QNO_TQ_BAEKRYOUNG_18\tname\t3\txxx\t0\tSN_CON_QNO_TQ_BAEKRYOUNG_18_01\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
 }
 
 /*
@@ -180,6 +189,7 @@ func TestBaekryoungFillersLoad(t *testing.T) {
 		{baekryoung2QuestCodename, 296, 295},
 		{baekryoung3QuestCodename, 297, 296},
 		{baekryoung5QuestCodename, 299, 298},
+		{baekryoung6QuestCodename, 300, 299},
 		{baekryoung7QuestCodename, 301, 300},
 		{baekryoung8QuestCodename, 302, 301},
 		{baekryoung9QuestCodename, 303, 302},
@@ -220,6 +230,67 @@ func TestBaekryoungFillersLoad(t *testing.T) {
 		eleven.ExchangeItems[1].ItemCodename != baekryoungItemAshGems ||
 		eleven.ExchangeItems[1].Count != baekryoung11AshGemCount {
 		t.Fatal("step 11 is not Mamoje's hand-over")
+	}
+	six, _ := defs.ByCodename(baekryoung6QuestCodename)
+	if six.Objective != ObjectiveParallel || len(six.Objectives) != 6 {
+		t.Fatal("step 6 is not the six courtesan rounds")
+	}
+	for i, mission := range six.Objectives {
+		if mission.Objective != ObjectiveTalk || mission.HandOverNpcCodename == "" ||
+			mission.HandOverSymbol == "" || mission.RepeatSymbol == "" {
+			t.Fatalf("step 6 visit %d %+v", i, mission)
+		}
+	}
+}
+
+/*
+================
+TestBaekryoung6CourtesanRounds
+
+Accept at Sochil behind step 5: the report refuses while visits
+stand; the six courtesans latch in any order on their talks, a
+heard sister answers her repeat line, and the last visit arms
+Sochil's report, which pays the advertised EXP.
+================
+*/
+func TestBaekryoung6CourtesanRounds(t *testing.T) {
+	clientdata.RequireGameData(t)
+	rt, _ := newBaekryoungChainRuntime(t)
+	c := baekryoungChainCharacter(295, 296, 297, 298, 299)
+	if _, err := rt.StartQuest(c, baekryoung6QuestCodename); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rt.AdvanceNpcQuest(c, baekryoung6QuestCodename, baekryoungNpcSochil); err == nil {
+		t.Fatal("the report paid before any visit")
+	}
+	visit := func(npc string) {
+		t.Helper()
+		if _, err := rt.AdvanceNpcQuest(c, handOverToken(baekryoung6QuestCodename), npc); err != nil {
+			t.Fatalf("visit %s: %v", npc, err)
+		}
+	}
+	visit("NPC_CH_KISAENG3")
+	visit("NPC_CH_KISAENG1")
+	for i := range rt.OptionsForNpc(c, "NPC_CH_KISAENG3") {
+		option := rt.OptionsForNpc(c, "NPC_CH_KISAENG3")[i]
+		if option.PromptSymbol == baekryoung6SymAskAgain && option.Informational {
+			goto heard
+		}
+	}
+	t.Fatal("a heard courtesan does not answer her repeat line")
+heard:
+	if _, err := rt.AdvanceNpcQuest(c, baekryoung6QuestCodename, baekryoungNpcSochil); err == nil {
+		t.Fatal("the report paid with four visits standing")
+	}
+	visit("NPC_CH_KISAENG2")
+	visit("NPC_CH_KISAENG4")
+	visit("NPC_CH_KISAENG5")
+	visit("NPC_CH_KISAENG6")
+	if _, err := rt.AdvanceNpcQuest(c, baekryoung6QuestCodename, baekryoungNpcSochil); err != nil {
+		t.Fatal(err)
+	}
+	if len(c.CompletedQuestIds) != 6 || c.CompletedQuestIds[5] != 300 || *c.Experience != baekryoungStepRewardExp {
+		t.Fatalf("completion: quests %v exp %d", c.CompletedQuestIds, *c.Experience)
 	}
 }
 
@@ -356,5 +427,44 @@ func TestBaekryoung12ConversionBurns(t *testing.T) {
 	}
 	if baekryoungHeldCount(c, baekryoungItemSarinTears) != 0 {
 		t.Fatal("the report left the tears behind")
+	}
+}
+
+/*
+================
+TestBaekryoung18BloodDelivery
+
+The chain's close behind step 17 (external until its slice):
+Moonshadow's acceptance hands over the blood bottle, Sochil's
+talk surrenders it, and the scenario text's advertised Exp
+865000 / Skill Exp 10000 pays.
+================
+*/
+func TestBaekryoung18BloodDelivery(t *testing.T) {
+	clientdata.RequireGameData(t)
+	rt, _ := newBaekryoungChainRuntime(t)
+	c := baekryoungChainCharacter(311)
+	skillExp := int64(0)
+	c.SkillExp = &skillExp
+	if _, err := rt.StartQuest(c, baekryoung18QuestCodename); err != nil {
+		t.Fatal(err)
+	}
+	if baekryoungHeldCount(c, baekryoungItemWhiteSnakeBlood) != 1 {
+		t.Fatal("acceptance did not grant the blood bottle")
+	}
+	if _, err := rt.AdvanceNpcQuest(c, baekryoung18QuestCodename, baekryoungNpcSochil); err != nil {
+		t.Fatal(err)
+	}
+	if baekryoungHeldCount(c, baekryoungItemWhiteSnakeBlood) != 0 {
+		t.Fatal("the delivery did not surrender the blood bottle")
+	}
+	if len(c.CompletedQuestIds) != 2 || c.CompletedQuestIds[1] != 312 ||
+		*c.Experience != baekryoung18RewardExp {
+		t.Fatalf("completion: quests %v exp %d", c.CompletedQuestIds, *c.Experience)
+	}
+	// The advertised skill EXP lands through the progression
+	// conversion (progression.SkillExpPerSP per skill point).
+	if got := *c.SkillExp + *c.SkillPoints*progression.SkillExpPerSP; got != baekryoung18RewardSkillExp {
+		t.Fatalf("skill reward: exp %d points %d, want %d total", *c.SkillExp, *c.SkillPoints, baekryoung18RewardSkillExp)
 	}
 }
