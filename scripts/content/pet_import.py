@@ -807,20 +807,6 @@ def reserved_objects(variant, source):
 
 
 # ================
-# fellow_rides
-#
-# The ride rows a Fellow source's staged pets bring, read from the
-# later characterinfo. The reader dies with the source archive's
-# with block, so this runs inside it; the join lands after. None for
-# a source without Fellows.
-# ================
-def fellow_rides(source, read, char_rows):
-	if not source.get("fellows"):
-		return None
-	return pet_fellows.fellow_ride_rows(char_rows, effects.later_characterinfo(read))
-
-
-# ================
 # add_pets
 #
 # One source's pass over a client root (pk2 archives). root None, the
@@ -868,7 +854,7 @@ def add_pets(root, variant, source=VSRO_SOURCE, earlier_codes=(), env=None):
 			client_skills = client_skills if client_skills is not None else skill_tables.client_skill_rows(read)
 			char_rows, skills, skill_rows = stage_pet_skills(client_skills, variant, source["skill_shard"], char_rows, prior.get("skills", {}))
 			report["skills"] = skills
-			rides = fellow_rides(source, read, char_rows)
+			rides = pet_fellows.fellow_ride_rows(char_rows, effects.later_characterinfo(read)) if source.get("fellows") else None
 	if rides:
 		report["characterInfo"] = effects.join_characterinfo(variant, rides, set(rides))
 	if char_rows:
