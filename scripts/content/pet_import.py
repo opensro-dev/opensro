@@ -32,7 +32,10 @@ and reported, never half imported: its rows wait for a lane.
 A chosen kind brings its characterdata rows, the summon scrolls whose
 itemdata column 119 names it, the name text for both, and the skilldata
 rows its DefaultSkillIDs name (so an attack or fellow pet can fight the
-moment it is summoned). The pet's model (.bsr, characterdata column 52)
+moment it is summoned). A Fellow kind also brings its characterinfo
+row, the saddle model its characterdata names (column 55) written as
+the row's ride model, so the kind can be ridden behind the server's
+switch (#4796). The pet's model (.bsr, characterdata column 52)
 must exist in the later archives or the native tree, or the kind is
 skipped and reported; the mesh, material and animation closure below
 the .bsr is the character model builder's, as it is for every imported
@@ -67,6 +70,7 @@ from content import alexandria_npcs as characters
 from avatars import avatar_archive
 from cap110 import cap110_monsters
 from cap110 import cap110_item_import as shared
+from cap110 import cap110_skill_effects as effects
 from cap110 import cap110_items as items
 from vsro import import_vsro_alexandria as tables
 from core import published_ids
@@ -172,6 +176,9 @@ MALL_TAB = {
 LANE_KINDS = ("pickup", "attack", "transport", "vehicle", "fellow")
 # A skilldata row's identity and codename columns.
 SKILL_ID, SKILL_CODE = 1, 3
+# A characterinfo row's ride-model cell (the second BSR a ride
+# presents; characterInfo column 4, cap110_skill_effects joins rows).
+RIDE_MODEL_COLUMN = 4
 # A skilldata row's icon (Media icon/), the skill bar's and the pet
 # window's picture.
 SKILL_ICON = 61
@@ -427,6 +434,35 @@ def stage_pet_skills(client_skills, variant, skill_shard, char_rows, previous_sk
 	return char_rows, {row[SKILL_CODE]: int(row[SKILL_ID]) for row in added}, added
 
 
+# ================
+# fellow_ride_rows
+#
+# The characterinfo rows the staged Fellow kinds ride with: the later
+# client's own row for the kind (its profile and size), its ride cell
+# naming the saddle BSR the kind's rows carry (characterdata column
+# 55), one row per level codename so every per-codename record the
+# server and the client keep resolves. A kind the later client holds
+# no characterinfo row for, or whose rows name no saddle, keeps the
+# fallback profile and no ride. Returns {codename: row} for
+# cap110_skill_effects.join_characterinfo.
+# ================
+def fellow_ride_rows(char_rows, later_info):
+	rides = {}
+	for row in char_rows:
+		code = row[characters.CODENAME_COLUMN]
+		if not pet_rows.is_fellow(code) or pet_rows.is_evolution(code):
+			continue
+		base = later_info.get(pet_rows.family_of(code)) or later_info.get(row[characters.FIRST_FORM_COLUMN])
+		saddle = row[characters.SADDLE_MODEL_COLUMN].strip() if len(row) > characters.SADDLE_MODEL_COLUMN else ""
+		if base is None or not saddle:
+			continue
+		ride = list(base)
+		ride[0] = code
+		ride[RIDE_MODEL_COLUMN] = "res\\" + saddle.replace("/", "\\")
+		rides[code] = ride
+	return rides
+
+
 def read_marker(output, source):
 	path = Path(output) / source["report"]
 	if not path.exists():
@@ -453,6 +489,10 @@ def remove_import(variant, source):
 	variant_tables.remove_shard(variant, CHARACTER_INDEX, source["char_shard"])
 	variant_tables.remove_shard(variant, ITEM_INDEX, source["item_shard"])
 	variant_tables.remove_shard(variant, SKILL_INDEX, source["skill_shard"])
+	codes = set(marker.get("characterInfo", []))
+	if codes and variant.laid_file(effects.effect_table()) is not None:
+		text = effects.drop_characterinfo_rows(tables.decode_table(variant.read(effects.effect_table())), codes)
+		variant.write(effects.effect_table(), effects.UTF16_MARK + text.encode("utf-16-le"))
 	_remove_icons(variant, marker)
 	(variant.root / source["report"]).unlink(missing_ok=True)
 
@@ -839,10 +879,14 @@ def add_pets(root, variant, source=VSRO_SOURCE, earlier_codes=(), env=None):
 			native_chars, native_items, set(earlier_codes), later_chars, later_items,
 			previous=mall_authoring.previous_targets(prior), missing=lambda family, rows: model_missing(rows, has_model),
 			reserved_ids=reserved_objects(variant, source), pinned=published_ids.published(published_ids.OBJECTS))
-		if char_rows:
-			client_skills = client_skills if client_skills is not None else skill_tables.client_skill_rows(read)
-			char_rows, skills, skill_rows = stage_pet_skills(client_skills, variant, source["skill_shard"], char_rows, prior.get("skills", {}))
-			report["skills"] = skills
+	if char_rows:
+		client_skills = client_skills if client_skills is not None else skill_tables.client_skill_rows(read)
+		char_rows, skills, skill_rows = stage_pet_skills(client_skills, variant, source["skill_shard"], char_rows, prior.get("skills", {}))
+		report["skills"] = skills
+		if source.get("fellows"):
+			rides = fellow_ride_rows(char_rows, effects.later_characterinfo(read))
+			if rides:
+				report["characterInfo"] = effects.join_characterinfo(variant, rides, set(rides))
 	if char_rows:
 		_merge_name_text(variant, char_rows, item_rows, later_text, report)
 	report["_prior"] = prior

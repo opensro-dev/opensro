@@ -60,6 +60,7 @@ def fellow(code, skills):
 	row[characters.SCALE_COLUMN] = "65"
 	row[characters.MODEL_COLUMN] = "pet2\\pet_bird_a.bsr"
 	row[characters.ICON_COLUMN] = "pet2\\item\\item_pet2_scroll_ass_bird_a.ddj"
+	row[characters.SADDLE_MODEL_COLUMN] = "pet2\\pet_bird_a_saddle.bsr"
 	row[characters.LATER_DEFAULT_SKILL_AT:characters.LATER_DEFAULT_SKILL_AT + len(skills)] = skills
 	return row
 
@@ -148,6 +149,25 @@ class FellowTablesTest(unittest.TestCase):
 		self.assertEqual(learned(fellows.MAX_LEVEL), ["1134", "2139"])
 		self.assertEqual(len(self.level(1)[characters.LATER_DEFAULT_SKILL_AT:characters.LATER_DEFAULT_SKILL_END]),
 			characters.DEFAULT_SKILL_COUNT)
+
+	def test_every_level_row_carries_the_saddle_and_the_ride_byte(self):
+		for level in (1, 70, fellows.MAX_LEVEL):
+			row = self.level(level)
+			self.assertEqual(row[characters.SADDLE_MODEL_COLUMN], "pet2\\pet_bird_a_saddle.bsr")
+			self.assertEqual(row[characters.CAN_RIDE_COLUMN], fellows.CAN_RIDE)
+
+	def test_the_ride_rows_name_the_saddle_for_every_level(self):
+		char_rows, _, _ = pet_import.select_pets([], [], set(), self.chars, self.items)
+		info = {KIND: [KIND, KIND, "4.5", "none", "none", "none", "none", "none", "0,14,-3.6", "hit_2_redblood", "none", "0"]}
+		rides = pet_import.fellow_ride_rows(char_rows, info)
+		self.assertEqual(len(rides), fellows.MAX_LEVEL)
+		for level in (1, fellows.MAX_LEVEL):
+			row = rides[fellows.level_code(KIND, level)]
+			self.assertEqual(row[pet_import.RIDE_MODEL_COLUMN], "res\\pet2\\pet_bird_a_saddle.bsr")
+			self.assertEqual(row[1], KIND)
+		self.assertNotIn(EVOLUTION, rides)
+		converted = {row[characters.CODENAME_COLUMN]: row for row in char_rows}
+		self.assertEqual(converted[fellows.level_code(KIND, 1)][72], fellows.CAN_RIDE)
 
 	def test_scrolls_become_growth_scrolls_and_the_premium_twin_is_dropped(self):
 		by_code = {row[items.CODENAME]: row for row in self.items}
