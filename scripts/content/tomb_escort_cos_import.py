@@ -8,7 +8,7 @@ kinds the v1.150 character table never carried: capturing a Sarin Yeom
 (QNO_TQ_BAEKRYOUNG_4) turns it into its COS kind, and the tomb finale's
 two escorts (steps 14 and 16) walk as theirs. A kind the table lacks
 cannot be raised, so the capture has nothing to become: the rewards
-stood staged (tomb_reward_items_import) while the followers did not.
+stood staged while the followers did not.
 
 The pinned VSRO client authors all three in characterdata_25000.txt:
 

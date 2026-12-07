@@ -138,8 +138,8 @@ const (
 	// text advertises Exp 2740000 and one 10th Degree Class C
 	// Ring, where the later reward row's own 6,740,100 EXP loses.
 	// The rings are degree-10 items the v1.150 itemdata does not
-	// carry; tomb_reward_items_import.py stages the two rows
-	// behind the tomb switch (#6011), and the report offers the
+	// carry; the cap110 equipment import stages the two rows with
+	// the degree-10 accessory set (#6011), and the report offers the
 	// completer's own country's ring, as the later reward row's
 	// country-checked one-of selection names them.
 	baekryoung17MonsterCodename = "MOB_QT_TQ_WHITESNAKE"
