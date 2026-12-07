@@ -437,6 +437,10 @@ type Runtime struct {
 	// war begins and at every capture: the set changes at both moments,
 	// and a client holding the login set rates attackers as defenders.
 	WarGuilds func(record fortress.Record) []byte
+	// FortressIntroduces is the lane's subtype-0x13 holder About rows
+	// (#3917), sent with the list at every world entry: the world-map
+	// tooltip names a holder's text while it holds one (nil stays silent).
+	FortressIntroduces func() []byte
 	// fortressPhases are the fortress worlds' scheduled war phases.
 	fortressPhasesMu sync.Mutex
 	fortressPhases   []fortressPhase
