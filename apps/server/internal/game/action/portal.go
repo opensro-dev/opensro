@@ -401,6 +401,11 @@ func (rt *Runtime) HandlePortal(division string, c *enterworld.Character, payloa
 	if destination.RegionID == 0 || (destination.RegionID&0x8000 != 0 && !source.building) {
 		return portalFailure(2)
 	}
+	if target == tombFloor5EntryTeleportID {
+		// The Sarin gate leads into a Floor 5 instance layer now, not
+		// the permanent floor (#5720, tomb_instance.go).
+		return rt.enterTombFloor5Gate(division, c, gid, npc, source, link, arrival)
+	}
 	destinationWorld, refusal := rt.portalWorldAdmission(division, c, arrival)
 	if refusal != 0 {
 		return portalFailure(refusal)

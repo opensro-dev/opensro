@@ -82,6 +82,11 @@ type Runtime struct {
 	// instanceWorlds tracks the instanced layers opened on demand
 	// (instance_world.go): the owning lease and deadline per layer.
 	instanceWorlds sync.Map // instanceWorldKey -> *trackedInstanceWorld
+	// tombFloor6Layers pairs each open Floor 5 layer with the Floor 6
+	// layer its exits lead to (tomb_instance.go): a Floor 5 instance's
+	// three exits all stand in the one Floor 6 instance its setup
+	// created. Keyed like instanceWorlds, by the Floor 5 lease's id.
+	tombFloor6Layers sync.Map // instanceWorldKey -> instance.Lease
 	// questGates holds the quest instances' standing exit gates
 	// (questgate.go).
 	questGates questGateBook
