@@ -8401,9 +8401,16 @@ runs (native 00687520).
 		const replaceEffects = combat.state().attachedEffects.filter( effect => effect.gid === localGid ).map(
 			effect => catalog.find( row => row.id === effect.skill )?.admit?.replace
 		).filter( ( row ): row is NonNullable<typeof row> => !!row );
-		const casting = combat.state().casts.some(
+		const ownCasts = combat.state().casts.filter(
 			cast => cast.caster === localGid && cast.cancelledAtMs === undefined
 		);
+		const casting = ownCasts.length > 0;
+		// The server resumes the weapon's basic attack after a combo stage
+		// (ContinueBasicAttack) and queues a skill pressed during that swing
+		// for its close. A normal swing is therefore not a claim on the
+		// caster; only a real skill cast still is (the mid-swap guard below).
+		const normalSwing = casting &&
+			ownCasts.every( cast => catalog.find( row => row.id === cast.skill )?.basicAttack === true );
 		const admission = pressAdmission( {
 			admit: metadata.admit,
 			needsFooting: metadata.needsFooting,
@@ -8482,15 +8489,18 @@ runs (native 00687520).
 			}
 			return;
 		}
-		// Refuse never casts. Attack skips only while our own cast is
+		// Refuse never casts. Attack skips only while our own skill cast is
 		// running (replace gate "own cast running") so a press cannot land
-		// on the shield loadout mid-swap and print wrong-weapon. Other
-		// unknowns still send — the hotbar does. Buffs always send on
-		// unknown so Grass Walk rebuffs during an attack cast.
+		// on the shield loadout mid-swap and print wrong-weapon. A resumed
+		// normal swing is exempt (normalSwing): the server queues a skill
+		// pressed during it for the swing's close, so holding there starves
+		// every ready attack. Other unknowns still send — the hotbar does.
+		// Buffs always send on unknown so Grass Walk rebuffs during an
+		// attack cast.
 		if ( admission.kind === "refuse" ) return;
 		if (
 			pick.list === "attack" && admission.kind === "unknown" &&
-			admission.gate === "own cast running"
+			admission.gate === "own cast running" && !normalSwing
 		) return;
 		if ( pick.list === "attack" && (!targetGid || !target) ) return;
 		const command = pick.list === "attack" && targetGid ?

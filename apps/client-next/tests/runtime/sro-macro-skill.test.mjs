@@ -43,6 +43,13 @@ const SWORD_ADMIT = {
 	weaponKinds: [ 3, 3 ],
 	reqi: undefined
 };
+// An attack row's published replacement descriptor. With no effect attached
+// it admits, but the presence of `replace` makes the press unknown while the
+// caster's own cast runs (press-admission decideReplacement).
+const REPLACE_ADMIT = {
+	weaponKinds: [ 255, 255 ],
+	replace: { category: 1, group: 40, rank: 1, states: 0, ovl2: 0, cbuf: false, undecided: false }
+};
 
 /*
 ================
@@ -110,6 +117,7 @@ skillRef
  *   group?: number,
  *   level?: number,
  *   admit?: object,
+ *   basicAttack?: boolean,
  *   effectDurationMs?: number
  * }} [over]
  */
@@ -128,6 +136,7 @@ function skillRef( id, over = {} ) {
 			targetRequired: over.targetRequired === true,
 			cooldownMs: 0,
 			actionMs: over.actionMs ?? 600,
+			...(over.basicAttack ? { basicAttack: true } : {}),
 			masteries: [ { ID: 0, Level: 0 }, { ID: 0, Level: 0 } ],
 			prerequisites: [ { ID: 0, Level: 0 }, { ID: 0, Level: 0 }, { ID: 0, Level: 0 } ],
 			...(over.admit ? { admit: over.admit } : {})
@@ -167,7 +176,14 @@ asked, and an optional living monster already selected.
 ================
 */
 /**
- * @param {{ row: boolean, skillOn: number, selectMonster?: boolean, refs?: object[], known?: number[] }} setup
+ * @param {{
+ *   row: boolean,
+ *   skillOn: number,
+ *   selectMonster?: boolean,
+ *   refs?: object[],
+ *   known?: number[],
+ *   attack?: object
+ * }} setup
  */
 function macroWorld( setup ) {
 	/** @type {{ opcode: number, payload: Uint8Array }[]} */
@@ -212,7 +228,7 @@ function macroWorld( setup ) {
 		},
 		refSkillSnapshot: [
 			skillRef( BUFF, { actionMs: 100 } ),
-			skillRef( ATTACK, { targetRequired: true, actionMs: 100 } ),
+			skillRef( ATTACK, { targetRequired: true, actionMs: 100, ...setup.attack } ),
 			...(setup.refs ?? [])
 		]
 	} );
@@ -278,6 +294,95 @@ test("after the buff list finishes, a selected monster receives the attack skill
 		presses[1].payload.byteLength
 	);
 	assert.equal( view.getUint32( 2, true ), ATTACK );
+	g.dispose();
+});
+
+/*
+================
+castOpen
+
+The server's 0xB245 cast-open frame: accepted, skill, caster, token, target.
+================
+*/
+/**
+ * @param {number} skill
+ * @param {number} token
+ */
+function castOpen( skill, token ) {
+	const payload = new Uint8Array( 19 );
+	const v = new DataView( payload.buffer );
+	payload[0] = 1;
+	v.setUint32( 2, skill, true );
+	v.setUint32( 6, LOCAL_GID, true );
+	v.setUint32( 10, token, true );
+	v.setUint32( 14, MONSTER_GID, true );
+	return { opcode: 0xb245, payload };
+}
+
+/*
+================
+castClose
+================
+*/
+/** @param {number} token */
+function castClose( token ) {
+	return { opcode: 0xb505, payload: Uint8Array.from( [ 2, 0, ...u32le( token ) ] ) };
+}
+
+/*
+================
+pressedSkills
+================
+*/
+/** @param {{ opcode: number, payload: Uint8Array }[]} sent */
+function pressedSkills( sent ) {
+	return sent
+		.filter( frame => frame.opcode === SKILL_PRESS_OPCODE )
+		.map( frame =>
+			new DataView( frame.payload.buffer, frame.payload.byteOffset, frame.payload.byteLength )
+				.getUint32( 2, true )
+		);
+}
+
+test("the attack step presses through a resumed normal swing (open basic cast)", () => {
+	const BASIC = 12;
+	const { sent, g, local } = macroWorld( {
+		row: true,
+		skillOn: 1,
+		selectMonster: true,
+		known: [ BUFF, ATTACK, BASIC ],
+		refs: [ skillRef( BASIC, { basicAttack: true, actionMs: 780 } ) ],
+		attack: { admit: REPLACE_ADMIT }
+	} );
+	g.receive( macroReplay( { skillOn: 1, buff: [], attack: [ { slot: 0, skill: ATTACK } ] } ), 0 );
+	sent.length = 0;
+	// ContinueBasicAttack: the server resumes the weapon's basic attack after
+	// a combo stage and queues a skill pressed meanwhile for the swing's close.
+	g.receive( castOpen( BASIC, 9 ), 100 );
+	g.step( 100, local );
+	assert.deepEqual( pressedSkills( sent ), [ ATTACK ], "a normal swing must not starve the attack step" );
+	g.dispose();
+});
+
+test("the attack step still waits inside a real skill cast (own cast running)", () => {
+	const { sent, g, local } = macroWorld( {
+		row: true,
+		skillOn: 1,
+		selectMonster: true,
+		attack: { admit: REPLACE_ADMIT }
+	} );
+	g.receive( macroReplay( { skillOn: 1, buff: [], attack: [ { slot: 0, skill: ATTACK } ] } ), 0 );
+	sent.length = 0;
+	// The macro's own attack cast is open: the shield loadout may still be in
+	// flight, so the press must wait for the cast to close.
+	g.receive( castOpen( ATTACK, 9 ), 100 );
+	g.step( 100, local );
+	assert.deepEqual( pressedSkills( sent ), [], "own skill cast still holds the press" );
+	g.receive( castClose( 9 ), 900 );
+	sent.length = 0;
+	// The picker walks one attack entry a tick; two ticks reach it again.
+	for ( const t of [ 1000, 1100 ] ) g.step( t, local );
+	assert.deepEqual( pressedSkills( sent ), [ ATTACK ], "the press resumes once the cast closes" );
 	g.dispose();
 });
 
