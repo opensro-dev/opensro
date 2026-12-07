@@ -445,3 +445,41 @@ func TestStorageKeepsACampsGuild(t *testing.T) {
 		t.Fatalf("a removed camp's guild came back: %+v", row)
 	}
 }
+
+/*
+================
+TestStorageKeepsTimerLastFire
+
+An armed timer lane's last-fire times (#5697 slice 3) survive the
+resident row and its reads through the sparse map, clear when the
+row zeroes them, and retire with the actor.
+================
+*/
+func TestStorageKeepsTimerLastFire(t *testing.T) {
+	s := &monsterStorage{}
+	row := monster.Instance{Gid: 5, CurrentHP: 9}
+	s.set(row.Gid, row)
+	last := [monster.MaxConditionalTimers]int64{61000, 0, 121000}
+	s.setTimerLast(row.Gid, last)
+	if got := s.timerLast(row.Gid); got != last {
+		t.Fatalf("the timer read back as %+v", got)
+	}
+	if r, ok := s.hotRow(row.Gid); !ok || r.sparse&sparseTimer == 0 {
+		t.Fatal("the timer's sparse bit is not set")
+	}
+	// A plain row rewrite keeps the record: the lane's state is
+	// storage-owned, so it does not ride the detached Instance.
+	s.set(row.Gid, monster.Instance{Gid: row.Gid, CurrentHP: 8, Ref: row.Ref})
+	if got := s.timerLast(row.Gid); got != last {
+		t.Fatalf("a row rewrite dropped the timer: %+v", got)
+	}
+	s.setTimerLast(row.Gid, [monster.MaxConditionalTimers]int64{})
+	if len(s.conditionalTimers) != 0 {
+		t.Fatal("a zeroed timer record stayed")
+	}
+	s.setTimerLast(row.Gid, last)
+	s.remove(row.Gid)
+	if len(s.conditionalTimers) != 0 {
+		t.Fatal("removed actor timer retained")
+	}
+}

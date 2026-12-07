@@ -97,7 +97,7 @@ func (ops *MonsterMoverOps) acquireTemptationFoe(divisionID string, instance *mo
 		return nil, nil, false
 	}
 	mustMoverTransition(&mover, monster.MoverEventAggroAcquired, foe.Gid)
-	if plan, planned := ops.selectMonsterAttack(divisionID, instance, 0, live, foe); planned {
+	if plan, planned := ops.selectMonsterAttack(divisionID, instance, 0, live, foe, nowMs); planned {
 		ops.adoptMonsterAttack(&mover, plan)
 		if frames, targeted, handled := ops.tryMonsterAttack(divisionID, instance, tactics, mover, foes, nowMs); handled {
 			return frames, targeted, true

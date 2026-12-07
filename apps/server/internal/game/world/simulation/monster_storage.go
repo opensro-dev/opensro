@@ -70,6 +70,7 @@ const (
 	sparseSelf
 	sparseTarget
 	sparseOwner
+	sparseTimer
 )
 
 /*
@@ -116,11 +117,14 @@ type monsterStorage struct {
 	linkedEffects  map[uint32]*monster.EffectSnapshot
 	selfEffects    map[uint32]monster.SelfEffects
 	targetEffects  map[uint32]monster.TargetEffects
-	hot            []monsterHotSlot
-	byGID          map[uint32]uint32
-	abnormal       map[uint32]*abnormal.Block         // immutable non-nil blocks
-	owners         map[uint32]*monster.StructureOwner // a camp's guild
-	cold           map[uint32]archivedMonster
+	// conditionalTimers holds an armed timer lane's last-fire
+	// times; most actors never arm one (#5697 slice 3).
+	conditionalTimers map[uint32][monster.MaxConditionalTimers]int64
+	hot               []monsterHotSlot
+	byGID             map[uint32]uint32
+	abnormal          map[uint32]*abnormal.Block         // immutable non-nil blocks
+	owners            map[uint32]*monster.StructureOwner // a camp's guild
+	cold              map[uint32]archivedMonster
 	// hurtQueue holds the gids set wrote alive and below their maximum
 	// since the recovery pass last took it (noteHurt).
 	hurtQueue []uint32
@@ -202,6 +206,12 @@ func (s *monsterStorage) set(gid uint32, row monster.Instance) {
 		s.owners[gid] = row.Owner
 	} else {
 		delete(s.owners, gid)
+	}
+	// The timer lane's state is storage-owned, like the pillar
+	// death latch below: set never writes it, only keeps the
+	// sparse bit honest about the map (setTimerLast owns both).
+	if _, ok := s.conditionalTimers[gid]; ok {
+		sparse |= sparseTimer
 	}
 	if s.byGID == nil {
 		s.byGID = make(map[uint32]uint32)
@@ -392,6 +402,46 @@ func (s *monsterStorage) hotFill(dst *monster.Instance, gid uint32, r *residentM
 	} else {
 		dst.Owner = nil
 	}
+}
+
+/*
+================
+timerLast
+
+An actor's timer last-fire times (0 per slot: never checked),
+storage-owned like the pillar latch: Instance never carries them,
+so the tick's instance copies keep their size (#5697 slice 3).
+================
+*/
+func (s *monsterStorage) timerLast(gid uint32) [monster.MaxConditionalTimers]int64 {
+	return s.conditionalTimers[gid]
+}
+
+/*
+================
+setTimerLast
+
+Record an actor's timer last-fire times: the map and the row's
+sparse bit move together (set only mirrors the bit). A zero record
+retires both. A gid with no resident row has nothing to arm: the
+lane only checks resident actors.
+================
+*/
+func (s *monsterStorage) setTimerLast(gid uint32, last [monster.MaxConditionalTimers]int64) {
+	slot, ok := s.hotSlotOf(gid)
+	if !ok {
+		return
+	}
+	if last == ([monster.MaxConditionalTimers]int64{}) {
+		delete(s.conditionalTimers, gid)
+		s.hot[slot].row.sparse &^= sparseTimer
+		return
+	}
+	if s.conditionalTimers == nil {
+		s.conditionalTimers = make(map[uint32][monster.MaxConditionalTimers]int64)
+	}
+	s.conditionalTimers[gid] = last
+	s.hot[slot].row.sparse |= sparseTimer
 }
 
 /*
@@ -829,6 +879,7 @@ func (s *monsterStorage) remove(gid uint32) {
 	delete(s.linkedEffects, gid)
 	delete(s.selfEffects, gid)
 	delete(s.targetEffects, gid)
+	delete(s.conditionalTimers, gid)
 	s.removeHot(gid)
 	delete(s.abnormal, gid)
 	delete(s.owners, gid)
@@ -874,7 +925,8 @@ retire them.
 */
 func (s *monsterStorage) freeze(gid uint32) {
 	if s.linkedEffects[gid] != nil || s.selfEffects[gid] != (monster.SelfEffects{}) ||
-		s.targetEffects[gid] != (monster.TargetEffects{}) {
+		s.targetEffects[gid] != (monster.TargetEffects{}) ||
+		s.conditionalTimers[gid] != ([monster.MaxConditionalTimers]int64{}) {
 		return
 	}
 	if s.archive == nil || s.abnormal[gid] != nil || s.owners[gid] != nil {

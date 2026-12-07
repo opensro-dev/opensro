@@ -38,6 +38,11 @@ const (
 	aiSkillTimerRows  = 69
 )
 
+// MaxConditionalTimers is the most kind-1 (timer) bindings one
+// tactics carries in the table; a tactics past it is a table this
+// build cannot carry (nestConditionalTimers refuses).
+const MaxConditionalTimers = 4
+
 //go:embed data/v1188_ai_skills.tsv
 var aiSkillsTSV string
 
@@ -61,14 +66,13 @@ nestConditionalSkills
 
 The bindings a nest with these tactics carries: the table's kind-0
 (health-band) rows in authored order, in the nest's eight slots.
-Kind-1 (timer) rows stay unpublished here - their lane arrives with
-its own per-monster state (slice 3 of #5697), and a timer row in a
-slot would squat the self-effect slot that index owns
-(simulation/monsterstate_self_effect.go) without ever firing. A
-binding whose skill never resolved against the v1.150 table
-(SkillID 0) rides along and can never fire, exactly as the loader
-promises. More health-band rows than slots is a table this build
-cannot carry: panic, like every other shape refusal here.
+Kind-1 (timer) rows publish beside them (nestConditionalTimers,
+below), never in these slots: their index owns a self-effect slot
+(simulation/monsterstate_self_effect.go). A binding whose skill
+never resolved against the v1.150 table (SkillID 0) rides along
+and can never fire, exactly as the loader promises. More
+health-band rows than slots is a table this build cannot carry:
+panic, like every other shape refusal here.
 ================
 */
 func nestConditionalSkills(tacticsID uint32) [8]ConditionalSkill {
@@ -85,6 +89,104 @@ func nestConditionalSkills(tacticsID uint32) [8]ConditionalSkill {
 		slot++
 	}
 	return skills
+}
+
+/*
+================
+nestConditionalTimers
+
+The bindings a nest with these tactics carries on the timer lane:
+the table's kind-1 rows in authored order, beside the health slots
+(a timer row in a health slot would squat the self-effect slot that
+index owns). Unresolved rows (SkillID 0) ride along and can never
+fire, exactly as the health bindings promise. More timer rows than
+MaxConditionalTimers is a table this build cannot carry: panic,
+like the health slots above.
+================
+*/
+func nestConditionalTimers(tacticsID uint32) [MaxConditionalTimers]ConditionalSkill {
+	var skills [MaxConditionalTimers]ConditionalSkill
+	slot := 0
+	for _, binding := range aiSkillBindingsFor(tacticsID) {
+		if binding.ConditionType != 1 {
+			continue
+		}
+		if slot >= len(skills) {
+			panic(fmt.Sprintf("ai skill table: tactics %d has more than %d timer rows", tacticsID, len(skills)))
+		}
+		skills[slot] = binding
+		slot++
+	}
+	return skills
+}
+
+// The timer sets by tactics, built once beside the bindings:
+// every nest of a tactics points at the one set, so row copies
+// and champion promotions share it and never allocate another.
+var aiSkillTimerSets = loadAISkillTimerSets()
+
+/*
+================
+loadAISkillTimerSets
+
+One timer set per tactics that has timer rows, from the loaded
+bindings; a tactics without any is absent (its nests carry nil).
+================
+*/
+func loadAISkillTimerSets() map[uint32]*[MaxConditionalTimers]ConditionalSkill {
+	sets := make(map[uint32]*[MaxConditionalTimers]ConditionalSkill, len(aiSkillBindings))
+	for tacticsID := range aiSkillBindings {
+		skills := nestConditionalTimers(tacticsID)
+		if skills == ([MaxConditionalTimers]ConditionalSkill{}) {
+			continue
+		}
+		sets[tacticsID] = &skills
+	}
+	return sets
+}
+
+/*
+================
+nestConditionalTimerSet
+
+A tactics' timer bindings: its one shared set, or nil where the
+tactics has none.
+================
+*/
+func nestConditionalTimerSet(tacticsID uint32) *[MaxConditionalTimers]ConditionalSkill {
+	return aiSkillTimerSets[tacticsID]
+}
+
+/*
+================
+NestRow.TimerBindings
+
+The timer bindings this nest's tactics carries, for the selection
+lane: the same join the catalog made for the health bindings,
+read off the nest's controls. Only a retail population nest
+joins them - a promoted row follows its champion controls, a
+tactics-less row has none, and a summon's nest keeps its own
+resolution's health-only carriage (ResolveSummonTactics). The
+row itself carries nothing: it rides every instance copy, so
+the bindings stay in their shared set (the side-map shape
+Template.PillarControls documents).
+================
+*/
+func (nest NestRow) TimerBindings() *[MaxConditionalTimers]ConditionalSkill {
+	if !nest.RetailEvidence {
+		return nil
+	}
+	if nest.HasControls {
+		return nestConditionalTimerSet(nest.Controls.ID)
+	}
+	// A control-less champion promotion keeps the health bindings
+	// (PromoteToChampionTactics); their rows name the joined tactics.
+	for _, binding := range nest.ConditionalSkills {
+		if binding.TacticsID != 0 {
+			return nestConditionalTimerSet(binding.TacticsID)
+		}
+	}
+	return nil
 }
 
 /*

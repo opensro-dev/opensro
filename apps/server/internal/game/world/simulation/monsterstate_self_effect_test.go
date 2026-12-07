@@ -38,12 +38,12 @@ func TestConditionalSelectionOrderRefusalEntropyAndArchiveIsolation(t *testing.T
 		return MonsterAttackPlan{SkillID: 99, Reach: 10, CooldownMs: 1000, ActionLifecycleMs: 500}, true
 	}
 	// Existing active selection bypasses both conditions and choice entropy.
-	ops.selectMonsterAttack("conditional", &m, 99, monster.Pose{}, playerPose{})
+	ops.selectMonsterAttack("conditional", &m, 99, monster.Pose{}, playerPose{}, 0)
 	live, _ := s.Get("conditional", m.Gid)
 	if live.ConditionalUsed != 0 || draws != 0 {
 		t.Fatal("retained selection consumed a condition")
 	}
-	p, ok := ops.selectMonsterAttack("conditional", &m, 0, monster.Pose{}, playerPose{})
+	p, ok := ops.selectMonsterAttack("conditional", &m, 0, monster.Pose{}, playerPose{}, 0)
 	if !ok || p.SkillID != 22 || draws != 0 {
 		t.Fatal("default-slot order", p, draws)
 	}
@@ -53,20 +53,20 @@ func TestConditionalSelectionOrderRefusalEntropyAndArchiveIsolation(t *testing.T
 		t.Fatal("adoption must draw once")
 	}
 	for range 3 {
-		retained, _ := ops.selectMonsterAttack("conditional", &m, 22, monster.Pose{}, playerPose{})
+		retained, _ := ops.selectMonsterAttack("conditional", &m, 22, monster.Pose{}, playerPose{}, 0)
 		ops.adoptMonsterAttack(&mover, retained)
 	}
 	if draws != 1 {
 		t.Fatal("retained skill redrew jitter")
 	}
-	if _, ok := ops.selectMonsterAttack("conditional", &m, 0, monster.Pose{}, playerPose{}); ok {
+	if _, ok := ops.selectMonsterAttack("conditional", &m, 0, monster.Pose{}, playerPose{}, 0); ok {
 		t.Fatal("refused condition replaced with ordinary attack")
 	}
 	live, _ = s.Get("conditional", m.Gid)
 	if live.ConditionalUsed != 3 {
 		t.Fatal("condition consumption lost", live.ConditionalUsed)
 	}
-	p, ok = ops.selectMonsterAttack("conditional", &m, 0, monster.Pose{}, playerPose{})
+	p, ok = ops.selectMonsterAttack("conditional", &m, 0, monster.Pose{}, playerPose{}, 0)
 	if !ok || p.SkillID != 99 || draws != 2 {
 		t.Fatal("ordinary fallback after consumed conditions", p, draws)
 	}
@@ -104,6 +104,120 @@ func TestConditionalSelectionOrderRefusalEntropyAndArchiveIsolation(t *testing.T
 	_ = calls
 }
 
+/*
+================
+TestConditionalTimerLaneArmDueRepeat
+
+The kind-1 lane's interval walk (#5697 slice 3): a first check
+only arms a carried timer, it comes due one interval later and
+repeats, an uncarried or unresolved binding never arms, and a
+planning step's recorded fire masks instead of firing twice.
+The writer's fire-time store between probes is the selection's
+one line (last[slot] = now), mirrored here.
+================
+*/
+func TestConditionalTimerLaneArmDueRepeat(t *testing.T) {
+	defaults := []uint32{66, 77}
+	timers := [monster.MaxConditionalTimers]monster.ConditionalSkill{
+		{SkillID: 77, ConditionType: 1, Data: 60000},
+		{SkillID: 88, ConditionType: 1, Data: 1000}, // not carried
+		{SkillID: 0, ConditionType: 1, Data: 1000},  // unresolved
+	}
+	// The first check only arms the carried timer (CheckInterval
+	// step 1); the uncarried and unresolved bindings never arm.
+	last, armed := armConditionalTimers(defaults, timers,
+		[monster.MaxConditionalTimers]int64{}, conditionalProbe{nowMs: 1000, consume: true})
+	if !armed || last != [monster.MaxConditionalTimers]int64{1000} {
+		t.Fatalf("arm = %v, %v; want only slot 0 at 1000", last, armed)
+	}
+	// Not due before a full interval; due at it.
+	if _, _, due := conditionalTimerDue(defaults, timers, last, conditionalProbe{nowMs: 60999}); due {
+		t.Fatal("timer due before its interval")
+	}
+	skill, slot, due := conditionalTimerDue(defaults, timers, last, conditionalProbe{nowMs: 61000})
+	if !due || skill != 77 || slot != 0 {
+		t.Fatalf("due at 61000 = %d, %d, %v; want 77, 0, true", skill, slot, due)
+	}
+	// Firing stores the fire time (the selection's writer does),
+	// so the timer is quiet until one interval later and repeats.
+	last[slot] = 61000
+	if _, _, due := conditionalTimerDue(defaults, timers, last, conditionalProbe{nowMs: 61000}); due {
+		t.Fatal("timer fired twice at one time")
+	}
+	if skill, _, due := conditionalTimerDue(defaults, timers, last, conditionalProbe{nowMs: 121000}); !due || skill != 77 {
+		t.Fatalf("repeat at 121000 = %d, %v; want 77 again", skill, due)
+	}
+	// A step's recorded fire masks instead of firing again: the
+	// arm pass leaves its slot, the due pass reads from it.
+	marks := &conditionalTimerMarks{fired: [monster.MaxConditionalTimers]int64{121000}}
+	stored := [monster.MaxConditionalTimers]int64{}
+	if _, armedAgain := armConditionalTimers(defaults, timers, stored, conditionalProbe{nowMs: 121000, timers: marks}); armedAgain {
+		t.Fatal("recorded fire re-armed inside its step")
+	}
+	if _, _, due := conditionalTimerDue(defaults, timers, stored, conditionalProbe{nowMs: 121000, timers: marks}); due {
+		t.Fatal("recorded fire fired again inside its step")
+	}
+	if skill, slot, due := conditionalTimerDue(defaults, timers, stored, conditionalProbe{nowMs: 181000, timers: marks}); !due || skill != 77 || slot != 0 {
+		t.Fatalf("due from the mark = %d, %d, %v; want 77, 0, true", skill, slot, due)
+	}
+}
+
+/*
+================
+TestConditionalTimerNestNeverFiresUnresolved
+
+The lane on a real tactics' bindings (#5697 slice 3): Seth's
+three timers are all unresolved in v1.150 (SkillID 0), so the
+nest keeps its health lane and gains no timer fire and no timer
+state. The commit lands a recorded fire only when the binding
+still names the skill.
+================
+*/
+func TestConditionalTimerNestNeverFiresUnresolved(t *testing.T) {
+	s := damageTestState()
+	m := firstDamageTestMonster(t, s, "timerlane")
+	s.mu.Lock()
+	pop := s.populationForObject("timerlane", m.Gid)
+	m.Ref.DefaultSkillIDs = [10]uint32{66}
+	m.Nest = monster.NestRow{
+		Controls:       monster.TacticsControls{ID: 38690},
+		HasControls:    true,
+		RetailEvidence: true,
+	}
+	m.Nest.ConditionalSkills[0] = monster.ConditionalSkill{SkillID: 66, ConditionType: 0, Data: 100}
+	pop.instances.set(m.Gid, m)
+	s.mu.Unlock()
+	// The health entry fires; the unresolved timers arm nothing.
+	if skill, ok := s.SelectConditionalSkill("timerlane", m.Gid, 1000); !ok || skill != 66 {
+		t.Fatalf("probe 1 = %d, %v; want the health entry", skill, ok)
+	}
+	if got := timerLastFor(s, "timerlane", m.Gid); got != [monster.MaxConditionalTimers]int64{} {
+		t.Fatalf("timer state = %v, want none", got)
+	}
+	// Far past every published interval, the lane stays silent.
+	if _, ok := s.SelectConditionalSkill("timerlane", m.Gid, 1000000000); ok {
+		t.Fatal("an unresolved timer binding fired")
+	}
+	// The commit refuses a skill the binding does not name, and
+	// lands against the binding's own published row.
+	s.consumeConditionalTimer("timerlane", m.Gid, 77, 0, 5000)
+	if got := timerLastFor(s, "timerlane", m.Gid); got != [monster.MaxConditionalTimers]int64{} {
+		t.Fatalf("refused commit changed the timer state: %v", got)
+	}
+	s.consumeConditionalTimer("timerlane", m.Gid, 0, 0, 5000)
+	if got := timerLastFor(s, "timerlane", m.Gid); got != [monster.MaxConditionalTimers]int64{5000} {
+		t.Fatalf("committed fire = %v, want slot 0 at 5000", got)
+	}
+}
+
+// timerLastFor reads one actor's stored timer record (the lane's
+// state is storage-owned, so it never rides the detached row).
+func timerLastFor(s *MonsterState, division string, gid uint32) [monster.MaxConditionalTimers]int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.populationForObject(division, gid).instances.timerLast(gid)
+}
+
 func TestSelfEffectAndConsumedConditionCannotBeArchived(t *testing.T) {
 	owner := NewMonsterState(monster.Template{})
 	if err := owner.EnableDormantStorage(); err != nil {
@@ -112,7 +226,10 @@ func TestSelfEffectAndConsumedConditionCannotBeArchived(t *testing.T) {
 	defer owner.Close()
 	storage := newMonsterStorage(nil)
 	storage.archive = owner.archive
-	for _, row := range []monster.Instance{{Gid: 1, ConditionalUsed: 1}, {Gid: 2, SelfEffects: monster.SelfEffects{{Token: 1}}}} {
+	for _, row := range []monster.Instance{
+		{Gid: 1, ConditionalUsed: 1},
+		{Gid: 2, SelfEffects: monster.SelfEffects{{Token: 1}}},
+	} {
 		storage.set(row.Gid, row)
 		storage.freeze(row.Gid)
 		if _, ok := storage.hotRow(row.Gid); !ok {
@@ -120,8 +237,18 @@ func TestSelfEffectAndConsumedConditionCannotBeArchived(t *testing.T) {
 		}
 		storage.remove(row.Gid)
 	}
+	storage.set(3, monster.Instance{Gid: 3})
+	storage.setTimerLast(3, [monster.MaxConditionalTimers]int64{5000})
+	storage.freeze(3)
+	if _, ok := storage.hotRow(3); !ok {
+		t.Fatal("armed timer lost to archive")
+	}
+	storage.remove(3)
 	if len(storage.selfEffects) != 0 {
 		t.Fatal("removed actor effect retained")
+	}
+	if len(storage.conditionalTimers) != 0 {
+		t.Fatal("removed actor timer retained")
 	}
 }
 
