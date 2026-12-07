@@ -337,6 +337,13 @@ var Settings = []Setting{
 	// switch, as Hotan's. Off by default since #5322: a shard that wants
 	// the Bandit fortress sets it on (docs/features/LATER_FORTRESSES.md).
 	{Env: "SRO_FORT_BIJEOKDAN", NomadVar: "fort_bijeokdan", Default: "off"},
+	// The fortress introduction (the v1.188 server's manager actions
+	// 0x19/0x1A, #5341): the holder guild's master writes the text the
+	// fortress page shows. The v1.150 client never sends those
+	// actions, so the port's client speaks them only behind its own
+	// Experimental row. Off is the v1.150 shard.
+	{Env: "SRO_FORT_INTRODUCTION", NomadVar: "fort_introduction", Default: "off",
+		Origin: LaterNativeOrigin("v1.188")},
 	// Port-only, not native: the export-world areas from the pinned
 	// content archive (#3329). Build and server read the same switch;
 	// off leaves every imported row out of the build and the areas'

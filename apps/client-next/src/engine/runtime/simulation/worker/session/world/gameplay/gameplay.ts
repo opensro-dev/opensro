@@ -211,6 +211,8 @@ import {
 	FORTRESS_DUNGEON_ENTER,
 	FORTRESS_DUNGEON_QUERY,
 	FORTRESS_GATE_PULLEY_CAPABILITY,
+	FORTRESS_INTRO_QUERY,
+	FORTRESS_INTRO_SET,
 	FORTRESS_WAR_APPLY,
 	FORTRESS_WAR_STATUS,
 	FORTRESS_WAR_WITHDRAW,
@@ -3691,6 +3693,23 @@ state here before a command can claim a native wire conversation.
 						fortress: command.fortress,
 						word: command.kind === "fortress-tax-rate" ? command.rate : undefined,
 						gold: command.kind === "fortress-tax-collect" ? command.gold : undefined
+					} )
+				);
+			}
+			if ( command.kind === "fortress-intro-query" || command.kind === "fortress-intro-set" ) {
+				// The manager's introduction doors (#5341): the same
+				// manager grant as the tax window, the family's own
+				// actions; the server refuses everyone but the holder.
+				const target = targeting.state();
+				if ( !localGid || target.target !== command.gid || !((target.targetCapabilities ?? 0) & 0x400000) ) {
+					throw Error( "Select a fortress manager" );
+				}
+				return sendFrame(
+					fortressServiceRequest( {
+						target: command.gid,
+						action: command.kind === "fortress-intro-query" ? FORTRESS_INTRO_QUERY : FORTRESS_INTRO_SET,
+						fortress: command.fortress,
+						text: command.kind === "fortress-intro-set" ? command.text : undefined
 					} )
 				);
 			}

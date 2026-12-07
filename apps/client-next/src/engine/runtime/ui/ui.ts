@@ -562,6 +562,9 @@ import {
 import { createFortressTaxHud, FORTRESS_TAX_MAX, FORTRESS_TAX_MIN } from "./hud/fortress-tax-hud";
 import { createFortressDungeonHud } from "./hud/fortress-dungeon-hud";
 import { FORTRESS_DUNGEON_HEIGHT, FORTRESS_DUNGEON_WIDTH, fortressDungeonView } from "./hud/fortress-dungeon-view";
+import { FORTRESS_INTRO_MAX_BYTES } from "@/engine/foundation/gameplay/fortress-services";
+import { createFortressIntroHud } from "./hud/fortress-intro-hud";
+import { FORTRESS_INTRO_HEIGHT, FORTRESS_INTRO_WIDTH, fortressIntroView } from "./hud/fortress-intro-view";
 import { createFortressMapHud, fortressMapLayout } from "./hud/fortress-map-hud";
 import { fortressAideHolder, fortressMarkerAt, fortressZoneTooltip } from "@/engine/foundation/ui/world-map-fortress";
 import {
@@ -1386,6 +1389,16 @@ const FORTRESS_DUNGEON_COPY: Readonly<Record<string, string>> = {
 	UIIT_PORT_FORTRESS_DUNGEON_CREATE: "Create",
 	UIIT_PORT_FORTRESS_DUNGEON_ENTER: "Enter"
 };
+// The fortress introduction window's copy (port-only, #5341): the
+// text lives on a later client, so the window speaks the port's
+// English like the cave window beside it.
+const FORTRESS_INTRO_COPY: Readonly<Record<string, string>> = {
+	UIIT_PORT_FORTRESS_INTRO: "Fortress Introduction",
+	UIIT_PORT_FORTRESS_INTRO_WAITING: "Asking the manager...",
+	UIIT_PORT_FORTRESS_INTRO_EMPTY: "No introduction has been written yet.",
+	UIIT_PORT_FORTRESS_INTRO_EDIT: "Edit",
+	UIIT_PORT_FORTRESS_INTRO_PROMPT: "Write the fortress introduction."
+};
 // The About Guild and GP history copy (v1.696, #3917): the later
 // client's own rows, which neither the v1.150 catalogue nor the
 // skin's later table carries, so hudCopy serves them as they stand in
@@ -1483,6 +1496,10 @@ const FORTRESS_SCHEDULE_PANEL = "Fortress war schedule";
 const FORTRESS_TAX_PANEL = "Fortress tax";
 // The manager's cave window (port-only, #5880; fortress-dungeon-hud.ts).
 const FORTRESS_DUNGEON_PANEL = "Cave of Discipline";
+// The manager's introduction window (port-only, #5341;
+// fortress-intro-hud.ts) and its edit box's control.
+const FORTRESS_INTRO_PANEL = "Fortress Introduction";
+const FORTRESS_INTRO_TEXT = "fortress-intro-text";
 const FORTRESS_MAP_PANEL = "Fortress map";
 // 65E660: the fortress map's page view, inset (3, 2) in its frame control.
 const FORTRESS_MAP_VIEW = [ 3, 2, 0x260, 0x182 ] as const;
@@ -2260,6 +2277,7 @@ export function createUi( ports: UiPorts ) {
 	const fortressScheduleHud = createFortressScheduleHud();
 	const fortressTaxHud = createFortressTaxHud();
 	const fortressDungeonHud = createFortressDungeonHud();
+	const fortressIntroHud = createFortressIntroHud();
 	const fortressMapHud = createFortressMapHud();
 	const fortressProductionHud = createFortressProductionHud();
 	// The step clock the production window counts down on, and the second it
@@ -3345,6 +3363,9 @@ export function createUi( ports: UiPorts ) {
 		// The Cave of Discipline window and manager row (port-only, #5880).
 		const dungeonCopy = FORTRESS_DUNGEON_COPY[key];
 		if ( dungeonCopy ) return dungeonCopy;
+		// The fortress introduction window and manager row (port-only, #5341).
+		const introCopy = FORTRESS_INTRO_COPY[key];
+		if ( introCopy ) return introCopy;
 		// The layer-close alert (port-only copy, #5284): the native
 		// key's line has no row in the v1.150 catalogue.
 		if ( key === "UIIT_PORT_INSTANCE_CLOSE_ALERT" ) {
@@ -3613,6 +3634,7 @@ export function createUi( ports: UiPorts ) {
 		if ( next !== FORTRESS_SCHEDULE_PANEL ) fortressScheduleHud.close();
 		if ( next !== FORTRESS_TAX_PANEL ) fortressTaxHud.close();
 		if ( next !== FORTRESS_DUNGEON_PANEL ) fortressDungeonHud.close();
+		if ( next !== FORTRESS_INTRO_PANEL ) fortressIntroHud.close();
 		if ( next !== FORTRESS_MAP_PANEL ) fortressMapHud.close();
 		// Beside the popup the production window stays; only the popup changes.
 		if ( next !== FORTRESS_PRODUCTION_PANEL && !(productionBeside && isMainPopupPage( next )) ) {
@@ -7609,6 +7631,24 @@ export function createUi( ports: UiPorts ) {
 				);
 				sendGameplay( { kind: "fortress-dungeon-query", gid: conversation.gid, fortress: staff.fortress } );
 			}
+		} else if ( id === "npc-fortress-intro" ) {
+			// Port-only (#5341): the manager's introduction row sends the
+			// 0x71E1 query (0x19); the window shows at once, like the tax row.
+			const conversation = view?.gameplay?.npcConversation, staff = fortressStaffView();
+			if ( conversation?.phase === "menu" && staff.fortress !== undefined ) {
+				fortressIntroHud.request(
+					conversation.gid,
+					staff.fortress,
+					view?.gameplay?.fortress?.serviceSequence ?? 0
+				);
+				sendGameplay( { kind: "fortress-intro-query", gid: conversation.gid, fortress: staff.fortress } );
+			}
+		} else if ( id === "fortress-intro-edit" ) {
+			// The master's edit opens the insert-message prompt over the
+			// window, holding the keyboard like the tax levy edit.
+			fortressIntroHud.beginEdit();
+			const draft = fortressIntroHud.draft();
+			if ( draft !== null ) focusAtEnd( FORTRESS_INTRO_TEXT, draft );
 		} else if ( id === "fortress-dungeon-create" || id === "fortress-dungeon-enter" ) {
 			// The window's two doors (0x1E, 0x1F); the view only arms a
 			// button the standing allows, and the server refuses the rest.
@@ -8720,6 +8760,40 @@ export function createUi( ports: UiPorts ) {
 							gold: asked.amount
 						} );
 					}
+					return;
+				}
+				if ( event.kind === "activate" ) return;
+			}
+			// Port-only (#5341): the introduction edit prompt's answers.
+			if ( fortressIntroHud.draft() !== null ) {
+				if (
+					event.kind === "key" && event.code === "Escape" ||
+					event.kind === "activate" && event.id === "fortress-intro-no"
+				) {
+					fortressIntroHud.cancelEdit();
+					dirty = true;
+					return;
+				}
+				if ( event.kind === "edit" && event.id === FORTRESS_INTRO_TEXT ) {
+					fortressIntroHud.edit( event.value );
+					dirty = true;
+					return;
+				}
+				if (
+					event.kind === "key" && event.code === "Enter" && !composing ||
+					event.kind === "activate" && event.id === "fortress-intro-yes"
+				) {
+					const text = fortressIntroHud.takeEdit(),
+						gid = fortressIntroHud.npc();
+					dirty = true;
+					if ( text === null || gid === null || view?.session?.phase !== "world" ) return;
+					if ( view.gameplay?.target !== gid ) return;
+					sendGameplay( {
+						kind: "fortress-intro-set",
+						gid,
+						fortress: fortressIntroHud.fortress(),
+						text
+					} );
 					return;
 				}
 				if ( event.kind === "activate" ) return;
@@ -12447,6 +12521,20 @@ export function createUi( ports: UiPorts ) {
 				setPanel( "" );
 				dirty = true;
 			}
+			// Port-only (#5341): the introduction window beside the cave's.
+			fortressIntroHud.observe(
+				next.gameplay?.fortress,
+				next.gameplay?.target ?? undefined,
+				next.session?.phase === "world" && next.gameplay?.npcConversation?.phase === "menu"
+			);
+			if ( fortressIntroHud.npc() !== null && panel !== FORTRESS_INTRO_PANEL && canLeavePanel() ) {
+				setPanel( FORTRESS_INTRO_PANEL );
+				dirty = true;
+			}
+			if ( panel === FORTRESS_INTRO_PANEL && fortressIntroHud.npc() === null ) {
+				setPanel( "" );
+				dirty = true;
+			}
 			fortressMapHud.observe(
 				next.gameplay?.fortress,
 				next.gameplay?.target ?? undefined,
@@ -15543,6 +15631,26 @@ export function createUi( ports: UiPorts ) {
 						origin: [ px, py ],
 						context: fortressDungeonHud.context(),
 						canCreate: staff.holder && fortressGateOperator( staff.member?.role ?? 0 ),
+						copy: hudCopy
+					} ) );
+					endWindow( admission );
+				}
+				if ( panel === FORTRESS_INTRO_PANEL && hudData ) {
+					const admission = beginWindow();
+					// Port-only, not native (#5341): the introduction
+					// window's drawing is hud/fortress-intro-view.ts's ops.
+					const [px, py] = windowOrigin( FORTRESS_INTRO_PANEL, [
+						(w - FORTRESS_INTRO_WIDTH) / 2,
+						(h - FORTRESS_INTRO_HEIGHT) / 2,
+						FORTRESS_INTRO_WIDTH,
+						FORTRESS_INTRO_HEIGHT
+					] );
+					closeButton( px + FORTRESS_INTRO_WIDTH - 26, py + 10, panelCloseId( FORTRESS_INTRO_PANEL ) );
+					paintArenaOps( fortressIntroView( {
+						origin: [ px, py ],
+						text: fortressIntroHud.text(),
+						canEdit: fortressStaffView().holder &&
+							guildSelf( view?.gameplay?.social )?.grade === 0,
 						copy: hudCopy
 					} ) );
 					endWindow( admission );
@@ -20459,6 +20567,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							fortressStaffView().holder && !!(fortressStaffView().flags & FORTRESS_STAFF_AIDE_BIT),
 						canFortressManager: !!(capabilities & 0x400000) &&
 							(fortressStaffView().holder || fortressStaffView().ally),
+						// Port-only (#5341): the introduction row shows
+						// only with its Experimental row on.
+						fortressIntroduction: experimental.state().saved.fortressIntroduction,
 						canFortressHire: !!(capabilities & 0x400000) && fortressStaffView().holder,
 						canFortressSmith: !!(capabilities & 0x2000000) &&
 							fortressStaffView().holder && !!(fortressStaffView().flags & FORTRESS_STAFF_SMITH_BIT),
@@ -29094,6 +29205,36 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 						);
 					}
 				}
+			}
+			// Port-only (#5341): the introduction edit prompt, the guild-create
+			// input box (52E4F0 kind 4, mode 2) over the introduction window.
+			const introDraft = fortressIntroHud.draft(), introInsertPage = hud.data()?.stallTextPage;
+			if ( worldVisible && introDraft !== null && introInsertPage ) {
+				const [boxWidth, boxHeight] = INSERT_MESSAGE_GEOMETRY[2].size,
+					layout = messageBox( w, h, boxWidth, boxHeight );
+				controls = drawFrame.controls = [];
+				blocks = drawFrame.blocks = [ full ];
+				paths.push( ...partyProposalAssets() );
+				quads.push(
+					...normalTile( layout.background, MESSAGE_TILE_URL, resources.size( MESSAGE_TILE_URL ), full ),
+					...frameRing(
+						layout.frame,
+						frameParts().map( framePart( MESSAGE_FRAME ) ),
+						PARTS.map( p => resources.size( nativeImage( MESSAGE_FRAME + p + ".ddj" ) ) ),
+						full
+					),
+					...text.quads( hudCopy( "UIIT_STT_INPUT_BOX" ), layout.title, full, white, {
+						hAlign: 1,
+						vAlign: 0
+					} )
+				);
+				insertMessageBody( {
+					mode: 2,
+					origin: [ layout.frame[0], layout.frame[1] ],
+					prompt: hudCopy( "UIIT_PORT_FORTRESS_INTRO_PROMPT" ),
+					edit: { id: FORTRESS_INTRO_TEXT, value: introDraft, limit: FORTRESS_INTRO_MAX_BYTES },
+					buttons: [ "fortress-intro-yes", "fortress-intro-no" ]
+				} );
 			}
 			const fortressAsk = fortressWarHud.question(), staffAsk = fortressStaffHud.question();
 			if ( worldVisible && (fortressAsk || staffAsk) ) {

@@ -616,6 +616,15 @@ export function fortressActive( state: FortressState ): boolean {
 export const FORTRESS_DISMISS = 0x16;
 export const FORTRESS_DEMOLISH = 0x17;
 
+// The fortress introduction doors at the fortress manager (#5341):
+// the later dispatcher's 0x19 reads the holding guild's introduction
+// and 0x1A writes it. The stock client composes neither; the manager
+// window's introduction row sends both, and only behind the
+// Experimental Fortress introduction row with SRO_FORT_INTRODUCTION
+// on at the server.
+export const FORTRESS_INTRO_QUERY = 0x19;
+export const FORTRESS_INTRO_SET = 0x1a;
+
 // The Cave of Discipline doors at the fortress manager (#5880): the
 // later dispatcher's family continued on this wire - 0x1D asks after
 // the cave, 0x1E creates it, 0x1F enters it. The stock client composes

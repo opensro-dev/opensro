@@ -121,6 +121,7 @@ var catalogueExempt = map[string]string{
 	"SRO_FORT_HOTAN":                           "the Hotan fortress's registration and structures at runtime; the catalogue publishes no fortress state",
 	"SRO_FORT_JANGAN":                          "the Jangan fortress's registration and structures at runtime; the catalogue publishes no fortress state",
 	"SRO_FORT_BIJEOKDAN":                       "the Bandit fortress's registration and structures at runtime; the catalogue publishes no fortress state",
+	"SRO_FORT_INTRODUCTION":                    "the fortress introduction text at runtime; the catalogue publishes no fortress state",
 	"SRO_SIEGE_DUNGEON":                        "the Cave of Discipline's world registration and dungeon state at runtime; the catalogue publishes no fortress state",
 	"SRO_STYRIA_CLASH":                         "a build input that merges the arena's terrain and navmesh into the client map; the catalogue publishes no regions or arena state",
 	"SRO_STYRIA_CLASH_SCHEDULE":                "when the Styria Clash takes applications and starts a match (daily window or open queue); the catalogue publishes no event schedule",

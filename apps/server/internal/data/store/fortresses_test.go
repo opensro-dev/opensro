@@ -18,6 +18,51 @@ import (
 
 /*
 ================
+TestFortressIntroductionSurvivesReopen
+
+Schema 76's optional introduction rides the fortress row (#5341): a
+saved text reads back after the store reopens, and a row written
+before the field existed (no introduction key in its JSON) reads as
+no introduction.
+================
+*/
+func TestFortressIntroductionSurvivesReopen(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	s := openTest(t, dir, newTestClock())
+	door := s.Fortresses()
+	saved := domain.FortressRecord{FortressID: 1, GuildID: 7, Introduction: "The Wolves hold this fort."}
+	if err := door.SaveFortress(testDivision, saved); err != nil {
+		t.Fatal(err)
+	}
+	plain := domain.FortressRecord{FortressID: 2, GuildID: 8}
+	if err := door.SaveFortress(testDivision, plain); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	reopened := openTest(t, dir, newTestClock())
+	records, _, err := reopened.Fortresses().FortressState(testDivision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 2 {
+		t.Fatalf("fortresses %+v, want both rows", records)
+	}
+	byID := map[uint32]domain.FortressRecord{}
+	for _, record := range records {
+		byID[record.FortressID] = record
+	}
+	if !reflect.DeepEqual(byID[1], saved) {
+		t.Fatalf("introduction row = %+v, want %+v", byID[1], saved)
+	}
+	if !reflect.DeepEqual(byID[2], plain) {
+		t.Fatalf("unwritten row = %+v, want %+v (no introduction)", byID[2], plain)
+	}
+}
+
+/*
+================
 TestFortressStateSurvivesReopen
 
 An occupation and the war's requests are committed by their saves and read

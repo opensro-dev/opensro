@@ -281,7 +281,12 @@ func isVersionMismatch(err error) bool {
 // slice 2): a fortress saved earlier created no cave that day. The
 // fields sit at the top of their own record, so the step is additive
 // and rides the schema-74 read window.
-const CurrentVersion = 75
+// Version 76 adds the fortress row's optional introduction (the
+// holder guild's fortress introduction text, port-only,
+// SRO_FORT_INTRODUCTION, #5341): a fortress saved earlier has no
+// introduction written. The field sits at the top of its own record,
+// so the step is additive and rides the schema-75 read window.
+const CurrentVersion = 76
 
 /*
 ================
@@ -382,7 +387,8 @@ var storeSteps = map[int]storeStep{
 	70: {true, "optional top-level achievements (achievement progress and completions, #3502)", 20, 20},
 	73: {false, "optional activeQuests remainingSeconds (timed quest countdown, #5740); nested in the quest record, so it skips the schema-70 read window", 20, 20},
 	74: {true, "optional top-level bubbleGuideStateMask (beginner bubble seen articles, #5735 slice 2)", 20, 20},
-	75: {true, "optional fortress createdDungeonCount and createdDungeonStampMs (Cave of Discipline, #5726)", 5, 20},
+	75: {true, "optional fortress createdDungeonCount and createdDungeonStampMs (Cave of Discipline, #5726)", 20, 20},
+	76: {true, "optional fortress introduction (port-only, SRO_FORT_INTRODUCTION, #5341)", 5, 20},
 }
 
 /*

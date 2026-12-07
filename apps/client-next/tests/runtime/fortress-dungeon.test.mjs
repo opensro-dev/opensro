@@ -64,8 +64,8 @@ test("the query answer reads creations, the standing, the inside count and free 
 	assert.throws( () => reply( [ 0x1d, 1, 3, 0, 0, 9 ] ), /Trailing/ );
 });
 
-test("the doors the port does not speak (0x19..0x1C) neither compose nor parse", () => {
-	for ( const action of [ 0x19, 0x1a, 0x1b, 0x1c ] ) {
+test("the doors the port does not speak (0x1B..0x1C) neither compose nor parse", () => {
+	for ( const action of [ 0x1b, 0x1c ] ) {
 		assert.throws( () => services.fortressServiceRequest( { target: 1, action, fortress: 9 } ), /Unsupported/ );
 		assert.throws( () => reply( [ action, 1 ] ), /Unsupported/ );
 	}

@@ -188,6 +188,28 @@ const OPENERS = {
 			service: { action: 0x1d, result: 1, creations: 0, dungeonOpen: false, freeAdmission: false }
 		};
 	},
+	"Fortress Introduction"( f, step ) {
+		// The manager's introduction row shows the window at once (#5341).
+		talkTo( f );
+		Object.assign( f.state.gameplay, {
+			fortress: {
+				...f.state.gameplay.fortress,
+				worldId: 7,
+				worlds: [ { id: 7, code: "FORTRESS_JANGAN" } ],
+				fortresses: [ { id: 1, code: "FORTRESS_JANGAN", nameStrId: "FORTRESS_NAME" } ],
+				wars: [],
+				registered: [],
+				serviceSequence: 0
+			}
+		} );
+		step();
+		f.ui.event( { kind: "activate", id: "npc-fortress-intro" } );
+		f.state.gameplay.fortress = {
+			...f.state.gameplay.fortress,
+			serviceSequence: 1,
+			service: { action: 0x19, result: 1, fortress: 1, introduction: "We hold this gate." }
+		};
+	},
 	"Fortress map"( f, step ) {
 		// The aide's structure row asks for the list; its answer opens the map
 		// (754A40 0x18 -> 5D22B0).
