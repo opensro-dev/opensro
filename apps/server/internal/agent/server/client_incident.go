@@ -37,6 +37,14 @@ import (
 
 const (
 	clientIncidentPath = "/client/incident"
+	// foreignUncaughtCode is the incident code a client files a
+	// proven-foreign uncaught error under (client journal.ts: the
+	// failure ran only code the page did not load, an extension's).
+	// It is not the client's failure and gives triage nothing to act
+	// on: filed under its own code (#5166) it still filled the history
+	// (430 rows by 2026-12-07). Current clients no longer send it;
+	// older ones are accepted and dropped, never recorded.
+	foreignUncaughtCode = "foreign_uncaught_error"
 	// anonymousIncidentAccount names the account of a report sent before
 	// login in its log line.
 	anonymousIncidentAccount = "(before login)"
@@ -283,6 +291,13 @@ func (server *Server) handleClientIncident(w http.ResponseWriter, r *http.Reques
 	} else {
 		incident.sanitizeJoinFields()
 		reason = incident.problem()
+	}
+	// A proven-foreign report is accepted and dropped here, before it
+	// can draw on any pacing allowance: an extension's error loop must
+	// not spend the allowance a session-ending failure needs.
+	if reason == "" && incident.Code == foreignUncaughtCode {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+		return
 	}
 	pace, paceKey := server.incidentReports, "account/"+claims.AccountID
 	if reason == "" && incident.Kind == "degraded" {

@@ -73,7 +73,7 @@ import { createPlatform } from "./platform/platform";
 import { chatHistoryScope } from "@/engine/foundation/gameplay/chat-history";
 import { createBuildInfo } from "./build-info/build-info";
 import { createBugReport, diagnosticActors } from "./bug-report/bug-report";
-import { uncaughtIncidentCode } from "@/engine/contracts/network";
+import { UNCAUGHT_ERROR_CODE } from "@/engine/contracts/network";
 import { frameProbe } from "./frame-probes";
 import { createFrameWork } from "./frame-work";
 import { hiddenFrameRenders } from "@/engine/foundation/rendering/hidden-render";
@@ -410,12 +410,14 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 			// report the player had to file, so the stack overflow of
 			// #3684 stayed unlocated for a week (#3425): the first throw
 			// of each distinct failure files one, redacted (journal.ts
-			// uncaughtFailure), with its own frames as the stack.
+			// uncaughtFailure), with its own frames as the stack. The
+			// journal hands over only failures of ours; a proven foreign
+			// one (an extension's code) files nothing.
 			firstError: failure =>
 				sessions.send( {
 					kind: "client-report",
 					incidentKind: "runtime",
-					code: uncaughtIncidentCode( failure ),
+					code: UNCAUGHT_ERROR_CODE,
 					message: failure.message,
 					stack: failure.frames.join( "\n" ) || undefined
 				} ),
