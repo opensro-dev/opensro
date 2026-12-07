@@ -8,6 +8,24 @@ import (
 // dissolveRondo is the additive every equipment dissolution consumes.
 const dissolveRondo = "ITEM_ETC_ARCHEMY_RONDO_02"
 
+// advancedRondo is the Advanced Destroyer Rondo (v1.696 itemdata
+// 44094, TID 3/3/11/6): the additive a degree-12 dismantle consumes
+// while the Alchemy box switch is on (box.go).
+const advancedRondo = "ITEM_ETC_ARCHEMY_RONDO_04"
+
+// advancedDegree is the first degree the advanced rondo dismantles:
+// the v1.696 box's help gives degree 11 and lower to the Destroyer
+// Rondo and degree 12 and higher to the advanced one
+// (UIIT_STT_ALCHEMYBOX_HELP_DISMANTLING_NEW_1).
+const advancedDegree = 12
+
+// advancedRondoRefusal is this wire's code for a degree-12 dismantle
+// without the Advanced Destroyer Rondo the v1.696 box names
+// UIIT_MSG_ENCHANT_LOAD_HIGH_RONDO_FIRST (its manager code 21; on
+// this wire 0x15 is the honor refusal, so the port answers 0x14 and
+// the client maps it, alchemy-notices.ts).
+const advancedRondoRefusal = 0x14
+
 type WeightedStone struct {
 	Codename string
 	Weight   uint32
@@ -34,17 +52,25 @@ func (c *Catalog) Dissolve(items []inventory.Item, r ProcessRequest, roll Roll) 
 	// selection is one equipment item plus, optionally, the Destroyer Rondo,
 	// in either order.
 	target := rows[r.Slots[0]]
+	var named inventory.Item
 	if len(r.Slots) == 2 {
-		other := rows[r.Slots[1]]
-		if target.Codename == dissolveRondo {
-			target, other = other, target
-		}
-		if other.Codename != dissolveRondo {
-			return out, Refusal(0x12)
+		named = rows[r.Slots[1]]
+		if target.Codename == dissolveRondo || (c.AlchemyBox && target.Codename == advancedRondo) {
+			target, named = named, target
 		}
 	}
 	ref := c.Items[target.Codename]
 	degree := ref.Degree()
+	// The rondo the dismantle charges: with the box on, a degree-12
+	// target takes the Advanced Destroyer Rondo; every other target
+	// the Destroyer Rondo, named slot included.
+	rondo := dissolveRondo
+	if c.AlchemyBox && degree >= advancedDegree {
+		rondo = advancedRondo
+	}
+	if len(r.Slots) == 2 && named.Codename != rondo {
+		return out, Refusal(0x12)
+	}
 	// On the server, job equipment and either repair restriction refuse
 	// dissolution. Presence is the gate, even when the encoded value is zero.
 	if ref.Flags&0x7fe == 0x72c {
@@ -70,7 +96,13 @@ func (c *Catalog) Dissolve(items []inventory.Item, r ProcessRequest, roll Roll) 
 		return out, fmt.Errorf("alchemy: no admitted dissolution assignment pools for degree %d", degree)
 	}
 	consume := map[uint8]uint32{target.Slot: 1}
-	if err = c.consumeRondo(rows, consume, dissolveRondo, uint64(ref.Price/20000+1)); err != nil {
+	needed := uint64(ref.Price/20000 + 1)
+	if rondo == advancedRondo {
+		if err = c.requireAdvancedRondo(rows, needed); err != nil {
+			return out, err
+		}
+	}
+	if err = c.consumeRondo(rows, consume, rondo, needed); err != nil {
 		return out, err
 	}
 	// The roll's own constants; two ordered, distinct element pairs are
@@ -136,6 +168,29 @@ func (c *Catalog) Dissolve(items []inventory.Item, r ProcessRequest, roll Roll) 
 	out.Items, err = allocateProducts(items, consume, products, r.BagEnd)
 	out.Completed = 1
 	return out, err
+}
+
+/*
+================
+requireAdvancedRondo
+
+The advanced tier's possession gate: the bag must hold the Advanced
+Destroyer Rondos the dismantle will charge, or the answer is the
+box's HIGH_RONDO refusal (nothing consumed). consumeRondo stays the
+backstop that performs the charge itself.
+================
+*/
+func (c *Catalog) requireAdvancedRondo(rows map[uint8]inventory.Item, needed uint64) error {
+	var held uint64
+	for _, i := range rows {
+		if i.Codename == advancedRondo {
+			held += uint64(i.Quantity)
+		}
+	}
+	if held < needed {
+		return Refusal(advancedRondoRefusal)
+	}
+	return nil
 }
 
 // The server's reader reads parameter 2 AND 3, in low-byte-first order, and

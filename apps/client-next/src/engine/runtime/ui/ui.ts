@@ -291,7 +291,16 @@ import {
 	skillMetadataById,
 	skillTrainingReason
 } from "@/engine/foundation/gameplay/skill-catalog";
-import { alchemySelection, alchemySlotCapacity } from "@/engine/foundation/ui/alchemy-selection";
+import {
+	ALCHEMY_BOX_TABS,
+	alchemyBoxSelection,
+	alchemyBoxTabMode,
+	alchemyBoxTip,
+	alchemyDisjointAll,
+	alchemySelection,
+	alchemySlotCapacity,
+	type AlchemyBoxTab
+} from "@/engine/foundation/ui/alchemy-selection";
 import {
 	EVENT_EXCHANGE_FUNCTION,
 	FORTRESS_SMITH_REPAIR_ROW,
@@ -2825,6 +2834,10 @@ export function createUi( ports: UiPorts ) {
 	let alchemyMode: import("@/engine/contracts/item-process").AlchemyMode = "reinforce",
 		alchemySlots: number[] = [],
 		alchemyQuantity = "1",
+		// The tabbed Alchemy box's tab and its dismantle confirmation
+		// (v1.696, #3915); only read while the shard runs the box.
+		alchemyTab: AlchemyBoxTab = "manufacture",
+		alchemyConfirmDismantle = false,
 		processPage = 0,
 		gachaWasVisible = false;
 	let selectedAction = 4000;
@@ -6141,23 +6154,64 @@ export function createUi( ports: UiPorts ) {
 			alchemyMode = id.slice( 13 ) as typeof alchemyMode;
 			alchemySlots = [];
 			alchemyQuantity = "1";
+		} else if ( id.startsWith( "alchemy-tab:" ) ) {
+			// The box's tabs (v1.696, #3915): the tab owns the operation,
+			// so a switch clears the slots and any dismantle confirmation.
+			alchemyTab = id.slice( 12 ) as AlchemyBoxTab;
+			alchemyMode = alchemyBoxTabMode( alchemyTab );
+			alchemySlots = [];
+			alchemyQuantity = "1";
+			alchemyConfirmDismantle = false;
 		} else if ( id.startsWith( "alchemy-slot:" ) ) {
 			const item = view.gameplay?.inventory.find( r => r.slot === Number( id.slice( 13 ) ) );
 			if ( item && !view.gameplay?.inventoryPending ) {
 				const target = alchemySlots.length ?
 					view.gameplay?.inventory.find( r => r.slot === alchemySlots[0] ) :
 					undefined;
-				const next = alchemySelection( alchemyMode, alchemySlots, item, target );
+				const next = view.gameplay?.alchemyBox === true ?
+					alchemyBoxSelection( alchemyTab, alchemyMode, alchemySlots, item, target ) :
+					alchemySelection( alchemyMode, alchemySlots, item, target );
 				if ( next?.refusal ) hudMessages.append( hudCopy( next.refusal ) );
 				else if ( next ) {
 					alchemyMode = next.mode;
 					alchemySlots = next.slots;
 					alchemyQuantity = "1";
+					alchemyConfirmDismantle = false;
 				}
 			}
 		} else if ( id === "alchemy-cancel" ) sendGameplay( { kind: "alchemy-cancel" } );
+		else if ( id === "alchemy-disjoint-all" ) {
+			// The Disjoint tab's all-slots press: every material stack in
+			// the bag, then the run starts (the native button sends).
+			const all = alchemyDisjointAll( view.gameplay?.inventory ?? [] );
+			if ( "refusal" in all ) hudMessages.append( hudCopy( all.refusal ) );
+			else {
+				alchemyMode = "compound";
+				alchemySlots = all.slots;
+				alchemyQuantity = String( all.quantity );
+				activate( "alchemy-start" );
+			}
+		} else if ( id === "alchemy-dismantle-ok" ) {
+			// The alert's OK sends the dismantle the start press held.
+			alchemyConfirmDismantle = false;
+			if ( !alchemyFusing() ) {
+				sendGameplay( {
+					kind: "alchemy-start",
+					mode: alchemyMode,
+					slots: [ ...alchemySlots ],
+					quantity: Number( alchemyQuantity )
+				} );
+			}
+		} else if ( id === "alchemy-dismantle-cancel" ) alchemyConfirmDismantle = false;
 		else if ( id === "alchemy-start" ) {
 			if ( alchemyFusing() ) return;
+			// The Dismantle tab asks first (the box's alert); a second
+			// press with the alert up sends (as does its OK button).
+			if ( view.gameplay?.alchemyBox === true && alchemyTab === "dismantle" && !alchemyConfirmDismantle ) {
+				alchemyConfirmDismantle = true;
+				return;
+			}
+			alchemyConfirmDismantle = false;
 			sendGameplay( {
 				kind: "alchemy-start",
 				mode: alchemyMode,
@@ -20729,42 +20783,69 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							"GDR_ALCHEMYBOX_REINFORCE_EQUIPMENT"
 					]!;
 					authoredImage( pane, px, py );
+					// The tabbed Alchemy box (v1.696, #3915) while the shard
+					// runs it: four tabs over the same two authored pages.
+					const box = game?.alchemyBox === true,
+						boxTab = ALCHEMY_BOX_TABS.find( t => t.tab === alchemyTab )!;
 					const pml = {
 						...frame.GDR_ALCHEMYBOX_PML_TEXT!,
-						text: processing ?
+						text: box ?
+							boxTab.help :
+							processing ?
 							"UIIT_STT_ALCHEMYBOX_MATERIAL_PROCESSING_TEXT" :
 							"UIIT_STT_ALCHEMYBOX_REINFORCE_ATTR_TEXT"
 					};
 					authoredChrome( pml, px, py );
-					for ( let i = 0; i < 2; i++ ) {
-						const selected = processing === (i === 0),
-							r: UiRect = [ px + 18 + i * 86, py + 49, 80, 24 ],
-							path = nativeImageState(
-								ROOT + "interface/alchemy/alcm_tab.ddj",
-								selected ? "_on" : "_off"
-							),
-							lamp = nativeImageState(
-								ROOT + "interface/alchemy/alcm_lamp_" + (i ? "reinforcement" : "enchant") + ".ddj",
-								selected ? "_on" : "_off"
-							);
-						paths.push( path, lamp );
-						if ( resources.has( path ) ) {
-							rect( r, white, path );
-						}
-						if ( resources.has( lamp ) ) rect( [ r[0], r[1], 20, 24 ], white, lamp );
-						const title = hudCopy(
-							i ? "UIIT_STT_ALCHEMYBOX_REINFORCE_ATTR" : "UIIT_STT_ALCHEMYBOX_MATERIAL_PROCESSING"
-						);
-						quads.push( ...text.quads( title, [ r[0] + 20, r[1] + 5, 60, 19 ], full, white ) );
-						controls.push( {
-							id: "alchemy-mode:" + (i ? "reinforce" : "compound"),
-							label: title,
-							rect: r,
-							kind: "button",
-							disabled: busy,
-							selected
+					if ( box ) {
+						ALCHEMY_BOX_TABS.forEach( ( entry, i ) => {
+							const selected = entry.tab === alchemyTab,
+								r: UiRect = [ px + 18 + i * 86, py + 49, 80, 24 ],
+								path = nativeImageState(
+									ROOT + "interface/alchemy/alcm_tab.ddj",
+									selected ? "_on" : "_off"
+								),
+								title = hudCopy( entry.label );
+							paths.push( path );
+							if ( resources.has( path ) ) rect( r, white, path );
+							quads.push( ...text.quads( title, [ r[0] + 4, r[1] + 5, 72, 19 ], full, white ) );
+							controls.push( {
+								id: "alchemy-tab:" + entry.tab,
+								label: title,
+								rect: r,
+								kind: "button",
+								disabled: busy,
+								selected
+							} );
 						} );
-					}
+					} else {for ( let i = 0; i < 2; i++ ) {
+							const selected = processing === (i === 0),
+								r: UiRect = [ px + 18 + i * 86, py + 49, 80, 24 ],
+								path = nativeImageState(
+									ROOT + "interface/alchemy/alcm_tab.ddj",
+									selected ? "_on" : "_off"
+								),
+								lamp = nativeImageState(
+									ROOT + "interface/alchemy/alcm_lamp_" + (i ? "reinforcement" : "enchant") + ".ddj",
+									selected ? "_on" : "_off"
+								);
+							paths.push( path, lamp );
+							if ( resources.has( path ) ) {
+								rect( r, white, path );
+							}
+							if ( resources.has( lamp ) ) rect( [ r[0], r[1], 20, 24 ], white, lamp );
+							const title = hudCopy(
+								i ? "UIIT_STT_ALCHEMYBOX_REINFORCE_ATTR" : "UIIT_STT_ALCHEMYBOX_MATERIAL_PROCESSING"
+							);
+							quads.push( ...text.quads( title, [ r[0] + 20, r[1] + 5, 60, 19 ], full, white ) );
+							controls.push( {
+								id: "alchemy-mode:" + (i ? "reinforce" : "compound"),
+								label: title,
+								rect: r,
+								kind: "button",
+								disabled: busy,
+								selected
+							} );
+						}}
 					nativePage( page, px, py + 150 );
 					// CIFAlchemyReinforce's effect sprite, control 50 (625600).
 					const deco = page.GDR_AB_REINFORCE_PROCESS_DECO,
@@ -20792,7 +20873,7 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 					slots.forEach( ( node, i ) => {
 						const slot = alchemySlots[i],
 							item = game?.inventory.find( row => row.slot === slot ),
-							closed = i >= alchemySlotCapacity( alchemyMode ),
+							closed = i >= alchemySlotCapacity( alchemyMode, box ),
 							r = authoredRect( node, px, py + 150 );
 						if ( closed ) {
 							const path = nativeImage( ROOT + "interface/alchemy/alcm_slot_closed.ddj" );
@@ -20813,6 +20894,9 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 								!busy :
 								node.name.endsWith( "_PROCESS" ) && busy && processing
 						) continue;
+						// The box's Disjoint tab owns the all-slots button;
+						// the other tabs have no all-process press.
+						if ( box && alchemyTab !== "disjoint" && node.name.endsWith( "_ALL_PROCESS" ) ) continue;
 						const id = node.name.endsWith( "_CANCEL" ) ?
 							"alchemy-cancel" :
 							node.name.endsWith( "_LEFT" ) ?
@@ -20820,19 +20904,65 @@ Keep retail arrow end-caps unscaled; widen only the middle rail.
 							node.name.endsWith( "_RIGHT" ) ?
 							"alchemy-count:1" :
 							node.name.endsWith( "_ALL_PROCESS" ) ?
-							"alchemy-all" :
+							box ? "alchemy-disjoint-all" : "alchemy-all" :
 							"alchemy-start";
 						authoredLabeledButton(
 							node,
 							px,
 							py + 150,
 							id,
-							hudCopy( node.text ),
-							id === "alchemy-cancel" ? !busy : busy && processing || alchemySlots.length < 2
+							box && id === "alchemy-start" ?
+								hudCopy( boxTab.start ) :
+								box && id === "alchemy-disjoint-all" ?
+								hudCopy( "UIIT_CTL_ALCHEMYBOX_BUTTON_DISJOINTING_ALLSLOT" ) :
+								hudCopy( node.text ),
+							id === "alchemy-cancel" ?
+								!busy :
+								// Disjoint-all names the bag's slots itself, so
+								// (unlike the classic all-count) it needs none bound.
+								id === "alchemy-disjoint-all" ?
+								busy && processing :
+								busy && processing || alchemySlots.length < 2
 						);
 					}
 					const edit = page.GDR_AB_MANUFACTURING_EDIT_COUNT;
 					if ( edit ) partyEdit( edit, px, py + 150, "alchemy-quantity", alchemyQuantity, 10 );
+					if ( box ) {
+						const tip = hudCopy( alchemyBoxTip( alchemyTab, alchemySlots, game?.inventory ?? [] ) );
+						quads.push( ...text.quads( tip, [ px + 18, py + 336, 340, 18 ], full, white ) );
+					}
+					if ( box && alchemyConfirmDismantle ) {
+						// The dismantle alert (the box asks before it sends):
+						// the notice and its OK / Cancel over the page.
+						const r: UiRect = [ px + 38, py + 118, 300, 128 ];
+						blocks.push( r );
+						if ( resources.has( top ) ) rect( r, white, top );
+						quads.push( ...text.quads(
+							hudCopy( "UIIT_STT_ALCHEMYBOX_NOTICE_DISMANTLING" ),
+							[ r[0] + 16, r[1] + 18, 268, 40 ],
+							full,
+							white
+						) );
+						for ( let i = 0; i < 2; i++ ) {
+							const b: UiRect = [ r[0] + 26 + i * 132, r[1] + 78, 116, 26 ],
+								path = nativeImageState( ROOT + "interface/alchemy/alcm_tab.ddj", "_off" ),
+								label = hudCopy(
+									i ?
+										"UIIT_CTL_ALCHEMYBOX_BUTTON_DISMANTLING_CANCEL" :
+										"UIIT_CTL_ALCHEMYBOX_BUTTON_DISMANTLING_OK"
+								);
+							paths.push( path );
+							if ( resources.has( path ) ) rect( b, white, path );
+							quads.push( ...text.quads( label, [ b[0] + 6, b[1] + 5, 104, 18 ], full, white ) );
+							controls.push( {
+								id: i ? "alchemy-dismantle-cancel" : "alchemy-dismantle-ok",
+								label,
+								rect: b,
+								kind: "button",
+								disabled: busy
+							} );
+						}
+					}
 					endWindow( admission, "service:Alchemy" );
 				}
 				if ( panel === "Storage" && hudData && hudData.windows.ifstorageroom ) {

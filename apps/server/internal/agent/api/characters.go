@@ -157,6 +157,9 @@ func (api *API) handleCharacterList(w http.ResponseWriter, r *http.Request) {
 	if api.fellowRiding {
 		body["fellowRiding"] = true
 	}
+	if api.alchemyBox {
+		body["alchemyBox"] = true
+	}
 	writeCharacterRosterResponse(w, body)
 }
 

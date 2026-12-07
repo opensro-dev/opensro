@@ -92,6 +92,10 @@ type Catalog struct {
 	// MagicCube admits a non-empty Magic Cube in the reinforce elixir slot
 	// (port-only, not native, #3906); false is native.
 	MagicCube bool
+	// AlchemyBox charges the Advanced Destroyer Rondo for a degree-12
+	// dismantle (later-native v1.696, #3915; box.go); false is the
+	// v1.150 baseline.
+	AlchemyBox bool
 }
 
 /*

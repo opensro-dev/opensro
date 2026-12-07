@@ -25,6 +25,7 @@ import (
 	"opensro.online/server/internal/game/action"
 	"opensro.online/server/internal/game/combat"
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/item/alchemy"
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/loot"
 	"opensro.online/server/internal/game/progression"
@@ -465,6 +466,7 @@ func openAuthorityPlane(
 		// world entry publishes, from the same shard env flags (#4128).
 		JobSuitHidesArmor:       action.JobSuitHidesArmorFromEnv(),
 		FellowRiding:            action.FellowRidingFromEnv(),
+		AlchemyBox:              alchemy.BoxEnabled(os.Getenv(alchemy.EnvAlchemyBox)),
 		MoonlitThiefSuit:        action.MoonlitThiefSuitFromEnv(),
 		AuthoredAreas:           devPaths.AuthoredAreas,
 		BenchmarkFixtureControl: os.Getenv(agentapi.EnvBenchmarkFixtureControl) == "1",

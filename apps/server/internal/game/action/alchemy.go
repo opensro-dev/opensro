@@ -49,6 +49,10 @@ func (rt *Runtime) ConfigureAlchemy(dir string) error {
 	if c.NoAssimilation, err = alchemy.NoAssimilationFromEnv(); err != nil {
 		return err
 	}
+	// Later-native (v1.696, #3915): the degree-12 dismantle tier.
+	if c.AlchemyBox, err = alchemy.AlchemyBoxFromEnv(); err != nil {
+		return err
+	}
 	// Port-only, not native (#3456 step 3c): Sabakun's jewel on a Spirit.
 	c.Nasrun = nasrun.Enabled(os.Getenv(nasrun.Env))
 	// Port-only, not native (#3906): Magic Cube in the reinforce elixir slot.
