@@ -69,6 +69,8 @@ var baekryoungChainContentsRows = []string{
 	"QNO_TQ_BAEKRYOUNG_12\tname\t3\txxx\t0\tSN_CON_QNO_TQ_BAEKRYOUNG_12_01\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
 	"QNO_TQ_BAEKRYOUNG_13\tname\t3\tQNO_TQ_BAEKRYOUNG_14\t1\tSN_CON_QNO_TQ_BAEKRYOUNG_13_01\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
 	"QNO_TQ_BAEKRYOUNG_14\tname\t3\tQNO_TQ_BAEKRYOUNG_15\t1\tSN_CON_QNO_TQ_BAEKRYOUNG_14_01\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
+	"QNO_TQ_BAEKRYOUNG_15\tname\t3\tQNO_TQ_BAEKRYOUNG_16\t1\tSN_CON_QNO_TQ_BAEKRYOUNG_15_01\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
+	"QNO_TQ_BAEKRYOUNG_16\tname\t3\tQNO_TQ_BAEKRYOUNG_17\t1\tSN_CON_QNO_TQ_BAEKRYOUNG_16_01\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
 	"QNO_TQ_BAEKRYOUNG_17\tname\t3\tQNO_TQ_BAEKRYOUNG_18\t1\tSN_CON_QNO_TQ_BAEKRYOUNG_17_01\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
 	"QNO_TQ_BAEKRYOUNG_18\tname\t3\txxx\t0\tSN_CON_QNO_TQ_BAEKRYOUNG_18_01\txxx\txxx\txxx\txxx\txxx\txxx\txxx",
 }
