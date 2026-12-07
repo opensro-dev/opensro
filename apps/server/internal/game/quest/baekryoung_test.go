@@ -105,7 +105,7 @@ stubbed and a roster of characters in one division.
 func newBaekryoungWorld(t *testing.T) *baekryoungWorld {
 	t.Helper()
 	staged := baekryoungStagedDir(t)
-	items := enterworld.NewTextdataItems(gamedatatest.TextdataDir(t))
+	items := baekryoungTestItems{enterworld.NewTextdataItems(gamedatatest.TextdataDir(t))}
 	defs, err := LoadDefinitions(NewCatalog(staged), items)
 	if err != nil {
 		t.Fatal(err)
