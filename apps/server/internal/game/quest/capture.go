@@ -42,6 +42,12 @@ type captureRule struct {
 	minutes                                 uint8
 	success, full, already, failure         string
 	expired, death, tenMinutes, fiveMinutes string
+	// cos names the follower an item capture raises beside its
+	// captor (the capture escorts, capture_escort.go); empty for the
+	// trap skills, whose prize is a bag item. cosDeath answers the
+	// follower's own death; wrongTarget and tooFar refuse a powder
+	// spent on the wrong snake or from too far away.
+	cos, cosDeath, wrongTarget, tooFar string
 }
 
 var captureRules = []captureRule{
@@ -79,6 +85,40 @@ var captureRules = []captureRule{
 	},
 }
 
+// The capture escorts: an item (not a skill) converts the selected
+// monster into a follower on the same clock, lines and roll as the
+// traps. Kept apart from captureRules so the skill lane's admission
+// and capture tests never see a rule with no skill of its own.
+var escortCaptureRules = []captureRule{
+	{
+		// CQNO_TQ_BAEKRYOUNG_4's powder handler: the Dream Powder
+		// is spent on either roll; success converts the Sarin
+		// Yeom for sixty minutes and says the achieved-now line.
+		quest: baekryoung4QuestCodename, monster: baekryoung4WildSnake,
+		cos: baekryoung4CapturedSnake, minutes: baekryoung4CaptureMinutes,
+		success: baekryoung4SymAchievedNow, already: baekryoung4SymAlready,
+		failure: baekryoung4SymCaptureFailed, expired: baekryoung4SymEscaped,
+		death: baekryoung4SymOwnerDied, cosDeath: baekryoung4SymSnakeDied,
+		tenMinutes: baekryoung4SymTenMinutes, fiveMinutes: baekryoung4SymFiveMinutes,
+		wrongTarget: baekryoung4SymWrongTarget,
+		tooFar:      "UIIT_MSG_QUEST_ERR_TOO_FAR_FROM_CATCH_MONSTER",
+	},
+}
+
+/*
+================
+escortCaptureRuleForQuest
+================
+*/
+func escortCaptureRuleForQuest(code string) (captureRule, bool) {
+	for _, rule := range escortCaptureRules {
+		if rule.quest == code {
+			return rule, true
+		}
+	}
+	return captureRule{}, false
+}
+
 /*
 ================
 captureRuleForQuest
@@ -87,9 +127,11 @@ Capture timers belong to the quest, not the similarly named supplying item.
 ================
 */
 func captureRuleForQuest(code string) (captureRule, bool) {
-	for _, rule := range captureRules {
-		if rule.quest == code {
-			return rule, true
+	for _, rules := range [][]captureRule{captureRules, escortCaptureRules} {
+		for _, rule := range rules {
+			if rule.quest == code {
+				return rule, true
+			}
 		}
 	}
 	return captureRule{}, false
