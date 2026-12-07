@@ -97,10 +97,12 @@ folder it was compiled in unless `-trimpath` is set, so each git worktree
 compiled the whole server again (measured 2026-11-10: 535 MB per tree for
 one build, vet and test compile; 39.8 GB in twelve hours of four agents).
 The scripts compile with `-trimpath` (`scripts/lib/goEnvironment.mjs`). Set
-the same flag once per workstation for the commands you type yourself:
+the same flag once per workstation for the commands you type yourself, and
+pin the cache folders in the same file (the scripts drop inherited ones,
+so the file is what every script-started command uses):
 
 ```
-go env -w GOFLAGS=-trimpath
+go env -w GOFLAGS=-trimpath GOCACHE=<roomy-drive-cache> GOTMPDIR=<roomy-drive-temp> GOMODCACHE=<roomy-drive-mod>
 ```
 
 Build a test binary you want to keep (`go test -c -o`) into the worktree's

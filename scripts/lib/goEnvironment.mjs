@@ -21,6 +21,20 @@ Commands typed by hand get the same flag from the workstation
 (`go env -w GOFLAGS=-trimpath`, docs/agents/windows-tooling.md). A hand
 build without it still works; it only fills the cache a second time.
 
+Where the caches live is also the workstation's, never this process's:
+`go env -w GOCACHE=... GOTMPDIR=... GOMODCACHE=...` keeps it in the go
+env file, beside GOFLAGS. A script inherits its parent's snapshot of the
+variables instead, and a long-running parent (an editor or agent host
+started before the workstation was set up) hands down a retired drive -
+or nothing, which sends Go to the small system drive's default cache.
+Measured 2026-12-07: with a stale variable the script's builds refilled
+the retired cache and left the shared one untouched; with no variable
+they used the shared one. So the environment built here drops the three
+location variables and lets the child read the workstation's own file.
+This repo names no drive: each workstation (and CI runner) keeps its own
+pin, and a caller that needs an isolated cache sets the variable on the
+command it spawns, after this, as the tests do.
+
 The price is that a compiled file no longer knows where its source is:
 runtime.Caller returns "opensro.online/server/internal/..." paths, so a
 test finds its files from the working directory (the package's folder
@@ -34,6 +48,10 @@ const TRIMPATH_FLAG = "-trimpath";
 // Any spelling of the flag, set or cleared: the caller chose.
 const TRIMPATH_ENTRY = /(^|\s)--?trimpath(=\S*)?(?=\s|$)/;
 const GOFLAGS = "GOFLAGS";
+// Where Go puts its work: the workstation's go env file owns these, so
+// no inherited value is passed on (see the header). Names are matched
+// upper-case because Windows environment names are case-insensitive.
+const LOCATION_VARIABLES = new Set( [ "GOCACHE", "GOTMPDIR", "GOMODCACHE" ] );
 
 /*
 ================
@@ -70,13 +88,23 @@ export function effectiveGoFlags( env = process.env ) {
 ================
 sharedCacheEnvironment
 
-env with GOFLAGS carrying -trimpath, for every go command a script starts.
-readFlags is a parameter so the decision is tested without the toolchain.
+env for every go command a script starts: GOFLAGS carrying -trimpath, and
+no cache-location variables, so the child reads the paths the workstation
+kept with `go env -w` instead of this process's inherited snapshot. A
+caller that needs an isolated cache sets the variable on its own spawn,
+after this. readFlags is a parameter so the decision is tested without
+the toolchain.
 ================
 */
 export function sharedCacheEnvironment( env = process.env, readFlags = effectiveGoFlags ) {
+	const out = { ...env };
+	for ( const name of Object.keys( out ) ) {
+		if ( LOCATION_VARIABLES.has( name.toUpperCase() ) ) delete out[name];
+	}
 	// Windows environment names are case-insensitive: replace the name the
 	// caller used instead of adding a second spelling beside it.
-	const key = Object.keys( env ).find( ( name ) => name.toUpperCase() === GOFLAGS ) ?? GOFLAGS;
-	return { ...env, [key]: sharedCacheFlags( readFlags( env ) ) };
+	const key = Object.keys( out ).find( ( name ) => name.toUpperCase() === GOFLAGS ) ?? GOFLAGS;
+	// A copy for the reader: assigning below must not rewrite what it saw.
+	out[key] = sharedCacheFlags( readFlags( { ...out } ) );
+	return out;
 }
