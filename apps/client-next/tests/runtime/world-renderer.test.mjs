@@ -376,7 +376,15 @@ test("settled fade reuse preserves native frame freshness when the camera leaves
 	assert.equal( world.stats().visibleGroups, 0 );
 	world.dispose( geometry, textures );
 });
-test("retained world selection matches forced full walks through fades, cell gaps and recovery", () => {
+test("retained world selection matches forced full walks through fades, cell gaps and recovery", t => {
+	// Admission slices uploads by the wall clock (world-loading-slice.ts);
+	// pin it so both renderers admit the whole scene on the same frame and
+	// the comparison below is about selection, not upload timing.
+	const clock = performance.now;
+	performance.now = () => 0;
+	t.after( () => {
+		performance.now = clock;
+	} );
 	/*
 	================
 	fixture
