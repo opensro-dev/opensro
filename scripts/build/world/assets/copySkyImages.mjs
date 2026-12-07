@@ -6,7 +6,7 @@ Every world producer shares the lens prerequisite, including standalone
 region builds that do not pass through the full resource build entry point.
 ===========================================================================
 */
-import { publishConvertedImage } from "../../shared/convertedImages.mjs";
+import { publishClientImage } from "../../shared/clientImages.mjs";
 import { writeIntoPublicTree } from "../../shared/publicWrite.mjs";
 import { buildNativeSkyStarPrimitive } from "../../../../apps/client-next/src/engine/foundation/rendering/star-construction.ts";
 export { buildNativeSkyStarPrimitive };
@@ -94,7 +94,7 @@ export async function copyReferencedSkyImages( skyTextures, lensBuild = buildNat
 		// container the native lens generation made, which carries its own
 		// mips; every other sky image its archive image's surface.
 		if ( !FLARE_TEXTURE_SOURCES.includes( texture.sourcePath ) ) {
-			await publishConvertedImage( `/assets/images/Map_extracted/${relativeImagePath}` );
+			await publishClientImage( `/assets/images/Map_extracted/${relativeImagePath}` );
 			continue;
 		}
 		const lens = lenses.get( path.basename( relativeImagePath, NATIVE_IMAGE_SUFFIX ) );

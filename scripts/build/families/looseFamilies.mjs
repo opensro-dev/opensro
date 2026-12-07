@@ -63,7 +63,7 @@ import {
 	slotEffectRuntimeImageReferences,
 	worldMapMarkerRuntimeImageReferences
 } from "../shared/cifRuntimeImageCatalog.mjs";
-import { convertedImageNames, publishConvertedImage } from "../shared/convertedImages.mjs";
+import { clientImageNames, publishClientImage } from "../shared/clientImages.mjs";
 import { writeJsonIfChanged } from "../shared/jsonOut.mjs";
 import { runPython } from "../shared/pythonRun.mjs";
 import { buildTextResources, completeRestrictionText } from "../shared/textResources.mjs";
@@ -172,12 +172,12 @@ function buttonStates( stem ) {
 ================
 publishImages
 
-Publishes each referenced DDJ's converted image and returns the public paths.
+Publishes each referenced DDJ's image and returns the public paths.
 ================
 */
 async function publishImages( references ) {
 	const files = [];
-	for ( const reference of references ) files.push( await publishConvertedImage( imagePublicPath( reference ) ) );
+	for ( const reference of references ) files.push( await publishClientImage( imagePublicPath( reference ) ) );
 	return files;
 }
 
@@ -453,9 +453,9 @@ async function produceOverlays() {
 	];
 	const files = [];
 	for ( const { folder, keep } of folders ) {
-		for ( const file of await convertedImageNames( folder ) ) {
+		for ( const file of await clientImageNames( folder ) ) {
 			if ( !keep( file ) ) continue;
-			files.push( await publishConvertedImage( folder + file ) );
+			files.push( await publishClientImage( folder + file ) );
 		}
 	}
 	return { files };
@@ -969,7 +969,7 @@ async function nativeWindowImages( family ) {
 		if ( !dynamic && !(existsSync( path.join( publicRoot, publicPath ) ) && isRgb16( tree.read( gamePath ) )) ) {
 			continue;
 		}
-		published.push( await publishConvertedImage( publicPath ) );
+		published.push( await publishClientImage( publicPath ) );
 	}
 	return published;
 }

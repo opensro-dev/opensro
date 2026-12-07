@@ -6,7 +6,7 @@ copyWaterImages.mjs - native asset compilation
 ===========================================================================
 */
 import { claimPublicFile } from "../../shared/publicationLedger.mjs";
-import { publishConvertedImage } from "../../shared/convertedImages.mjs";
+import { publishClientImage } from "../../shared/clientImages.mjs";
 import { gameImagePng } from "../../textures/gameImages.mjs";
 import { runDeclaredPython } from "../../shared/declaredPython.mjs";
 import { rebuildRoot } from "../paths.mjs";
@@ -61,7 +61,7 @@ export async function copyReferencedWaterImages( waterTextures ) {
 	];
 
 	for ( const publicPath of publicPaths ) {
-		await publishConvertedImage( publicPath );
+		await publishClientImage( publicPath );
 	}
 }
 

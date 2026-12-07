@@ -10,8 +10,6 @@ writes, so a no-op rebuild can be skipped outright instead of re-verifying
 The fingerprint is (path, size, mtimeMs) over:
 - <game root>/extracted            the overlay laid over the archives
 - the client's .pk2 archives        every native input the build parses
-- <rebuild>/.generated/intermediate's image conversion (images/ and its
-  manifest, discovery and failure files) feeding the copy steps
 - <rebuild>/scripts/build (+entry) the pipeline code itself, plus every file
   outside it the entries can run (codeStamp.mjs codeClosure: the converter,
   sro_paths.py, scripts/lib), which a change there once skipped past

@@ -6,9 +6,9 @@ objectTextureRecord.test.mjs - a published texture names no build location
 Two builds of the same sources into differently named generated roots must
 publish the same bytes, so a texture's image source is named relative to
 the tree that holds it: the licensed game tree for a block source, the
-archive image's converted name ("Data_extracted/<path>.texture") for a
-converted PNG. A material whose texture source is absent names no texture
-at all.
+archive image's published name ("Data_extracted/<path>.texture") for an
+image the archives hold. A material whose texture source is absent names
+no texture at all.
 
 ===========================================================================
 */
@@ -82,7 +82,7 @@ test("a material whose texture source is present names its published file", () =
 test("a material's texture is judged by the file the copy pass publishes from", () => {
 	// A present .ddj whose converted PNG is missing must name no texture:
 	// the copy pass reads the converted image, so its converted name is
-	// the file whose presence counts (shared/convertedImages.mjs).
+	// the file whose presence counts (shared/clientImages.mjs).
 	const options = { textureSourcePath, extractedRoot };
 	assert.equal(
 		objectTextureSource( { ...options, blockFormat: null } ),

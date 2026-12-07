@@ -22,7 +22,7 @@ water images, on a hit and a miss alike.
 
 ===========================================================================
 */
-import { writeConvertedImage } from "../../shared/convertedImages.mjs";
+import { writeClientImage } from "../../shared/clientImages.mjs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -158,7 +158,7 @@ async function publishTextureRecords( records, root ) {
 		} );
 		const target = path.join( root, relativePublic( record.imagePublicPath ) );
 		if ( blockFormat ) encodes.push( publishBlockTextureFile( source, target ) );
-		else if ( !(await writeConvertedImage( source, target )) ) {
+		else if ( !(await writeClientImage( source, target )) ) {
 			throw Error( `No archive holds the texture image ${record.sourcePath}` );
 		}
 	}
