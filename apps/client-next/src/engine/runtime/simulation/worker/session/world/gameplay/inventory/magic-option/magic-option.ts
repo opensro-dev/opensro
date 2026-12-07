@@ -14,6 +14,7 @@ notice symbols for the gameplay owner to print.
 */
 import {
 	AVATAR_MAGIC_OPTION_FUNCTION,
+	avatarMagicOptionCodenames,
 	avatarMagicOptionCount,
 	avatarMagicOptionParts,
 	avatarMagicOptionRequest,
@@ -122,15 +123,18 @@ export function createMagicOptionGrant() {
 		grant
 
 		The confirm (6EBB10): an item with a free option slot sends one of its
-		part's options; a full one prints UIIT_MSG_AVATAR_MAGICOPTION_ADD_ERORR
-		without a request.
+		part's options it does not carry yet (78B1B0 erased those from the
+		candidates, so the list never offers one); a full one prints
+		UIIT_MSG_AVATAR_MAGICOPTION_ADD_ERORR without a request.
 		================
 		*/
 		grant( codename: string, item: InventoryItem | undefined ) {
 			const part = item ? grantableAvatarPart( item.typeFlags ) : null;
+			const carried = item ? avatarMagicOptionCodenames( item ) : [];
 			if (
 				!state.visible || state.phase !== "idle" || !item || item.slot !== state.item || part === null ||
-				!state.parts.find( p => p.part === part )?.options.some( o => o.codename === codename )
+				!state.parts.find( p => p.part === part )?.options.some( o => o.codename === codename ) ||
+				carried.includes( codename )
 			) throw Error( "Magic option grant unavailable" );
 			if ( avatarMagicOptionCount( item ) >= (item.tooltip?.fields.maxMagicOptions51c ?? 0) ) {
 				return { notice: "UIIT_MSG_AVATAR_MAGICOPTION_ADD_ERORR" };

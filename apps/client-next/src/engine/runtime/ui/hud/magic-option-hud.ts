@@ -12,6 +12,7 @@ dropped on it. The session and the dropped item are the worker's
 
 ===========================================================================
 */
+import type { AvatarMagicOption } from "@/engine/foundation/gameplay/avatar-magic-option";
 
 // The list's visible rows (6EB3E0 sets the scroll manager to 5).
 export const MAGIC_OPTION_LIST_ROWS = 5;
@@ -45,6 +46,22 @@ export function createMagicOptionHud() {
 		const top = Math.max( 0, Math.min( Math.max( 0, count - MAGIC_OPTION_LIST_ROWS ), choice.top + delta ) );
 		choice = { ...choice, top };
 	}
+	/*
+	================
+	followRows
+
+	The rows as they now stand: a choice whose row left the list clears
+	(6EB940 selects nothing after a grant), and the first visible row
+	clamps to the shorter list.
+	================
+	*/
+	function followRows( options: readonly AvatarMagicOption[] ) {
+		const codename = choice.codename !== null && options.some( o => o.codename === choice.codename ) ?
+			choice.codename :
+			null;
+		const top = Math.min( choice.top, Math.max( 0, options.length - MAGIC_OPTION_LIST_ROWS ) );
+		if ( codename !== choice.codename || top !== choice.top ) choice = { ...choice, codename, top };
+	}
 	return {
 		/*
 		================
@@ -53,15 +70,19 @@ export function createMagicOptionHud() {
 		The worker's window and item. Returns true on the frame the window
 		turns on, when the UI shows it beside the inventory. ClearRows
 		(6EAE60) runs on every drop, so a new item drops the row choice.
+		Given the window's rows, the choice follows them: a granted row
+		leaves the list (6EB940), so its choice clears and nothing is
+		selected; the first visible row stays inside the list.
 		================
 		*/
-		sync( visible: boolean, item: number | null ): boolean {
+		sync( visible: boolean, item: number | null, options?: readonly AvatarMagicOption[] ): boolean {
 			const opened = visible && !shown;
 			shown = visible;
 			if ( opened || item !== choice.item ) {
 				choice = { item, codename: null, top: 0 };
 				dragRest = 0;
 			}
+			if ( options ) followRows( options );
 			return opened;
 		},
 		/*

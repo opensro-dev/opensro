@@ -54,3 +54,27 @@ test("a new item starts the list at the top", () => {
 	hud.sync( true, 8 );
 	assert.equal( hud.state().top, 0 );
 });
+
+const row = codename => ({ codename, value: 1 });
+
+test("a granted row leaves the choice empty; a kept row keeps it (6EB940)", () => {
+	const hud = createMagicOptionHud();
+	hud.sync( true, 7, [ row( "A" ), row( "B" ) ] );
+	hud.choose( "A" );
+	assert.equal( hud.state().codename, "A" );
+	// A refusal keeps the rows, so the choice stands.
+	hud.sync( true, 7, [ row( "A" ), row( "B" ) ] );
+	assert.equal( hud.state().codename, "A" );
+	// A grant removes the row, and nothing stays selected.
+	hud.sync( true, 7, [ row( "B" ) ] );
+	assert.equal( hud.state().codename, null );
+});
+
+test("the first visible row clamps when the list shrinks", () => {
+	const hud = createMagicOptionHud();
+	hud.sync( true, 7, Array.from( { length: OPTIONS }, ( _, i ) => row( "O" + i ) ) );
+	hud.scroll( 100, OPTIONS );
+	assert.equal( hud.state().top, LAST_TOP );
+	hud.sync( true, 7, [ row( "O0" ), row( "O1" ), row( "O2" ) ] );
+	assert.equal( hud.state().top, 0 );
+});
