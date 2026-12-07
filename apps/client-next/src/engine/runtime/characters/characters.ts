@@ -472,10 +472,14 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		skillObjects.retain( entities );
 		resources.begin( seconds );
 		// The wearer's worn parts own the next free load slot; declare
-		// them before anything can start this frame.
-		resources.prioritize(
-			gameplay?.localGid !== undefined ? appearances.get( gameplay.localGid )?.dependencies ?? [] : []
-		);
+		// them before anything can start this frame. The mall
+		// mannequin's try-on sources ride the same lane: the mannequin
+		// is the wearer cloned, and an outfit the player just asked
+		// for must not wait behind the crowd's actors (#5919).
+		resources.prioritize( [
+			...(gameplay?.localGid !== undefined ? appearances.get( gameplay.localGid )?.dependencies ?? [] : []),
+			...mallPreview.plannedPaths()
+		] );
 		output.failure = null;
 		output.failureCause = null;
 		const { localMover, logicalPose, samples } = createPresentationSamples( entities, gameplay );

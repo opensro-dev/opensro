@@ -124,6 +124,24 @@ test("mannequin replaces one avatar family without mutating equipment and retain
 	assert.ok( f.assemblies.at( -1 ).parts.some( p => p.model === "garment-1" ) );
 });
 
+test("the mannequin names the sources its try-on waits on, and none once it closes (#5919)", () => {
+	const f = fixture();
+	assert.deepEqual( f.owner.plannedPaths(), [], "a closed mannequin names nothing" );
+	f.owner.request( [ 2 ] );
+	// The try-on garment has not landed: no commit, but the outfit's
+	// sources are already named for the frame's priority declaration.
+	f.blocked.add( "garment-2" );
+	assert.deepEqual( f.owner.step( f.frame, f.resources, f.renderer ), [] );
+	assert.ok( f.owner.plannedPaths().includes( "body" ), "the body source is named" );
+	assert.ok( f.owner.plannedPaths().includes( "garment-2" ), "the waiting garment is named" );
+	assert.ok( f.owner.plannedPaths().includes( "wings" ), "the garment's auxiliary is named" );
+	f.blocked.delete( "garment-2" );
+	f.owner.step( f.frame, f.resources, f.renderer );
+	assert.ok( f.owner.plannedPaths().includes( "garment-2" ), "the committed outfit stays named" );
+	f.owner.request( null );
+	assert.deepEqual( f.owner.plannedPaths(), [], "closing the mannequin releases its sources" );
+});
+
 test("the mannequin and the costume doll keep disjoint child gids, each on its own body (#4407)", () => {
 	// Both lanes present at once: the Item Mall open while a Spirit costume
 	// is on. The portrait index keeps one actor per gid, so a shared child
