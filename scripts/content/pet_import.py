@@ -807,13 +807,29 @@ def reserved_objects(variant, source):
 
 
 # ================
+# fellow_rides
+#
+# The ride rows a Fellow source's staged pets bring, read from the
+# later characterinfo. The reader dies with the source archive's
+# with block, so this runs inside it; the join lands after. None for
+# a source without Fellows.
+# ================
+def fellow_rides(source, read, char_rows):
+	if not source.get("fellows"):
+		return None
+	return pet_fellows.fellow_ride_rows(char_rows, effects.later_characterinfo(read))
+
+
+# ================
 # add_pets
 #
 # One source's pass over a client root (pk2 archives). root None, the
 # master flag off, or the archives absent removes the source's previous
 # import and reports disabled. A pinned source's root is verified
 # against the pins file; without the pins file in the tree the pass
-# refuses (the supply chain is pinned, never guessed).
+# refuses (the supply chain is pinned, never guessed). Everything
+# the archive reader feeds is staged inside the archives' with
+# block: the reader reads their mmaps, which close with it.
 # ================
 def add_pets(root, variant, source=VSRO_SOURCE, earlier_codes=(), env=None):
 	if root is None or not enabled(env) or not all((Path(root) / f"{name}.pk2").is_file() for name in FOLDERS):
@@ -847,14 +863,14 @@ def add_pets(root, variant, source=VSRO_SOURCE, earlier_codes=(), env=None):
 			native_chars, native_items, set(earlier_codes), later_chars, later_items,
 			previous=mall_authoring.previous_targets(prior), missing=lambda family, rows: model_missing(rows, has_model),
 			reserved_ids=reserved_objects(variant, source), pinned=published_ids.published(published_ids.OBJECTS))
-	if char_rows:
-		client_skills = client_skills if client_skills is not None else skill_tables.client_skill_rows(read)
-		char_rows, skills, skill_rows = stage_pet_skills(client_skills, variant, source["skill_shard"], char_rows, prior.get("skills", {}))
-		report["skills"] = skills
-		if source.get("fellows"):
-			rides = pet_fellows.fellow_ride_rows(char_rows, effects.later_characterinfo(read))
-			if rides:
-				report["characterInfo"] = effects.join_characterinfo(variant, rides, set(rides))
+		rides = None
+		if char_rows:
+			client_skills = client_skills if client_skills is not None else skill_tables.client_skill_rows(read)
+			char_rows, skills, skill_rows = stage_pet_skills(client_skills, variant, source["skill_shard"], char_rows, prior.get("skills", {}))
+			report["skills"] = skills
+			rides = fellow_rides(source, read, char_rows)
+	if rides:
+		report["characterInfo"] = effects.join_characterinfo(variant, rides, set(rides))
 	if char_rows:
 		_merge_name_text(variant, char_rows, item_rows, later_text, report)
 	report["_prior"] = prior
