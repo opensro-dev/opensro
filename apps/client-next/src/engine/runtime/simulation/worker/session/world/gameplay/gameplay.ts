@@ -845,6 +845,9 @@ export function createGameplay(
 	let jobSuitHidesArmor = false;
 	// The server's port-only Moonlit Ash thief suit rule (moonlitThiefSuit).
 	let moonlitThiefSuit = false;
+	// The server's later-native (v1.696) Fellow riding rule
+	// (SRO_FELLOW_RIDING, #4796): a band-3 Fellow may be ridden.
+	let fellowRiding = false;
 	// The shard runs the port-only Alexandria area (SRO_ALEXANDRIA): the M
 	// window may use the published wider overview and town pages.
 	let alexandria = false;
@@ -2831,6 +2834,7 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 			mainMenu = (value as { mainMenu?: unknown; } | null)?.mainMenu === true;
 			jobSuitHidesArmor = (value as { jobSuitHidesArmor?: unknown; } | null)?.jobSuitHidesArmor === true;
 			moonlitThiefSuit = (value as { moonlitThiefSuit?: unknown; } | null)?.moonlitThiefSuit === true;
+			fellowRiding = (value as { fellowRiding?: unknown; } | null)?.fellowRiding === true;
 			alexandria = (value as { alexandria?: unknown; } | null)?.alexandria === true;
 			// Port-only (#3910): the shard's SRO_BATTLE_ARENA switch alone
 			// decides the arena. The lane reads 0x34D2, and the coin store's
@@ -4621,8 +4625,14 @@ state here before a command can claim a native wire conversation.
 			}
 			if ( command.kind === "cos-ride" ) {
 				const record = cosRecords.get( command.gid );
+				// Bands 1 and 2 ride natively; a band-3 COS rides only as a
+				// Fellow while the shard runs SRO_FELLOW_RIDING (#4796) —
+				// the server refuses every other band-3 kind, so the band
+				// alone is the client's whole test here.
+				const rideableBand = record !== undefined &&
+					([ 1, 2 ].includes( record.band ) || (fellowRiding && record.band === 3));
 				if (
-					!record || record.dead || record.hp === 0 || ![ 1, 2 ].includes( record.band ) ||
+					!record || record.dead || record.hp === 0 || !rideableBand ||
 					entity?.gid !== record.gid || entity.kind !== "cos" ||
 					(record.band !== 1 && entity.ownerGid !== localGid) ||
 					entity.refObjId !== record.refObjId || command.mounted === (local?.mountedOn === record.gid)
@@ -8048,6 +8058,7 @@ The published plane when something changed since the last take, else null.
 				...(mainMenu ? { mainMenu } : {}),
 				...(jobSuitHidesArmor ? { jobSuitHidesArmor } : {}),
 				...(moonlitThiefSuit ? { moonlitThiefSuit } : {}),
+				...(fellowRiding ? { fellowRiding } : {}),
 				...(alexandria ? { alexandria } : {}),
 				...(battleArena.enabled() ? { battleArenaOn: true } : {}),
 				// The v1.188 Collection Book (#4898): the snapshot says in one
