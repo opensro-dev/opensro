@@ -545,6 +545,7 @@ import {
 	inventorySignatures,
 	journalInventoryFrame
 } from "@/engine/foundation/gameplay/inventory-journal";
+import { isDamagedFrame } from "@/engine/foundation/gameplay/json-envelope";
 import type { Degradation, WireFrame } from "@/engine/contracts/network";
 import {
 	ABNORMAL_SNAPSHOT_OPCODE,
@@ -676,6 +677,9 @@ const NO_PAYLOAD = new Uint8Array( 0 );
 // The social lane's pending degraded steps; the world reports each code
 // once per session, so a longer queue adds nothing.
 const MAX_SOCIAL_DEGRADATIONS = 16;
+// The damaged-frame lane's pending drops (receiveMovementReceipt); the
+// world reports each code once per session, so a longer queue adds nothing.
+const MAX_FRAME_DEGRADATIONS = 16;
 // How long past two round trips a sent skill press's cooldown stand-in waits
 // for its answer.
 const SKILL_ANSWER_SLACK_MS = 500;
@@ -1902,6 +1906,9 @@ attack can arrive in the same batch as the previous close and starve the walk.
 	// The social lane's skipped cosmetic steps until the world drains them
 	// (takeDegradations); bounded so an undrained owner cannot grow it.
 	const socialDegradations: Degradation[] = [];
+	// Damaged frames dropped by the appliers until the world drains them
+	// (takeDegradations); bounded so an undrained owner cannot grow it.
+	const frameDegradations: Degradation[] = [];
 	// The world catalog's lookups, bound by the composition root (core).
 	let worldReferences: WorldReferences = {
 		country: () => undefined,
@@ -2709,6 +2716,31 @@ included, inventory busy()), and a pending target select or release
 			if ( at !== undefined && (!oldest || at < oldest.at) ) oldest = { at, lane };
 		}
 		return oldest;
+	}
+	/*
+================
+receiveMovementReceipt
+
+One movement receipt (0x000A) for the movement owner: true when it
+applied. A damaged receipt (json-envelope.ts: its bytes are not the JSON
+the server sent) is dropped and reported degraded instead of ending the
+session: the receipt is one click's acknowledgement, its pending entry
+retires with the next receipt, and the receipt watchdog already owns a
+truly lost one. A well-formed receipt the owner refuses - unsolicited,
+wrong world - still throws, as every other packet failure does.
+================
+	*/
+	function receiveMovementReceipt( frame: WireFrame, now: number, gid: number ): boolean {
+		try {
+			movement.receive( frame.payload, now, gid );
+		} catch ( error ) {
+			if ( !isDamagedFrame( error ) ) throw error;
+			if ( frameDegradations.length < MAX_FRAME_DEGRADATIONS ) {
+				frameDegradations.push( { code: "movement-receipt-damaged", message: String( error ), frame } );
+			}
+			return false;
+		}
+		return true;
 	}
 	const api = {
 		/*
@@ -6924,8 +6956,7 @@ Packet handling must not depend on which HUD panel is currently open.
 					return true;
 				}
 				if ( frame.opcode === 10 ) {
-					movement.receive( frame.payload, now, localGid );
-					dirty = true;
+					if ( receiveMovementReceipt( frame, now, localGid ) ) dirty = true;
 					return true;
 				}
 				// 77A570 case 1 (CPSMission_OnCosPetExpUpdate0x3508): the server's
@@ -7967,13 +7998,14 @@ die
 		},
 		takeDisplacements: combat.takeDisplacements,
 		takeCancellations: combat.takeCancellations,
-		// The inventory, social and tier-roster lanes' skipped cosmetic
-		// steps, for the world's degraded reports (core takeDegradations
-		// drains every owner).
+		// The inventory, social, tier-roster and damaged-frame lanes'
+		// skipped steps, for the world's degraded reports (core
+		// takeDegradations drains every owner).
 		takeDegradations: () => [
 			...inventory.takeDegradations(),
 			...jobHonorTiers.takeDegradations(),
-			...socialDegradations.splice( 0 )
+			...socialDegradations.splice( 0 ),
+			...frameDegradations.splice( 0 )
 		],
 		/*
 ================

@@ -185,3 +185,9 @@ export const TARGET_RELEASE_TIMEOUT = "target_release_timeout";
 // timeouts above would fire later for the same loss and blame the request;
 // this resumes the session sooner and names the link.
 export const TRANSPORT_STALLED = "transport_stalled";
+// The error cause of a frame whose bytes are not the message the server
+// sent (json-envelope.ts): a server JSON envelope is always well-formed,
+// so bytes the strict decoder cannot read are damage in delivery, not a
+// refusal. The applier drops that one frame and reports it degraded
+// instead of ending the session (prod incident 264354, 2026-12-07).
+export const DAMAGED_FRAME = "damaged_frame";
