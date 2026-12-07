@@ -579,6 +579,45 @@ test("a record whose reads carry the legacy extracted spelling still reuses", as
 	}
 });
 
+test("a record that kept a run-scratch read rebuilds once and never refuses it", async () => {
+	const fixture = await makeFixture();
+	try {
+		await buildOutdoorSharedObjectResources( fixture.options );
+		assert.equal( fixture.calls.count, 1 );
+
+		// Spell the record the way a build from before the lens
+		// read-back ran untracked committed it: a read of the staging
+		// file under that run's scratch folder, an absolute path - and
+		// a stored digest standing in for the one that build computed
+		// over a read set that included the staging file. The key
+		// refusal must migrate the store, never stop on it (#5569).
+		const record = readSharedRecord( fixture.recordsRoot, "object-index" );
+		const scratch = path.join( fixture.root, "sro-lens-out-aBcDeF", "lens1.texture" );
+		await mkdir( path.dirname( scratch ), { recursive: true } );
+		await writeFile( scratch, "staged lens bytes" );
+		commitSharedRecord( fixture.recordsRoot, {
+			...record,
+			inputDigest: sha256( Buffer.from( "the pre-fix digest", "utf8" ) ),
+			references: [ ...record.references, { read: scratch } ]
+		} );
+
+		await buildOutdoorSharedObjectResources( fixture.options );
+		assert.equal( fixture.calls.count, 2, "the stale record rebuilds instead of refusing" );
+		const rebuilt = readSharedRecord( fixture.recordsRoot, "object-index" );
+		assert.ok(
+			!rebuilt.references.some(
+				( reference ) => typeof reference?.read === "string" && reference.read.includes( "sro-lens-out" )
+			),
+			"the rebuilt record carries no scratch read"
+		);
+
+		await buildOutdoorSharedObjectResources( fixture.options );
+		assert.equal( fixture.calls.count, 2, "the rebuilt record reuses" );
+	} finally {
+		await cleanup( fixture );
+	}
+});
+
 test("a rebuild that rewrites a published file the last build read does not count as a foreign change", async () => {
 	const fixture = await makeFixture();
 	// This test's public tree stands under the generated root, as
