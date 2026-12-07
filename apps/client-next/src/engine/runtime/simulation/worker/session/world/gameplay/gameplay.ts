@@ -207,12 +207,7 @@ import {
 	FORTRESS_NOTICE_CATEGORY,
 	FORTRESS_DEMOLISH,
 	FORTRESS_DISMISS,
-	FORTRESS_DUNGEON_CREATE,
-	FORTRESS_DUNGEON_ENTER,
-	FORTRESS_DUNGEON_QUERY,
 	FORTRESS_GATE_PULLEY_CAPABILITY,
-	FORTRESS_INTRO_QUERY,
-	FORTRESS_INTRO_SET,
 	FORTRESS_WAR_APPLY,
 	FORTRESS_WAR_STATUS,
 	FORTRESS_WAR_WITHDRAW,
@@ -222,7 +217,14 @@ import {
 	type FortressApplication,
 	type FortressStructureNoticeReference
 } from "@/engine/foundation/gameplay/fortress";
-import { fortressServiceRequest } from "@/engine/foundation/gameplay/fortress-services";
+import {
+	FORTRESS_DUNGEON_CREATE,
+	FORTRESS_DUNGEON_ENTER,
+	FORTRESS_DUNGEON_QUERY,
+	FORTRESS_INTRO_QUERY,
+	FORTRESS_INTRO_SET,
+	fortressServiceRequest
+} from "@/engine/foundation/gameplay/fortress-services";
 import {
 	FORTRESS_AIDE_CAPABILITY,
 	FORTRESS_STRUCTURE_LIST,

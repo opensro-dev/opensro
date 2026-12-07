@@ -33,6 +33,23 @@ const LAST_UNSUPPORTED_ACTION = 0x1c;
 // The introduction's size cap in bytes: the stored column's width,
 // which the set refuses past (#5341).
 export const FORTRESS_INTRO_MAX_BYTES = 120;
+
+// The fortress introduction doors at the fortress manager (#5341):
+// the later dispatcher's 0x19 reads the holding guild's introduction
+// and 0x1A writes it. The stock client composes neither; the manager
+// window's introduction row sends both, and only behind the
+// Experimental Fortress introduction row with SRO_FORT_INTRODUCTION
+// on at the server.
+export const FORTRESS_INTRO_QUERY = 0x19;
+export const FORTRESS_INTRO_SET = 0x1a;
+
+// The Cave of Discipline doors at the fortress manager (#5880): the
+// later dispatcher's family continued on this wire - 0x1D asks after
+// the cave, 0x1E creates it, 0x1F enters it. The stock client composes
+// none of them; the manager window's cave row sends all three.
+export const FORTRESS_DUNGEON_QUERY = 0x1d;
+export const FORTRESS_DUNGEON_CREATE = 0x1e;
+export const FORTRESS_DUNGEON_ENTER = 0x1f;
 const MIN_INT64 = "-9223372036854775808";
 const MAX_INT64 = "9223372036854775807";
 

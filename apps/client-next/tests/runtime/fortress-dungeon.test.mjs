@@ -33,9 +33,9 @@ function reply( bytes ) {
 test("the cave doors are 0x71E1 [npc][action][fortress]", () => {
 	for (
 		const [action, kind] of [
-			[ fortress.FORTRESS_DUNGEON_QUERY, "query" ],
-			[ fortress.FORTRESS_DUNGEON_CREATE, "create" ],
-			[ fortress.FORTRESS_DUNGEON_ENTER, "enter" ]
+			[ services.FORTRESS_DUNGEON_QUERY, "query" ],
+			[ services.FORTRESS_DUNGEON_CREATE, "create" ],
+			[ services.FORTRESS_DUNGEON_ENTER, "enter" ]
 		]
 	) {
 		const frame = services.fortressServiceRequest( { target: 0x01020304, action, fortress: 9 } );

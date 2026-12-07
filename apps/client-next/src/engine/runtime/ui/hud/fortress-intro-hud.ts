@@ -19,8 +19,11 @@ SRO_FORT_INTRODUCTION.
 ===========================================================================
 */
 import type { FortressState } from "@/engine/foundation/gameplay/fortress";
-import { FORTRESS_INTRO_QUERY, FORTRESS_INTRO_SET } from "@/engine/foundation/gameplay/fortress";
-import { FORTRESS_INTRO_MAX_BYTES } from "@/engine/foundation/gameplay/fortress-services";
+import {
+	FORTRESS_INTRO_MAX_BYTES,
+	FORTRESS_INTRO_QUERY,
+	FORTRESS_INTRO_SET
+} from "@/engine/foundation/gameplay/fortress-services";
 
 /*
 ================
