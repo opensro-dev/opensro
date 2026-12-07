@@ -175,13 +175,13 @@ func TestNasrunLuckyDropsOffNative(t *testing.T) {
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			actor, partner, result := tokenKillWithOptions(t, nasrunKillOptions{
-				socket: scenario.socket, tokens: false, roll: dropRollWinsAll, prizes: dropPrizeRefs,
+				socket: scenario.socket, rewards: false, roll: dropRollWinsAll, prizes: dropPrizeRefs,
 			})
 			for _, character := range []*enterworld.Character{actor, partner} {
-				if character.NasrunTokens != 0 || bagCount(character, nasrunDropSpiritMale) != 0 ||
+				if bagCount(character, nasrunDropSpiritMale) != 0 ||
 					bagCount(character, nasrunDropSpiritFemale) != 0 || bagCount(character, nasrunDropJewel) != 0 {
-					t.Fatalf("rewards off paid character %s: tokens=%d bag=%+v",
-						character.Name, character.NasrunTokens, character.MissionInventory)
+					t.Fatalf("rewards off paid character %s: bag=%+v",
+						character.Name, character.MissionInventory)
 				}
 			}
 			if dropNotices(result.Frames) != 0 || dropNotices(partnerFrames(result, partner.ID)) != 0 {

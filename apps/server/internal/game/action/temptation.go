@@ -229,6 +229,7 @@ func (rt *Runtime) monsterHitMonster(division string, instance, target monster.I
 	if fatal {
 		rt.queueMonsterDefeat(division, target.Gid, nowMs+monsterDeathPresentationRetention.Milliseconds())
 		rt.trackAchievementKills(division, &settlement)
+		rt.payNasrunUniqueHonor(nil, &settlement, nowMs)
 		// Port-only shard notice for a seal drop (announce.go).
 		rt.announceSealDrops(division, target.Ref.Name, settlement.drops, nowMs)
 		public = append(public, rt.monsterKillBurst(target.Gid, settlement.drops)...)

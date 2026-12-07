@@ -523,6 +523,24 @@ func (f *fakeHonorAwards) Award(a honor.Award) (honor.AwardResult, error) {
 
 /*
 ================
+fakeHonorAwards.AwardedBetween
+
+The fake's window total: its awards carry no time, so the whole
+source's granted points stand in for any window.
+================
+*/
+func (f *fakeHonorAwards) AwardedBetween(source string, charID, fromMs, toMs int64) (int64, error) {
+	var total int64
+	for _, a := range f.awards {
+		if a.Source == source && a.CharacterID == charID {
+			total += a.Points
+		}
+	}
+	return total, nil
+}
+
+/*
+================
 TestJobWarPayHonorThroughActivityHonor
 
 With Activity Honor off the reward is the classic one: gold and job EXP,

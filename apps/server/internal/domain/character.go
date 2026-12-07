@@ -495,15 +495,10 @@ type Character struct {
 	// from at first load, kept so schema 34/35 records still load.
 	HalloweenBoxDay   int64 `json:"halloweenBoxDay,omitempty"`
 	HalloweenBoxCount int64 `json:"halloweenBoxCount,omitempty"`
-	// NasrunTokens is the character's Devil's Spirit token balance, earned
-	// on unique kills and spent at the token shop; NasrunTokenDay is the
-	// token day (nasrun.TokenDay) NasrunTokenDayCount belongs to, the
-	// tokens earned that day under the daily cap (port-only, not native:
-	// SRO_NASRUN_UNIQUE_DROPS, game/nasrun/tokens.go; schema 46). Bound to the
-	// character: nothing moves a balance to another.
-	NasrunTokens        int64 `json:"nasrunTokens,omitempty"`
-	NasrunTokenDay      int64 `json:"nasrunTokenDay,omitempty"`
-	NasrunTokenDayCount int64 `json:"nasrunTokenDayCount,omitempty"`
+	// The Devil's Spirit token balance (schema 46) was removed in schema
+	// 76 (#5860): the currency folded into Activity Honor and balances
+	// were dropped. No field comes back — a new per-character balance
+	// needs a recorded owner decision on its issue.
 	// JobWarPaid holds the keys ("<key>@<credit day>") of the Job War
 	// payouts already credited to this character (port-only, not native:
 	// SRO_JOB_WAR, game/action/jobwar.go; schema 64). A payout's credit

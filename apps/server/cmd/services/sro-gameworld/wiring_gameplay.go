@@ -219,7 +219,7 @@ func newGameplayPlane(
 	items.PetPolicies = companion.PoliciesFromEnv()
 	items.AttackPetExpansion = companion.AttackPetExpansionEnabled()
 	items.NasrunSocket = nasrun.Enabled(os.Getenv(nasrun.Env))
-	items.NasrunTokens = nasrun.UniqueDropsEnabled(os.Getenv)
+	items.NasrunUniqueRewards = nasrun.UniqueDropsEnabled(os.Getenv)
 	items.MagicCube = magiccube.Enabled(os.Getenv(magiccube.Env))
 	items.TombBoxes = tombbox.Enabled(os.Getenv(tombbox.Env))
 	items.Guilds = deps.Guilds

@@ -1,11 +1,14 @@
 /*
 ===========================================================================
 
-nasrun_shop_test.go - the Devil's Spirit token shop's purchase
+nasrun_shop_test.go - the Devil's Spirit goods' purchase
 
-Port-only, not native (#3456 step 3b). A token offer is paid from the
-buyer's own balance inside the purchase, refused silently when short,
-never touches gold, and the shop is sent again with the new balance.
+Port-only, not native (#3456 step 3b, folded in #5860). The goods price
+in Activity Honor since the fold: an honor purchase checks and debits
+the permanent balance inside its own door, refused with the native 0xD4
+when short, never touches gold for the honor row, and the goods travel
+in the ordinary offers list — a client built before the port reads the
+native stock alone because no unknown payment kind is on the wire.
 
 ===========================================================================
 */
@@ -15,130 +18,86 @@ import (
 	"encoding/json"
 	"testing"
 
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/item/commerce"
 	"opensro.online/server/internal/game/item/wire"
 )
 
 /*
 ================
-tokenShopBalance
-
-The nasrunTokens field of the last shop catalogue in frames, and
-whether one was sent.
+TestSpiritOfferSpendsHonorNotGold
 ================
 */
-func tokenShopBalance(t *testing.T, frames []wire.Frame) (*int64, bool) {
-	t.Helper()
-	var balance *int64
-	sent := false
-	for _, frame := range frames {
-		if frame.Opcode != opShopCatalog {
-			continue
-		}
-		var p shopProjection
-		if err := json.Unmarshal(frame.Payload, &p); err != nil {
-			t.Fatal(err)
-		}
-		balance, sent = p.NasrunTokens, true
-	}
-	return balance, sent
-}
-
-/*
-================
-TestTokenOfferSpendsTheBalanceNotGold
-================
-*/
-func TestTokenOfferSpendsTheBalanceNotGold(t *testing.T) {
+func TestSpiritOfferSpendsHonorNotGold(t *testing.T) {
 	rt, c := merchantFixture(t)
 	gold := int64(1000)
 	c.Gold = &gold
 	c.MissionInventory = nil
 	offer := rt.Commerce.Tabs[1][0]
-	offer.Price, offer.Currency, offer.HonorPrice, offer.GuildPointPrice = 60, commerce.PaymentNasrunToken, 0, 0
+	offer.Price, offer.Currency, offer.HonorPrice, offer.GuildPointPrice = 60, commerce.PaymentHonor, 0, 0
 	rt.Commerce.Tabs[1][0] = offer
-	buy := wire.ItemMoveRequest{MovementType: wire.MoveTypeShopBuy, NpcGID: 17, ShopTab: 0, ShopSlot: 2, Quantity: 1}
+	wallet := &recordingWallet{}
+	rt.HonorWallet = wallet
+	rt.HonorPoints = func(string, *domain.Character) uint32 { return uint32(wallet.balance) }
 
-	// Short (50 < 60): the native silent refusal, and nothing moves.
-	c.NasrunTokens = 50
-	res := trade(t, rt, c, buy)
-	if len(res.Frames) != 1 || len(res.Frames[0].Payload) != 2 || res.Frames[0].Payload[0] != 2 || res.Frames[0].Payload[1] != wire.ErrCodeInvalidRequest {
-		t.Fatalf("short token response = %+v, want the silent refusal", res.Frames)
-	}
-	if goldOf(c) != 1000 || c.NasrunTokens != 50 || len(c.MissionInventory) != 0 {
-		t.Fatalf("short tokens mutated state: gold=%d tokens=%d inv=%d", goldOf(c), c.NasrunTokens, len(c.MissionInventory))
-	}
-
-	// Enough (130 >= 60): the tokens pay, gold is untouched (no town tax
-	// on tokens), and the shop comes back with the new balance.
-	c.NasrunTokens = 130
-	res = trade(t, rt, c, buy)
-	if goldOf(c) != 1000 || c.NasrunTokens != 70 || len(c.MissionInventory) != 1 {
-		t.Fatalf("settled state: gold=%d tokens=%d inv=%d, want 1000/70/1", goldOf(c), c.NasrunTokens, len(c.MissionInventory))
-	}
-	balance, sent := tokenShopBalance(t, res.Frames)
-	if !sent || balance == nil || *balance != 70 {
-		t.Fatalf("shop after the buy: sent=%v balance=%v, want 70", sent, balance)
-	}
-}
-
-/*
-================
-TestGoldPurchaseSendsNoTokenShop
-
-A gold offer neither spends tokens nor resends the shop, and a shop with
-no token offer carries no balance.
-================
-*/
-func TestGoldPurchaseSendsNoTokenShop(t *testing.T) {
-	rt, c := merchantFixture(t)
-	gold := int64(1000)
-	c.Gold = &gold
-	c.MissionInventory = nil
-	c.NasrunTokens = 130
-	offer := rt.Commerce.Tabs[1][0]
-	offer.Price, offer.Currency, offer.HonorPrice, offer.GuildPointPrice = 400, commerce.PaymentGold, 0, 0
-	rt.Commerce.Tabs[1][0] = offer
+	// Short (50 < 60): the native not-enough-honor refusal, and
+	// nothing moves.
+	wallet.balance = 50
 	res := trade(t, rt, c, wire.ItemMoveRequest{MovementType: wire.MoveTypeShopBuy, NpcGID: 17, ShopTab: 0, ShopSlot: 2, Quantity: 1})
-	if c.NasrunTokens != 130 || len(c.MissionInventory) != 1 {
-		t.Fatalf("gold buy: tokens=%d inv=%d, want 130/1", c.NasrunTokens, len(c.MissionInventory))
+	if len(res.Frames) != 1 || len(res.Frames[0].Payload) != 2 || res.Frames[0].Payload[1] != wire.ErrCodeNotEnoughHonor {
+		t.Fatalf("short honor response = %+v, want {2, 0xD4}", res.Frames)
 	}
-	if _, sent := tokenShopBalance(t, res.Frames); sent {
-		t.Fatal("a gold buy resent the shop")
+	if goldOf(c) != 1000 || wallet.balance != 50 || len(c.MissionInventory) != 0 {
+		t.Fatalf("short honor mutated state: gold=%d honor=%d inv=%d", goldOf(c), wallet.balance, len(c.MissionInventory))
 	}
-	if balance, _ := tokenShopBalance(t, []wire.Frame{rt.shopCatalog(testDivision, c, 17)}); balance != nil {
-		t.Fatalf("a shop with no token offer sent a balance %d", *balance)
+
+	// Enough (130 >= 60): the honor pays, gold is untouched, and the
+	// buyer is told the new balance.
+	wallet.balance = 130
+	res = trade(t, rt, c, wire.ItemMoveRequest{MovementType: wire.MoveTypeShopBuy, NpcGID: 17, ShopTab: 0, ShopSlot: 2, Quantity: 1})
+	if goldOf(c) != 1000 || wallet.balance != 70 || len(c.MissionInventory) != 1 {
+		t.Fatalf("settled state: gold=%d honor=%d inv=%d, want 1000/70/1", goldOf(c), wallet.balance, len(c.MissionInventory))
+	}
+	notified := false
+	for _, frame := range res.Frames {
+		if frame.Opcode == wire.NotificationFrame("").Opcode {
+			notified = true
+		}
+	}
+	if !notified {
+		t.Fatal("the buyer was not told the new balance")
 	}
 }
 
 /*
 ================
-TestTokenGoodsTravelApartFromTheStock
+TestSpiritGoodsTravelWithTheStock
 
-A client built before the token shop refuses an unknown payment in
-offers and loses its session on it, so token goods go in tokenOffers,
-which that client never reads; the native stock stays in offers.
+A client built before the Devil's Spirit goods must read the native
+stock alone, so no unknown payment rides the wire: since the #5860 fold
+the goods carry the native honor kind and travel in offers like any
+honor price.
 ================
 */
-func TestTokenGoodsTravelApartFromTheStock(t *testing.T) {
+func TestSpiritGoodsTravelWithTheStock(t *testing.T) {
 	rt, c := merchantFixture(t)
-	c.NasrunTokens = 42
 	gold := rt.Commerce.Tabs[1][0]
-	token := gold
-	token.Slot, token.Price, token.Currency = 3, 60, commerce.PaymentNasrunToken
-	rt.Commerce.Tabs[1] = append(rt.Commerce.Tabs[1], token)
+	spirit := gold
+	spirit.Slot, spirit.Price, spirit.Currency = 3, 60, commerce.PaymentHonor
+	rt.Commerce.Tabs[1] = append(rt.Commerce.Tabs[1], spirit)
 	var p shopProjection
 	if err := json.Unmarshal(rt.shopCatalog(testDivision, c, 17).Payload, &p); err != nil {
 		t.Fatal(err)
 	}
-	if len(p.Offers) != 1 || p.Offers[0].Currency == commerce.PaymentNasrunToken {
-		t.Fatalf("offers = %+v, want the gold offer alone", p.Offers)
+	if len(p.Offers) != 2 {
+		t.Fatalf("offers = %+v, want the gold offer and the honor spirit together", p.Offers)
 	}
-	if len(p.TokenOffers) != 1 || p.TokenOffers[0].Slot != 3 || p.TokenOffers[0].Currency != commerce.PaymentNasrunToken {
-		t.Fatalf("tokenOffers = %+v, want the token offer alone", p.TokenOffers)
-	}
-	if p.NasrunTokens == nil || *p.NasrunTokens != 42 {
-		t.Fatalf("balance = %v, want 42", p.NasrunTokens)
+	// The fixture's gold row carries no kind byte; the spirit must
+	// carry the native honor kind (32), never a port-only one.
+	for _, o := range p.Offers {
+		if o.Slot == 3 && o.Currency != commerce.PaymentHonor {
+			t.Fatalf("spirit offer currency %d, want the honor kind %d", o.Currency, commerce.PaymentHonor)
+		}
 	}
 }
 
@@ -146,7 +105,7 @@ func TestTokenGoodsTravelApartFromTheStock(t *testing.T) {
 ================
 TestAMerchantBuysASpiritForNothing
 
-A Spirit is bought with tokens; selling it for gold would turn tokens
+A Spirit is bought with honor; selling it for gold would turn honor
 into gold. The merchant takes it (owner, 2026-12-06: a second Spirit
 must be sellable) but pays 0, even when its row names a price.
 ================
