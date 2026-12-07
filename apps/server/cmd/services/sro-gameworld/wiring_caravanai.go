@@ -420,7 +420,7 @@ func (game *gameplayPlane) caravanAgentsTick(ticker *simulation.Ticker, nowMs in
 				nearby = append(nearby, caravanai.ObservedPlayer{Name: other.Name, JobType: caravanJob(other.Role), HPPercent: caravanai.HPPercent(int64(other.HP), int64(other.MaxHP)), Distance: distance})
 			}
 		}
-		nearby = game.appendNearbyPrey(nearby, views, unit)
+		nearby = game.appendNearbyPrey(nearby, views, unit, nowMs)
 		var mustRejoin, casting, castingKnown bool
 		if i < len(game.caravanActors) {
 			c := game.caravanActors[i]
@@ -843,14 +843,20 @@ caravanPreyCandidates
 
 The division's entered players in the default world and where they
 stand, read once for every agent of the pass instead of once per
-agent: a player's live position re-steps its ground walk with the
-mesh clip (LiveSpawnFor), and the pass used to pay it for every agent
-and every player - 1.25 ms of a 10 ms tick with one player (#4587).
+agent. The list is a coarse filter: appendNearbyPrey reads region and
+X/Z only (WaypointDistance), and a player inside sight range is then
+read whole by caravanPrey. The candidates therefore take the view's
+own interpolated pose - the pose the world map push already uses -
+and never the ground-clipped one: re-stepping every player's ground
+walk (LiveSpawnFor, through caravanPlayer) on every rebuild cost
+43 ms of a tick at 110 sessions on production (capture 2026-12-08),
+on top of the per-player snapshot under the store read lock.
 The list is read again after any agent acts (publishCaravanAction),
-since a cast can move or hurt a player within the pass.
+since a cast can move or hurt a player within the pass; the cheap
+read keeps that rebuild cheap too (#4587).
 ================
 */
-func (game *gameplayPlane) caravanPreyCandidates(views []simulation.SessionView) []caravanPreyCandidate {
+func (game *gameplayPlane) caravanPreyCandidates(views []simulation.SessionView, nowMs int64) []caravanPreyCandidate {
 	if !game.caravanPreyStale {
 		return game.caravanPreyAt
 	}
@@ -861,12 +867,11 @@ func (game *gameplayPlane) caravanPreyCandidates(views []simulation.SessionView)
 			continue
 		}
 		c := game.deps.CharacterByID(game.divisionID, view.CharacterID)
-		if c == nil {
+		if c == nil || c.RuntimeOnly {
 			continue
 		}
-		if p, ok := game.caravanPlayer(game.divisionID, c.Name); ok {
-			game.caravanPreyAt = append(game.caravanPreyAt, caravanPreyCandidate{name: c.Name, at: p.At})
-		}
+		pose := view.World.LiveSpawnAt(nowMs)
+		game.caravanPreyAt = append(game.caravanPreyAt, caravanPreyCandidate{name: c.Name, at: caravanai.Waypoint{RegionID: pose.RegionID, X: float32(pose.X), Z: float32(pose.Z)}})
 	}
 	return game.caravanPreyAt
 }
@@ -881,9 +886,9 @@ this one moved it - so only the ones in range are read again whole
 (caravanPrey: alive, dressed for a job, and where they stand now).
 ================
 */
-func (game *gameplayPlane) appendNearbyPrey(nearby []caravanai.ObservedPlayer, views []simulation.SessionView, unit *caravanai.AgentUnit) []caravanai.ObservedPlayer {
+func (game *gameplayPlane) appendNearbyPrey(nearby []caravanai.ObservedPlayer, views []simulation.SessionView, unit *caravanai.AgentUnit, nowMs int64) []caravanai.ObservedPlayer {
 	from := caravanai.Waypoint{RegionID: unit.RegionID, X: unit.X, Z: unit.Z}
-	for _, candidate := range game.caravanPreyCandidates(views) {
+	for _, candidate := range game.caravanPreyCandidates(views, nowMs) {
 		if caravanai.WaypointDistance(candidate.at, from) > caravanSightRange {
 			continue
 		}
