@@ -47,7 +47,9 @@ func NativeTransportBagCapacity(ref *CharacterRef, goldMinimum int64) uint8 {
 BuildCOSRecord
 
 Client 830EC0 selects the grammar from characterdata. The record and world actor
-must describe the same canonical companion before either is published.
+must describe the same canonical companion before either is published. Band 6
+is the captured quest companion: the plain grammar, no trailing dead word (the
+client's mirror of 830EC0 reads none for bands 1, 5 and 6).
 ================
 */
 func BuildCOSRecord(cos *CharacterCOS, ref *CharacterRef, items ItemRefSource) ([]byte, error) {
@@ -55,7 +57,7 @@ func BuildCOSRecord(cos *CharacterCOS, ref *CharacterRef, items ItemRefSource) (
 		return nil, fmt.Errorf("invalid COS record identity")
 	}
 	band := ref.TidWord >> 11
-	if band < 1 || band > 5 || len([]byte(cos.Name)) > 65535 {
+	if band < 1 || band > 6 || len([]byte(cos.Name)) > 65535 {
 		return nil, fmt.Errorf("unsupported COS record family or name")
 	}
 	w := wire.NewWriter(64).U32(cos.GID).U32(cos.RefObjID).U32(cos.CurrentHP).U32(cos.CurrentMP)
@@ -72,7 +74,7 @@ func BuildCOSRecord(cos *CharacterCOS, ref *CharacterRef, items ItemRefSource) (
 	if cos.CurrentHP == 0 {
 		dead = 1
 	}
-	if band != 1 && band != 5 {
+	if band != 1 && band != 5 && band != 6 {
 		w.U32(dead)
 	}
 	if band == 3 || band == 4 {
