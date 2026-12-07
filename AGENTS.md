@@ -252,7 +252,10 @@ package store, never through a link:
   scripts compile with `-trimpath` (`scripts/lib/goEnvironment.mjs`), so a
   worktree reuses what any other checkout of the same sources compiled. Set
   `go env -w GOFLAGS=-trimpath` once per workstation for hand-typed
-  commands, and never point `GOCACHE` into a worktree.
+  commands, and never point `GOCACHE` into a worktree. The scripts drop an
+  inherited `GOCACHE`/`GOTMPDIR`/`GOMODCACHE`, so pin those three in the
+  same `go env -w` file on each workstation; a session variable overrides
+  the file, so never aim one at a retired drive.
 - A worktree never holds its own `.generated` or `apps/server/.generated`:
   not a copy, not a symlink, not a junction. The resolvers refuse to run
   while one exists (unless that tree's override variable is set) and name

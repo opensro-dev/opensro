@@ -49,12 +49,22 @@ sharedCacheEnvironment
 */
 test("sharedCacheEnvironment adds the flag to the GOFLAGS in force and keeps the rest", () => {
 	const seen = [];
-	const env = sharedCacheEnvironment( { PATH: "x", GOCACHE: "c" }, ( given ) => {
+	const env = sharedCacheEnvironment( { PATH: "x", EDITOR: "e" }, ( given ) => {
 		seen.push( given );
 		return "-mod=mod";
 	} );
-	assert.deepEqual( env, { PATH: "x", GOCACHE: "c", GOFLAGS: "-mod=mod -trimpath" } );
-	assert.deepEqual( seen, [ { PATH: "x", GOCACHE: "c" } ], "the flags are read under the caller's environment" );
+	assert.deepEqual( env, { PATH: "x", EDITOR: "e", GOFLAGS: "-mod=mod -trimpath" } );
+	assert.deepEqual( seen, [ { PATH: "x", EDITOR: "e" } ], "the flags are read under the built environment" );
+});
+
+test("sharedCacheEnvironment drops inherited cache locations in any spelling", () => {
+	// The workstation's go env file owns these; an inherited value is a
+	// stale parent's snapshot, and a second spelling would rival the first.
+	const env = sharedCacheEnvironment(
+		{ PATH: "x", GOCACHE: "c", gotmpdir: "t", GoModCache: "m" },
+		() => ""
+	);
+	assert.deepEqual( env, { PATH: "x", GOFLAGS: "-trimpath" } );
 });
 
 test("sharedCacheEnvironment replaces the caller's spelling of the name", () => {
@@ -95,6 +105,17 @@ function twoCheckouts( scratch, name, env ) {
 
 /*
 ================
+reportedCache
+
+The build cache `go` reports under env.
+================
+*/
+function reportedCache( env ) {
+	return spawnSync( "go", [ "env", "GOCACHE" ], { windowsHide: true, encoding: "utf8", env } ).stdout.trim();
+}
+
+/*
+================
 compiledOutputs
 
 The data entries ("<hash>-d") in a Go build cache.
@@ -123,6 +144,13 @@ test( "the same sources in a second folder compile nothing under the shared-cach
 
 		const shared = sharedCacheEnvironment( { ...process.env, GOFLAGS: "" } );
 		assert.match( effectiveGoFlags( shared ), /(^|\s)-trimpath(\s|$)/ );
+
+		// An inherited location is ignored: the toolchain reports the
+		// workstation's own cache under both environments.
+		const retired = path.join( scratch, "retired-cache" );
+		const stale = sharedCacheEnvironment( { ...process.env, GOCACHE: retired, GOFLAGS: "" } );
+		assert.notEqual( reportedCache( stale ), retired );
+		assert.equal( reportedCache( stale ), reportedCache( shared ) );
 		const [sharedFirst, sharedSecond] = twoCheckouts( scratch, "shared", shared );
 		assert.equal( sharedSecond, sharedFirst, "the second folder added to the cache" );
 	} finally {
